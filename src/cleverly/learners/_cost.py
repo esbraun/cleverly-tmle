@@ -603,11 +603,11 @@ def _serial_note(work: Any) -> str:
 
 
 def _serial_sentence(work: Any) -> str:
+    low, high = (duration_text(work.wall_seconds[i] / 3600.0) for i in (1, 2))
     head = (
         f"{work.name[:1].upper()}{work.name[1:]} is estimated at "
         f"{core_hours_text(*(value / 3600.0 for value in work.core_seconds))}, a wall time of "
-        f"{duration_text(work.wall_seconds[1] / 3600.0)} to "
-        f"{duration_text(work.wall_seconds[2] / 3600.0)}"
+        f"{low if low == high else f'{low} to {high}'}"
     )
     if work.speedup > 1.0:
         text = (

@@ -141,6 +141,26 @@ LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "to 0.849 (reported, not gated).",
 )
 
+def coarsened_limit(resolution: float) -> str:
+    """The limit a fit on coarsened times states (:meth:`ContinuousLongitudinalData.coarsen`).
+
+    Parameters
+    ----------
+    resolution : float
+        The grid width.
+
+    Returns
+    -------
+    str
+        The limit.
+    """
+    return (
+        f"Coarsened times: the risk of the process on the grid of width {resolution:g}, an "
+        "O(h) approximation of the continuous-time risk (within a cell censoring is read after "
+        "an event, and a treatment decided inside a cell acts from the cell's end)."
+    )
+
+
 #: :data:`LONGITUDINAL_LIMITS` with the pending rerun of the study they quote, as every label
 #: states them.
 STATED_LIMITS: Final[tuple[str, ...]] = (
@@ -783,6 +803,8 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
                     "n_folds": int(record.n_folds),
                     "grid_size": int(record.grid_size),
                     "dropped_visits": int(record.dropped_visits),
+                    "resolution": record.resolution,
+                    "treatment_changes": int(record.treatment_changes),
                 },
                 "settings": {
                     "regimes": list(self.arms),
@@ -1032,9 +1054,11 @@ def build_result(
     event_time = np.asarray(data.time, dtype=float)
     event_code = np.asarray(data.event)
 
+    coarsened = () if record.resolution is None else (coarsened_limit(record.resolution),)
+
     def support(name: str, curve: FloatArray, scale: str, j: int, k: int, *regimes: int) -> Support:
         share = float(np.mean((event_code == codes[j]) & (event_time <= est.horizons[k])))
-        return continuous_longitudinal_support(
+        label = continuous_longitudinal_support(
             scale=scale,
             n=n,
             causes=J,
@@ -1049,6 +1073,7 @@ def build_result(
             jump_bounded=jump_bounded,
             visit_bounded=record.visit_bound_share > 0,
         )
+        return replace(label, limits=(*label.limits, *coarsened)) if coarsened else label
 
     def build(
         name: str, value: float, curve: FloatArray, scale: str, sup: Support, **kw: Any

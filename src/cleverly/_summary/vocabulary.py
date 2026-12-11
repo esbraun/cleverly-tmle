@@ -5658,6 +5658,13 @@ CONTINUOUS_REGIMES_TEXT: Final = "{others}, each against {reference}"
 CONTINUOUS_LONGITUDINAL_METHOD: Final = "one-step TMLE, one walk per visit"
 VISIT_MODEL: Final = "Visit model"
 VISIT_CAP: Final = "Visits modelled"
+#: The header row of a fit on coarsened times.
+COARSENED_TIMES: Final = "Coarsened times"
+#: Its reading: the grid width, the visits dropped and the units whose treatment changed in a cell.
+COARSENED_TIMES_TEXT: Final = (
+    "grid of width {h}; {dropped} visits dropped in an event's cell, {changes} units with a "
+    "treatment change inside a cell"
+)
 VISIT_CAP_TEXT: Final = "{regime}: first {cap}"
 CONTINUOUS_LONGITUDINAL_TARGETING_LINES: Final[tuple[str, ...]] = (
     "Distinct follow-up times in the window: {grid}",

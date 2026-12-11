@@ -98,6 +98,26 @@ def grid_on(times: Iterable[float], resolution: float) -> int:
     return len({math.ceil(float(t) / h - TOLERANCE) for t in times})
 
 
+def on_grid(horizons: Iterable[float], resolution: float) -> bool:
+    """Whether every target time lies on the grid of width ``resolution``.
+
+    Parameters
+    ----------
+    horizons : iterable of float
+        The target times.
+    resolution : float
+        The grid width ``h``.
+
+    Returns
+    -------
+    bool
+        ``True`` when each ``t / h`` is a whole number to the tolerance, so a fit on the
+        coarsened data accepts the target times.
+    """
+    h = float(resolution)
+    return all(abs(t / h - round(t / h)) <= TOLERANCE * max(1.0, t / h) for t in map(float, horizons))
+
+
 @dataclass(frozen=True)
 class WalkRow:
     """The priced walk of one regime's node, a row of :attr:`PlannedFits.walk`.

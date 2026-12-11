@@ -48,6 +48,20 @@ def continuous_longitudinal_summary(result: Any, *, detail: str = "short") -> Su
             vocabulary.CONTINUOUS_LONGITUDINAL_QUESTION.format(causes=causes),
         ),
         (vocabulary.CONTINUOUS_TIMES, _times(result.horizons)),
+        *(
+            []
+            if record.resolution is None
+            else [
+                (
+                    vocabulary.COARSENED_TIMES,
+                    vocabulary.COARSENED_TIMES_TEXT.format(
+                        h=f"{record.resolution:g}",
+                        dropped=count_text(record.dropped_visits),
+                        changes=count_text(record.treatment_changes),
+                    ),
+                )
+            ]
+        ),
         (
             vocabulary.CONTINUOUS_REGIMES,
             vocabulary.CONTINUOUS_REGIMES_TEXT.format(

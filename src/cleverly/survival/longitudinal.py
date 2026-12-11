@@ -239,6 +239,10 @@ class ContinuousLongitudinalRecord:
         The grid times up to the last target time.
     dropped_visits : int
         The visits read as following a death at the same time and dropped.
+    resolution : float or None
+        The grid width the data were coarsened to, ``None`` for times as recorded.
+    treatment_changes : int
+        The units whose treatment changed between visits inside one cell of that grid.
     treatment_rows : TreatmentRows or None
         The decision-visit rows of the treatment model at the largest cap, with each row's
         out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
@@ -273,6 +277,8 @@ class ContinuousLongitudinalRecord:
     dropped_visits: int
     step_runs: tuple[StepRuns, ...] = field(repr=False, compare=False)
     treatment_rows: TreatmentRows | None = None
+    resolution: float | None = None
+    treatment_changes: int = 0
 
 
 # ------------------------------------------------------------------ the order rule
@@ -789,6 +795,8 @@ class ContinuousLongitudinalTMLE:
         baseline: Sequence[str],
         time_varying: Sequence[str],
         decision: str | None = None,
+        resolution: float | None = None,
+        strict: bool = False,
     ) -> Any:
         """Fit the nuisances and target every regime's risks.
 
@@ -813,6 +821,14 @@ class ContinuousLongitudinalTMLE:
             The covariates measured at each visit.
         decision : str or None
             A boolean column of the visits where the treatment may change.
+        resolution : float or None
+            Coarsen the times to the grid of this width before the fit
+            (:meth:`ContinuousLongitudinalData.coarsen`): the fit then targets the risk of the
+            process on that grid, and the target times must lie on it. ``None`` fits the times
+            as recorded.
+        strict : bool
+            With ``resolution``, refuse a treatment that changes between visits inside one grid
+            cell instead of warning.
 
         Returns
         -------
@@ -830,6 +846,8 @@ class ContinuousLongitudinalTMLE:
             time_varying=time_varying,
             causes=self.causes,
             decision=decision,
+            resolution=resolution,
+            strict=strict,
         )
         return self.fit_data(container)
 
@@ -845,6 +863,8 @@ class ContinuousLongitudinalTMLE:
         baseline: Sequence[str],
         time_varying: Sequence[str],
         decision: str | None = None,
+        resolution: float | None = None,
+        strict: bool = False,
     ) -> Any:
         """The model fits :meth:`fit` would make on the same arguments, counted unfitted.
 
@@ -862,6 +882,8 @@ class ContinuousLongitudinalTMLE:
             time_varying=time_varying,
             causes=self.causes,
             decision=decision,
+            resolution=resolution,
+            strict=strict,
         )
         return _Fit(self, container).plan()
 
@@ -1765,6 +1787,22 @@ class _Fit:
         del n
         return psi, curve, scores
 
+    def _on_grid(self) -> None:
+        """Refuse a target time off the grid of coarsened data, naming the nearest grid times."""
+        from ._longitudinal_data import GRID_TOL
+
+        h = self.data.resolution
+        if h is None:
+            return
+        for tau in self.est.horizons:
+            steps = tau / h
+            if abs(steps - round(steps)) > GRID_TOL * max(1.0, abs(steps)):
+                below, above = np.floor(steps) * h, np.ceil(steps) * h
+                raise MethodConfigurationError(
+                    f"the target time {tau:g} is not on the grid of width {h:g} the data were "
+                    f"coarsened to; the nearest grid times are {below:g} and {above:g}"
+                )
+
     def _preflight(self) -> None:
         """Every check before the first learner, which :meth:`run` and :meth:`plan` share.
 
@@ -1772,6 +1810,7 @@ class _Fit:
         regime's followers, refusals C11 and C12, and the visit caps.
         """
         est, data = self.est, self.data
+        self._on_grid()
         self._levels()
         self._causes()
         n = data.n
@@ -1956,11 +1995,12 @@ class _Fit:
         )
         learners = best_wall_hours(record, est, cores, serial=False)
         options = []
-        resolution = getattr(self.data, "resolution", None)
+        resolution = self.data.resolution
         offers = [
             h
             for h in _walk_cost.RESOLUTIONS
-            if resolution is None or h > float(resolution) + _walk_cost.TOLERANCE
+            if (resolution is None or h > float(resolution) + _walk_cost.TOLERANCE)
+            and _walk_cost.on_grid(est.horizons, h)
         ]
         chosen = None
         for h in offers:
@@ -1975,7 +2015,7 @@ class _Fit:
             h, times, seconds = chosen
             options.append(
                 f"Coarsening the times to a grid of width {h:g} "
-                f"(ContinuousLongitudinalData.coarsen, or resolution= on from_frame) walks "
+                f"(resolution= on fit, or ContinuousLongitudinalData.coarsen) walks "
                 f"{times:,} grid times instead, a walk of {duration_text(seconds / 3600.0)} "
                 "on these settings; it changes the estimand to the risk of the process on that "
                 "grid."
@@ -2218,6 +2258,8 @@ class _Fit:
             n_folds=int(np.unique(self.folds).size) if est.cross_fit else 1,
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
+            resolution=data.resolution,
+            treatment_changes=int(data.treatment_changes),
             treatment_rows=self._treatment_rows(fits[max(self.caps)]),
             step_runs=tuple(runs),
         )
