@@ -528,9 +528,9 @@ def _fit_propensity_rows(
     every loss term is stored and summed afterwards in the array route's fold order, so the
     losses are the same floats.  Every default candidate standardizes its design with a default
     :class:`~sklearn.preprocessing.StandardScaler` first; that scaling is fitted once per design
-    and applied in place, so neither the fold designs nor the prediction design is copied.  Each
-    candidate's scaler would fit the same numbers and scale by the same operations, so the fits
-    are those of the pipelines.
+    by :func:`_standardize` and applied in place, so no design is copied, and a fold's held-out
+    design is built only after its candidates are fitted.  Each candidate's scaler would fit the
+    same numbers and scale by the same operations, so the fits are those of the pipelines.
     """
     from sklearn.base import clone
 
@@ -546,16 +546,18 @@ def _fit_propensity_rows(
     terms: list[list[float]] = [[] for _ in candidates]
     for fold in np.unique(folds):
         fit_rows = folds != fold
-        D_fit, D_out = build(train_rows[fit_rows]), build(train_rows[~fit_rows])
-        scaler = _in_place_scaler().fit(D_fit)
-        scaler.transform(D_fit)
-        scaler.transform(D_out)
+        D_fit = build(train_rows[fit_rows])
+        mean, scale = _standardize(D_fit)
+        fitted = [clone(model_step).fit(D_fit, At[fit_rows]) for model_step in models]
+        del D_fit
+        D_out = build(train_rows[~fit_rows])
+        D_out -= mean
+        D_out /= scale
         y = At[~fit_rows]
-        for c, model_step in enumerate(models):
-            model = clone(model_step).fit(D_fit, At[fit_rows])
+        for c, model in enumerate(fitted):
             p = np.clip(model.predict_proba(D_out)[:, 1], 1e-12, 1 - 1e-12)
             terms[c].append(float(np.sum(y * np.log(p) + (1 - y) * np.log1p(-p))))
-        del D_fit, D_out
+        del D_out
     losses = []
     for fold_terms in terms:
         loss = 0.0
@@ -564,21 +566,67 @@ def _fit_propensity_rows(
         losses.append(loss)
     chosen = int(np.argmin(losses))
     Lt = build(train_rows)
-    scaler = _in_place_scaler().fit(Lt)
-    scaler.transform(Lt)
+    mean, scale = _standardize(Lt)
     model = clone(models[chosen]).fit(Lt, At)
     del Lt
     selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
     D_predict = build(predict_rows)
-    scaler.transform(D_predict)
+    D_predict -= mean
+    D_predict /= scale
     return model.predict_proba(D_predict)[:, 1], selection
 
 
-def _in_place_scaler() -> Any:
-    """A default :class:`~sklearn.preprocessing.StandardScaler` that scales in place."""
-    from sklearn.preprocessing import StandardScaler
+_SCALING_BLOCK = 4096
 
-    return StandardScaler(copy=False)
+
+def _standardize(D: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Standardize ``D`` in place as a default :class:`~sklearn.preprocessing.StandardScaler`
+    fitted on it would, and return the ``(mean, scale)`` it used.
+
+    The scaler's moments (:func:`sklearn.utils.extmath._incremental_mean_and_var` on a first
+    call: the column sums, then the corrected two-pass variance) are taken a block of rows at a
+    time, so no array of ``D``'s size is made.  NumPy sums a C-contiguous array of two or more
+    columns down its rows one row at a time, so a block's sums carried into the next block's
+    first row give the same floats as one pass; near-constant columns get scale 1 by the
+    scaler's own bound.  The numbers are the scaler's.
+    """
+    n, q = D.shape
+    if q < 2 or not D.flags.c_contiguous:
+        from sklearn.preprocessing import StandardScaler
+
+        scaler = StandardScaler(copy=False).fit(D)
+        scaler.transform(D)
+        return scaler.mean_, scaler.scale_
+    total = np.zeros(q)
+    for lo in range(0, n, _SCALING_BLOCK):
+        block = D[lo : lo + _SCALING_BLOCK]
+        if lo:
+            block = block.copy()
+            block[0] += total
+        total = block.sum(axis=0)
+    centre = total / n
+    correction, spread = np.zeros(q), np.zeros(q)
+    for lo in range(0, n, _SCALING_BLOCK):
+        temp = D[lo : lo + _SCALING_BLOCK] - centre
+        first = temp[0].copy()
+        if lo:
+            temp[0] += correction
+        correction = temp.sum(axis=0)
+        temp[0] = first
+        temp **= 2
+        if lo:
+            temp[0] += spread
+        spread = temp.sum(axis=0)
+    spread -= correction**2 / n
+    var = spread / n
+    mean = (np.zeros(q) + total) / n
+    eps = np.finfo(np.float64).eps
+    constant = var <= n * eps * var + (n * mean * eps) ** 2
+    scale = np.sqrt(var)
+    scale[constant] = 1.0
+    D -= mean
+    D /= scale
+    return mean, scale
 
 
 def _scaled_model(candidate: Any) -> Any:
