@@ -1846,7 +1846,7 @@ def fit_curve_without_fit() -> Any:
 
 
 def fit_snmm() -> Any:
-    """A two-node structural nested mean model of ``make_longitudinal(300, 0)``, two folds."""
+    """A two-node structural nested mean model of ``make_longitudinal(300, 0)``, five folds."""
     from cleverly.learners import GLM
     from cleverly.longitudinal import StructuralNestedMean
 
@@ -1857,7 +1857,7 @@ def fit_snmm() -> Any:
             {"always": 1, "never": 0},
             outcome_learner=GLM(family="binomial"),
             treatment_learner=GLM(family="binomial"),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(
             frame,
@@ -3397,7 +3397,7 @@ def fit_continuous_longitudinal() -> Any:
         warnings.simplefilter("ignore")
         return ContinuousLongitudinalTMLE(
             [8.0, 16.0],
-            regimes={"always": 1, "never": 0},
+            regimens={"always": 1, "never": 0},
             reference="never",
             cross_fit=False,
             hazard_library=cox,

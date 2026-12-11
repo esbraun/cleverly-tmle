@@ -1762,6 +1762,23 @@ WEIGHT_CHI_SQUARE: Final = (
     "The p-values use the chi-square reference with the within-cluster term, because "
     "independent redraws would ignore the dependence within a cluster."
 )
+WEIGHT_REPLICATE: Final = (
+    "The p-values use the replicate variance of the design and an F reference on its degrees "
+    "of freedom, because independent redraws would ignore the sampling design."
+)
+WEIGHT_TWO_PHASE: Final = (
+    "The p-values use the chi-square reference of the augmented two-phase moment, whose "
+    "variance adds the phase-two sampling term to the indicator's, because the phase-two rows "
+    "alone do not stand for the cohort."
+)
+WEIGHT_CASE_CONTROL_BOOTSTRAP: Final = (
+    "The p-values use a bootstrap-t reference that resamples within the outcome strata, or "
+    "whole matched sets, because the case-control rows were sampled on the outcome."
+)
+WEIGHT_CASE_CONTROL_SANDWICH: Final = (
+    "The p-values use the chi-square reference of the stratified case-control sandwich, "
+    "because the case-control rows were sampled on the outcome."
+)
 WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
 WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -1769,6 +1786,10 @@ WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
         "chi_square_clustered": " by the chi-square reference",
         "chi_square_large": " by the chi-square reference above the redraw cap",
         "endpoint_redraw": " by {draws} endpoint redraws",
+        "replicate_f": " by the replicate F reference",
+        "chi_square_two_phase": " by the two-phase chi-square reference",
+        "case_control_bootstrap": " by {draws} case-control bootstrap-t replicates",
+        "case_control_sandwich": " by the case-control sandwich chi-square reference",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1777,6 +1798,10 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "chi_square_clustered": "chi-square, clustered",
         "chi_square_large": "chi-square, above the cap",
         "endpoint_redraw": "endpoint redraws",
+        "replicate_f": "replicate F",
+        "chi_square_two_phase": "chi-square, two-phase",
+        "case_control_bootstrap": "case-control bootstrap-t",
+        "case_control_sandwich": "chi-square, case-control sandwich",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
@@ -5334,8 +5359,40 @@ BALANCE_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "each arm indicator replaced by its score), with the null-form standard error; "
             "no draws or seed."
         ),
+        "replicate_t": (
+            "The reference is t on the replicate design's {df} degrees of freedom, centred at "
+            "the plug-in null mean (the difference with each arm indicator replaced by its "
+            "score), with the replicate variance of each row's residual from that mean; no "
+            "draws or seed."
+        ),
+        "normal_case_control": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score), with the case-control design's "
+            "stratified sandwich variance of each row's residual from that mean, over the "
+            "design's strata or matched sets; no draws or seed."
+        ),
+        "normal_two_phase": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score) moved by the phase-one augmentation, "
+            "with the two-phase variance: the cohort's null spread plus the phase-two sampling "
+            "variance; no draws or seed."
+        ),
     }
 )
+#: The family sentence of a table whose design band is descriptive.
+BALANCE_FAMILY_DESCRIPTIVE: Final = (
+    "Each band holds {level} of the design reference, a Bonferroni level of {alpha} over the "
+    "{family} rows with a finite difference and scale. No study has checked the band's size "
+    "under this design yet, so the band is descriptive and a difference outside it is not "
+    "called a finding."
+)
+#: The reading's added sentence on a table with descriptive design bands.
+BALANCE_DESCRIPTIVE_READING: Final = (
+    " {outside} of {family} differences after weighting lie outside their design bands, "
+    "which are descriptive."
+)
+#: The findings header cell of a table with descriptive design bands.
+BALANCE_FINDINGS_DESCRIPTIVE: Final = "none called (descriptive bands)"
 #: The reading's added sentence on a table with bands.
 BALANCE_TESTED_READING: Final = (
     " {findings} of {family} differences after weighting lie outside their null bands."
@@ -5662,6 +5719,12 @@ PLANNED_LEARNERS_TITLE: Final = "Learners"
 PLANNED_LEARNER_COLUMNS: Final = ("model", "learner")
 PLANNED_CANDIDATES_TITLE: Final = "Fits by candidate"
 PLANNED_CANDIDATE_COLUMNS: Final = ("candidate", "fits", "own CV folds")
+PLANNED_SEARCH_TITLE: Final = "Search work outside the learners"
+PLANNED_SEARCH_COLUMNS: Final = ("work", "count")
+PLANNED_SEARCH_PAIRS: Final = "{search}: candidate pairs"
+PLANNED_SEARCH_SOLVES: Final = "{search}: targeting solves"
+PLANNED_SEARCH_FITS: Final = "{search}: {mechanism} Newton fits"
+PLANNED_RANGE: Final = "{low} to {high}"
 PLANNED_UPPER_MARK: Final = "at most {fits}"
 SECTION_MULTIPLIERS: Final = "Where the counts come from"
 SECTION_PLANNED_NOTES: Final = "What the counts include"

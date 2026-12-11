@@ -42,6 +42,13 @@ because its alternating updates can stop before their limit of 50 rounds. Adapti
 bootstrap replicates, and folds where a regression target turns out constant give upper bounds for
 the same kind of reason. The `why` column of `plan.to_frame()` names the reason for each row.
 
+Some work trains no learner and so is not a fit. Collaborative TMLE of a risk curve searches
+pairs of treatment and censoring models, serially, and the search can dwarf the learner fits:
+days per horizon at 100,000 rows and 100 covariates. Its plan adds a table, "Search work outside
+the learners", with the pairs, the targeting solves and the model fits the search makes, and
+`plan.search_work` holds the same counts ([let the data choose the treatment and censoring
+models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)).
+
 If the fit would refuse your data or settings before training its first model, `planned_fits`
 raises the same error. To cut the count, use fewer outer folds, fewer inner folds, or a smaller
 library, as [Two fold layers](methods-learners.md#two-fold-layers) describes.
@@ -86,7 +93,8 @@ ensemble, so each of these is a lever:
   per-row numbers for each candidate, and rebuilds a candidate's fit when you read
   it. It keeps no fitted model, so a learner that stores its training data adds nothing per
   candidate. A `diagnostics` or `sensitivity` call rebuilds each candidate twice, and the same
-  call again is answered from the result's cache. `keep_fits=False` keeps only the estimates
+  call again is answered from the result's cache. Each candidate keeps its answers: after
+  `assess()`, about five columns of per-row numbers per candidate. `keep_fits=False` keeps only the estimates
   and the summary, so memory grows by one column of per-row numbers for each row of the table,
   which the p-value adjustment reads
   ([large runs](rank-exposures.md#large-runs)).

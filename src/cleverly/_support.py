@@ -2525,7 +2525,9 @@ def structural_key(
     data : LongitudinalData
         The prepared panel.
     cross_fitted : bool
-        Whether the outer split holds more than one fold.
+        Whether the outer split holds more than one fold.  A cross-fitted fit that combines
+        more than one split (``estimator.repeats``) reads the splitting
+        ``("cross_fitted", "repeated")``.
     has_regimens : bool
         Whether the fit declares static regimens.
     covariate_features : bool
@@ -2552,7 +2554,13 @@ def structural_key(
         missing=("complete",),
         treatment=levels,
         weighting=_weighting(data),
-        splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
+        splitting=(
+            ("cross_fitted", "repeated")
+            if cross_fitted and getattr(estimator, "repeats", 1) != 1
+            else ("cross_fitted",)
+            if cross_fitted
+            else ("in_sample",)
+        ),
         dependence="",
         qualifiers=frozenset(),
         options=(("covariate_features", bool(covariate_features)),),

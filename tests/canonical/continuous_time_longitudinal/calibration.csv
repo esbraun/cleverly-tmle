@@ -1,6 +1,6 @@
 cell,scenario,estimand,role,fits,coverage,coverage_ci_lower,coverage_ci_upper,se_ratio,se_ratio_ci_lower,se_ratio_ci_upper,meets_rule,reading,gated,passed
-calibration,day_cf,"ate_regimen[always vs never, cause1 @ t=20]",positive,3200,0.9475,0.9365034339953989,0.9571393204917343,0.9973506725526312,0.9652100741735216,1.0323160653180958,True,rule,True,True
-calibration,cont_cf,"ate_regimen[always vs never, cause1 @ t=20]",positive,3199,0.9534229446702095,0.9429735990321289,0.9624950525988023,1.0273003779989514,0.9955636127531197,1.060464762042505,True,rule,True,True
-shrunk_se,day_cf,"ate_regimen[always vs never, cause1 @ t=20]",control,3200,0.9075,0.8935361362891128,0.9202336336593548,0.8477480716697366,0.8200720889510186,0.8772548787492512,False,below the band,True,True
-shrunk_se,cont_cf,"ate_regimen[always vs never, cause1 @ t=20]",control,3199,0.9146608315098468,0.9011537493122757,0.9269149487311443,0.8732053212991088,0.8460996555620162,0.9012817356059923,False,below the band,True,True
-sparse_calibration,day_cf,"ate_regimen[always vs never, cause2 @ t=10]",reported,3200,0.949375,0.9385480742110609,0.9588385236637595,0.999222898789534,0.9678670888337559,1.0316317484815023,True,rule,False,True
+calibration,day_cf,"ate_regimen[always vs never, cause1 @ t=20]",positive,3200,0.9496875,0.9388892083243673,0.9591213605162182,1.00681552733211,0.9743264195989044,1.0414215532673496,True,rule,True,True
+calibration,cont_cf,"ate_regimen[always vs never, cause1 @ t=20]",positive,3200,0.9553125,0.9450486212992776,0.9641932617289652,1.036708408972355,1.0055909519733572,1.0693605952548517,True,rule,True,True
+shrunk_se,day_cf,"ate_regimen[always vs never, cause1 @ t=20]",control,3200,0.9103125,0.8965259277007886,0.9228600812953982,0.8557931982322936,0.8281896217993091,0.8853485489014981,False,below the band,True,True
+shrunk_se,cont_cf,"ate_regimen[always vs never, cause1 @ t=20]",control,3200,0.915625,0.9021839264225372,0.9278104859095123,0.8812021476265017,0.8537353576186671,0.9094558612300813,False,below the band,True,True
+sparse_calibration,day_cf,"ate_regimen[always vs never, cause2 @ t=10]",reported,3200,0.948125,0.9371845743261916,0.9577061312257722,0.9982860181725326,0.9673808840364987,1.0306522922567503,True,rule,False,True

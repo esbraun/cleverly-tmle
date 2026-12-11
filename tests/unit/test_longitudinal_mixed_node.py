@@ -515,11 +515,11 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "the joint learner's token block, not a node slot"
     ),
     ("learners/torch/transformer.py", "_at"): "a joint network's treatment head, not a node slot",
-    ("learners/torch/transformer.py", "TDTransformer.predict_panel"): (
-        "a joint network's treatment head, not a node slot"
-    ),
     ("learners/torch/transformer.py", "TDTransformer.joint_loss.loss"): (
         "a joint network's treatment head, not a node slot"
+    ),
+    ("learners/torch/transformer.py", "TDTransformer._fit_batches"): (
+        "the joint learner's token block, gathered per training batch, not a node slot"
     ),
     ("longitudinal/joint.py", "panel_tokens"): (
         "after its own refusal of every node that is not a binary categorical node"
@@ -562,7 +562,7 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/data.py", "LongitudinalData.followed_through"): "compares presence codes",
     ("longitudinal/data.py", "LongitudinalData.observed_labels"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.policy_frame"): "mixed branch first",
-    ("longitudinal/data.py", "LongitudinalData._arm_columns"): "mixed branch first",
+    ("longitudinal/data.py", "LongitudinalData._arm_blocks"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.history_width"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.encode_assignment"): "mixed branch first",
     ("longitudinal/estimator.py", "_observed_cumulative"): (
@@ -735,7 +735,7 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal/data.py", "LongitudinalData._declare_known"): "a mixed node is refused first",
     ("longitudinal/data.py", "LongitudinalData.encode_assignment"): "mixed branch first",
-    ("longitudinal/data.py", "LongitudinalData._arm_columns"): "mixed branch first",
+    ("longitudinal/data.py", "LongitudinalData._arm_blocks"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.history_width"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.observed_labels"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.policy_frame"): "mixed branch first",
@@ -781,6 +781,9 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("longitudinal/regimen.py", "_fitted_frame"): "mixed branch first, then the continuous one",
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/regimen.py", "_resolve_plan"): "a tilt at a mixed node is refused first",
+    ("longitudinal/sequential.py", "_arm_designs"): (
+        "reads levels only after node_kind(time) != 'categorical' returns early"
+    ),
     ("longitudinal/sequential.py", "_categorical_node"): "categorical node",
     ("longitudinal/sequential.py", "_check_policy_arm_support"): "categorical node guard",
     ("longitudinal/sequential.py", "_check_cell"): "categorical node guard",

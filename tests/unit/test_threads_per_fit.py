@@ -83,6 +83,13 @@ def _restore() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _no_inherited_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shares these tests expect divide the CPUs. An ``OMP_NUM_THREADS`` the test process
+    inherits is a budget that ``thread_share`` divides instead, so it is cleared here."""
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _needs_openmp() -> None:
     if _openmp() is None:  # pragma: no cover - every supported install loads scikit-learn's
         pytest.skip("no OpenMP pool visible to threadpoolctl")

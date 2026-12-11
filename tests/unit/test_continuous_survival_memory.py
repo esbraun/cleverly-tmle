@@ -25,7 +25,7 @@ import pandas as pd
 import pytest
 
 from cleverly import CausalStudy, RegimeContrast, TimeToEvent
-from cleverly.exceptions import CleverlyError, DataError, MethodConfigurationError
+from cleverly.exceptions import CleverlyError, MethodConfigurationError
 from cleverly.survival import (
     ContinuousSurvivalTMLE,
     CoxHazard,
@@ -393,7 +393,7 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
     """DR1, R7, X139: the Cox fits, the treatment selection and the hazards' scales.
 
     What the nuisance window allocates beyond the data the fit builds first is bounded by the
-    nuisance term and the fitted models it keeps, and the term is within a quarter of it once the
+    nuisance term and the fitted models it keeps, and the term is within half of it once the
     Cox design dominates and the window to the last target time holds most of follow-up (the
     fits read only that window, Fix-21).
     """
@@ -434,8 +434,13 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
     if covariates >= 20:
         # The Cox design dominates; at narrower designs the per-row vectors, counted at their
         # largest, take the slack.  The fitted models' baselines are all held only at the
-        # phase's end, after its peak, so the tightness reads the jobs' term.
-        assert term <= 1.25 * grown
+        # phase's end, after its peak, so the tightness reads the jobs' term.  X171-F8 streams
+        # the Cox event-time means (``cox._zbar_blocks``), so the fit no longer holds its
+        # (events, d) mean array: the growth fell from 8,225,007 to 7,302,708 bytes at 60
+        # covariates and from 2,118,009 to 1,919,088 cross-fitted at 20 (term 10,208,000 and
+        # 2,582,560; ratios 1.24 and 1.22 before, 1.40 and 1.35 after).  The shared term is left
+        # as it was, a safe bound for every engine that uses it, and the tightness widens to 1.5.
+        assert term <= 1.5 * grown
         # Mutation controls: without the Cox fit's (n, d) design arrays the term misses what
         # the window grew by, and the (n, d, d) arrays the guard modelled before X139
         # overshoot it many times.
@@ -447,11 +452,11 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
         # within 2.5 times the growth.  The growth of the one-covariate treatment fit depends on
         # what the process already holds: 303,000 bytes in a fresh 3.13 process, 297,465 after
         # the rest of this module, and 278,967 on a 3.11 CI worker (term 640,000, ratios 2.11,
-        # 2.15 and 2.29), so the earlier 2.25 failed on worker state alone.  A control that the budget misses the growth without
-        # those vectors held on all follow-up by 4 to 11 kB (306,880 < 317,999 and
-        # 370,880 < 374,879 bytes); on the window (Fix-21) the fits grow less (305,051 and
-        # 332,369), so the budget without the vectors covers the growth and no fixture here
-        # separates them.  The baselines' control above stays; narrow designs have no witness
+        # 2.15 and 2.29), so the earlier 2.25 failed on worker state alone.  A control that the
+        # budget misses the growth without those vectors held on all follow-up by 4 to 11 kB
+        # (306,880 < 317,999 and 370,880 < 374,879 bytes); on the window (Fix-21) the fits grow
+        # less (305,051 and 332,369), so the budget without the vectors covers the growth and no
+        # fixture here separates them.  The baselines' control above stays; narrow designs have no witness
         # for the vectors term.
         assert term <= 2.5 * grown
 
@@ -760,7 +765,7 @@ def test_the_default_budget_reads_the_available_memory(monkeypatch: pytest.Monke
 
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "1"])
 def test_the_budget_is_a_positive_integer(value: Any) -> None:
-    with pytest.raises(DataError, match="max_memory_bytes"):
+    with pytest.raises(MethodConfigurationError, match="max_memory_bytes"):
         _estimator(max_memory_bytes=value)
 
 

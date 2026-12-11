@@ -344,6 +344,12 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "positive and finite, so a zero or non-finite one is a malformed layout passed to the "
     "private pass, not a composition the library declines",
     (
+        "src/cleverly/sensitivity/_balance_bands.py",
+        "and a survey design's bands use the design variance instead",
+    ): "balance draws= malformed argument (X132 designs): on a fit drawn by design the band "
+    "is the design variance, so draws= takes only None or 0 there, as on a clustered fit; a "
+    "positive count is outside the argument's domain, and the table still prints",
+    (
         "src/cleverly/validation/simulation.py",
         "is not a replication outcome that DirectoryCheckpoint wrote",
     ): "DirectoryCheckpoint malformed input (X178): a file in the checkpoint directory that "

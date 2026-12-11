@@ -58,6 +58,10 @@ CHUNK_CELLS: Final = 2**18
 LADDER: Final = 4
 #: The share of the memory available that kept blocks may take under the default budget.
 RESIDENT_SHARE: Final = 0.75
+#: The most the kept blocks may take under the default budget, whatever the memory available:
+#: the default cache is the smaller of this and :data:`RESIDENT_SHARE` of the memory available,
+#: and never less than the walk's streamed peak.  It bounds the cache only and refuses no fit.
+DEFAULT_RESIDENT_CEILING: Final = 2 * 1024**3
 #: A bound on a step's increment at a time the reduced grid drops, above which the increment is
 #: computed exactly on the full grid: ``exp`` overflows above about 709.78.
 OVERFLOW_BOUND: Final = 700.0

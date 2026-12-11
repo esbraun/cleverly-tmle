@@ -95,6 +95,7 @@ from .separable import split_separable
 from .sequential import Mechanism, NodeBound, RegimenFit
 
 if TYPE_CHECKING:
+    from .._planned_fits import PlanBuilder
     from .._summary import Detail, Summary
 
 __all__ = [
@@ -1899,6 +1900,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         learners: dict[str, Any],
         counter: Any,
         add: Callable[..., None],
+        builder: PlanBuilder,
     ) -> None:
         """The fits of :meth:`_hazard_block`: the mechanism and the initial hazards.
 
@@ -1923,10 +1925,12 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             Counts each fit.
         add : callable
             Adds a count to the record.
+        builder : PlanBuilder
+            The record; the drift correction runs no search.
         """
         if not self.guard:
             super()._plan_hazard_block(
-                state, mechanism_plans, plans, levels, folds, learners, counter, add
+                state, mechanism_plans, plans, levels, folds, learners, counter, add, builder
             )
             return
         self._plan_mechanism(state.prepared, mechanism_plans, 0, folds, learners, counter, add)

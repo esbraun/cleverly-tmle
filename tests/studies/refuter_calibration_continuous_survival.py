@@ -46,16 +46,19 @@ computes the clever covariate without cancellation, so that reason no longer bin
 registered coefficients stand until the design is revisited. The design test checks both facts
 from the exact law.
 
-**Size cells** (``refuter_size``, 8 cells). 600 trials on the size law. Each trial draws one
+**Size cells** (``refuter_size``, 8 cells). 1,000 trials on the size law. Each trial draws one
 sample, fits it once, and runs one placebo test and one subset test of 20 refits each. All eight
 readings of a trial come from those 41 fits: the four :func:`~cleverly.validation.refute` calls of
 a trial share one seed, so they draw the same permutations and subsets, and :func:`shared_refits`
-fits each perturbed sample once. A reading passes when it rejects in at most 68 trials, the largest
-count whose 99% Clopper-Pearson upper endpoint (0.1506) stays under the ceiling of the X82 rule's
-17 of 200 (0.1517, midway between the endpoints at 17 and 18 of 200). The
+fits each perturbed sample once. A reading passes when it rejects in at most 122 trials, the
+largest count whose 99% Clopper-Pearson upper endpoint (0.1510) stays under the ceiling of the X82
+rule's 17 of 200 (0.1517, midway between the endpoints at 17 and 18 of 200). The
 tolerated size is larger than the X82 count's: at a true rejection rate of 0.10 a cell passes with
-probability 0.875 (0.285 at 17 of 200). The 200-trial pilot sized the count: its predictive family
-pass reads 0.39 at 200 trials, 0.82 at 400 and 0.92 at 600.
+probability 0.990 (0.285 at 17 of 200). The first declared run's 600 size trials sized the count
+for the Fix-21 rerun, as the pilot of the plan's rule (the smallest multiple of 200 trials whose
+predictive family pass reaches 0.90): it reads 0.72 at 600 trials, 0.86 at 800, 0.91 at 1,000 and
+0.95 at 1,200. The 200-trial pilot had sized the first run at 600 (0.39 at 200, 0.82 at 400 and
+0.92 at 600). Trials 0 to 599 keep their seeds, which depend on the trial alone.
 
 **Power cells** (``refuter_power``, 12 cells). A power reading passes when it detects its
 defect in at least 38 of 50 trials.
@@ -91,8 +94,8 @@ law, and the ranges of its event count and event share; a registry row licensed 
 covers that configuration and that event-share range.
 
 **Pending.** :data:`DECLARATION_PENDING` names any pre-run gate the pilot leaves short; a
-declared run is refused until it is empty. It is empty: the 200-trial pilot after X6 part A
-lost no trial and reads a family pass of 0.92 at 600 trials.
+declared run is refused until it is empty. It is empty: the first declared run's 600 size
+trials read a family pass of 0.91 at 1,000 trials.
 
 **Red reading** (declared before the run). A size red is a defect suspect until diagnosed. A red
 with no defect goes to reporting with an owner, and the rule's registry row stays descriptive.
@@ -141,12 +144,12 @@ SUBSET_FRACTION = 0.7
 #: The placebo draw every placebo reading of this study ran: ``refute``'s default, which
 #: permutes the recorded treatment column. The registry rows cover this draw only.
 PLACEBO_DRAW: Final = "permute"
-SIZE_TRIALS = 600
+SIZE_TRIALS = 1_000
 POWER_TRIALS = 50
 #: Trials per reporting cell.
 REPORTING_TRIALS = 100
 #: A size reading passes at no more than this many rejections in :data:`SIZE_TRIALS`.
-SIZE_MAX_REJECTIONS = 68
+SIZE_MAX_REJECTIONS = 122
 #: A power reading passes at no fewer than this many detections in :data:`POWER_TRIALS`.
 POWER_MIN_DETECTIONS = 38
 #: The level every rule reads.

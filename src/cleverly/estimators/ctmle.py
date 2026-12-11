@@ -2641,7 +2641,12 @@ default="greedy"
         if self.strategy != "oat" and self.oat_design is not None:
             raise ValueError(f"oat_design= only applies to strategy='oat', not {self.strategy!r}")
         if self.selection_folds < 2:
-            raise ValueError(f"selection_folds must be at least 2; got {self.selection_folds}")
+            raise MethodConfigurationError(
+                f"selection_folds must be at least 2; got {self.selection_folds}.",
+                alternative=(
+                    "Pass selection_folds=5 (the default) or another integer of at least 2."
+                ),
+            )
         if self.selection_inner_folds < 2:
             raise ValueError(
                 f"selection_inner_folds must be at least 2; got {self.selection_inner_folds}"
@@ -2833,10 +2838,11 @@ default="greedy"
             )
         declared = _declared_fold_count(self.selection_split)
         if declared is not None and declared != self.selection_folds:
-            raise ValueError(
+            raise MethodConfigurationError(
                 f"selection_split= declares {declared} folds, and selection_folds= is "
                 f"{self.selection_folds}. The two must agree, so that the fit records the "
-                f"number of folds it used. Pass selection_folds={declared} with this split"
+                "number of folds it used.",
+                alternative=f"Pass selection_folds={declared} with this split.",
             )
 
     def _has_arrays(self) -> bool:

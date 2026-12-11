@@ -11,6 +11,11 @@ Usage, from the repository root::
     python -m tests.canonical.continuous_survival_concrete.run_phase --output SCRATCH --publish
 
 ``SCRATCH`` is a directory outside the repository; a rerun with the same directory resumes.
+The directory's ``run.json`` holds the resume key: the draws' seeds, the declaration, the
+replicate count, the carried manifest (below) and the repository state that the shared driver
+keys on (:func:`tests.canonical.regenerate.git_state`: ``HEAD``, and the digest of a dirty
+tree).  A scratch written by another commit or another tree is refused, so its checkpointed
+cleverly fits can never stand in for the current code's.
 The run writes the draws, fits the cleverly side (``--jobs`` processes, each fit
 single-threaded), builds ``cleverly-concrete:1.0.5`` from ``tests/canonical/concrete`` and runs
 ``run_concrete.R`` in it (``--r-cores`` workers; the harness checkpoints each replicate under
@@ -18,6 +23,24 @@ single-threaded), builds ``cleverly-concrete:1.0.5`` from ``tests/canonical/conc
 ``SCRATCH/artifacts``.  ``--publish`` copies them into this directory, where
 ``tests/unit/test_continuous_survival_concrete.py`` replays them.  ``--replicates`` below the
 declared count is a smoke run, which ``--publish`` refuses.
+
+``--carry-reference SHA`` refits the cleverly side alone and carries the ``concrete`` side from
+the committed run, for a change that moves only the cleverly fits (the Fix-21 rerun of
+``tests/canonical/reruns-pending.md``)::
+
+    python -m tests.canonical.continuous_survival_concrete.run_phase --output SCRATCH \
+        --carry-reference 00847e64d03ce17f1d9bb9f3bd559380008ca51c1593dfc47416c94b63915233 --publish
+
+The committed ``manifest.json`` must have the digest ``SHA``, every artifact it names must have
+its recorded digest, and its declaration and reference-source digests, and its digests of the
+modules that write the draws (``continuous_survival_law.py`` and
+``continuous_survival_concrete.py``), must equal the current ones; otherwise the run refuses before it draws anything.  The run then takes the ``concrete``
+rows of the committed ``replicates.parquet`` and the ``concrete`` records of the committed
+``failures.csv``, and writes the committed ``generated_with.reference`` block into the new
+manifest with ``carried_from`` set to ``SHA``.  It builds no image and runs no container, so ``--r-cores`` is refused with it.
+Carrying is valid only while the R inputs are unchanged: the draws and the R seeds are fixed per
+cell and replicate, so ``concrete`` would fit the same rows again.  ``--output`` is still a new,
+empty directory.
 """
 
 from __future__ import annotations
@@ -34,13 +57,14 @@ from typing import Any
 import joblib
 import pandas as pd
 
-from tests.canonical.regenerate import Reference, failures_path, image_content
+from tests.canonical.regenerate import Reference, failures_path, git_state, image_content
 from tests.parallel import available_cores
 from tests.studies import continuous_survival_concrete as phase
 from tests.studies.evidence.manifest import (
     NEWLINE,
     hashes,
     provenance,
+    read_rows,
     reference_hashes,
     write_csv,
     write_rows,
@@ -64,12 +88,25 @@ REFERENCE = Reference(
 )
 
 
+#: The modules that write the draws ``concrete`` fits.  A carry refuses unless the carried
+#: manifest's ``study_module_sha256`` holds their current digests, so an edit to the law can
+#: never pair new cleverly fits with ``concrete`` rows from other draws.
+DRAW_MODULES = (
+    "tests/studies/continuous_survival_law.py",
+    "tests/studies/continuous_survival_concrete.py",
+)
+
 #: The run configuration a scratch directory holds, written by its first run.
 CONFIGURATION = "run.json"
 
 
-def configuration(replicates: int) -> dict[str, Any]:
-    """What a scratch directory's draws, seeds and declaration are, for the resume check."""
+def configuration(replicates: int, carried: str | None = None) -> dict[str, Any]:
+    """The resume key: what a scratch directory's draws, seeds, declaration and code are.
+
+    ``carried`` is the digest of the committed manifest whose ``concrete`` side the run carries,
+    or ``None`` for a run of the reference.  ``code`` is the repository state the shared driver
+    keys on, so a scratch from another commit, or another dirty tree, is refused.
+    """
 
     def digest(values: Any) -> str:
         return hashlib.sha256(json.dumps(values, sort_keys=True).encode("utf-8")).hexdigest()
@@ -81,13 +118,15 @@ def configuration(replicates: int) -> dict[str, Any]:
         ),
         "group_seeds_sha256": digest([phase.group_seed(r) for r in range(replicates)]),
         "declaration_sha256": digest(phase.declaration()),
+        "carried_reference": carried,
+        "code": git_state(),
     }
 
 
-def claim(scratch: Path, replicates: int) -> None:
+def claim(scratch: Path, replicates: int, carried: str | None = None) -> None:
     """Record the run in ``scratch``, or refuse a scratch written by another configuration."""
     path = scratch / CONFIGURATION
-    wanted = configuration(replicates)
+    wanted = configuration(replicates, carried)
     if path.exists():
         held = json.loads(path.read_text(encoding="utf-8"))
         if held != wanted:
@@ -201,8 +240,87 @@ def run_reference(scratch: Path, cores: int) -> tuple[pd.DataFrame, pd.DataFrame
     return rows, failures
 
 
-def publish(scratch: Path, rows: pd.DataFrame, failures: pd.DataFrame, cores: int) -> Path:
-    """The phase's artifacts and manifest, under ``SCRATCH/artifacts``."""
+def carry_reference(
+    sha: str, replicates: int, directory: Path = HERE
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """The ``concrete`` rows, failures and reference block of the committed run ``sha``.
+
+    Refuses unless ``directory/manifest.json`` has the digest ``sha``, every artifact it names
+    has its recorded digest, and its declaration, reference-source and :data:`DRAW_MODULES`
+    digests equal the current ones.  The rows and failures of replicates at or above ``replicates`` are left out, so a
+    smoke run carries the prefix it fits.
+    """
+    path = directory / "manifest.json"
+    if not path.exists():
+        raise SystemExit(f"--carry-reference: {path} does not exist")
+    found = hashlib.sha256(path.read_bytes()).hexdigest()
+    if found != sha:
+        raise SystemExit(
+            f"--carry-reference: {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path} "
+            f"has sha256 {found}, not {sha}; the committed run is not the one named"
+        )
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    for name, digest in manifest["sha256"].items():
+        if hashlib.sha256((directory / name).read_bytes()).hexdigest() != digest:
+            raise SystemExit(f"--carry-reference: {name} does not match the carried manifest")
+    if manifest["declaration"] != json.loads(json.dumps(phase.declaration())):
+        raise SystemExit("--carry-reference: the phase's declaration changed since the carried run")
+    current = reference_hashes(ROOT / name for name in phase.REFERENCE_SOURCES)
+    if manifest["reference_sha256"] != current:
+        changed = sorted(
+            name for name in current if manifest["reference_sha256"].get(name) != current[name]
+        )
+        raise SystemExit(
+            f"--carry-reference: the reference sources changed since the carried run ({changed}); "
+            "run the reference instead"
+        )
+    recorded_modules = manifest.get("study_module_sha256", {})
+    moved = [
+        name
+        for name in DRAW_MODULES
+        if recorded_modules.get(name) != hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+    ]
+    if moved:
+        raise SystemExit(
+            f"--carry-reference: {', '.join(moved)} changed since the carried run, so the "
+            "current draws need not be the ones concrete fitted; run the reference instead"
+        )
+    rows = read_rows(directory / "replicates.parquet")
+    rows = rows[(rows["implementation"] == phase.REFERENCE) & (rows["replicate"] < replicates)]
+    failures = pd.DataFrame()
+    if "failures.csv" in manifest["sha256"]:
+        recorded = pd.read_csv(directory / "failures.csv")
+        recorded = recorded[recorded["implementation"] == phase.REFERENCE]
+        inside = [
+            all(int(r) < replicates for r in str(value).split(";"))
+            for value in recorded["replicates"]
+        ]
+        failures = recorded[inside].reset_index(drop=True)
+    block = {**manifest["generated_with"]["reference"], "carried_from": sha}
+    return rows.loc[:, list(phase.PHASE_COLUMNS)].reset_index(drop=True), failures, block
+
+
+def live_reference(scratch: Path, cores: int) -> dict[str, Any]:
+    """The ``generated_with.reference`` block of a run that ran ``concrete`` itself."""
+    versions_file = scratch / "concrete-versions.txt"
+    return {
+        **phase.declaration()["reference"],
+        "image_content": image_content(phase.IMAGE),
+        "versions": (
+            versions_file.read_text(encoding="utf-8").splitlines() if versions_file.exists() else []
+        ),
+        "r_cores": cores,
+    }
+
+
+def publish(
+    scratch: Path, rows: pd.DataFrame, failures: pd.DataFrame, reference: dict[str, Any]
+) -> Path:
+    """The phase's artifacts and manifest, under ``SCRATCH/artifacts``.
+
+    ``reference`` is the ``generated_with.reference`` block: :func:`live_reference`'s, or the
+    carried one of :func:`carry_reference`.
+    """
     artifacts = scratch / "artifacts"
     shutil.rmtree(artifacts, ignore_errors=True)
     artifacts.mkdir()
@@ -214,21 +332,11 @@ def publish(scratch: Path, rows: pd.DataFrame, failures: pd.DataFrame, cores: in
     if len(failures):
         write_csv(failures, artifacts / "failures.csv")
         written.append(artifacts / "failures.csv")
-    versions_file = scratch / "concrete-versions.txt"
     manifest: dict[str, Any] = {
         "declaration": dict(phase.declaration()),
         "generated_with": {
             "subject": {"implementation": phase.SUBJECT, **provenance()},
-            "reference": {
-                **phase.declaration()["reference"],
-                "image_content": image_content(phase.IMAGE),
-                "versions": (
-                    versions_file.read_text(encoding="utf-8").splitlines()
-                    if versions_file.exists()
-                    else []
-                ),
-                "r_cores": cores,
-            },
+            "reference": reference,
         },
         "reference_sha256": reference_hashes(ROOT / name for name in phase.REFERENCE_SOURCES),
         "study_module_sha256": {
@@ -245,27 +353,42 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=max(1, available_cores() - 1))
-    parser.add_argument("--r-cores", type=int, default=max(1, available_cores() - 1))
+    parser.add_argument("--r-cores", type=int, help="concrete's workers (default: cores - 1)")
     parser.add_argument("--replicates", type=int, default=phase.REPLICATES)
     parser.add_argument("--publish", action="store_true")
+    parser.add_argument(
+        "--carry-reference",
+        metavar="SHA256",
+        help="carry the concrete side from the committed run whose manifest has this sha256",
+    )
     options = parser.parse_args(argv)
+    if options.carry_reference is not None and options.r_cores is not None:
+        parser.error("--r-cores runs concrete, which --carry-reference does not")
+    if options.r_cores is None:
+        options.r_cores = max(1, available_cores() - 1)
     scratch = options.output.resolve()
     if scratch.is_relative_to(ROOT.resolve()):
         parser.error("--output is a scratch directory outside the repository")
     if options.publish and options.replicates != phase.REPLICATES:
         parser.error(f"a published run fits the declared {phase.REPLICATES} replicates")
+    carried = options.carry_reference
+    if carried is not None:
+        # Before anything is drawn or fitted, and before --publish can replace the committed run.
+        reference_rows, reference_failures, reference = carry_reference(carried, options.replicates)
     scratch.mkdir(parents=True, exist_ok=True)
-    claim(scratch, options.replicates)
+    claim(scratch, options.replicates, carried)
     write_inputs(scratch, options.replicates)
     python_rows, python_failures = fit_python(scratch, options.replicates, options.jobs)
-    reference_rows, reference_failures = run_reference(scratch, options.r_cores)
+    if carried is None:
+        reference_rows, reference_failures = run_reference(scratch, options.r_cores)
+        reference = live_reference(scratch, options.r_cores)
     rows = pd.concat([python_rows, reference_rows], ignore_index=True)
     rows = rows.sort_values(["scenario", "replicate", "implementation", "estimand"], kind="stable")
     failures = pd.concat([python_failures, reference_failures], ignore_index=True)
     gaps = coverage_gaps(rows, failures, options.replicates)
     if gaps:
         raise SystemExit(f"{len(gaps)} declared fits have neither rows nor a failure: {gaps[:10]}")
-    artifacts = publish(scratch, rows.reset_index(drop=True), failures, options.r_cores)
+    artifacts = publish(scratch, rows.reset_index(drop=True), failures, reference)
     print(phase.tables(rows)["verdicts.csv"].to_string(index=False))
     if options.publish:
         # A file an earlier publish left (a failures.csv, say) must not outlive this one.

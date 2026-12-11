@@ -644,7 +644,7 @@ class TestProbe:
         probe = tokens.subset(units)
         types_, nodes = transformer_module.token_layout(probe.n_nodes)
         values = torch.as_tensor(
-            learner._standardized(probe.values, probe.visible), dtype=torch.float32
+            learner._standardized(probe.padded(), probe.visible), dtype=torch.float32
         )
         attention = torch.as_tensor(
             transformer_module.attention_mask(probe.visible), dtype=torch.bool
@@ -662,7 +662,7 @@ class TestProbe:
             tokens, visible=tokens.visible | ~np.isin(np.arange(tokens.n), masked[:3])[:, None]
         )
         units = transformer_module._probe_units(
-            torch, rare, followers, torch.Generator().manual_seed(0)
+            torch, rare, np.arange(rare.n), followers, torch.Generator().manual_seed(0)
         )
         assert np.isin(units, masked[:3]).sum() >= 2
 
@@ -678,7 +678,7 @@ class TestProbe:
         uncensored[censored] = tokens.uncensored[censored]
         rare = dataclasses.replace(tokens, event=event, uncensored=uncensored)
         units = transformer_module._probe_units(
-            torch, rare, followers, torch.Generator().manual_seed(0)
+            torch, rare, np.arange(rare.n), followers, torch.Generator().manual_seed(0)
         )
         assert np.isin(units, events).sum() >= 2
         assert np.isin(units, censored).sum() >= 2
@@ -709,7 +709,7 @@ class TestProbe:
     def test_the_probe_batch_holds_every_stratum(self) -> None:
         tokens, followers, _ = _panel()
         units = transformer_module._probe_units(
-            torch, tokens, followers, torch.Generator().manual_seed(0)
+            torch, tokens, np.arange(tokens.n), followers, torch.Generator().manual_seed(0)
         )
         assert len(units) == transformer_module.PROBE_UNITS
         strata = [
@@ -736,9 +736,10 @@ class TestReadPositions:
         rows = np.flatnonzero(tokens.visible[:, outcome_position(node)])[:20]
         before = fitted.predict_heads(tokens.subset(rows))
         late_outcome = tokens.subset(rows)
-        late_outcome.values[:, outcome_position(node)] += 3.0
+        # The node's scalar block holds its treatment, censoring and outcome tokens' values.
+        late_outcome.scalars[:, 3 * (node - 1) + 2] += 3.0
         late_treatment = tokens.subset(rows)
-        late_treatment.values[:, treatment_position(node)] += 3.0
+        late_treatment.scalars[:, 3 * (node - 1)] += 3.0
         outcome_moved = fitted.predict_heads(late_outcome)
         treatment_moved = fitted.predict_heads(late_treatment)
         # The sequential mean at C_t reads nothing of Y_t, and the treatment head at L_t
@@ -787,8 +788,8 @@ class _Positional(nn.Module):
 
 def _spec(tokens: Any) -> JointSpec:
     return JointSpec(
-        token_width=tokens.values.shape[2],
-        n_tokens=tokens.values.shape[1],
+        token_width=tokens.token_width,
+        n_tokens=tokens.length,
         n_nodes=NODES,
         n_regimens=2,
         n_horizons=len(HORIZONS),
@@ -803,7 +804,8 @@ def _tensors(learner: TDTransformer, counterfactual: Any = None) -> list[Any]:
     """The training tensors; ``counterfactual(tokens, arms)`` replaces the regimen pass."""
     tokens, followers, arms = _panel()
     learner.centre_, learner.scale_ = transformer_module._token_scale(tokens, np.ones(tokens.n))
-    tensors = list(learner._fit_tensors(torch, tokens, followers, arms))
+    every = np.arange(tokens.n)
+    tensors = learner._fit_batches(torch, tokens, every, followers, arms)(every)
     if counterfactual is not None:
         passes = [
             learner._standardized(counterfactual(tokens, arms[r]), tokens.visible)
@@ -829,7 +831,7 @@ def _softplus(x: float) -> float:
 
 def _only_arms(tokens: Any, arms: np.ndarray) -> np.ndarray:
     """The regimen pass with only the treatment tokens set to the arms."""
-    values = np.array(tokens.values, dtype=float, copy=True)
+    values = tokens.padded()
     for t in range(1, NODES + 1):
         values[:, treatment_position(t), 0] = arms[:, t - 1]
     return values
@@ -837,7 +839,7 @@ def _only_arms(tokens: Any, arms: np.ndarray) -> np.ndarray:
 
 def _only_observed(tokens: Any, arms: np.ndarray) -> np.ndarray:
     """The regimen pass with only the censoring tokens set to "still observed"."""
-    values = np.array(tokens.values, dtype=float, copy=True)
+    values = tokens.padded()
     for t in range(1, NODES + 1):
         values[:, censoring_position(t), 0] = 1.0
     return values
@@ -956,7 +958,7 @@ class TestLoss:
     def test_the_target_reads_the_regimen_pass(self) -> None:
         learner = TDTransformer(**SMALL, alpha=0.0, beta=0.0, module=_default_module)
         right = _loss_terms(learner)
-        wrong = _loss_terms(learner, counterfactual=lambda tokens, arms: tokens.values)
+        wrong = _loss_terms(learner, counterfactual=lambda tokens, arms: tokens.padded())
         assert np.max(np.abs(right - wrong)) > 1e-4
 
 

@@ -107,7 +107,7 @@ def _structural(keep: bool, jobs: int) -> Any:
 
     from .test_structural_nested_mean import GLMS, REGIMENS, SIM, _simulated
 
-    estimator = StructuralNestedMean(REGIMENS, **GLMS, n_folds=3, keep_learners=keep, n_jobs=jobs)
+    estimator = StructuralNestedMean(REGIMENS, **GLMS, n_folds=5, keep_learners=keep, n_jobs=jobs)
     return estimator.fit(_simulated(), **SIM)
 
 

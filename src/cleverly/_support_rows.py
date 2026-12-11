@@ -6640,6 +6640,8 @@ def _structural_rows() -> list[SupportRow]:
         "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
         "does not vanish at n = 512,000 in an earlier draft of the study.",
         "The EconML DynamicDML comparator runs are pending.",
+        "Single-split fits use five or more folds; two-fold single-split intervals "
+        "under-cover (measured).",
     )
 
     def row(

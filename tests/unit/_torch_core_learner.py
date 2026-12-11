@@ -150,7 +150,7 @@ class CoreRegressor(RegressorMixin, BaseEstimator):  # numpydoc ignore=PR01
                     torch,
                     module,
                     loss,
-                    (inputs, labels),
+                    lambda rows: [inputs[rows], labels[rows]],
                     tensor_weights,
                     train_rows=train_rows,
                     validation_rows=validation_rows,
@@ -209,7 +209,7 @@ class CoreRegressor(RegressorMixin, BaseEstimator):  # numpydoc ignore=PR01
             return mini_batch_loss(loss(module, batch), weights[rows], mean_weight)
 
         data = TrainingData(
-            tensors=tensors,
+            batch=lambda rows: [tensor[rows] for tensor in tensors],
             weights=weights,
             train_rows=index,
             validation_rows=torch.as_tensor(validation_rows, dtype=torch.long),

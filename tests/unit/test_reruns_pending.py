@@ -8,12 +8,14 @@ grid and the runtime limits cannot stay behind or appear without a row.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import re
 from pathlib import Path
 
 import pytest
 
+import cleverly._reruns_pending as reruns_pending_module
 from cleverly._reruns_pending import RERUNS_PENDING, pending_limits
 from cleverly.survival.longitudinal_result import (
     LONGITUDINAL_DEFAULTS,
@@ -57,12 +59,7 @@ FIXES = ("order", "fix", "owners or item")
 #: Pages that state the ledger's rules rather than cite a listed study.
 RULE_PAGES = frozenset({DOCS / "development" / "method-benchmarking.md"})
 #: Pages that link a listed study's page and need no label, each with the reason.
-EXEMPT: dict[str, str] = {
-    "roadmap.md": "contributor page; fix 5 owns and links the reruns; its X6 and X130 rows quote "
-    "the pre-window runs",
-    "roadmap-delivered.md": "a history of delivered items, true of the runs it names",
-    "references.md": "a bibliography entry that names the study, with no result",
-}
+EXEMPT: dict[str, str] = {}
 ROWS = tuple(pending().values())
 
 
@@ -253,7 +250,17 @@ def test_each_rerun_pending_paragraph_names_listed_studies_only() -> None:
 
 def test_a_regenerated_manifest_fails_its_row(tmp_path: Path) -> None:
     """The pin is what retires a row, so a moved manifest must read as not current."""
-    entry = ROWS[0]
+    # A row pinned to a committed manifest as it stands, so the check runs with the ledger empty.
+    study = "continuous_survival_bootstrap_cross_fitted"
+    committed = ROOT / "tests" / "canonical" / study / "manifest.json"
+    entry = Pending(
+        manifest=study,
+        sha256=hashlib.sha256(committed.read_bytes()).hexdigest(),
+        document="continuous-survival-bootstrap-cross-fitted.md",
+        anchor="continuous-time-survival-full-refit-bootstrap-cross-fitted",
+        moved="a witness row",
+        owner="fix 5",
+    )
     copy = tmp_path / "manifest.json"
     copy.write_bytes(entry.path.read_bytes() + b"\n")
 
@@ -334,14 +341,25 @@ def test_an_experimental_label_states_the_pending_rerun_of_the_study_it_quotes()
     assert set(pending_limits((CONTINUOUS_SURVIVAL_STUDY,))) <= set(support.limits)
 
 
-def test_a_licensed_verdict_from_a_listed_study_states_the_pending_rerun() -> None:
-    rows = [
-        row
-        for row in _interpretation.VERDICT_EVIDENCE
-        if row.study and row.study[0] in RERUNS_PENDING
-    ]
-    assert rows, "no verdict row names a listed study, so this test reads nothing"
+def test_a_licensed_verdict_from_a_listed_study_states_the_pending_rerun(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # No verdict row may cite a listed study at a given moment (the Fix-21 reruns cleared the
+    # last one), so the check also lists the first verdict row's study for its own duration: the
+    # wiring from the list to the licensed sentence is read whether or not a row is pending.
+    cited = [row for row in _interpretation.VERDICT_EVIDENCE if row.study]
+    assert cited, "no verdict row names a study, so this test reads nothing"
+    if not any(row.study[0] in RERUNS_PENDING for row in cited):
+        monkeypatch.setattr(
+            reruns_pending_module,
+            "RERUNS_PENDING",
+            {**RERUNS_PENDING, cited[0].study[0]: "a witness change"},
+        )
+    listed = reruns_pending_module.RERUNS_PENDING
+    rows = [row for row in cited if row.study[0] in listed]
+    assert rows
     for row in rows:
+        assert pending_limits(row.study[:1])
         reading = _interpretation.resolve(row.instrument, row.rule, None, evidence=[_always(row)])
         assert reading.licensed
         assert reading.sentence.startswith(row.sentence)
@@ -349,7 +367,7 @@ def test_a_licensed_verdict_from_a_listed_study_states_the_pending_rerun() -> No
     other = next(
         row
         for row in _interpretation.VERDICT_EVIDENCE
-        if row.study and row.study[0] not in RERUNS_PENDING and row.rung in ("L2", "L3")
+        if row.study and row.study[0] not in listed and row.rung in ("L2", "L3")
     )
     assert (
         _interpretation.resolve(

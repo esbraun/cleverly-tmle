@@ -269,22 +269,22 @@ def check_max_memory_bytes(value: Any, *, name: str = "max_memory_bytes") -> int
 
     Raises
     ------
-    DataError
-        For any other value.
+    MethodConfigurationError
+        For any other value: the budget is a setting, not a property of the data.
     """
-    from ..exceptions import DataError
+    from ..exceptions import MethodConfigurationError
 
     if value is None:
         return None
     message = f"{name} must be a positive integer or None; got {value!r}"
     if isinstance(value, bool):
-        raise DataError(message)
+        raise MethodConfigurationError(message)
     try:
         budget = operator.index(value)
     except TypeError:
-        raise DataError(message) from None
+        raise MethodConfigurationError(message) from None
     if budget <= 0:
-        raise DataError(message)
+        raise MethodConfigurationError(message)
     return int(budget)
 
 

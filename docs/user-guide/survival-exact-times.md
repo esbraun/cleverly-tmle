@@ -85,16 +85,6 @@ with one and with three kinds of event. The
 share in the table counts every observed event of any kind together, and leaves out people who
 left follow-up.
 
-**Rerun pending.** The [first](../technical-reference/method-evidence/continuous-time-survival.md),
-[second](../technical-reference/method-evidence/continuous-survival-variance.md) and
-[third](../technical-reference/method-evidence/continuous-survival-causes.md) studies, and the
-[refutation](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md) and
-[restricted-mean](../technical-reference/method-evidence/continuous-survival-functionals.md) studies
-below, ran before a fix to how the models of each event's rate and of leaving follow-up use the
-data: they are now fitted only up to the last time point you ask about. Each is being rerun on the
-fixed models ([list of
-reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
-
 | the fit, with the default settings | an estimate reads `supported` when |
 | --- | --- |
 | two kinds of event, `cross_fit=True` | n is at least 500, 40% to 85% of the events have happened by its time, and its interval does not lean on a few people (its `variance_rel_sd` is at most 0.246) |
@@ -151,7 +141,7 @@ count before you start. A [refutation study](../technical-reference/method-evide
 set pass and fail rules for the placebo and subset tests on a risk difference, from a fit like the
 one it ran: two kinds of event, at least 1,000 people, the default models and settings, the
 default 20 refits, and a time by which 43% to 79% of the events have happened. Even there, the
-subset test fails about one fit in eleven with nothing wrong. Every other reading prints its
+subset test fails about one fit in twelve with nothing wrong. Every other reading prints its
 numbers with no pass or fail, as this two-refit example does.
 
 `exact_risks.diagnostics.learners()` checks the models themselves: whether the treatment model is

@@ -39,7 +39,6 @@ from ._balance_bands import (
     BalanceLayout,
     Contrast,
     NullForm,
-    Reference,
     _drawn_treatments,
     band,
     band_rank,
@@ -588,7 +587,7 @@ def _normal(
     sources: list[_Source],
     observed: dict[int, FloatArray],
     family: int,
-    reference: Reference,
+    reference: TimeReference,
 ) -> _Columns:
     out = _empty_columns()
     z = critical_value(family)
@@ -747,7 +746,7 @@ def _finish(
     family: int,
     e_min: float | None,
     notes: list[str],
-    reference: Reference,
+    reference: TimeReference,
 ) -> TimeBands:
     if reference != "randomization" and _NORMAL_FORM == "descriptive":
         # The normal reference over time prints the null-form SE alone (NORMAL_UNCALIBRATED).

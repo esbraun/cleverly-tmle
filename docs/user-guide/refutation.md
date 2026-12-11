@@ -87,16 +87,9 @@ long as one fit on a large one.
   On a mediation law with 2,000 rows that ladder rejected, at 70%, a pipeline whose standard
   error was about 11% too small on 50.5% of data sets, and a cross-fitted one on 5.5%, each with
   $\rho > 1$. On a continuous-time survival law with 1,000 rows and five folds it rejected a
-  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5%, against 8.0% to 9.5% for the subset
+  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5%, against 7.6% to 9.3% for the subset
   rule with ten folds and the default learners
   ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
-
-  **Rerun pending.** The subset rule's 8.0% to 9.5% comes from the [refutation
-  study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md), which
-  ran before a fix to how the models of each event's rate and of leaving follow-up use the data:
-  they are now fitted only up to the last time point you ask about. It is being rerun on the fixed
-  models ([list of
-  reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
   A fit with survey replicate weights refuses both, because no predicted spread is derived for a
   part of the survey's sampling units. The single share still runs on a sampling design, but its
@@ -528,8 +521,10 @@ A 400-draw generated-outcome test refits 400 times, which takes tens of minutes 
 `checkpoint=RefutationCheckpoint("refute-draws")` (from `cleverly.validation`) and each finished
 draw is saved as a file in that folder. If the call stops, run the same call again with the same
 folder: it loads the saved draws, refits only the rest, and returns the report an uninterrupted call
-returns. This covers `dummy_outcome`, `simulated_outcome`, `plasmode`, `bootstrap_stability` and
-`bootstrap_measurement_error`, the tests with long draw counts.
+returns. This covers the default tests (`placebo`, `subset` and `random_common_cause`), whose 20
+refits of a large longitudinal fit can take hours, and `dummy_outcome`, `simulated_outcome`,
+`plasmode`, `reassignment`, `bootstrap_stability` and `bootstrap_measurement_error`, the tests with
+long draw counts.
 
 A call that changes the fit, the data, the seed or the test's settings refuses the folder and names
 what changed. A fit with no seed draws one at the first call, and the refusal of a second call names
@@ -626,9 +621,10 @@ Each default test refits the whole analysis 20 times, so on a long panel a refut
 time. Pass the key of the estimate you test as `estimand=`, such as
 `estimand="ate_regimen[never vs always]"`, because the default `"ate"` is not a longitudinal key.
 `planned_refits(estimand=...)` then counts the refits before you run them, and `sample_limit=` runs
-the tests on a random sample of people. On the tests that run hundreds of draws, such as
-`dummy_outcome`, `plasmode` and `bootstrap_stability`, `checkpoint=RefutationCheckpoint(folder)`
-from `cleverly.validation` saves each draw as it finishes, so a stopped run resumes.
+the tests on a random sample of people. `checkpoint=RefutationCheckpoint(folder)` from
+`cleverly.validation` saves each draw as it finishes, on the default tests and on the tests that
+run hundreds of draws, such as `dummy_outcome`, `plasmode` and `bootstrap_stability`, so a stopped
+run resumes.
 [Count the refits before a long test](#count-the-refits-before-a-long-test),
 [Refute a sample of a large fit](#refute-a-sample-of-a-large-fit) and
 [Save the draws as they finish](#save-the-draws-as-they-finish) show each one.

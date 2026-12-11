@@ -63,13 +63,15 @@ from .._typing import FloatArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
-from ..estimators._nuisance import cross_fit_predictions
+from ..estimators._nuisance import Design, cross_fit_predictions
 from ..exceptions import (
     CapabilityError,
     DataError,
+    MethodConfigurationError,
     PositivityWarning,
     Refusal,
     RefusalReason,
+    refuse_after_repeats,
 )
 from ..inference.cluster import (
     cluster_inference_status,
@@ -83,7 +85,9 @@ from ..inference.influence import (
     family_of,
     has_t_reference,
     make_estimate,
+    median_estimates,
     satterthwaite_df,
+    with_precedent_status,
 )
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
@@ -95,14 +99,22 @@ from ..inference.multiplier import (
     check_band_draws,
     check_band_reference,
     constant_arm_members,
+    median_bands,
     out_of_range,
     simultaneous_bands,
 )
 from ..inference.replicate import baseline_refusal
 from ..inference.results import (
+    RepeatSpread,
+    as_reported,
+    check_transform_scale,
     estimate_covariance,
     estimate_curves,
+    median_covariance,
+    median_derived,
+    repeat_spread,
     reported_status,
+    select_estimates,
     smooth_contrast,
     sole_estimate,
 )
@@ -110,7 +122,13 @@ from ..learners._fitting import only_classifies, refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
 from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
-from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
+from ..learners.crossfit import (
+    CrossFitPlan,
+    Folds,
+    _fresh_seed,
+    check_integrity,
+    random_partition,
+)
 from ..learners.glm import GLM
 from ..learners.kept import FittedLearners
 from ..learners.library import _validate_learner
@@ -130,7 +148,8 @@ from ._blip_features import (
     _product,
     _reads_covariate,
 )
-from .data import LongitudinalData, Repeated
+from ._fit_cache import fit_cache
+from .data import HistoryRows, LongitudinalData, Repeated
 from .estimator import LTMLE, _reference_df, refuse_unsupported
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
@@ -163,6 +182,44 @@ RANK_FLOOR = 1e-6
 
 #: The name of the reference-level mean in a result.
 REFERENCE_NAME = "ey_reference"
+
+#: The least information, in rows' worth, that every identifying cell contrast of a discrete
+#: node must carry, below which the fit refuses before any learner
+#: (:func:`_refuse_weak_cells`).  A cell's information on the contrast of level ``l`` against
+#: the reference is ``1 / (phi_c kron e_l)' J^{-1} (phi_c kron e_l)``, with ``J`` the
+#: g-estimation Jacobian of a propensity saturated in the cells.  For a lopsided cell of a
+#: binary node it is about the cell's minority count, and for a balanced one about half of it.
+#: It is a constant and not a keyword: a floor a fit could lower would let the fit buy its
+#: interval.
+CELL_INFORMATION_FLOOR = 5
+
+#: Whether a fit enforces :data:`CELL_INFORMATION_FLOOR`.  A private hook for the study that
+#: calibrates the floor, which must fit below it; the cell rule and the training-fold check
+#: run either way.  Nothing in the package sets it.
+_ENFORCE_CELL_FLOOR = True
+
+#: The fewest realized outer folds of a cross-fitted fit that draws fewer than
+#: :data:`_MIN_REPEATS` splits (:func:`_refuse_few_fold_split`).  One split at two folds adds a
+#: variance that the influence-curve standard error and the Satterthwaite degrees of freedom do
+#: not see, and its intervals under-cover at moderate n; Chernozhukov et al. (2018, Remark 3.1)
+#: find that few folds do worse than a moderate number.  The floor of five is the library's own
+#: measured floor for one split.  ``n_folds=1`` fits in sample and is not refused.
+_MIN_SINGLE_SPLIT_FOLDS = 5
+
+#: The fewest cross-fitting splits that a fit with two to four realized folds combines
+#: (:func:`_refuse_few_fold_split`).  The median rule of Chernozhukov et al. (2018, equation
+#: 3.14) adds the between-split displacement that one split's standard error omits, and it
+#: needs enough splits for their median to be stable.
+_MIN_REPEATS = 11
+
+#: The draws of the split a repeated fit may make in all, as a multiple of ``repeats``.  A
+#: draw whose training rows cannot identify a blip (:func:`_refuse_unidentified_training_folds`)
+#: is replaced by a fresh one; past this cap the fit raises that refusal.
+_REDRAW_FACTOR = 3
+
+#: The entropy that the replacement draws of a seeded repeated fit are spawned with, beside
+#: ``random_state``, so a seeded fit that replaces a draw stays reproducible.
+_REDRAW_ENTROPY = 0x2EDA
 
 #: The kinds of reported parameter.
 _KINDS = ("blip", "reference", "level", "contrast")
@@ -286,21 +343,24 @@ def _z_observed(data: LongitudinalData, node: _Node) -> FloatArray:
 # --------------------------------------------------------------------------- nuisances
 
 
-def _outcome_design(data: LongitudinalData, time: int) -> FloatArray:
-    """The design of :math:`q_t`: the history :math:`H_t`."""
-    return _with_constant(data.history_design(time), data.n)
+def _treatment_design(data: LongitudinalData, time: int) -> Design:
+    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`.
+
+    Its own seam beside :func:`_history`, the design of :math:`q_t`, so a mutation control
+    can coarsen the treatment side alone.
+    """
+    return _history(data, time)
 
 
-def _treatment_design(data: LongitudinalData, time: int) -> FloatArray:
-    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`."""
-    return _with_constant(data.history_design(time), data.n)
+def _history(data: LongitudinalData, time: int) -> Design:
+    """:math:`H_t` as a row source, built for the rows a cross-fit asks for.
 
-
-def _with_constant(design: FloatArray, n: int) -> FloatArray:
-    """A design with a column, so a learner is never handed zero covariates."""
-    if design.shape[1]:
-        return design
-    return np.ones((n, 1))
+    A history with no column is a constant column, so a learner is never handed zero
+    covariates.
+    """
+    if data.history_width(time):
+        return HistoryRows(data, time)
+    return np.ones((data.n, 1))
 
 
 class _Learners:
@@ -430,7 +490,7 @@ def _regress(
     data: LongitudinalData,
     learners: _Learners,
     role: str,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     folds: Folds,
     n_jobs: int,
@@ -486,9 +546,7 @@ def _fit_nuisances(
     for t in range(1, len(nodes) + 1):
         with kept_as(nuisance="outcome", node=t):
             sink.q.append(
-                _regress(
-                    data, learners, "outcome", _outcome_design(data, t), y, folds, n_jobs, sink
-                )
+                _regress(data, learners, "outcome", _history(data, t), y, folds, n_jobs, sink)
             )
         design = _treatment_design(data, t)
         cache: dict[tuple[int, tuple[_Factor, ...], int], FloatArray] = {}
@@ -835,7 +893,14 @@ class StructuralConfig:
     fit_seed : int or None, default None
         The seed the fit drew its outer split and seeded its default learners with:
         ``random_state`` on a seeded fit, and a drawn seed on an unseeded one. A refit given
-        it reproduces both (:meth:`StructuralNestedMean.refit`).
+        it reproduces both (:meth:`StructuralNestedMean.refit`). ``None`` on a fit that
+        combines several splits, whose seeds are on :attr:`StructuralNestedMeanResult.repeats`.
+    repeats : int, default 1
+        The number of cross-fitting splits the fit combined by the median rule.
+    multiplier_seed : int or None, default None
+        The seed of the multiplier draws behind every split's band critical value on a fit
+        that combines several splits: ``random_state``, or a drawn seed on an unseeded fit.
+        ``None`` on a one-split fit, whose band reads ``random_state``.
     """
 
     n_times: int
@@ -852,6 +917,8 @@ class StructuralConfig:
     reads_covariates: bool
     support_key: SupportKey | None = None
     fit_seed: int | None = None
+    repeats: int = 1
+    multiplier_seed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -916,6 +983,126 @@ class StructuralDiagnostics:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+@dataclass(frozen=True)
+class StructuralRepeat:
+    """One draw of the cross-fitting split of a structural fit, and what it produced.
+
+    A fit with ``repeats=R`` holds ``R`` of these in :attr:`StructuralNestedMeanResult.repeats`.
+    Each is the complete one-split fit at its own fold assignment and seed, so draw ``r``
+    equals a fit with ``repeats=1`` at ``random_state=seed``.
+
+    Parameters
+    ----------
+    folds : Folds
+        The realized outer-fold assignment of the draw.
+    seed : int
+        The seed of the draw's split and of its default learners.
+    estimates : dict of str to ParameterEstimate
+        Every estimate the draw reports, with its influence curve and its own status.
+    coefficients : tuple of ndarray
+        The draw's blip coefficients of each node, shape ``(p_t, d_t)``.
+    psi_curve : ndarray
+        The draw's ``(n, P)`` influence curves of the stacked coefficients.
+    structural_diagnostics : StructuralDiagnostics
+        The positivity and learner record of the draw.
+    redraws : int, default 0
+        How many draws of the split this draw replaced because the training rows of a fold
+        could not identify a blip.
+    fitted_learners : FittedLearners or None, default None
+        The draw's fitted fold learners under ``keep_learners=True``, else ``None``.
+    """
+
+    folds: Folds
+    seed: int
+    estimates: dict[str, ParameterEstimate]
+    coefficients: tuple[FloatArray, ...]
+    psi_curve: FloatArray
+    structural_diagnostics: StructuralDiagnostics
+    redraws: int = 0
+    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+
+
+class _FitSplits(tuple[Folds, ...]):
+    """The splits of a fit, sliced to the rows of a refuter's refit, as ``frozen_folds``.
+
+    :func:`cleverly.validation._structural_refute.structural_frozen_folds` returns them.  A
+    subset or a clustered resample keeps each drawn unit's fold label and compacts the labels
+    the draw leaves empty, so a split of a valid five-fold fit can realize four folds in the
+    refit.  The fold floor (:func:`_refuse_few_fold_split`) protects the interval of the fit
+    that a user reports.  A refuter's refit reports no interval of its own: it measures how far
+    the estimate moves on the fit's own splits.  :meth:`StructuralNestedMean.refit` therefore
+    exempts these splits from the floor.  Frozen splits in any other sequence still meet it.
+    """
+
+    __slots__ = ()
+
+
+def _combined_diagnostics(parts: Sequence[StructuralDiagnostics]) -> StructuralDiagnostics:
+    """The diagnostics a repeated fit reports: the worst value of each measure over draws.
+
+    The smallest eigenvalue and the identification ratio take their minimum over draws, and
+    the extreme share and the count of constant fits their maximum, so a warning or a summary
+    that reads them describes the weakest draw.  The learner record and the class
+    probabilities are rows of one fit, so they are the first draw's.  One draw is returned
+    unchanged.
+    """
+    if len(parts) == 1:
+        return parts[0]
+    first = parts[0]
+    return StructuralDiagnostics(
+        smallest_eigenvalue=tuple(
+            float(value) for value in np.min([part.smallest_eigenvalue for part in parts], axis=0)
+        ),
+        extreme_share=tuple(
+            float(value) for value in np.max([part.extreme_share for part in parts], axis=0)
+        ),
+        n_constant_fits=max(part.n_constant_fits for part in parts),
+        learner_diagnostics=first.learner_diagnostics,
+        class_probabilities=first.class_probabilities,
+        identification_ratio=tuple(
+            np.asarray(
+                np.min([part.identification_ratio[index] for part in parts], axis=0), dtype=float
+            )
+            for index in range(len(first.identification_ratio))
+        ),
+    )
+
+
+def _median_coefficients(
+    nodes: Sequence[_Node], estimates: Mapping[str, ParameterEstimate]
+) -> tuple[tuple[FloatArray, ...], FloatArray]:
+    """The coefficient matrices and the joint curve of a repeated fit, from its estimates.
+
+    Each blip coefficient is the median over the splits that its reported estimate holds, and
+    its curve is the reported estimate's, from each coefficient's central split, so the columns
+    can come from different splits.  The matrices and the columns of the curve keep the layout
+    of one split's (node, then feature, then level).
+
+    Parameters
+    ----------
+    nodes : sequence of _Node
+        The blip layout of each node.
+    estimates : mapping of str to ParameterEstimate
+        The median-combined estimates.
+
+    Returns
+    -------
+    tuple
+        The ``(p, d)`` coefficient matrix of each node, and the ``(n, sum p d)`` curve.
+    """
+    matrices: list[FloatArray] = []
+    columns: list[FloatArray] = []
+    for node in nodes:
+        matrix = np.empty((node.p, node.d))
+        for k, feature in enumerate(node.features):
+            for l, level in enumerate(node.levels):
+                estimate = estimates[blip_name(node, level, feature.name)]
+                matrix[k, l] = estimate.psi
+                columns.append(np.asarray(estimate.influence_curve, dtype=float))
+        matrices.append(matrix)
+    return tuple(matrices), np.column_stack(columns)
 
 
 def _split_seeds(random_state: int | None, count: int) -> list[int]:
@@ -1068,14 +1255,39 @@ class StructuralNestedMean:
         binary outcome with a dose node or a continuous feature needs this setting when
         ``outcome_learner`` is a classifier.
     n_folds : int, default=10
-        The outer folds, drawn over trajectories.  ``1`` fits in sample.
+        The outer folds, drawn over trajectories.  ``1`` fits in sample.  A cross-fitted fit
+        that draws one split needs at least five realized folds: the row count and the cluster
+        count cap a request, and a fit that realizes two to four folds is refused unless it
+        combines at least eleven splits (``repeats``), because one split with that few folds
+        gives intervals that under-cover.
+    repeats : int, default=1
+        The number of independent splits into folds to draw and combine.  Each split is a
+        complete fit, nuisances included, at its own seed: ``random_state`` when ``repeats=1``,
+        and otherwise seeds spawned from ``random_state``, or drawn fresh per split on an
+        unseeded fit, which every learner of the split receives too.  Every reported estimate
+        is the median over the splits on its inference scale, and its variance is the median
+        rule of Chernozhukov et al. (2018, equation 3.14),
+        :math:`\\operatorname{median}_r\\{\\hat\\sigma_r^2 + (\\hat t_r - \\tilde t)^2\\}`, so it
+        carries the spread between splits that one split's standard error omits.  Each
+        estimate's influence curve and degrees of freedom come from its own central split.
+        A regimen contrast is computed in each split and then combined, and so is every
+        :meth:`StructuralNestedMeanResult.contrast` and
+        :meth:`StructuralNestedMeanResult.covariance`: the median of the per-split contrasts,
+        not the contrast of the medians.  A fit that realizes two to four folds needs
+        ``repeats >= 11``.  ``repeats=1`` is the one-split fit, bit for bit.  An in-sample fit
+        has no split to draw, so ``n_folds=1`` takes only ``repeats=1``.  A drawn split whose
+        training rows cannot identify a blip is replaced by a fresh draw, at most
+        ``2 * repeats`` replacements in all, and each split records its count.  No validation
+        study covers a repeated fit, so its estimates carry the experimental label.
     learner_folds : int, default=5
         The inner folds of a default Super Learner.
     positivity_margin : float, default=0.01
         The distance from 0 or 1 that the diagnostic share of extreme class probabilities
         counts, and the floor of the identification ratio below which the fit warns that a
-        coefficient is weakly identified.  It truncates nothing.  A feature whose rows never
-        take some level of its node is refused before any learner.
+        coefficient is weakly identified.  It truncates nothing, and it refuses nothing.  A
+        feature whose rows never take some level of its node is refused before any learner, and
+        so is a discrete node whose weakest cell contrast holds less information than
+        :data:`CELL_INFORMATION_FLOOR`, which no setting lowers.
     min_eigenvalue : float, default=1e-8
         The floor of the smallest standardized eigenvalue of each diagonal Jacobian block.
         A smaller block raises.
@@ -1123,12 +1335,25 @@ class StructuralNestedMean:
     ------
     CapabilityError
         When a refused setting is passed, with the reason code of the refusal.
+    MethodConfigurationError
+        When :meth:`fit` or :meth:`refit` realizes two to four outer folds and combines fewer
+        than eleven splits.
+    ValueError
+        When ``repeats`` is not an integer of at least 1, or when ``repeats > 1`` with
+        ``n_folds=1``.
 
     See Also
     --------
     snmm : The one-call form.
     cleverly.longitudinal.LTMLE : The nonparametric estimator of static regimen values.
     StructuralNestedMeanResult.check_model : The comparison with ``LTMLE``.
+
+    Notes
+    -----
+    Each cross-fit builds the history :math:`H_t` for the rows it asks for, so a fit holds one
+    node's history at a time rather than one design per node.  Building the rows on demand
+    gathers them from the baseline and the time-varying blocks, which made a fit 1.5 to 1.8
+    times slower than holding every history at 100,000 rows by 100 covariates.
 
     Examples
     --------
@@ -1140,7 +1365,7 @@ class StructuralNestedMean:
     ...     {"always": 1, "never": 0},
     ...     outcome_learner=GLM(family="binomial"),
     ...     treatment_learner=GLM(family="binomial"),
-    ...     n_folds=2,
+    ...     n_folds=5,
     ...     random_state=0,
     ... ).fit(
     ...     frame,
@@ -1154,10 +1379,13 @@ class StructuralNestedMean:
      'ey_reference', 'ey_regimen[always]', 'ey_regimen[never]']
     """
 
-    #: The outer split that a refit uses instead of drawing one (:meth:`refit`).
-    _frozen_folds: Folds | None = None
-    #: The seed of a refit's split and default learners, in place of ``random_state``.
-    _frozen_seed: int | None = None
+    #: The outer splits that a refit uses instead of drawing them (:meth:`refit`).
+    _frozen_folds: tuple[Folds, ...] | None = None
+    #: The seed of each of a refit's splits and default learners, in place of the drawn seeds.
+    _frozen_seeds: tuple[int | None, ...] | None = None
+    #: Whether a refit's frozen splits skip the fold floor: set only for the splits of a fit
+    #: that a refuter slices (:class:`_FitSplits`).
+    _exempt_fold_floor: bool = False
 
     def __init__(
         self,
@@ -1169,6 +1397,7 @@ class StructuralNestedMean:
         treatment_learner: Learner | None = None,
         regression_learner: Learner | None = None,
         n_folds: int = 10,
+        repeats: int = 1,
         learner_folds: int = 5,
         positivity_margin: float = 0.01,
         min_eigenvalue: float = DEFAULT_MIN_EIGENVALUE,
@@ -1214,6 +1443,14 @@ class StructuralNestedMean:
         check_band_draws(n_multiplier, alpha_sig, draws="n_multiplier", level="alpha_sig")
         if n_folds < 1:
             raise ValueError(f"n_folds must be at least 1; got {n_folds}")
+        if isinstance(repeats, bool) or not isinstance(repeats, (int, np.integer)) or repeats < 1:
+            raise ValueError(f"repeats must be an integer of at least 1; got {repeats!r}")
+        if repeats > 1 and n_folds <= 1:
+            raise ValueError(
+                f"repeats={repeats} draws the split into folds again, and n_folds=1 fits in "
+                "sample, so there is no split to draw. Pass n_folds > 1 to combine several "
+                "cross-fitted splits, or repeats=1 to fit in sample."
+            )
         if not 0.0 < positivity_margin < 0.5:
             raise ValueError(f"positivity_margin must lie in (0, 0.5); got {positivity_margin}")
         if not min_eigenvalue >= 0.0:
@@ -1225,6 +1462,7 @@ class StructuralNestedMean:
         self.treatment_learner = treatment_learner
         self.regression_learner = regression_learner
         self.n_folds = n_folds
+        self.repeats = int(repeats)
         self.learner_folds = learner_folds
         self.positivity_margin = positivity_margin
         self.min_eigenvalue = min_eigenvalue
@@ -1338,62 +1576,42 @@ class StructuralNestedMean:
         reference = self._reference(regimens)
         self._refuse_reference_dose(prepared)
         _refuse_unsupported_levels(prepared, nodes)
-        fit_seed = self._fit_seed()
-        folds = self._folds(prepared, fit_seed)
-        check_integrity(folds, cluster=prepared.cluster)
+        _refuse_weak_cells(prepared, nodes)
+        draws = self._draws(prepared, nodes)
         # No refusal of this estimator is a composition that the code computes and no study
         # covers, so the classification carries no condition: the label rests on the rows.
         classification = classify_structural_fit(
             self,
             prepared,
             source="StructuralNestedMean.fit",
-            cross_fitted=not folds.is_single,
+            cross_fitted=not draws[0][0].is_single,
             has_regimens=bool(regimens),
             covariate_features=reads_covariates,
         )
-        learners = _Learners(
-            self.outcome_learner,
-            self.treatment_learner,
-            learner_folds=self.learner_folds,
-            random_state=fit_seed,
-            regression=self.regression_learner,
-        )
-        with keeping_draw(folds, self) as kept:
-            nuisances = _fit_nuisances(prepared, nodes, learners, folds, self.n_jobs)
-        stage = _build_stage(prepared, nodes, nuisances)
-        eigenvalues = self._check_positivity(nodes, stage, prepared)
-        ratios = _identification_ratios(nodes, stage, prepared)
-        _warn_weak_identification(nodes, ratios, self.positivity_margin)
-        solution = _solve(stage, prepared.weights)
-        status = _status(
-            prepared,
-            folds,
-            parametric=all(isinstance(learner, GLM) for learner in learners.used),
-        )
-        diagnostics = StructuralDiagnostics(
-            smallest_eigenvalue=tuple(eigenvalues),
-            extreme_share=tuple(
-                _extreme_share(
-                    nuisances.own[node.time - 1], prepared.weights, self.positivity_margin
-                )
-                for node in nodes
-            ),
-            n_constant_fits=nuisances.n_constant,
-            learner_diagnostics=tuple(nuisances.diagnostics),
-            class_probabilities=tuple(nuisances.own[node.time - 1] for node in nodes),
-            identification_ratio=ratios,
-        )
-        estimates, kinds = self._estimates(
-            prepared, nodes, regimens, reference, stage, solution, status, classification
-        )
+        parts: list[StructuralRepeat] = []
+        statuses: list[InferenceStatus] = []
+        kinds: dict[str, str] = {}
+        for folds, seed, redraws in draws:
+            part, kinds, status = self._fit_draw(
+                prepared, nodes, regimens, reference, folds, seed, classification
+            )
+            parts.append(replace(part, redraws=redraws))
+            statuses.append(status)
+        repeated = len(parts) > 1
+        diagnostics = _combined_diagnostics([part.structural_diagnostics for part in parts])
+        _warn_weak_identification(nodes, diagnostics.identification_ratio, self.positivity_margin)
+        # One draw passes through both unchanged, so ``repeats=1`` is the one-split fit.
+        estimates = median_estimates(with_precedent_status([part.estimates for part in parts]))
+        status = precedent_status(statuses)
         _warn_statuses(estimates)
+        multiplier_seed = self._multiplier_seed(len(parts))
         config = StructuralConfig(
             n_times=prepared.n_times,
             treatment_names=tuple(prepared.treatment_names),
             nodes=nodes,
             regimens=tuple((r.label, r.values) for r in regimens),
             reference=None if reference is None else reference.label,
-            n_folds=folds.n_folds,
+            n_folds=parts[0].folds.n_folds,
             min_eigenvalue=self.min_eigenvalue,
             positivity_margin=self.positivity_margin,
             alpha_sig=self.alpha_sig,
@@ -1401,25 +1619,36 @@ class StructuralNestedMean:
             random_state=self.random_state,
             reads_covariates=reads_covariates,
             support_key=None if classification is None else classification.key,
-            fit_seed=fit_seed,
+            fit_seed=None if repeated else parts[0].seed,
+            repeats=len(parts),
+            multiplier_seed=multiplier_seed,
         )
+        if repeated:
+            coefficients, psi_curve = _median_coefficients(nodes, estimates)
+        else:
+            coefficients, psi_curve = parts[0].coefficients, parts[0].psi_curve
         result = StructuralNestedMeanResult(
             estimates=estimates,
             kinds=kinds,
-            coefficients=tuple(
-                solution.psi[node.time - 1].reshape(node.p, node.d) for node in nodes
-            ),
-            psi_curve=solution.psi_curve,
+            coefficients=coefficients,
+            psi_curve=psi_curve,
             data=prepared,
             config=config,
-            folds=folds,
-            provenance=self._provenance(prepared, folds),
-            simultaneous=self._bands(estimates, kinds, prepared, status, classification),
+            repeats=tuple(parts),
+            provenance=self._provenance(prepared, [part.folds for part in parts]),
+            simultaneous=self._bands(
+                estimates,
+                kinds,
+                prepared,
+                status,
+                classification,
+                per_draw=[part.estimates for part in parts],
+                multiplier_seed=multiplier_seed,
+            ),
             structural_diagnostics=diagnostics,
             static_regimens=regimens,
             estimator=self._template(),
             label=SNMM_LABEL,
-            fitted_learners=None if kept is None else kept.learners,
         )
         record_fit(classification, result, source="StructuralNestedMean.fit")
         return result
@@ -1430,8 +1659,90 @@ class StructuralNestedMean:
         """The settings a result keeps: a copy that holds no frozen split or seed."""
         template = copy.copy(self)
         template._frozen_folds = None
-        template._frozen_seed = None
+        template._frozen_seeds = None
+        template._exempt_fold_floor = False
         return template
+
+    def _fit_draw(
+        self,
+        data: LongitudinalData,
+        nodes: Sequence[_Node],
+        regimens: Sequence[_StaticRegimen],
+        reference: _StaticRegimen | None,
+        folds: Folds,
+        seed: int,
+        classification: Classification | None,
+    ) -> tuple[StructuralRepeat, dict[str, str], InferenceStatus]:
+        """Fit one split: its nuisances, its g-estimating equations and its estimates.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        nodes : sequence of _Node
+            The blip layout of each node.
+        regimens : sequence of _StaticRegimen
+            The declared static regimens.
+        reference : _StaticRegimen or None
+            The regimen every contrast is taken against.
+        folds : Folds
+            The split, already checked.
+        seed : int
+            The seed of the split's default learners.
+        classification : Classification or None
+            The fit's classification, which stamps each estimate's support record.
+
+        Returns
+        -------
+        tuple
+            The draw's record, the kind of each reported name, and the draw's fit status.
+        """
+        learners = _Learners(
+            self.outcome_learner,
+            self.treatment_learner,
+            learner_folds=self.learner_folds,
+            random_state=seed,
+            regression=self.regression_learner,
+        )
+        # One fit's scope: the panel's finite-block flags are scanned once for all its history
+        # fills (``LongitudinalData._finite_covariates``).
+        with keeping_draw(folds, self) as kept, fit_cache():
+            nuisances = _fit_nuisances(data, nodes, learners, folds, self.n_jobs)
+        stage = _build_stage(data, nodes, nuisances)
+        eigenvalues = self._check_positivity(nodes, stage, data)
+        ratios = _identification_ratios(nodes, stage, data)
+        solution = _solve(stage, data.weights)
+        status = _status(
+            data,
+            folds,
+            parametric=all(isinstance(learner, GLM) for learner in learners.used),
+        )
+        diagnostics = StructuralDiagnostics(
+            smallest_eigenvalue=tuple(eigenvalues),
+            extreme_share=tuple(
+                _extreme_share(nuisances.own[node.time - 1], data.weights, self.positivity_margin)
+                for node in nodes
+            ),
+            n_constant_fits=nuisances.n_constant,
+            learner_diagnostics=tuple(nuisances.diagnostics),
+            class_probabilities=tuple(nuisances.own[node.time - 1] for node in nodes),
+            identification_ratio=ratios,
+        )
+        estimates, kinds = self._estimates(
+            data, nodes, regimens, reference, stage, solution, status, classification
+        )
+        part = StructuralRepeat(
+            folds=folds,
+            seed=seed,
+            estimates=estimates,
+            coefficients=tuple(
+                solution.psi[node.time - 1].reshape(node.p, node.d) for node in nodes
+            ),
+            psi_curve=solution.psi_curve,
+            structural_diagnostics=diagnostics,
+            fitted_learners=None if kept is None else kept.learners,
+        )
+        return part, kinds, status
 
     def _refuse_classifier_regression(self, data: LongitudinalData) -> None:
         """Refuse a classifier as the regression of a non-binomial outcome, before any learner.
@@ -1507,29 +1818,162 @@ class StructuralNestedMean:
                     alternative="Center the dose so that the reference lies in the range.",
                 )
 
-    def _fit_seed(self) -> int:
-        """The seed of the split and of the default learners of one fit.
+    def _planned_seeds(self, count: int) -> list[int]:
+        """The seed of each of ``count`` splits, before any frozen seed or replacement.
 
-        A refit given ``frozen_seeds`` takes that seed. A seeded estimator takes its
-        ``random_state``. An unseeded one draws a seed, which the result records, so a
-        refutation can rerun the fit under the same split and the same learner seeds.
+        One split takes ``random_state``, or a drawn seed on an unseeded fit, which the result
+        records so a refutation can rerun the fit under the same split and learner seeds.
+        Several take the seeds of ``CrossFitPlan(random_state=..., repeats=count).seeds()``,
+        spawned from ``random_state``, with each ``None`` replaced by a drawn seed.
         """
-        if self._frozen_seed is not None:
-            return int(self._frozen_seed)
+        if count == 1:
+            return [_fresh_seed() if self.random_state is None else int(self.random_state)]
+        planned = CrossFitPlan(
+            n_folds=self.n_folds,
+            learner_folds=self.learner_folds,
+            random_state=self.random_state,
+            repeats=count,
+        ).seeds()
+        return [_fresh_seed() if seed is None else int(seed) for seed in planned]
+
+    def _replacement_seeds(self, count: int, used: Sequence[int]) -> Iterator[int]:
+        """The seeds of the splits that replace drawn ones a repeated fit cannot use.
+
+        A seeded fit spawns them from ``random_state`` and :data:`_REDRAW_ENTROPY`, so it
+        replaces the same splits on every run.  An unseeded fit draws each one fresh.  No seed
+        repeats one in ``used``, the fit's planned seeds, or an earlier replacement, so no
+        replacement duplicates a split the fit already holds.
+        """
+        extra = (_REDRAW_FACTOR - 1) * count
+        seen = {int(seed) for seed in used}
+        if self.random_state is None:
+            for _ in range(extra):
+                seed = _fresh_seed()
+                while seed in seen:
+                    seed = _fresh_seed()
+                seen.add(seed)
+                yield seed
+            return
+        # A longer ``generate_state`` extends the same stream, so the margin moves no seed
+        # that does not collide.
+        state = np.random.SeedSequence([int(self.random_state), _REDRAW_ENTROPY])
+        yielded = 0
+        for value in state.generate_state(2 * extra + len(seen)):
+            seed = int(value) % (2**31 - 1)
+            if seed in seen:
+                continue
+            seen.add(seed)
+            yield seed
+            yielded += 1
+            if yielded == extra:
+                return
+
+    def _multiplier_seed(self, count: int) -> int | None:
+        """The seed of the multiplier draws of every split's band on a repeated fit."""
+        if count == 1:
+            return None
         return _fresh_seed() if self.random_state is None else int(self.random_state)
 
-    def _folds(self, data: LongitudinalData, seed: int | None = None) -> Folds:
-        if self._frozen_folds is not None:
-            if self._frozen_folds.n != data.n:
-                raise ValueError(
-                    f"a frozen split labels {self._frozen_folds.n} rows and the refit has {data.n}"
-                )
-            return self._frozen_folds
+    def _folds(self, data: LongitudinalData, seed: int) -> Folds:
+        """One draw of the outer split at ``seed``, or the in-sample single fold."""
         if self.n_folds <= 1:
             return Folds.single(data.n)
-        if seed is None:
-            seed = self._fit_seed()
         return random_partition(data.n, self.n_folds, cluster=data.cluster, seed=seed)
+
+    def _draw_count(self) -> int:
+        """How many splits the fit combines: one per frozen entry, else ``repeats``."""
+        if self._frozen_folds is not None:
+            return len(self._frozen_folds)
+        if self._frozen_seeds is not None:
+            return len(self._frozen_seeds)
+        return int(self.repeats)
+
+    def _draws(
+        self, data: LongitudinalData, nodes: Sequence[_Node]
+    ) -> list[tuple[Folds, int, int]]:
+        """Every split of the fit, its seed, and how many drawn splits it replaced.
+
+        Each split passes the few-fold rule (:func:`_refuse_few_fold_split`), the cluster
+        integrity check and the training-fold check before any learner.  A frozen split or a
+        frozen seed is used as given, so a refit reproduces the fit.  On a repeated fit that
+        draws its splits, a split whose training rows cannot identify a blip is replaced by
+        the next seed of :meth:`_replacement_seeds`, up to :data:`_REDRAW_FACTOR` times
+        ``repeats`` draws in all; past that, the refusal of the last draw is raised.  A
+        one-split fit replaces nothing.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        nodes : sequence of _Node
+            The blip layout of each node.
+
+        Returns
+        -------
+        list of tuple
+            ``(folds, seed, redraws)`` per split, in draw order.
+
+        Raises
+        ------
+        ValueError
+            When ``frozen_folds`` and ``frozen_seeds`` hold different counts, or a frozen split
+            labels another number of rows than ``data`` holds.
+        MethodConfigurationError
+            When a split realizes two to four folds and the fit combines fewer than
+            :data:`_MIN_REPEATS` splits.
+        DataError
+            When the training rows of a split cannot identify a blip and no replacement is
+            left.
+        """
+        frozen_folds = self._frozen_folds
+        frozen_seeds = self._frozen_seeds
+        count = self._draw_count()
+        if (
+            frozen_folds is not None
+            and frozen_seeds is not None
+            and len(frozen_seeds) != len(frozen_folds)
+        ):
+            raise ValueError(
+                "frozen_seeds must hold one seed per frozen split; "
+                f"got {len(frozen_seeds)} for {len(frozen_folds)} split(s)"
+            )
+        seeds = self._planned_seeds(count)
+        if frozen_seeds is not None:
+            seeds = [
+                planned if given is None else int(given)
+                for planned, given in zip(seeds, frozen_seeds, strict=True)
+            ]
+        replaceable = count > 1 and frozen_folds is None and frozen_seeds is None
+        # One pool serves every split, so a split that needs several replacements can use up
+        # draws another split would have had; each split's result records its own redraws.
+        replacements = self._replacement_seeds(count, seeds) if replaceable else iter(())
+        draws: list[tuple[Folds, int, int]] = []
+        for index, seed in enumerate(seeds):
+            redraws = 0
+            while True:
+                if frozen_folds is not None:
+                    folds = frozen_folds[index]
+                    if folds.n != data.n:
+                        raise ValueError(
+                            f"a frozen split labels {folds.n} rows and the refit has {data.n}"
+                        )
+                else:
+                    folds = self._folds(data, seed)
+                if not self._exempt_fold_floor:
+                    _refuse_few_fold_split(folds, count)
+                check_integrity(folds, cluster=data.cluster)
+                try:
+                    _refuse_unidentified_training_folds(data, nodes, folds)
+                except DataError:
+                    replacement = next(replacements, None)
+                    if replacement is None:
+                        raise
+                    seed = replacement
+                    redraws += 1
+                    continue
+                break
+            draws.append((folds, seed, redraws))
+        return draws
 
     def _preflight_policies(self, prepared: LongitudinalData) -> None:
         """Run the declaration checks of :meth:`fit` on ``prepared``, fitting nothing.
@@ -1537,7 +1981,10 @@ class StructuralNestedMean:
         The band-rank placebo of :func:`cleverly.validation.refute` calls this on each placebo
         panel before any refit. A placebo dose moves the observed range of a node, so a static
         dose or the reference dose 0 that lay inside the range of the fit can lie outside the
-        range of a placebo panel. The checks are those :meth:`fit` runs on the prepared panel.
+        range of a placebo panel. The checks are the declaration checks :meth:`fit` runs on the
+        prepared panel, plus the learner-free data checks on its levels and cells (the per-feature
+        count, the cell rule and the cell information floor). The training-fold check needs the
+        refit's split and runs in the refit.
 
         Parameters
         ----------
@@ -1550,11 +1997,14 @@ class StructuralNestedMean:
             If a static dose or the reference dose lies outside a node's observed range, or
             if the design is one this estimator refuses.
         DataError
-            If a static regimen assigns a value that is not a dose or a level.
+            If a static regimen assigns a value that is not a dose or a level, or if the panel's
+            levels or cells do not identify the blip or carry too little information.
         """
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
-        _parse_blip_features(prepared, self.blip_features)
+        nodes = _parse_blip_features(prepared, self.blip_features)
+        _refuse_unsupported_levels(prepared, nodes)
+        _refuse_weak_cells(prepared, nodes)
         _static_regimens(self.regimens, prepared)
         self._refuse_reference_dose(prepared)
 
@@ -1581,13 +2031,16 @@ class StructuralNestedMean:
             Seed of the refit's split and default learners. ``None`` keeps this estimator's
             own.
         frozen_folds : sequence of Folds or None
-            The realized outer split, for the rows of ``data``. The estimator draws one split,
-            so the sequence holds one entry. ``None`` draws the split as usual.
+            The realized outer splits, for the rows of ``data``, one per split the refit
+            combines: one entry refits one split, and ``R`` entries refit ``R`` splits, as
+            ``[repeat.folds for repeat in result.repeats]`` gives them.  ``None`` draws the
+            splits as usual.
         frozen_seeds : sequence of int or None
-            One seed, in place of ``random_state``, for the outer split and for every learner
-            the estimator seeds. The sequence holds one entry. Given the original fit's
-            :attr:`StructuralConfig.fit_seed`, a refit on data with the same row count draws
-            the original split and the original learner seeds.
+            The seed of each split, in place of the drawn seeds, for its outer split and for
+            every learner the estimator seeds in it.  With ``frozen_folds`` it holds as many
+            entries.  Given ``[repeat.seed for repeat in result.repeats]``, a refit on data
+            with the same row count draws the original splits and the original learner seeds.
+            A ``None`` entry takes the split's planned seed.
 
         Returns
         -------
@@ -1597,8 +2050,14 @@ class StructuralNestedMean:
         Raises
         ------
         ValueError
-            When ``frozen_folds`` or ``frozen_seeds`` holds other than one entry, or a frozen
-            split labels another number of rows than ``data`` holds.
+            When ``frozen_folds`` or ``frozen_seeds`` is empty, when both are given with
+            different counts, or when a frozen split labels another number of rows than
+            ``data`` holds.
+        MethodConfigurationError
+            When a frozen or a drawn split cross-fits with two to four folds and the refit
+            combines fewer than eleven splits.  The splits of a fit that
+            :func:`cleverly.validation.refute` slices to a subset or a resample are exempt:
+            the refit measures that fit, which met the floor.
         """
         settings = self._refit_settings(random_state, frozen_folds, frozen_seeds)
         with _suppressed():
@@ -1620,18 +2079,26 @@ class StructuralNestedMean:
             settings.random_state = int(random_state)
         if frozen_folds is not None:
             folds = tuple(frozen_folds)
-            if len(folds) != 1:
-                raise ValueError(
-                    f"a structural fit draws one split; frozen_folds holds {len(folds)}"
-                )
-            settings._frozen_folds = folds[0]
+            if not folds:
+                raise ValueError("frozen_folds must hold at least one split")
+            # A refuter's slice of a fit's own splits measures that fit, which met the floor.
+            settings._exempt_fold_floor = isinstance(frozen_folds, _FitSplits)
+            if not settings._exempt_fold_floor:
+                for split in folds:
+                    _refuse_few_fold_split(split, len(folds))
+            settings._frozen_folds = folds
+            settings.repeats = len(folds)
         if frozen_seeds is not None:
-            seeds = tuple(frozen_seeds)
-            if len(seeds) != 1:
+            seeds = tuple(None if seed is None else int(seed) for seed in frozen_seeds)
+            if not seeds:
+                raise ValueError("frozen_seeds must hold at least one seed")
+            if frozen_folds is not None and len(seeds) != len(tuple(frozen_folds)):
                 raise ValueError(
-                    f"a structural fit draws one split; frozen_seeds holds {len(seeds)}"
+                    "frozen_seeds must hold one seed per frozen split; "
+                    f"got {len(seeds)} for {len(tuple(frozen_folds))} split(s)"
                 )
-            settings._frozen_seed = None if seeds[0] is None else int(seeds[0])
+            settings._frozen_seeds = seeds
+            settings.repeats = len(seeds)
         return settings
 
     def _planned_fits(
@@ -1748,23 +2215,34 @@ class StructuralNestedMean:
             raise CapabilityError.from_refusal(_COVARIATE_FEATURE_REFUSAL)
         self._reference(regimens)
         self._refuse_reference_dose(prepared)
-        known = self._frozen_seed is not None or self.random_state is not None
-        # An unseeded fit draws its seed when it runs, so the preview counts one draw.
-        seed = self._fit_seed()
-        folds = self._folds(prepared, seed)
-        learners = _Learners(
-            self.outcome_learner,
-            self.treatment_learner,
-            learner_folds=self.learner_folds,
-            random_state=seed,
-            regression=self.regression_learner,
+        frozen_seeds = self._frozen_seeds
+        known = self.random_state is not None or (
+            frozen_seeds is not None and all(seed is not None for seed in frozen_seeds)
         )
-        counter = FitCounter(
-            weights=prepared.weights,
-            groups=prepared.cluster,
-            seed_fixed=known and not nominal,
-            nominal=nominal,
-        )
+        # An unseeded fit draws its seeds when it runs, so the preview counts one draw of each
+        # split.  A repeated fit that replaces a split it cannot use fits no more learners per
+        # split, so the replacement is not counted.
+        count = self._draw_count()
+        seeds = self._planned_seeds(count)
+        if frozen_seeds is not None:
+            seeds = [
+                planned if given is None else int(given)
+                for planned, given in zip(seeds, frozen_seeds, strict=True)
+            ]
+        splits: list[tuple[Folds, int]] = []
+        for index, seed in enumerate(seeds):
+            if self._frozen_folds is not None:
+                split = self._frozen_folds[index]
+                if split.n != prepared.n:
+                    raise ValueError(
+                        f"a frozen split labels {split.n} rows and the refit has {prepared.n}"
+                    )
+            else:
+                split = self._folds(prepared, seed)
+            if not self._exempt_fold_floor:
+                _refuse_few_fold_split(split, count)
+            splits.append((split, seed))
+        repeated = count > 1
         why = (
             "drawn-data refits are counted at their nominal folds, with no fold of a binary "
             "target fitted as a constant and no node's split compacted"
@@ -1772,6 +2250,8 @@ class StructuralNestedMean:
             else None
         )
         builder = PlanBuilder()
+        # ``regress`` reads the split, its learners and its counter that the loop below binds.
+        per = "per node, fold and repeat" if repeated else "per node and fold"
 
         def regress(role: str, what: str, target: FloatArray) -> None:
             classification = _is_binary(target)
@@ -1791,7 +2271,7 @@ class StructuralNestedMean:
             count = counter.cross(learner, target, folds, task=task, constant_skip=classification)
             builder.add(
                 field_name,
-                f"{what}, per node and fold",
+                f"{what}, {per}",
                 learner_name(spec if spec is not None else learner),
                 count,
                 upper=why,
@@ -1801,25 +2281,42 @@ class StructuralNestedMean:
 
         y = np.asarray(prepared.outcome, dtype=float)
         codings = {node.time: _coding(prepared, node.time) for node in nodes}
-        for t in range(1, len(nodes) + 1):
-            regress("outcome", "outcome mean q_t", y)
-            seen: set[tuple[int, tuple[_Factor, ...], int]] = set()
-            for j in range(t, len(nodes) + 1):
-                node = nodes[j - 1]
-                for feature in node.features:
-                    rest = tuple(f for f in feature.factors if not f.determined_at(t))
-                    undetermined = _product(prepared, rest)
-                    for level in range(node.d):
-                        key = (j, rest, level)
-                        if key in seen:
-                            continue
-                        seen.add(key)
-                        regress(
-                            "treatment",
-                            "treatment mean m_jt",
-                            undetermined * codings[j][:, level],
-                        )
-        builder.multiply("outer folds", folds.n_folds)
+        for entry in splits:
+            folds, seed = entry
+            learners = _Learners(
+                self.outcome_learner,
+                self.treatment_learner,
+                learner_folds=self.learner_folds,
+                random_state=seed,
+                regression=self.regression_learner,
+            )
+            counter = FitCounter(
+                weights=prepared.weights,
+                groups=prepared.cluster,
+                seed_fixed=known and not nominal,
+                nominal=nominal,
+            )
+            for t in range(1, len(nodes) + 1):
+                regress("outcome", "outcome mean q_t", y)
+                seen: set[tuple[int, tuple[_Factor, ...], int]] = set()
+                for j in range(t, len(nodes) + 1):
+                    node = nodes[j - 1]
+                    for feature in node.features:
+                        rest = tuple(f for f in feature.factors if not f.determined_at(t))
+                        undetermined = _product(prepared, rest)
+                        for level in range(node.d):
+                            key = (j, rest, level)
+                            if key in seen:
+                                continue
+                            seen.add(key)
+                            regress(
+                                "treatment",
+                                "treatment mean m_jt",
+                                undetermined * codings[j][:, level],
+                            )
+        if repeated:
+            builder.multiply("repeats", count)
+        builder.multiply("outer folds", splits[0][0].n_folds)
         builder.multiply("nodes", len(nodes))
         return builder.build("realized" if known else "one draw")
 
@@ -1919,11 +2416,17 @@ class StructuralNestedMean:
         data: LongitudinalData,
         status: InferenceStatus,
         classification: Classification | None = None,
+        *,
+        per_draw: Sequence[Mapping[str, ParameterEstimate]] = (),
+        multiplier_seed: int | None = None,
     ) -> SimultaneousBands | None:
         """Joint bands over the regimen means and contrasts, or over the blips with none.
 
         The band takes the support of :func:`~cleverly._support.band_support`: ``supported``
-        only when a row licenses a ``band`` and every estimate is supported on that row.
+        only when a row licenses a ``band`` and every estimate is supported on that row.  On a
+        repeated fit (``per_draw`` holds two or more splits' estimates) the band is
+        :func:`~cleverly.inference.multiplier.median_bands`: the median of the splits' critical
+        values around the median-combined estimates, with ``multiplier_seed`` in every split.
         """
         family = band_family(kinds)
         if constant_arm_members({name: estimates[name] for name in family}):
@@ -1934,15 +2437,21 @@ class StructuralNestedMean:
         # A logit band needs every bounded estimate strictly inside its range.
         if out_of_range(chosen, self.band_scale):
             return None
-        bands = simultaneous_bands(
-            chosen,
+        repeated = len(per_draw) > 1
+
+        def draw(**options: Any) -> SimultaneousBands:
+            # One call site carries the options, so every band reads the same ones.
+            if repeated:
+                return median_bands(per_draw, chosen, random_state=multiplier_seed, **options)
+            return simultaneous_bands(chosen, random_state=self.random_state, **options)
+
+        bands = draw(
             alpha=self.alpha_sig,
             n_replicates=self.n_multiplier,
-            kind=self.multiplier_kind,  # type: ignore[arg-type]
-            random_state=self.random_state,
+            kind=self.multiplier_kind,
             cluster=data.cluster,
-            band_scale=self.band_scale,  # type: ignore[arg-type]
-            band_reference=self.band_reference,  # type: ignore[arg-type]
+            band_scale=self.band_scale,
+            band_reference=self.band_reference,
         )
         return replace(
             bands,
@@ -1952,11 +2461,13 @@ class StructuralNestedMean:
                 (estimate.support for estimate in chosen.values()),
                 options=(self.multiplier_kind, self.band_scale, self.band_reference),
                 draws=int(self.n_multiplier),
-                shape=band_shape(weighted=data.is_weighted, cluster=data.cluster),
+                shape=band_shape(
+                    weighted=data.is_weighted, repeated=repeated, cluster=data.cluster
+                ),
             ),
         )
 
-    def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
+    def _provenance(self, data: LongitudinalData, splits: Sequence[Folds]) -> Provenance:
         return provenance_build(
             n=data.n,
             n_covariates=len(data.baseline_names)
@@ -1973,7 +2484,7 @@ class StructuralNestedMean:
                     dtype=str,
                 ),
             ),
-            fold_fingerprint=fingerprint_array(folds.assignment),
+            fold_fingerprint=fingerprint_array(*(folds.assignment for folds in splits)),
             design_fingerprint=design_fingerprint(data),
             learners=(self,),
             random_state=self.random_state,
@@ -2025,39 +2536,54 @@ def _level_text(data: LongitudinalData, time: int, code: int) -> str:
     return str(_level_labels(data, time)[code])
 
 
+def _node_rows(data: LongitudinalData, node: _Node) -> tuple[FloatArray, np.ndarray]:
+    """The level codes of a discrete node and its rows: present, with positive weight."""
+    w = np.asarray(data.weights, dtype=float)
+    codes = np.asarray(data.node_codes(node.time), dtype=float)
+    present = np.asarray(data.node_present(node.time), dtype=bool) & (w > 0.0)
+    return codes, present
+
+
 def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
     """Refuse a blip coefficient whose feature's rows never take some level of the node.
 
     Among the rows where a feature of node ``t`` is nonzero (and the weight positive), every
     level of the node's treatment, the reference included, must occur, or the treatment is
-    determined there and the coefficient of that feature is not identified (X165-F1).  The
-    standardized eigenvalue of :meth:`StructuralNestedMean._check_positivity` cannot see this:
+    determined there and the coefficient of that feature is not identified.  The standardized
+    eigenvalue of :meth:`StructuralNestedMean._check_positivity` cannot see this:
     standardizing removes the scale of a column whose residual vanishes on its support.  The
     count needs no learner, so it runs before the first nuisance fit.  A dose node has no
-    levels to count; the identification ratio's warning covers it.
+    levels to count; the identification ratio's warning covers it.  The refusal is a
+    :class:`~cleverly.exceptions.DataError` with the ``INVALID_DECLARATION`` code: it reads the
+    sample, not the declaration.
     """
-    w = np.asarray(data.weights, dtype=float)
     for node in nodes:
         if node.continuous:
             continue
-        codes = np.asarray(data.node_codes(node.time), dtype=float)
-        present = np.asarray(data.node_present(node.time), dtype=bool) & (w > 0.0)
-        for feature in node.features:
-            rows = present & (_product(data, feature.factors) != 0.0)
-            seen = set(np.unique(codes[rows]).astype(int).tolist())
-            missing = [code for code in range(node.n_levels) if code not in seen]
-            if not missing:
-                continue
-            where = "no row" if not feature.factors else f"no row with {feature.name} != 0"
-            levels = ", ".join(_level_text(data, node.time, code) for code in missing)
-            raise _invalid(
-                f"at node {node.time} ({node.treatment}) {where} takes the level(s) {levels}, "
-                f"so where the blip feature {feature.name!r} is nonzero the contrast against the "
-                "missing level(s) is not identified and the feature's coefficients are not "
-                "identified (positivity fails on the feature's rows).",
-                alternative="Drop the feature, merge treatment levels, or check positivity.",
-            )
-        _refuse_unidentified_cells(data, node, codes, present)
+        codes, present = _node_rows(data, node)
+        _refuse_unidentified_rows(data, node, codes, present)
+
+
+def _refuse_unidentified_rows(
+    data: LongitudinalData, node: _Node, codes: FloatArray, present: np.ndarray
+) -> None:
+    """Run the per-feature count and the cell rule of one discrete node on ``present``."""
+    for feature in node.features:
+        rows = present & (_product(data, feature.factors) != 0.0)
+        seen = set(np.unique(codes[rows]).astype(int).tolist())
+        missing = [code for code in range(node.n_levels) if code not in seen]
+        if not missing:
+            continue
+        where = "no row" if not feature.factors else f"no row with {feature.name} != 0"
+        levels = ", ".join(_level_text(data, node.time, code) for code in missing)
+        raise DataError(
+            f"at node {node.time} ({node.treatment}) {where} takes the level(s) {levels}, "
+            f"so where the blip feature {feature.name!r} is nonzero the contrast against the "
+            "missing level(s) is not identified and the feature's coefficients are not "
+            "identified (positivity fails on the feature's rows).",
+            alternative="Drop the feature, merge treatment levels, or check positivity.",
+        )
+    _refuse_unidentified_cells(data, node, codes, present)
 
 
 def _is_discrete_factor(data: LongitudinalData, factor: _Factor, rows: np.ndarray) -> bool:
@@ -2066,6 +2592,62 @@ def _is_discrete_factor(data: LongitudinalData, factor: _Factor, rows: np.ndarra
         return False
     values = _product(data, (factor,))[rows]
     return bool(np.all((values == 0.0) | (values == 1.0)))
+
+
+@dataclass(frozen=True)
+class _CellTable:
+    """The cells of a discrete node: the rows sharing one pattern of its 0/1 blip features.
+
+    Parameters
+    ----------
+    features : tuple of str
+        The features whose factors are all levels or indicators, in the node's order.
+    named : tuple of tuple of (int, str)
+        The column of ``cells`` and the name of each such feature other than the intercept.
+    cells : FloatArray
+        ``(C, p)``: the distinct patterns ``phi_c`` on the rows.
+    counts : FloatArray
+        ``(C, K)``: the Kish effective count ``(sum w)^2 / sum w^2`` of each cell's rows at
+        each level, 0 where the cell has no row at the level.  With equal weights it is the
+        row count.
+    """
+
+    features: tuple[str, ...]
+    named: tuple[tuple[int, str], ...]
+    cells: FloatArray
+    counts: FloatArray
+
+    def where(self, cell: int) -> str:
+        """The pattern of cell ``cell``, such as ``"A1 = 0, B = 1"``; empty for one cell."""
+        return ", ".join(f"{name} = {self.cells[cell, i]:g}" for i, name in self.named)
+
+
+def _cell_table(
+    data: LongitudinalData, node: _Node, codes: FloatArray, rows: np.ndarray
+) -> _CellTable | None:
+    """The cells of ``node`` on ``rows``; ``None`` with no row, no 0/1 feature or one level."""
+    discrete = [
+        f for f in node.features if all(_is_discrete_factor(data, g, rows) for g in f.factors)
+    ]
+    if not rows.any() or not discrete or node.n_levels < 2:
+        return None
+    phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
+    level = codes[rows].astype(int)
+    w = np.asarray(data.weights, dtype=float)[rows]
+    cells, cell_of = np.unique(phi, axis=0, return_inverse=True)
+    cell_of = np.asarray(cell_of).reshape(-1)
+    mass = np.zeros((len(cells), node.n_levels))
+    square = np.zeros_like(mass)
+    np.add.at(mass, (cell_of, level), w)
+    np.add.at(square, (cell_of, level), w**2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        counts = np.where(square > 0.0, mass**2 / square, 0.0)
+    return _CellTable(
+        features=tuple(f.name for f in discrete),
+        named=tuple((i, f.name) for i, f in enumerate(discrete) if f.factors),
+        cells=cells,
+        counts=counts,
+    )
 
 
 def _refuse_unidentified_cells(
@@ -2088,19 +2670,11 @@ def _refuse_unidentified_cells(
     joins no cell, and a continuous history variable that determines the treatment inside a
     cell is invisible here; the identification ratio's warning covers both.
     """
-    rows = present
-    discrete = [
-        f for f in node.features if all(_is_discrete_factor(data, g, rows) for g in f.factors)
-    ]
-    if not rows.any() or not discrete or node.n_levels < 2:
+    table = _cell_table(data, node, codes, present)
+    if table is None:
         return
-    phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
-    level = codes[rows].astype(int)
-    cells, cell_of = np.unique(phi, axis=0, return_inverse=True)
-    cell_of = np.asarray(cell_of).reshape(-1)
+    cells, counts = table.cells, table.counts
     k = node.n_levels
-    counts = np.zeros((len(cells), k))
-    np.add.at(counts, (cell_of, level), 1.0)
     takes = counts > 0.0
     rank = np.linalg.matrix_rank(cells)
 
@@ -2119,17 +2693,16 @@ def _refuse_unidentified_cells(
 
     if joint_rank(takes) == rank * (k - 1):
         return
-    named = [(i, f.name) for i, f in enumerate(discrete) if f.factors]
 
     def subject(c: int, quantifier: str) -> str:
-        where = ", ".join(f"{name} = {cells[c, i]:g}" for i, name in named)
+        where = table.where(c)
         return f"{quantifier} row with {where}" if where else f"{quantifier} row"
 
     def listed(clauses: list[str]) -> str:
         more = f"; and {len(clauses) - 3} more cells" if len(clauses) > 3 else ""
         return "; ".join(clauses[:3]) + more
 
-    features = [f.name for f in discrete]
+    features = list(table.features)
     for code in range(k):
         varies = takes[:, code] & (counts[:, code] < counts.sum(axis=1))
         rank_l = np.linalg.matrix_rank(cells[varies]) if varies.any() else 0
@@ -2148,7 +2721,7 @@ def _refuse_unidentified_cells(
             else f"{subject(c, 'every')} takes level {label}"
             for c in needed
         ]
-        raise _invalid(
+        raise DataError(
             f"at node {node.time} ({node.treatment}) {listed(clauses)}, so the cells where "
             f"level {label} varies do not identify every coefficient of the blip features "
             f"{features!r} (positivity fails on those rows).",
@@ -2156,25 +2729,229 @@ def _refuse_unidentified_cells(
         )
     full = joint_rank(takes)
     clauses = []
-    for c in np.flatnonzero(~takes.all(axis=1)):
+    for c in np.flatnonzero(~takes.all(axis=1)).tolist():
         widened = takes.copy()
         widened[c] = True
         if joint_rank(widened) > full:
             levels = " and ".join(
                 _level_text(data, node.time, s) for s in np.flatnonzero(takes[c]).tolist()
             )
-            where = ", ".join(f"{name} = {cells[c, i]:g}" for i, name in named)
+            where = table.where(c)
             clauses.append(
                 f"rows with {where} take only levels {levels}"
                 if where
                 else f"rows take only levels {levels}"
             )
-    raise _invalid(
+    raise DataError(
         f"at node {node.time} ({node.treatment}) {listed(clauses)}, so taken together the "
         f"levels each cell takes do not identify every coefficient of the blip features "
         f"{features!r} (positivity fails on those rows).",
         alternative="Drop the feature, merge treatment levels, or check positivity.",
     )
+
+
+def _cell_information(table: _CellTable) -> tuple[float, int, int]:
+    """The effective count ``k_eff`` of a node's cells, and the cell and level that attain it.
+
+    With ``n_{c,l}`` the effective count of cell ``c`` at level ``l``, ``n_c`` its sum over the
+    levels and ``p_c`` the cell's shares of the non-reference levels, the learner-free
+    information is ``J = sum_c n_c kron(phi_c phi_c', diag(p_c) - p_c p_c')``: the g-estimation
+    Jacobian when the propensity is saturated in the cells, the limit the learners approach.
+    ``k_eff = 1 / max_{c, l} v' J^+ v`` over the occurring cells and the non-reference levels,
+    with ``v = kron(phi_c, e_l)``: the rows' worth of information behind the least-informed
+    contrast of one level against the reference in one cell.  For a binary node a saturated
+    design's term is ``n_{c,1} n_{c,0} / n_c``.  An additive design reads the cells that
+    identify a joint cell through additivity, so one form covers both.  A ``J`` of less than
+    full rank on the cells' span (a design the cell rule refuses) reads 0.
+
+    Returns
+    -------
+    tuple of (float, int, int)
+        ``k_eff``, the row of ``table.cells`` and the level code that attain it.
+    """
+    cells, counts = table.cells, table.counts
+    k = counts.shape[1]
+    size = cells.shape[1] * (k - 1)
+    jacobian = np.zeros((size, size))
+    for phi, n in zip(cells, counts, strict=True):
+        total = float(n.sum())
+        share = n[1:] / total
+        jacobian += total * np.kron(np.outer(phi, phi), np.diag(share) - np.outer(share, share))
+    inverse = np.linalg.pinv(jacobian)
+    worst, attained = 0.0, (0, 1)
+    for c, phi in enumerate(cells):
+        for level in range(1, k):
+            unit = np.zeros(k - 1)
+            unit[level - 1] = 1.0
+            v = np.kron(phi, unit)
+            quadratic = float(v @ inverse @ v)
+            if quadratic > worst:
+                worst, attained = quadratic, (c, level)
+    full = int(np.linalg.matrix_rank(cells)) * (k - 1)
+    if not worst > 0.0 or np.linalg.matrix_rank(jacobian) < full:
+        return 0.0, *attained
+    return 1.0 / worst, *attained
+
+
+def _refuse_weak_cells(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
+    """Refuse a discrete node whose least-informed cell contrast is below the floor.
+
+    The cell rule asks that the cells identify the blip at all.  A cell contrast identified by
+    two or three rows still fits, but its interval covers far less often than stated: a
+    training fold that holds none of the rows separates, and one that holds a few leaves a
+    heavy-tailed standard error.  The fit therefore refuses, before any learner, a node whose
+    :func:`_cell_information` reads below :data:`CELL_INFORMATION_FLOOR`.  The counts are Kish
+    effective counts, so a cell of many rows that carry the weight of one reads about 1.  The
+    floor does not scale with ``n`` or the number of features: it is the information of each
+    cell's contrast.  A dose node and a feature with a continuous factor join no cell; the
+    identification ratio's warning covers them.
+    """
+    if not _ENFORCE_CELL_FLOOR:
+        return
+    for node in nodes:
+        if node.continuous:
+            continue
+        codes, present = _node_rows(data, node)
+        table = _cell_table(data, node, codes, present)
+        if table is None:
+            continue
+        value, cell, level = _cell_information(table)
+        if value >= CELL_INFORMATION_FLOOR:
+            continue
+        where = table.where(cell)
+        subject = f"the rows with {where}" if where else "the rows"
+        raise DataError(
+            f"at node {node.time} ({node.treatment}) {subject} hold about {value:.1f} rows' "
+            "worth of information on the contrast of level "
+            f"{_level_text(data, node.time, level)} against level "
+            f"{_level_text(data, node.time, 0)}; each cell needs at least "
+            f"{CELL_INFORMATION_FLOOR}, so the blip at node {node.time} is too weakly "
+            "identified for an interval.",
+            alternative="Drop the feature, merge treatment levels, or collect more data.",
+        )
+
+
+def _refuse_few_fold_split(folds: Folds, n_draws: int) -> None:
+    """Refuse a split with two to four folds in a fit of fewer than :data:`_MIN_REPEATS` splits.
+
+    The check reads the realized split, so a request that the row count or the cluster count
+    caps below the floor is refused too: ``n_folds=10`` over three clusters realizes three
+    folds.  A split with at least :data:`_MIN_SINGLE_SPLIT_FOLDS` folds passes, and so does an
+    in-sample fit.  So does any split of a fit that combines at least :data:`_MIN_REPEATS`
+    splits, whose median-rule variance carries the spread between splits.
+
+    Parameters
+    ----------
+    folds : Folds
+        One realized outer split of the fit.
+    n_draws : int
+        How many splits the fit combines.
+
+    Raises
+    ------
+    MethodConfigurationError
+        If the split cross-fits with fewer than :data:`_MIN_SINGLE_SPLIT_FOLDS` folds and the
+        fit combines fewer than :data:`_MIN_REPEATS` splits.
+    """
+    if folds.is_single or folds.n_folds >= _MIN_SINGLE_SPLIT_FOLDS or n_draws >= _MIN_REPEATS:
+        return
+    combined = "one split" if n_draws == 1 else f"{n_draws} splits"
+    raise MethodConfigurationError(
+        f"the fit cross-fits {combined} of {folds.n_folds} folds. A split with few folds adds "
+        "variance that the influence-curve standard error and the Satterthwaite degrees of "
+        "freedom do not see, and its intervals under-cover; Chernozhukov et al. (2018, Remark "
+        "3.1) find that few folds do worse than a moderate number. The library's coverage "
+        f"measurements set the floor of one split at {_MIN_SINGLE_SPLIT_FOLDS} folds: a "
+        f"structural fit needs at least {_MIN_SINGLE_SPLIT_FOLDS} realized folds, or at least "
+        f"{_MIN_REPEATS} combined splits, whose median-rule variance carries the spread "
+        "between splits. The row count and the cluster count cap the folds a request realizes.",
+        alternative=(
+            f"Pass n_folds >= {_MIN_SINGLE_SPLIT_FOLDS} with at least "
+            f"{_MIN_SINGLE_SPLIT_FOLDS} clusters, repeats >= {_MIN_REPEATS}, or n_folds=1 to "
+            "fit in sample."
+        ),
+    )
+
+
+def _refuse_unidentified_training_folds(
+    data: LongitudinalData, nodes: Sequence[_Node], folds: Folds
+) -> None:
+    """Refuse a split whose training rows of some fold cannot identify a node's blip.
+
+    Each fold's nuisances are fitted on the other folds' rows.  When the rows that identify a
+    cell contrast all fall in one fold, its training rows hold none of them, and a
+    :class:`~cleverly.learners.GLM` treatment model separates there.  The per-feature count
+    and the cell rule run on the training rows of every fold, before any learner, and on a
+    refit's frozen split too.  A learner can still separate on its history design where every
+    cell varies, or inside its own inner folds; that failure stays the learner's.
+    """
+    if folds.is_single:
+        return
+    assignment = np.asarray(folds.assignment)
+    for node in nodes:
+        if node.continuous:
+            continue
+        codes, present = _node_rows(data, node)
+        for fold in range(folds.n_folds):
+            try:
+                _refuse_unidentified_rows(data, node, codes, present & (assignment != fold))
+            except DataError as error:
+                raise DataError(
+                    f"the training rows of fold {fold} (every row outside it) cannot identify "
+                    f"the blip at node {node.time} ({node.treatment}): the rows that identify "
+                    f"it all fall in fold {fold}, so its training fold cannot fit. On those "
+                    f"training rows, {error.refusal.condition}",
+                    alternative="Drop the feature, merge treatment levels, or collect more data.",
+                ) from error
+
+
+def _node_cell_information(
+    data: Any, blip_features: Mapping[Any, Any] | None = None, **columns: Any
+) -> dict[int, float]:
+    """The effective count ``k_eff`` of each discrete node with cells, as the floor reads it.
+
+    A private helper for the study that calibrates :data:`CELL_INFORMATION_FLOOR` and records
+    ``k_eff`` on every draw.  It runs no check and fits nothing.
+
+    Parameters
+    ----------
+    data : DataFrame or LongitudinalData
+        The data, as :meth:`StructuralNestedMean.fit` reads it.
+    blip_features : mapping or None, default=None
+        The blip features, as :class:`StructuralNestedMean` reads them.
+    **columns : Any
+        The column keywords of :meth:`StructuralNestedMean.fit`: ``outcome``, ``treatment``,
+        ``baseline``, ``time_varying``, ``weights`` and the rest.
+
+    Returns
+    -------
+    dict of int to float
+        ``k_eff`` keyed by node, counted from one.  A dose node, and a node with no 0/1
+        feature, has no entry.
+    """
+    from .estimator import _SequentialEstimator
+
+    settings: dict[str, Any] = {
+        "baseline": None,
+        "time_varying": None,
+        "censoring": None,
+        "id": None,
+        "weights": None,
+        "weights_type": "probability",
+        "weights_estimated": False,
+        "family": "auto",
+        **columns,
+    }
+    prepared = _SequentialEstimator._prepare(data, **settings)
+    out: dict[int, float] = {}
+    for node in _parse_blip_features(prepared, blip_features):
+        if node.continuous:
+            continue
+        codes, present = _node_rows(prepared, node)
+        table = _cell_table(prepared, node, codes, present)
+        if table is not None:
+            out[node.time] = _cell_information(table)[0]
+    return out
 
 
 def _identification_ratios(
@@ -2348,15 +3125,20 @@ class StructuralNestedMeanResult:
         ``"blip"``, ``"reference"``, ``"level"`` or ``"contrast"`` for each name.
     coefficients : tuple of ndarray
         The blip coefficients of each node as :math:`\\Psi_t^\\top`, shape ``(p_t, d_t)``:
-        one row per feature and one column per coding component.
+        one row per feature and one column per coding component.  On a repeated fit each is
+        the reported median.
     psi_curve : ndarray
-        The ``(n, P)`` influence curves of the stacked coefficients.
+        The ``(n, P)`` influence curves of the stacked coefficients.  On a repeated fit each
+        column is the curve of that coefficient's central split, so columns can come from
+        different splits.
     data : LongitudinalData
         The prepared data.
     config : StructuralConfig
         The settings of the fit.
-    folds : Folds
-        The realized outer folds.
+    repeats : tuple of StructuralRepeat
+        One record per split the fit combined: its folds, its seed, its own estimates and
+        coefficients, its diagnostics and how many drawn splits it replaced.  One entry on a
+        fit with ``repeats=1``.
     provenance : Provenance
         The runtime and data record.
     simultaneous : SimultaneousBands or None
@@ -2374,9 +3156,6 @@ class StructuralNestedMeanResult:
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order. Set by the fit entry
         point.
-    fitted_learners : FittedLearners or None
-        Each fold's fitted nuisance learners under ``keep_learners=True``
-        (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
 
     Attributes
     ----------
@@ -2396,7 +3175,7 @@ class StructuralNestedMeanResult:
     psi_curve: FloatArray
     data: LongitudinalData
     config: StructuralConfig
-    folds: Folds
+    repeats: tuple[StructuralRepeat, ...]
     provenance: Provenance
     structural_diagnostics: StructuralDiagnostics
     static_regimens: tuple[_StaticRegimen, ...]
@@ -2406,7 +3185,6 @@ class StructuralNestedMeanResult:
     #: The warnings the fit raised (:mod:`cleverly._warnings`), so a summary printed later
     #: still names them.
     fit_warnings: tuple[FitWarning, ...] = ()
-    fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, as
     #: on :class:`~cleverly.longitudinal.LongitudinalResult`, so a mapping handed to the
     #: constructor by ``dataclasses.replace`` cannot answer for another fit.
@@ -2416,11 +3194,100 @@ class StructuralNestedMeanResult:
 
     #: The assessment family: one declaration per assessment operation in
     #: :data:`cleverly.assessment.ASSESSMENT_CAPABILITIES`. A structural fit is not a
-    #: :class:`~cleverly.longitudinal.LongitudinalResult`: it holds one split, no regimen
-    #: plans and no targeting state, so the longitudinal declarations do not describe it.
+    #: :class:`~cleverly.longitudinal.LongitudinalResult`: it holds no regimen plans and
+    #: no targeting state, so the longitudinal declarations do not describe it.
     assessment_family: ClassVar[str] = "structural"
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "snmm"
+
+    # ------------------------------------------------------------------ repeats
+
+    @property
+    def n_repeats(self) -> int:
+        """How many splits into folds the fit combined."""
+        return len(self.repeats)
+
+    @property
+    def folds(self) -> Folds:
+        """The realized outer folds of a fit that drew one split.
+
+        Raises
+        ------
+        CapabilityError
+            On a repeated fit, which holds one split per entry of :attr:`repeats` and no
+            single split of its own.
+        """
+        refuse_after_repeats(
+            self.n_repeats,
+            operation="result.folds",
+            text=(
+                f"the fit combines {self.n_repeats} splits into folds, and no one of them is "
+                "the fit's split"
+            ),
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative="Read result.repeats[r].folds for the split of draw r.",
+        )
+        return self.repeats[0].folds
+
+    @property
+    def fitted_learners(self) -> FittedLearners | None:
+        """The fitted fold learners under ``keep_learners=True``, else ``None``.
+
+        Each fold's fitted nuisance learners (:class:`~cleverly.learners.kept.FittedLearners`)
+        of a fit that drew one split.
+
+        Raises
+        ------
+        CapabilityError
+            On a repeated fit, whose learners belong to its splits.
+        """
+        refuse_after_repeats(
+            self.n_repeats,
+            operation="result.fitted_learners",
+            text=(
+                f"the fit combines {self.n_repeats} splits into folds, each with its own "
+                "fitted learners, and no one set is the fit's"
+            ),
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative="Read result.repeats[r].fitted_learners for the learners of draw r.",
+        )
+        return self.repeats[0].fitted_learners
+
+    def repeat_spread(self) -> RepeatSpread:
+        """Split spread of each estimate across the splits of a repeated fit.
+
+        A diagnostic and not a standard error: the standard deviation of the splits'
+        estimates on the inference scale.  The reported variance already carries this spread
+        through the median rule.
+
+        Returns
+        -------
+        RepeatSpread
+            The standard deviation across the splits, per reported estimand.
+
+        Raises
+        ------
+        CapabilityError
+            On a fit with one split.
+        """
+        return repeat_spread(
+            self.estimates,
+            [
+                {name: estimate.psi for name, estimate in repeat.estimates.items()}
+                for repeat in self.repeats
+            ],
+        )
+
+    def _draw_estimates(self) -> list[dict[str, ParameterEstimate]]:
+        """Each split's estimates of the reported names, under the reported status.
+
+        A derived estimate reads every split under the reported estimate's status and support
+        record, so its splits carry one record and the median can combine them.
+        """
+        return [
+            {name: as_reported(repeat.estimates[name], self.estimates[name]) for name in self}
+            for repeat in self.repeats
+        ]
 
     # ------------------------------------------------------------- mapping API
 
@@ -2523,8 +3390,15 @@ class StructuralNestedMeanResult:
         Returns
         -------
         ndarray
-            The covariance of the estimators, at the cluster level on a clustered fit.
+            The covariance of the estimators, at the cluster level on a clustered fit.  On a
+            repeated fit it is the matrix rule of Chernozhukov et al. (2018, equation 3.14) for
+            the selected vector: each split's covariance plus the outer product of its
+            displacement from the coordinatewise median, at the split whose matrix has the
+            median operator norm.  A one-name selection is the reported variance exactly.
         """
+        if self.n_repeats > 1:
+            chosen = select_estimates(self.estimates, names)
+            return median_covariance(self._draw_estimates(), chosen, cluster=self.data.cluster)
         return estimate_covariance(self.estimates, names, cluster=self.data.cluster)
 
     def contrast(
@@ -2557,8 +3431,31 @@ class StructuralNestedMeanResult:
         Returns
         -------
         ParameterEstimate
-            The derived estimate, with the inference status of the selected estimates.
+            The derived estimate, with the inference status of the selected estimates.  On a
+            repeated fit it is computed in every split from that split's estimates and
+            combined by the median rule on its inference scale: the median of the per-split
+            values, not the function of the median estimates.
         """
+        if self.n_repeats > 1:
+            check_transform_scale(scale, transform)
+            select_estimates(self.estimates, names)
+
+            def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
+                return smooth_contrast(
+                    estimates,
+                    function,
+                    names,
+                    n=self.n,
+                    cluster=self.data.cluster,
+                    alpha=self.config.alpha_sig,
+                    name=name,
+                    scale=scale,
+                    gradient=gradient,
+                )
+
+            return median_derived(
+                self._draw_estimates(), per_draw, transform=transform, cluster=self.data.cluster
+            )
         return smooth_contrast(
             self.estimates,
             function,
@@ -2597,7 +3494,7 @@ class StructuralNestedMeanResult:
         *,
         q_bounds: tuple[float, float] | None = None,
         rank_floor: float = RANK_FLOOR,
-        n_splits: int = 5,
+        n_splits: int | None = None,
     ) -> StructuralModelCheck:
         """Compare the structural contrasts with the nonparametric contrasts.
 
@@ -2619,6 +3516,10 @@ class StructuralNestedMeanResult:
         over ``n_splits`` is the split part of the variance.  The covariance of curves from
         two different splits estimates the first-order part, free of each curve's own split
         noise.  An in-sample fit has no split, and its check reads the curves of the fit.
+        A repeated fit already holds independent splits: the check reads each split's
+        structural estimates and curves (:attr:`repeats`), fits the nonparametric estimator on
+        each of those splits, and refits no structural estimator, so it refuses an
+        ``n_splits`` other than its own count of splits.
 
         The covariance is itself an estimate.  Under weak positivity a few rows carry large
         inverse weights and most of the variance, so the covariance has few effective degrees
@@ -2641,10 +3542,12 @@ class StructuralNestedMeanResult:
             eigenvalue of the two contrast covariances, below which the check reports no
             test.  A feature map that saturates the contrasts makes the two curves nearly
             equal.
-        n_splits : int, default=5
-            The fold splits of a cross-fitted check, the fit's own included.  It must be at
-            least 2, because one split cannot estimate the between-split covariance.  Each
-            further split refits both estimators.  An in-sample fit ignores it.
+        n_splits : int or None, default=None
+            The fold splits of a cross-fitted check, the fit's own included; ``None`` takes 5
+            on a one-split fit.  It must be at least 2, because one split cannot estimate the
+            between-split covariance.  Each further split refits both estimators.  An
+            in-sample fit ignores it.  A repeated fit uses its own ``R`` splits, so it takes
+            ``None`` or ``R`` only.
 
         Returns
         -------
@@ -2659,10 +3562,21 @@ class StructuralNestedMeanResult:
             inference (``INFERENCE_GAP``), fewer than two regimens, or a cross-fitted
             continuous outcome with no ``q_bounds``.
         ValueError
-            For ``n_splits`` below 2.
+            For ``n_splits`` below 2, or for an ``n_splits`` other than ``R`` on a fit of
+            ``R`` splits.
         """
-        if isinstance(n_splits, bool) or not isinstance(n_splits, int) or n_splits < 2:
+        if n_splits is not None and (
+            isinstance(n_splits, bool) or not isinstance(n_splits, int) or n_splits < 2
+        ):
             raise ValueError(f"n_splits must be an integer of at least 2; got {n_splits!r}")
+        if self.n_repeats > 1 and n_splits is not None and n_splits != self.n_repeats:
+            raise ValueError(
+                f"the check of a repeated fit uses the fit's {self.n_repeats} splits, so it "
+                f"takes no n_splits={n_splits}. Omit n_splits, or refit with "
+                f"repeats={n_splits}."
+            )
+        if n_splits is None:
+            n_splits = 5
         data = self.data
         if self.config.reads_covariates:
             raise CapabilityError.from_refusal(_COVARIATE_FEATURE_REFUSAL)
@@ -2686,17 +3600,18 @@ class StructuralNestedMeanResult:
                     reason=RefusalReason.INFERENCE_GAP,
                     alternative=record.alternative or "Cross-fit the structural fit.",
                 )
-        if data.family != "binomial" and not self.folds.is_single and q_bounds is None:
+        own = self.repeats[0].folds
+        if data.family != "binomial" and not own.is_single and q_bounds is None:
             raise _invalid(
                 "a cross-fitted nonparametric fit of a continuous outcome needs the known "
                 "outcome support",
                 alternative="Pass q_bounds=(lower, upper) to check_model.",
             )
         names = tuple(name for name, kind in self.kinds.items() if kind == "contrast")
-        splits = [self.folds]
-        if not self.folds.is_single:
+        splits = [repeat.folds for repeat in self.repeats]
+        if self.n_repeats == 1 and not own.is_single:
             splits += [
-                random_partition(data.n, self.folds.n_folds, cluster=data.cluster, seed=seed)
+                random_partition(data.n, own.n_folds, cluster=data.cluster, seed=seed)
                 for seed in _split_seeds(self.estimator.random_state, n_splits - 1)
             ]
         structural_rows: list[FloatArray] = []
@@ -2705,7 +3620,11 @@ class StructuralNestedMeanResult:
         first: Any = None
         for index, folds in enumerate(splits):
             try:
-                structural_fit = self if index == 0 else self._refit(folds)
+                structural_fit: Mapping[str, ParameterEstimate] = (
+                    self.repeats[index].estimates
+                    if index < self.n_repeats
+                    else self._refit(folds).estimates
+                )
                 fit = self._nonparametric(folds, q_bounds)
             except DataError as error:
                 if index == 0:
@@ -2746,7 +3665,10 @@ class StructuralNestedMeanResult:
             float(
                 np.linalg.eigvalsh(
                     influence_covariance(
-                        np.column_stack([self[n].influence_curve for n in names]), cluster
+                        np.column_stack(
+                            [self.repeats[0].estimates[n].influence_curve for n in names]
+                        ),
+                        cluster,
                     )
                 )[-1]
             ),
@@ -2769,9 +3691,10 @@ class StructuralNestedMeanResult:
                 "nonparametric ones, so the difference carries no information"
             )
             if len(splits) > 1:
+                remedy = "Fit with more repeats" if self.n_repeats > 1 else "Pass a larger n_splits"
                 reason += (
                     f", or {len(splits)} splits estimate the covariance too coarsely. "
-                    "Pass a larger n_splits to tell the two apart"
+                    f"{remedy} to tell the two apart"
                 )
         else:
             gap = structural - nonparametric
@@ -3067,7 +3990,7 @@ def snmm(
     ...     time_varying=[[], ["L2"]],
     ...     outcome_learner=GLM(family="binomial"),
     ...     treatment_learner=GLM(family="binomial"),
-    ...     n_folds=2,
+    ...     n_folds=5,
     ...     random_state=0,
     ... )
     >>> "ey_reference" in result

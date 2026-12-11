@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from cleverly import targeting_curves as tc
-from cleverly.exceptions import DataError, MethodConfigurationError, RefusalReason
+from cleverly.exceptions import MethodConfigurationError, RefusalReason
 from cleverly.utils import memory
 
 GROUP_EDGES = (0.2, 0.4, 0.6, 0.8, 1.0)
@@ -510,7 +510,7 @@ def test_the_available_memory_is_the_default_budget(monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.parametrize("value", [True, False, 0, -1, 1.5, "1000"])
 def test_a_budget_must_be_a_positive_integer(value: Any) -> None:
-    with pytest.raises(DataError, match="max_memory_bytes"):
+    with pytest.raises(MethodConfigurationError, match="max_memory_bytes"):
         memory.check_max_memory_bytes(value)
 
 
@@ -609,7 +609,9 @@ def test_max_memory_bytes_reaches_the_draws_from_the_split_route(
     assert spy == [10**9]
 
 
-@pytest.mark.parametrize(("value", "error"), [(1, MethodConfigurationError), (1.5, DataError)])
+@pytest.mark.parametrize(
+    ("value", "error"), [(1, MethodConfigurationError), (1.5, MethodConfigurationError)]
+)
 def test_the_facades_refuse_before_any_fit(
     monkeypatch: pytest.MonkeyPatch, split_curve: Any, value: Any, error: type[Exception]
 ) -> None:
