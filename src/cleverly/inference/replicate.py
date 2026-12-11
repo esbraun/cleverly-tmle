@@ -812,8 +812,7 @@ def with_linearized(
         ``"concentrated_psu_plugin"``, which labels the interval and keeps it. An estimate
         that already carries an arm leverage record (X151-F5,
         :func:`~cleverly.inference.influence.apply_leverage`) takes it again on the linearized
-        variance, multiplier included, because the multiplier reads the arm's weights and not
-        the design.
+        variance: its degrees-of-freedom cap, without the multiplier.
     """
     from .influence import apply_leverage
 
@@ -854,7 +853,7 @@ def with_linearized(
     )
     if estimate.leverage is None:
         return linearized
-    return apply_leverage(linearized, replace(estimate.leverage, scales_variance=True))
+    return apply_leverage(linearized, estimate.leverage)
 
 
 def replicate_estimates(

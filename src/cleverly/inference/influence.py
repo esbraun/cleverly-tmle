@@ -1416,9 +1416,8 @@ class LeverageCorrection:
     allowance : float
         What the multiplier adds to the HC3 coefficient 2, for the bias that remains after it.
     scales_variance : bool, default=True
-        Whether the variance takes the multiplier. ``False`` on a refit route (a jackknife or a
-        replicate refit), whose variance already reads the leverage, and which takes the
-        degrees-of-freedom cap only.
+        Whether the variance takes the multiplier. ``False`` on a jackknife or a replicate
+        variance, linearized or refit, which takes the degrees-of-freedom cap only.
 
     Attributes
     ----------
@@ -3005,11 +3004,13 @@ def apply_leverage(estimate: ParameterEstimate, record: LeverageCorrection) -> P
     """Apply the small-sample leverage correction to one estimate.
 
     The variance, and both variances of a policy-weighted record, take
-    :attr:`LeverageCorrection.multiplier` unless the estimate carries a refit route (a
-    jackknife record, or a replicate record on the ``"refit"`` route), whose variance already
-    reads the leverage and which takes the degrees-of-freedom cap only. The record is stored on
-    the estimate (:attr:`ParameterEstimate.leverage`), which reads the cap from it;
-    :attr:`ParameterEstimate.reference_df`, :attr:`ParameterEstimate.psi` and the
+    :attr:`LeverageCorrection.multiplier` unless the estimate carries a jackknife or a
+    replicate record, which takes the degrees-of-freedom cap only. A refit (a jackknife, or a
+    replicate refit) already reads the leverage. A linearized replicate variance reads a
+    Student t at the design's degrees of freedom, and the replicate-weight study measured it
+    calibrated without the multiplier, which widened its intervals by 12% to 29% (X151-F5).
+    The record is stored on the estimate (:attr:`ParameterEstimate.leverage`), which reads the
+    cap from it; :attr:`ParameterEstimate.reference_df`, :attr:`ParameterEstimate.psi` and the
     components of a MOVER difference stay as they are. An estimate whose status supplies no
     inference is returned unchanged.
 
@@ -3048,10 +3049,7 @@ def apply_leverage(estimate: ParameterEstimate, record: LeverageCorrection) -> P
         raise ValueError(f"{estimate.name!r} already carries a leverage correction")
     if not supplies_inference(estimate.inference):
         return estimate
-    refit = estimate.jackknife is not None or (
-        estimate.replicate is not None and estimate.replicate.route == "refit"
-    )
-    if refit:
+    if estimate.jackknife is not None or estimate.replicate is not None:
         record = replace(record, scales_variance=False)
     changes: dict[str, Any] = {"leverage": record}
     if record.scales_variance:

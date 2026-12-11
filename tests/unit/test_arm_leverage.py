@@ -1241,11 +1241,13 @@ def test_a_sparse_arm_refit_keeps_its_value_in_the_jackknife_and_the_replicate_r
         assert rule("constant_arm_cell_plugin")
 
 
-def test_a_linearized_restamp_of_a_corrected_estimate_takes_the_multiplier_again() -> None:
-    """Restamping a corrected estimate on a replicate design replaces its variance, and the
-    arm leverage record is applied to the new one, because the multiplier reads the arm's
-    weights and not the design. Mutation control: the restamp that keeps the record but drops
-    the multiplier (the replicate variance alone) is the uncorrected one."""
+def test_a_linearized_restamp_of_a_corrected_estimate_takes_the_df_cap_only() -> None:
+    """Restamping a corrected estimate on a replicate design replaces its variance with the
+    linearized replicate variance, which reads a t at the design df. The arm leverage record
+    stays for its degrees-of-freedom cap and label, without the multiplier: the replicate-weight
+    study measured that variance calibrated as it is, and the multiplier widened it 12% to 29%
+    (X151-F5). Mutation control: the restamp that applies the multiplier again is a different
+    variance."""
     from cleverly.data.replicates import ReplicateDesign, resolve_replicates
     from cleverly.inference.replicate import replicate_variance, with_linearized
 
@@ -1258,11 +1260,14 @@ def test_a_linearized_restamp_of_a_corrected_estimate_takes_the_multiplier_again
     record = LeverageCorrection(20.0, 20.0, 2.0)
     restamped = with_linearized(apply_leverage(estimate, record), rw)
     uncorrected = replicate_variance(np.asarray(estimate.influence_curve), rw)
-    assert restamped.leverage is not None and restamped.leverage.scales_variance
-    assert restamped.variance == pytest.approx(uncorrected * record.multiplier, rel=1e-14)
-    assert not math.isclose(restamped.variance, uncorrected, rel_tol=1e-6)
+    assert restamped.leverage is not None and not restamped.leverage.scales_variance
+    assert restamped.leverage.label_count == record.label_count
+    assert restamped.leverage.multiplier == pytest.approx(record.multiplier, rel=1e-14)
+    assert restamped.variance == pytest.approx(uncorrected, rel=1e-14)
     assert restamped.replicate is not None and restamped.replicate.route == "linearized"
-    # A refit record (scales_variance false) takes the multiplier on the linearized route.
+    # Mutation control: the multiplier applied again moves the variance.
+    assert not math.isclose(uncorrected * record.multiplier, restamped.variance, rel_tol=1e-6)
+    # A refit record (scales_variance false) is restamped the same way.
     refit = with_linearized(apply_leverage(estimate, replace(record, scales_variance=False)), rw)
     assert refit.variance == pytest.approx(restamped.variance, rel=1e-14)
     # An estimate without a record is restamped as it was.

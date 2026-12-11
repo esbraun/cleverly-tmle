@@ -1415,12 +1415,12 @@ def test_t13_the_summary_note_names_the_design_df_not_the_cluster_rule() -> None
     flat = " ".join(text.split())
     assert "replicate weights of BRR" in flat and "design degrees of freedom" in flat
     assert "df column (16)" in flat
-    assert "fewer than 40 clusters" not in flat
+    assert "fewer than 40 effective clusters" not in flat
     full = _fit(_tmle(), _data(frame, replicates=design)).summary(detail="full")
     assert NO_REPLICATE_T_BANDS in " ".join(str(full).split())
     # The control: the same frame clustered on its PSUs keeps the few-cluster note.
     plain = str(_fit(_tmle(), _data(frame, id="psu")).summary())
-    assert "fewer than 40 clusters" in " ".join(plain.split())
+    assert "fewer than 40 effective clusters" in " ".join(plain.split())
 
 
 # ---- T14: the refusal surface ----------------------------------------------------------------
@@ -1702,23 +1702,25 @@ def jk1_refit() -> tuple[Any, CausalData]:
     return _fit(estimator, data), data
 
 
-def test_t11_the_linearized_route_takes_the_leverage_factor_and_the_refit_route_the_cap(
+def test_t11_both_replicate_routes_take_the_leverage_cap_only(
     jk1_refit: tuple[Any, CausalData],
 ) -> None:
-    """X151-F5, plan 6b.8 test 13: a linearized replicate variance is corrected (the multiplier
-    and the df cap); its refit twin keeps its variance and takes the cap only."""
+    """X151-F5: a replicate variance, linearized or refit, keeps its value and takes only the
+    arm leverage df cap. The linearized route reads a t at the design df, and the replicate-weight
+    study measured it calibrated without the multiplier, which widened it 12% to 29%. Mutation
+    control: the variance with the multiplier applied is another number."""
     frame, design = _brr_frame()
     result = _fit(_tmle(), _data(frame, replicates=design))
     rw = result.data.replicates
     for name in ("ey1", "ey0", "ate"):
         estimate = result[name]
         record = estimate.leverage
-        assert record is not None and record.scales_variance, name
+        assert record is not None and not record.scales_variance, name
         assert estimate.variance_source == "replicate", name
         linearized = float(replicate_covariance(estimate.influence_curve[:, None], rw)[0, 0])
-        assert estimate.std_error**2 == pytest.approx(linearized * record.multiplier, rel=1e-10)
-        # The mutation: the uncorrected replicate variance is another number.
-        assert _relative(estimate.std_error**2, linearized) > MUTATION_FLOOR, name
+        assert estimate.std_error**2 == pytest.approx(linearized, rel=1e-10)
+        # The mutation: the variance with the multiplier applied is another number.
+        assert _relative(linearized * record.multiplier, estimate.std_error**2) > MUTATION_FLOOR
         assert estimate.effective_df == pytest.approx(min(16.0, record.df), rel=1e-12), name
     refit, _ = jk1_refit
     record = refit["ate"].leverage

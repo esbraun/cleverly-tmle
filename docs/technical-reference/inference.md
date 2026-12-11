@@ -273,7 +273,10 @@ because the label removed supported fits of a well-covered clustered control.
 A fit whose treatment is assigned by cluster already covers
 under the cluster rule, and the factor widens it: by a median of 11% to 26% on the ATT over the
 allowances the development pilot considered. A cluster jackknife or a replicate refit already
-reads the leverage, so it takes the degrees-of-freedom cap and not the factor.
+reads the leverage, so it takes the degrees-of-freedom cap and not the factor. A linearized
+replicate variance takes the cap and not the factor either. It reads a Student $t$ at the design's
+degrees of freedom, and in the replicate-weight study it was calibrated without the factor, which
+widened its intervals by 12% to 29%.
 
 An estimate whose row count is below `ARM_SUPPORT_FLOOR` (20) takes the `sparse_arm_plugin`
 status: its corrected interval is shown, labelled experimental. A fit without cross-fitting
