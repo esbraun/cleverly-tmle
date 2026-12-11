@@ -2638,9 +2638,14 @@ of the later nodes' designs. A point-treatment fit refuses `hazard_pooling=`.
 Because every node's design is the same, the fit holds that one design and the grid times, and
 builds the stacked rows a learner is given or predicts at when it asks for them (`StackedRows` in
 `src/cleverly/longitudinal/pooled_hazards.py`). A cross-fitted fit gathers each fold's training
-rows in blocks, so it holds the training matrix once; a fit with one fold predicts at the whole
-stack, one design at a time. The rows and their order are those the stack held before, so every
-value is unchanged (`tests/unit/test_survival_memory.py`).
+rows in blocks, so it holds the training matrix once. Every fit predicts a stack in blocks of
+65,536 rows, so a fit with one fold never builds a whole stack either.
+
+Each block holds the stack's rows in its memory order. A learner whose numerical library runs one thread therefore returns
+exactly the whole-stack values. A library that splits rows among several threads by the row count
+can move a value in its last digit, the same change a different thread count makes
+(`src/cleverly/learners/_threads.py`). The rows and their order are those the stack held before
+(`tests/unit/test_survival_memory.py`).
 
 `tests/unit/test_hazard_pooled.py` holds the evidence for the cause hazards. It checks the
 stacked rows, the fold of each unit, the hazards against a hand-fit pooled regression, and a
