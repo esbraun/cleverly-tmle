@@ -1667,8 +1667,12 @@ def _frozen_plans(plans: Sequence[Plan]) -> tuple[Plan, ...]:
     """
     retained: list[Plan] = []
     for plan in plans:
-        values = np.array(plan.values, copy=True)
-        values.setflags(write=False)
+        values = plan.values
+        if values.flags.writeable or not values.flags.owndata:
+            # Arms a resolver made read-only and owns outright are kept as they are: no
+            # cleverly code writes to them, so a copy would only hold them twice.
+            values = np.array(values, copy=True)
+            values.setflags(write=False)
         policy = tuple(None if entry is None else _frozen(entry) for entry in plan.policy)
         numerators = tuple(
             None if entry is None else _frozen(entry) for entry in plan.mtp_numerators
@@ -4607,11 +4611,15 @@ def _run_hazard(
             for (label, cause, horizon), fit in cells.items()
         }
         return _with_trims(keyed, mechanism), msm_fits
+    # The shared walk is the last reader of the per-level columns: they are handed over in a
+    # list ``target_regimens`` empties once its inputs hold the reciprocals (X137 part 2c).
+    columns = [pair[1] for pair in pairs]
+    del pairs
     fits = target_regimens(
         data,
         plans,
         initial,
-        [pair[1] for pair in pairs],
+        columns,
         (unbounded, bounded),
         horizons=horizons,
         algorithm=algorithm,

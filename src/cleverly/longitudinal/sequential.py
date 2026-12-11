@@ -1823,6 +1823,11 @@ def fit_mechanism(
             if hazard_pooling == "pooled" and data.eliminated
             else None
         )
+    # One read-only factor of exactly one serves every plan at every node that fits no model
+    # (a held or density-ratio node's treatment, every node's censoring without censoring),
+    # rather than one n-vector per plan and node (X137 part 2b).
+    held_ones = np.ones(data.n)
+    held_ones.flags.writeable = False
     for time in range(1, data.n_times + 1):
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
         # The rows a learner trains on.  The same array as ``at_risk`` on a fit of every
@@ -1832,7 +1837,7 @@ def fit_mechanism(
         if data.is_held_node(time):
             # An identity node of a held design: its factor is exactly one in the
             # numerator and the denominator, and it fits no model.
-            treatment.append({plan.label: np.ones(data.n) for plan in plans})
+            treatment.append({plan.label: held_ones for plan in plans})
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
         elif tilted_treatment_at(data, time) is not None:
@@ -1920,7 +1925,7 @@ def fit_mechanism(
             # mixed node on the classifier route, carried in the numerator; the
             # denominator's treatment factor is one there, so the bound applies to the
             # censoring product and the categorical factors only.
-            treatment.append({plan.label: np.ones(data.n) for plan in plans})
+            treatment.append({plan.label: held_ones for plan in plans})
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
         elif supplied is not None and time in supplied.treatment:
@@ -1948,7 +1953,7 @@ def fit_mechanism(
                 )
         treatment_models.append(node_models[0] if node_models else None)
         if not data.censoring_names:
-            censoring.append({plan.label: np.ones(data.n) for plan in plans})
+            censoring.append({plan.label: held_ones for plan in plans})
             continue
         divided = divided_censoring_at(data, time)
         tilted = tilted_censoring_at(data, time)

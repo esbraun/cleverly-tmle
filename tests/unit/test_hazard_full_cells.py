@@ -364,6 +364,12 @@ def test_m_a_per_cause_upper_clip_loses_the_ratio(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(
         hazard_module, "clip_logits", lambda logits, bounds, bounded=None: np.clip(logits, *bounds)
     )
+    # A step clips through the in-place form (X137 part 2b), so it takes the mutation too.
+    monkeypatch.setattr(
+        hazard_module,
+        "_clip_logits_into",
+        lambda out, eta, bounds, bounded=None: np.clip(eta, *bounds, out=out),
+    )
     state = HazardState.from_hazards(_near_full_unit(), BOUNDS)
     almost = state.hazards[1, 0, 0]
     assert almost[1] / almost[0] == pytest.approx(1.0)

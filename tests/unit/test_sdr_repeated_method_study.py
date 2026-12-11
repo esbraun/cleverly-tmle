@@ -11,6 +11,7 @@ columns that the comparator reads (the registration gates are in
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import json
 from pathlib import Path
@@ -1001,6 +1002,8 @@ def test_a_missing_plan_value_on_an_observed_unit_is_refused() -> None:
     frame, _ = study.draw_scenario("repeated_folds_1", SMALL_N, 5)
     result = study.fit_cleverly(frame, folds=1)
     plan = study.plans_of(result)[0]
+    # A resolved static plan is read-only (X137 part 2b): the mutation edits a copy.
+    plan = dataclasses.replace(plan, values=np.array(plan.values, copy=True))
     plan.values[0, 1] = np.nan  # unit 0 is still observed at node 2 unless it was censored
     stayed = np.asarray(result.data.uncensored, dtype=bool)[:, 0]
     if stayed[0]:

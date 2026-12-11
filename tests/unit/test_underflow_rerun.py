@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -19,19 +20,29 @@ import pytest
 
 from tests.studies import continuous_survival_underflow_rerun as underflow
 
+#: The last composite the rerun installed (the cross-fitted bootstrap's, retired when the Fix-21
+#: rerun regenerated that record), kept so the mutation controls still have a subject.
+FIXTURE = Path(__file__).parent / "underflow_fixtures" / "cross-fitted-composite-manifest.json"
 
-def _composite(slug: str) -> tuple[dict[str, Any], bytes]:
+
+def _composite() -> tuple[dict[str, Any], bytes]:
+    return json.loads(FIXTURE.read_bytes()), underflow.PLAN_PATH.read_bytes()
+
+
+def test_the_retired_composite_passes_the_gate() -> None:
+    manifest, plan_raw = _composite()
+    assert manifest["slug"] == underflow.B2
+    underflow.validate_composite_manifest(manifest, plan_raw)
+
+
+def test_no_committed_record_is_a_composite() -> None:
+    """With nothing installed, a composite manifest in a record is a stale or stray one."""
     from tests.studies.evidence.registry import registered
 
-    record = next(r for r in registered() if r.slug == slug)
-    manifest = json.loads((record.artifacts / "manifest.json").read_bytes())
-    return manifest, underflow.PLAN_PATH.read_bytes()
-
-
-@pytest.mark.parametrize("slug", list(underflow.INSTALLED))
-def test_each_committed_composite_passes_the_gate(slug: str) -> None:
-    manifest, plan_raw = _composite(slug)
-    underflow.validate_composite_manifest(manifest, plan_raw)
+    assert not underflow.INSTALLED
+    for record in registered():
+        manifest = json.loads((record.artifacts / "manifest.json").read_bytes())
+        assert manifest.get("generation_mode") != underflow.MODE, record.slug
 
 
 def _restamp(manifest: dict[str, Any]) -> None:
@@ -93,7 +104,7 @@ def _carried_table(manifest: dict[str, Any]) -> None:
     ids=lambda mutate: mutate.__name__.lstrip("_"),
 )
 def test_the_composite_gate_refuses_each_mutation(mutate: Any) -> None:
-    manifest, plan_raw = _composite(underflow.B2)
+    manifest, plan_raw = _composite()
     altered = copy.deepcopy(manifest)
     mutate(altered)
     with pytest.raises(ValueError):
@@ -107,15 +118,9 @@ def test_a_moved_carried_row_changes_the_receipt() -> None:
 
     record = next(r for r in registered() if r.slug == underflow.B2)
     rows = underflow.read_row_file(entry["kind"], record.artifacts / entry["row_file"])
-    assert (
-        underflow.carried_digest(entry["kind"], rows, entry["keys"])
-        == (entry["carried_rows_sha256"])
-    )
+    before = underflow.carried_digest(entry["kind"], rows, entry["keys"])
     rows.loc[0, "estimate"] += 1e-12
-    assert (
-        underflow.carried_digest(entry["kind"], rows, entry["keys"])
-        != (entry["carried_rows_sha256"])
-    )
+    assert underflow.carried_digest(entry["kind"], rows, entry["keys"]) != before
 
 
 # ------------------------------------------------------------------ the bootstrap leg's keys
