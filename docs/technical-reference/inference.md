@@ -996,7 +996,8 @@ Monte Carlo quantile can fall below that bound, so a critical value below it is 
 | --- | --- |
 | `TMLE` and the estimators built on it (`DRTMLE`, `CTMLE`, `AdaptiveIPTW`); `LTMLE`, `SDR`, `IPSI` and the sequential baselines; `StructuralNestedMean`; `BlipProjection`, over every node's coefficients | on (`simultaneous=True`). A fit whose status withholds the interval, such as a selector-path `CTMLE`, builds no band |
 | `DoseResponseTMLE` | always on, over every declared pair; the estimator takes no `simultaneous=` |
-| `ContinuousSurvivalTMLE`, `SurvivalDRTMLE` | off; pass `simultaneous=True` |
+| `ContinuousSurvivalTMLE` | off; pass `simultaneous=True` |
+| `SurvivalDRTMLE` | off, and `simultaneous=True` is refused: each horizon is targeted separately, and no source treats the joint curve of separately targeted horizons ([X62](../roadmap.md#x62-other-dr-tmle-and-c-tmle-compositions)) |
 | `SurvivalCTMLE` | off, and `simultaneous=True` is refused: no result supports a confidence statement after the collaborative selection |
 | the adaptive TMLE of a trial with external data | none; the method takes no band settings |
 

@@ -240,6 +240,7 @@ The test is of that printed, clipped number.
 | clustered reference (`"normal_clustered"`) | with clusters the null does not say how treatments depend within a cluster, so redraws would understate the variance. The band is the plug-in centre $\pm z_{1-0.05/(2m)}\,\mathrm{se}$, with $\mathrm{se}^2$ the null-form sum plus the within-cluster cross-products $\sum_c \sum_{i \ne j \in c} (\mathrm{IF}_i - c_i)(\mathrm{IF}_j - c_j)$ over $n^2$, and $p = 2\Phi(-\lvert \mathrm{SMD} - \text{centre}\rvert/\mathrm{se})$. Below 40 clusters the bands are empty |
 | plug-in centre | each Hajek mean with its indicators replaced by the unclipped score: $\sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a) X_i / \sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a)$, with $\omega_i(a)$ the clipped weight at arm $a$ and $s_X$ held at its observed value. Without a clip it is exactly 0, because the score cancels the inverse weight; with a binding clip it carries the clip's shift to first order |
 | cost, work cap and large-call reference (`"normal_large"`) | each draw sums every arm's units through one product of the arm's indicator with a block of per-unit columns, $W$ in all: $K(3m' + 3)$ for the ATE, $(K - 1)(3m' + 3)$ for the ATT and $(2m' + 2) + (K - 1)(m' + 1)$ for the ATC, with $m'$ the contrast's columns (covariates and declared functions) and $K$ the arms. A draw is priced at $n(c_u + c_a K + c_w W) + c_b n W / b$ picoseconds, with $b$ the draws per batch, since the columns are rebuilt once per batch; the integer constants are an upper envelope of one-thread timings (`draw_price` in `_balance_bands.py`), so the price is a deterministic count that replays on any machine. $B$ defaults to $\max(2000, 800m)$, reduced so the call's price stays within 30 seconds but to no fewer than $200 m$. A call that would need fewer uses the normal reference with the plug-in centre and the null-form scale; a binary call with one covariate reaches it between $n = 5 \cdot 10^6$ and $10^7$. `draws=` forces redraws past the cap; `draws=0` gives the SMDs alone. Draws run in batches within a 256 MB budget, the per-unit columns and weights built one row chunk at a time |
+| design references | on a point fit with a sampling design, the plug-in centre $\pm$ a critical value times a design standard error of the influence residuals $\mathrm{IF}_i(A_i) - c_i$, $p$ from the same law. `"replicate_t"`: the replicate variance of their totals, with $t_\nu$ at the design's degrees of freedom. `"normal_case_control"`: the stratified sandwich over the case and control strata or the matched sets. `"normal_two_phase"`: the centre moved by the augmentation with the phase-one regression, and the population null term plus the phase-two sampling term. `DESIGN_BAND_FORMS` sets which give findings; P0-C made the replicate and case-control bands tested and left the two-phase bands descriptive ([sampling designs](#inverse-weight-calibration)), where a row outside its band is printed and is not a finding |
 | seed | `random_state=`, else the fit's seed, else fresh entropy; the draws use `SeedSequence([seed, 0x42414C31])`, a tag apart from every named seed tag of the package. `seed` records it, and passing it back replays the bands. The normal references run no draws and resolve no seed |
 | declared functions | `functions={"name": callable}` adds a row per function in every contrast, standardized by its own spread. The callable receives the covariate frame in the data's backend, numeric covariates by name and each categorical covariate as one column of levels, over every row; the recorded-treatment mask is applied after |
 
@@ -956,10 +957,40 @@ of the fits, and an $h$ that omits a confounder of $M$ and $A$ through the compa
 finding on 400 fits of a $g$ without $W_1$). The default and spline learners' rates, readings,
 were 0.045 to 0.085.
 
+**Sampling designs.** On a point fit with a replicate-weight, two-phase or case-control design,
+each member reads the design and prints its statistic and p-value with no finding. A row's
+treatment is no longer a draw from its score alone: the replicate design states its variance
+through the replicate columns, and outcome-dependent sampling breaks the null variance. Design
+pilot P0-C
+([`inverse_weight_calibration_designs_pilot.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/inverse_weight_calibration_designs_pilot.py),
+summary `tests/studies/inverse_weight_calibration_designs_p0c.json`) measured every reference
+at the true score, 10,000 data sets per design, against the gates of the families pilot: rate at
+0.0125 within 0.4 and 1.5 times the level, 99% Clopper-Pearson, and a family-wise 99% upper bound
+of at most 0.075. No member form passed every reference gate, so `_REPLICATE_FORM`,
+`_TWO_PHASE_FORM` and `_CASE_CONTROL_FORM` stay `"descriptive"`. The balance bands of the same
+fit (the [design references](#covariate-balance-and-its-null-bands)) passed on the replicate
+and case-control designs.
+
+| design | member reference | member rate at 0.0125 | band reference and form |
+| --- | --- | --- | --- |
+| replicate weights | `replicate_f`: the Wald statistic with the replicate variance in place of the null variance, referred to $F(G, \nu - G + 1)$, with groups merged until $G \le \nu - 10$ | 0.015 to 0.016 on JKn ($\nu = 30$) and BRR ($\nu = 16$); 0.024 on a Rao-Wu bootstrap ($\nu = 60$), and 0.020 to 0.022 with groups also merged to $G \le \max(2, \lfloor \nu/10 \rfloor)$ | `replicate_t`, tested: family-wise 0.053 to 0.058 |
+| case-control | `case_control_bootstrap`: the Wald statistic with the stratified sandwich, referred to its bootstrap-t law, rows resampled within the case and control strata or whole matched sets, a declared prevalence's standard error drawn into each replicate. Above the cap, `case_control_sandwich`: the chi-square reference, groups of at least 80 expected rows | bootstrap-t 0.0125 to 0.0131 at a known prevalence, 0.015 to 0.016 with it estimated, 0.014 matched; sandwich 0.013 to 0.016 | `normal_case_control`, tested: family-wise 0.050 to 0.055 |
+| two-phase | `chi_square_two_phase`: the augmented population moment (the phase-two moment at the design weight plus its regression on the phase-one columns over the cohort), its Wald statistic with the population null term plus the sampling term, referred to the chi-square | 0.0055 and 0.0060, below the gate's lower edge | `normal_two_phase`, descriptive: witness rows $W_1^2$ and $W_2^2$ 0.025 and 0.019 |
+
+The replicate failure follows from the replicate variance carrying fewer effective degrees of
+freedom than $\nu$ when the PSU effect is large (standard deviation 1 in the pilot), so its tails
+are heavier than the $F$ reference assumes; merging groups leaves $\nu$ as it is and does not
+correct that. On a two-phase design the propensity's fit balances its own terms, so only rows
+outside them can show the band reference at its level. The case-control law carries a treatment
+log odds ratio of 2.5, so that a zero standard error for the estimated prevalence (rate 0.084 and
+0.109) and unit weights on the matched design fail as mutation controls; the replicate control
+(the null form in place of the replicate variance) and the two-phase control (no sampling term)
+failed too. A non-point fit with a design still refuses.
+
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
 counterpart, a dose-response or g-computation fit refuses as an invalid declaration, an exposure
-ranking is redirected to its kept fits, and the two-phase, case-control and replicate-weight
-designs refuse as an implementation gap until the designs part of X132.
+ranking is redirected to its kept fits, and a fit other than a point fit refuses a two-phase,
+case-control or replicate-weight design as an implementation gap.
 [Scope and refusals](scope-and-refusals.md#not-written-yet) lists the records.
 
 **Cost.** `diagnostics.nuisance_models()` is cached per result, and `validate_result`, `run_all`
@@ -4635,7 +4666,7 @@ On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short,
 on 50.5% of data sets, against 5.5% for the cross-fitted one. On law CS no SE-short pipeline was
 found, so the continuous-time survival ladder gives no verdict. The valid pipeline rejected with
 $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5% at the 0.7 rung, with five folds. The
-registered refutation study's 0.080 to 0.095 for the subset rule was measured with ten folds and
+registered refutation study's 0.076 to 0.093 for the subset rule was measured with ten folds and
 the default learners, so the two are not one configuration. Every other family and design runs
 with exact wiring tests and no rate claimed.
 
@@ -4922,14 +4953,9 @@ user treatment learner or sklearn hazard member (through `seed_unset`), the off-
 band. `refute()` refits the stored estimator on a perturbed copy of the data. The
 [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)
 calibrates the placebo `t` and the subset `rho` on a risk difference, and a fit inside its scope
-gets a verdict. The subset rule's measured false-alarm rate there is 0.080 to 0.095, above the
-nominal 0.05, inside the study's declared tolerance of 68 rejections in 600 trials. Every other
+gets a verdict. The subset rule's measured false-alarm rate there is 0.076 to 0.093, above the
+nominal 0.05, inside the study's declared tolerance of 122 rejections in 1,000 trials. Every other
 reading is descriptive: `passed` is `None`.
-
-**Rerun pending.** The [continuous-time survival refutation
-study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which
-fits every continuous-time hazard only up to the last target time, and is tracked in
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 | test | draw | reference |
 | --- | --- | --- |
@@ -5305,7 +5331,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
-| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095. Rerun pending: the [study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which fits every continuous-time hazard only up to the last target time |
+| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
 The equivalence bands are `|bias| <= 0.20` standard deviations of the draws, a standard-error ratio
@@ -5326,10 +5352,41 @@ outcome model that misses the mean has a conditional bias of the order of the st
 within one held design, even where the estimator is consistent across data sets. Its bias reading
 can then fail in most runs.
 
-A non-Gaussian process that reads the standard-error ratio may also fail more often by chance than
-the Gaussian rate, even with a correct outcome model. No registered study has measured that rate
-yet for the yes-or-no `dummy_outcome` or the bounded `simulated_outcome`; a declared level study
-on those processes will set it.
+A non-Gaussian process that reads the standard-error ratio can fail somewhat more often by chance,
+even with a correct outcome model. A declared level study (X173-F6) measured the false-fail rate of
+a correctly specified linear or logistic pipeline on the default bands at 400 draws, over 3,200
+runs per configuration at `n = 1000` unless the row says otherwise. Each interval is a Wilson
+interval at $z = 2.865$, Bonferroni over the twelve non-Gaussian rows; the Gaussian anchor's is at
+95%. A flat process has no covariate part.
+
+| configuration | false-fail rate | interval |
+| --- | --- | --- |
+| Gaussian `simulated_outcome` (anchor) | 0.063 | 0.055 to 0.072 |
+| yes-or-no `dummy_outcome`, flat | 0.069 | 0.058 to 0.083 |
+| the same at `n = 4000` | 0.072 | 0.060 to 0.086 |
+| the same with outcome prevalence 0.05 | 0.064 | 0.053 to 0.078 |
+| the same, cross-fitted | 0.085 | 0.072 to 0.100 |
+| the same, risk ratio read on the log scale | 0.075 | 0.062 to 0.089 |
+| the same, ATT | 0.067 | 0.055 to 0.081 |
+| yes-or-no `simulated_outcome`, flat | 0.065 | 0.054 to 0.079 |
+| yes-or-no `plasmode` | 0.072 | 0.060 to 0.086 |
+| bounded `simulated_outcome`, flat, cross-fitted | 0.081 | 0.068 to 0.096 |
+| the same at `n = 4000` | 0.077 | 0.065 to 0.092 |
+| bounded `dummy_outcome`, flat, cross-fitted | 0.086 | 0.072 to 0.101 |
+| bounded `plasmode`, flat, cross-fitted | 0.088 | 0.075 to 0.104 |
+
+Every interval except the last two lies at or below 0.10, so those rows meet the 0.90 pass level.
+The last two reach above 0.10 and meet it only to within the interval. Most of their excess fails
+cross the upper edge of the standard-error ratio band, which is the nearer edge on the log scale.
+Relative to the Gaussian anchor, the reported standard error of the cross-fitted fits at
+`n = 1000` is about 0.8% larger than the spread of the draws. Cross-fitting goes with this shift on
+the yes-or-no law too, while the yes-or-no `dummy_outcome` without cross-fitting shows no shift at
+either size.
+
+On one held design the reported interval of the ratio is consistent with the seed-to-seed spread.
+The study bounds any between-design standard deviation of the ratio at about 0.01. The shift
+roughly halves from `n = 1000` to `n = 4000` on the bounded process. Multi-arm designs, the
+identity link with a covariate part, odds ratios and other learners were not measured.
 
 A `placebo` fit that declared a known treatment mechanism keeps one on the placebo law. The
 placebo law draws treatment independently of the covariates, so the exact mechanism is the arm
@@ -5524,7 +5581,8 @@ of about 0.20 standard deviations at 400 draws, which is why 400 is the calibrat
 The same width makes the band strict. The bias reading passes only when its estimate lies within
 about 0.10 standard deviations of zero. An unbiased estimator therefore fails it in about 4% of runs
 at 400 draws, whenever its estimate lands more than 2.04 of its own standard errors from zero, and
-the three readings together fail by chance in roughly one run in fifteen. A failure just past the
+the three readings together fail by chance in roughly one run in fifteen on a Gaussian process
+(other processes fail a little more often, as measured above). A failure just past the
 edge is weak evidence of bias. Rerun with another `random_state` or more draws before reading it as
 a defect.
 

@@ -127,8 +127,13 @@ def draw_and_fit(
     n: int,
     n_jobs: int = STUDY_JOBS,
     scenarios: tuple[str, ...] | None = None,
+    shard: tuple[int, int] | None = None,
 ) -> replication.PhaseResult:
-    """The cross-fitted cell at its declared size."""
+    """The cross-fitted cell at its declared size.
+
+    ``shard`` fits only that shard's keys (:func:`shard_keys`), for a declared run split across
+    machines (``regenerate.py --shard``).
+    """
     return gated.fit_cells(
         STUDY,
         _replicate,
@@ -138,7 +143,18 @@ def draw_and_fit(
         n=n,
         n_jobs=n_jobs,
         scenarios=scenarios,
+        shard=shard,
     )
+
+
+def shard_keys(
+    replicates: int,
+    shard: tuple[int, int] | None = None,
+    scenarios: tuple[str, ...] | None = None,
+) -> list[tuple[str, int]]:
+    """This record's keys of a run, or of one shard
+    (:func:`~tests.studies.continuous_survival_bootstrap.record_shard_keys`)."""
+    return gated.record_shard_keys(STUDY, replicates, shard, scenarios)
 
 
 def calibration(rows: pd.DataFrame) -> pd.DataFrame:
