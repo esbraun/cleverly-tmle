@@ -3336,3 +3336,5 @@ cleverly-dose-response/primary: reusing 4221 checkpointed replicates
   return method(self, *args, **kwargs)
 /home/user/cleverly-tmle/src/cleverly/learners/_threads.py:468: DataWarning: 1 pair(s) have a node Kish effective size, or a window row count, below 60; their intervals are labelled low_dose_support_plugin
   return method(self, *args, **kwargs)
+/home/user/cleverly-tmle/src/cleverly/learners/_threads.py:468: DataWarning: 3 pair(s) have a node Kish effective size, or a window row count, below 60; their intervals are labelled low_dose_support_plugin
+  return method(self, *args, **kwargs)
