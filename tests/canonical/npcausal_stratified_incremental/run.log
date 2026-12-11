@@ -1,25 +1,26 @@
 === canonical-stratified-incremental-msm declared run
-command: 'C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Scripts\python.exe' tests/canonical/npcausal_stratified_incremental/regenerate.py --output 'C:\Users\erics\fix9\Q6\declared-2' --jobs 8
-commit: 9bb2e749b52e6a138362c1b521cd0f721f762d71; upstream 9bb2e749b52e6a138362c1b521cd0f721f762d71
+command: 'C:\Users\erics\x158f2\code\.venv\Scripts\python.exe' C:/Users/erics/x158f2/plans/rows/X158/fixes/F2/windows_map_release.py --output C:/Users/erics/x158f2/out2 --jobs 8
+commit: bdd6024ebc9b917bb77bd923e47668befbe294fb; upstream bdd6024ebc9b917bb77bd923e47668befbe294fb
 clean tree: True
-cleverly 0.2.6 from C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\src\cleverly\__init__.py
-python 3.13.16; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 129, sha256 a0e6ac5044b13fdc62a26ed5ee6886f9ee1e6af120abfa9eca00816b5a02d57b
+cleverly 0.2.10 from C:\Users\erics\x158f2\code\src\cleverly\__init__.py
+python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 112, sha256 988fede6d3462707ddd1ab53da34f3bdf25da8b7f3685afbc751adde9f59b8d4
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 16
-started: 2026-11-22T23:23:37+00:00
-note: resumed from /cache/canonical-stratified-incremental-msm/59ad0d22903a/run_study__reference-results, reused 0 groups
-finished: 2026-11-23T00:20:13+00:00
-wall seconds: 3396.1
+started: 2026-12-10T01:24:35+00:00
+note: resumed from C:\Users\erics\AppData\Local\cleverly\runs\canonical-stratified-incremental-msm\b3ec8ad93c94, reused the Python phase
+note: resumed from C:\Users\erics\AppData\Local\cleverly\runs\canonical-stratified-incremental-msm\b3ec8ad93c94, reused the reference phase
+finished: 2026-12-10T01:26:24+00:00
+wall seconds: 109.0
 exit code: 0
 sha256 equivalence.csv: 2e12c05a10ecdccc5fd41d32146b9fdac57e6322666b1c18d88ddb7af77cfb0d
-sha256 manifest.json: 7857aa7047efbd95908182ae53c5abf4de98dde9551f8f1209274ebbd28df26d
+sha256 manifest.json: 810d6dea6c747c8d43214ecb3a6aead9b3a2ec29f9d5e73828b1a41b157c0fea
 sha256 performance-tests.csv: e9f304321a7deb095d55719ab52902a3b07837d5631fc92471762992e4b4500f
-sha256 properties.csv: ee6d2229f4b6cf33e19c5a9716982f89f507f31824ddcd6836369b2394168304
+sha256 properties.csv: 559ddc5e512be97fd5786a1225db069fec5d908d7a256f1e3748c461cbca0100
 sha256 property-failure-accounting.csv: c4fc288ec8ed94ebaede787df190b3e815752cfec8ea7f89adb6fbe4231d608b
 sha256 property-failure-witnesses.parquet: 7ff26e57262f95dc59d19e281632f42262bb3a72ed5ef1c1a706b62a7769e1a7
 sha256 property-failures.csv: 175adba5921746ac4aec3c28b29fd86fde6b7146770b97066e6821b4ad736133
-sha256 property-replicates.parquet: 1097c39ab58a0e460007f235a62a921648494c908116fa13ffc5d21b91803b96
+sha256 property-replicates.parquet: 8ee770a96632a6a036ad1c1b665e1eb7775615e331f62cc67eca738c30e37327
 sha256 replicates.parquet: 7ea19c36d420551830db37baffd0d72fcd4a4905b8d2ccd73aaafa54a2972fdb
 sha256 summary.csv: 2b01911b2b1cdf11364e52beb3b020a5996c5c59c329ba183bb6510400854cd4
 

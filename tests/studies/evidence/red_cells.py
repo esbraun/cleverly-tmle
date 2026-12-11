@@ -175,26 +175,6 @@ class AcceptedRow:
     replicates_sha256: str
 
 
-#: The one lost fit of ``continuous-time-longitudinal``, which its hook accounting counts against
-#: two audits; one decision admits both rows.
-_LONGITUDINAL_LOST_FIT = AcceptedRow(
-    reason=(
-        'Eric, 2026-11-26, chose "Accept by exception" on the question "Accept the '
-        "continuous-time study's one lost fit by exception, or rerun it?"
-        '". One fit of 3,200 was lost: cont_cf replicate 936 raised on a single-class '
-        "logistic fit in the inner "
-        "cross-validation of the default continuation learner, which is fixed so the fit now "
-        "succeeds and every completed fit is unchanged. Decision Q1 counts the lost fit as a "
-        "failing row of the calibration rule and of the shrunk-SE control, and worst-case "
-        "imputation keeps both readings: calibration coverage 0.9531 to 0.9534, SE ratio "
-        "1.0255 to 1.0276, its 99% interval at most [0.9937, 1.0618] inside the band 0.93 to "
-        "1.07, and the shrunk control's SE-ratio upper end at most 0.9025, below 0.93. Every "
-        "gated row passes, and the study was run once under the declaration at 8cead461."
-    ),
-    replicates_sha256="c2a5a81bc05c70e6c7d56ad87463a7f69e24f6ae19b7f8f91cf8a93152ebfcbf",
-)
-
-
 #: The red verdicts of ``gated`` studies admitted by a named exception.  Each row stays red in
 #: the committed tables, and the ledger does not require the ``reporting`` policy for it.  A row
 #: :data:`OWNERS` does not list was accepted as valid; a row it lists stays owned until its ask
@@ -210,13 +190,15 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "Eric, 2026-11-10: \"if the bias is not a defect, i don't want to run a repeat "
             "study - that's wasteful. let's make any exception and accept the study as valid.\" "
             "The diagnosis (plans X90-progress.md, S6 red-cell diagnosis 2) found no defect. "
-            "The bias leg of the cross-validated form reads 0.0290 (0.20 SD, 99% interval 0.0215 "
-            "to 0.0364 against the margin of 0.0355), from a finite-sample term of order K/n_v "
+            "The bias leg of the cross-validated form reads 0.0291 (0.20 SD, 99% interval 0.0216 "
+            "to 0.0366 against the margin of 0.0356), from a finite-sample term of order K/n_v "
             "in its targeting step. The projection truth is within 0.0035 of Psi and the "
-            "projection coverage is 0.939. The margin, count, law, seed, learner and label "
-            "are unchanged, and the study was run once under the declaration at c6f9e51c."
+            "projection coverage is 0.945. The margin, count, law, seed, learner and label "
+            "are unchanged since the declaration at c6f9e51c. The study was rerun once at "
+            "65a9ed7f for the interval's degrees of freedom (X148-F11), and that rerun left the "
+            "bias reading as it was, so this entry pins the rerun's replications."
         ),
-        replicates_sha256="52ef091a9a5703205967d9d8ad605d7af5e09aadc705766c67c052cf0454a9cc",
+        replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
     RedKey(
         "stratified-drtmle-foldwise",
@@ -233,12 +215,6 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "and the study was run once under the declaration at 9ace1a3c."
         ),
         replicates_sha256="acf25e2e53c84b10cb8ac438beb9baf3d6666623b101d4194b144d53f3fd30a7",
-    ),
-    RedKey(
-        "continuous-time-longitudinal", "accounting", "hook/calibration rule"
-    ): _LONGITUDINAL_LOST_FIT,
-    RedKey("continuous-time-longitudinal", "accounting", "hook/shrunk-SE control"): (
-        _LONGITUDINAL_LOST_FIT
     ),
 }
 
@@ -963,11 +939,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "misspecification_control/ice_x_contrast__main_terms",
     ),
     # The sanity phase of the continuous-time survival refutation study (X101): 200
-    # replications of the default fit on the size law. Two rows cannot resolve the coverage
+    # replications of the default fit on the size law. Three rows cannot resolve the coverage
     # floor or the SE-ratio screen at that size; the cause-2 rows read a small bias.
     "X101-short-study-sanity": _keys(
         "refuter-calibration-continuous-survival",
         "truth",
+        "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=1.12]",
         "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=2.32]",
         "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=1.12]",
         "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=2.32]",
@@ -1241,7 +1218,8 @@ EXCLUDED_HOOKS: dict[str, str] = {
     "mtp-policy-variance": "the coverage-floor controls of the tail-size twins in coverage-controls.csv",
     "continuous-time-longitudinal": (
         "the mechanism_correct primary rule, the plug-in control, the calibration rule and the "
-        "shrunk-SE control; a routed exposed row leaves its gate and is recorded in exposed-rows.csv"
+        "shrunk-SE control; a routed exposed row leaves its gate and is recorded in exposed-rows.csv, "
+        "and the calibration row CALIBRATION_CARRIED names is carried red under its owner"
     ),
 }
 

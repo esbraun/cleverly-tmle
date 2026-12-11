@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import itertools
 import warnings
 from pathlib import Path
 from typing import Any
@@ -408,9 +409,25 @@ def test_the_namespace_holds_the_entry_points() -> None:
     assert len(names) >= 16
 
 
+#: Entry points that read an adaptive trial fit instead of refusing it, and why.
+READ_BY_THE_FAMILY = {
+    # X132 Part C: the augmented trial divides by g and by the missingness probability, so
+    # its g, 1 - g and missingness members join the trial's calibration family.
+    "cleverly.validation.inverse_weight_calibration",
+}
+
+
 def test_every_public_entry_point_refuses_the_family(result: AdaptiveTMLEResult) -> None:
     refused = _refusals(result)
-    assert all(refused.values()), [name for name, text in refused.items() if not text]
+    assert set(refused) >= READ_BY_THE_FAMILY, "an exempt entry point is gone; drop it"
+    unrefused = [name for name, text in refused.items() if not text]
+    assert sorted(unrefused) == sorted(READ_BY_THE_FAMILY)
+
+
+def test_the_weight_calibration_reads_the_family(result: AdaptiveTMLEResult) -> None:
+    """The exempt entry point gives a reading of the fit's own members, not a refusal."""
+    reading = cleverly.validation.inverse_weight_calibration(result, draws=0)
+    assert reading.tests
 
 
 def test_the_refusal_is_keyed_on_the_declared_family(
@@ -602,13 +619,13 @@ def test_the_working_model_columns_carry_the_adjustment_column_names() -> None:
 
 
 def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None:
-    """``form="cv"``: the fold-centred form of the fold-evaluated rule (X148-F7).
+    """``form="cv"``: the fold-centred form of the fold-evaluated rule (X148-F7, F11).
 
     The variance is the mean of the folds' centred variances over ``n``, so a contrast of the
-    estimate reads the same. The small-sample df keeps the reading it shipped with, centred
-    once over all rows (X148-F11 tracks the within-fold reading).
+    estimate reads the same, and the small-sample df and acceleration read the deviations that
+    variance sums: each row's distance from its fold's mean, scaled by its fold's share.
     """
-    from cleverly.inference import satterthwaite_df
+    from cleverly.inference import curve_acceleration, satterthwaite_df
     from cleverly.inference.cluster import fold_evaluated_variance
 
     estimate = result.estimate
@@ -616,13 +633,52 @@ def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None
     assert estimate.covariance_rule == "fold_evaluated"
     assert partition is not None and partition.form == "fold_centered"
     curve = np.asarray(estimate.influence_curve, dtype=float)
+    n = curve.size
     assert fold_evaluated_variance(curve, partition) == pytest.approx(estimate.variance, rel=1e-12)
     doubled = result.contrast(lambda p: 2.0 * p[0], ["ate"], gradient=lambda p: np.array([2.0]))
     assert doubled.variance == pytest.approx(4.0 * estimate.variance, rel=1e-12)
-    rows = curve != 0.0
-    assert estimate.small_sample_df == satterthwaite_df(curve, rows=rows, centered=True)
-    # The witness: the uncentred reading of the rows form is another number here, because the
-    # folds' means are not zero.
-    assert satterthwaite_df(curve, rows=rows, centered=False) != pytest.approx(
-        estimate.small_sample_df, rel=1e-6
+    terms = np.empty(n)
+    for fold in partition.folds:
+        piece = curve[fold]
+        terms[fold] = (piece - piece.mean()) * np.sqrt(n / (len(partition.folds) * len(fold)))
+    assert np.sum(terms**2) / n**2 == pytest.approx(estimate.variance, rel=1e-12)
+    assert estimate.small_sample_df == pytest.approx(
+        satterthwaite_df(terms, centered=False), rel=1e-12
+    )
+    assert estimate.acceleration == pytest.approx(
+        curve_acceleration(terms, centered=False), rel=1e-12, abs=1e-15
+    )
+    # The witnesses: the readings centred once over all rows, and uncentred, are other numbers
+    # here, because the folds' means differ.
+    for centered in (True, False):
+        assert satterthwaite_df(curve, centered=centered) != pytest.approx(
+            estimate.small_sample_df, rel=1e-6
+        )
+
+
+def test_the_fold_centred_terms_weight_each_fold_by_its_size() -> None:
+    """X148-F11: on unequal folds the df terms carry ``sqrt(n / (V n_v))``.
+
+    Equal folds scale every term alike, which leaves the df and acceleration unchanged, so the
+    witness uses folds of 10, 30 and 60 rows: the weighted terms reproduce the fold-centred
+    variance, and dropping the weight gives another df.
+    """
+    from cleverly.inference import satterthwaite_df
+    from cleverly.inference.cluster import FoldPartition, fold_evaluated_variance
+    from cleverly.inference.influence import _fold_centered_terms
+
+    rng = np.random.default_rng(11)
+    sizes = (10, 30, 60)
+    curve = rng.standard_exponential(sum(sizes)) * np.repeat([1.0, 2.0, 0.5], sizes)
+    bounds = np.cumsum((0, *sizes))
+    folds = tuple(np.arange(a, b) for a, b in itertools.pairwise(bounds))
+    partition = FoldPartition(folds, form="fold_centered")
+    terms = _fold_centered_terms(curve, folds)
+    n = curve.size
+    assert np.sum(terms**2) / n**2 == pytest.approx(
+        fold_evaluated_variance(curve[:, None], partition), rel=1e-12
+    )
+    unweighted = np.concatenate([curve[fold] - curve[fold].mean() for fold in folds])
+    assert satterthwaite_df(unweighted, centered=False) != pytest.approx(
+        satterthwaite_df(terms, centered=False), rel=1e-3
     )

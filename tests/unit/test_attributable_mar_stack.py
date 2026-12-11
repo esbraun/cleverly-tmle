@@ -23,6 +23,7 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 
 from cleverly.estimators import TMLE
+from cleverly.exceptions import DataError
 from cleverly.inference.influence import ArmMean
 from cleverly.targets import TargetContext, targets_for
 
@@ -249,7 +250,8 @@ class TestTheDenominatorAndTheHook:
     def test_a_zero_natural_course_risk_refuses_paf(self) -> None:
         context = self._context(ArmMean(0.0, np.zeros(400)))
         (target,) = targets_for("mean", ("paf",))
-        with pytest.raises(ValueError, match="paf is undefined when the observed outcome risk"):
+        # A DataError, which is a ValueError, so the fold-evaluated drop path still catches it.
+        with pytest.raises(DataError, match="paf is undefined: the observed outcome risk"):
             target.build(context)
         assert target.undefined_when
         (par,) = targets_for("mean", ("par",))

@@ -58,6 +58,7 @@ import numpy as np
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = ["HOME_SUPPORT_LEVELS", "home_support_effect", "home_support_truth", "make_home_support"]
 
@@ -308,8 +309,7 @@ def make_home_support(
     >>> round(truth["group_effect[alone]"] - truth["group_effect[family]"], 3)
     0.12
     """
-    if n < 1:
-        raise ValueError("n must be positive")
+    n = check_size(n)
     rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
     age = rng.uniform(_AGE_LOW, _AGE_HIGH, n)
     risk = rng.uniform(0.0, 1.0, n)

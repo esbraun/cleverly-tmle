@@ -2203,6 +2203,23 @@ DIAGNOSTIC_ROLE = "diagnostic"
 PROPERTY_TABLE_COLUMNS = ("property", "cell", "role", "passed", "property_passed")
 
 
+def diagnostic_rows_state_no_verdict(summary: pd.DataFrame) -> None:
+    """Mark every :data:`DIAGNOSTIC_ROLE` row as stating no verdict.
+
+    A diagnostic row publishes its readings beside the verdict rows and is never scored, as
+    the coverage, calibration and joint-coverage readers already treat it, so both of its
+    verdict columns read ``True``.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        A property summary with a ``role`` column; changed in place.
+    """
+    diagnostic = summary["role"] == DIAGNOSTIC_ROLE
+    summary.loc[diagnostic, "passed"] = True
+    summary.loc[diagnostic, "property_passed"] = True
+
+
 def empty_property_table() -> pd.DataFrame:
     """The ``properties.csv`` of a record that declares no property cell: no row, every column."""
     return pd.DataFrame(

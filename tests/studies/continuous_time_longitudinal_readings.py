@@ -764,6 +764,20 @@ def artifacts(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
     }
 
 
+def _carried(calibrated: pd.DataFrame) -> pd.Series:
+    """Whether each calibration row is the red row a written decision carries, at its reading."""
+    return pd.Series(
+        [
+            abs(float(row["se_ratio"]) - study.CALIBRATION_CARRIED[key]) <= 1e-12
+            if (key := (str(row["scenario"]), str(row["estimand"]))) in study.CALIBRATION_CARRIED
+            else False
+            for _, row in calibrated.iterrows()
+        ],
+        index=calibrated.index,
+        dtype=bool,
+    )
+
+
 def gates(artifacts: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     """The four code-read gates, each the rows that fail it."""
     table = artifacts[study.MECHANISM_FILE]
@@ -781,8 +795,12 @@ def gates(artifacts: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         MECHANISM_GATE: red.loc[~red["estimand"].isin(carried)],
         # One day-30 risk of always or never must establish a bias beyond 0.2 SD.
         PLUG_IN_GATE: control.iloc[0:0] if control["passed"].astype(bool).any() else control,
+        # A row a written decision registers red is carried while its SE ratio is the one
+        # decided on (``study.CALIBRATION_CARRIED``).
         CALIBRATION_GATE: calibrated.loc[
-            (calibrated["role"] == "positive") & ~calibrated["passed"].astype(bool)
+            (calibrated["role"] == "positive")
+            & ~calibrated["passed"].astype(bool)
+            & ~_carried(calibrated)
         ],
         SHRUNK_GATE: calibrated.loc[
             (calibrated["role"] == "control") & ~calibrated["passed"].astype(bool)

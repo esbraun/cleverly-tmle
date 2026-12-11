@@ -240,6 +240,7 @@ The test is of that printed, clipped number.
 | clustered reference (`"normal_clustered"`) | with clusters the null does not say how treatments depend within a cluster, so redraws would understate the variance. The band is the plug-in centre $\pm z_{1-0.05/(2m)}\,\mathrm{se}$, with $\mathrm{se}^2$ the null-form sum plus the within-cluster cross-products $\sum_c \sum_{i \ne j \in c} (\mathrm{IF}_i - c_i)(\mathrm{IF}_j - c_j)$ over $n^2$, and $p = 2\Phi(-\lvert \mathrm{SMD} - \text{centre}\rvert/\mathrm{se})$. Below 40 clusters the bands are empty |
 | plug-in centre | each Hajek mean with its indicators replaced by the unclipped score: $\sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a) X_i / \sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a)$, with $\omega_i(a)$ the clipped weight at arm $a$ and $s_X$ held at its observed value. Without a clip it is exactly 0, because the score cancels the inverse weight; with a binding clip it carries the clip's shift to first order |
 | cost, work cap and large-call reference (`"normal_large"`) | each draw sums every arm's units through one product of the arm's indicator with a block of per-unit columns, $W$ in all: $K(3m' + 3)$ for the ATE, $(K - 1)(3m' + 3)$ for the ATT and $(2m' + 2) + (K - 1)(m' + 1)$ for the ATC, with $m'$ the contrast's columns (covariates and declared functions) and $K$ the arms. A draw is priced at $n(c_u + c_a K + c_w W) + c_b n W / b$ picoseconds, with $b$ the draws per batch, since the columns are rebuilt once per batch; the integer constants are an upper envelope of one-thread timings (`draw_price` in `_balance_bands.py`), so the price is a deterministic count that replays on any machine. $B$ defaults to $\max(2000, 800m)$, reduced so the call's price stays within 30 seconds but to no fewer than $200 m$. A call that would need fewer uses the normal reference with the plug-in centre and the null-form scale; a binary call with one covariate reaches it between $n = 5 \cdot 10^6$ and $10^7$. `draws=` forces redraws past the cap; `draws=0` gives the SMDs alone. Draws run in batches within a 256 MB budget, the per-unit columns and weights built one row chunk at a time |
+| design references | on a point fit with a sampling design, the plug-in centre $\pm$ a critical value times a design standard error of the influence residuals $\mathrm{IF}_i(A_i) - c_i$, $p$ from the same law. `"replicate_t"`: the replicate variance of their totals, with $t_\nu$ at the design's degrees of freedom. `"normal_case_control"`: the stratified sandwich over the case and control strata or the matched sets. `"normal_two_phase"`: the centre moved by the augmentation with the phase-one regression, and the population null term plus the phase-two sampling term. `DESIGN_BAND_FORMS` sets which give findings; P0-C made the replicate and case-control bands tested and left the two-phase bands descriptive ([sampling designs](#inverse-weight-calibration)), where a row outside its band is printed and is not a finding |
 | seed | `random_state=`, else the fit's seed, else fresh entropy; the draws use `SeedSequence([seed, 0x42414C31])`, a tag apart from every named seed tag of the package. `seed` records it, and passing it back replays the bands. The normal references run no draws and resolve no seed |
 | declared functions | `functions={"name": callable}` adds a row per function in every contrast, standardized by its own spread. The callable receives the covariate frame in the data's backend, numeric covariates by name and each categorical covariate as one column of levels, over every row; the recorded-treatment mask is applied after |
 
@@ -307,8 +308,44 @@ measured the bands' any-finding rate at 0.0355 on the true factors, 0.051 with h
 0.017 on a correct cross-fitted logistic, all gated at 0.075, and they found an omitted
 interaction on every fit.
 
-`functions=` stays refused over time, because the rows are the history's own columns. A
-continuous-time survival fit's balance carries no bands.
+`functions=` stays refused over time, because the rows are the history's own columns.
+
+**Continuous-time survival.** A `ContinuousSurvivalTMLE` fit's balance has three kinds of row
+(`sensitivity/_balance_time_ipcw.py`). A `confounding` row weights each unit by
+$1/\max(\hat\pi, f)$, and its labels are independent draws under the null, so it takes the exact
+redraw with one stratum (reference `"randomization_ipcw"`). A `joint` row at target time $h$ compares the arms among the units whose
+status at $h$ is known, $K = 1\{C \ge \min(T, h)\}$, weighted by $1/\max(\hat\pi \hat S_c(\tau^-), f)$
+with $\tau = \min(T, h)$, and a `censoring` row compares one arm's known units with the whole arm.
+A unit censored before $\tau$ does not show $T$, so these rows are not redrawn: their band is
+normal.
+
+Its centre is the plug-in null mean, the floored part of each weight summed over the
+known rows reweighted by $K/\hat S_c(\tau^-)$. Its variance is that of the SMD less this estimated
+centre, linearized in each row's weighted known indicator: given $(L, T)$, a joint row's variance
+is $\sum_a \pi_a S_a h_a^2 - (\sum_a m^0_a c_a)^2$, with $c_a$ the Hajek coefficients,
+$m^0_a = \pi_a/\max(\pi_a, f)$ and $h_a = w_a c_a - g/S_a$, where $g$ restores the unfloored weight
+the centre carries; off the floor it is Part A's null-form term plus
+$\sum_a (1 - S_a) c_a^2/(\pi_a S_a)$, and a censoring row's is $(1 - S) c^2/S$. Both assume censoring
+independent of the event given the arm and the covariates (`IPCW_INDEPENDENT_CENSORING`). A row
+with more than 5% of its known units on the floor (`FLOORED_SHARE_LIMIT`) has no band and stays out
+of the family. The rows join Part B's family under its $e_{\min}$ rule, counted on the reweighted
+known rows.
+
+Unlike a confounding row's, their eligibility and floored share read the arm and
+who was censored: a label-free rule would need $S_c(\tau^-)$ on rows censored before $\tau$.
+**Shipped form: standard errors alone.** Pilot P0-C read these bands at the oracle censoring
+retention on 10,000 data sets of two laws (`tests/studies/inverse_weight_calibration_families_p0c.json`).
+Each row kind's family-wise rate exceeded 1.5 times its Bonferroni share: the joint rows 0.024 and
+0.057 against shares near 0.015, the censoring rows 0.20 and 0.74 against 0.03, worst at the last
+target time and on the covariate the censoring hazard reads, where $1/\hat S_c$ is largest and the
+normal approximation fails. So both kinds print the SE with no band and no finding
+(`_IPCW_FORM`), and the family holds the confounding rows alone; that family's rate was 0.045 to
+0.049, and in the registered
+[families study](method-evidence/inverse-weight-calibration-families.md) 0.047 at the truth and
+0.001 on a correct fit, with a propensity that omits a covariate found on every fit.
+`tests/unit/test_balance_over_time_continuous_bands.py` checks the centre and the variance
+against a Monte Carlo over censoring draws on a small law with floored rows, with mutation
+controls, and the gated form behind the switch.
 
 | witness | what it checks |
 | --- | --- |
@@ -805,7 +842,7 @@ with $h = 1\{\cdot \in g\}$).
 | term | definition |
 | --- | --- |
 | members | one per level: `propensity[<arm>]` for each arm of an arm-coded treatment (the two arms of a binary treatment weigh the same residuals by $1/s$ and $1/(1 - s)$, so both enter), `treatment_observation`, `missingness`, and `intermediate[<level>]` for each targeted level |
-| groups | ten equal-count bins at the distinct deciles of the score, right-closed, so ties never split. Walking up from the lowest score, bins merge until both effective expected counts $(\sum_g w s)^2 / \sum_g w^2 s$ and $(\sum_g w (1 - s))^2 / \sum_g w^2 (1 - s)$ reach the floor `IW_FLOOR` $= 10$; a final short run joins the group below. The rule reads scores and weights, never labels |
+| groups | ten equal-count bins at the distinct deciles of the score, right-closed, so ties never split. Walking up from the lowest score, bins merge until both effective expected counts $(\sum_g w s)^2 / \sum_g w^2 s$ and $(\sum_g w (1 - s))^2 / \sum_g w^2 (1 - s)$ reach the floor `IW_FLOOR` $= 10$; a final short run joins the group below. The rule reads scores and weights, never labels. On a cross-fitted fit the deciles are cut within each fold, on the score's mid-rank in its fold (`fold_key`), and bin $b$ of every fold forms one group; the cumulative members cut each fold's own $\log \Omega$ edges the same way. Each fold's scores come from models fitted on the other folds, whose labels move against the fold's own, so with discrete covariates edges cut across folds split a covariate cell's near-tied scores by fold: in simulation, correct logistic fits were flagged at 0.05 about 30 percent of the time on pooled deciles and 4.5 percent within folds |
 | rows at 0 or 1 | removed from the statistic and counted. One row at $s = 0$ that received the level, or at $s = 1$ that did not, contradicts the null, and the member is a finding with $p = 0$, under every reference, under `draws=0` and under the descriptive large-call form, because one such row falsifies the null with certainty. A member whose other rows form no group is untested for too few rows: it keeps $p = 0$ and gets no finding |
 | null variance | $V = \sum_i w_i^2 (1 - s_i)/s_i\, e_i e_i^\top$ plus, with clusters, the within-cluster cross-products $\sum_c \sum_{i \neq k \in c} w_i w_k x_i x_k e_i e_k^\top$, with $x_i = D_i/s_i - 1$. The diagonal is the exact variance under $D_i \mid s_i \sim \operatorname{Bernoulli}(s_i)$. The empirical sandwich was rejected because it estimates a low-score group's variance by its few observed rows and over-rejects in the strata the test is for |
 | statistic | the Wald statistic $W = M^\top V^{+} M$ on $r$ groups. Unclustered, $V$ is diagonal and $r$ is the number of groups. Clustered, eigenvalues below $10^{-10}$ times the largest leave the rank, and one below $-10^{-10}$ times the largest gives `IW_NOT_PSD` |
@@ -864,17 +901,96 @@ own labels, scores and policy weight (a deliberate mutation of each fails it).
 The registered
 [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md) gates the members
 of three-node `LTMLE` and IPSI fits. On the true factors every member rejected at 0.05 in 0.039 to
-0.056 of fits and each family gave a finding on 0.026 to 0.046, with heavy weights, a stochastic
+0.056 of fits and each family gave a finding on 0.025 to 0.046, with heavy weights, a stochastic
 policy, an eliminated competing cause, clusters and an incremental tilt. On correct learned fits
-the shipped rule gave a finding on 0.009 to 0.010. The per-node members found an omitted
-interaction on every fit; the cumulative member found a lagged term they missed (0.905 against
-0.010) and a censoring learner that omits treatment (0.957). On an incremental fit the family's
-detection (0.885 at $n = 4000$) exceeds the tilt member's alone (0.408). SDR, the blip projection
+the shipped rule gave a finding on 0.004 to 0.011. The per-node members found an omitted
+interaction on every fit; the cumulative member found a lagged term they missed (0.885 against
+0.005) and a censoring learner that omits treatment (0.947). On an incremental fit the family's
+detection (0.880 at $n = 4000$) exceeds the tilt member's alone (0.399). SDR, the blip projection
 and the survival and Riesz fits are unit-tested only.
 
+**The remaining families.** Each family's members join its own calibration slopes in one
+Bonferroni family, read once and cached on the fit (`validation/_weight_families.py`). They are
+read by `inverse_weight_calibration(result)` and by the calibration check of
+`diagnostics.learners()`; unlike a point or longitudinal fit's, these families'
+`nuisance_models()` reports do not carry the reading.
+
+| family | members | reference |
+| --- | --- | --- |
+| mediation, static | `treatment[<arm>]` for the two compared arms; `mediated_treatment[<treated>]`, the mediated treatment model $h(a' \mid M, W)$ on the treated rows, each weighted by $h(a^* \mid M, W)/g(a^* \mid W)$, the rest of the clever covariate's cross-arm term; with a binary intermediate confounder $Z$, `mediated_intermediate[<arm>, <level>]`, the ratio $1\{Z = z\}/r(z)$ weighted by $q(z)$; and `compatibility[<control>]`, $h$ at the control arm on the control rows' indicator, weighted by $1/g(a^*)$, in groups of $g(a^*)$ | Part A's redraw for `treatment`, Part B's ratio redraw for the weighted members and the compatibility member. Summed over the control-arm rows both members read, the gap $\sum w (h - g)/g$ equals `treatment`'s residual moment less the compatibility member's (the two members merge their groups by their own rules, so the identity holds for the totals, not group by group), so the two together test that $h$ averaged over the mediators is $g$; the gap itself reads only the fits' errors, so it has no reference that holds on fitted models (`IW_COMPATIBILITY`) |
+| mediation, incremental | per shift $\delta$, `treatment tilt[delta=...]`, Part B's tilt member $g_\delta(A \mid W)/g(A \mid W)$; `mediated_treatment[<arm>, delta=...]` per arm, weighted by $g_\delta(a \mid W)$; and the $r$ members of the static fit | Part B's ratio redraw. The estimator divides by the treatment model after its targeting tilt, which the members do not read (`IW_MEDIATION_TILT`) |
+| augmented trial (`AdaptiveTMLE`) | `propensity[<control>]` on $1 - g$ and `propensity[<treated>]` on $g$, over every pooled row, and `missingness` at the row's own trial membership and arm, all before the estimator's bounds. Nothing divides by a trial-membership probability, so that mechanism keeps its slope only. With external controls only nothing divides by $g$, and the treated member is omitted (`ATMLE_CONTROLS_ONLY`) | Part A's redraw. Under `form="cv"` the members read the out-of-fold probabilities the evaluation rows divide by; a fold's training units divide by refitted probabilities that are not stored (`ATMLE_PAIR_UNITS`) |
+| continuous-time survival | `propensity[<arm>]` on the stored $\hat\pi(a \mid L)$, and per arm `cumulative[<arm>]` over the treatment step and each censoring step the unit reaches strictly before the last target time (a weight at $t$ divides by $S_c(t^-)$, so a later step, such as an administrative end of follow-up at the last target time, enters no weight), in groups of the weight $\Omega$ the step reaches | exact skip redraw along each run's cumulative $-\log(1 - \lambda)$ while the fit stores at most `PAIR_CAP` $= 10^7$ step weights; above it, each run's censorings redrawn as a unit-rate Poisson process in $\log \Omega$ between the run's ends (the endpoint redraw, reference `"endpoint_redraw"`, `IW_ENDPOINT`), which prints the largest step hazard |
+| continuous-time longitudinal | per regime and decision visit, `treatment[<regime>, visit <k>]` on the units at risk that followed the regime so far, label "follows the regime at the visit", score $\hat\pi_k(d_r)$, omitted below 20 units (`IW_CL_FEW_ROWS`); per regime `cumulative[<regime>]` over the decision and censoring steps in time order, the censoring steps strictly before the last target time | decision steps redrawn exactly from their scores, censoring runs as for survival |
+| effect-modification curve | the members of the fit the curve came from: a projection curve's projection TMLE, an EP curve's `nuisance_fit` | that fit's |
+| exposure ranking | none: `API_REDIRECTION` to `ranking.fits[name].diagnostics.nuisance_models()`, or, with `keep_fits=False`, the ranking's keep-fits refusal. Each kept fit's family does not correct the ranking's comparison across candidates | none |
+
+On the two continuous-time families each step's increment of the cumulative member is a
+martingale difference for the observed history under a correct propensity and a correct crude
+censoring hazard, so every group moment has mean zero without assuming independent censoring
+(`IW_CENSORING_NULL`). A finding reads the censoring model or the propensity; independent
+censoring, which identifies the estimand, cannot be read from the data. The storage is streamed
+over the engine's blocks: memory grows with the units times the groups, plus one `float64` per
+step only below `PAIR_CAP` (`survival/_censoring_steps.py`, `survival/_step_runs.py`). The weighted
+mediation members also need the weight to carry no information about the score's error within a
+group (`IW_MEDIATION_WEIGHTED`). `tests/unit/test_weight_calibration.py` (mediation and the
+augmented trial, with the division pins), `tests/unit/test_weight_calibration_survival.py` and
+`tests/unit/test_weight_calibration_cl.py` check the members on enumerated laws with mutation
+controls.
+
+Pilot P0-C (`tests/studies/inverse_weight_calibration_families_p0c.json`) chose the
+references at the oracle nuisances: at 0.0125 the survival skip redraw 0.0118 and 0.0117 per arm (10,000 data sets each);
+above the cap, on 12,500 heavy-weight survival data sets, the endpoint redraw's members rejected
+0.0055 and 0.0092 at their level 0.01, with p-values correlated 0.999 with the exact redraw's;
+and on 600 regimes of 200 learned continuous-time longitudinal fits the endpoint redraw's critical
+value had size 0.00323 under the exact redraw's null at level 0.00318. The family-wise rates were
+0.020 (mediation) and 0.033 (survival). P0-C also chose a chi-square sandwich for a compatibility member on the gap $h/g - 1$, which held its size at the oracle nuisances (0.0151 at 0.0125); on correct cross-fitted GLMs it rejected 12 of 60 fits at 0.05, because with fitted $h$ and $g$ the gap's sum is the difference of two residual moments whose label noise the sandwich does not see, so the shipped member tests $h$'s residuals on $g$'s groups with the redraw (2 of 60 on the same fits).
+
+The registered [families study](method-evidence/inverse-weight-calibration-families.md) gates the
+members of each family. At the true mechanisms every mediation and survival member rejected at
+0.05 in 0.043 to 0.058 of fits and each family gave a finding on 0.019 to 0.036. On fits whose
+learners are correct on the law's own terms the shipped rule gave a finding on 0.007 to 0.035,
+the continuous-time longitudinal family, which has no oracle, at 0.035 against a ceiling of 0.075.
+Overconfident treatment, mediator, censoring and missingness learners were found on 0.985 to all
+of the fits, and an $h$ that omits a confounder of $M$ and $A$ through the compatibility member on
+0.989. A learner that omits a covariate stays calibrated on its own score and can go unseen (no
+finding on 400 fits of a $g$ without $W_1$). The default and spline learners' rates, readings,
+were 0.045 to 0.085.
+
+**Sampling designs.** On a point fit with a replicate-weight, two-phase or case-control design,
+each member reads the design and prints its statistic and p-value with no finding. A row's
+treatment is no longer a draw from its score alone: the replicate design states its variance
+through the replicate columns, and outcome-dependent sampling breaks the null variance. Design
+pilot P0-C
+([`inverse_weight_calibration_designs_pilot.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/inverse_weight_calibration_designs_pilot.py),
+summary `tests/studies/inverse_weight_calibration_designs_p0c.json`) measured every reference
+at the true score, 10,000 data sets per design, against the gates of the families pilot: rate at
+0.0125 within 0.4 and 1.5 times the level, 99% Clopper-Pearson, and a family-wise 99% upper bound
+of at most 0.075. No member form passed every reference gate, so `_REPLICATE_FORM`,
+`_TWO_PHASE_FORM` and `_CASE_CONTROL_FORM` stay `"descriptive"`. The balance bands of the same
+fit (the [design references](#covariate-balance-and-its-null-bands)) passed on the replicate
+and case-control designs.
+
+| design | member reference | member rate at 0.0125 | band reference and form |
+| --- | --- | --- | --- |
+| replicate weights | `replicate_f`: the Wald statistic with the replicate variance in place of the null variance, referred to $F(G, \nu - G + 1)$, with groups merged until $G \le \nu - 10$ | 0.015 to 0.016 on JKn ($\nu = 30$) and BRR ($\nu = 16$); 0.024 on a Rao-Wu bootstrap ($\nu = 60$), and 0.020 to 0.022 with groups also merged to $G \le \max(2, \lfloor \nu/10 \rfloor)$ | `replicate_t`, tested: family-wise 0.053 to 0.058 |
+| case-control | `case_control_bootstrap`: the Wald statistic with the stratified sandwich, referred to its bootstrap-t law, rows resampled within the case and control strata or whole matched sets, a declared prevalence's standard error drawn into each replicate. Above the cap, `case_control_sandwich`: the chi-square reference, groups of at least 80 expected rows | bootstrap-t 0.0125 to 0.0131 at a known prevalence, 0.015 to 0.016 with it estimated, 0.014 matched; sandwich 0.013 to 0.016 | `normal_case_control`, tested: family-wise 0.050 to 0.055 |
+| two-phase | `chi_square_two_phase`: the augmented population moment (the phase-two moment at the design weight plus its regression on the phase-one columns over the cohort), its Wald statistic with the population null term plus the sampling term, referred to the chi-square | 0.0055 and 0.0060, below the gate's lower edge | `normal_two_phase`, descriptive: witness rows $W_1^2$ and $W_2^2$ 0.025 and 0.019 |
+
+The replicate failure follows from the replicate variance carrying fewer effective degrees of
+freedom than $\nu$ when the PSU effect is large (standard deviation 1 in the pilot), so its tails
+are heavier than the $F$ reference assumes; merging groups leaves $\nu$ as it is and does not
+correct that. On a two-phase design the propensity's fit balances its own terms, so only rows
+outside them can show the band reference at its level. The case-control law carries a treatment
+log odds ratio of 2.5, so that a zero standard error for the estimated prevalence (rate 0.084 and
+0.109) and unit weights on the matched design fail as mutation controls; the replicate control
+(the null form in place of the replicate variance) and the two-phase control (no sampling term)
+failed too. A non-point fit with a design still refuses.
+
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
-counterpart, a dose-response or g-computation fit refuses as an invalid declaration, and the
-families and designs that later parts of X132 reach refuse as an implementation gap.
+counterpart, a dose-response or g-computation fit refuses as an invalid declaration, an exposure
+ranking is redirected to its kept fits, and a fit other than a point fit refuses a two-phase,
+case-control or replicate-weight design as an implementation gap.
 [Scope and refusals](scope-and-refusals.md#not-written-yet) lists the records.
 
 **Cost.** `diagnostics.nuisance_models()` is cached per result, and `validate_result`, `run_all`
@@ -898,11 +1014,11 @@ the propensity and approximate when the weights carry information about its erro
 
 The registered [inverse-weight calibration study](method-evidence/inverse-weight-calibration.md)
 gates the level and the detection rate. On oracle scores `propensity[1]` rejected at 0.05 in
-0.0499 of fits with independent rows, 0.0473 with clusters and 0.0525 with weights, and the shipped
-four-member rule gave a finding on 0.0165. On a correct main-terms logistic it gave a finding on
-0.0025 of fits, and with 18 covariates on 0.0120. On a misspecified logistic whose calibration
+0.0518 of fits with independent rows, 0.0462 with clusters and 0.0497 with weights, and the shipped
+four-member rule gave a finding on 0.0178. On a correct main-terms logistic it gave a finding on
+0.0015 of fits, and with 18 covariates on 0.0140. On a misspecified logistic whose calibration
 slope stays near 1, it detected the miscalibrated low-score weights on 0.9970 of fits, where the
-slope rule gave no finding. The default library's rate, information only, was 0.0033. No
+slope rule gave no finding. The default library gave no finding on its 300 fits, information only. No
 comparator exists, so the study rests on oracle laws and controls.
 
 | witness | what it checks |
@@ -2163,7 +2279,7 @@ a pickle round trip and `save`. The table compares the two classes of fit.
 | --- | --- | --- |
 | model | a declared known mechanism, or `LogisticRegression` | `SuperLearner`, even with `LogisticRegression` in its library; `LogisticRegressionCV`; any other learner |
 | treatment classes | two arms, or more than two | none |
-| penalty | none (`C=numpy.inf` or `penalty=None`), or L2 with a fixed C | L1 or elastic net |
+| penalty | none (`C=numpy.inf`, `alpha=0`, or `penalty=None` before scikit-learn 1.10), or L2 with a fixed C or `alpha` | L1 or elastic net |
 | solver and weights | any solver except `liblinear`; `class_weight=None` | `solver="liblinear"`; any `class_weight` |
 | pipeline | none, or `StandardScaler` and `"passthrough"` steps before the model | any other step; `screen_treatment=True` |
 
@@ -2178,7 +2294,7 @@ qualify". The remedy of a key without its own remedy is `nu2_estimator="doubly_r
 | `unrecorded` | the nuisance holds no per-fold record of the fitted treatment learner. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `treatment_design` | the treatment model read a covariate set that differs from the design the stack rebuilds. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `screened` | `screen_treatment=True` and the screen kept every covariate. A screen that drops a covariate gives `treatment_design` | `nu2_estimator="doubly_robust"` |
-| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C by cross-validation | pass `LogisticRegression` with a fixed C |
+| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C (or `alpha`) by cross-validation | pass `LogisticRegression` with a fixed C or `alpha` |
 | `super_learner` | the learner is a `SuperLearner` | `nu2_estimator="doubly_robust"` |
 | `other_learner` | the final model is any other learner | `nu2_estimator="doubly_robust"` |
 | `pipeline` | a step before the final model is not exactly `StandardScaler` or `"passthrough"` | transform the covariates before the fit, or pass the bare model |
@@ -2726,9 +2842,11 @@ It invokes the existing complete projection and targeting solver in each cell.
 Movement remains a coefficient difference, including coefficients on log or logit scales.
 It never substitutes a ratio-scale coefficient view.
 
-For continuous treatment, the declared integration grid stays fixed after $A'=A+k_AU$.
-The replay freezes raw grid weights. The estimator applies its existing trapezoid rule once.
-The observed-dose design, raw weights, and support mask are recomputed at $A'$.
+For continuous treatment, the estimand is the integral over the declared dose range in every cell.
+Each cell builds its own quadrature from its own doses $A'=A+k_AU$, as a fresh fit does, because
+the density's bin edges, which the rule breaks at, move with the doses. The known design and
+weight are evaluated at the cell's nodes on the original baseline rows, and a cell on other rows
+is refused. The observed-dose design, raw weights, and support mask are recomputed at $A'$.
 Freezing these observed arrays would evaluate the score at the original treatment.
 
 Deterministic callbacks must accept the new dose vector. Callback and outcome-support failures remain recorded in their cells.
@@ -4073,6 +4191,16 @@ main terms, pairwise interactions, splines, gradient boosting and the fit's own 
 boosting per arm (`ReassignmentLaw(reference_learner=)`) cross-fitted over the same folds, gives the
 imputed effect.
 
+The default library leaves out its pairwise and spline members when the dense expansion of one
+training fold, times a peak factor (1.5 for the interactions, 2 for the splines), would pass the
+selection's memory budget, the larger of four covariate designs and 1 GiB (`skipped_members`).
+For the splines the 1 GiB term always decides, so they drop once rows times encoded columns passes
+about 10.6 million. At 100,000 rows and 355 encoded columns both members are left out, and every
+scope the registered study covers keeps the whole library (`tests/unit/test_reassignment.py`). The
+result and `planned_refits` name, count and note each skip. A library you pass is never trimmed;
+a `PolynomialFeatures` or `SplineTransformer` step in it that passes the same budget gets a note
+in `planned_refits`.
+
 A continuous outcome shifts by the reference effect `tau`; a binary one thins or flips by the
 reference ratio, so `m_{1i}` and `m_{0i}` are known for every row. Each draw takes `A~_i ~
 Bern(e_i)`, sets the observed outcome from the imputed pair, and refits the pipeline as the fit ran.
@@ -4100,8 +4228,9 @@ every refit's own nuisance fits with `b` far from zero.
 
 The verdict is fail-only (`RefutationTest.fail_only`), and only a fit inside the registered
 study's scope gets one. A reading carries a verdict (`BandReading.carries_verdict`) when a `reassignment` row of the
-verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R >=
-400`, and, for the standard-error ratio and coverage, the fit reports an interval.
+verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R =
+400` exactly (the rows were measured at 400 draws, and the withheld-variance interval changes with
+`R`, so 800 draws print with no verdict), and, for the standard-error ratio and coverage, the fit reports an interval.
 
 The nine rows
 (`bias_band`, `se_ratio_band` and `coverage_band`, on three scopes) are not exact.
@@ -4533,16 +4662,11 @@ the true mechanisms the history test rejected the target mechanism on 4.6%, 5.6%
 sets on each law, at $n = 2000$ on law S, while the calibration slope flagged those at most 1%
 of the time. At $n = 1000$ it flagged the same mediation mechanism on 69.5%.
 
-**Rerun pending.** The [families study](method-evidence/learner-assessment-families.md)'s law CS
-cells (the continuous-time survival fit) ran before the window fit, which fits every continuous-time
-hazard only up to the last target time, and are tracked in
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
-
 On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short, with $\rho > 1$
 on 50.5% of data sets, against 5.5% for the cross-fitted one. On law CS no SE-short pipeline was
 found, so the continuous-time survival ladder gives no verdict. The valid pipeline rejected with
-$\rho > 1$ on 11% and with $\rho < 1$ on 9.5% at the 0.7 rung, with five folds. The
-registered refutation study's 0.080 to 0.095 for the subset rule was measured with ten folds and
+$\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5% at the 0.7 rung, with five folds. The
+registered refutation study's 0.076 to 0.093 for the subset rule was measured with ten folds and
 the default learners, so the two are not one configuration. Every other family and design runs
 with exact wiring tests and no rate claimed.
 
@@ -4609,7 +4733,7 @@ the standardized covariate sum over the square root of the column count, times
 | `GaussianAdjustmentOutcome` | Gaussian, `q_bounds=None` | `f(W) + c(a)` plus the noise mean | Gaussian |
 | `BernoulliAdjustmentOutcome`, `link="logit"` | binomial | `expit(intercept + f(W) + c(a))` | Bernoulli |
 | `BernoulliAdjustmentOutcome`, `link="identity"` | binomial | `intercept + adjustment_scale * (expit(s(W)) - 1/2) + c(a)` | Bernoulli |
-| `BoundedAdjustmentOutcome` | Gaussian with `q_bounds=(lo, hi)` | `lo + (hi - lo) * u(a, W)`, with `u` the Bernoulli mean | `lo + (hi - lo) * Beta(u * phi, (1 - u) * phi)` |
+| `BoundedAdjustmentOutcome` | Gaussian with `q_bounds=(lo, hi)` | `lo + (hi - lo) * u(a, W)`, with `u` the Bernoulli mean, logit-linear in `W` | `lo + (hi - lo) * Beta(u * phi, (1 - u) * phi)` |
 
 `s(W)` is the standardized sum with scale 1, and `phi` is `precision`. The Beta law has mean `u`
 exactly. `dummy_outcome` takes the Gaussian independent process, or a Bernoulli or bounded process
@@ -4829,14 +4953,9 @@ user treatment learner or sklearn hazard member (through `seed_unset`), the off-
 band. `refute()` refits the stored estimator on a perturbed copy of the data. The
 [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)
 calibrates the placebo `t` and the subset `rho` on a risk difference, and a fit inside its scope
-gets a verdict. The subset rule's measured false-alarm rate there is 0.080 to 0.095, above the
-nominal 0.05, inside the study's declared tolerance of 68 rejections in 600 trials. Every other
+gets a verdict. The subset rule's measured false-alarm rate there is 0.076 to 0.093, above the
+nominal 0.05, inside the study's declared tolerance of 122 rejections in 1,000 trials. Every other
 reading is descriptive: `passed` is `None`.
-
-**Rerun pending.** The [continuous-time survival refutation
-study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which
-fits every continuous-time hazard only up to the last target time, and is tracked in
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 | test | draw | reference |
 | --- | --- | --- |
@@ -5212,18 +5331,62 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
-| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095. Rerun pending: the [study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which fits every continuous-time hazard only up to the last target time |
+| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
 The equivalence bands are `|bias| <= 0.20` standard deviations of the draws, a standard-error ratio
 in [0.85, 1.15], and a coverage in [0.88, 0.99]. A reading passes when its 95% interval lies inside
-its band. The bias interval is exact because the draws are i.i.d. given the held design. The
-coverage interval is the Clopper-Pearson interval.
+its band. The bias interval is the normal approximation `1.96 sd / sqrt(R)`, which treats the
+draws as i.i.d. given the held design; it is close at 400 draws and loose at the small counts that
+print without a verdict. The coverage interval is the Clopper-Pearson interval.
 
-A budget below 400 draws still runs, and its
-readings print at `L1`. A budget below 10 draws is refused, because an interval needs a spread.
-At 400 draws and no bias, the three readings pass together with probability 0.93. At 100 draws the
-probability is 0.003. `tests/unit/test_refutation_gate.py` checks the bands and the gate.
+A budget below 400 draws still runs, and its readings print at `L1`. So do readings against
+bands other than `EquivalenceBands()`'s, at any count, because only the default bands were
+calibrated. A budget below 10 draws is refused, because an interval needs a spread. At 400 draws
+and no bias, the three readings pass together with probability 0.93; at 100 draws the probability
+is 0.003. `tests/unit/test_refutation_gate.py` checks the bands and the gate.
+
+The readings are conditional on the held design: the test keeps `A` and `W` and redraws only `Y`.
+The 0.93 holds for a Gaussian process when the outcome model fits the declared mean `m(a, W)`. An
+outcome model that misses the mean has a conditional bias of the order of the standard error
+within one held design, even where the estimator is consistent across data sets. Its bias reading
+can then fail in most runs.
+
+A non-Gaussian process that reads the standard-error ratio can fail somewhat more often by chance,
+even with a correct outcome model. A declared level study (X173-F6) measured the false-fail rate of
+a correctly specified linear or logistic pipeline on the default bands at 400 draws, over 3,200
+runs per configuration at `n = 1000` unless the row says otherwise. Each interval is a Wilson
+interval at $z = 2.865$, Bonferroni over the twelve non-Gaussian rows; the Gaussian anchor's is at
+95%. A flat process has no covariate part.
+
+| configuration | false-fail rate | interval |
+| --- | --- | --- |
+| Gaussian `simulated_outcome` (anchor) | 0.063 | 0.055 to 0.072 |
+| yes-or-no `dummy_outcome`, flat | 0.069 | 0.058 to 0.083 |
+| the same at `n = 4000` | 0.072 | 0.060 to 0.086 |
+| the same with outcome prevalence 0.05 | 0.064 | 0.053 to 0.078 |
+| the same, cross-fitted | 0.085 | 0.072 to 0.100 |
+| the same, risk ratio read on the log scale | 0.075 | 0.062 to 0.089 |
+| the same, ATT | 0.067 | 0.055 to 0.081 |
+| yes-or-no `simulated_outcome`, flat | 0.065 | 0.054 to 0.079 |
+| yes-or-no `plasmode` | 0.072 | 0.060 to 0.086 |
+| bounded `simulated_outcome`, flat, cross-fitted | 0.081 | 0.068 to 0.096 |
+| the same at `n = 4000` | 0.077 | 0.065 to 0.092 |
+| bounded `dummy_outcome`, flat, cross-fitted | 0.086 | 0.072 to 0.101 |
+| bounded `plasmode`, flat, cross-fitted | 0.088 | 0.075 to 0.104 |
+
+Every interval except the last two lies at or below 0.10, so those rows meet the 0.90 pass level.
+The last two reach above 0.10 and meet it only to within the interval. Most of their excess fails
+cross the upper edge of the standard-error ratio band, which is the nearer edge on the log scale.
+Relative to the Gaussian anchor, the reported standard error of the cross-fitted fits at
+`n = 1000` is about 0.8% larger than the spread of the draws. Cross-fitting goes with this shift on
+the yes-or-no law too, while the yes-or-no `dummy_outcome` without cross-fitting shows no shift at
+either size.
+
+On one held design the reported interval of the ratio is consistent with the seed-to-seed spread.
+The study bounds any between-design standard deviation of the ratio at about 0.01. The shift
+roughly halves from `n = 1000` to `n = 4000` on the bounded process. Multi-arm designs, the
+identity link with a covariate part, odds ratios and other learners were not measured.
 
 A `placebo` fit that declared a known treatment mechanism keeps one on the placebo law. The
 placebo law draws treatment independently of the covariates, so the exact mechanism is the arm
@@ -5358,8 +5521,9 @@ failure leaves the test without a verdict. The operation never reports only the 
 distribution of successful fits.
 
 The draw budget has two thresholds. `DEFAULT_OUTCOME_REPLICATES` is 400 and sets the default
-`n_replicates`. `EquivalenceBands().minimum_draws` is also 400, the calibrated minimum. The
-operation refuses a budget below 10 before it refits anything.
+`n_replicates`. The calibrated minimum is the same 400 (`DEFAULT_BAND_REPLICATES`), and only the
+default bands carry a verdict: a test with fewer draws, or with other bands, reports its readings
+with no verdict. The operation refuses a budget below 10 before it refits anything.
 
 Bootstrap measurement error reports the empirical probability of the original estimate under
 `EmpiricalInclusionRule` and states no verdict. It draws an iid or
@@ -5417,7 +5581,8 @@ of about 0.20 standard deviations at 400 draws, which is why 400 is the calibrat
 The same width makes the band strict. The bias reading passes only when its estimate lies within
 about 0.10 standard deviations of zero. An unbiased estimator therefore fails it in about 4% of runs
 at 400 draws, whenever its estimate lands more than 2.04 of its own standard errors from zero, and
-the three readings together fail by chance in roughly one run in fifteen. A failure just past the
+the three readings together fail by chance in roughly one run in fifteen on a Gaussian process
+(other processes fail a little more often, as measured above). A failure just past the
 edge is weak evidence of bias. Rerun with another `random_state` or more draws before reading it as
 a defect.
 
@@ -5572,10 +5737,14 @@ with more than two levels gives one contrast per non-reference level, each a row
 multiplicity adjustment counts rows. Before any fit, a `protocol=` that is not a
 `StudyProtocol` or `None` is refused (`TypeError`). `_checked_candidates` then refuses an unknown
 `adjustment=` (`ValueError`), a `multiplier_draws` or `multiplier_seed` that is not an integer
-(`TypeError`), fewer than `MINIMUM_MULTIPLIER_DRAWS = 1,000` draws (`ValueError`), data that
+(`TypeError`), fewer than `MINIMUM_MULTIPLIER_DRAWS = 1,000` draws and a negative
+`multiplier_seed`, under either adjustment (`ValueError`), data that
 is not a dataframe (`TypeError`), empty or repeated candidates (`ValueError`), and the outcome named
-as a candidate (`DataError`). The estimator's fold-policy and declaration refusals then run once.
-Each candidate in turn then meets the empty-adjustment and missing-value refusals (`DataError`;
+as a candidate (`DataError`); a bare string names one candidate, or one covariate. The
+estimator's fold-policy and declaration refusals then run once. Every candidate is then checked
+for presence in the frame and for missing values, a polars `NaN` included, before the first
+preparation reads the other candidates as covariates, so the refusal names the candidate role
+(`DataError`). Each candidate in turn then meets the empty-adjustment refusal (`DataError`;
 `tests/unit/test_rank_exposures.py`), the discrete preparation's limit of 20 levels, which
 refuses a continuous candidate, the outcome-scale refusal, so a cross-fitted fit of a continuous
 outcome needs a declared `q_bounds`, and the inference-status refusal below. Under
@@ -5600,10 +5769,14 @@ statistic; for an ordinary Wald row $t_j = |\hat\psi_j - \psi_{0j}| / \widehat{\
 $\hat R$ is the correlation of the rows' estimates from `estimate_covariance` on their influence
 curves, centred and cluster-aware, which every fit computes on the same $n$ rows. $B$ =
 `multiplier_draws` (default 10,000) draws $|Z^{(b)}|$, $Z^{(b)} \sim N(0, \hat R)$, by Cholesky
-from `default_rng(multiplier_seed)` give, for the rows ranked $t_{(1)} \ge \dots \ge t_{(m)}$,
+from `default_rng(multiplier_seed)` on the rows sorted by their `"candidate: parameter"` labels,
+digit runs compared as numbers (`X2` before `X10`), give, for the rows ranked $t_{(1)} \ge \dots \ge t_{(m)}$,
 $\tilde p_{(k)} = \max_{i \le k} B^{-1} \sum_b 1\{\max_{l \ge i} |Z^{(b)}_{(l)}| \ge t_{(i)}\}$,
 then $\min(1, \max(\tilde p_{(k)}, p_{(k)}))$. The floor at the row's own p-value changes a value
-only by Monte Carlo error.
+only by Monte Carlo error. Drawing in label order, with ties in $t$ broken in that order too,
+leaves the adjusted p-values unchanged by any reordering of `candidates=`; a draw in fit order
+would hand the same normal vectors to other rows and move them by Monte Carlo error
+(`tests/unit/test_rank_exposures_max_t.py`).
 
 The draws are the exact conditional law of the Gaussian-multiplier
 bootstrap of the studentized curves (Chernozhukov, Chetverikov and Kato 2013, Theorem 5.1).
@@ -5649,15 +5822,30 @@ $[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, 
 the strong rows, with controls that fail as they must. Each row's own `support` label is separate
 and describes that row's estimate.
 
-By default the result keeps every candidate's fit in `result.fits`. With `keep_fits=False` it keeps
-only the entries and what the summary reads, and releases each candidate's prepared data and fit
-before the next candidate starts. Each entry's estimate keeps its length-$n$ influence curve, which
-the step-down max-T reads, so memory grows by one curve per row instead of one fit per
-candidate; under the default `adjust_for_other_candidates=True` each
+By default the result keeps every candidate's fit, each without its covariate design. The run
+stores one read-only copy of each covariate column that a candidate's prepared data holds,
+shared by every candidate that names it, and checks each later candidate's column against the
+stored one byte for byte, `-0.0` and NaN payloads included; a column that differs raises
+`RuntimeError` before the result is returned. `result.fits[name]` rebuilds that candidate's
+design from the store, together with a DR-TMLE fit's `evaluation=` companion rows, and returns a
+new fit object on each read. The rebuilt fit is the fit of the candidate's prepared data, its
+design equal byte for byte in dtype, shape and memory order and every array of the fit equal to
+the bit (`tests/unit/test_rank_exposures_retention.py`); the estimates, p-values and frame equal
+those of a run that held every design. Every read of one candidate shares that candidate's
+assessment cache, so a diagnostic computed on one read is answered from the cache on the next.
+The result holds $8n$ bytes for each stored column, plus a fixed number of length-$n$ arrays per
+candidate; the same test bounds how memory grows with the number of candidates, and fails when a
+design is kept with each fit.
+
+With `keep_fits=False` the result keeps only the entries and what the summary reads, and releases
+each candidate's fit before the next candidate starts. Each entry's estimate keeps its
+length-$n$ influence curve, which the step-down max-T reads, so memory grows by one curve per row
+instead of one fit per candidate; under the default `adjust_for_other_candidates=True` each
 candidate's data also carries the other candidates as covariates. The estimates, p-values and frame
 are the same under both settings, and so is the summary, except that a fit warning is written out
-in the summary because `result.fits[name].summary()` is not available. Each candidate's data is
-prepared a second time for its fit, after the refusal checks above, and `result.fits` refuses with
+in the summary because `result.fits[name].summary()` is not available. Without kept fits the
+checks hold no candidate's data, so each candidate's data is prepared a second time for its fit
+and the run's peak memory is one candidate's fit at a time; `result.fits` refuses with
 `CapabilityError`.
 
 A `protocol=` record is the study's scientific protocol for the whole ranking. It changes no fit.
@@ -5675,7 +5863,19 @@ multiplicity-adjusted test. A row is available when every candidate's row is, de
 none refuses and some defers, and otherwise carries the first refusing candidate's refusal, named
 after it. A combined report reads each candidate's report with its own interpreter and takes the
 first status of failed, warning, passed and completed that any candidate reached, naming each
-candidate that needs attention. `diagnostics.influence()` redirects to
+candidate that needs attention.
+
+A composed call rebuilds one candidate's fit at a time: it visits
+each candidate once to ask every gate the request meets, then once to run every operation, so a
+refusal from a gate is raised before any operation runs, and the first refusal in declared order
+is the one raised. `assess()` with an arguments block visits each candidate once more to check
+it. A `diagnostics` or `sensitivity` call files its `CandidateReports` in the run's assessment
+cache under the request, as a point fit files its report, so the same request again rebuilds no
+candidate. `tests/unit/test_rank_exposures_retention.py` bounds the rebuilds of each composed
+call, checks that a repeated call rebuilds nothing, and checks that its rows equal those of
+running each operation over every candidate in turn.
+
+`diagnostics.influence()` redirects to
 `result.fits[candidate].diagnostics.influence()`. A `keep_fits=False` run keeps no fit, so every
 row refuses with `KEEP_FITS_REFUSAL`, the record `result.fits` raises
 (`tests/unit/test_rank_exposures.py`).

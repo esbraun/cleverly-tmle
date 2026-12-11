@@ -195,6 +195,7 @@ class TestThePositionalOrderIsUnchanged:
             "link",
             "from_linear",
             "doses",
+            "nodes_per_piece",
             "weights_kind",
             "design_kind",
         ]

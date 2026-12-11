@@ -221,9 +221,13 @@ dose_trend = dose_study.estimate(
 ```
 
 On the yes-or-no treatment, `msm[a]` is the line's effect at `W1` equal to 0, and `msm[a:W1]` is
-how the line's effect changes per unit of `W1`. On the dose, `msm[a]` is the slope of the best
-straight line through the mean outcomes at the doses 1, 2 and 3, with the two end doses weighted
-half as much as dose 2.
+how the line's effect changes per unit of `W1`. On the dose, `msm[a]` is the slope of the
+straight line that best fits the mean outcome over the whole range of doses from 1 to 3, every
+dose in that range counting equally. The first and last declared doses set the range. A dose
+between them never changes the quantity estimated: it only splits the range where the numerical
+integration starts a new piece, which helps when the curve or the weights bend at that dose. The
+estimated dose density must be positive on the whole range, so keep the range inside the doses
+you observed.
 
 On a continuous dose, `MSMProjection` needs every outcome observed. `CausalStudy.identify`
 raises `CapabilityError` when an outcome is missing. The refused table of
@@ -238,7 +242,9 @@ onto a line with `MSMProjection`.
 A controlled direct effect asks what the treatment does when a later yes-or-no variable is held
 at one value for everyone. The variable is one the treatment can change, such as whether a patient
 was readmitted. Declare it with `PointTreatment(intermediate="Z")` and ask for
-`ControlledDirectEffect(intermediate=z)`, with `z` equal to 0 or 1. Its `contrast=` takes `ATE()`
+`ControlledDirectEffect(intermediate=z)`, with `z` one of the variable's two values: 0 or 1 on a
+0/1 column, and the value itself on any other coding, such as `2` on a 1/2 column or `"yes"` on a
+`"no"`/`"yes"` column. A value the column does not take is refused. Its `contrast=` takes `ATE()`
 (the default), `ATT()`, `ATC()`, `RiskRatio()`, `OddsRatio()`, or a `ConditionalContrast` from
 [effects that differ between people](conditional-effects.md).
 

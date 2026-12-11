@@ -219,6 +219,36 @@ def _atoms(data: LongitudinalData, name: str, time: int) -> list[tuple[str, _Fac
                 )
             labels = _treatment_components(data, node)
             return [(label, _Factor("treatment", node, c)) for c, label in enumerate(labels)]
+    for encoding in data.encodings:
+        if encoding.column == name:
+            # A categorical covariate reads its indicator columns, as an earlier categorical
+            # treatment reads its components (X165-F7).
+            dropped = [i for i in encoding.generated if i in data.dropped_covariates]
+            if dropped:
+                # Fitting the indicators the screen kept would fit a different feature, with
+                # the dropped levels folded into the intercept.
+                raise _invalid(
+                    f"the blip feature {name!r} of node {time} is a categorical column whose "
+                    f"indicator(s) {dropped} the covariate screen dropped (constant, or a "
+                    "duplicate of another column), so its coefficients are not all estimable",
+                    alternative="Drop the feature, or name the columns it duplicates.",
+                )
+            for node, block in enumerate(data.time_varying_names, start=1):
+                if node > time and any(i in block for i in encoding.generated):
+                    raise _invalid(
+                        f"the blip feature {name!r} of node {time} reads a covariate "
+                        f"measured at node {node}, after the treatment it modifies"
+                    )
+            kept = [atom for i in encoding.generated for atom in _atoms(data, i, time)]
+            if kept:
+                return kept
+    if name in data.dropped_covariates:
+        raise _invalid(
+            f"the blip feature {name!r} of node {time} names a column the covariate screen "
+            "dropped (constant, or a duplicate of another column), so it has no coefficient "
+            "to estimate",
+            alternative="Drop the feature, or name the column it duplicates.",
+        )
     known = [
         *data.baseline_names,
         *(c for block in data.time_varying_names for c in block),

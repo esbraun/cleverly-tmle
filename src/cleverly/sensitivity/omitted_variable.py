@@ -3936,9 +3936,6 @@ def _robustness_values(
             )
         return value
 
-    def limit_at(strength: float) -> float:
-        return _limit(draws, result, strength, side, estimate, level)
-
     distance = abs(psi - null_hypothesis)
     # The side that moves toward the null reads its own scale, which differs only on the
     # bound of the value of the optimal rule (X11 (f3)).
@@ -3954,11 +3951,16 @@ def _robustness_values(
     if psi_bias is None:
         return rv, None
 
+    # The solver receives the fit as an argument rather than in a closure: scipy's root
+    # finders wrap the function in a self-referencing closure, and a closure over the fit
+    # would keep its design alive until the cycle collector runs (X160-F2).
+    gap_arguments = (draws, result, side, estimate, level, null_hypothesis)
+
+    def signed_gap(strength: float) -> float:
+        return _signed_limit_gap(strength, *gap_arguments)
+
     # A baseline one-sided limit already on the null side needs no confounding.
     # Squared-error minimisation misses this case and reports a small positive value.
-    def signed_gap(strength: float) -> float:
-        return side * (limit_at(strength) - null_hypothesis)
-
     if signed_gap(0.0) >= 0.0:
         return rv, 0.0
     if alignment == 0.0:
@@ -3976,8 +3978,21 @@ def _robustness_values(
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         high *= 2.0
-    strength = float(optimize.brentq(signed_gap, 0.0, high))
+    strength = float(optimize.brentq(_signed_limit_gap, 0.0, high, args=gap_arguments))
     return rv, equal_share(strength)
+
+
+def _signed_limit_gap(
+    strength: float,
+    draws: tuple[_Draw, ...],
+    result: TMLEResult,
+    side: float,
+    estimate: ParameterEstimate,
+    level: float,
+    null_hypothesis: float,
+) -> float:
+    """How far the one-sided limit at ``strength`` sits past the null, on the null's side."""
+    return side * (_limit(draws, result, strength, side, estimate, level) - null_hypothesis)
 
 
 def _median_point_root(

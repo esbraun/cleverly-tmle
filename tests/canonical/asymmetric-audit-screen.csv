@@ -40,6 +40,7 @@ categorical-incremental,neutral,0,0,0,0.0,,longitudinal_dropout_folds_5/ate_regi
 cde-tmle,current,0,0,0,0.0,,,0,,,0,,0,"regenerated under the shipped intervals (Fix-3 PR 3, step 7d)"
 clustered-cross-fitted-ltmle,neutral,2,0,2,0.00125,,,7,clustered_inference/cluster_robust_dynamic@1.25;clustered_inference/cluster_robust_static@1.25;clustered_inference/cluster_robust_survival@1.25;clustered_inference/cluster_robust_unequal@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 clustered-few-cluster-tmle,neutral,1,1,0,0.0,,,0,,,0,,0,
+clustered-in-sample-tmle,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X182-F8 declared run at 0778311f)
 clustered-tmle,neutral,1,0,1,0.0025,,,3,clustered_inference/cluster_robust@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 clustered-unequal-cvtmle,neutral,3,0,3,0.00875,,,10,clustered_inference/cluster_robust@1.25;clustered_inference/cluster_robust_drtmle@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 composite-missing-drtmle,neutral,4,0,4,0.00375,,corrected_mar_inference/composite_binary_ate__both_correct;corrected_mar_inference/composite_binary_ate__mechanism_drift;corrected_mar_inference/composite_binary_ate__outcome_drift;corrected_mar_inference/composite_observational_ate__both_correct;corrected_mar_inference/composite_observational_ate__mechanism_drift;corrected_mar_inference/composite_observational_ate__outcome_drift;corrected_mar_inference/composite_three_arm_ate_low__both_correct;corrected_mar_inference/composite_three_arm_ate_low__mechanism_drift;corrected_mar_inference/composite_three_arm_ate_low__outcome_drift;corrected_mar_inference/composite_three_arm_ate_mid__both_correct;corrected_mar_inference/composite_three_arm_ate_mid__mechanism_drift;corrected_mar_inference/composite_three_arm_ate_mid__outcome_drift;interval_calibration/ate__correctly_specified;power/ate,17,three_arm_mar_outcome_and_treatment/ey[high]@1.02,ok,21,,8,settled by full refit of 5 groups: no verdict moves under the refitted shipped intervals or at the R_a bound of the rest; 8 refit records missed their committed row and the replay rule accepted them (cause not diagnosed)
@@ -71,6 +72,7 @@ eliminated-competing-events,neutral,12,0,11,0.005714,,,23,interval_calibration/h
 ep-assessment,neutral,0,0,0,0.0,,,5,,,0,,0,
 ep-cate,neutral,0,0,0,0.0,,,14,,,0,,0,
 ep-crr,neutral,0,0,0,0.0,,,9,,,0,,0,
+ep-outcome-types,neutral,0,0,0,0.0,,,14,,,0,,0,
 evalue-limit-coverage,neutral,0,0,0,0.0,,,4,interval_calibration/E3_rr[V=0]__correctly_specified@1.25;interval_calibration/E3_rr[V=1]__correctly_specified@1.1;interval_calibration/E3_rr[V=2]__correctly_specified@1.1;interval_calibration/E4_rr_t5__correctly_specified@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 few-cluster-adaptive-learners,neutral,0,0,0,0.0,,equal10_j20_stacked/ate,2,,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 few-cluster-arm-means,neutral,59,59,0,0.0,,,0,,,0,,0,
@@ -91,8 +93,9 @@ hazard-multinode,neutral,20,0,19,0.008333,,,56,interval_calibration/base_contras
 hazard-time-varying,neutral,18,0,18,0.012083,,,56,interval_calibration/competing_contrast__correctly_specified@1.25;interval_calibration/competing_risk__correctly_specified@1.25;interval_calibration/crossfit_contrast__correctly_specified@1.25;interval_calibration/crossfit_risk__correctly_specified@1.25;interval_calibration/one_cause_contrast__correctly_specified@1.25;interval_calibration/one_cause_risk__correctly_specified@1.25;interval_calibration/three_arm_contrast__correctly_specified@1.25;interval_calibration/three_arm_risk__correctly_specified@1.25,ok,14,,0,R_a bound: no verdict moves at either end of either side
 hazard-time-varying-multinode,current,0,0,0,0.0,,,0,,,0,,0,"regenerated under the shipped intervals (Fix-3 PR 3, step 9)"
 incremental-interventions,neutral,2,0,0,0.0,,,15,interval_calibration/contrast__correctly_specified@1.25,ok,9,,0,R_a bound: no verdict moves at either end of either side
-inverse-weight-calibration,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X132 Part A declared run at 9ae9e6bc)
-inverse-weight-calibration-longitudinal,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X132 Part B declared run at 07893b52)
+inverse-weight-calibration,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X132 Part A rerun at 7f60fe28)
+inverse-weight-calibration-families,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X132 Part C declared run at 7f60fe28)
+inverse-weight-calibration-longitudinal,current,0,0,0,0.0,,,0,,,0,,0,run under the shipped intervals (X132 Part B rerun at 7f60fe28)
 isotonic-binding,neutral,0,0,0,0.0,,,2,interval_calibration/projected_t1__correctly_specified@1.25,ok,0,,0,scope refit: no unsettled group takes MOVER or the skew-widened t
 known-mechanism-sample-weights,neutral,1,0,1,0.0005,,,13,interval_calibration/lw_n4000__correctly_specified@1.25;interval_calibration/sw_n1000__correctly_specified@1.25;interval_calibration/sw_n16000__correctly_specified@1.25;interval_calibration/sw_n4000__correctly_specified@1.25,ok,13,,0,settled by full refit of 3 groups: no verdict moves under the refitted shipped intervals or at the R_a bound of the rest
 known-node-mechanisms,neutral,2,0,2,0.007,,known_mechanism_accuracy/ate_regimen__ltmle_known__q_wrong;known_mechanism_accuracy/ate_regimen__ltmle_known_treatment__censoring_estimated,4,,ok,2,,0,R_a bound: no verdict moves at either end of either side

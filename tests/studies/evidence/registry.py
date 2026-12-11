@@ -798,6 +798,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
+    from tests.studies.clustered_in_sample_tmle import STUDY as CLUSTERED_IN_SAMPLE_TMLE
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
     from tests.studies.conditional_projection import STUDY as CONDITIONAL_PROJECTION
     from tests.studies.continuous_survival import STUDY as CONTINUOUS_SURVIVAL
@@ -825,6 +826,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.ep_assessment import STUDY as EP_ASSESSMENT
     from tests.studies.ep_cate import STUDY as EP_CATE
     from tests.studies.ep_crr import STUDY as EP_CRR
+    from tests.studies.ep_outcome_types import STUDY as EP_OUTCOME_TYPES
     from tests.studies.evalue_limit_coverage import STUDY as EVALUE_LIMIT_COVERAGE
     from tests.studies.few_cluster_adaptive_learners import STUDY as FEW_CLUSTER_ADAPTIVE_LEARNERS
     from tests.studies.few_cluster_arm_means import STUDY as FEW_CLUSTER_ARM_MEANS
@@ -839,6 +841,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
     from tests.studies.inverse_weight_calibration import STUDY as INVERSE_WEIGHT_CALIBRATION
+    from tests.studies.inverse_weight_calibration_families import (
+        STUDY as INVERSE_WEIGHT_CALIBRATION_FAMILIES,
+    )
     from tests.studies.inverse_weight_calibration_longitudinal import (
         STUDY as INVERSE_WEIGHT_CALIBRATION_LONGITUDINAL,
     )
@@ -942,6 +947,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_CLUSTERED_TMLE,
         CLUSTERED_UNEQUAL_CVTMLE,
         CLUSTERED_FEW_CLUSTER_TMLE,
+        CLUSTERED_IN_SAMPLE_TMLE,
         CLUSTERED_CROSSFIT_LTMLE,
         FEW_CLUSTER_CROSSFIT_LTMLE,
         FOLD_EVALUATED_CVTMLE,
@@ -994,6 +1000,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_METHODS,
         EP_CATE,
         EP_CRR,
+        EP_OUTCOME_TYPES,
         EP_ASSESSMENT,
         LEARNER_ASSESSMENT_POINT,
         LEARNER_ASSESSMENT_DOSE,
@@ -1129,6 +1136,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CALIBRATION_SLOPE_WARNING,
         INVERSE_WEIGHT_CALIBRATION,
         INVERSE_WEIGHT_CALIBRATION_LONGITUDINAL,
+        INVERSE_WEIGHT_CALIBRATION_FAMILIES,
         REFUTER_CALIBRATION_LONGITUDINAL,
         REFUTER_CALIBRATION_POINT,
         REFUTER_CALIBRATION_BAND,

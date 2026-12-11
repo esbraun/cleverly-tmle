@@ -70,12 +70,6 @@ BOUNDED: Final[tuple[str, ...]] = ("gaussian", "bounded")
 _WALD: Final[frozenset[Kind]] = frozenset({"point", "wald"})
 _WALD_T: Final[frozenset[Kind]] = frozenset({"point", "wald_t"})
 _POINT: Final[frozenset[Kind]] = frozenset({"point"})
-#: Why no row licenses a continuous-dose MSM interval (X158-F1): its registered cells measure
-#: bias only, and the measured slope intervals under-cover.
-DOSE_MSM_INTERVAL_LIMIT: Final[str] = (
-    "No study licenses the continuous-dose MSM interval: the registered dose cells measure bias "
-    "only, and their slope intervals covered 0.83 to 0.86 with an SE ratio of 0.69 to 0.75."
-)
 
 
 def default_options(engine: str) -> dict[str, Any]:
@@ -492,7 +486,10 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The fold-evaluated cells use equal cluster sizes only, because "
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
-                "count for att) differs."
+                "count for att) differs.",
+                "The in-sample cells draw clusters of 2 to 18 rows; an in-sample fit whose "
+                "largest cluster holds more than 18 rows carries large_clusters and reads "
+                "experimental.",
             ],
         ),
         "splitting",
@@ -501,6 +498,45 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "stacked": ("stacked",),
             "fold_evaluated": ("fold_evaluated",),
         },
+    )
+    # X182-F8: the in-sample clustered fit at 40 or more clusters reads the normal reference
+    # (``dependence="clustered"``), the case past ``T11.in_sample``'s t(J - 2) reference.
+    rows.append(
+        point_row(
+            "T12",
+            ["clustered-in-sample-tmle"],
+            families=("P1", "P2"),
+            splitting=("in_sample",),
+            dependence="clustered",
+            cells=["few_cluster_reference"],
+            limits=[
+                "Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal "
+                "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
+                "an estimated parametric (Donsker-class) propensity, measured with "
+                '`GLM(family="binomial")`.',
+                "A fit whose largest cluster holds more than 18 rows, or from 40 clusters more "
+                "than 7% of the rows, carries large_clusters and reads experimental: no draw "
+                "measured a cluster past 18 rows or 6.5% of the rows.",
+                "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
+                "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "Informative unequal sizes, 40 and 60 clusters: normal-reference coverage from "
+                "0.932 (ey0, 40 clusters), SE ratio from 0.973 (ey0, 40 clusters); the "
+                "calibration band is gated at 100 clusters only.",
+                "Cluster-randomized, 40 and 60 clusters: normal-reference coverage from 0.924 "
+                "(ey0, 40 clusters), SE ratio from 0.955 (ey0, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "No observed cluster-level covariate: the only cluster-level input of the laws is "
+                "a hidden latent.",
+                "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a "
+                "dominant cluster or heavy-tailed sizes are not measured.",
+                "Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, "
+                'measured with `GLM(family="binomial")`; a declared mechanism is not measured.',
+                "Cluster-randomized assignment measured only at treatment probability 1/2 with "
+                "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
+                "measured.",
+            ],
+        )
     )
     rows.append(
         point_row(
@@ -546,10 +582,15 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "treatment",
         {"logit_binary": ("binary",)},
     )
-    # X158-F1: the continuous-dose cells of this study are robustness cells that measure bias
-    # only, and their slope intervals covered 0.83 to 0.86 (SE ratio 0.69 to 0.75), so these
-    # rows license the point estimate and no interval. Roadmap: X158-F2 (cleverly-beta-plans fix
-    # table), whose calibration family is the only route back to a licensed interval.
+    # X158-F2: the interval-calibration family measures the dose MSM interval at n = 8,000 and
+    # 2,000 with a shrunken-SE and a noise control per cell, and the wrong-outcome cells measure
+    # the bias under a misspecified outcome model. Every n = 8,000 cell and control passes on
+    # both links, so each row licenses the Wald interval "calibrated at n = 8,000" (declared
+    # licensing rule: cleverly-beta-plans rows/X158/fixes/F2/study.md).
+    dose_learners = (
+        "The calibration cells fit the dose density with the interval-normal hazard; the "
+        "outcome-correct robustness cells use the pooled logistic() hazard with 6 bins."
+    )
     rows.append(
         point_row(
             "T16.dose_logit",
@@ -557,9 +598,24 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P10",),
             treatment=("continuous",),
             qualifiers=["strata"],
-            kinds=_POINT,
-            cells=["double_robustness/continuous_logit"],
-            limits=[DOSE_MSM_INTERVAL_LIMIT],
+            cells=[
+                "interval_calibration/dose_logit_n8000",
+                "double_robustness/continuous_logit",
+                "double_robustness/dose_logit",
+            ],
+            limits=[
+                "The interval is calibrated at n = 8,000: SE ratio 0.987 to 1.022, coverage "
+                "0.944 to 0.955 over the 8 MSM coefficients. At n = 2,000 the SE ratio is "
+                "0.958 to 1.02 and the coverage 0.936 to 0.958; the marginal and v2 slopes "
+                "read defect_suspect and the v1 slope and v2 intercept finite_sample. The key "
+                "holds no sample size, so a smaller fit also reads supported.",
+                dose_learners,
+                "With the treatment model right and the outcome model wrong (n = 2,000) the "
+                "bias claim covers the MSM slopes: standardized bias -0.006 to 0.044, coverage "
+                "0.933 to 0.944. The intercepts are readings, with standardized bias -0.054 to "
+                "0.092. The v1 slope has no gated control, because the wrong outcome model is "
+                "nearly right in that stratum.",
+            ],
         )
     )
     rows.append(
@@ -570,9 +626,23 @@ def _t_rows() -> tuple[SupportRow, ...]:
             outcome=CONTINUOUS,
             treatment=("continuous",),
             qualifiers=["strata"],
-            kinds=_POINT,
-            cells=["double_robustness/continuous_identity"],
-            limits=[DOSE_MSM_INTERVAL_LIMIT],
+            cells=[
+                "interval_calibration/dose_identity_n8000",
+                "double_robustness/continuous_identity",
+                "double_robustness/dose_identity",
+            ],
+            limits=[
+                "The interval is calibrated at n = 8,000: SE ratio 0.984 to 1.023, coverage "
+                "0.948 to 0.957 over the 8 MSM coefficients. At n = 2,000 the SE ratio is "
+                "0.959 to 1.02 and the coverage 0.941 to 0.959; the v2 slope reads "
+                "defect_suspect. The key holds no sample size, so a smaller fit also reads "
+                "supported.",
+                dose_learners,
+                "With the treatment model right and the outcome model wrong (n = 2,000) the "
+                "bias claim covers the MSM slopes: standardized bias -0.019 to -0.006, coverage "
+                "0.944 to 0.957. The intercepts are readings, with standardized bias -0.019 to "
+                "0.009.",
+            ],
         )
     )
     rows.append(
@@ -1884,7 +1954,22 @@ def _t_rows() -> tuple[SupportRow, ...]:
             False,
         ),
         ("weighted", {"weighting": "fixed"}, "binary_mar_attributable_weighted", True),
-        ("clustered", {"dependence": "clustered"}, "binary_mar_attributable_clustered", True),
+        # The clustered cell measured 100 clusters of 20 rows, past the 18 rows of the in-sample
+        # clustered rows T11 and T12, so its fits carry large_clusters and the row declares it.
+        (
+            "clustered",
+            {
+                "dependence": "clustered",
+                "qualifiers": ["large_clusters"],
+                "limits": [
+                    "Measured at 100 equal clusters of 20 rows; the row declares large_clusters "
+                    "because its clusters exceed 18 rows. A fit with clusters of 18 rows or "
+                    "fewer reads experimental, and unequal or dominant clusters are not measured."
+                ],
+            },
+            "binary_mar_attributable_clustered",
+            True,
+        ),
     ):
         rows.append(
             point_row(
@@ -8543,6 +8628,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "row. cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
         "licenses."
     ),
+    "ep-outcome-types": (
+        "It measures the EP curve on a binary outcome and the EP coefficients of a declared "
+        "model on a continuous outcome, which carry no interval and are no fit of a point row. "
+        "cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
+        "licenses."
+    ),
     "ep-assessment": (
         "It measures the held-out readings of an EP curve. A reading is no estimate and carries "
         "no status."
@@ -8658,6 +8749,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the size and power of the longitudinal inverse-weight calibration members "
         "and of the over-time covariate-balance null bands, diagnostic readings of fitted "
         "factors. A reading is no estimate."
+    ),
+    "inverse-weight-calibration-families": (
+        "It measures the size and power of the inverse-weight calibration families of a fit "
+        "that divides by more than one score, diagnostic readings of fitted members. A reading "
+        "is no estimate."
     ),
     "refuter-calibration-longitudinal": (
         "It measures the size and power of refutation verdict rules. A verdict is no estimate, "

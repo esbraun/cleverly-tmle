@@ -502,6 +502,7 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "large_clusters": "clusters larger than the measured ones",
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
@@ -752,6 +753,10 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "them experimental."
         ),
         "bands_leave_out": "The bands leave out {names}, which have no interval.",
+        "bands_outside_family": (
+            "The bands leave out {names}, which each have an interval but lie outside the "
+            "family the bands cover."
+        ),
         "bands_t_reference": (
             "Each band takes the critical value's tail probability on its own Student t "
             "reference, whose degrees of freedom the df column gives; a row with few large "
@@ -1757,12 +1762,34 @@ WEIGHT_CHI_SQUARE: Final = (
     "The p-values use the chi-square reference with the within-cluster term, because "
     "independent redraws would ignore the dependence within a cluster."
 )
+WEIGHT_REPLICATE: Final = (
+    "The p-values use the replicate variance of the design and an F reference on its degrees "
+    "of freedom, because independent redraws would ignore the sampling design."
+)
+WEIGHT_TWO_PHASE: Final = (
+    "The p-values use the chi-square reference of the augmented two-phase moment, whose "
+    "variance adds the phase-two sampling term to the indicator's, because the phase-two rows "
+    "alone do not stand for the cohort."
+)
+WEIGHT_CASE_CONTROL_BOOTSTRAP: Final = (
+    "The p-values use a bootstrap-t reference that resamples within the outcome strata, or "
+    "whole matched sets, because the case-control rows were sampled on the outcome."
+)
+WEIGHT_CASE_CONTROL_SANDWICH: Final = (
+    "The p-values use the chi-square reference of the stratified case-control sandwich, "
+    "because the case-control rows were sampled on the outcome."
+)
 WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
 WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
     {
         "redraw": " by {draws} redraws",
         "chi_square_clustered": " by the chi-square reference",
         "chi_square_large": " by the chi-square reference above the redraw cap",
+        "endpoint_redraw": " by {draws} endpoint redraws",
+        "replicate_f": " by the replicate F reference",
+        "chi_square_two_phase": " by the two-phase chi-square reference",
+        "case_control_bootstrap": " by {draws} case-control bootstrap-t replicates",
+        "case_control_sandwich": " by the case-control sandwich chi-square reference",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1770,6 +1797,11 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "redraw": "redraws",
         "chi_square_clustered": "chi-square, clustered",
         "chi_square_large": "chi-square, above the cap",
+        "endpoint_redraw": "endpoint redraws",
+        "replicate_f": "replicate F",
+        "chi_square_two_phase": "chi-square, two-phase",
+        "case_control_bootstrap": "case-control bootstrap-t",
+        "case_control_sandwich": "chi-square, case-control sandwich",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
@@ -5327,8 +5359,40 @@ BALANCE_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "each arm indicator replaced by its score), with the null-form standard error; "
             "no draws or seed."
         ),
+        "replicate_t": (
+            "The reference is t on the replicate design's {df} degrees of freedom, centred at "
+            "the plug-in null mean (the difference with each arm indicator replaced by its "
+            "score), with the replicate variance of each row's residual from that mean; no "
+            "draws or seed."
+        ),
+        "normal_case_control": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score), with the case-control design's "
+            "stratified sandwich variance of each row's residual from that mean, over the "
+            "design's strata or matched sets; no draws or seed."
+        ),
+        "normal_two_phase": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score) moved by the phase-one augmentation, "
+            "with the two-phase variance: the cohort's null spread plus the phase-two sampling "
+            "variance; no draws or seed."
+        ),
     }
 )
+#: The family sentence of a table whose design band is descriptive.
+BALANCE_FAMILY_DESCRIPTIVE: Final = (
+    "Each band holds {level} of the design reference, a Bonferroni level of {alpha} over the "
+    "{family} rows with a finite difference and scale. No study has checked the band's size "
+    "under this design yet, so the band is descriptive and a difference outside it is not "
+    "called a finding."
+)
+#: The reading's added sentence on a table with descriptive design bands.
+BALANCE_DESCRIPTIVE_READING: Final = (
+    " {outside} of {family} differences after weighting lie outside their design bands, "
+    "which are descriptive."
+)
+#: The findings header cell of a table with descriptive design bands.
+BALANCE_FINDINGS_DESCRIPTIVE: Final = "none called (descriptive bands)"
 #: The reading's added sentence on a table with bands.
 BALANCE_TESTED_READING: Final = (
     " {findings} of {family} differences after weighting lie outside their null bands."
@@ -5448,6 +5512,13 @@ BALANCE_TIME_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "normal_large": (
             "The reference is normal, centred at the plug-in null mean, with the null-form "
             "standard error; no draws or seed."
+        ),
+        "randomization_ipcw": (
+            "The confounding rows' reference is {draws} redraws of the arm from the fitted "
+            "propensity, with the bounded weights and the difference recomputed; the p-values "
+            "move in steps of {resolution}. Pass random_state={seed} to replay these bands. "
+            "The joint and censoring rows' reference is normal, centred at the plug-in null "
+            "mean in inverse-probability-of-censoring form, with a linearized standard error."
         ),
     }
 )

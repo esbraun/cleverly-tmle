@@ -48,7 +48,7 @@ from ._score import (
     score_columns,
     score_scale,
 )
-from .submodel import Submodel, check_arms, weighted_form
+from .submodel import Submodel, check_arms, fitting_form
 
 __all__ = [
     "CarryItem",
@@ -687,7 +687,7 @@ def solve_fluctuation(
     if kind == "linear":
         return _solve_linear(y, initial, submodel, w, mask, carry=carry)
 
-    fit_submodel, fit_weights = weighted_form(submodel, w) if target_weights else (submodel, w)
+    fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
     current = initial.shrunk(alpha)
     # The submodel a carried item travels along is fixed before the first step, so an
@@ -839,7 +839,7 @@ def _solve_fluctuation_ruled(
     if not mask.any():
         raise ValueError("no observed outcomes: the fluctuation has nothing to fit")
 
-    fit_submodel, fit_weights = weighted_form(submodel, w) if target_weights else (submodel, w)
+    fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
     current = initial.shrunk(alpha)
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
@@ -1178,7 +1178,7 @@ def _solve_fluctuation_bounded(
     if not mask.any():
         raise ValueError("no observed outcomes: the fluctuation has nothing to fit")
 
-    fit_submodel, fit_weights = weighted_form(submodel, w) if target_weights else (submodel, w)
+    fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
     current = initial.shrunk(alpha)
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
@@ -1346,8 +1346,9 @@ def split_carry(
 
     A bare :class:`InitialFit` takes ``default`` -- the submodel the fitted arrays are
     moving along, which is right whenever the carried arrays describe the same rows.  A
-    ``(fit, submodel)`` pair takes its own, which is what rows the fit never saw need.  See
-    :data:`CarryItem`.
+    ``(fit, submodel)`` pair takes its own, which is what rows the fit never saw need, and
+    travels along that submodel's :attr:`~cleverly.fluctuation.submodel.Submodel.fitting`
+    covariate when it has one, as the fitted arrays do.  See :data:`CarryItem`.
 
     The two are separated here rather than at each call site so that both solvers and every
     future one read one definition of what a carried item is.
@@ -1358,7 +1359,7 @@ def split_carry(
         if isinstance(item, tuple):
             fit, own = item
             fits.append(fit)
-            submodels.append(own)
+            submodels.append(own if own.fitting is None else own.fitting.submodel)
         else:
             fits.append(item)
             submodels.append(default)
@@ -1497,9 +1498,13 @@ def _solve_linear(
     predictions that may fall outside the outcome's range.
     """
     check_matching_arms(initial, submodel)
-    x = submodel.observed[mask]
+    # The weighted form is not applied here, but a submodel's own fitting form is: its normal
+    # equations are the scoring equation too, because the fitting covariate times the
+    # fitting weights is the scoring covariate times the observation weights.
+    fit_submodel, fit_weights = fitting_form(submodel, weights, target_weights=False)
+    x = fit_submodel.observed[mask]
     residual = y[mask] - initial.observed[mask]
-    w = weights[mask]
+    w = fit_weights[mask]
     lhs = x.T @ (x * w[:, None])
     rhs = x.T @ (w * residual)
     step = _solve_step(lhs, rhs)
@@ -1517,8 +1522,8 @@ def _solve_linear(
             },
         )
 
-    targeted = moved(initial, submodel)
-    carry_fits, carry_submodels = split_carry(carry, submodel)
+    targeted = moved(initial, fit_submodel)
+    carry_fits, carry_submodels = split_carry(carry, fit_submodel)
     carried = tuple(moved(fit, own) for fit, own in zip(carry_fits, carry_submodels, strict=True))
     escaped = any(values.min() < 0.0 or values.max() > 1.0 for values in targeted.arms.values())
     if escaped:

@@ -7,8 +7,9 @@ a point fit's propensity (Part A's law L1). It validates the tools, not the lear
 plan-D rev D3, section 5, plans repository). Every other Part D row runs with exact wiring tests
 and no rate claimed.
 
-**Status.** Registered with the artifacts of its declared run at ``f203d7a3`` (four shards,
-merged), under ``reporting``. The laws, pipelines, cells, counts, seeds and rules are fixed here,
+**Status.** Registered with the artifacts of its declared run at ``a21bc432a8`` (four shards,
+merged; the full regeneration under the window fit), under ``reporting``. The laws, pipelines,
+cells, counts, seeds and rules are fixed here,
 in :mod:`tests.studies.learner_assessment_families_properties` and in
 :mod:`tests.studies._learner_assessment_families_rules`, and
 :mod:`tests.unit.test_learner_assessment_families_design` pins them. The screen and then the

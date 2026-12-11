@@ -82,9 +82,14 @@ ensemble, so each of these is a lever:
   of distinct times. Times recorded to the day keep that number bounded by the follow-up in
   days; times recorded to the second make it grow with the data, and the run time with its
   square ([cost and memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory)).
-- **Kept fits.** `rank_exposures(..., keep_fits=False)` keeps only the estimates and the
-  summary, so memory grows by one column of per-row numbers for each row of the table, which the
-  p-value adjustment reads, rather than by one fit per candidate
+- **Kept fits.** `rank_exposures` keeps one shared copy of the covariates and a fixed set of
+  per-row numbers for each candidate, and rebuilds a candidate's fit when you read
+  it. It keeps no fitted model, so a learner that stores its training data adds nothing per
+  candidate. A `diagnostics` or `sensitivity` call rebuilds each candidate twice, and the same
+  call again is answered from the result's cache. Each candidate keeps its answers: after
+  `assess()`, about five columns of per-row numbers per candidate. `keep_fits=False` keeps only the estimates
+  and the summary, so memory grows by one column of per-row numbers for each row of the table,
+  which the p-value adjustment reads
   ([large runs](rank-exposures.md#large-runs)).
 
 ## Use more cores
@@ -164,9 +169,10 @@ about three times as long on threads as in processes. Keep the default processes
 
 ## Set a memory limit
 
-Two kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
-`SDR`, `IPSI`, and the drift-corrected survival fit `SurvivalDRTMLE`) and fits with exact event
-times. They estimate what the whole fit needs and stop
+Three kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
+`SDR`, `IPSI`, and the drift-corrected survival fit `SurvivalDRTMLE`), fits with exact event
+times, and a straight-line or other simple model of the effect over a continuous dose
+(`MSMProjection` with `doses=`). They estimate what the whole fit needs and stop
 with an error when that is more than the memory the machine has free. Pass `max_memory_bytes=` to
 `estimate` to set the limit yourself, higher or lower; where the system does not report free
 memory, as on macOS, only a limit you set is checked. Every other fit refuses the keyword, as the
@@ -178,6 +184,7 @@ returns.
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
+| a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the check, which counts the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
 Each check counts the arrays the fit itself holds. A learner's own working memory is not counted,

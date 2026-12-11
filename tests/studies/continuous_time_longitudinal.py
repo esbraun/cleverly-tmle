@@ -280,10 +280,30 @@ ROUTE_DECISION = (
     "with a pre-declared route for a red on its bias clause alone (regenerate.py, red-cell "
     "readings)"
 )
+#: The roadmap's Red-cell owners id of the calibration row registered red after Fix-21.
+CALIBRATION_OWNER = "Fix-21-censoring-variance"
+#: ``(cell, estimand) -> SE ratio`` of each calibration row that a written decision registers
+#: red.  The calibration gate (``readings.gates``) carries a row only while its committed SE
+#: ratio is this value to 1e-12, so a rerun reports the row again until the entry is removed,
+#: and a row that turns green leaves ``test_the_carried_calibration_row_is_still_red`` failing.
+#: The row reads conservative: the Fix-21 rerun's censoring fit is now correct (before it, the
+#: day-30 end of follow-up entered the censoring partial likelihood as censorings and shrank its
+#: coefficients about threefold), and the influence-function variance ignores the projection
+#: that estimating the censoring mechanism removes, so the reported SE runs above the spread.
+CALIBRATION_CARRIED: dict[tuple[str, str], float] = {
+    ("cont_cf", CALIBRATION_ROW): 1.0467998083974162,
+}
+#: The written decision the carried calibration row quotes.
+CALIBRATION_DECISION = (
+    'Eric, 2026-12-09, chose "Register with one red cell" on the question "Fix-21 L\'s wider SE '
+    'comes from a now-correct censoring fit. Land it how?": the cont_cf calibration row stays '
+    "red, owned by a fix for the estimated-censoring variance term"
+)
 #: The ``EXCLUDED_HOOKS`` entry of the slug at registration (``tests/studies/evidence/red_cells.py``).
 EXCLUDED_HOOK = (
     "the mechanism_correct primary rule, the plug-in control, the calibration rule and the "
-    "shrunk-SE control; a routed exposed row leaves its gate and is recorded in exposed-rows.csv"
+    "shrunk-SE control; a routed exposed row leaves its gate and is recorded in exposed-rows.csv, "
+    "and the calibration row CALIBRATION_CARRIED names is carried red under its owner"
 )
 
 #: The X70 panel's node ends, in days: three nodes per 10 days, of 3, 3 and 4 days.

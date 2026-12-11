@@ -72,9 +72,9 @@ def _tested_text(balance: BalanceOverTime) -> str:
 
 def _reference_text(balance: BalanceOverTime) -> str:
     texts = vocabulary.BALANCE_TIME_REFERENCE_TEXTS
-    if balance.reference != "randomization":
+    if balance.reference not in ("randomization", "randomization_ipcw"):
         return texts[str(balance.reference)]
-    return texts["randomization"].format(
+    return texts[str(balance.reference)].format(
         draws=count_text(balance.draws),
         resolution=f"{balance.resolution:.2g}",
         seed=balance.seed,

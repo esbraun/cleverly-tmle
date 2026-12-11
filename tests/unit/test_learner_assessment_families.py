@@ -656,7 +656,10 @@ def test_t5_pseudo_slopes_read_the_stored_target_and_join_the_family(mediation_f
     assert target is not None and predicted is not None
     assert float(np.max(np.abs(target - predicted))) > 1e-3
     check = learner_assessment(fit, checks=("calibration",))["calibration"]
-    assert "pseudo v[" in check.reading and "10 tested model(s)" in check.reading
+    # Ten slopes (five models and five pseudo-regressions) and, since X132 Part C, the eight
+    # inverse-weight members, in one family.
+    assert "pseudo v[" in check.reading and "18 tested model(s)" in check.reading
+    assert check.values["family_size"] == 18.0
     assert check.flagged in (True, False)
 
 
@@ -899,7 +902,7 @@ def test_t9_continuous_survival_ladder_gives_no_verdict(
     )
     assert check.flagged is None
     assert families.CS_LADDER_LINE in check.reading
-    assert "0.080 to 0.095" in check.reading
+    assert "0.076 to 0.093" in check.reading
     # While the refutation study's rerun is pending, the reading says so after the line it quotes.
     for limit in pending_limits(("refuter-calibration-continuous-survival",)):
         assert check.reading.index(limit) > check.reading.index(families.CS_LADDER_LINE)
