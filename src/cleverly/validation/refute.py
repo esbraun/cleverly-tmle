@@ -6525,16 +6525,18 @@ def refute(
         band-rank placebo the placebo sets are drawn first, so the draws of the other tests
         depend on whether ``tests`` holds ``"placebo"``.
     checkpoint : RefutationCheckpoint or None
-        Directory that keeps each finished draw of ``dummy_outcome``, ``simulated_outcome``,
-        ``plasmode``, ``reassignment``, ``bootstrap_stability`` and
-        ``bootstrap_measurement_error``. Run the
+        Directory that keeps each finished draw of ``placebo``, ``subset``,
+        ``random_common_cause``, ``dummy_outcome``, ``simulated_outcome``, ``plasmode``,
+        ``reassignment``, ``bootstrap_stability`` and ``bootstrap_measurement_error``. Run the
         same call again with it and the stored draws are loaded rather than refitted, so an
         interrupted call resumes and returns the report an uninterrupted call returns. The
-        other tests are not stored. :class:`RefutationCheckpoint` says what the directory
-        records and when it refuses. A sampled call records its sample, so its directory never
-        serves a call on the full data or on another sample.
+        draws of the first three come from the call's shared generator, so each stored draw
+        also records the generator's state before and after it. The other tests are not
+        stored. :class:`RefutationCheckpoint` says what the directory records and when it
+        refuses. A sampled call records its sample, so its directory never serves a call on the
+        full data or on another sample.
     progress : callable or None
-        Called after every draw of those six tests with a :class:`RefutationProgress`. An
+        Called after every draw of those nine tests with a :class:`RefutationProgress`. An
         exception it raises stops the call; the draws already stored stay.
 
     Returns

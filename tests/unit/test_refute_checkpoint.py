@@ -811,3 +811,162 @@ def test_a_frame_or_series_keys_by_every_value_not_its_repr(backend: str) -> Non
     again = first.clone() if backend == "polars_series" else first.copy()
     assert config_key(first) == config_key(again)
     json.dumps(config_key(first))
+
+
+# ------------------------------------------------- W10 the shared-generator tests (X174-F1)
+
+SHARED_DRAWS = 4
+
+
+def _continuous_survival() -> Any:
+    from tests.unit.test_continuous_survival_refute import _in_sample as fitted
+
+    return fitted()
+
+
+#: case: (fit, extra keywords). Each runs the three default tests, so a resume that loads the
+#: draws of one test must leave the generator where the next test expects it.
+SHARED_CASES: dict[str, tuple[Callable[[], Any], Callable[[], dict[str, Any]]]] = {
+    "point, seed spread and a subset ladder": (
+        _point,
+        lambda: {"seed_spread": True, "subset_fraction": (0.8, 0.6)},
+    ),
+    "longitudinal": (
+        _gaussian_panel,
+        lambda: {"estimand": next(name for name in _gaussian_panel() if name.startswith("ate"))},
+    ),
+    "structural": (_structural, lambda: {"estimand": "blip[A1:1.0:intercept]"}),
+    "continuous survival": (
+        _continuous_survival,
+        lambda: {"estimand": "rr_regimen[1 vs 0, 1 @ t=2]"},
+    ),
+}
+
+
+def _shared_arguments(case: str) -> tuple[Any, dict[str, Any]]:
+    build, extra = SHARED_CASES[case]
+    return build(), {"n_replicates": SHARED_DRAWS, "random_state": 0, **extra()}
+
+
+@functools.cache
+def _shared_uninterrupted(case: str) -> Any:
+    result, arguments = _shared_arguments(case)
+    return _quiet(lambda: refute(result, **arguments))
+
+
+def _stop_at(test: str, after: int) -> Callable[[RefutationProgress], None]:
+    def progress(record: RefutationProgress) -> None:
+        if record.test == test and record.completed == after:
+            raise support.Stop
+
+    return progress
+
+
+def _shared_stop_and_resume(case: str, directory: Path, test: str, after: int) -> Any:
+    result, arguments = _shared_arguments(case)
+    checkpoint = RefutationCheckpoint(directory)
+    with pytest.raises(support.Stop):
+        _quiet(
+            lambda: refute(
+                result, **arguments, checkpoint=checkpoint, progress=_stop_at(test, after)
+            )
+        )
+    return _quiet(lambda: refute(result, **arguments, checkpoint=checkpoint))
+
+
+@pytest.mark.parametrize(
+    ("test", "after"), [("placebo", 1), ("random_common_cause", 2), ("subset", SHARED_DRAWS - 1)]
+)
+@pytest.mark.parametrize("case", list(SHARED_CASES))
+def test_w10_a_resume_of_the_default_tests_equals_the_uninterrupted_call(
+    case: str, test: str, after: int, tmp_path: Path
+) -> None:
+    if test not in _shared_uninterrupted(case).to_frame()["test"].tolist():
+        pytest.skip(f"{case} runs no {test}")
+    resumed = _shared_stop_and_resume(case, tmp_path, test, after)
+    assert support.walk(resumed) == support.walk(_shared_uninterrupted(case))
+    kinds = {json.loads(path.read_text())["kind"] for path in tmp_path.rglob("draw-*.json")}
+    assert kinds == {"shared"}
+
+
+def test_w10_a_resume_refits_only_the_missing_draws(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result, arguments = _shared_arguments("longitudinal")
+    checkpoint = RefutationCheckpoint(tmp_path)
+    with pytest.raises(support.Stop):
+        _quiet(
+            lambda: refute(
+                result, **arguments, checkpoint=checkpoint, progress=_stop_at("subset", 2)
+            )
+        )
+    stored = len(list(tmp_path.rglob("draw-*.json")))
+    assert stored == 2 * SHARED_DRAWS + 2
+    made: list[str] = []
+    original = checkpoint_module.SharedDraws.__call__
+
+    def counted(self: Any, test: str, replicate: int, *rest: Any, **keywords: Any) -> Any:
+        if self.session.checkpoint.load(test, replicate) is None:
+            made.append(test)
+        return original(self, test, replicate, *rest, **keywords)
+
+    monkeypatch.setattr(checkpoint_module.SharedDraws, "__call__", counted)
+    _quiet(lambda: refute(result, **arguments, checkpoint=checkpoint))
+    assert made == ["subset"] * (SHARED_DRAWS - 2)
+
+
+def test_w10_a_resume_that_skips_the_generator_restore_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Mutation control: a loaded draw that left the generator where it was would hand every
+    # later draw another state, so the restore is what makes the resume exact.
+    case = "longitudinal"
+    result, arguments = _shared_arguments(case)
+    checkpoint = RefutationCheckpoint(tmp_path)
+    with pytest.raises(support.Stop):
+        _quiet(
+            lambda: refute(
+                result, **arguments, checkpoint=checkpoint, progress=_stop_at("placebo", 2)
+            )
+        )
+    original = checkpoint_module._from_json
+
+    def stale(payload: Any) -> Any:
+        loaded = original(payload)
+        if isinstance(loaded, checkpoint_module.SharedDraw):
+            return dataclasses.replace(loaded, after=None)
+        return loaded
+
+    monkeypatch.setattr(checkpoint_module, "_from_json", stale)
+    with pytest.raises(CapabilityError, match="from another generator state"):
+        # Without the restore, the second placebo draw is reached at the first one's state.
+        _quiet(lambda: refute(result, **arguments, checkpoint=checkpoint))
+
+
+def test_w10_a_stored_draw_reached_at_another_state_refuses(tmp_path: Path) -> None:
+    result, arguments = _shared_arguments("longitudinal")
+    checkpoint = RefutationCheckpoint(tmp_path)
+    with pytest.raises(support.Stop):
+        _quiet(
+            lambda: refute(
+                result, **arguments, checkpoint=checkpoint, progress=_stop_at("placebo", 2)
+            )
+        )
+    path = tmp_path / "placebo" / "draw-000000001.json"
+    payload = json.loads(path.read_text())
+    payload["fields"]["key"] = "0" * 64
+    path.write_text(json.dumps(payload))
+    message = _refusal(lambda: refute(result, **arguments, checkpoint=checkpoint))
+    assert "stores draw 1 of placebo from another generator state" in message
+
+
+def test_w10_progress_reports_the_default_tests(tmp_path: Path) -> None:
+    result, arguments = _shared_arguments("longitudinal")
+    seen: list[RefutationProgress] = []
+    report = _quiet(lambda: refute(result, **arguments, progress=seen.append))
+    assert [(record.test, record.completed) for record in seen] == [
+        (test, draw)
+        for test in ("placebo", "random_common_cause", "subset")
+        for draw in range(1, SHARED_DRAWS + 1)
+    ]
+    assert support.walk(report) == support.walk(_shared_uninterrupted("longitudinal"))

@@ -382,7 +382,9 @@ def planned_refits(result: Any, **kwargs: Any) -> PlannedRefits:
     -----
     With ``checkpoint=``, the preview reads the directory without writing to it, refuses a
     request ``refute`` would refuse there, and counts only the draws a resume would refit
-    (:attr:`PlannedRefitTest.stored` holds the rest). ``progress`` is ignored.
+    (:attr:`PlannedRefitTest.stored` holds the rest). The draws of ``placebo``, ``subset`` and
+    ``random_common_cause`` are keyed by the state of the call's generator, which only the call
+    reaches, so the preview counts every draw of those three. ``progress`` is ignored.
 
     The noise refits, the negative control and the future-treatment fit read data and seeds
     known before any draw, so they are counted exactly. Every other test refits drawn data and

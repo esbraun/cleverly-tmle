@@ -4111,7 +4111,17 @@ five tests run each draw from its own seed (the generated tests from
 `_bootstrap_design`), and never from the call's shared generator. A draw's record is therefore a
 function of the fit, the request, the library versions and its seed, so a resume that loads the
 stored draws and refits the missing ones in order returns the uninterrupted report bit for bit.
-The placebo, noise and subset tests draw from the shared generator and are not stored.
+
+The placebo, subset and `random_common_cause` tests draw from the call's shared generator
+(X174-F1). Each of their stored draws is keyed by a SHA-256 digest of the generator's state
+before the draw (`state_key`) and records the state after it. A resume that reaches the draw at
+the recorded state loads it and sets the generator to the recorded state after it, so every
+later draw, of this test or of the next, is the draw an uninterrupted call makes, and the report
+is the same bit for bit. A draw that replays a recorded state (the band-rank placebo sets, the
+structural subset draws) is keyed by that state, and a seed-only refit of `seed_spread=True` by
+its seed; neither moves the generator. A stored draw reached at another state refuses. The
+preview (`planned_refits`) cannot reach those states, so it counts every draw of these three
+tests.
 
 The directory's `request.json` records, on first use:
 
