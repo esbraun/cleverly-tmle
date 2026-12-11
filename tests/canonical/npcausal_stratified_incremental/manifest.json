@@ -6,13 +6,13 @@
     "subject": {
       "implementation": "cleverly-stratified-incremental",
       "cleverly_version": "0.2.10",
-      "cleverly_commit": "bdd6024ebc9b917bb77bd923e47668befbe294fb",
+      "cleverly_commit": "dd485959139d3e001104aa11ccadea9274032db8",
       "cleverly_worktree_clean": true,
       "python": "3.13.18",
       "numpy": "2.5.5",
       "scipy": "1.18.1",
       "pandas": "3.1.2",
-      "scikit_learn": "1.9.1",
+      "scikit_learn": "1.10.0",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
@@ -106,7 +106,7 @@
   },
   "study_module_sha256": {
     "tests/studies/canonical_stratified_incremental_msm.py": "7974be30b85a44945d638c38065171a209edd217cabc1e7194ed1bf970a8b406",
-    "tests/studies/stratified_incremental_msm_properties.py": "ecef6e3454cbd3ae750da5ffcebb429082ff6ed3a342da462ef54c352cf2ba04",
+    "tests/studies/stratified_incremental_msm_properties.py": "b5ed68e96f91c9e5247c2a3baaeff171774ae41b85137a32064b56917a57de49",
     "tests/studies/stratified_alternating_law.py": "c1502b1dc2a06e92b3d2858d7df7324350867f533a16f78e538c9ca41dd98a96",
     "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828",
     "tests/discrete_law.py": "60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e",
@@ -114,8 +114,8 @@
     "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
     "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
-    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/properties.py": "37834c2e9cf8739a4342537a84df3682270236f716f11fe6bf659db311082232",
+    "tests/studies/evidence/property_verdicts.py": "4ff6af1a7b39ba6fe74a2c3201808985ca410085e549cd4c3f5f0506d133d76a",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
     "tests/studies/evidence/simultaneous.py": "e127a51b6de3e6b502755d649f9b1047643bd7692a8f2b858b6c014f4ce03f85"
@@ -130,8 +130,8 @@
     "summary.csv": "2b01911b2b1cdf11364e52beb3b020a5996c5c59c329ba183bb6510400854cd4",
     "equivalence.csv": "2e12c05a10ecdccc5fd41d32146b9fdac57e6322666b1c18d88ddb7af77cfb0d",
     "performance-tests.csv": "e9f304321a7deb095d55719ab52902a3b07837d5631fc92471762992e4b4500f",
-    "property-replicates.parquet": "8ee770a96632a6a036ad1c1b665e1eb7775615e331f62cc67eca738c30e37327",
-    "properties.csv": "559ddc5e512be97fd5786a1225db069fec5d908d7a256f1e3748c461cbca0100",
+    "property-replicates.parquet": "7fc91450ba9577d6f7eab2fd276c70de24aac154330f5721f0f46e5a90e215f7",
+    "properties.csv": "cb969c8bb8581cc0638ee6e4dc7108b3a1e9a90228864a929c95ad1f493a41a0",
     "property-failures.csv": "175adba5921746ac4aec3c28b29fd86fde6b7146770b97066e6821b4ad736133",
     "property-failure-accounting.csv": "c4fc288ec8ed94ebaede787df190b3e815752cfec8ea7f89adb6fbe4231d608b",
     "property-failure-witnesses.parquet": "7ff26e57262f95dc59d19e281632f42262bb3a72ed5ef1c1a706b62a7769e1a7"
