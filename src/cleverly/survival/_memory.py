@@ -74,10 +74,10 @@ FIXED: Final = 1 << 20
 OFF_GRID: Final = 100
 #: Bytes per training row and Cox design column of a hazard fit's arrays of that shape:
 #: ``CoxHazard.fit``'s design (built by the interaction hstack, or standardized from the input)
-#: and the temporary of its column standard deviations; later the standardized design beside
-#: the event times' mean covariates ``Zbar`` (``cox._loglik_parts``, at most one row per
-#: training row) and the blocks below.  The larger of the two phases is two arrays plus the
-#: blocks.
+#: and the temporary of its column standard deviations; later the standardized design and the
+#: blocks below (``cox._loglik_parts`` streams the event times' mean covariates a few blocks at
+#: a time since X171-F8, so the second array now over-prices that phase).  The larger of the two
+#: phases is two arrays plus the blocks.
 COX_FIT: Final = 2 * F8
 #: Bytes per training row and covariate column of the copies a hazard selection holds: the
 #: fold's training rows and a member's inner-fold rows (``engine``, ``cox.select_hazard``).
@@ -474,6 +474,62 @@ def nuisance_bytes(
     scales = F8 * m * ((p + 1) + 2 * d) if d else 0
     kept = F8 * m * (2 * (int(causes) + 1) + 4)
     return max(max(1, int(jobs)) * max(cox, treatment), scales) + kept
+
+
+# The continuous-time longitudinal nuisance phase (X171-F8), traced at n 1k to 30k with 105
+# design columns: a hazard selection holds about two Cox designs' worth of arrays (the design
+# read from the segment rows and the pieces the fit scales and gathers from it) and at most one
+# streaming block's worth of products beside them; a treatment selection holds one design of
+# its training visits and, while it builds and fits them, a few blocks of rows of it.  The
+# data's columns and the fitted models' kept rows sit beside either one, about ``d + 40``
+# floats a visit.
+LONGITUDINAL_HAZARD_COPIES: Final = 2
+LONGITUDINAL_TREATMENT_BLOCKS: Final = 3
+LONGITUDINAL_HELD_COLUMNS: Final = 40
+
+
+def longitudinal_nuisance_bytes(
+    *, segment_rows: int, visits: int, covariates: int, design_width: int
+) -> int:
+    """The bytes the continuous-time longitudinal nuisance phase holds at once.
+
+    The selections run one at a time.  A hazard selection reads its segment design a block of
+    rows at a time (``nuisance.DesignRows``), so it holds the Cox design and its standardized
+    copy, one streaming block (:data:`~.cox._BLOCK_BYTES`) and the fit's per-row vectors.  The
+    treatment selection builds each fold's design when it fits it (``treatment_rows``), so it
+    holds one design of the visits, interacted with the first-visit indicator (``2 d - 5``
+    columns), and up to :data:`LONGITUDINAL_TREATMENT_BLOCKS` blocks of rows, or a quarter more
+    than a design shorter than that, while it builds and fits.  Beside either one sit the data's
+    columns and the fitted models' kept rows.  Unlike :func:`nuisance_bytes`, which other
+    engines share, no design of every segment or visit is held through the fits.
+
+    Parameters
+    ----------
+    segment_rows : int
+        Segment rows the hazards are fitted on.
+    visits : int
+        Visit rows.
+    covariates : int
+        Design columns ``d``.
+    design_width : int
+        The widest Cox design of the hazard libraries, ``0`` with none.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    from ._longitudinal_nuisance import _DESIGN_BLOCK
+
+    S, V, d, w = int(segment_rows), int(visits), int(covariates), int(design_width)
+    hazard = 0
+    if w:
+        cox = F8 * S * w
+        hazard = LONGITUDINAL_HAZARD_COPIES * cox + min(_COX_BLOCK_BYTES, cox) + 24 * F8 * S
+    width = max(2 * d - 5, d)
+    treatment = F8 * width * (V + min(5 * V // 4, LONGITUDINAL_TREATMENT_BLOCKS * _DESIGN_BLOCK))
+    held = F8 * V * (d + LONGITUDINAL_HELD_COLUMNS) + FIXED
+    return max(hazard, treatment) + held
 
 
 def fitted_hazards_bytes(*, folds: int, causes: int, times: int, train_size: int) -> int:
@@ -877,10 +933,9 @@ class LongitudinalMemory:
     def resident(self, max_memory_bytes: int | None) -> tuple[int | None, int]:
         """The blocks to keep (``None``: walk every node whole) and the predicted peak.
 
-        Under an explicit budget, or :data:`~._chunked.RESIDENT_SHARE` of the memory available
-        now, divided by :data:`ALLOCATOR_MARGIN`: the whole walk when it fits, otherwise as many
-        kept blocks as fit beside the streamed peak.  Where the platform reports no memory every
-        node is walked whole.  The choice changes how often a block is rebuilt, never a result.
+        Under the budget of :func:`default_budget`, divided by :data:`ALLOCATOR_MARGIN`: the whole
+        walk when it fits, otherwise as many kept blocks as fit beside the streamed peak.  The
+        choice changes how often a block is rebuilt, never a result.
 
         Parameters
         ----------
@@ -892,16 +947,7 @@ class LongitudinalMemory:
         tuple
             The kept blocks and the prediction that goes with them.
         """
-        from ._chunked import RESIDENT_SHARE
-
-        if max_memory_bytes is None:
-            available = available_memory()
-            if available is None:
-                return None, self.whole
-            budget = RESIDENT_SHARE * available
-        else:
-            budget = float(max_memory_bytes)
-        budget /= ALLOCATOR_MARGIN
+        budget = default_budget(max_memory_bytes, self.streamed) / ALLOCATOR_MARGIN
         if self.whole <= budget:
             return None, self.whole
         free = max(budget - self.streamed, 0.0)
@@ -933,18 +979,18 @@ def longitudinal_memory(
 ) -> LongitudinalMemory:
     """The predicted peaks of a continuous-time longitudinal fit, before any learner.
 
-    The fit is the largest of its phases.  The nuisance phase holds the segment design, the
-    treatment design and its baseline interactions, and one hazard or treatment fit at a time
-    (:func:`nuisance_bytes`; the loop is serial).  A node's walk holds every node's per-row
-    inputs (``_NodeSource``: the slot design, its observed copy for the factual visit jumps,
-    the kept Cox scales, and with a stratified learner a curve per stratum and hazard, at most
-    one per row), the continuation fit's stacked design, and either the whole node (its masks,
-    slot weight and four states: the fit, a direction, the tilt's increment and the candidate, with
-    each thread's block evaluation) or, per thread, one block being built or walked (the
-    builder's temporaries, or the same four states of the block and its evaluation) with the
-    ladder's parts.  The observed-history censoring products reduce every visit's grid row in
-    blocks (``_longitudinal_stream.retained``).  Every unit's plug-in and influence rows of each
-    regime sit beside them (X6 part (e), plan 3.5.8; X139 B6).
+    The fit is the largest of its phases.  The nuisance phase holds one hazard or treatment
+    selection at a time, each building its design rows as it reads them
+    (:func:`longitudinal_nuisance_bytes`; the loop is serial).  A node's walk holds every node's
+    per-row inputs (``_NodeSource``: the slot design, its observed copy for the factual visit
+    jumps, the kept Cox scales, and with a stratified learner a curve per stratum and hazard, at
+    most one per row), the continuation fit's stacked design, and either the whole node (its
+    masks, slot weight and four states: the fit, a direction, the tilt's increment and the
+    candidate, with each thread's block evaluation) or, per thread, one block being built or
+    walked (the builder's temporaries, or the same four states of the block and its evaluation)
+    with the ladder's parts.  The observed-history censoring products reduce every visit's grid
+    row in blocks (``_longitudinal_stream.retained``).  Every unit's plug-in and influence rows
+    of each regime sit beside them (X6 part (e), plan 3.5.8; X139 B6).
 
     Parameters
     ----------
@@ -1018,15 +1064,12 @@ def longitudinal_memory(
     steps += F8 * max(1, int(folds)) * _HIST_BINS
     standing = light + unit_rows + FIXED + steps
     nuisance = (
-        nuisance_bytes(
-            train_size=int(segment_rows),
+        longitudinal_nuisance_bytes(
+            segment_rows=int(segment_rows),
+            visits=int(visits),
             covariates=d,
             design_width=int(design_width),
-            jobs=1,
-            units=int(segment_rows),
-            causes=J,
         )
-        + F8 * (int(segment_rows) * d + 3 * int(visits) * d)
         + unit_rows
     )
     following = max(rows[1:], default=0)
@@ -1089,7 +1132,16 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     budget = available_memory() if max_memory_bytes is None else int(max_memory_bytes)
     if budget is None or predicted <= budget:
         return
-    source = f"max_memory_bytes={budget}" if explicit else "the memory available now"
+    if explicit:
+        source = f"max_memory_bytes={budget}"
+    else:
+        from ._chunked import DEFAULT_RESIDENT_CEILING
+
+        ceiling = f"{DEFAULT_RESIDENT_CEILING / 1024.0**3:g} GiB"
+        source = (
+            f"the memory available now (the default ceiling of {ceiling} bounds only the "
+            "blocks a walk keeps, and this peak keeps none)"
+        )
     error = ContinuousSurvivalMemoryError(
         f"The continuous-time longitudinal fit is predicted to hold at least "
         f"{_gib(predicted)} at once, with its nodes walked a block of rows at a time, and the "
@@ -1105,14 +1157,45 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     raise error
 
 
+def default_budget(max_memory_bytes: int | None, streamed: float) -> float:
+    """The memory a walk's kept blocks may fill, before the allocator margin.
+
+    An explicit ``max_memory_bytes`` is the budget as given.  Under the default it is the
+    smaller of :data:`~cleverly.survival._chunked.RESIDENT_SHARE` of the memory available now
+    and :data:`~cleverly.survival._chunked.DEFAULT_RESIDENT_CEILING`, or the ceiling where the
+    platform reports no memory, and never less than the walk's streamed peak (no kept block).
+    The default bounds the cache only: the streamed walk's own check is against the memory
+    available (:func:`check_longitudinal_memory`).
+
+    Parameters
+    ----------
+    max_memory_bytes : int or None
+        The fit's budget.
+    streamed : float
+        The walk's predicted peak with no block kept.
+
+    Returns
+    -------
+    float
+        The budget in bytes.
+    """
+    from ._chunked import DEFAULT_RESIDENT_CEILING, RESIDENT_SHARE
+
+    if max_memory_bytes is not None:
+        return float(max_memory_bytes)
+    available = available_memory()
+    cap = float(DEFAULT_RESIDENT_CEILING)
+    if available is not None:
+        cap = min(RESIDENT_SHARE * available, cap)
+    return max(float(streamed), cap)
+
+
 def resident_count(shape: dict[str, Any], bounds: Any, max_memory_bytes: int | None) -> int:
     """The blocks a walk keeps between passes: as many as the rest of the budget holds.
 
-    The budget is the explicit one, or under the default
-    :data:`~cleverly.survival._chunked.RESIDENT_SHARE` of the memory available now; the kept
-    blocks are as many as leave the walk's prediction times :data:`ALLOCATOR_MARGIN` within it.
-    Every block is kept where the platform reports no memory.  The count changes only how often
-    a pass rebuilds a block, never a result.
+    The budget is :func:`default_budget`'s; the kept blocks are as many as leave the walk's
+    prediction times :data:`ALLOCATOR_MARGIN` within it.  The count changes only how often a
+    pass rebuilds a block, never a result.
 
     Parameters
     ----------
@@ -1128,18 +1211,10 @@ def resident_count(shape: dict[str, Any], bounds: Any, max_memory_bytes: int | N
     int
         The kept blocks, the first ones in row order.
     """
-    from ._chunked import RESIDENT_SHARE
-
-    if max_memory_bytes is None:
-        available = available_memory()
-        if available is None:
-            return len(bounds)
-        budget = RESIDENT_SHARE * available
-    else:
-        budget = float(max_memory_bytes)
-    budget /= ALLOCATOR_MARGIN
     estimate = peak_bytes(**shape)
-    free = budget - max(estimate.phases["walk"], estimate.phases["off_grid"])
+    streamed = max(estimate.phases["walk"], estimate.phases["off_grid"])
+    budget = default_budget(max_memory_bytes, streamed) / ALLOCATOR_MARGIN
+    free = budget - streamed
     J, G = int(shape["causes"]), int(shape["kept"])
     count = units = 0
     for lo, hi in bounds:

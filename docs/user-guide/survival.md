@@ -286,7 +286,7 @@ visits = pd.DataFrame(rows, columns=["id", "start", "stop", "event", "w", "l", "
 cox = [CoxHazard("main")]
 visit_risks = ContinuousLongitudinalTMLE(
     [2.0, 6.0],  # the times at which to report each risk
-    regimes={"always": 1, "never": 0},  # the treatment held at every visit
+    regimens={"always": 1, "never": 0},  # the treatment held at every visit
     reference="never",
     hazard_library=cox,
     visit_library=cox,

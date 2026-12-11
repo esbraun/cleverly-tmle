@@ -32,7 +32,7 @@ REGIMES = {"always": 1, "never": 0}
 
 def _fit(frame: pd.DataFrame, horizons: Any = (10.0, 20.0), **kwargs: Any) -> Any:
     settings: dict[str, Any] = {
-        "regimes": REGIMES,
+        "regimens": REGIMES,
         "reference": "never",
         "cross_fit": False,
         "random_state": 0,
@@ -84,7 +84,7 @@ def _traced_guard_fit(
         patch.setattr(L, "longitudinal_memory", recorded)
         patch.setattr(L._Fit, "run", forced)
         settings: dict[str, Any] = {
-            "regimes": REGIMES,
+            "regimens": REGIMES,
             "reference": "never",
             "cross_fit": False,
             "random_state": 0,
@@ -100,6 +100,82 @@ def _traced_guard_fit(
         finally:
             tracemalloc.stop()
     return peak, seen["memory"]
+
+
+@pytest.mark.parametrize(("terms", "upper"), [("interaction", 1.5), ("treatment", 1.8)])
+def test_the_nuisance_term_bounds_the_nuisance_phase(
+    terms: str, upper: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X171-F8: the nuisance phase's traced peak is within a small factor of the guard's term.
+
+    The fit stops at the targeting, after every hazard and treatment selection, at n 1,000 with
+    50 baseline columns.  With the interaction Cox design (the default library's widest) the
+    hazard selection sets the peak, and the term is within 1.5x of it.  With the narrow
+    treatment design the treatment selection sets the peak; its term prices up to a quarter more
+    block rows than the design while it builds, so the upper factor is wider (1.6 measured).  A
+    short warm-up fit first loads the lazy imports and caches, which would otherwise add a
+    run-order-dependent share to the peak.  Mutation control: pricing the cells at four bytes
+    falls below the peak, so the bound is not vacuous.
+    """
+    import tracemalloc
+
+    from cleverly.survival import _memory
+    from cleverly.survival import longitudinal as L
+
+    frame = simulate_ct(1000, 1)
+    rng = np.random.default_rng(0)
+    extra = [f"V{k}" for k in range(48)]
+    ids = frame["id"].to_numpy()
+    values = rng.normal(size=(ids.max() + 1, len(extra)))
+    for k, name in enumerate(extra):
+        frame[name] = values[ids, k]
+    columns = {**CT_COLUMNS, "baseline": ["W1", "W2", *extra]}
+    library = [CoxHazard(terms)]
+    seen: dict[str, Any] = {}
+    shape = L.longitudinal_memory
+
+    class Stop(Exception):
+        pass
+
+    def recorded(**kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return shape(**kwargs)
+
+    def stop(*args: Any, **kwargs: Any) -> float:
+        raise Stop
+
+    monkeypatch.setattr(L, "longitudinal_memory", recorded)
+    monkeypatch.setattr(L, "default_cutoff", stop)
+    est = ContinuousLongitudinalTMLE(
+        [10.0, 20.0],
+        regimens=REGIMES,
+        reference="never",
+        random_state=0,
+        hazard_library=library,
+        visit_library=library,
+        censoring_library=library,
+    )
+    with warnings.catch_warnings(), pytest.raises(Stop):  # warm lazy imports and caches
+        warnings.simplefilter("ignore")
+        est.fit(frame[frame["id"] < 200], **columns)
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        with warnings.catch_warnings(), pytest.raises(Stop):
+            warnings.simplefilter("ignore")
+            est.fit(frame, **columns)
+        peak = tracemalloc.get_traced_memory()[1] - start
+    finally:
+        tracemalloc.stop()
+
+    def predicted() -> int:
+        counts = ("segment_rows", "visits", "covariates", "design_width")
+        unit_rows = _memory.F8 * 4 * seen["units"] * seen["targets"]
+        return _memory.longitudinal_nuisance_bytes(**{k: seen[k] for k in counts}) + unit_rows
+
+    assert peak <= predicted() <= upper * peak, (peak, predicted())
+    monkeypatch.setattr(_memory, "F8", 4)
+    assert predicted() < peak
 
 
 @pytest.mark.parametrize("covariates", [2, 50])
@@ -371,3 +447,21 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
             monkeypatch.setattr(stream, "LADDER", 4)
             short[resident] = _fit(frame, n_jobs=1, **{**settings, "max_iter": 1}).to_frame()
         pd.testing.assert_frame_equal(short[0], short[None], check_exact=True)
+
+
+def test_the_memory_refusal_names_its_budget_and_the_default_ceiling(monkeypatch):
+    """X171-F6: the default refusal names the cache ceiling, which bounds only the kept blocks."""
+    from cleverly.survival import _memory
+
+    monkeypatch.setattr(_memory, "available_memory", lambda: 2**20)
+    with pytest.raises(_memory.ContinuousSurvivalMemoryError) as caught:
+        _memory.check_longitudinal_memory(2**30, None)
+    text = str(caught.value)
+    assert "the memory available now" in text
+    assert "the default ceiling of 2 GiB bounds only the blocks a walk keeps" in text
+    assert caught.value.budget == 2**20
+    with pytest.raises(_memory.ContinuousSurvivalMemoryError) as caught:
+        _memory.check_longitudinal_memory(2**30, 2**20)
+    assert "max_memory_bytes=1048576" in str(caught.value)
+    assert "ceiling" not in str(caught.value)
+    _memory.check_longitudinal_memory(2**20, 2**20)

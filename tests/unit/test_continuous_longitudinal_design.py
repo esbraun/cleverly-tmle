@@ -243,7 +243,7 @@ def test_the_truths_are_the_monte_carlo_risks() -> None:
 
 def test_the_misspecified_learners_drop_l() -> None:
     rng = np.random.default_rng(0)
-    X = rng.normal(size=(400, 7))
+    X = rng.normal(size=(400, 8))
     X[:, 0] = rng.integers(0, 2, 400)
     time = rng.exponential(1.0, 400)
     event = rng.integers(0, 2, 400)
@@ -255,17 +255,18 @@ def test_the_misspecified_learners_drop_l() -> None:
     y = (rng.random(400) < 0.5).astype(int)
     treatment = laws.CONFIGURATIONS["outcome_correct"]()["treatment_learner"]
     TX = X[:, 1:].copy()
-    TX[:, -2] = rng.integers(0, 3, 400)  # the visit count: zero at baseline
+    TX[:, -3] = rng.integers(0, 3, 400)  # the visit count: zero at baseline
+    TX[:, -1] = TX[:, -3] == 0  # the first-visit indicator
     classifier = treatment.fit(TX, y)
     shifted = TX.copy()
     shifted[:, laws.TREATMENT_L] += 3.0
     assert np.array_equal(classifier.predict_proba(TX), classifier.predict_proba(shifted))
     # It is the default's stratified main-terms member without L, not a pooled fit.
     reduced = np.delete(TX, laws.TREATMENT_L, axis=1)
-    by_hand = laws.main_logistic().fit(by_baseline(reduced, reduced[:, -2] == 0), y)
+    by_hand = laws.main_logistic().fit(by_baseline(reduced, reduced[:, -1] == 1), y)
     np.testing.assert_allclose(
         classifier.predict_proba(TX),
-        by_hand.predict_proba(by_baseline(reduced, reduced[:, -2] == 0)),
+        by_hand.predict_proba(by_baseline(reduced, reduced[:, -1] == 1)),
         atol=1e-10,
     )
     sides = laws.CONFIGURATIONS
@@ -454,45 +455,6 @@ def test_a_conservative_calibration_row_does_not_void_through_its_control(
     shrunk = table.loc[table["cell"] == "shrunk_se"]
     assert (shrunk["reading"] == "below the row's interval").all()
     assert (shrunk["se_ratio_ci_upper"] > study.MARGINS.calibration_se_ratio[0]).all()
-
-
-def _committed_calibration() -> pd.DataFrame:
-    return pd.read_csv(study.STUDY.artifact(study.CALIBRATION_FILE), float_precision="round_trip")
-
-
-def test_the_carried_calibration_row_is_still_red() -> None:
-    """The ratchet on ``study.CALIBRATION_CARRIED``: each carried row is red in the committed
-    table at the SE ratio decided on, and is the only red calibration row; a row that turns green
-    or moves leaves this test failing until its entry and roadmap owner row are removed."""
-    committed = _committed_calibration()
-    table = committed.loc[committed["cell"] == "calibration"].set_index(["scenario", "estimand"])
-    for key, ratio in study.CALIBRATION_CARRIED.items():
-        assert not bool(table.loc[key, "passed"]), "the carried row is green; remove its entry"
-        assert table.loc[key, "se_ratio"] == pytest.approx(ratio, abs=1e-12)
-        assert table.loc[key, "se_ratio_ci_upper"] > study.MARGINS.calibration_se_ratio[1]
-    red = table.loc[(table["role"] == "positive") & ~table["passed"].astype(bool)]
-    assert set(red.index) == set(study.CALIBRATION_CARRIED)
-    gates = readings.gates({study.CALIBRATION_FILE: _committed_calibration(), **_others()})
-    assert len(gates[readings.CALIBRATION_GATE]) == 0
-    roadmap = (Path(__file__).parents[2] / "docs" / "roadmap.md").read_text(encoding="utf-8")
-    assert f"| `{study.CALIBRATION_OWNER}` |" in roadmap
-
-
-def _others() -> dict[str, pd.DataFrame]:
-    return {
-        name: pd.read_csv(study.STUDY.artifact(name), float_precision="round_trip")
-        for name in (study.MECHANISM_FILE, study.EXPOSED_FILE)
-    }
-
-
-def test_a_carried_row_at_another_ratio_is_reported() -> None:
-    """Witness: the carried row leaves the gate only at its pinned SE ratio."""
-    moved = _committed_calibration()
-    key = next(iter(study.CALIBRATION_CARRIED))
-    chosen = (moved["scenario"] == key[0]) & (moved["estimand"] == key[1])
-    moved.loc[chosen, "se_ratio"] += 1e-6
-    gates = readings.gates({study.CALIBRATION_FILE: moved, **_others()})
-    assert list(gates[readings.CALIBRATION_GATE]["scenario"]) == [key[0]]
 
 
 def _coverage(values: dict[str, tuple[float, float, float]]) -> pd.DataFrame:

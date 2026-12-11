@@ -52,11 +52,21 @@ verifies the first three.
 window of the last visit,
 
 $$
-x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k\bigr), \qquad A(s_{-1}) = 0,
+x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k,\ 1\{k = 0\}\bigr), \qquad A(s_{-1}) = \tfrac12,
 $$
 
 so the fit identifies $\psi$ when the law is window-Markov in this sense. This is a model
 restriction, stated in `ContinuousLongitudinalRecord.history_restriction`.
+
+A baseline visit has no previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
+and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
+($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
+columns, and a standardized column to its own negative, so every default library fits the same
+model whichever level sorts first. A supplied learner is invariant too when it is unpenalized or
+penalizes standardized main terms by a sign-invariant penalty; a penalized
+`CoxHazard("interaction")` is not, since its products with the treatment are not mapped to their
+own negatives. A filler at one code pools "no previous visit" with "previously at
+that level", and the estimates then depend on the coding (audit finding X171-F7).
 
 **Visit cap.** The fit models visits up to a cap $K^*_r$ per regime: the largest $K$ at which
 every outer training fold holds at least five units (`VISIT_CAP_MIN_FOLLOWERS`) that followed
@@ -168,11 +178,13 @@ take `entry=` for delayed entry. With `cross_fit=True` (the default) every nuisa
 of fold, with folds drawn per unit, so a unit's segment and visit rows share one outer fold and
 one label in each library's inner cross-validation.
 
-The baseline indicator $b$ gives the baseline treatment model coefficients of its own: without it,
+The default treatment model interacts the window's first-visit indicator $b = 1\{k = 0\}$ with
+$W$, $L(s_k)$ and $s_k$, which gives the baseline treatment model coefficients of its own: without it,
 one logistic model pooled over baseline and later visits is misspecified whenever the two mechanisms
 differ, and on the study's law CT that made the influence curve 7 to 8% wider than the Monte Carlo
 spread at every $n$ (`tests/canonical/continuous_time_longitudinal/pilot-diagnosis.md`). At baseline
-$A(s_{k-1})$, $k$ and $s_k$ are zero, so the unpenalized member equals two separate fits; the L1
+$A(s_{k-1})$ is the constant filler and $k$ is zero, so their interactions are left out, and the
+unpenalized member equals two separate fits; the L1
 members penalize the baseline's departure from the visit coefficients. With no visit among the
 training rows the design is $x_k$ alone, so the fit reduces to the baseline engine's. A supplied
 `treatment_learner` reads $x_k$ as it is.
@@ -220,15 +232,15 @@ The constants are read from the study's committed `floors.csv`, and
 
 | condition | supported when | constant |
 | --- | --- | --- |
-| nuisances | every library and learner is the default, cross-fitted, with the default settings (`norm`, `g_bounds`, `max_iter`, `step_size`, `tol`, `n_folds`, `learner_folds`, `alpha`) | `LONGITUDINAL_DEFAULTS` |
+| nuisances | cross-fitted, with the default settings (`norm`, `g_bounds`, `max_iter`, `step_size`, `tol`, `n_folds`, `learner_folds`, `alpha`); the learners are not read (see below) | `LONGITUDINAL_DEFAULTS` |
 | causes | two | `LONGITUDINAL_CAUSES` |
 | sample size | at least 1,000 units | `LONGITUDINAL_N` |
 | regimes | static levels or declared rules; every rule row passed | |
 | event share | between 9.2% and 24.4% of the units have an event of the estimate's cause by its time, the range of the gated rows' median shares | `LONGITUDINAL_EVENT_SHARE` |
-| sparsity | the relative SD of the influence-curve variance, `variance_rel_sd`, is at most 0.228, the largest median at which the gated rows pass | `LONGITUDINAL_REL_SD` |
+| sparsity | the relative SD of the influence-curve variance, `variance_rel_sd`, is at most 0.224, the largest median at which the gated rows pass | `LONGITUDINAL_REL_SD` |
 | followers | at least 49 units follow each regime of the estimate at every decision visit and are at risk at the last target time, the fewest any gated fit saw | `LONGITUDINAL_FOLLOWERS` |
-| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.191, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
-| weight floor | the floor raised at most 0.18% of the weighted cells at risk, the largest share any gated fit saw | `LONGITUDINAL_BOUNDED_SHARE` |
+| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.189, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
+| weight floor | the floor raised at most 0.19% of the weighted cells at risk, the largest share any gated fit saw | `LONGITUDINAL_BOUNDED_SHARE` |
 | jump bounds | the engine bounded no hazard jump and no visit jump | |
 
 Otherwise the estimate reads `experimental`, and the reason names every condition that fails. The
@@ -314,9 +326,19 @@ steps per pass so that a rebuild serves more than one step.
 
 Before any learner the fit predicts two peaks, every node walked whole and every node streamed
 with no block kept (`longitudinal_memory`), and refuses when even the streamed peak exceeds
-`max_memory_bytes`. Otherwise it walks whole when that fits the budget, or the free memory where
-no budget is given, and keeps as many blocks as fit beside the streamed peak. The prediction
-counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
+`max_memory_bytes`. Otherwise it walks whole when that fits the budget, and keeps as many blocks
+as fit beside the streamed peak. With no `max_memory_bytes` the budget is the smaller of 0.75 of
+the free memory and 2 GiB (the ceiling alone where the platform reports no memory), never less
+than the streamed peak: the ceiling bounds the cache only and refuses nothing, and the refusal
+names it.
+
+The nuisance phase, the hazard and treatment selections before the walk, has its own
+term (`longitudinal_nuisance_bytes`): the larger of a hazard selection (its Cox design, the
+standardized copy and one streaming block) and the treatment selection (one design of the visits
+and its blocks), beside the data's columns and the fitted models' kept rows;
+`test_the_nuisance_term_bounds_the_nuisance_phase` checks that it bounds the phase's traced peak
+within 1.5 times with the interaction design and 1.8 times with the treatment design. The
+prediction counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
 censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
 plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
 and hazard, its bound before the strata are known, so the guard can be pessimistic for it.
@@ -331,11 +353,8 @@ The registered study [continuous-time longitudinal TMLE](method-evidence/continu
 fits the default cross-fitted fit at n = 1,000 on one law, in continuous time and on whole days,
 with always treat, never treat and the rule "treat when $L(s) = 1$". Every one of its 48 gated
 primary rows passes, as do the 12 double-robustness rows with the outcome side wrong, the
-plug-in control and the whole-day calibration row. The continuous-time calibration row reads
-conservative (SE ratio 1.047, interval 1.015 to 1.080 against 1.07): with the censoring
-mechanism now fitted correctly, the influence-curve variance ignores the projection that
-estimating it removes. The row is carried red under the roadmap owner
-`Fix-21-censoring-variance`. The fast tier checks the engine on two exact laws passed by weight,
+plug-in control and both calibration rows: the continuous-time row reads an SE ratio of 1.037,
+interval 1.006 to 1.069 against 1.07. The fast tier checks the engine on two exact laws passed by weight,
 `tests/discrete_law_continuous_longitudinal.py`: law PL (one random visit time) and law PL2 (two
 visit times, certain and uncertain visits, a second visit node).
 

@@ -466,16 +466,24 @@ def _logistic_candidates(random_state: int | None) -> list[tuple[str, Any]]:
 
 def _fit_propensity(
     learner: Any,
-    L: FloatArray,
+    L: FloatArray | Callable[[IntArray], FloatArray],
     A: IntArray,
     train: Any,
     predict: Any,
     folds: IntArray,
     random_state: int | None,
 ) -> tuple[FloatArray, PropensitySelection | None]:
-    """``P(A = 1 | L)`` on the prediction rows, from a model fitted on the training rows."""
+    """``P(A = 1 | L)`` on the prediction rows, from a model fitted on the training rows.
+
+    ``L`` is the design, or a callable that builds the design of given row indices.  The
+    callable route builds each fold's design once and never holds the design of all rows, so
+    the selection's peak memory is about one training design rather than several; its fits,
+    losses and predictions are bit-equal to those of the array route on the same design.
+    """
     from sklearn.base import clone
 
+    if callable(L):
+        return _fit_propensity_rows(learner, L, A, train, predict, folds, random_state)
     Lt, At = L[train], A[train]
     if learner is not None:
         # A user learner left unseeded takes the fit's seed, so a seeded fit is a function of
@@ -497,6 +505,142 @@ def _fit_propensity(
     model = clone(candidates[chosen][1]).fit(Lt, At)
     selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
     return model.predict_proba(L[predict])[:, 1], selection
+
+
+def _row_indices(rows: Any) -> IntArray:
+    """The indices a boolean mask or an index array selects."""
+    rows = np.asarray(rows)
+    return np.flatnonzero(rows) if rows.dtype == bool else rows.astype(np.intp, copy=False)
+
+
+def _fit_propensity_rows(
+    learner: Any,
+    build: Callable[[IntArray], FloatArray],
+    A: IntArray,
+    train: Any,
+    predict: Any,
+    folds: IntArray,
+    random_state: int | None,
+) -> tuple[FloatArray, PropensitySelection | None]:
+    """:func:`_fit_propensity` on designs built per row set by ``build``.
+
+    The loops run folds outside and candidates inside, so each fold's design is built once;
+    every loss term is stored and summed afterwards in the array route's fold order, so the
+    losses are the same floats.  Every default candidate standardizes its design with a default
+    :class:`~sklearn.preprocessing.StandardScaler` first; that scaling is fitted once per design
+    by :func:`_standardize` and applied in place, so no design is copied, and a fold's held-out
+    design is built only after its candidates are fitted.  Each candidate's scaler would fit the
+    same numbers and scale by the same operations, so the fits are those of the pipelines.
+    """
+    from sklearn.base import clone
+
+    train_rows, predict_rows = _row_indices(train), _row_indices(predict)
+    At = A[train_rows]
+    if learner is not None:
+        Lt = build(train_rows)
+        model = clone(seed_unset(learner, random_state)).fit(Lt, At)
+        del Lt
+        return model.predict_proba(build(predict_rows))[:, 1], None
+    candidates = _logistic_candidates(random_state)
+    models = [_scaled_model(candidate) for _, candidate in candidates]
+    terms: list[list[float]] = [[] for _ in candidates]
+    for fold in np.unique(folds):
+        fit_rows = folds != fold
+        D_fit = build(train_rows[fit_rows])
+        mean, scale = _standardize(D_fit)
+        fitted = [clone(model_step).fit(D_fit, At[fit_rows]) for model_step in models]
+        del D_fit
+        D_out = build(train_rows[~fit_rows])
+        D_out -= mean
+        D_out /= scale
+        y = At[~fit_rows]
+        for c, model in enumerate(fitted):
+            p = np.clip(model.predict_proba(D_out)[:, 1], 1e-12, 1 - 1e-12)
+            terms[c].append(float(np.sum(y * np.log(p) + (1 - y) * np.log1p(-p))))
+        del D_out
+    losses = []
+    for fold_terms in terms:
+        loss = 0.0
+        for term in fold_terms:
+            loss -= term
+        losses.append(loss)
+    chosen = int(np.argmin(losses))
+    Lt = build(train_rows)
+    mean, scale = _standardize(Lt)
+    model = clone(models[chosen]).fit(Lt, At)
+    del Lt
+    selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
+    D_predict = build(predict_rows)
+    D_predict -= mean
+    D_predict /= scale
+    return model.predict_proba(D_predict)[:, 1], selection
+
+
+_SCALING_BLOCK = 4096
+
+
+def _standardize(D: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Standardize ``D`` in place as a default :class:`~sklearn.preprocessing.StandardScaler`
+    fitted on it would, and return the ``(mean, scale)`` it used.
+
+    The scaler's moments (:func:`sklearn.utils.extmath._incremental_mean_and_var` on a first
+    call: the column sums, then the corrected two-pass variance) are taken a block of rows at a
+    time, so no array of ``D``'s size is made.  NumPy sums a C-contiguous array of two or more
+    columns down its rows one row at a time, so a block's sums carried into the next block's
+    first row give the same floats as one pass; near-constant columns get scale 1 by the
+    scaler's own bound.  The numbers are the scaler's.
+    """
+    n, q = D.shape
+    if n == 0 or q < 2 or not D.flags.c_contiguous:
+        from sklearn.preprocessing import StandardScaler
+
+        scaler = StandardScaler(copy=False).fit(D)
+        D[...] = scaler.transform(D)
+        return scaler.mean_, scaler.scale_
+    total = np.zeros(q)
+    for lo in range(0, n, _SCALING_BLOCK):
+        block = D[lo : lo + _SCALING_BLOCK]
+        if lo:
+            block = block.copy()
+            block[0] += total
+        total = block.sum(axis=0)
+    del block  # a copied block is not held beside the second pass's blocks
+    centre = total / n
+    correction, spread = np.zeros(q), np.zeros(q)
+    for lo in range(0, n, _SCALING_BLOCK):
+        temp = D[lo : lo + _SCALING_BLOCK] - centre
+        first = temp[0].copy()
+        if lo:
+            temp[0] += correction
+        correction = temp.sum(axis=0)
+        temp[0] = first
+        temp **= 2
+        if lo:
+            temp[0] += spread
+        spread = temp.sum(axis=0)
+    spread -= correction**2 / n
+    var = spread / n
+    mean = (np.zeros(q) + total) / n
+    eps = np.finfo(np.float64).eps
+    constant = var <= n * eps * var + (n * mean * eps) ** 2
+    scale = np.sqrt(var)
+    scale[constant] = 1.0
+    D -= mean
+    D /= scale
+    return mean, scale
+
+
+def _scaled_model(candidate: Any) -> Any:
+    """The model step of a default treatment candidate, whose only other step is a default
+    scaler."""
+    from sklearn.base import clone
+    from sklearn.preprocessing import StandardScaler
+
+    (_, scale), (_, model) = candidate.steps
+    default = StandardScaler().get_params()
+    if type(scale) is not StandardScaler or scale.get_params() != default:
+        raise AssertionError("a default treatment candidate scales with a default StandardScaler")
+    return clone(model)
 
 
 def _stratified_folds(event: IntArray, n_folds: int, rng: np.random.Generator) -> IntArray:

@@ -1218,8 +1218,7 @@ EXCLUDED_HOOKS: dict[str, str] = {
     "mtp-policy-variance": "the coverage-floor controls of the tail-size twins in coverage-controls.csv",
     "continuous-time-longitudinal": (
         "the mechanism_correct primary rule, the plug-in control, the calibration rule and the "
-        "shrunk-SE control; a routed exposed row leaves its gate and is recorded in exposed-rows.csv, "
-        "and the calibration row CALIBRATION_CARRIED names is carried red under its owner"
+        "shrunk-SE control; a routed exposed row leaves its gate and is recorded in exposed-rows.csv"
     ),
 }
 
