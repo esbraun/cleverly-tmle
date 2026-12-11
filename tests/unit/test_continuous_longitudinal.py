@@ -647,7 +647,9 @@ def _first_hazard_fit(frame: pd.DataFrame, monkeypatch: Any) -> tuple[Any, Any, 
         outer.append(original_folds(event, n_folds, rng))
         return outer[-1]
 
-    def fit_hazard(library: Any, X: Any, time: Any, event: Any, entry: Any, folds: Any, w: Any):
+    def fit_hazard(
+        library: Any, X: Any, time: Any, event: Any, entry: Any, folds: Any, w: Any, rows=None
+    ):
         calls.append(folds.copy())
         raise _Stop
 
@@ -919,7 +921,8 @@ def test_default_treatment_model_reads_the_baseline_interaction(
     seen: list[Any] = []
 
     def spy(learner: Any, design: Any, *args: Any) -> Any:
-        seen.append((learner, design))
+        # The design is built per row set (X171-F8): read the training rows' design.
+        seen.append((learner, design(np.flatnonzero(args[1]))))
         raise _Captured
 
     monkeypatch.setattr(nuisance, "_fit_propensity", spy)
@@ -1068,6 +1071,14 @@ def test_the_fit_preview_bounds_the_fits_it_counts(frame: pd.DataFrame, monkeypa
             return _o(self, *args, **kwargs)
 
         monkeypatch.setattr(cls, "fit", counted_kw)
+    # The library fits read their rows in place through ``_fit_rows`` (X171-F8): one fit each.
+    original_rows = CoxHazard._fit_rows
+
+    def counted_rows(self: Any, *args: Any, **kwargs: Any) -> Any:
+        calls["CoxHazard"] += 1
+        return original_rows(self, *args, **kwargs)
+
+    monkeypatch.setattr(CoxHazard, "_fit_rows", counted_rows)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = estimator.fit(frame, **CT_COLUMNS)
@@ -1159,6 +1170,72 @@ def _traced_guard_fit(
         finally:
             tracemalloc.stop()
     return peak, seen["memory"]
+
+
+def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyPatch) -> None:
+    """X171-F8: the nuisance phase's traced peak is within 1.5x of the guard's nuisance term.
+
+    The fit stops at the targeting, after every hazard and treatment selection, at n 1,000 with
+    50 baseline columns and the interaction Cox design (the default library's widest), so the
+    hazard selection sets the peak.  Mutation control: pricing the hazard selection at one
+    design falls below the peak.
+    """
+    import tracemalloc
+
+    from cleverly.survival import _memory
+    from cleverly.survival import longitudinal as L
+
+    frame = simulate_ct(1000, 1)
+    rng = np.random.default_rng(0)
+    extra = [f"V{k}" for k in range(48)]
+    ids = frame["id"].to_numpy()
+    values = rng.normal(size=(ids.max() + 1, len(extra)))
+    for k, name in enumerate(extra):
+        frame[name] = values[ids, k]
+    columns = {**CT_COLUMNS, "baseline": ["W1", "W2", *extra]}
+    library = [CoxHazard("interaction")]
+    seen: dict[str, Any] = {}
+    shape = L.longitudinal_memory
+
+    class Stop(Exception):
+        pass
+
+    def recorded(**kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return shape(**kwargs)
+
+    def stop(*args: Any, **kwargs: Any) -> float:
+        raise Stop
+
+    monkeypatch.setattr(L, "longitudinal_memory", recorded)
+    monkeypatch.setattr(L, "default_cutoff", stop)
+    est = ContinuousLongitudinalTMLE(
+        [10.0, 20.0],
+        regimens=REGIMES,
+        reference="never",
+        random_state=0,
+        hazard_library=library,
+        visit_library=library,
+        censoring_library=library,
+    )
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        with warnings.catch_warnings(), pytest.raises(Stop):
+            warnings.simplefilter("ignore")
+            est.fit(frame, **columns)
+        peak = tracemalloc.get_traced_memory()[1] - start
+    finally:
+        tracemalloc.stop()
+
+    def predicted() -> int:
+        counts = ("segment_rows", "visits", "covariates", "design_width")
+        unit_rows = _memory.F8 * 4 * seen["units"] * seen["targets"]
+        return _memory.longitudinal_nuisance_bytes(**{k: seen[k] for k in counts}) + unit_rows
+
+    assert peak <= predicted() <= 1.5 * peak, (peak, predicted())
+    monkeypatch.setattr(_memory, "LONGITUDINAL_HAZARD_COPIES", 1)
+    assert predicted() < peak
 
 
 @pytest.mark.parametrize("covariates", [2, 50])
@@ -1512,3 +1589,31 @@ def test_a_refit_on_the_same_data_records_the_same_digests(
     assert other.data_fingerprint != first.data_fingerprint
     folded = _fit(frame, cross_fit=True, n_folds=2).provenance
     assert folded.fold_fingerprint != first.fold_fingerprint
+
+
+def test_the_segment_design_read_by_rows_is_the_built_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hazard fits read the segment design's rows as they need them (X171-F8): every read,
+    whole rows or the treatment column, is the built design's, across the design's blocks."""
+    frame = simulate_ct(400, 11)
+    data = ContinuousLongitudinalData.from_frame(
+        frame,
+        id="id",
+        start="start",
+        stop="stop",
+        event="event",
+        treatment="A",
+        baseline=["W1", "W2"],
+        time_varying=["L"],
+    )
+    monkeypatch.setattr(nuisance, "_DESIGN_BLOCK", 16)
+    coded = np.asarray(data.treatment, dtype=int)
+    visits = np.flatnonzero(np.arange(data.visit_time.size) % 5 != 2)
+    built = nuisance.design(data, coded, visits)
+    source = nuisance.DesignRows(data, coded, visits)
+    assert source.shape == built.shape
+    rng = np.random.default_rng(0)
+    for rows in (np.arange(visits.size), rng.permutation(visits.size)[:37], np.array([], int)):
+        np.testing.assert_array_equal(source[rows], built[rows])
+        np.testing.assert_array_equal(source[rows, :1], built[rows, :1])
