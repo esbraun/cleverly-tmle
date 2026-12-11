@@ -89,9 +89,9 @@ from __future__ import annotations
 
 import copy
 import enum
-import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
@@ -5797,6 +5797,22 @@ def _on_draw(error: CleverlyError, label: str) -> CleverlyError:
     return type(error)(refusal=refusal)
 
 
+def _named_refit(
+    call: Callable[[], tuple[float, float]], label: str, *, named: bool
+) -> tuple[float, float]:
+    """Run one refit; with ``named``, a refusal it raises names the refit by ``label``.
+
+    A structural fit refuses data its cells cannot identify, and a refit of a perturbed copy
+    can refuse where the original fit ran, so the refusal says which refit raised it.
+    """
+    try:
+        return call()
+    except CleverlyError as error:
+        if not named:
+            raise
+        raise _on_draw(error, label) from error
+
+
 def _band_placebo_draw(
     data: Any, bands: PointBands | PanelBands, rng: np.random.Generator, mode: str | None
 ) -> Any:
@@ -7072,16 +7088,23 @@ def _refute_fit(
                 continue
             if session is not None:
                 session.test(name, {"draws": replicate_count, "draw": placebo_draw, "bands": bands})
+
+            def placebo_fit(label: str, draw: Any) -> tuple[float, float]:
+                return _named_refit(partial(refit, draw), label, named=structural)
+
+            count = (
+                len(banded_states)
+                if banded_states is not None and bands is not None
+                else replicate_count
+            )
             fits = (
                 [
                     stored_fit(
                         name,
                         index,
-                        len(banded_states),
-                        refit,
-                        functools.partial(
-                            _band_placebo_draw, data, bands, replay(state), placebo_mode
-                        ),
+                        count,
+                        partial(placebo_fit, f"on placebo draw {index + 1} of {count}"),
+                        partial(_band_placebo_draw, data, bands, replay(state), placebo_mode),
                         key=state_key(state),
                     )
                     for index, state in enumerate(banded_states)
@@ -7091,11 +7114,11 @@ def _refute_fit(
                     stored_fit(
                         name,
                         index,
-                        replicate_count,
-                        refit,
-                        functools.partial(_placebo_data, data, rng, placebo_mode, kernel),
+                        count,
+                        partial(placebo_fit, f"on placebo draw {index + 1} of {count}"),
+                        partial(_placebo_data, data, rng, placebo_mode, kernel),
                     )
-                    for index in range(replicate_count)
+                    for index in range(count)
                 ]
             )
             values = tuple(psi for psi, _ in fits)
@@ -7236,14 +7259,14 @@ def _refute_fit(
                     name,
                     index,
                     total,
-                    functools.partial(
+                    partial(
                         refit,
                         seed=fit_seed,
                         frozen_folds=noise_folds,
                         frozen_seeds=repeat_seeds,
                         hold_rule=True,
                     ),
-                    functools.partial(_noise_data, data, rng, index, noise_nodes),
+                    partial(_noise_data, data, rng, index, noise_nodes),
                 )
                 for index in range(replicate_count)
             ]
@@ -7261,7 +7284,7 @@ def _refute_fit(
                         name,
                         replicate_count + index,
                         total,
-                        functools.partial(refit, data, seed=child[index], hold_rule=True),
+                        partial(refit, data, seed=child[index], hold_rule=True),
                         key=f"seed {child[index]}",
                     )
                     for index in range(replicate_count)
@@ -7291,11 +7314,15 @@ def _refute_fit(
             # it keeps the generator state before each draw and regenerates the draw at its
             # refit; ``rng`` is consumed exactly as by drawing every subset up front.
             def subset_fit(index: np.ndarray) -> tuple[float, float]:
-                return refit(
-                    data.subset(index),
-                    frozen_folds=_sliced_folds(result, index),
-                    rule_rows=index,
-                    hold_rule=True,
+                return _named_refit(
+                    lambda: refit(
+                        data.subset(index),
+                        frozen_folds=_sliced_folds(result, index),
+                        rule_rows=index,
+                        hold_rule=True,
+                    ),
+                    f"on the refit of a {len(index)}-row subset",
+                    named=structural,
                 )
 
             rungs: list[tuple[float, list[tuple[float, float]], int, int]] = []
@@ -7325,7 +7352,7 @@ def _refute_fit(
                                 rung * replicate_count + draw,
                                 total_draws,
                                 subset_fit,
-                                functools.partial(_subset_rows, data, rng, fraction),
+                                partial(_subset_rows, data, rng, fraction),
                             )
                         )
                 for draw, state in enumerate(subset_states):
@@ -7335,7 +7362,7 @@ def _refute_fit(
                             rung * replicate_count + draw,
                             total_draws,
                             subset_fit,
-                            functools.partial(_subset_rows, data, replay(state), fraction),
+                            partial(_subset_rows, data, replay(state), fraction),
                             key=state_key(state),
                         )
                     )
