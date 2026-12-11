@@ -106,9 +106,14 @@ def test_each_worker_share_reads_at_least_the_resident_floor() -> None:
     _worker_shares(generate.joint_cells())
 
 
-#: The replacement cell that missed its joint-phase floors after the refit (plan A7): both
-#: twins of the small network at 100,000 units and 400 covariates.
-MISSED = {"held-n100000-p400-T5-R2-tiny-rss", "held-n100000-p400-T5-R2-tiny-traced"}
+#: The replacement cells that missed their joint-phase floors after the refit (plan A7): both
+#: twins of the small network and the default network's resident cell, each at 100,000 units
+#: and 400 covariates.
+MISSED = {
+    "held-n100000-p400-T5-R2-tiny-rss",
+    "held-n100000-p400-T5-R2-tiny-traced",
+    "held-n100000-p400-T5-R2-default-rss",
+}
 
 
 def test_every_held_out_cell_reads_between_its_floor_and_the_factor() -> None:
@@ -116,7 +121,7 @@ def test_every_held_out_cell_reads_between_its_floor_and_the_factor() -> None:
     cell again after the refit), with the worker share of the four-worker cells; the cells
     that missed after the refit are pinned by the next test instead."""
     rows = generate.held_cells()
-    assert len(rows) == 37 and sum(row["joined"] for row in rows) == 6
+    assert len(rows) == 39 and sum(row["joined"] for row in rows) == 6
     assert {row["cell"] for row in rows if row["missed"]} == MISSED
     kept = [row for row in rows if not row["missed"]]
     for row in kept:

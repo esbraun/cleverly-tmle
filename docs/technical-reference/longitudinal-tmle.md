@@ -4198,10 +4198,11 @@ constants; four cells missed a floor at the first constants (the 100,000-unit ce
 covariates, the 300,000-unit cell, the default network at 300 covariates with the R1 learners and
 the small network's worker share at four workers), so they joined the fit once, which raised
 $c_{\text{res}}$, and every one of those 32 cells meets its floors and the factor at the constants below.
-Five replacement cells, written before that refit, then checked it with no further refit: the small
-network at 20,000 units and four workers, a repeat of the two-fold four-worker cell, and the small
-network at 100,000 units and 400 covariates. The last missed its floors (the joint phase predicted
-1.05 times its resident peak and 1.29 times its traced one), so, as the plan set out before the run,
+Seven replacement cells, written before that refit, then checked it with no further refit: the small
+network at 20,000 units and four workers, repeats of the two-fold four-worker cell and the default
+network at batch size 256, and both networks at 100,000 units and 400 covariates. The two
+100,000-unit cells missed their floors (the joint phase predicted 1.05 times its resident peak with
+either network, and 1.29 times the small network's traced one), so, as the plan set out before the run,
 no held-out cell extends the range: it stays the calibration box below, and a fit past 30,000 units
 or at other than ten folds gets the extrapolation clause:
 
