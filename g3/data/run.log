@@ -1,0 +1,16 @@
+=== continuous-time-longitudinal shard 3/3
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/continuous_time_longitudinal/regenerate.py --shard 3/3 --output /tmp/x171-g3/out --jobs 4
+commit: 627986d341705a2619f0531f2f08081da5a54c6a; upstream 627986d341705a2619f0531f2f08081da5a54c6a
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-11T00:54:12+00:00
+finished: 2026-12-11T08:56:52+00:00
+wall seconds: 28960.5
+exit code: 0
+sha256 rows.csv.gz: 1435a3ff6d12273d8fcdb5b650fad2489894d862ec75b1e514caf435a84c7575
+sha256 shard.json: 9e26e92ea3eabe9391d2ab3582968c7f7856588fabe724130f0a8828e5a5f004
+
