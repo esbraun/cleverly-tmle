@@ -306,7 +306,11 @@ def _pointwise_reading(
     ):
         return math.inf, False
     statistic = max(
-        standardized_deviation(estimate, truth[name], pointwise_scale(estimate))
+        _normal_equivalent(
+            estimate,
+            standardized_deviation(estimate, truth[name], pointwise_scale(estimate)),
+            pointwise_scale(estimate),
+        )
         for name, estimate in estimates.items()
     )
     covered = all(
@@ -314,6 +318,27 @@ def _pointwise_reading(
         for name, estimate in estimates.items()
     )
     return float(statistic), bool(covered)
+
+
+def _normal_equivalent(estimate: Any, statistic: float, scale: str) -> float:
+    """``statistic`` on the normal scale of the pointwise critical value.
+
+    A symmetric pointwise interval that reads a Student t (a :attr:`curve_t_reference`, a
+    cluster reference, or the df cap of an arm leverage correction) holds the truth exactly when
+    ``statistic <= t_df``, not ``z``.  The control rows compare against ``z``, so the statistic
+    is mapped through its own t tail, ``Phi^-1(1 - T_df(-statistic))``: inside ``z`` exactly
+    when inside ``t_df``.  The df is the one the package's own test of that interval reads.
+    ``"mover"`` and ``"skew_t"`` already return the inverted statistic and pass unchanged.
+    """
+    from scipy.stats import norm
+    from scipy.stats import t as student_t
+
+    if scale in {"mover", "skew_t"} or not math.isfinite(statistic):
+        return statistic
+    df = estimate._test_df() if scale in {"identity", "log"} else estimate._curve_df()
+    if df is None or not math.isfinite(df):
+        return statistic
+    return float(norm.isf(student_t.sf(statistic, df)))
 
 
 def refused_scale(result: Any, estimates: Mapping[str, Any]) -> str | None:

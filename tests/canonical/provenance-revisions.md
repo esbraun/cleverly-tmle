@@ -1517,3 +1517,21 @@ property differential's perturbations, which move `rejected` and leave the recor
 the rows keeps the study's verdict on what the differential perturbs, as its rule reads it. No
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
+
+## The joint-coverage control statistic and the CV-variance preflight (X151 F1+F5 regen, 2026-12-11)
+
+Two study-harness edits followed the arm leverage correction (X151 F5), which gives a sparse
+arm's pointwise interval a Student t reference at the capped df and scales its variance.
+
+- `tests/studies/evidence/simultaneous.py`: a `<label>__pointwise_joint_control` row recorded
+  the raw standardized deviation against the normal critical value, while `covered` reads the
+  interval, which now reads `t_df`. A statistic between `z` and `t_df` tripped the row's
+  consistency assertion. The statistic of a symmetric t-reference interval is now mapped through
+  its own t tail to the normal scale (`_normal_equivalent`), as the `mover` and `skew_t` rows
+  already were. `covered`, and with it every control verdict, is unchanged. The recorded
+  statistic (the row's `estimate` column) moves on t-reference estimates only: records written
+  at cleverly-tmle 9029c60e carry the raw value, later ones the mapped value.
+- `tests/studies/cvtmle_properties.py`: the fold-evaluated preflight compared the reported
+  variance with the bare cross-validated variance. Under a leverage correction that scales the
+  variance, the expected value is now that variance times the correction's multiplier. The check
+  runs before any replicate and writes nothing.

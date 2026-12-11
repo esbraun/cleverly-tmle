@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
+from scipy.stats import t as student_t
 
 from cleverly.inference import simultaneous_bands
 from cleverly.inference.influence import make_estimate
@@ -17,6 +18,7 @@ from tests.studies.evidence.property_verdicts import simultaneous_coverage_verdi
 from tests.studies.evidence.registry import Margins
 from tests.studies.evidence.simultaneous import (
     REFUSED_MARGIN,
+    _normal_equivalent,
     inference_scale,
     joint_coverage_rows,
     refused_critical_value,
@@ -261,3 +263,41 @@ def test_a_band_built_over_a_constant_arm_cell_is_refused() -> None:
             requested=2000,
             pointwise_critical=POINTWISE,
         )
+
+
+class _TReference:
+    """An estimate stub whose symmetric interval reads a t at ``df`` (``None``: the normal)."""
+
+    def __init__(self, df: float | None) -> None:
+        self.df = df
+
+    def _test_df(self) -> float | None:
+        return self.df
+
+    def _curve_df(self) -> float | None:
+        return self.df
+
+
+@pytest.mark.parametrize("scale", ["identity", "log", "range_logit"])
+def test_a_t_reference_statistic_is_read_on_the_normal_scale(scale: str) -> None:
+    """X151 F5 witness: under a t reference (an arm leverage df cap) a pointwise interval holds
+    the truth for a statistic between ``z`` and ``t_df``.  Read raw, that statistic lands outside
+    the control's ``z`` while ``covered`` is true; mapped through its own t tail it lands inside,
+    and ``t_df`` itself maps to ``z``."""
+    df = 39.0
+    critical = float(student_t.ppf(0.975, df))
+    between = 0.5 * (POINTWISE + critical)
+    assert between > POINTWISE
+    assert _normal_equivalent(_TReference(df), between, scale) < POINTWISE
+    assert math.isclose(
+        _normal_equivalent(_TReference(df), critical, scale), POINTWISE, rel_tol=1e-9
+    )
+    assert _normal_equivalent(_TReference(df), critical + 0.01, scale) > POINTWISE
+
+
+@pytest.mark.parametrize(
+    "estimate,scale",
+    [(_TReference(None), "identity"), (_TReference(10.0), "mover"), (_TReference(10.0), "skew_t")],
+)
+def test_a_normal_or_inverted_statistic_passes_unchanged(estimate: _TReference, scale: str) -> None:
+    assert _normal_equivalent(estimate, 2.1, scale) == 2.1

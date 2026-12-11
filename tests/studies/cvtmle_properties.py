@@ -176,6 +176,11 @@ def assert_double_robustness_preflight(
             result["ate"].influence_curve,
             indices,
         )
+        # A sparse arm's leverage correction scales the retained CV variance by its
+        # multiplier (X151 F5); the check is that the CV variance is what it scales.
+        leverage = result["ate"].leverage
+        if leverage is not None and leverage.scales_variance:
+            expected_variance *= leverage.multiplier
         if not np.isclose(result["ate"].variance, expected_variance, rtol=1e-12):
             raise RuntimeError("the fold-evaluated ATE did not retain the CV variance")
 
