@@ -910,6 +910,9 @@ _SAFE = {
     ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
+    ("longitudinal/structural.py", "SeedSequence([int(self.random_state), _REDRAW_ENTROPY])"): (
+        "list seed: a seeded repeated fit's replacement splits, from random_state and a tag"
+    ),
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
     ("longitudinal/estimator.py", "SeedSequence([entropy"): "list seed",
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
