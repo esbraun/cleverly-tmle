@@ -85,8 +85,18 @@ def _nuisance(
     return estimator, data, nuisance, rules
 
 
-def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, offset: int) -> Any:
-    """Every cell by ``target_pair`` on whole ``(n, K)`` matrices: the reference."""
+def _untiled(
+    estimator: DoseResponseTMLE,
+    data: Any,
+    nuisance: Any,
+    rule: Any,
+    offset: int,
+    counts: dict[str, int] | None = None,
+) -> Any:
+    """Every cell by ``target_pair`` on whole ``(n, K)`` matrices: the reference.
+
+    ``counts``, when given, receives each cell's number of capped rows.
+    """
     n = data.n
     q_obs = nuisance.outcome.observed
     q_nodes = nuisance.node_predictions.block(np.arange(n), offset, offset + rule.n_nodes)
@@ -103,7 +113,8 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
                 weight_obs, g_obs, out=np.zeros_like(weight_obs), where=weight_obs != 0.0
             )
             node_weight = CURVE.weight(h, a0, rule.nodes)
-            capped += cap_score_weight(h_obs, data.weights * mask)[1]
+            binding = cap_score_weight(h_obs, data.weights * mask)[1]
+            capped += binding
             fitted = target_pair(
                 y,
                 q_obs,
@@ -117,9 +128,29 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
             )
             name = engine._pair_cell_name(h, a0, data.stratum_label(code))
             out[name] = (fitted.psi, fitted.influence_curve)
+            if counts is not None:
+                counts[name] = binding
     # At n = 1,001 the score-weight cap binds on two tail cells, so the tiles' cap is compared too.
     assert capped > 0 or n != 1_001
     return out
+
+
+def test_each_pairs_record_counts_the_rows_its_cap_clipped() -> None:
+    # The support record and its frame carry each cell's capped rows; a record stuck at zero,
+    # or one counting another cell's rows, fails against the reference count.
+    with thread_limit(1):
+        estimator, data, nuisance, rules = _nuisance(1_001)
+        found = estimator._target(data, nuisance, [(rules[0], 0)], UNCLASSIFIED)
+        counts: dict[str, int] = {}
+        _untiled(estimator, data, nuisance, rules[0], 0, counts)
+    _, supports, _ = found[0]
+    assert {s.name: s.capped_rows for s in supports} == counts
+    assert sum(counts.values()) > 0
+    report = engine.DoseResponseSupportReport(tuple(supports), 60.0, 0.0, backend="pandas")
+    frame = report.to_frame()
+    assert dict(zip(frame["name"], frame["capped_rows"], strict=True)) == counts
+    assert report.capped_pairs == sum(1 for c in counts.values() if c > 0)
+    assert f"capped_pairs={report.capped_pairs}" in repr(report)
 
 
 @pytest.mark.parametrize("fluctuation", ["linear", "logistic"])

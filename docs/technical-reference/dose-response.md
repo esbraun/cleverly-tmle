@@ -197,14 +197,24 @@ every outlier's $\lvert H \rvert$ is clipped to that row's, sign kept
 (`cleverly.dose_response.cap_score_weight`). The score and the influence curve both read the
 clipped weight, and `capped_rows` reports how many rows were clipped. When $E H^2$ is finite,
 $\max_i H_i^2/\sum_j H_j^2 \to 0$, so the cap binds with probability tending to zero and the
-asymptotics are those of the uncapped estimator. At finite $n$ it is not rare where $H$ is
-heavy-tailed: in the floor-60 acceptance study's laws it clipped one or two rows in about one
-supported fit in ten with node Kish below 100, moving the point by a median 0.24 standard errors
-and the standard error by a median 7%, with coverage unchanged (16 fits gained, 11 lost, over
-1,095 paired fits). A fixed quantile cap would instead clip on every
-fit and leave a bias $E[(H - H_c)(\bar Q_0 - \bar Q)]$ at every $n$. When the cap binds the
-interval keeps its `influence_curve` label: the clipped row is one a normal approximation could
-not have used.
+asymptotics are those of the uncapped estimator. The remainder it drops is $o(n^{-1/2})$ in mean,
+so double robustness in $\bar Q$ is kept. The binding rate falls slowly where $H$ is
+heavy-tailed, with $E H^2$ finite but higher moments infinite: in the floor-60 acceptance study's
+laws it clipped one or two rows in about one supported fit in ten with node Kish below 100, and
+at one tail pair on 19, 13 and 9 of 150 seeds at $n$ = 1,000, 2,000 and 4,000. It binds with the
+true density too. Where it bound it moved the point by a median 0.24 standard errors, toward the
+truth, lowered the RMSE by 9-26% in every cell, and changed the standard error by a median 7%,
+with coverage unchanged (16 fits gained, 11 lost, over 1,095 paired fits). A fixed quantile cap
+would instead clip on every fit and leave a bias $E[(H - H_c)(\bar Q_0 - \bar Q)]$ at every $n$.
+When the cap binds the interval keeps its `influence_curve` label: the limit law is the uncapped
+one, and paired against the uncapped fits coverage is unchanged and the RMSE lower.
+
+The rule catches one row that dominates every smaller row, or a chain of such rows. It does not
+catch two bad rows of about the same size, whose $\omega H^2$ differ by less than the ordinary
+rows' sum: the larger does not outweigh the other plus the rest, so neither is clipped. Rows are ordered by $\lvert H \rvert$ and judged
+by $\omega H^2$, so under survey weights a row with the largest $\lvert H \rvert$ and a small
+weight stops the scan above a dominating row with a larger weight. In a cell of two carrying rows
+the larger is always clipped to the smaller; such a cell is far below the support floor.
 
 **Why the variance uses the initial residual.** The targeted residuals $Y - \bar Q^*$ are fitted
 values of a one-parameter regression whose weights concentrate on the rows with a small density,
@@ -288,7 +298,7 @@ columns.
 | --- | --- |
 | `rows` | rows whose observed dose gets a nonzero weight |
 | `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ rows, without observation weights (`cleverly.dose_response.node_kish`). The label reads it |
-| `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic |
+| `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic, before the cap |
 | `min_density` | the smallest fitted density over the loaded observed doses and the pair's nodes |
 | `max_covariate` | the largest $\lvert H_i \rvert$, before the cap |
 | `capped_rows` | rows whose score weight the cap clipped |

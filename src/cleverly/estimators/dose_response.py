@@ -353,16 +353,18 @@ class PairSupport:
         The node Kish effective size of the clever covariate
         (:func:`~cleverly.dose_response.node_kish`), which the label reads.
     sample_kish : float
-        The Kish effective size of the clever covariate at the observed doses, a diagnostic: it
-        runs high when the covariate is heavy-tailed.
+        The Kish effective size of the clever covariate at the observed doses, before the
+        score-weight cap, a diagnostic: it runs high when the covariate is heavy-tailed.
     min_density : float
         The smallest fitted density over the loaded observed doses and the pair's nodes.
     max_covariate : float
-        The largest absolute clever covariate.
+        The largest absolute clever covariate, before the score-weight cap.
     capped_rows : int
         Rows whose score weight :func:`~cleverly.dose_response.cap_score_weight` clipped,
-        each carrying more of the score's variance than every smaller row together: zero on an
-        ordinary fit, and a fitted density far too small at those rows otherwise.
+        each carrying more of the score's variance than every smaller row together.  It is
+        nonzero on about one supported fit in ten in the tails of heavy-tailed dose laws, even
+        with the true density, and the clipped row is the one a fitted density far too small
+        would leave.
     below_floor : bool
         Whether :attr:`kish`, or :attr:`rows`, is below the declaration's floor.
     """
@@ -748,6 +750,11 @@ class DoseResponseSupportReport:
         """The smallest node Kish effective size of any pair."""
         return min(float(pair.kish) for pair in self.pairs)
 
+    @property
+    def capped_pairs(self) -> int:
+        """The number of pairs whose score-weight cap clipped at least one row."""
+        return sum(1 for pair in self.pairs if pair.capped_rows > 0)
+
     def to_frame(self, backend: str | None = None) -> Any:
         """One row per pair: its rows, Kish sizes, smallest density and largest covariate.
 
@@ -784,7 +791,8 @@ class DoseResponseSupportReport:
     def __repr__(self) -> str:
         return (
             f"DoseResponseSupportReport(pairs={len(self.pairs)}, "
-            f"min_kish={self.min_kish:.3g}, below_floor={self.below_floor})"
+            f"min_kish={self.min_kish:.3g}, below_floor={self.below_floor}, "
+            f"capped_pairs={self.capped_pairs})"
         )
 
 

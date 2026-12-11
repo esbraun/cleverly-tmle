@@ -622,6 +622,11 @@ def cap_score_weight(
     the weighted fluctuation's :math:`\varepsilon` to its own residual.  Where nothing binds
     the weights come back unchanged, the same array.
 
+    It does not catch two comparably large rows, neither of which outweighs the other plus the
+    rest.  Rows are ordered by :math:`|H|` and judged by :math:`s`, so a row with the largest
+    :math:`|H|` and a small weight stops the scan above a dominating row with a larger one.  In
+    a cell of two carrying rows the larger is always clipped to the smaller.
+
     Parameters
     ----------
     h_obs : ndarray

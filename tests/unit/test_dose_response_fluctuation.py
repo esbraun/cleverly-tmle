@@ -341,3 +341,69 @@ def test_the_cap_reads_the_rows_own_stratum_and_survey_weights() -> None:
     survey = np.ones_like(toy.y)
     survey[big] = 1e-6
     assert cap_score_weight(h_obs, survey)[1] == 0
+
+
+# The rule's limits, pinned so that a change to it is a deliberate one.
+
+
+def test_two_comparably_bad_rows_escape_the_cap() -> None:
+    toy = _central()
+    h_obs = toy.h_obs.copy()
+    order = np.argsort(-np.abs(h_obs))
+    # Two bad rows whose H^2 differ by less than the ordinary rows' sum: the larger does not
+    # outweigh the other plus the rest, so the scan stops at once.
+    rest = float(np.sum(np.delete(h_obs, order[:2]) ** 2))
+    h_obs[order[0]] = 4_000.0
+    h_obs[order[1]] = np.sqrt(4_000.0**2 - 0.5 * rest)
+    capped, count = cap_score_weight(h_obs, np.ones_like(h_obs))
+    assert count == 0 and capped is h_obs
+    # Further apart they form a chain and both are clipped; one of them alone is caught.
+    h_obs[order[1]] = 2_500.0
+    assert cap_score_weight(h_obs, np.ones_like(h_obs))[1] == 2
+    h_obs[order[1]] = toy.h_obs[order[1]]
+    assert cap_score_weight(h_obs, np.ones_like(h_obs))[1] == 1
+
+
+def test_a_lightly_weighted_largest_row_stops_the_scan() -> None:
+    # H = [10, 9, 1, ...] with survey weights [0.01, 100, 1, ...]: the first row's share is
+    # small, so the scan stops there and the dominating second row is not clipped.
+    h_obs = np.array([10.0, 9.0, *np.ones(50)])
+    survey = np.array([0.01, 100.0, *np.ones(50)])
+    assert 100.0 * 81.0 > 0.01 * 100.0 + 50.0
+    capped, count = cap_score_weight(h_obs, survey)
+    assert count == 0 and capped is h_obs
+    # Without the first row the second is clipped to the ordinary rows.
+    capped, count = cap_score_weight(h_obs[1:], survey[1:])
+    assert count == 1 and capped[0] == 1.0
+
+
+def test_a_cell_of_few_rows_is_flattened() -> None:
+    # Two carrying rows of unequal size: the larger always outweighs the smaller.
+    capped, count = cap_score_weight(np.array([2.0, -1.0]), np.ones(2))
+    assert count == 1 and capped.tolist() == [1.0, -1.0]
+    # A chain where every row outweighs all smaller ones together: the smallest sets the cap.
+    capped, count = cap_score_weight(np.array([8.0, 4.0, 2.0, 1.0]), np.ones(4))
+    assert count == 3 and capped.tolist() == [1.0, 1.0, 1.0, 1.0]
+    # Ties do not bind, and a single carrying row is left alone.
+    assert cap_score_weight(np.array([5.0, 5.0, 1.0, 1.0]), np.ones(4))[1] == 0
+    assert cap_score_weight(np.array([7.0, 3.0]), np.array([1.0, 0.0]))[1] == 0
+
+
+def test_the_cap_keeps_one_bad_row_from_setting_the_logistic_point() -> None:
+    toy = _central()
+    omega = np.ones_like(toy.y)
+    clean = _target(toy, omega, "logistic")
+    row = int(np.argmax(np.abs(toy.y - toy.q_obs) * (toy.w_obs > 0.5 * toy.w_obs.max())))
+    planted = Toy(**{**toy.__dict__, "h_obs": toy.h_obs.copy()})
+    planted.h_obs[row] *= 300.0
+    fitted = _target(planted, omega, "logistic")
+    se = float(np.std(clean.influence_curve)) / np.sqrt(toy.y.size)
+    assert abs(fitted.psi - clean.psi) < 0.5 * se
+    # Mutation: the logistic fluctuation solved on the uncapped weight moves by several SE.
+    epsilon, _, converged = solve_fluctuation(
+        toy.y, toy.q_obs, planted.h_obs, toy.w_obs, omega, fluctuation="logistic"
+    )
+    assert converged
+    nodes = _fluctuate(toy.q_nodes, toy.node_weight, epsilon, "logistic", BOUND)
+    uncapped = float(np.mean(plug_in(nodes, toy.pair_weights, omega)))
+    assert abs(uncapped - clean.psi) > 3.0 * se
