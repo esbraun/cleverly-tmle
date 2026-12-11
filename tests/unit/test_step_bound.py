@@ -967,6 +967,7 @@ class TestRefusals:
             with pytest.raises(MethodConfigurationError) as raised:
                 call(ATE(), targeting="one_step", step_bound=0.1)
             assert str(raised.value) == R_C2_TARGETING
+            assert raised.value.refusal is TARGETING_STEP_BOUND_ONE_STEP_REFUSAL
 
     def test_r_c2_keeps_algorithm_where_the_user_declared_it_on_targeting(self) -> None:
         """A flat ``step_bound=`` on a method whose ``Targeting`` declares the algorithm."""

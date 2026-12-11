@@ -30,7 +30,7 @@ from cleverly.fluctuation._score import StopContext
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal.hazard import walk_curve
-from cleverly.methods import TMLEMethod
+from cleverly.methods import ModelSpec, TMLEMethod
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities, PointLaw, static
 from tests.unit._source_mutation import mutate
 from tests.unit.test_hazard_survival_law import ArmOnly, _internals
@@ -121,6 +121,12 @@ def test_h13_the_study_route_names_the_hazard_keywords() -> None:
         assert raised.value.refusal is hazard_module.HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
     with pytest.raises(MethodConfigurationError) as raised:
         TMLEMethod().with_overrides(**keywords)
+    assert raised.value.refusal is hazard_module.HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
+    # The model group is applied first, so a hazard model declared on the method object counts.
+    with pytest.raises(MethodConfigurationError) as raised:
+        TMLEMethod(models=ModelSpec(survival_model="hazard")).with_overrides(
+            targeting="one_step", step_bound=0.1
+        )
     assert raised.value.refusal is hazard_module.HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
 
 
