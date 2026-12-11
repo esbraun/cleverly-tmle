@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "configurations": [
   "dose_identity_n8000",
   "dose_logit_n8000"
@@ -33,7 +33,12 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
+ "runs": [
+  {
+   "seconds": 3978.8,
+   "started": "2026-12-11T00:03:56+00:00"
+  }
+ ],
  "slug": "canonical-stratified-incremental-msm",
  "smoke": null
 }
