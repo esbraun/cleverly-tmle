@@ -324,8 +324,8 @@ $1.77 \times 10^{7}$ cells per regime, the largest calibration cell, is marked e
 it the price runs low: two held-out cells took 1.15 times the point at n = 4,000 with a quarter
 of the blocks streamed and 1.8 times at n = 3,000 with every block streamed, since a rebuilt
 block costs more per cell as the grid grows. The walk runs on `n_jobs` threads at the measured
-speedup, 1.3 times at 2 and 1.5 times at 4, so it adds to the wall time largely undivided. `plan.predicted_peak_bytes` holds the memory guard's predicted peak, and
-`planned_fits` raises the same memory refusal as the fit.
+speedup, 1.3 times at 2 and 1.5 times at 4, so it adds to the wall time largely undivided.
+`plan.predicted_peak_bytes` holds the memory guard's predicted peak, and `planned_fits` raises the same memory refusal as the fit.
 
 A fit makes the same price before its first learner and raises a `CostWarning` when the walk and
 the learners together would take more than an hour of wall time at best. The warning states the
@@ -376,12 +376,17 @@ steps per pass so that a rebuild serves more than one step.
 
 Before any learner the fit predicts two peaks, every node walked whole and every node streamed
 with no block kept (`longitudinal_memory`), and refuses when even the streamed peak exceeds
-`max_memory_bytes`. Otherwise it walks whole when that fits the budget, or the free memory where
-no budget is given, and keeps as many blocks as fit beside the streamed peak. Under the default
-the kept blocks may fill the smaller of 0.75 of the free memory and 2 GiB (the ceiling alone where
-the platform reports no memory), never less than the streamed peak: the ceiling bounds the cache
-only and refuses nothing, and the refusal names it. The prediction
-counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
+`max_memory_bytes`. Otherwise it walks whole when that fits the budget, and keeps as many blocks
+as fit beside the streamed peak. With no `max_memory_bytes` the budget is the smaller of 0.75 of
+the free memory and 2 GiB (the ceiling alone where the platform reports no memory), never less
+than the streamed peak: the ceiling bounds the cache only and refuses nothing, and the refusal
+names it. The nuisance phase, the hazard and treatment selections before the walk, has its own
+term (`longitudinal_nuisance_bytes`): the larger of a hazard selection (its Cox design, the
+standardized copy and one streaming block) and the treatment selection (one design of the visits
+and its blocks), beside the data's columns and the fitted models' kept rows;
+`test_the_nuisance_term_bounds_the_nuisance_phase` checks that it bounds the phase's traced peak
+within 1.5 times with the interaction design and 1.8 times with the treatment design. The
+prediction counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
 censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
 plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
 and hazard, its bound before the strata are known, so the guard can be pessimistic for it.

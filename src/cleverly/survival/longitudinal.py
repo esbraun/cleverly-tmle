@@ -2045,7 +2045,7 @@ class _Fit:
             else f"at least {100.0 * share:.0f}% of each node's blocks kept between passes"
         )
         why = (
-            f"It walks {M:,} grid times over {', '.join(f'{c:,}' for c in cells)} walked cells "
+            f"It walks {M:,} grid times, {' and '.join(f'{c:,}' for c in cells)} walked cells "
             f"by regime (node rows times grid times){extrapolated}, with {kept}; the predicted "
             f"peak memory is {self.predicted / 2**30:.2f} GiB."
         )

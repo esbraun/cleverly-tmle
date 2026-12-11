@@ -135,3 +135,76 @@ def test_fit_on_rows_holds_one_design_and_its_event_sums(monkeypatch) -> None:
         tracemalloc.stop()
     design = 8 * rows.size * model.coef_.size
     assert peak <= 2.85 * design
+
+
+def _whole_array_loglik_parts(
+    beta: np.ndarray, Z: np.ndarray, sets: cox._RiskSets
+) -> tuple[float, np.ndarray, np.ndarray]:
+    """The Breslow parts as computed before X171-F8, with the whole ``(events, q)`` mean array.
+
+    A reference copy kept here so the streamed :func:`cox._loglik_parts` is pinned to the numbers
+    of the old order of operations, not only to itself.
+    """
+    loglik, risk, s0 = cox._loglik_terms(beta, Z, sets)
+    n, q = Z.shape
+    order = sets.order
+    s1 = cox._tail_rows(risk[order], Z, order, sets.start)
+    if sets.entry_order is not None:
+        s1 -= cox._tail_rows(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start)
+    s1 /= s0[:, None]
+    zbar = s1
+    step = cox._block_rows(q)
+    if q == 1:
+        event_sum = Z[sets.event_sum_rows].sum(axis=0)
+    else:
+        event_sum = np.zeros(q)
+        for lo in range(0, sets.event_sum_rows.size, step):
+            block = Z[sets.event_sum_rows[lo : lo + step]]
+            block[0] += event_sum
+            event_sum = block.sum(axis=0)
+    grad = event_sum - (sets.deaths[:, None] * zbar).sum(axis=0)
+    jump = sets.deaths / s0
+    high, low = cox._prefix_rows(jump, sets.start, n)
+    if sets.entry_order is None:
+        H = np.empty(n)
+        H[order] = high + low
+    else:
+        entry_high, entry_low = cox._prefix_rows(jump, sets.entry_start, n)
+        H_high, H_low = np.empty(n), np.empty(n)
+        H_high[order], H_low[order] = high, low
+        H_high[sets.entry_order] -= entry_high
+        H_low[sets.entry_order] -= entry_low
+        H = np.maximum(H_high + H_low, 0.0)
+    root = np.sqrt(risk * H)
+    info = np.zeros((q, q), order="F")
+    for lo in range(0, n, step):
+        cox._syrk_into(info, Z[lo : lo + step] * root[lo : lo + step, None])
+    gain = np.zeros((q, q), order="F")
+    root_deaths = np.sqrt(sets.deaths)
+    for lo in range(0, zbar.shape[0], step):
+        cox._syrk_into(gain, zbar[lo : lo + step] * root_deaths[lo : lo + step, None])
+    info -= gain
+    upper = np.triu(info)
+    info = upper + np.triu(upper, 1).T
+    return loglik, grad, info
+
+
+@pytest.mark.parametrize("q", [1, 5])
+@pytest.mark.parametrize("delayed", [False, True])
+@pytest.mark.parametrize("block", [7, 10_000])
+def test_streamed_loglik_parts_are_the_whole_array_parts(
+    q: int, delayed: bool, block: int, monkeypatch
+) -> None:
+    X, time, event, entry = _data(n=700)
+    # Tied times, so event times carry several deaths and risk sets share boundaries.
+    time = np.round(time, 1)
+    entry = np.minimum(np.round(entry, 1), time - 0.05)
+    Z = np.ascontiguousarray(X[:, :q])
+    sets = cox._risk_sets(time, event, entry if delayed else None)
+    beta = np.linspace(-0.3, 0.4, q)
+    monkeypatch.setattr(cox, "_block_rows", lambda q: block)
+    loglik, grad, info = cox._loglik_parts(beta, Z, sets)
+    ref_loglik, ref_grad, ref_info = _whole_array_loglik_parts(beta, Z, sets)
+    assert loglik == ref_loglik
+    np.testing.assert_array_equal(grad, ref_grad)
+    np.testing.assert_array_equal(info, ref_info)
