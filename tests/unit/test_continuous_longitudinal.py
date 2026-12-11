@@ -1523,3 +1523,31 @@ def test_a_refit_on_the_same_data_records_the_same_digests(
     assert other.data_fingerprint != first.data_fingerprint
     folded = _fit(frame, cross_fit=True, n_folds=2).provenance
     assert folded.fold_fingerprint != first.fold_fingerprint
+
+
+def test_the_segment_design_read_by_rows_is_the_built_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hazard fits read the segment design's rows as they need them (X171-F8): every read,
+    whole rows or the treatment column, is the built design's, across the design's blocks."""
+    frame = simulate_ct(400, 11)
+    data = ContinuousLongitudinalData.from_frame(
+        frame,
+        id="id",
+        start="start",
+        stop="stop",
+        event="event",
+        treatment="A",
+        baseline=["W1", "W2"],
+        time_varying=["L"],
+    )
+    monkeypatch.setattr(nuisance, "_DESIGN_BLOCK", 16)
+    coded = np.asarray(data.treatment, dtype=int)
+    visits = np.flatnonzero(np.arange(data.visit_time.size) % 5 != 2)
+    built = nuisance.design(data, coded, visits)
+    source = nuisance.DesignRows(data, coded, visits)
+    assert source.shape == built.shape
+    rng = np.random.default_rng(0)
+    for rows in (np.arange(visits.size), rng.permutation(visits.size)[:37], np.array([], int)):
+        np.testing.assert_array_equal(source[rows], built[rows])
+        np.testing.assert_array_equal(source[rows, :1], built[rows, :1])
