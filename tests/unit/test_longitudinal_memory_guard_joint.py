@@ -43,8 +43,10 @@ REFERENCE = Path(__file__).parents[2] / "docs" / "technical-reference" / "longit
 
 
 def _floor(row: dict[str, Any]) -> float:
+    """A margined prediction's floor over its reading: the margin over a traced peak (the
+    unmargined count covers every traced byte), 1.10 over a resident one (plan A6 rule 1)."""
     traced = row["kind"] == "traced"
-    return 1.0 if traced else _memory_guard.LEARNER_RESIDENT_FLOOR
+    return _memory_guard.MARGIN if traced else _memory_guard.LEARNER_RESIDENT_FLOOR
 
 
 # ------------------------------------------------------------------ the records
@@ -104,28 +106,48 @@ def test_each_worker_share_reads_at_least_the_resident_floor() -> None:
     _worker_shares(generate.joint_cells())
 
 
+#: The replacement cell that missed its joint-phase floors after the refit (plan A7): both
+#: twins of the small network at 100,000 units and 400 covariates.
+MISSED = {"held-n100000-p400-T5-R2-tiny-rss", "held-n100000-p400-T5-R2-tiny-traced"}
+
+
 def test_every_held_out_cell_reads_between_its_floor_and_the_factor() -> None:
     """Plan A6 rules 1 and 2 on the held-out run, joined or not (rule 4 reads every held-out
-    cell again after the refit), with the worker share of the four-worker cells."""
+    cell again after the refit), with the worker share of the four-worker cells; the cells
+    that missed after the refit are pinned by the next test instead."""
     rows = generate.held_cells()
-    assert len(rows) == 32 and sum(row["joined"] for row in rows) == 6
-    for row in rows:
+    assert len(rows) == 37 and sum(row["joined"] for row in rows) == 6
+    assert {row["cell"] for row in rows if row["missed"]} == MISSED
+    kept = [row for row in rows if not row["missed"]]
+    for row in kept:
         _between(row)
-    _worker_shares(rows)
+    _worker_shares(kept)
 
 
-def test_the_range_takes_no_joined_cell() -> None:
-    """A6 rule 4: a cell that joined the fit never extends the range, so the 300,000-unit cell
-    (joined) leaves 300,000 units outside it while the fresh 100,000-unit cells bring 100,000
-    in."""
+def test_the_missed_cells_read_under_a_floor_and_outside_the_range() -> None:
+    """Plan A7: a miss after the refit is A6's second miss. The record stays a miss (it reads
+    under its floor at the installed constants, so the pin cannot go stale silently), and the
+    range no longer covers its unit count."""
+    for row in generate.held_cells():
+        if not row["missed"]:
+            continue
+        with pytest.raises(AssertionError):
+            _between(row)
+        reason = _memory_guard.outside_range(generate.joint_counts(row))
+        assert reason is not None and "100,000 units" in reason, row["cell"]
+
+
+def test_after_the_second_miss_the_range_is_the_calibration_box() -> None:
+    """A6 rule 4 and A7: no held-out cell extends the range, so it is the calibration cells'
+    box (2,000 to 30,000 units, ten folds), and the joined 300,000-unit cell lies outside it."""
     rows = {row["cell"]: row for row in generate.held_cells()}
+    assert not any(row["extends"] for row in rows.values())
+    assert _memory_guard.JOINT_RANGE["n"] == (2000, 30000)
+    assert _memory_guard.JOINT_RANGE["folds"] == (10, 10)
     joined = rows["held-n300000-p100-T5-R2-tiny-rss"]
     assert joined["joined"]
     reason = _memory_guard.outside_range(generate.joint_counts(joined))
     assert reason is not None and "300,000 units" in reason
-    for row in rows.values():
-        if row["extends"]:
-            assert _memory_guard.outside_range(generate.joint_counts(row)) is None, row["cell"]
 
 
 def test_dropping_the_joint_terms_reads_under_the_resident_peaks() -> None:

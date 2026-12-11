@@ -430,12 +430,16 @@ def held_cells() -> list[dict[str, Any]]:
     """Every held-out record of ``joint/held.jsonl`` (X167-F1 change 11, job H, plan A6).
 
     The records have :func:`joint_cells`' fields plus ``set`` (the job H machine),
-    ``joined`` (a floor miss that joined the fit under A6 rule 4, so :func:`joint_cells` holds
-    it too) and ``extends`` (a cell whose pass widens :func:`joint_range` under A6 rule 3: the
-    three 100k cells at p 100 and the one- and two-fold cells).  A joined cell never extends.
+    ``joined`` (a floor miss of H1-H4 that joined the fit under A6 rule 4, so
+    :func:`joint_cells` holds it too), ``extends`` (a cell whose pass widens :func:`joint_range`
+    under A6 rule 3) and ``missed`` (a replacement cell of H5/H6 that missed a floor after the
+    refit: A6's second miss, so under plan A7 no cell extends and the range is the calibration
+    box).  A joined cell never extends, and a missed cell neither joins nor extends.
     """
     rows = [cast(dict[str, Any], row) for row in _jsonl(JOINT_DIR / "held.jsonl")]
     assert not any(row["joined"] and row["extends"] for row in rows)
+    assert not any(row["missed"] and (row["joined"] or row["extends"]) for row in rows)
+    assert not (any(row["missed"] for row in rows) and any(row["extends"] for row in rows))
     return rows
 
 

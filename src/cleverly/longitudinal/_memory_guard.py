@@ -1268,7 +1268,7 @@ JOINT: dict[str, float] = {
 #: The joint calibration's fitted box: a joint fit with any field outside it, or with a
 #: bootstrap, repeats, several horizons or a user hook, is an extrapolation.
 JOINT_RANGE: dict[str, tuple[int, int]] = {
-    "n": (2000, 100000),
+    "n": (2000, 30000),
     "T": (3, 8),
     "plans": (1, 4),
     "compact": (136, 1467),
@@ -1278,7 +1278,7 @@ JOINT_RANGE: dict[str, tuple[int, int]] = {
     "heads": (2, 4),
     "d_ff": (16, 64),
     "layers": (1, 2),
-    "folds": (1, 10),
+    "folds": (10, 10),
 }
 
 

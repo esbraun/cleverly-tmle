@@ -4197,10 +4197,13 @@ counts, the ensemble, the stacked initial fit, 100,000 and 300,000 units) then c
 constants; four cells missed a floor at the first constants (the 100,000-unit cell at 300
 covariates, the 300,000-unit cell, the default network at 300 covariates with the R1 learners and
 the small network's worker share at four workers), so they joined the fit once, which raised
-$c_{\text{res}}$, and every held-out cell meets its floors and the factor at the constants below.
-The held-out cells that never joined the fit extend the range: the three 100,000-unit cells at 100
-covariates (the small network, and the default network at one and four workers) take the units to
-100,000, and the one- and two-fold cells take the outer folds to 1 to 10:
+$c_{\text{res}}$, and every one of those 32 cells meets its floors and the factor at the constants below.
+Five replacement cells, written before that refit, then checked it with no further refit: the small
+network at 20,000 units and four workers, a repeat of the two-fold four-worker cell, and the small
+network at 100,000 units and 400 covariates. The last missed its floors (the joint phase predicted
+1.05 times its resident peak and 1.29 times its traced one), so, as the plan set out before the run,
+no held-out cell extends the range: it stays the calibration box below, and a fit past 30,000 units
+or at other than ten folds gets the extrapolation clause:
 
 | constant | value |
 | --- | --- |
@@ -4211,7 +4214,7 @@ covariates (the small network, and the default network at one and four workers) 
 
 | range | value |
 | --- | --- |
-| units | 2,000 to 100,000 |
+| units | 2,000 to 30,000 |
 | nodes | 3 to 8 |
 | regimens | 1 to 4 |
 | stored values per row | 136 to 1,467 |
@@ -4221,7 +4224,7 @@ covariates (the small network, and the default network at one and four workers) 
 | attention heads | 2 to 4 |
 | feed-forward width | 16 to 64 |
 | layers | 1 to 2 |
-| outer folds | 1 to 10 |
+| outer folds | 10 |
 
 With the margin, the joint phase reads 1.10 to 2.98 times its peak and the whole call reads 1.14 to
 3.19 times its peak over the cells that bound it from above (a traced reading at four workers sees
