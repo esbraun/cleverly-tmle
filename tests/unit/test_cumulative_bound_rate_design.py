@@ -619,3 +619,32 @@ def test_a_reread_verifies_the_saved_rows_and_refits_on_a_difference(
     rows, how = pilot._rows("pilot_c4", tmp_path, n_jobs=1, smoke=None, head="def4567890")
     assert how["rows"] == "refitted" and how["verify_differs"] == ["estimate"]
     assert calls[1] == (tmp_path / "refit-def45678", None, True)
+
+
+def test_every_committed_property_truth_is_its_law_s_own() -> None:
+    """Every committed row's truth is its estimand's exact value, and every cell has rows.
+
+    ``test_method_evidence.py`` defers to this test: a declared cell names its group and arm, not
+    a :class:`~cleverly.datasets.DGP`, and both laws share one exact truth
+    (:func:`~tests.studies._cumulative_bound_rate_law.truths`, by quadrature).  A cell's tag names
+    its estimand, so a row that carries another estimand's truth, or one left from another law
+    family, is found here.
+    """
+    from tests.studies.evidence.manifest import read_row_columns
+
+    rows = read_row_columns(
+        study.STUDY.artifact("property-replicates.parquet"),
+        ("property", "cell", "truth", "record_estimand"),
+    )
+    found = rows.groupby(["property", "cell"], observed=True).agg(
+        low=("truth", "min"), high=("truth", "max"), estimands=("record_estimand", "unique")
+    )
+    assert {(str(p), str(c)) for p, c in found.index} == {
+        (study.FAMILY, cell) for cell in study.PROPERTY_CELLS[study.FAMILY]
+    }
+    truths = law.truths()
+    for (_, cell), row in found.iterrows():
+        estimand = study.ESTIMANDS[str(cell).split("__")[2]]
+        assert [str(name) for name in row["estimands"]] == [estimand], cell
+        assert row["low"] == pytest.approx(truths[estimand], rel=1e-12, abs=0.0), cell
+        assert row["high"] == pytest.approx(truths[estimand], rel=1e-12, abs=0.0), cell

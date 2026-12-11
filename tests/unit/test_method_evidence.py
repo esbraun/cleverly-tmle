@@ -1698,6 +1698,34 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own rule"
                 )
 
+        # ``cumulative-bound-rate`` (X164-F5): a positive cell passes when every gate that
+        # reads it passes. The gates are recomputed here from the committed rows by the study's
+        # own gate table and held to ``gates.csv``; a cell no gate reads is diagnostic.
+        bound = published["property"] == "cumulative_bound_rate"
+        if bound.any():
+            assert study.slug == "cumulative-bound-rate", (
+                f"{study.slug} reuses the cumulative_bound_rate family name, which only "
+                f"X164-F5's rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            recomputed = declared.gate_table(rows).set_index("gate")["verdict"]
+            committed = pd.read_csv(study.artifact(declared.GATES_ARTIFACT)).set_index("gate")
+            assert recomputed.to_dict() == committed["verdict"].to_dict(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            expected_cells = study.properties().cell_verdicts(rows)
+            for row in published.loc[bound].itertuples():
+                if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                    assert row.cell not in expected_cells, f"{row.cell} is gated and diagnostic"
+                    expected = True
+                else:
+                    assert row.cell in expected_cells, f"{row.cell} is gated by no gate"
+                    expected = expected_cells[row.cell]
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own gates"
+                )
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2985,6 +3013,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # row by row above.
         "g_targeting_necessity",
         "slow_g_coverage",
+        # ``cumulative-bound-rate`` (X164-F5): a positive cell answers to every declared gate
+        # that reads it (the absolute and paired-relative lines, the controls, the
+        # near-violation floor, the identity and the trigger reconstruction), recomputed from
+        # the committed rows. Checked row by row above.
+        "cumulative_bound_rate",
     }
 )
 
@@ -3640,6 +3673,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
         "test_every_committed_property_truth_is_declared binds every committed row"
     ),
+    "cumulative-bound-rate": (
+        "a declared cell names a group and an arm, not a DGP, and both of its laws share one "
+        "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
     "inverse-weight-calibration": (
         "a rate cell's truth is the nominal level 0.05 and B1's the SMD's null centre 0, which "
         "no draw of a law integrates; tests/unit/test_inverse_weight_calibration_design.py::"
@@ -3879,6 +3917,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "cumulative-bound-rate": (
+        "tests/unit/test_cumulative_bound_rate_design.py::"
+        "test_the_draws_are_shared_within_a_cell_and_disjoint_across_streams"
+    ),
     "inverse-weight-calibration-families": (
         "tests/unit/test_inverse_weight_calibration_families_declared_design.py::"
         "test_every_sample_seed_of_the_run_and_the_pilot_is_distinct"
