@@ -115,8 +115,23 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
         "twin",
         "variants",
     }
-    assert len(in_range) == 97
+    # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead.
+    assert len(in_range) == 94
     assert "plans repository" not in text
+
+
+def test_the_reference_quotes_the_separable_refit() -> None:
+    # The hazard_separable constants come from ``separable/``, retraced on the row-blocked walk
+    # over the part D cells, and the reference quotes its readings.
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.separable_phrases() if phrase not in text]
+    assert not missing, missing
+    assert set(generate.separable_constants()) == set(generate.RETRACED)
+    assert generate.separable_readings()["cells"] == (98, 3)
+    low, high = generate.separable_readings()["fitted"]
+    assert low >= 1.35 and high <= 3.5
+    low, high = generate.separable_readings()["checked"]
+    assert low >= 1.0 and high <= 3.5
 
 
 def test_the_predicate_reads_extbox_out_with_one_documented_correction() -> None:
@@ -198,11 +213,11 @@ TRACED: dict[str, tuple[dict[str, Any], str, tuple[str, ...]]] = {
         "hazard_backward",
         ("RTJ", "TJ", "RSJ", "FRT"),
     ),
-    # Hazard with two static and two separable arms, T 8: 1.72, then 0.53.
+    # Hazard with two static and two separable arms, T 8: 1.36, then 0.23 (refitted constants).
     "separable": (
         {"est": "hz_separable", "T": 8, "R": 4, "folds": 1, "H": 8, "J": 2},
         "hazard_separable",
-        ("RSJ", "RT"),
+        ("RSJ",),
     ),
 }
 

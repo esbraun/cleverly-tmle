@@ -63,7 +63,7 @@ from .._typing import FloatArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
-from ..estimators._nuisance import cross_fit_predictions
+from ..estimators._nuisance import Design, cross_fit_predictions
 from ..exceptions import (
     CapabilityError,
     DataError,
@@ -130,7 +130,8 @@ from ._blip_features import (
     _product,
     _reads_covariate,
 )
-from .data import LongitudinalData, Repeated
+from ._fit_cache import fit_cache
+from .data import HistoryRows, LongitudinalData, Repeated
 from .estimator import LTMLE, _reference_df, refuse_unsupported
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
@@ -301,21 +302,24 @@ def _z_observed(data: LongitudinalData, node: _Node) -> FloatArray:
 # --------------------------------------------------------------------------- nuisances
 
 
-def _outcome_design(data: LongitudinalData, time: int) -> FloatArray:
-    """The design of :math:`q_t`: the history :math:`H_t`."""
-    return _with_constant(data.history_design(time), data.n)
+def _treatment_design(data: LongitudinalData, time: int) -> Design:
+    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`.
+
+    Its own seam beside :func:`_history`, the design of :math:`q_t`, so a mutation control
+    can coarsen the treatment side alone.
+    """
+    return _history(data, time)
 
 
-def _treatment_design(data: LongitudinalData, time: int) -> FloatArray:
-    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`."""
-    return _with_constant(data.history_design(time), data.n)
+def _history(data: LongitudinalData, time: int) -> Design:
+    """:math:`H_t` as a row source, built for the rows a cross-fit asks for.
 
-
-def _with_constant(design: FloatArray, n: int) -> FloatArray:
-    """A design with a column, so a learner is never handed zero covariates."""
-    if design.shape[1]:
-        return design
-    return np.ones((n, 1))
+    A history with no column is a constant column, so a learner is never handed zero
+    covariates.
+    """
+    if data.history_width(time):
+        return HistoryRows(data, time)
+    return np.ones((data.n, 1))
 
 
 class _Learners:
@@ -445,7 +449,7 @@ def _regress(
     data: LongitudinalData,
     learners: _Learners,
     role: str,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     folds: Folds,
     n_jobs: int,
@@ -501,9 +505,7 @@ def _fit_nuisances(
     for t in range(1, len(nodes) + 1):
         with kept_as(nuisance="outcome", node=t):
             sink.q.append(
-                _regress(
-                    data, learners, "outcome", _outcome_design(data, t), y, folds, n_jobs, sink
-                )
+                _regress(data, learners, "outcome", _history(data, t), y, folds, n_jobs, sink)
             )
         design = _treatment_design(data, t)
         cache: dict[tuple[int, tuple[_Factor, ...], int], FloatArray] = {}
@@ -1147,6 +1149,13 @@ class StructuralNestedMean:
     cleverly.longitudinal.LTMLE : The nonparametric estimator of static regimen values.
     StructuralNestedMeanResult.check_model : The comparison with ``LTMLE``.
 
+    Notes
+    -----
+    Each cross-fit builds the history :math:`H_t` for the rows it asks for, so a fit holds one
+    node's history at a time rather than one design per node.  Building the rows on demand
+    gathers them from the baseline and the time-varying blocks, which made a fit 1.5 to 1.8
+    times slower than holding every history at 100,000 rows by 100 covariates.
+
     Examples
     --------
     >>> from cleverly.datasets import make_longitudinal
@@ -1377,7 +1386,9 @@ class StructuralNestedMean:
             random_state=fit_seed,
             regression=self.regression_learner,
         )
-        with keeping_draw(folds, self) as kept:
+        # One fit's scope: the panel's finite-block flags are scanned once for all its history
+        # fills (``LongitudinalData._finite_covariates``).
+        with keeping_draw(folds, self) as kept, fit_cache():
             nuisances = _fit_nuisances(prepared, nodes, learners, folds, self.n_jobs)
         stage = _build_stage(prepared, nodes, nuisances)
         eigenvalues = self._check_positivity(nodes, stage, prepared)

@@ -466,8 +466,10 @@ def test_m2_a_period_state_treatment_nuisance_misses_by_the_limit(
 
     def period_state(data: Any, time: int) -> np.ndarray:
         design = real(data, time)
+        if time != 2:
+            return design
         # The history design at node 2 is [W, S1, S2, A1].  The state omits S1.
-        return design[:, [0, 2, 3]] if time == 2 else design
+        return design.rows(np.arange(data.n))[:, [0, 2, 3]]
 
     monkeypatch.setattr(module, "_treatment_design", period_state)
     broken = _fit(law)
