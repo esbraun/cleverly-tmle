@@ -1172,6 +1172,72 @@ def _traced_guard_fit(
     return peak, seen["memory"]
 
 
+def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyPatch) -> None:
+    """X171-F8: the nuisance phase's traced peak is within 1.5x of the guard's nuisance term.
+
+    The fit stops at the targeting, after every hazard and treatment selection, at n 1,000 with
+    50 baseline columns and the interaction Cox design (the default library's widest), so the
+    hazard selection sets the peak.  Mutation control: pricing the hazard selection at one
+    design falls below the peak.
+    """
+    import tracemalloc
+
+    from cleverly.survival import _memory
+    from cleverly.survival import longitudinal as L
+
+    frame = simulate_ct(1000, 1)
+    rng = np.random.default_rng(0)
+    extra = [f"V{k}" for k in range(48)]
+    ids = frame["id"].to_numpy()
+    values = rng.normal(size=(ids.max() + 1, len(extra)))
+    for k, name in enumerate(extra):
+        frame[name] = values[ids, k]
+    columns = {**CT_COLUMNS, "baseline": ["W1", "W2", *extra]}
+    library = [CoxHazard("interaction")]
+    seen: dict[str, Any] = {}
+    shape = L.longitudinal_memory
+
+    class Stop(Exception):
+        pass
+
+    def recorded(**kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return shape(**kwargs)
+
+    def stop(*args: Any, **kwargs: Any) -> float:
+        raise Stop
+
+    monkeypatch.setattr(L, "longitudinal_memory", recorded)
+    monkeypatch.setattr(L, "default_cutoff", stop)
+    est = ContinuousLongitudinalTMLE(
+        [10.0, 20.0],
+        regimens=REGIMES,
+        reference="never",
+        random_state=0,
+        hazard_library=library,
+        visit_library=library,
+        censoring_library=library,
+    )
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        with warnings.catch_warnings(), pytest.raises(Stop):
+            warnings.simplefilter("ignore")
+            est.fit(frame, **columns)
+        peak = tracemalloc.get_traced_memory()[1] - start
+    finally:
+        tracemalloc.stop()
+
+    def predicted() -> int:
+        counts = ("segment_rows", "visits", "covariates", "design_width")
+        unit_rows = _memory.F8 * 4 * seen["units"] * seen["targets"]
+        return _memory.longitudinal_nuisance_bytes(**{k: seen[k] for k in counts}) + unit_rows
+
+    assert peak <= predicted() <= 1.5 * peak, (peak, predicted())
+    monkeypatch.setattr(_memory, "LONGITUDINAL_HAZARD_COPIES", 1)
+    assert predicted() < peak
+
+
 @pytest.mark.parametrize("covariates", [2, 50])
 def test_the_memory_guard_bounds_the_measured_peak(
     covariates: int, monkeypatch: pytest.MonkeyPatch
