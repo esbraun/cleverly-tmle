@@ -18360,3 +18360,140 @@ STUDY_CELLS.update(
         for arm, arm_words in _CIS_ARMS.items()
     }
 )
+
+#: ``cumulative-bound-rate`` (X164-F5): the rate-based cumulative bound ``g_bounds="auto"`` of
+#: ``LTMLE`` and ``SDR`` against the former default ``(0.01, 1)`` and an unbounded reference
+#: ``(1e-8, 1)`` on the same draws. The laws, groups, arms and gates are those of
+#: ``tests/studies/cumulative_bound_rate.py`` and ``tests/studies/_cumulative_bound_rate_law.py``,
+#: restated here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a
+#: description.
+_CBR_SLUG = "cumulative-bound-rate"
+PROPERTIES["cumulative_bound_rate"] = (
+    "the rate-based cumulative bound min(0.01, 5 / (sqrt(n_eff) ln n_eff)) and its withheld "
+    "status keep LTMLE and SDR intervals calibrated: absolute coverage and SE-ratio lines, "
+    "paired non-inferiority against the unbounded reference and the former bound, declared "
+    "controls, a near-violation floor, bit-for-bit identity with the former bound where it does "
+    "not bind, and no unexplained withheld status"
+)
+IMPLEMENTATIONS["cleverly-cumulative-bound-rate"] = (
+    "`cleverly` `LTMLE` in sample with the default learners and `g_bounds=(1e-8, 1)`, the primary "
+    "phase of the cumulative-bound-rate study: a sanity row on law5 at n = 32,000"
+)
+STUDY_SCENARIOS[(_CBR_SLUG, "law5_32k_ref_ltmle")] = (
+    "law5, the X164 A1 law: five nodes of a repeated binary outcome, W ~ N(0, 1), binary L_t, "
+    "treatment clipped to [0.1, 0.9], retention 1 - expit(-3 + 0.5 L_t), n = 32,000, in-sample "
+    "LTMLE with the unbounded reference bound"
+)
+_CBR_CELLS = {
+    "c1": "law5 at n = 32,000",
+    "c2": "law5 at n = 128,000",
+    "c4": "law5 at n = 8,000",
+    "c5": "law5 at n = 2,000",
+    "c6": "law5_nv (per-step floor 0.06) at n = 8,000",
+    "c7": "law5_nv (per-step floor 0.06) at n = 32,000",
+}
+_CBR_FOLDS = {"is": "in sample", "cf": "5-fold cross-fitted"}
+_CBR_ESTIMATORS = {"ltmle": "LTMLE", "sdr": "SDR"}
+_CBR_TAGS = {
+    "never5": "the never-treat mean at t = 5",
+    "ate5": "the always against never contrast at t = 5",
+}
+_CBR_ARMS = {
+    "auto": "`g_bounds='auto'`, the rate-based bound under study",
+    "old": "`g_bounds=(0.01, 1)`, the former default",
+    "ref": "`g_bounds=(1e-8, 1)`, the unbounded reference",
+}
+_CBR_CELL_ARMS = {
+    "c1": ("auto", "old", "ref"),
+    "c2": ("auto", "ref"),
+    "c4": ("auto", "old", "ref"),
+    "c5": ("auto", "ref"),
+    "c6": ("auto", "old", "ref"),
+    "c7": ("auto", "old", "ref"),
+}
+_CBR_ABSOLUTE = "coverage at least 0.935 and the SE ratio inside 0.955 to 1.07"
+_CBR_IDENTITY = (
+    "the same estimate and plug-in SE as the former bound, bit for bit, on every fit whose scored "
+    "fitted cumulative probabilities are all at least 0.01, over at least 100 such fits"
+)
+_CBR_TRIGGER = (
+    "no withheld status that the clipped share, the IC-Kish flag or a withheld level does not "
+    "explain"
+)
+_CBR_FLOOR = (
+    "among the fits that show an interval, coverage at least 0.925 and the SE ratio at least 0.90, "
+    "or the status withholds the interval on at least 90% of the fits"
+)
+
+
+def _cbr_relative(comparator: str, metrics: str, multipliers: str) -> str:
+    return (
+        f"the paired difference against `{comparator}` on {metrics} at least "
+        f"-max(m MCSE_pair, eta), eta 0.005 (coverage), 0.01 (SE ratio), 0.02 SD (bias), "
+        f"{multipliers}"
+    )
+
+
+_CBR_REQUIRED: dict[tuple[str, str], tuple[str, ...]] = {
+    ("c1_is", "auto"): (
+        _CBR_ABSOLUTE,
+        _cbr_relative("ref", "coverage, SE ratio and absolute standardized bias", "m = 2"),
+        _CBR_IDENTITY,
+        _CBR_TRIGGER,
+    ),
+    ("c1_is", "old"): (
+        "control: the SE ratio falls below 0.955",
+        _CBR_IDENTITY,
+        _CBR_TRIGGER,
+    ),
+    ("c1_is", "ref"): (
+        f"control: {_CBR_ABSOLUTE}",
+        "the comparator of the subject's paired lines",
+        _CBR_TRIGGER,
+    ),
+    ("c2_is", "auto"): (
+        _CBR_ABSOLUTE,
+        _cbr_relative("ref", "the absolute standardized bias", "m = 2"),
+        _CBR_TRIGGER,
+    ),
+    ("c2_is", "ref"): ("the comparator of the subject's paired bias line", _CBR_TRIGGER),
+    ("c4_is", "auto"): (
+        _cbr_relative(
+            "old", "coverage, SE ratio and absolute standardized bias", "m = 3 (coverage) or 2"
+        ),
+        _CBR_IDENTITY,
+        _CBR_TRIGGER,
+    ),
+    ("c4_is", "old"): (
+        "the comparator of the subject's paired lines",
+        _CBR_IDENTITY,
+        _CBR_TRIGGER,
+    ),
+    ("c4_is", "ref"): (_CBR_TRIGGER,),
+    ("c6_is", "auto"): (_CBR_FLOOR, _CBR_IDENTITY, _CBR_TRIGGER),
+    ("c6_is", "old"): (_CBR_IDENTITY, _CBR_TRIGGER),
+    ("c6_is", "ref"): (_CBR_TRIGGER,),
+    ("c7_is", "auto"): (_CBR_FLOOR, _CBR_IDENTITY, _CBR_TRIGGER),
+    ("c7_is", "old"): (_CBR_IDENTITY, _CBR_TRIGGER),
+    ("c7_is", "ref"): (_CBR_TRIGGER,),
+    **{
+        (f"{cell}_cf", arm): (_CBR_IDENTITY,)
+        for cell in ("c1", "c4", "c6", "c7")
+        for arm in ("auto", "old")
+    },
+}
+STUDY_CELLS.update(
+    {
+        (_CBR_SLUG, "cumulative_bound_rate", f"{cell}_{folds}__{estimator}__{tag}__{arm}"): (
+            f"{estimator_words} {folds_words}, {cell_words}, {tag_words}: {_CBR_ARMS[arm]}",
+            "; ".join(_CBR_REQUIRED[f"{cell}_{folds}", arm])
+            if (f"{cell}_{folds}", arm) in _CBR_REQUIRED
+            else _DIAGNOSTIC_REQUIRED,
+        )
+        for cell, cell_words in _CBR_CELLS.items()
+        for folds, folds_words in _CBR_FOLDS.items()
+        for estimator, estimator_words in _CBR_ESTIMATORS.items()
+        for tag, tag_words in _CBR_TAGS.items()
+        for arm in _CBR_CELL_ARMS[cell]
+    }
+)
