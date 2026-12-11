@@ -1182,9 +1182,9 @@ def test_the_nuisance_term_bounds_the_nuisance_phase(
     50 baseline columns.  With the interaction Cox design (the default library's widest) the
     hazard selection sets the peak, and the term is within 1.5x of it.  With the narrow
     treatment design the treatment selection sets the peak; its term prices up to a quarter more
-    block rows than the design while it builds, so the upper factor is wider (1.6 measured).  A short warm-up fit first
-    loads the lazy imports and caches, which would otherwise add a run-order-dependent share to
-    the peak.  Mutation control: pricing the cells at four bytes falls below the peak, so the
+    block rows than the design while it builds, so the upper factor is wider (1.6 measured).  A
+    short warm-up fit first loads the lazy imports and caches, which would otherwise add a
+    run-order-dependent share to the peak.  Mutation control: pricing the cells at four bytes falls below the peak, so the
     bound is not vacuous.
     """
     import tracemalloc

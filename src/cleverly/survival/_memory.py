@@ -74,10 +74,10 @@ FIXED: Final = 1 << 20
 OFF_GRID: Final = 100
 #: Bytes per training row and Cox design column of a hazard fit's arrays of that shape:
 #: ``CoxHazard.fit``'s design (built by the interaction hstack, or standardized from the input)
-#: and the temporary of its column standard deviations; later the standardized design beside
-#: the event times' mean covariates ``Zbar`` (``cox._loglik_parts``, at most one row per
-#: training row) and the blocks below.  The larger of the two phases is two arrays plus the
-#: blocks.
+#: and the temporary of its column standard deviations; later the standardized design and the
+#: blocks below (``cox._loglik_parts`` streams the event times' mean covariates a few blocks at
+#: a time since X171-F8, so the second array now over-prices that phase).  The larger of the two
+#: phases is two arrays plus the blocks.
 COX_FIT: Final = 2 * F8
 #: Bytes per training row and covariate column of the copies a hazard selection holds: the
 #: fold's training rows and a member's inner-fold rows (``engine``, ``cox.select_hazard``).
