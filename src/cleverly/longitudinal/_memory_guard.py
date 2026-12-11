@@ -1260,15 +1260,15 @@ DRIFT_LONG_RANGE: dict[str, tuple[int, int]] = {"n": (5000, 20000), "width": (5,
 #: reading at one worker; ``tracemalloc`` does not see torch's allocator, so the resident
 #: cells set the constants.
 JOINT: dict[str, float] = {
-    "torch": 303639112.0,
-    "torch_worker": 23970308.0,
+    "torch": 294949719.0,
+    "torch_worker": 15281033.0,
     "activation": 1.6906,
-    "residual": 3.6858,
+    "residual": 8.2833,
 }
 #: The joint calibration's fitted box: a joint fit with any field outside it, or with a
 #: bootstrap, repeats, several horizons or a user hook, is an extrapolation.
 JOINT_RANGE: dict[str, tuple[int, int]] = {
-    "n": (2000, 30000),
+    "n": (2000, 100000),
     "T": (3, 8),
     "plans": (1, 4),
     "compact": (136, 1467),
@@ -1278,7 +1278,7 @@ JOINT_RANGE: dict[str, tuple[int, int]] = {
     "heads": (2, 4),
     "d_ff": (16, 64),
     "layers": (1, 2),
-    "folds": (10, 10),
+    "folds": (1, 10),
 }
 
 

@@ -422,7 +422,21 @@ def joint_cells() -> list[dict[str, Any]]:
     ``traced`` (Python allocations), ``rss`` (one process's high-water mark) or ``pss`` (the
     process tree's proportional set size).
     """
-    return [cast(dict[str, Any], row) for row in _jsonl(JOINT_DIR / "cells.jsonl")]
+    calibration = [cast(dict[str, Any], row) for row in _jsonl(JOINT_DIR / "cells.jsonl")]
+    return calibration + [row for row in held_cells() if row["joined"]]
+
+
+def held_cells() -> list[dict[str, Any]]:
+    """Every held-out record of ``joint/held.jsonl`` (X167-F1 change 11, job H, plan A6).
+
+    The records have :func:`joint_cells`' fields plus ``set`` (the job H machine),
+    ``joined`` (a floor miss that joined the fit under A6 rule 4, so :func:`joint_cells` holds
+    it too) and ``extends`` (a cell whose pass widens :func:`joint_range` under A6 rule 3: the
+    three 100k cells at p 100 and the one- and two-fold cells).  A joined cell never extends.
+    """
+    rows = [cast(dict[str, Any], row) for row in _jsonl(JOINT_DIR / "held.jsonl")]
+    assert not any(row["joined"] and row["extends"] for row in rows)
+    return rows
 
 
 def joint_counts(row: dict[str, Any]) -> Any:
@@ -539,9 +553,11 @@ JOINT_FIELDS = {
 
 
 def joint_range() -> dict[str, tuple[int, int]]:
-    """The bounds of each joint field over the fitted cells."""
+    """The bounds of each joint field over the calibration cells and the held-out cells that
+    extend them (a joined cell does not: plan A6 rule 4)."""
     values: dict[str, list[int]] = {field: [] for field in JOINT_FIELDS}
-    for row in joint_cells():
+    rows = [row for row in joint_cells() if not row.get("joined")]
+    for row in rows + [row for row in held_cells() if row["extends"]]:
         counts = row["counts"]
         for field, key in JOINT_FIELDS.items():
             values[field].append(int(counts[key] if key in counts else counts["joint"][key]))

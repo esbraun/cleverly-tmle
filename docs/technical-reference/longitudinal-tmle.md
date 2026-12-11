@@ -4191,18 +4191,27 @@ intercept is then the least that keeps each four-worker tree, and each worker's 
 same floor. The cells are X167-F1's calibration (`rows/X167/fixes/F1/guard/cells.py`, records in
 `joint/cells.jsonl`): the X106 longitudinal law with censoring and ten folds, the default and a
 small network, 2,000 to 30,000 units, 3 to 8 nodes, one to four regimens, 20 to 400 baseline
-covariates, one or five networks, batch sizes 64 and 1,024, and one or four workers:
+covariates, one or five networks, batch sizes 64 and 1,024, and one or four workers. A held-out
+run (`joint/held.jsonl`, 32 cells off that grid: other node, regimen, network, fold and worker
+counts, the ensemble, the stacked initial fit, 100,000 and 300,000 units) then checked the
+constants; four cells missed a floor at the first constants (the 100,000-unit cell at 300
+covariates, the 300,000-unit cell, the default network at 300 covariates with the R1 learners and
+the small network's worker share at four workers), so they joined the fit once, which raised
+$c_{\text{res}}$, and every held-out cell meets its floors and the factor at the constants below.
+The held-out cells that never joined the fit extend the range: the three 100,000-unit cells at 100
+covariates (the small network, and the default network at one and four workers) take the units to
+100,000, and the one- and two-fold cells take the outer folds to 1 to 10:
 
 | constant | value |
 | --- | --- |
-| $c_{\text{torch}}$, bytes | 303,639,112 |
-| $c_{\text{torch,worker}}$, bytes | 23,970,308 |
+| $c_{\text{torch}}$, bytes | 294,949,719 |
+| $c_{\text{torch,worker}}$, bytes | 15,281,033 |
 | $c_{\text{act}}$ | 1.69 |
-| $c_{\text{res}}$ | 3.69 |
+| $c_{\text{res}}$ | 8.28 |
 
 | range | value |
 | --- | --- |
-| units | 2,000 to 30,000 |
+| units | 2,000 to 100,000 |
 | nodes | 3 to 8 |
 | regimens | 1 to 4 |
 | stored values per row | 136 to 1,467 |
@@ -4212,12 +4221,12 @@ covariates, one or five networks, batch sizes 64 and 1,024, and one or four work
 | attention heads | 2 to 4 |
 | feed-forward width | 16 to 64 |
 | layers | 1 to 2 |
-| outer folds | 10 |
+| outer folds | 1 to 10 |
 
 With the margin, the joint phase reads 1.10 to 2.98 times its peak and the whole call reads 1.14 to
-3.10 times its peak over the cells that bound it from above (a traced reading at four workers sees
+3.19 times its peak over the cells that bound it from above (a traced reading at four workers sees
 the parent's Python allocations only and counts as a floor). Without the joint terms the guard's
-estimate before the margin is 0.10 to 1.27 of the resident peak, so the guard without this term
+estimate before the margin is 0.10 to 1.91 of the resident peak, so the guard without this term
 would admit a joint fit at a budget its resident peak exceeds. A joint fit is inside the calibrated
 range when every field above is within its bounds, with one horizon, one repeat, no bootstrap, no
 refits, no user hook and the network as the initial fit (the cells never ran
@@ -4225,7 +4234,7 @@ refits, no user hook and the network as the initial fit (the cells never ran
 Because the cells measured the whole call, recursion included, a joint fit inside that box on the
 same plain setup (binary treatment, one cause, no working model, learned nodes, pooled stacks, drift
 correction or binned density, with or without censoring) is not also held to the recursion family's
-own box above. `tests/unit/test_longitudinal_memory_guard_joint.py` replays the records, holds the
+own box above. `tests/unit/test_longitudinal_memory_guard_joint.py` replays the records and the held-out cells, holds the
 parameter count against the network, and holds a traced fit whose token arrays the computed part
 covers.
 

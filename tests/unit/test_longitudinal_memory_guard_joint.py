@@ -70,21 +70,19 @@ def test_the_reference_quotes_the_joint_readings() -> None:
     assert not missing, missing
 
 
-def test_every_joint_cell_reads_between_its_floor_and_the_factor() -> None:
-    """The joint phase and the whole call, each over its own reading."""
-    for row in generate.joint_cells():
-        counts = generate.joint_counts(row)
-        phase = _memory_guard.MARGIN * _memory_guard.joint_bytes(counts) / row["joint"]
-        whole = _memory_guard.predicted_bytes(counts) / row["whole"]
-        floor = _floor(row) - 1e-9
-        assert phase >= floor and whole >= floor, (row["cell"], phase, whole)
-        if generate.joint_ceiling(row):
-            assert phase <= _memory_guard.FACTOR, (row["cell"], phase)
-            assert whole <= _memory_guard.FACTOR, (row["cell"], whole)
+def _between(row: dict[str, Any]) -> None:
+    counts = generate.joint_counts(row)
+    phase = _memory_guard.MARGIN * _memory_guard.joint_bytes(counts) / row["joint"]
+    whole = _memory_guard.predicted_bytes(counts) / row["whole"]
+    floor = _floor(row) - 1e-9
+    assert phase >= floor and whole >= floor, (row["cell"], phase, whole)
+    if generate.joint_ceiling(row):
+        assert phase <= _memory_guard.FACTOR, (row["cell"], phase)
+        assert whole <= _memory_guard.FACTOR, (row["cell"], whole)
 
 
-def test_each_worker_share_reads_at_least_the_resident_floor() -> None:
-    rows = [row for row in generate.joint_cells() if row.get("per_worker") is not None]
+def _worker_shares(rows: list[dict[str, Any]]) -> None:
+    rows = [row for row in rows if row.get("per_worker") is not None]
     assert rows
     c = _memory_guard.JOINT
     for row in rows:
@@ -94,6 +92,40 @@ def test_each_worker_share_reads_at_least_the_resident_floor() -> None:
         share = _memory_guard.WORKER_BYTES + c["torch_worker"] + one
         floor = _memory_guard.LEARNER_RESIDENT_FLOOR * row["per_worker"]
         assert _memory_guard.MARGIN * share >= floor - 1.0, row["cell"]
+
+
+def test_every_joint_cell_reads_between_its_floor_and_the_factor() -> None:
+    """The joint phase and the whole call, each over its own reading."""
+    for row in generate.joint_cells():
+        _between(row)
+
+
+def test_each_worker_share_reads_at_least_the_resident_floor() -> None:
+    _worker_shares(generate.joint_cells())
+
+
+def test_every_held_out_cell_reads_between_its_floor_and_the_factor() -> None:
+    """Plan A6 rules 1 and 2 on the held-out run, joined or not (rule 4 reads every held-out
+    cell again after the refit), with the worker share of the four-worker cells."""
+    rows = generate.held_cells()
+    assert len(rows) == 32 and sum(row["joined"] for row in rows) == 6
+    for row in rows:
+        _between(row)
+    _worker_shares(rows)
+
+
+def test_the_range_takes_no_joined_cell() -> None:
+    """A6 rule 4: a cell that joined the fit never extends the range, so the 300,000-unit cell
+    (joined) leaves 300,000 units outside it while the fresh 100,000-unit cells bring 100,000
+    in."""
+    rows = {row["cell"]: row for row in generate.held_cells()}
+    joined = rows["held-n300000-p100-T5-R2-tiny-rss"]
+    assert joined["joined"]
+    reason = _memory_guard.outside_range(generate.joint_counts(joined))
+    assert reason is not None and "300,000 units" in reason
+    for row in rows.values():
+        if row["extends"]:
+            assert _memory_guard.outside_range(generate.joint_counts(row)) is None, row["cell"]
 
 
 def test_dropping_the_joint_terms_reads_under_the_resident_peaks() -> None:
@@ -191,8 +223,11 @@ def _counts(**changes: Any) -> Any:
 
 
 def test_a_calibrated_joint_fit_is_in_range() -> None:
-    """The whole-call readings cover every record, so no record gets extrapolation text."""
+    """The whole-call readings cover every calibration record, so none gets extrapolation text
+    (a held-out cell that joined the fit may lie outside: it never widens the range)."""
     for row in generate.joint_cells():
+        if row.get("joined"):
+            continue
         assert _memory_guard.outside_range(generate.joint_counts(row)) is None, row["cell"]
 
 
@@ -262,8 +297,8 @@ def test_the_guard_reads_the_initial_fit(monkeypatch: pytest.MonkeyPatch, initia
 
 
 def test_a_fold_count_off_the_calibration_is_named() -> None:
-    reason = _memory_guard.outside_range(_counts(folds=2))
-    assert reason is not None and "2 folds with the joint learner" in reason
+    reason = _memory_guard.outside_range(_counts(folds=20))
+    assert reason is not None and "20 folds with the joint learner" in reason
 
 
 def test_the_preview_names_the_joint_networks(monkeypatch: pytest.MonkeyPatch) -> None:
