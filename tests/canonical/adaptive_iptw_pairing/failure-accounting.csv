@@ -34,4 +34,4 @@ equivalence,drtmle,pd_regimes_insample,ey_regime[s],1000,1,0.001,0.01,10,1,simil
 equivalence,drtmle,pd_regimes_insample,ey_regime[s],1000,1,0.001,0.01,10,1,rmse ratio,0.09999997034257624,0.09999099202025397,reference estimate = truth,True,True,within bound,-0.0009941474679869833,-0.0010333040429698814,0,1,,-0.001033304025008465
 equivalence,drtmle,pd_regimes_insample,ey_regime[s],1000,1,0.001,0.01,10,1,coverage difference,0.025,0.025,reference covered,True,True,within bound,-0.0009941474679869833,-0.0010333040429698814,0,1,,-0.001033304025008465
 equivalence,drtmle,pd_regimes_insample,ey_regime[s],1000,1,0.001,0.01,10,1,coverage superiority,0.0,0.0,reference covered,False,True,within bound,-0.0009941474679869833,-0.0010333040429698814,0,1,,-0.001033304025008465
-hook,drtmle,,,1000,1,,0.01,10,1,agreement (paired replicates),1.0,,,True,True,within bound,,,0,1,,
+hook,drtmle,,,1000,1,,0.01,10,1,agreement (paired replicates),6.0,,,False,False,complete case fails,,,0,1,,
