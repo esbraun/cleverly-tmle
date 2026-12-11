@@ -319,7 +319,11 @@ def _necessity(
                 requested=requested,
                 truth=positive["truth"],
                 estimate=longhand[stratum],
-                standard_error=float(result[name].std_error),
+                # The positive arm's reported standard error, read through
+                # ``reported_inference``: bit for bit ``std_error`` when inference is shown,
+                # and the plug-in diagnostic when a constant arm cell withholds it, where
+                # ``std_error`` raises.  The family gates on bias alone.
+                standard_error=positive["std_error"],
                 critical=CRITICAL,
             )
         )

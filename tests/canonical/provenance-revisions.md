@@ -1535,3 +1535,9 @@ arm's pointwise interval a Student t reference at the capped df and scales its v
   variance with the bare cross-validated variance. Under a leverage correction that scales the
   variance, the expected value is now that variance times the correction's multiplier. The check
   runs before any replicate and writes nothing.
+- `tests/studies/stratified_tmle_properties.py`: the `stratum_targeting_necessity` control read
+  `result[name].std_error`, which raises on a replicate whose stratum holds a constant arm
+  (`constant_arm_cell_plugin`; replicate 829 in stratum 2). It now takes the paired positive row's
+  reported standard error (`reported_inference`), which is the same number whenever inference is
+  shown and the plug-in diagnostic on the withheld row. The family gates on targeting displacement
+  alone, so no verdict reads the value it changes.
