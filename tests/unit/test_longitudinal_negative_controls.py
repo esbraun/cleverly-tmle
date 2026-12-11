@@ -450,3 +450,47 @@ def test_a_few_cluster_future_treatment_reads_the_t_reference() -> None:
     np.testing.assert_allclose(reading.statistic_pvalue, 2.0 * stats.t.sf(abs(z), 10), rtol=1e-10)
     # Mutation control: the normal tail the reading took before is smaller.
     assert reading.statistic_pvalue > 2.0 * stats.norm.sf(abs(z)) + 1e-4
+
+
+@pytest.mark.parametrize("effect", [0.5, 5.0])
+def test_a_large_future_treatment_reading_names_its_z(
+    fitted: Any, frame: pd.DataFrame, effect: float
+) -> None:
+    """X174-F2: on an asymmetric interval the z is the p-value's normal-equivalent, capped.
+
+    A2 moves the control by ``effect``. The control fit's interval is skew_t, so the reported
+    z inverts that interval and stops at the p-value floor (z ~ 8.03) however far the estimate
+    is. The detail says which z it prints, says when it sits at the cap, and prints the
+    estimate's distance from 0 in standard errors beside it, which keeps growing with the
+    effect.
+    """
+    from cleverly.inference.influence import _INVERSION_GRID
+
+    rng = np.random.default_rng(21)
+    control = frame["Y1"].to_numpy() + effect * frame["A2"].to_numpy() + rng.normal(size=len(frame))
+    reading = _run(fitted, tests=("future_treatment",), future_treatment_control=control)[
+        "future_treatment"
+    ]
+    detail = reading.detail
+    distance = reading.values[0] / reading.standard_errors[0]
+    at_floor = bool(reading.statistic_pvalue <= _INVERSION_GRID[0])
+    assert at_floor is (effect == 5.0)
+    if at_floor:
+        assert f"z = {reading.statistic:+.3g}, capped at the p-value floor" in detail
+        assert distance > 2.0 * reading.statistic
+    else:
+        assert f"z = {reading.statistic:+.3g}, the normal-equivalent z of the p-value" in detail
+    assert f"the estimate is {distance:+.3g} standard errors from 0" in detail
+    # Mutation control: the old wording read the capped z as the distance in standard errors.
+    assert f"z = {reading.statistic:+.3g} standard errors from 0" not in detail
+
+
+def test_a_symmetric_interval_prints_the_distance_as_its_z() -> None:
+    """X174-F2: on a symmetric interval the z is the distance itself, and the clause says so."""
+    from types import SimpleNamespace
+
+    from cleverly.validation.refute import _z_clause
+
+    estimate = SimpleNamespace(_mover_arms=lambda: None, _skew_reference=lambda: None)
+    clause = _z_clause(estimate, None, 12.5, unit="standard errors", reference="0")
+    assert clause == "z = +12.5 standard errors from 0"

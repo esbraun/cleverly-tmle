@@ -107,7 +107,7 @@ from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
 from ..exceptions import NO_ALTERNATIVE, CapabilityError, CleverlyError, Refusal, RefusalReason
 from ..inference.bootstrap import Resampling, _bootstrap_design
-from ..inference.influence import spread_name
+from ..inference.influence import _INVERSION_GRID, spread_name
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -5639,6 +5639,35 @@ def _future_treatment_fit(
     return fitter, point, rows, names, bounds, folds, swapped
 
 
+def _z_clause(estimate: Any, test: Any, z: float, *, unit: str, reference: str) -> str:
+    """The z of a control's own test of ``reference``, as a detail prints it (X174-F2).
+
+    On a symmetric interval the z is the estimate's distance from the reference in standard
+    errors. On an asymmetric one (``"mover"``, ``"skew_t"``) the test inverts the interval, so
+    its z is the normal-equivalent z of that p-value, ``Phi^-1(1 - p/2)``, and it stops at the
+    inversion grid's p-value floor. The clause names it as such, says when it sits at that
+    floor, and prints the distance in standard errors on the inference scale beside it.
+    """
+    asymmetric = estimate._mover_arms() is not None or estimate._skew_reference() is not None
+    if not asymmetric or not np.isfinite(z):
+        return f"z = {z:+.3g} {unit} from {reference}"
+    std_error = float(estimate._plugin_std_error())
+    distance = (
+        (float(estimate.inference_value) - float(test.null_inference_value)) / std_error
+        if std_error > 0
+        else float("nan")
+    )
+    at_floor = float(test.pvalue) <= float(_INVERSION_GRID[0])
+    reading = (
+        f"z = {z:+.3g}, capped at the p-value floor of the test that inverts the asymmetric "
+        "interval"
+        if at_floor
+        else f"z = {z:+.3g}, the normal-equivalent z of the p-value that inverts the "
+        "asymmetric interval"
+    )
+    return f"{reading}; the estimate is {distance:+.3g} {unit} from {reference}"
+
+
 def _future_treatment_test(
     result: Any, *, estimand: str, original: float, control: Any, node: int, seed: int
 ) -> RefutationTest:
@@ -5670,8 +5699,9 @@ def _future_treatment_test(
         expectation="~ 0",
         passed=None,
         detail=(
-            f"the control moves by {value:+.5g} with the treatment at node {node} (z = "
-            f"{z:+.3g} standard errors from 0), adjusted for the {len(names)} column(s) of "
+            f"the control moves by {value:+.5g} with the treatment at node {node} ("
+            + _z_clause(estimate, test, z, unit="standard errors", reference="0")
+            + f"), adjusted for the {len(names)} column(s) of "
             f"that treatment's declared history on {int(rows.sum())} units at risk, "
             f"{'cross-fitted in ' + str(folds) + ' folds' if cross_fit else 'fitted in sample'}"
             + _learner_clause(fitter.outcome_learner, str(point.family), swapped=swapped)
@@ -7412,8 +7442,15 @@ def _refute_fit(
                             "the adjustment set determines the control and the test reads "
                             "nothing"
                             if degenerate
-                            else f"(z = {z:+.3g} {unit} from the no-effect value "
-                            f"{no_effect_null:g})"
+                            else "("
+                            + _z_clause(
+                                refitted[estimand],
+                                test,
+                                z,
+                                unit=unit,
+                                reference=f"the no-effect value {no_effect_null:g}",
+                            )
+                            + ")"
                         )
                         + _control_learner_clause(
                             estimator, control_estimator, replacement, structural=structural

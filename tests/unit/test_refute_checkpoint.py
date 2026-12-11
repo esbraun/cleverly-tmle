@@ -11,6 +11,9 @@ Every comparison goes through a bitwise field walk (``_refute_checkpoint_support
 - W4 without the keywords the tests equal the loop G3 replaced, and nothing is written.
 - W5 the facade's cache ignores the two keywords, and a fully loaded resume stays pinned.
 - W6 the progress records, W7 a leftover temporary file, W8 exposure ranking, W9 the preview.
+- W10 the shared-generator tests (placebo, subset, random_common_cause; X174-F1): a resume
+  equals the uninterrupted call, refits only the missing draws, and refuses a draw stored from
+  another generator state.
 """
 
 from __future__ import annotations
