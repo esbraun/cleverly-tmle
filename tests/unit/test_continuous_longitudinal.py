@@ -1172,14 +1172,20 @@ def _traced_guard_fit(
     return peak, seen["memory"]
 
 
-def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyPatch) -> None:
-    """X171-F8: the nuisance phase's traced peak is within 1.5x of the guard's nuisance term.
+@pytest.mark.parametrize(("terms", "upper"), [("interaction", 1.5), ("treatment", 1.8)])
+def test_the_nuisance_term_bounds_the_nuisance_phase(
+    terms: str, upper: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X171-F8: the nuisance phase's traced peak is within a small factor of the guard's term.
 
     The fit stops at the targeting, after every hazard and treatment selection, at n 1,000 with
-    50 baseline columns and the interaction Cox design (the default library's widest), so the
-    hazard selection sets the peak.  A short warm-up fit first loads the lazy imports and caches,
-    which would otherwise add a run-order-dependent share to the peak.  Mutation control:
-    pricing the cells at four bytes falls below the peak, so the bound is not vacuous.
+    50 baseline columns.  With the interaction Cox design (the default library's widest) the
+    hazard selection sets the peak, and the term is within 1.5x of it.  With the narrow
+    treatment design the treatment selection sets the peak; its term prices up to a quarter more
+    block rows than the design while it builds, so the upper factor is wider (1.6 measured).  A short warm-up fit first
+    loads the lazy imports and caches, which would otherwise add a run-order-dependent share to
+    the peak.  Mutation control: pricing the cells at four bytes falls below the peak, so the
+    bound is not vacuous.
     """
     import tracemalloc
 
@@ -1194,7 +1200,7 @@ def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyP
     for k, name in enumerate(extra):
         frame[name] = values[ids, k]
     columns = {**CT_COLUMNS, "baseline": ["W1", "W2", *extra]}
-    library = [CoxHazard("interaction")]
+    library = [CoxHazard(terms)]
     seen: dict[str, Any] = {}
     shape = L.longitudinal_memory
 
@@ -1237,7 +1243,7 @@ def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyP
         unit_rows = _memory.F8 * 4 * seen["units"] * seen["targets"]
         return _memory.longitudinal_nuisance_bytes(**{k: seen[k] for k in counts}) + unit_rows
 
-    assert peak <= predicted() <= 1.5 * peak, (peak, predicted())
+    assert peak <= predicted() <= upper * peak, (peak, predicted())
     monkeypatch.setattr(_memory, "F8", 4)
     assert predicted() < peak
 

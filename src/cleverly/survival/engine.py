@@ -591,11 +591,11 @@ def _standardize(D: FloatArray) -> tuple[FloatArray, FloatArray]:
     scaler's own bound.  The numbers are the scaler's.
     """
     n, q = D.shape
-    if q < 2 or not D.flags.c_contiguous:
+    if n == 0 or q < 2 or not D.flags.c_contiguous:
         from sklearn.preprocessing import StandardScaler
 
         scaler = StandardScaler(copy=False).fit(D)
-        scaler.transform(D)
+        D[...] = scaler.transform(D)
         return scaler.mean_, scaler.scale_
     total = np.zeros(q)
     for lo in range(0, n, _SCALING_BLOCK):

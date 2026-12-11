@@ -118,8 +118,15 @@ class _DesignRows:
             rows, columns = key
             if columns != slice(None, 1):
                 raise TypeError("a design read by rows gives whole rows or the first column")
-            return self._first(np.asarray(rows))
-        return self._rows(np.asarray(key))
+            return self._first(self._integer_rows(rows))
+        return self._rows(self._integer_rows(key))
+
+    @staticmethod
+    def _integer_rows(key: Any) -> IntArray:
+        rows = np.asarray(key)
+        if rows.ndim != 1 or rows.dtype.kind not in "iu":
+            raise TypeError("a design read by rows is read with a 1-D array of integer rows")
+        return rows
 
 
 def _design_array(X: Any) -> Any:
@@ -317,7 +324,7 @@ def _tail_pieces(
     :func:`_tail_rows` does and keeps only the running sum each block hands on; a second pass
     remakes each block's product from its own rows and the kept running sum, in the same
     operations, so every value is the one :func:`_tail_rows` computes.  The pieces together
-    cover ``start`` in order; a block holds no start index yields nothing.
+    cover ``start`` in order; a block that holds no start index yields nothing.
     """
     n, q = rows.size, Z.shape[1]
     step = _block_rows(q)
@@ -342,7 +349,9 @@ def _tail_pieces(
         product = np.multiply(Z[rows[lo:hi]].T, weights[lo:hi], order="C")
         product[:, -1] += carry
         _reverse_running_sums(product)
-        piece = product[:, start[a:b] - lo].T
+        # C order is what keeps the readers' row sums those of the whole array; NumPy's fancy
+        # index already gives it, so this makes no copy unless a release changes that.
+        piece = np.ascontiguousarray(product[:, start[a:b] - lo].T)
         # Freed before the reader holds the piece, so a suspended reader keeps one block.
         del product
         yield piece

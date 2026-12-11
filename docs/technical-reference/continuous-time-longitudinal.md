@@ -325,9 +325,17 @@ steps per pass so that a rebuild serves more than one step.
 
 Before any learner the fit predicts two peaks, every node walked whole and every node streamed
 with no block kept (`longitudinal_memory`), and refuses when even the streamed peak exceeds
-`max_memory_bytes`. Otherwise it walks whole when that fits the budget, or the free memory where
-no budget is given, and keeps as many blocks as fit beside the streamed peak. The prediction
-counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
+`max_memory_bytes`. Otherwise it walks whole when that fits the budget, and keeps as many blocks
+as fit beside the streamed peak. With no `max_memory_bytes` the budget is the smaller of 0.75 of
+the free memory and 2 GiB (the ceiling alone where the platform reports no memory), never less
+than the streamed peak: the ceiling bounds the cache only and refuses nothing, and the refusal
+names it. The nuisance phase, the hazard and treatment selections before the walk, has its own
+term (`longitudinal_nuisance_bytes`): the larger of a hazard selection (its Cox design, the
+standardized copy and one streaming block) and the treatment selection (one design of the visits
+and its blocks), beside the data's columns and the fitted models' kept rows;
+`test_the_nuisance_term_bounds_the_nuisance_phase` checks that it bounds the phase's traced peak
+within 1.5 times with the interaction design and 1.8 times with the treatment design. The
+prediction counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
 censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
 plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
 and hazard, its bound before the strata are known, so the guard can be pessimistic for it.
