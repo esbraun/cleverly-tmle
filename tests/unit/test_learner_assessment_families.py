@@ -949,12 +949,16 @@ def test_cl_storage_keeps_every_decision_row_out_of_fold(cl_fit: Any) -> None:
     """3.6: one row per decision visit, its coded treatment, its outer fold and ``TX``."""
     rows = cl_fit.record.treatment_rows
     assert rows.p1.shape == rows.treatment.shape == rows.unit.shape == rows.visit.shape
-    assert rows.window.shape == (rows.p1.size, 6)
+    assert rows.window.shape == (rows.p1.size, 7)
     assert np.all((rows.p1 > 0.0) & (rows.p1 < 1.0))
-    # The window's previous-treatment column is zero at the first visit, and the visit-index
-    # column is the row's visit.
+    # The window's previous-treatment column holds the midpoint filler at the first visit, the
+    # visit-index column is the row's visit, and the last column is the first-visit indicator
+    # (X171-F7).
+    from cleverly.survival._longitudinal_nuisance import NO_PREVIOUS
+
     np.testing.assert_array_equal(rows.window[:, 4], rows.visit)
-    assert np.all(rows.window[rows.visit == 0, 3] == 0.0)
+    assert np.all(rows.window[rows.visit == 0, 3] == NO_PREVIOUS)
+    np.testing.assert_array_equal(rows.window[:, 6], (rows.visit == 0).astype(float))
     # Every unit decides at visit 0; a unit's rows come from one model, never its own fold's
     # training fit: two units in the same fold share the index, and the five folds all occur.
     assert np.unique(rows.unit[rows.visit == 0]).size == 200
