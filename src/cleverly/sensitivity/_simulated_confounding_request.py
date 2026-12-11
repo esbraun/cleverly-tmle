@@ -1102,11 +1102,15 @@ def _calibration_names(data: Any, benchmark_covariates: Any) -> tuple[str, ...]:
     if len(set(names)) != len(names):
         raise ValueError("benchmark_covariates contains duplicates")
     categorical = _categorical_names(data)
+    # A categorical copy is dropped indicator by indicator: key the pair by the caller's names.
+    sources = data.covariate_sources
+    twins = {
+        sources.get(copy, copy): sources.get(twin, twin) for copy, twin in data.duplicate_covariates
+    }
     for name in names:
         if not isinstance(name, str):
             raise TypeError("benchmark_covariates must contain only column names")
-        twin = dict(data.duplicate_covariates).get(name)
-        twin = None if twin is None else data.covariate_sources.get(twin, twin)
+        twin = twins.get(name)
         if twin is not None:
             raise ValueError(
                 f"benchmark covariate {name!r} was dropped at ingestion as an exact copy of "

@@ -1239,11 +1239,11 @@ class CausalData:
 
     @property
     def strata_covariates(self) -> tuple[str, ...]:
-        """The caller's names of the adjustment covariates that carry the strata.
+        """The strata names, then the caller's names of the retained covariates that carry them.
 
-        A stratum column names itself. A stratum column dropped from the adjustment set as an
-        exact duplicate is carried by the retained column it copies, so that column's name
-        is listed after it: the fit reads the stratum's values through the retained twin.
+        A stratum column dropped from the adjustment set as an exact duplicate is carried by
+        the retained column it copies: the fit reads the stratum's values through that twin,
+        so the twin's name follows the strata names.
         """
         sources = self.covariate_sources
         carried = (sources.get(name, name) for name in self.columns_carrying(self.strata_names))

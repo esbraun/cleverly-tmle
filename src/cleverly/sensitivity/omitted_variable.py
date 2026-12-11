@@ -4258,7 +4258,11 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
                 f"Name {sources[name]!r} to drop its whole encoded block"
             )
     kept = result.data.covariate_sources
-    twin_of = {name: kept.get(twin, twin) for name, twin in result.data.duplicate_covariates}
+    # A categorical copy is dropped indicator by indicator: key the pair by the caller's names.
+    twin_of = {
+        kept.get(name, name): kept.get(twin, twin)
+        for name, twin in result.data.duplicate_covariates
+    }
     for name in names:
         if name in twin_of:
             raise DataError(

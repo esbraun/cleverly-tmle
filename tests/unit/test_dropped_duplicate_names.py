@@ -29,6 +29,7 @@ from cleverly.methods import CollaborativeTMLEMethod
 from cleverly.sensitivity import ConfounderStrengthGrid
 from cleverly.validation.refute import (
     BootstrapMeasurementError,
+    _held_strata,
     _perturb_measurement_error,
     _validate_measurement_error_eligibility,
 )
@@ -190,9 +191,40 @@ def test_measurement_error_holds_the_twin_of_a_stratum() -> None:
     np.testing.assert_array_equal(moved.strata, data.strata)
     # Control: the other variable is perturbed.
     assert np.any(moved.covariates[:, w] != data.covariates[:, w])
+    # The report names the held twin among the strata variables.
+    assert _held_strata(data, declaration) == ("S",)
 
 
 def test_a_measurement_error_variable_of_the_copy_names_its_twin(ate: Any) -> None:
     declaration = BootstrapMeasurementError(variables=("copy",))
     with pytest.raises(CapabilityError, match=r"'copy' was dropped .* exact copy of 'W1'"):
         _validate_measurement_error_eligibility(ate, declaration, n_replicates=2)
+
+
+@pytest.fixture(scope="module")
+def categorical() -> Any:
+    rng = np.random.default_rng(1)
+    n = 600
+    c = rng.choice(["a", "b", "c"], n)
+    w = rng.normal(size=n)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    y = a + w + (c == "b") + rng.normal(size=n)
+    # ``C_copy`` repeats the categorical C, so ingestion drops its indicators one by one.
+    frame = pd.DataFrame({"C": c, "W": w, "C_copy": c, "A": a, "Y": y})
+    design = cv.PointTreatment(outcome="Y", treatment="A", adjustment=("C", "W", "C_copy"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        study = cv.CausalStudy(frame, design=design)
+        return study.estimate(cv.ATE(), cross_fit=False, **LEARNERS)
+
+
+def test_a_benchmark_of_a_categorical_copy_names_its_twin(categorical: Any) -> None:
+    # Mutation: keying the pairs by the dropped indicators reads 'C_copy' as unknown.
+    with pytest.raises(DataError, match=r"'C_copy' was dropped .* exact copy of 'C'"):
+        categorical.sensitivity.benchmark(covariates=["C_copy"])
+
+
+def test_a_calibration_covariate_of_a_categorical_copy_names_its_twin(categorical: Any) -> None:
+    grid = ConfounderStrengthGrid(treatment=(0.0, 0.5), outcome=(0.0, 0.5))
+    with pytest.raises(ValueError, match=r"'C_copy' was dropped .* exact copy of 'C'; name 'C'"):
+        categorical.sensitivity.simulated_confounding(grid=grid, benchmark_covariates=["C_copy"])

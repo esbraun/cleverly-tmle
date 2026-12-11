@@ -4152,13 +4152,13 @@ def _perturbed_variables(data: Any, declaration: BootstrapMeasurementError) -> t
     A stratum declared by a column dropped as an exact copy is held through its retained
     twin, which carries the same values.
     """
-    held = set(getattr(data, "strata_covariates", ()))
+    held = set(data.strata_covariates)
     return tuple(name for name in declaration.variables if name not in held)
 
 
 def _held_strata(data: Any, declaration: BootstrapMeasurementError) -> tuple[str, ...]:
     """Return the declared strata variables, which a point draw holds at recorded values."""
-    held = set(getattr(data, "strata_covariates", ()))
+    held = set(data.strata_covariates)
     return tuple(name for name in declaration.variables if name in held)
 
 
