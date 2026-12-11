@@ -604,6 +604,7 @@ def _standardize(D: FloatArray) -> tuple[FloatArray, FloatArray]:
             block = block.copy()
             block[0] += total
         total = block.sum(axis=0)
+    del block  # a copied block is not held beside the second pass's blocks
     centre = total / n
     correction, spread = np.zeros(q), np.zeros(q)
     for lo in range(0, n, _SCALING_BLOCK):
