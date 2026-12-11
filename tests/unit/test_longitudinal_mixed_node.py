@@ -781,6 +781,9 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("longitudinal/regimen.py", "_fitted_frame"): "mixed branch first, then the continuous one",
     ("longitudinal/regimen.py", "_resolve_mtp_node"): "mixed branch first",
     ("longitudinal/regimen.py", "_resolve_plan"): "a tilt at a mixed node is refused first",
+    ("longitudinal/sequential.py", "_arm_designs"): (
+        "reads levels only after node_kind(time) != 'categorical' returns early"
+    ),
     ("longitudinal/sequential.py", "_categorical_node"): "categorical node",
     ("longitudinal/sequential.py", "_check_policy_arm_support"): "categorical node guard",
     ("longitudinal/sequential.py", "_check_cell"): "categorical node guard",

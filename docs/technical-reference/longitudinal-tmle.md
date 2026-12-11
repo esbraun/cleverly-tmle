@@ -3997,7 +3997,10 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 A treatment or censoring node holds one read-only history design at the observed arms, and each
 regimen's design is built from it by row: the observed design with the regimen's arm columns
 written over its own, for the rows a fold fits or predicts (`PlanRows` in
-`cleverly.longitudinal.data`). The constants were fitted when every regimen held a whole design,
+`cleverly.longitudinal.data`). A categorical node whose plan draws the arm from a policy, as an
+`IPSI` tilt does, builds each arm's prediction design the same way on a full-history design: the
+node's design with its own indicators set to that arm, so the node holds one design rather than one
+per arm. The constants were fitted when every regimen held a whole design,
 so the $R p$ terms now over-count. Rechecked on 86 node-wise cells of the `ltmle`, `sdr`, `ipsi`,
 `hazard_one_node`, `hazard_backward` and `hazard_separable` families at 5,000 to 100,000 units, the
 prediction is 1.37 to 3.38 times the traced peak, under the factor 3.5 the refusal states, and no

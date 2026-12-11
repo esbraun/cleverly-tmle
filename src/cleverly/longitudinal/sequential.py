@@ -210,7 +210,7 @@ from ..utils.phases import (
     profiling,
 )
 from ._fit_cache import cached
-from .data import CovariateHistoryRows, HistoryRows, LongitudinalData, RegimenMasks
+from .data import CovariateHistoryRows, HistoryRows, LongitudinalData, PlanRows, RegimenMasks
 from .pooled_hazards import PooledCensoring, fit_pooled_censoring
 from .ratio_trim import RatioTrim, bound_implied
 from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
@@ -3929,6 +3929,29 @@ def _carried(policy: FloatArray, by_arm: FloatArray) -> FloatArray:
     return np.asarray(np.sum(policy * by_arm, axis=1), dtype=float)
 
 
+def _arm_designs(
+    data: LongitudinalData, plan: Plan, time: int, design: Design, levels: range
+) -> dict[str, FloatArray | PlanRows]:
+    """A policy node's per-arm prediction designs, keyed ``arm_{code}``.
+
+    At a categorical policy node of a full-history design, ``outcome_design(..., arm=code)``
+    is ``design`` with its trailing block (the current node's indicators) set to ``code``,
+    so each arm is a :class:`~cleverly.longitudinal.data.PlanRows` over the shared
+    ``design`` that builds only the rows a prediction asks for: the node holds one design rather
+    than ``1 + K`` (X137 part 4, audit finding X157-F6).  A mixed or continuous node, and a
+    Markov window design, build each arm's design whole as before.
+    """
+    if data.markov_order is not None or data.node_kind(time) != "categorical":
+        return {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
+    # A policy plan's design is built whole (``outcome_design``), never as covariate rows.
+    assert isinstance(design, np.ndarray)
+    width = len(data.treatment_levels[time - 1])
+    return {
+        f"arm_{code}": PlanRows(design, arm_indicators(np.full(data.n, float(code)), width))
+        for code in levels
+    }
+
+
 def _fit_node_regression(
     data: LongitudinalData,
     plan: Plan,
@@ -4006,9 +4029,7 @@ def _fit_node_regression(
     levels = range(plan.policy_at(time).shape[1] if policy_node else 0)
     continuous_node = policy_node and data.node_kind(time) != "categorical"
     predict_designs: dict[str, Design] = (
-        {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
-        if policy_node
-        else {"history": design}
+        dict(_arm_designs(data, plan, time, design, levels)) if policy_node else {"history": design}
     )
     if continuous_node:
         # A dose has no level to select the observed-arm prediction from, so it is
