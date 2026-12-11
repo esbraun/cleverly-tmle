@@ -762,5 +762,67 @@ def test_a_policy_node_holds_one_design_not_one_per_arm(monkeypatch: pytest.Monk
     by_row = run()
     monkeypatch.setattr(sequential, "_arm_designs", _whole_arm_designs)
     whole = run()
-    # Three arms: whole, the node holds three arm designs beside its own; by rows, none.
+    # Three arms: whole, the node holds three arm designs beside its own; the gap is those three.
     assert whole - by_row > 2.0, (by_row, whole)
+
+
+def test_a_bootstrap_replicates_policy_nodes_match_whole_arm_designs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The frequency-weighted bootstrap replicate keeps each policy node's arm designs across
+    # draws and reads a draw's distinct rows from them: by rows, every draw is the one the
+    # whole arm designs give, bit for bit.
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import estimator as longitudinal_estimator
+    from cleverly.longitudinal import frequency
+    from tests import discrete_law_longitudinal_horizon as law_
+    from tests import longitudinal_horizon_plans as plans_
+
+    horizon, levels = 3, 3
+    frame = law_.draw(horizon, levels, 900, 11, law_.L_R)
+    built: list[bool] = []
+    original = longitudinal_estimator._SequentialEstimator._frequency_replicate
+
+    def spy(self: Any, *args: Any, **kwargs: Any) -> Any:
+        replicate = original(self, *args, **kwargs)
+        built.append(replicate is not None)
+        return replicate
+
+    monkeypatch.setattr(longitudinal_estimator._SequentialEstimator, "_frequency_replicate", spy)
+
+    def fit() -> Any:
+        model = LTMLE(
+            plans_.regimens(("low", "high", "respond", "mix"), horizon, levels),
+            reference="low",
+            g_bounds=(1e-8, 1.0),
+            random_state=7,
+            n_folds=1,
+            n_bootstrap=4,
+            outcome_learner=GLM(),
+            pseudo_learner=GLM(),
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return model.fit(
+                frame,
+                **law_.roles(horizon, levels),
+                **law_.probability_columns(horizon, levels),
+            )
+
+    rows = frequency._arm_designs
+    nodes: list[int] = []
+
+    def counted(data: LongitudinalData, plan: Any, time: int, *args: Any) -> Any:
+        designs = rows(data, plan, time, *args)
+        nodes.append(sum(isinstance(source, PlanRows) for source in designs.values()))
+        return designs
+
+    monkeypatch.setattr(frequency, "_arm_designs", counted)
+    by_row = fit()
+    monkeypatch.setattr(frequency, "_arm_designs", _whole_arm_designs)
+    whole = fit()
+    assert built == [True, True], "the fit took the materialized refit"
+    assert nodes and all(count == levels for count in nodes), nodes
+    assert set(by_row.bootstrap.draws) == set(whole.bootstrap.draws)
+    for name, draws in by_row.bootstrap.draws.items():
+        assert np.array_equal(draws, whole.bootstrap.draws[name], equal_nan=True), name

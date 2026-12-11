@@ -3942,7 +3942,7 @@ def _arm_designs(
     At a categorical policy node of a full-history design, ``outcome_design(..., arm=code)``
     is ``design`` with its trailing block (the current node's indicators) set to ``code``,
     so each arm is a :class:`~cleverly.longitudinal.data.PlanRows` over the shared
-    ``design`` that builds the rows a prediction asks for: the node holds one design rather
+    ``design`` that builds only the rows a prediction asks for: the node holds one design rather
     than ``1 + K`` (X137 part 4, audit finding X157-F6).  A mixed or continuous node, and a
     Markov window design, build each arm's design whole as before.
     """

@@ -73,13 +73,14 @@ from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..estimators._nuisance import cross_fit_predictions
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
-from .data import LongitudinalData
+from .data import LongitudinalData, PlanRows
 from .regimen import Plan
 from .sdr import node_factors, partial_weights
 from .sequential import (
     _FILLER,
     _REGIMEN_ARM,
     Mechanism,
+    _arm_designs,
     _carried,
     _check_policy_arm_support,
     _clever_covariate,
@@ -264,7 +265,7 @@ class _Node:
     at_risk: BoolArray
     trained_on: BoolArray
     design: FloatArray
-    predict_designs: Mapping[str, FloatArray]
+    predict_designs: Mapping[str, FloatArray | PlanRows]
     #: The observed arm's code at a categorical policy node, ``None`` elsewhere.
     arm: IntArray | None
     policy: FloatArray | None
@@ -395,7 +396,7 @@ class FrequencyReplicate:
                 levels = range(plan.policy_at(time).shape[1] if policy_node else 0)
                 design = outcome_design(data, plan, time)
                 predict_designs = (
-                    {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
+                    _arm_designs(data, plan, time, design, levels)
                     if policy_node
                     else {"history": design}
                 )
@@ -555,7 +556,8 @@ class FrequencyReplicate:
                 Folds.single(response.size),
                 task=task,  # type: ignore[arg-type]
                 predict_designs={
-                    name: matrix[rows] for name, matrix in node.predict_designs.items()
+                    name: matrix.rows(rows) if isinstance(matrix, PlanRows) else matrix[rows]
+                    for name, matrix in node.predict_designs.items()
                 },
                 clip=clip,
                 constant_folds=[] if task == "classification" else None,
