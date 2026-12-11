@@ -616,6 +616,7 @@ def _serial_sentence(work: Any) -> str:
         )
     else:
         text = f"{head} on one core whatever the fit has, since its steps run in turn."
+    text = f"{text} {work.why}"
     return f"{text} {work.options}" if work.options else text
 
 
