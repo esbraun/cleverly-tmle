@@ -5222,6 +5222,13 @@ The test uses the outcome and treatment learners and the fold count of the fit. 
 and the learner rule of the negative-control outcome apply to the control. Its p-value is the
 control fit's own Wald test of 0, as for the negative-control outcome.
 
+On a `"mover"` or `"skew_t"` interval that test inverts the asymmetric interval, so its z is the
+normal-equivalent z of the p-value, `Phi^-1(1 - p/2)`, not the estimate over its standard error.
+The p-value stops at the inversion grid's floor of `1e-15`, so this z stops at about 8.03 however
+far the estimate lies. The detail of both control tests names that z, says when it sits at the
+floor, and prints the estimate's distance from the reference in standard errors beside it
+(X174-F2).
+
 The reading is valid only when `C` is measured before `A_{t+1}`, has no effect on `A_{t+1}`, and gets no feedback from `A_{t+1}`. The
 code cannot check this condition, so the report states it and stays at `L0`. `refute()` refuses
 these requests.
