@@ -62,6 +62,44 @@ def test_select_hazard_on_rows_is_bit_equal(monkeypatch) -> None:
     _same(plain.model, in_place.model)
 
 
+class _Counted(cox._DesignRows):
+    """An array read by rows, counting the rows each read builds."""
+
+    def __init__(self, X: np.ndarray) -> None:
+        self.X, self.shape, self.largest = X, X.shape, 0
+
+    def _rows(self, rows: np.ndarray) -> np.ndarray:
+        self.largest = max(self.largest, rows.size)
+        return self.X[rows]
+
+    def _first(self, rows: np.ndarray) -> np.ndarray:
+        return self.X[rows, :1]
+
+
+def test_select_hazard_on_rows_built_on_read_is_bit_equal(monkeypatch) -> None:
+    # X171-F8: the longitudinal segment design is read by rows, a block at a time; the
+    # selection is the one on the array, and no read builds more than a block of whole rows.
+    X, time, event, entry = _data()
+    rows = np.flatnonzero(np.arange(X.shape[0]) % 4 != 0)
+    folds = np.arange(rows.size) // 7 % 3
+    monkeypatch.setattr(cox, "_block_rows", lambda q: 53)
+    library = (CoxHazard("treatment"), CoxHazard("main"), CoxHazard("interaction"))
+    on_array = select_hazard(
+        library, X, time[rows], event[rows], folds, entry=entry[rows], rows=rows
+    )
+    source = _Counted(X)
+    on_read = select_hazard(
+        library, source, time[rows], event[rows], folds, entry=entry[rows], rows=rows
+    )
+    assert on_array.losses == on_read.losses
+    assert on_array.chosen == on_read.chosen
+    _same(on_array.model, on_read.model)
+    # "main" gathers its training rows whole; every other read is a block.
+    assert source.largest == rows.size
+    with pytest.raises(ValueError, match="rows="):
+        select_hazard(library, source, time, event, np.arange(X.shape[0]) % 3, entry=entry)
+
+
 @pytest.mark.parametrize("shape", [(1, 3), (5, 2), (1000, 7), (4097, 3)])
 def test_column_std_is_numpy_std(shape: tuple[int, int], monkeypatch) -> None:
     Z = np.random.default_rng(shape[0]).normal(3.0, 2.0, size=shape)

@@ -1461,7 +1461,8 @@ class _Fit:
         est, data = self.est, self.data
         last = est.horizons[-1]
         seg = nuisance.segments(data, cap, last)
-        X = nuisance.design(data, self.coded, seg.visit)
+        # The segment design's rows are built as the hazard fits read them (X171-F8).
+        X = nuisance.DesignRows(data, self.coded, seg.visit)
         delta = nuisance.shift(data)
         # Follow-up after the last target time is not read, so every nuisance is fitted on the
         # window up to it: a segment that runs past it ends there with no event. Read through,

@@ -61,7 +61,7 @@ from ..exceptions import DataError
 from ..learners._fitting import seed_unset
 from ._chunked import _LEARNER_LOCK
 from ._memory import CONTINUATION_CELLS
-from .cox import HazardSelection, _clone, select_hazard
+from .cox import HazardSelection, _clone, _DesignRows, select_hazard
 from .engine import PropensitySelection, _fit_propensity, _stratified_folds
 
 __all__ = [
@@ -249,6 +249,27 @@ def design(
             data, coded, visits[lo : lo + _DESIGN_BLOCK]
         )
     return out
+
+
+class DesignRows(_DesignRows):
+    """:func:`design` at ``visits``, its rows built when the hazard fits read them.
+
+    The hazard selections read a few thousand rows at a time, so the ``(R, p)`` segment design
+    is never held beside the fits' own arrays (X171-F8).  Every row is a copy of the
+    container's values, so a row read here equals the row of the built design.
+    """
+
+    def __init__(self, data: Any, coded: IntArray, visits: IntArray) -> None:
+        self.data, self.coded, self.visits = data, coded, np.asarray(visits)
+        self.shape = (self.visits.size, 1 + treatment_design(data, coded, self.visits[:0]).shape[1])
+
+    def _rows(self, rows: IntArray) -> FloatArray:
+        return design(self.data, self.coded, self.visits[rows])
+
+    def _first(self, rows: IntArray) -> FloatArray:
+        out = np.empty((rows.size, 1))
+        out[:, 0] = self.coded[self.visits[rows]]
+        return out
 
 
 def treatment_design(data: Any, coded: IntArray, visits: IntArray) -> FloatArray:
@@ -442,7 +463,7 @@ def visit_cap(
 
 def fit_hazard(
     library: Sequence[Any],
-    X: FloatArray,
+    X: FloatArray | _DesignRows,
     time: FloatArray,
     event: FloatArray,
     entry: FloatArray,
@@ -456,8 +477,8 @@ def fit_hazard(
     ----------
     library : sequence
         Hazard learners.
-    X : ndarray
-        ``(R, p)`` designs.
+    X : ndarray or DesignRows
+        ``(R, p)`` designs, or their rows built on read.
     time : ndarray
         ``(R,)`` stops.
     event : ndarray
