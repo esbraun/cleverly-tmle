@@ -443,6 +443,5 @@ A [separate study](method-evidence/dose-response-npcausal.md) pairs `DoseRespons
 npcausal `ctseff` on a law where the curve is a line, so both smoothed curves equal it. Its
 [validation grid row](method-evidence/validation-grid.md) and
 [results](method-evidence/dose-response-npcausal.md#results-of-the-declared-run) give the paired
-verdicts. One pair is red under `reporting`: at bandwidth 2 and dose 3.5 it is equivalent on its
-complete cases and unaccounted under the worst case of the failure accounting, owned by
-`X93-failure-worst-case` ([red cells](method-evidence/red-cells.md)).
+verdicts. All six pairs conclude equivalent, each surviving the worst case of the failure
+accounting for the six replications `ctseff` failed.

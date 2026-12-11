@@ -240,9 +240,10 @@ def test_every_committed_paired_verdict_follows_its_legs(
 def test_an_accounted_paired_verdict_needs_its_gate(
     tables: dict[str, dict[str, pd.DataFrame]],
 ) -> None:
-    # The witness that the gate branch above is not vacuous: a dose-response-npcausal row
-    # whose legs conclude equivalent is committed unaccounted, and only its gate explains it.
-    # Since the Fix-9 regeneration that row is h=2, a=3.5 (h=2, a=2.5 now survives the gate).
+    # The witness that the gate branch above is not vacuous.  No committed row is withdrawn by
+    # its gate since the dose-response-npcausal run after X158-F6 (its h=2, a=3.5 row, which the
+    # worst case withdrew on Fix-9's density, now survives it), so the witness breaks that
+    # row's real gate: the legs alone still conclude equivalent, and only the gate withdraws it.
     study = BY_SLUG["dose-response-npcausal"]
     frame = tables[study.slug]["equivalence"]
     row = next(row for row in frame.itertuples() if row.estimand == "dose_response[h=2,a=3.5]")
@@ -251,12 +252,17 @@ def test_an_accounted_paired_verdict_needs_its_gate(
     gate = failures.cell_gates(tables[study.slug]["accounting"], "equivalence")[
         (str(row.scenario), str(row.estimand))
     ]
-    assert gate == (False, failures.WORST_CASE_FAILS)
+    assert gate[0], gate
     assert failures.accounted_conclusion(legs.conclusion, equivalent=True, gate=gate) == (
+        "equivalent",
+        True,
+    )
+    assert (bool(row.passed), str(row.comparison_conclusion)) == (True, "equivalent")
+    broken = (False, failures.WORST_CASE_FAILS)
+    assert failures.accounted_conclusion(legs.conclusion, equivalent=True, gate=broken) == (
         failures.UNACCOUNTED,
         False,
     )
-    assert (bool(row.passed), str(row.comparison_conclusion)) == (False, failures.UNACCOUNTED)
 
 
 # --- the published page ---------------------------------------------------------------------
