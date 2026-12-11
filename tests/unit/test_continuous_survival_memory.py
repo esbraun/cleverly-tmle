@@ -434,8 +434,13 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
     if covariates >= 20:
         # The Cox design dominates; at narrower designs the per-row vectors, counted at their
         # largest, take the slack.  The fitted models' baselines are all held only at the
-        # phase's end, after its peak, so the tightness reads the jobs' term.
-        assert term <= 1.25 * grown
+        # phase's end, after its peak, so the tightness reads the jobs' term.  X171-F8 streams
+        # the Cox event-time means (``cox._zbar_blocks``), so the fit no longer holds its
+        # (events, d) mean array: the growth fell from 8,225,007 to 7,302,708 bytes at 60
+        # covariates and from 2,118,009 to 1,919,088 cross-fitted at 20 (term 10,208,000 and
+        # 2,582,560; ratios 1.24 and 1.22 before, 1.40 and 1.35 after).  The shared term is left
+        # as it was, a safe bound for every engine that uses it, and the tightness widens to 1.5.
+        assert term <= 1.5 * grown
         # Mutation controls: without the Cox fit's (n, d) design arrays the term misses what
         # the window grew by, and the (n, d, d) arrays the guard modelled before X139
         # overshoot it many times.
