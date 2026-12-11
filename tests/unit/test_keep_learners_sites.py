@@ -94,6 +94,10 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.survival.cox", "select_hazard.fitted"): _CONTINUOUS,
     ("cleverly.survival.engine", "_fit_propensity"): _CONTINUOUS,
     ("cleverly.survival.engine", "_fit_propensity_rows"): _CONTINUOUS,
+    ("cleverly.survival.engine", "_standardize"): (
+        "a StandardScaler fitted on a design in place of the scaler a continuous-time hazard or "
+        "propensity model would fit; the engine refuses keep_learners=True"
+    ),
     ("cleverly.survival.longitudinal", "_fit_continuation"): _CONTINUOUS,
     ("cleverly.validation._band_placebo", "prepare"): _CHECK,
     ("cleverly.validation._density_checks", "coverage_basis"): (
