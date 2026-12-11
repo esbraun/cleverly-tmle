@@ -973,3 +973,45 @@ def test_w10_progress_reports_the_default_tests(tmp_path: Path) -> None:
         for draw in range(1, SHARED_DRAWS + 1)
     ]
     assert support.walk(report) == support.walk(_shared_uninterrupted("longitudinal"))
+
+
+@pytest.mark.parametrize(
+    ("test", "after"),
+    # A seed-spread refit (draw count + index) and a second ladder rung (rung * count + draw).
+    [("random_common_cause", SHARED_DRAWS + 2), ("subset", SHARED_DRAWS + 2)],
+)
+def test_w10_a_resume_past_the_first_block_equals_the_uninterrupted_call(
+    test: str, after: int, tmp_path: Path
+) -> None:
+    case = "point, seed spread and a subset ladder"
+    resumed = _shared_stop_and_resume(case, tmp_path, test, after)
+    assert support.walk(resumed) == support.walk(_shared_uninterrupted(case))
+    assert len(list((tmp_path / test).glob("draw-*.json"))) == 2 * SHARED_DRAWS
+
+
+def _stopped_in_subset(directory: Path) -> tuple[Any, dict[str, Any], RefutationCheckpoint]:
+    result, arguments = _shared_arguments("longitudinal")
+    checkpoint = RefutationCheckpoint(directory)
+    with pytest.raises(support.Stop):
+        _quiet(
+            lambda: refute(
+                result, **arguments, checkpoint=checkpoint, progress=_stop_at("subset", 2)
+            )
+        )
+    return result, arguments, checkpoint
+
+
+def test_w10_a_changed_part_refuses_in_the_call_and_the_preview(tmp_path: Path) -> None:
+    result, arguments, checkpoint = _stopped_in_subset(tmp_path)
+    changed = {**arguments, "subset_fraction": 0.6}
+    message = _refusal(lambda: refute(result, **changed, checkpoint=checkpoint))
+    assert "holds draws of another subset request: its fractions" in message
+    assert _refusal(lambda: planned_refits(result, **changed, checkpoint=checkpoint)) == message
+
+
+def test_w10_a_reordered_request_names_the_shared_generator(tmp_path: Path) -> None:
+    result, arguments, checkpoint = _stopped_in_subset(tmp_path)
+    reordered = {**arguments, "tests": ("subset", "placebo", "random_common_cause")}
+    message = _refusal(lambda: refute(result, **reordered, checkpoint=checkpoint))
+    assert "stores draw 0 of subset from another generator state" in message
+    assert "their order" in message

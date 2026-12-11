@@ -752,11 +752,18 @@ class CheckpointSession:
         stored = self.checkpoint.load(name, replicate)
         if stored is None:
             return None
-        if isinstance(stored, SharedDraw) or int(stored.seed) != int(seed):
+        if isinstance(stored, SharedDraw):
             raise _refuse(
                 self.checkpoint.directory,
-                f"stores draw {replicate} of {name} at seed {getattr(stored, 'seed', None)}, and "
-                f"this call derives {seed}",
+                f"stores draw {replicate} of {name} from the shared generator, and this call "
+                f"derives it from seed {seed}",
+                "Use a fresh directory for this request.",
+            )
+        if int(stored.seed) != int(seed):
+            raise _refuse(
+                self.checkpoint.directory,
+                f"stores draw {replicate} of {name} at seed {stored.seed}, and this call "
+                f"derives {seed}",
                 "Use a fresh directory for this request.",
             )
         return stored
@@ -788,7 +795,9 @@ class CheckpointSession:
             raise _refuse(
                 self.checkpoint.directory,
                 f"stores draw {replicate} of {name} from another generator state than this "
-                "call reaches",
+                "call reaches. The placebo, subset and random_common_cause draws share one "
+                "generator, so the tests, their order and every request part of a test that "
+                "draws before this one must match the first call",
                 "Use a fresh directory for this request.",
             )
         return stored

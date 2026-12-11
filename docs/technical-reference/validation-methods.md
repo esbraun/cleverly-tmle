@@ -4132,7 +4132,7 @@ The directory's `request.json` records, on first use:
 | seeds | the resolved root seed and the fit's repeat seeds (a structural fit's fit seeds) |
 | estimates | every estimate and plug-in standard error, as `float.hex` |
 | request | the estimand |
-| per test | draw count; process and bands (generated tests); resolved resampling, and the declaration and rule (measurement error) |
+| per test | draw count; process and bands (generated tests); resolved resampling, and the declaration and rule (measurement error); the draw and bands (`placebo`), `noise_nodes` (`random_common_cause`) and the fractions (`subset`) |
 | library versions | `cleverly`, NumPy, SciPy and scikit-learn |
 | sampling | for a sampled call, the limit, the rule, the unit count and the sample seed, and `null` for an unsampled call; each stored test's part also records the sampled baseline's estimate and standard error |
 

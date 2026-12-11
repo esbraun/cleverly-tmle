@@ -494,3 +494,32 @@ def test_a_symmetric_interval_prints_the_distance_as_its_z() -> None:
     estimate = SimpleNamespace(_mover_arms=lambda: None, _skew_reference=lambda: None)
     clause = _z_clause(estimate, None, 12.5, unit="standard errors", reference="0")
     assert clause == "z = +12.5 standard errors from 0"
+
+
+def test_an_asymmetric_negative_control_reading_names_its_z(
+    fitted: Any, frame: pd.DataFrame
+) -> None:
+    """X174-F2: the negative-control detail names the inverted-interval z and the distance."""
+    rng = np.random.default_rng(23)
+    effect = 0.6 * (frame["A1"].to_numpy() + frame["A2"].to_numpy())
+    control = effect + rng.standard_exponential(size=len(frame))
+    reading = _run(
+        fitted,
+        tests=("negative_control_outcome",),
+        negative_control_outcome=control,
+        negative_control_learner=LinearRegression(),
+    )["negative_control_outcome"]
+    import re
+
+    z = reading.statistic
+    assert (
+        f"z = {z:+.3g}, the normal-equivalent z of the p-value" in reading.detail
+        or f"z = {z:+.3g}, capped at the p-value floor" in reading.detail
+    )
+    match = re.search(
+        r"the estimate is ([-+][0-9.e+-]+) standard errors from the no-effect value 0",
+        reading.detail,
+    )
+    assert match is not None
+    # The skewed control's interval is asymmetric, so the z is not the distance.
+    assert abs(float(match.group(1))) > abs(z) + 1.0
