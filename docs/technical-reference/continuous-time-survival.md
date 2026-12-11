@@ -980,13 +980,19 @@ rebuilds the first four columns from the code.
 | `bootstrap_interval="bca"` without `n_bootstrap=` | there are no replicates to read |
 | a hazard library of more than one member with a member that is not a `CoxHazard` | the cross-validated partial likelihood compares members over the same risk sets, which a stratified or nonparametric learner does not share ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)) |
 | a hazard library every member of which has a non-finite cross-validated loss | each member's coefficients run to a monotone-likelihood boundary on some training fold; add a penalized member |
+| a sample with no event, or with no unit in one of the two arms | every risk is zero by construction, or one arm has no data and no propensity can be fitted |
+| more cross-fitting folds than the largest event-code stratum holds units | a fold label past that count would hold no unit, so the split would have fewer folds than the record states |
+| a missing data column, or an empty `baseline` | the container names the missing column; the hazard and treatment models need at least one covariate |
+| `n_folds` (cross-fitted) or `learner_folds` not an integer of at least 2; `g_bounds` other than `"auto"` or a number strictly between 0 and 1; `tilt` other than `"all"` or `"factual"`; `step_size` not positive and finite; `tol` not `None` and not positive; a `max_iter` that is not a non-negative integer; an empty `hazard_library` or `censoring_library` | each is a setting with no meaning there; `None` takes the default library, and `max_iter=0` returns the initial estimate untargeted |
 
 The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
-underflowing received-arm survival, on a non-finite initial curve and on a library with no
-finite cross-validated loss read the drawn data, not the request, so they raise
-`DataError`, and a repeated-sampling study records such
-a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=` or
-`bootstrap_interval=` set wrongly raises `ValueError` at construction. The other rows raise
+underflowing received-arm survival, on a non-finite initial curve, on a library with no
+finite cross-validated loss, on a sample with no event or an empty arm, on the fold count and on
+a missing column read the drawn data, not the request, so they raise
+`DataError` before any nuisance is fitted, and a repeated-sampling study records such
+a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=`,
+`bootstrap_interval=`, an empty `baseline` or a setting in the last row set wrongly raises
+`ValueError` (at construction, or at fit for `baseline`). The other rows raise
 `CapabilityError`; a mixed hazard library does so at fit, when its selection runs.
 
 ## Evidence
