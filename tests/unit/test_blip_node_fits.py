@@ -9,6 +9,7 @@ rebuilds a panel, bit for bit, when a fit is read.
 from __future__ import annotations
 
 import gc
+import types
 import warnings
 import weakref
 from pathlib import Path
@@ -67,16 +68,34 @@ def result() -> BlipProjectionResult:
     return _fit()
 
 
+def _filled(cell: Any) -> bool:
+    """Whether a closure cell holds a value (an unassigned one raises on read)."""
+    try:
+        _ = cell.cell_contents
+    except ValueError:
+        return False
+    return True
+
+
 def _arrays(root: Any) -> list[np.ndarray]:
-    """Every ndarray reachable from ``root`` by ``gc.get_referents``."""
+    """Every ndarray that ``root`` holds, by ``gc.get_referents``.
+
+    The walk stops at a module, and reads a function's closure and defaults but not its
+    globals: through those it would reach every module, and with them any array another
+    test left alive in the process, which the result does not hold.
+    """
     seen: set[int] = set()
     found: list[np.ndarray] = []
     stack = [root]
     while stack:
         item = stack.pop()
-        if id(item) in seen or isinstance(item, type):
+        if id(item) in seen or isinstance(item, type | types.ModuleType):
             continue
         seen.add(id(item))
+        if isinstance(item, types.FunctionType):
+            stack.extend(cell.cell_contents for cell in item.__closure__ or () if _filled(cell))
+            stack.extend((*(item.__defaults__ or ()), *(item.__kwdefaults__ or {}).values()))
+            continue
         if isinstance(item, np.ndarray):
             found.append(item)
             if item.base is not None:

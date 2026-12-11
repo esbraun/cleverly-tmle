@@ -2247,5 +2247,7 @@ def test_cross_fitted_mediation_and_atmle_members_cut_within_folds(
     assert {t.mechanism for t in reading.tests} >= {"propensity", "compatibility"}
     assert seen and all(seen)
     seen.clear()
-    inverse_weight_calibration(_trial_fit("pooled", False, True))
+    # A fit of its own: the shared cached one may already hold its reading from another test,
+    # and a cached reading cuts no bin, so the spy would see nothing.
+    inverse_weight_calibration(_trial_fit.__wrapped__("pooled", False, True))
     assert seen and all(seen)
