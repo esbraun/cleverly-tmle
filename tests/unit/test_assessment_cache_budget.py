@@ -1077,7 +1077,11 @@ _DIRECT_FITS = {
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
     "study.py": (7, "fit time, including the mediation fit"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
-    "survival/engine.py": (3, "fit time and the refit truncation curve"),
+    "survival/engine.py": (
+        7,
+        "fit time, the refit truncation curve, the treatment fits on a row set and the"
+        " block-wise scaler moments",
+    ),
     "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),
     "survival/longitudinal.py": (1, "fit time; the engine refuses every refit"),
     "datasets/two_decisions.py": (
