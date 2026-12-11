@@ -1177,8 +1177,9 @@ def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyP
 
     The fit stops at the targeting, after every hazard and treatment selection, at n 1,000 with
     50 baseline columns and the interaction Cox design (the default library's widest), so the
-    hazard selection sets the peak.  Mutation control: pricing the hazard selection at one
-    design falls below the peak.
+    hazard selection sets the peak.  A short warm-up fit first loads the lazy imports and caches,
+    which would otherwise add a run-order-dependent share to the peak.  Mutation control:
+    pricing the cells at four bytes falls below the peak, so the bound is not vacuous.
     """
     import tracemalloc
 
@@ -1218,6 +1219,9 @@ def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyP
         visit_library=library,
         censoring_library=library,
     )
+    with warnings.catch_warnings(), pytest.raises(Stop):  # warm lazy imports and caches
+        warnings.simplefilter("ignore")
+        est.fit(frame[frame["id"] < 200], **columns)
     tracemalloc.start()
     try:
         start = tracemalloc.get_traced_memory()[0]
@@ -1234,7 +1238,7 @@ def test_the_nuisance_term_bounds_the_nuisance_phase(monkeypatch: pytest.MonkeyP
         return _memory.longitudinal_nuisance_bytes(**{k: seen[k] for k in counts}) + unit_rows
 
     assert peak <= predicted() <= 1.5 * peak, (peak, predicted())
-    monkeypatch.setattr(_memory, "LONGITUDINAL_HAZARD_COPIES", 1)
+    monkeypatch.setattr(_memory, "F8", 4)
     assert predicted() < peak
 
 
