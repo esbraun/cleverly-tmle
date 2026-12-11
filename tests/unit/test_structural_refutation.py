@@ -30,7 +30,7 @@ from cleverly.longitudinal import StructuralNestedMean
 from cleverly.validation import _interpretation, refute
 from cleverly.validation import _structural_refute as structural_refute
 from cleverly.validation.refute import refute_refusal
-from tests import discrete_law_structural as finite
+from tests.studies import structural_nested_mean_laws as snmm_laws
 
 BLIP = "blip[A1:1.0:intercept]"
 CONTRAST = "ate_regimen[never vs always]"
@@ -159,7 +159,7 @@ def _population_fit(law: pd.DataFrame, features: object = None) -> object:
         simultaneous=False,
         min_eigenvalue=0.0,
     )
-    with warnings.catch_warnings(), finite.population_fit(law, probability="weight"):
+    with warnings.catch_warnings(), snmm_laws.population_fit(law, probability="weight"):
         warnings.simplefilter("ignore")
         return estimator.fit(
             law,

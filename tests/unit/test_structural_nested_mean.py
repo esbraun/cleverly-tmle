@@ -50,6 +50,7 @@ from cleverly.longitudinal import structural as module
 from cleverly.longitudinal.structural import CELL_INFORMATION_FLOOR
 
 from .. import discrete_law_structural as laws
+from ..studies import structural_nested_mean_laws as snmm_laws
 from ._inference_status_support import assert_shows_interval
 from ._source_mutation import mutate
 
@@ -73,7 +74,7 @@ def _fit(
         **settings,
     }
     table = laws.frame(law)
-    with laws.population_fit(table):
+    with snmm_laws.population_fit(table):
         return StructuralNestedMean(regimens, blip_features=features, **settings).fit(
             table,
             outcome="Y",
