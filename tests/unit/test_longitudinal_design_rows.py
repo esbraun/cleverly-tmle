@@ -590,3 +590,177 @@ def test_a_treatment_node_holds_one_design_not_one_per_regimen(
     # design; materialised, one design per regimen besides.
     assert by_row < 3.0, (by_row, whole)
     assert whole - by_row > len(regimens) - 1, (by_row, whole)
+
+
+# --- A policy node's arm designs (X137 part 4, audit finding X157-F6) -------------------------
+#
+# At a categorical policy node the outcome regression predicts every arm, and each arm's design
+# is the node's own design with its trailing block (the current node's indicators) set to the
+# arm.  ``_arm_designs`` hands those as PlanRows over the shared design; the oracle below is the
+# whole ``outcome_design(..., arm=code)`` the node built before.
+
+
+def _ipsi_panel(levels: int) -> Any:
+    frame, _ = make_longitudinal(n=400, seed=0)
+    if levels == 2:
+        return frame
+    changed = {}
+    for column, step in (("A1", 5), ("A2", 7)):
+        values = frame[column].to_numpy(dtype=float).copy()
+        values[np.flatnonzero(~np.isnan(values))[::step]] = 2.0
+        changed[column] = values
+    return frame.assign(**changed)
+
+
+def _ipsi_tilts(levels: int) -> list[Any]:
+    from cleverly.interventions import Incremental
+
+    if levels == 2:
+        return [Incremental(1.0), Incremental(2.0)]
+    return [Incremental({0.0: 2.0, 1.0: 4.0, 2.0: 1.0})]
+
+
+def _ipsi_fit(levels: int) -> Any:
+    from cleverly.longitudinal import IPSI
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return IPSI(
+            _ipsi_tilts(levels),
+            outcome_learner=LinearRegression(),
+            pseudo_learner=LinearRegression(),
+            treatment_learner=_logit(),
+            censoring_learner=_logit(),
+            n_folds=3,
+            random_state=2,
+        ).fit(
+            _ipsi_panel(levels),
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        )
+
+
+def _whole_arm_designs(
+    data: LongitudinalData, plan: Any, time: int, design: np.ndarray, levels: range
+) -> dict[str, np.ndarray]:
+    """The old path: every arm's whole design."""
+    from cleverly.longitudinal.sequential import outcome_design
+
+    return {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+def test_a_policy_nodes_arm_rows_are_its_whole_arm_design(
+    levels: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.longitudinal import sequential
+
+    real = sequential._arm_designs
+    checked: list[str] = []
+
+    def oracle(
+        data: LongitudinalData, plan: Any, time: int, design: np.ndarray, levels: range
+    ) -> dict[str, Any]:
+        designs = real(data, plan, time, design, levels)
+        whole = _whole_arm_designs(data, plan, time, design, levels)
+        rng = np.random.default_rng(time)
+        for name, source in designs.items():
+            assert isinstance(source, PlanRows), name
+            for index in [*_indices(data.n), rng.random(data.n) < 0.5]:
+                expected = whole[name] if index is None else whole[name][index]
+                got = source.rows(index)
+                assert _same(got, expected), (time, name)
+                assert got.flags.c_contiguous == expected.flags.c_contiguous, (time, name)
+            checked.append(name)
+        return designs
+
+    monkeypatch.setattr(sequential, "_arm_designs", oracle)
+    _ipsi_fit(levels)
+    # Both nodes are tilt nodes, every regimen's regression predicts each arm.
+    assert {f"arm_{code}" for code in range(levels)} <= set(checked)
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+def test_an_ipsi_fit_is_unchanged_when_each_arm_design_is_whole(
+    levels: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.longitudinal import sequential
+
+    by_row = _ipsi_fit(levels)
+    monkeypatch.setattr(sequential, "_arm_designs", _whole_arm_designs)
+    _same_result(by_row, _ipsi_fit(levels))
+
+
+def test_an_arm_design_set_to_the_wrong_arm_moves_the_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control of the equivalence above: it sees an arm predicted at another arm's design."""
+    from cleverly.longitudinal import sequential
+
+    def swapped(
+        data: LongitudinalData, plan: Any, time: int, design: np.ndarray, levels: range
+    ) -> dict[str, np.ndarray]:
+        whole = _whole_arm_designs(data, plan, time, design, levels)
+        return {f"arm_{code}": whole[f"arm_{levels[-1 - code]}"] for code in levels}
+
+    reference = _ipsi_fit(2)
+    monkeypatch.setattr(sequential, "_arm_designs", swapped)
+    with pytest.raises(AssertionError):
+        _same_result(reference, _ipsi_fit(2))
+
+
+def test_a_policy_node_holds_one_design_not_one_per_arm(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.interventions import Incremental
+    from cleverly.longitudinal import IPSI, sequential
+
+    frame = _ipsi_panel(3)
+    frame = frame.loc[np.repeat(np.arange(len(frame)), 50)].reset_index(drop=True)
+    rng = np.random.default_rng(0)
+    extra = {f"X{k}": rng.normal(size=len(frame)) for k in range(48)}
+    frame = frame.assign(**extra)
+    roles = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W1", "W2", *extra],
+        "time_varying": [[], ["L2"]],
+        "censoring": ["C1", "C2"],
+    }
+    peaks: dict[str, float] = {}
+    real = sequential.cross_fit_predictions
+
+    def traced(*args: Any, **kwargs: Any) -> Any:
+        designs = kwargs.get("predict_designs", {})
+        if "arm_2" in designs and "node" not in peaks:
+            # The first policy node's outcome regression, at entry: its arm designs are live.
+            peaks["node"] = tracemalloc.get_traced_memory()[0] - peaks["start"]
+            peaks["width"] = float(args[1].nbytes)
+        return real(*args, **kwargs)
+
+    def run() -> float:
+        peaks.clear()
+        gc.collect()
+        tracemalloc.start()
+        peaks["start"] = tracemalloc.get_traced_memory()[0]
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                IPSI(
+                    [Incremental({0.0: 2.0, 1.0: 4.0, 2.0: 1.0})],
+                    outcome_learner=LinearRegression(),
+                    pseudo_learner=LinearRegression(),
+                    treatment_learner=_logit(),
+                    censoring_learner=_logit(),
+                    n_folds=2,
+                    random_state=1,
+                ).fit(frame, **roles)
+        finally:
+            tracemalloc.stop()
+        return peaks["node"] / peaks["width"]
+
+    monkeypatch.setattr(sequential, "cross_fit_predictions", traced)
+    by_row = run()
+    monkeypatch.setattr(sequential, "_arm_designs", _whole_arm_designs)
+    whole = run()
+    # Three arms: whole, the node holds three arm designs beside its own; by rows, none.
+    assert whole - by_row > 2.0, (by_row, whole)
