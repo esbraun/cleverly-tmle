@@ -502,8 +502,11 @@ last time point. The memory check before the fit counts them
 The default `"auto"` resolves once per fit to 0.01, or to a smaller value from about 3,700 effective
 rows, and the settings line prints the pair it chose. An `LTMLE` or `SDR` estimate whose bound clips
 many rows, or whose admitted weights rest on a few rows, reports no interval under the status
-`truncated_cumulative_plugin`. The rule was tuned for a single treatment decision, and no
-published study yet supports it over several time points.
+`truncated_cumulative_plugin`. The rule was tuned in the literature for a single treatment
+decision. `cleverly`'s own
+[simulation study](../technical-reference/method-evidence/cumulative-bound-rate.md) checks it over
+five time points on one family of simulated data, for `LTMLE` and `SDR`, and at 2,000 rows its
+intervals cover less often than the stated 95%.
 [Finite-sample choices](../technical-reference/longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
 states the rule, its source and both triggers.
 

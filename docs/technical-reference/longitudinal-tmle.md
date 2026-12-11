@@ -130,10 +130,15 @@ its units, not at the count of observed outcomes the paper would use.
 Use on a cumulative path probability is an extrapolation with no published rule behind it. The
 paper states that longitudinal use needs the constant tuned separately, and it gives no theorem
 for TMLE, nor for a cumulative $g$. R `ltmle` keeps the fixed `gbounds = c(0.01, 1)` on the
-cumulative probability. The evidence for the longitudinal rule is pending the check study
-`cumulative-bound-rate`, which is not yet registered. The two terms cross at an effective size of
-3,702.8, so up to 3,702 `"auto"` is exactly R `ltmle`'s default, and above it no R comparator
-exists.
+cumulative probability. The two terms cross at an effective size of 3,702.8, so up to 3,702
+`"auto"` is exactly R `ltmle`'s default, and above it no R comparator exists.
+
+The gated [rate-based cumulative bound study](method-evidence/cumulative-bound-rate.md) checks
+the rule on one five-node law family, for `LTMLE` and `SDR`, with no comparator. At 32,000 rows `"auto"` meets
+the coverage and SE-ratio lines that `(0.01, 1)` fails, at 8,000 it is non-inferior to
+`(0.01, 1)`, and where no scored cumulative probability falls below 0.01 the two agree bit for
+bit. The study does not derive the constant, its intervals under-cover at 2,000 rows, and an
+interval it shows is one the status did not flag, not one the study validated.
 
 The settings line prints the rule and the pair, for example `auto -> [0.008, 1]`, and every later use (`refit`, the bootstrap replicates, the
 truncation curve's fitted entry, derived contrasts) reads that resolved pair, never the rule.
