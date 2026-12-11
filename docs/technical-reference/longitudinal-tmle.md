@@ -2638,9 +2638,14 @@ of the later nodes' designs. A point-treatment fit refuses `hazard_pooling=`.
 Because every node's design is the same, the fit holds that one design and the grid times, and
 builds the stacked rows a learner is given or predicts at when it asks for them (`StackedRows` in
 `src/cleverly/longitudinal/pooled_hazards.py`). A cross-fitted fit gathers each fold's training
-rows in blocks, so it holds the training matrix once; a fit with one fold predicts at the whole
-stack, one design at a time. The rows and their order are those the stack held before, so every
-value is unchanged (`tests/unit/test_survival_memory.py`).
+rows in blocks, so it holds the training matrix once. Every fit predicts a stack in blocks of
+65,536 rows, so a fit with one fold never builds a whole stack either.
+
+Each block holds the stack's rows in its memory order. A learner whose numerical library runs one thread therefore returns
+exactly the whole-stack values. A library that splits rows among several threads by the row count
+can move a value in its last digit, the same change a different thread count makes
+(`src/cleverly/learners/_threads.py`). The rows and their order are those the stack held before
+(`tests/unit/test_survival_memory.py`).
 
 `tests/unit/test_hazard_pooled.py` holds the evidence for the cause hazards. It checks the
 stacked rows, the fold of each unit, the hazards against a hand-fit pooled regression, and a
@@ -3967,19 +3972,19 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 
 | count | `ltmle` | `ltmle_continuous` | `sdr` | `sdr_continuous` | `ipsi` | `hazard_one_node` | `hazard_backward` | `hazard_paths` | `hazard_separable` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| fixed, MiB | 0.329 |  | 1.02 |  | 0.364 | 0.161 | 0.847 | 0.206 | 14.9 |
-| $R S J$ | 2.05 | 10 | 18 | 11.4 | 17.4 | 0.00311 | 2.61 |  | 18.5 |
+| fixed, MiB | 0.329 |  | 1.02 |  | 0.364 | 0.161 | 0.847 | 0.206 | 0.512 |
+| $R S J$ | 2.05 | 10 | 18 | 11.4 | 17.4 | 0.00311 | 2.61 |  | 7.69 |
 | $R T$ | 3.79 |  |  |  |  |  |  | 13.6 |  |
 | $R T J$ |  |  |  |  |  | 5.8 | 9.53 | 25.3 |  |
-| $T$ |  |  |  |  |  | 28.8 |  |  | 73 |
+| $T$ |  |  |  |  |  | 28.8 |  |  | 44.9 |
 | $T J$ |  |  |  |  |  | 27.1 | 22.6 |  |  |
-| $R H J$ | 16 |  | 0.0886 |  | 1.98 | 1.01 |  | 1.01 | 12.8 |
-| $p$ | 4.61 |  | 4.7 |  | 7.33 | 1.98 | 3.37 | 3.89 |  |
+| $R H J$ | 16 |  | 0.0886 |  | 1.98 | 1.01 |  | 1.01 | 0.787 |
+| $p$ | 4.61 |  | 4.7 |  | 7.33 | 1.98 | 3.37 | 3.89 | 0.00216 |
 | $R p$ | 0.76 |  | 0.502 |  |  | 0.728 | 0.181 | 1.06 |  |
-| $T p$ |  | 1.22 |  |  |  | 0.613 | 1.63 | 0.168 | 0.707 |
+| $T p$ |  | 1.22 |  |  |  | 0.613 | 1.63 | 0.168 |  |
 | $1$ |  | 287 |  | 219 | 13.4 |  | 20.3 | 18.8 |  |
-| $F R T$ | 0.506 | 0.145 | 2.67 | 3.9 | 3.45 | 0.00134 | 2.27 | 0.00131 | 0.00203 |
-| $F T$ |  | 0.136 | 0.955 | 14.4 | 1.15 | 0.0043 |  |  |  |
+| $F R T$ | 0.506 | 0.145 | 2.67 | 3.9 | 3.45 | 0.00134 | 2.27 | 0.00131 |  |
+| $F T$ |  | 0.136 | 0.955 | 14.4 | 1.15 | 0.0043 |  |  | 0.00776 |
 | $T B$ |  | 2.49 |  |  |  |  |  |  |  |
 | $F T B$ |  |  |  | 3.86 |  |  |  |  |  |
 | $B^2$ |  | 0.485 |  | 0.508 |  |  |  |  |  |
@@ -3997,6 +4002,18 @@ so the $R p$ terms now over-count. Rechecked on 86 node-wise cells of the `ltmle
 `hazard_one_node`, `hazard_backward` and `hazard_separable` families at 5,000 to 100,000 units, the
 prediction is 1.37 to 3.38 times the traced peak, under the factor 3.5 the refusal states, and no
 constant changed.
+
+The separable walk then moved to row blocks: it holds its two hazard factors' coefficients and
+builds the hazards, scores and steps one block of rows at a time, bit for bit the full-panel
+result, so its peak fell by a factor of two to over four. The blocks cost time at small panels and
+save it at large ones: at 100 covariates a fit took 1.29 times as long at 100,000 units and 0.67
+times as long at 300,000. The `hazard_separable` constants above were then
+refitted on the same 98 fitted and 3 checked cells traced again on the row-blocked walk
+(`tests/diagnostics/x106_j2d_memory/separable/`, the part D grid and linear program with the
+same margin): the prediction reads 1.35 to 2.30 times the traced peak on the fitted cells and 1.38
+to 1.39 on the checked ones. The cells and their counts are unchanged, so the family's range is
+too. The band, parallel and fixture readings of [Accuracy](#accuracy) for this family were taken
+before the refit.
 
 `tests/diagnostics/x106_j2d_memory/generate.py` writes this table, the route families' table below,
 the two tables of [calibrated ranges](#calibrated-ranges) and the guard's literals from the
@@ -4198,7 +4215,7 @@ program:
 The outputs this section quotes are copied byte for byte into
 `tests/diagnostics/x106_j2d_memory/`: `rev9/` holds the J2d calibration's runs and `part_d/` the
 refit of the four continuous families described below, whose `fit.out` reads every family's
-cells against the shipped constants. `generate.py` there reads each quoted range from them, and
+cells against the shipped constants, except `hazard_separable`, refitted since on `separable/`. `generate.py` there reads each quoted range from them, and
 `tests/unit/test_longitudinal_memory_guard.py` checks this text against it.
 
 Over every fitted cell the margined draw reads 1.35 to 3.50 times the traced peak (3.50 on

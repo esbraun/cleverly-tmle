@@ -857,6 +857,49 @@ class ContinuousSurvivalTMLE:
         refused = treatment_learner_refusal(treatment_learner, cross_fit=cross_fit)
         if refused is not None:
             raise refused
+        # n_folds splits only a cross-fitted fit; an in-sample fit ignores it.
+        checked = (("n_folds", n_folds),) if cross_fit else ()
+        for name, folds in (*checked, ("learner_folds", learner_folds)):
+            if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
+                raise ValueError(f"{name} is an integer of at least 2; got {folds!r}")
+        for name, library in (
+            ("hazard_library", hazard_library),
+            ("censoring_library", censoring_library),
+        ):
+            if library is not None and len(tuple(library)) == 0:
+                raise ValueError(
+                    f"{name} names at least one learner; pass None for the default library"
+                )
+        if g_bounds != "auto" and (
+            isinstance(g_bounds, (bool, str))
+            or not isinstance(g_bounds, (int, float, np.integer, np.floating))
+            or not 0.0 < float(g_bounds) < 1.0
+        ):
+            raise ValueError(
+                "g_bounds is 'auto' or a lower bound on the probability product "
+                f"pi(a | L) S_c(u- | a, L), strictly between 0 and 1; got {g_bounds!r}"
+            )
+        if tilt not in ("all", "factual"):
+            raise ValueError(f"tilt is 'all' or 'factual'; got {tilt!r}")
+        # max_iter=0 is a supported request: the initial estimate, with no targeting step.
+        if (
+            isinstance(max_iter, bool)
+            or not isinstance(max_iter, (int, np.integer))
+            or max_iter < 0
+        ):
+            raise ValueError(f"max_iter is a non-negative integer; got {max_iter!r}")
+        if (
+            isinstance(step_size, bool)
+            or not isinstance(step_size, (int, float, np.integer, np.floating))
+            or not (np.isfinite(step_size) and step_size > 0)
+        ):
+            raise ValueError(f"step_size is a positive finite number; got {step_size!r}")
+        if tol is not None and (
+            isinstance(tol, bool)
+            or not isinstance(tol, (int, float, np.integer, np.floating))
+            or not (np.isfinite(tol) and tol > 0)
+        ):
+            raise ValueError(f"tol is None or a positive finite number; got {tol!r}")
         self.horizons = times
         self.restricted_horizons = restricted
         self.arms = None if arms is None else dict(arms)
@@ -865,9 +908,9 @@ class ContinuousSurvivalTMLE:
         self.cross_fit = bool(cross_fit)
         self.n_folds = int(n_folds)
         self.learner_folds = int(learner_folds)
-        self.hazard_library = tuple(hazard_library) if hazard_library else default_library()
+        self.hazard_library = default_library() if hazard_library is None else tuple(hazard_library)
         self.censoring_library = (
-            tuple(censoring_library) if censoring_library else default_library()
+            default_library() if censoring_library is None else tuple(censoring_library)
         )
         self.treatment_learner = treatment_learner
         self.norm: Norm = norm
@@ -912,6 +955,11 @@ class ContinuousSurvivalTMLE:
     def _arms(self, treatment: Any) -> tuple[tuple[str, str], IntArray]:
         levels = list(dict.fromkeys(np.unique(treatment).tolist()))
         if self.arms is None:
+            if len(levels) < 2:
+                raise DataError(
+                    f"The treatment column holds one level ({levels[0]!r}) in this sample, so "
+                    "there is no second arm to contrast and no propensity to fit."
+                )
             if len(levels) != 2:
                 raise _gap(
                     f"The continuous-time engine takes a binary baseline treatment; the "
@@ -937,10 +985,21 @@ class ContinuousSurvivalTMLE:
             raise ValueError(f"reference {reference!r} is not one of the arms {names}")
         ordered = (reference, next(name for name in names if name != reference))
         coded = np.where(np.asarray(treatment) == labels[ordered[1]], 1, 0).astype(int)
+        for a in (0, 1):
+            if not np.any(coded == a):
+                raise DataError(
+                    f"No unit in this sample is in arm {ordered[a]!r}, so its risks have no "
+                    "data behind them and the propensity cannot be fitted."
+                )
         return ordered, coded
 
     def _causes(self, event: IntArray, declared: Mapping[int, str] | None = None) -> dict[int, str]:
         codes = sorted(int(c) for c in np.unique(event) if c != 0)
+        if not codes:
+            raise DataError(
+                "The sample has no event: every unit is censored, so every risk is zero by "
+                "construction and has no interval."
+            )
         declared = self.causes if declared is None else declared
         if declared is not None:
             missing = set(codes) - set(declared)
@@ -1021,7 +1080,17 @@ class ContinuousSurvivalTMLE:
         from ..utils.frames import as_frame, backend_of
         from .data import ContinuousSurvivalData
 
+        if isinstance(baseline, str):
+            raise ValueError("baseline names at least one covariate column, as a list")
+        baseline = list(baseline)
+        if not baseline:
+            raise ValueError("baseline names at least one covariate column, as a list")
         frame = as_frame(data)
+        named = (("time", time), ("event", event), ("treatment", treatment))
+        names = [*named, *(("baseline", name) for name in baseline)]
+        missing = [f"{role} {name!r}" for role, name in names if name not in frame.columns]
+        if missing:
+            raise DataError(f"the data have no column for {', '.join(missing)}")
         T = frame[time].to_numpy().astype(float)
         D_raw = frame[event].to_numpy().astype(float)
         if not np.all(np.isfinite(T)) or np.any(T <= 0):
@@ -1702,6 +1771,15 @@ class ContinuousSurvivalTMLE:
                 raise ValueError("an in-sample fit takes one frozen fold label")
             n_folds = int(np.unique(folds).size) if self.cross_fit else 1
         elif self.cross_fit:
+            # A fold label past the largest event-code stratum would hold no unit, so the split
+            # would silently have fewer folds than the record states.
+            largest = int(np.bincount(D).max())
+            if self.n_folds > largest:
+                raise DataError(
+                    f"n_folds={self.n_folds} folds stratified by event code need at least that "
+                    f"many units of one code; the largest code holds {largest}. Choose "
+                    f"n_folds <= {largest}."
+                )
             folds = _stratified_folds(D, self.n_folds, rng)
             n_folds = self.n_folds
         else:

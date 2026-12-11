@@ -188,8 +188,8 @@ def test_ma_retention_at_the_shifted_dose_is_caught(
     """
     monkeypatch.setattr(sequential, "_x77_shifted_values", _shifted_values, raising=False)
     edit = (
-        "{plan.label: plan.values for plan in plans}",
-        "{plan.label: _x77_shifted_values(plan, data) for plan in plans}",
+        "HistoryRows(data, time, plan.values, include_current=True)",
+        "HistoryRows(data, time, _x77_shifted_values(plan, data), include_current=True)",
     )
     mutate(monkeypatch, sequential, sequential, "_retention_factor", [edit])
     _caught(engine)
@@ -204,10 +204,10 @@ def test_mb_a_retention_design_without_the_current_dose_is_caught(
     Measured deviation: 36.2 on both engines.
     """
     edit = (
-        "columns.append(self.dose_block(t, codes))",
-        "columns.append(self.dose_block(t, codes) if t < time else np.zeros((self.n, 0)))",
+        "yield self.dose_block(t, codes)",
+        "yield self.dose_block(t, codes) if t < time else np.zeros((len(codes), 0))",
     )
-    mutate(monkeypatch, data_module, LongitudinalData, "_arm_columns", [edit])
+    mutate(monkeypatch, data_module, LongitudinalData, "_arm_blocks", [edit])
     _caught(engine)
 
 

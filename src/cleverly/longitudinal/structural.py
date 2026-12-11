@@ -63,7 +63,7 @@ from .._typing import FloatArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
-from ..estimators._nuisance import cross_fit_predictions
+from ..estimators._nuisance import Design, cross_fit_predictions
 from ..exceptions import (
     CapabilityError,
     DataError,
@@ -130,7 +130,8 @@ from ._blip_features import (
     _product,
     _reads_covariate,
 )
-from .data import LongitudinalData, Repeated
+from ._fit_cache import fit_cache
+from .data import HistoryRows, LongitudinalData, Repeated
 from .estimator import LTMLE, _reference_df, refuse_unsupported
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
@@ -163,6 +164,21 @@ RANK_FLOOR = 1e-6
 
 #: The name of the reference-level mean in a result.
 REFERENCE_NAME = "ey_reference"
+
+#: The least information, in rows' worth, that every identifying cell contrast of a discrete
+#: node must carry, below which the fit refuses before any learner
+#: (:func:`_refuse_weak_cells`).  A cell's information on the contrast of level ``l`` against
+#: the reference is ``1 / (phi_c kron e_l)' J^{-1} (phi_c kron e_l)``, with ``J`` the
+#: g-estimation Jacobian of a propensity saturated in the cells.  For a lopsided cell of a
+#: binary node it is about the cell's minority count, and for a balanced one about half of it.
+#: It is a constant and not a keyword: a floor a fit could lower would let the fit buy its
+#: interval.
+CELL_INFORMATION_FLOOR = 5
+
+#: Whether a fit enforces :data:`CELL_INFORMATION_FLOOR`.  A private hook for the study that
+#: calibrates the floor, which must fit below it; the cell rule and the training-fold check
+#: run either way.  Nothing in the package sets it.
+_ENFORCE_CELL_FLOOR = True
 
 #: The kinds of reported parameter.
 _KINDS = ("blip", "reference", "level", "contrast")
@@ -286,21 +302,24 @@ def _z_observed(data: LongitudinalData, node: _Node) -> FloatArray:
 # --------------------------------------------------------------------------- nuisances
 
 
-def _outcome_design(data: LongitudinalData, time: int) -> FloatArray:
-    """The design of :math:`q_t`: the history :math:`H_t`."""
-    return _with_constant(data.history_design(time), data.n)
+def _treatment_design(data: LongitudinalData, time: int) -> Design:
+    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`.
+
+    Its own seam beside :func:`_history`, the design of :math:`q_t`, so a mutation control
+    can coarsen the treatment side alone.
+    """
+    return _history(data, time)
 
 
-def _treatment_design(data: LongitudinalData, time: int) -> FloatArray:
-    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`."""
-    return _with_constant(data.history_design(time), data.n)
+def _history(data: LongitudinalData, time: int) -> Design:
+    """:math:`H_t` as a row source, built for the rows a cross-fit asks for.
 
-
-def _with_constant(design: FloatArray, n: int) -> FloatArray:
-    """A design with a column, so a learner is never handed zero covariates."""
-    if design.shape[1]:
-        return design
-    return np.ones((n, 1))
+    A history with no column is a constant column, so a learner is never handed zero
+    covariates.
+    """
+    if data.history_width(time):
+        return HistoryRows(data, time)
+    return np.ones((data.n, 1))
 
 
 class _Learners:
@@ -430,7 +449,7 @@ def _regress(
     data: LongitudinalData,
     learners: _Learners,
     role: str,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     folds: Folds,
     n_jobs: int,
@@ -486,9 +505,7 @@ def _fit_nuisances(
     for t in range(1, len(nodes) + 1):
         with kept_as(nuisance="outcome", node=t):
             sink.q.append(
-                _regress(
-                    data, learners, "outcome", _outcome_design(data, t), y, folds, n_jobs, sink
-                )
+                _regress(data, learners, "outcome", _history(data, t), y, folds, n_jobs, sink)
             )
         design = _treatment_design(data, t)
         cache: dict[tuple[int, tuple[_Factor, ...], int], FloatArray] = {}
@@ -1074,8 +1091,10 @@ class StructuralNestedMean:
     positivity_margin : float, default=0.01
         The distance from 0 or 1 that the diagnostic share of extreme class probabilities
         counts, and the floor of the identification ratio below which the fit warns that a
-        coefficient is weakly identified.  It truncates nothing.  A feature whose rows never
-        take some level of its node is refused before any learner.
+        coefficient is weakly identified.  It truncates nothing, and it refuses nothing.  A
+        feature whose rows never take some level of its node is refused before any learner, and
+        so is a discrete node whose weakest cell contrast holds less information than
+        :data:`CELL_INFORMATION_FLOOR`, which no setting lowers.
     min_eigenvalue : float, default=1e-8
         The floor of the smallest standardized eigenvalue of each diagonal Jacobian block.
         A smaller block raises.
@@ -1129,6 +1148,13 @@ class StructuralNestedMean:
     snmm : The one-call form.
     cleverly.longitudinal.LTMLE : The nonparametric estimator of static regimen values.
     StructuralNestedMeanResult.check_model : The comparison with ``LTMLE``.
+
+    Notes
+    -----
+    Each cross-fit builds the history :math:`H_t` for the rows it asks for, so a fit holds one
+    node's history at a time rather than one design per node.  Building the rows on demand
+    gathers them from the baseline and the time-varying blocks, which made a fit 1.5 to 1.8
+    times slower than holding every history at 100,000 rows by 100 covariates.
 
     Examples
     --------
@@ -1338,9 +1364,11 @@ class StructuralNestedMean:
         reference = self._reference(regimens)
         self._refuse_reference_dose(prepared)
         _refuse_unsupported_levels(prepared, nodes)
+        _refuse_weak_cells(prepared, nodes)
         fit_seed = self._fit_seed()
         folds = self._folds(prepared, fit_seed)
         check_integrity(folds, cluster=prepared.cluster)
+        _refuse_unidentified_training_folds(prepared, nodes, folds)
         # No refusal of this estimator is a composition that the code computes and no study
         # covers, so the classification carries no condition: the label rests on the rows.
         classification = classify_structural_fit(
@@ -1358,7 +1386,9 @@ class StructuralNestedMean:
             random_state=fit_seed,
             regression=self.regression_learner,
         )
-        with keeping_draw(folds, self) as kept:
+        # One fit's scope: the panel's finite-block flags are scanned once for all its history
+        # fills (``LongitudinalData._finite_covariates``).
+        with keeping_draw(folds, self) as kept, fit_cache():
             nuisances = _fit_nuisances(prepared, nodes, learners, folds, self.n_jobs)
         stage = _build_stage(prepared, nodes, nuisances)
         eigenvalues = self._check_positivity(nodes, stage, prepared)
@@ -1537,7 +1567,10 @@ class StructuralNestedMean:
         The band-rank placebo of :func:`cleverly.validation.refute` calls this on each placebo
         panel before any refit. A placebo dose moves the observed range of a node, so a static
         dose or the reference dose 0 that lay inside the range of the fit can lie outside the
-        range of a placebo panel. The checks are those :meth:`fit` runs on the prepared panel.
+        range of a placebo panel. The checks are the declaration checks :meth:`fit` runs on the
+        prepared panel, plus the learner-free data checks on its levels and cells (the per-feature
+        count, the cell rule and the cell information floor). The training-fold check needs the
+        refit's split and runs in the refit.
 
         Parameters
         ----------
@@ -1550,11 +1583,14 @@ class StructuralNestedMean:
             If a static dose or the reference dose lies outside a node's observed range, or
             if the design is one this estimator refuses.
         DataError
-            If a static regimen assigns a value that is not a dose or a level.
+            If a static regimen assigns a value that is not a dose or a level, or if the panel's
+            levels or cells do not identify the blip or carry too little information.
         """
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
-        _parse_blip_features(prepared, self.blip_features)
+        nodes = _parse_blip_features(prepared, self.blip_features)
+        _refuse_unsupported_levels(prepared, nodes)
+        _refuse_weak_cells(prepared, nodes)
         _static_regimens(self.regimens, prepared)
         self._refuse_reference_dose(prepared)
 
@@ -2025,39 +2061,54 @@ def _level_text(data: LongitudinalData, time: int, code: int) -> str:
     return str(_level_labels(data, time)[code])
 
 
+def _node_rows(data: LongitudinalData, node: _Node) -> tuple[FloatArray, np.ndarray]:
+    """The level codes of a discrete node and its rows: present, with positive weight."""
+    w = np.asarray(data.weights, dtype=float)
+    codes = np.asarray(data.node_codes(node.time), dtype=float)
+    present = np.asarray(data.node_present(node.time), dtype=bool) & (w > 0.0)
+    return codes, present
+
+
 def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
     """Refuse a blip coefficient whose feature's rows never take some level of the node.
 
     Among the rows where a feature of node ``t`` is nonzero (and the weight positive), every
     level of the node's treatment, the reference included, must occur, or the treatment is
-    determined there and the coefficient of that feature is not identified (X165-F1).  The
-    standardized eigenvalue of :meth:`StructuralNestedMean._check_positivity` cannot see this:
+    determined there and the coefficient of that feature is not identified.  The standardized
+    eigenvalue of :meth:`StructuralNestedMean._check_positivity` cannot see this:
     standardizing removes the scale of a column whose residual vanishes on its support.  The
     count needs no learner, so it runs before the first nuisance fit.  A dose node has no
-    levels to count; the identification ratio's warning covers it.
+    levels to count; the identification ratio's warning covers it.  The refusal is a
+    :class:`~cleverly.exceptions.DataError` with the ``INVALID_DECLARATION`` code: it reads the
+    sample, not the declaration.
     """
-    w = np.asarray(data.weights, dtype=float)
     for node in nodes:
         if node.continuous:
             continue
-        codes = np.asarray(data.node_codes(node.time), dtype=float)
-        present = np.asarray(data.node_present(node.time), dtype=bool) & (w > 0.0)
-        for feature in node.features:
-            rows = present & (_product(data, feature.factors) != 0.0)
-            seen = set(np.unique(codes[rows]).astype(int).tolist())
-            missing = [code for code in range(node.n_levels) if code not in seen]
-            if not missing:
-                continue
-            where = "no row" if not feature.factors else f"no row with {feature.name} != 0"
-            levels = ", ".join(_level_text(data, node.time, code) for code in missing)
-            raise _invalid(
-                f"at node {node.time} ({node.treatment}) {where} takes the level(s) {levels}, "
-                f"so where the blip feature {feature.name!r} is nonzero the contrast against the "
-                "missing level(s) is not identified and the feature's coefficients are not "
-                "identified (positivity fails on the feature's rows).",
-                alternative="Drop the feature, merge treatment levels, or check positivity.",
-            )
-        _refuse_unidentified_cells(data, node, codes, present)
+        codes, present = _node_rows(data, node)
+        _refuse_unidentified_rows(data, node, codes, present)
+
+
+def _refuse_unidentified_rows(
+    data: LongitudinalData, node: _Node, codes: FloatArray, present: np.ndarray
+) -> None:
+    """Run the per-feature count and the cell rule of one discrete node on ``present``."""
+    for feature in node.features:
+        rows = present & (_product(data, feature.factors) != 0.0)
+        seen = set(np.unique(codes[rows]).astype(int).tolist())
+        missing = [code for code in range(node.n_levels) if code not in seen]
+        if not missing:
+            continue
+        where = "no row" if not feature.factors else f"no row with {feature.name} != 0"
+        levels = ", ".join(_level_text(data, node.time, code) for code in missing)
+        raise DataError(
+            f"at node {node.time} ({node.treatment}) {where} takes the level(s) {levels}, "
+            f"so where the blip feature {feature.name!r} is nonzero the contrast against the "
+            "missing level(s) is not identified and the feature's coefficients are not "
+            "identified (positivity fails on the feature's rows).",
+            alternative="Drop the feature, merge treatment levels, or check positivity.",
+        )
+    _refuse_unidentified_cells(data, node, codes, present)
 
 
 def _is_discrete_factor(data: LongitudinalData, factor: _Factor, rows: np.ndarray) -> bool:
@@ -2066,6 +2117,62 @@ def _is_discrete_factor(data: LongitudinalData, factor: _Factor, rows: np.ndarra
         return False
     values = _product(data, (factor,))[rows]
     return bool(np.all((values == 0.0) | (values == 1.0)))
+
+
+@dataclass(frozen=True)
+class _CellTable:
+    """The cells of a discrete node: the rows sharing one pattern of its 0/1 blip features.
+
+    Parameters
+    ----------
+    features : tuple of str
+        The features whose factors are all levels or indicators, in the node's order.
+    named : tuple of tuple of (int, str)
+        The column of ``cells`` and the name of each such feature other than the intercept.
+    cells : FloatArray
+        ``(C, p)``: the distinct patterns ``phi_c`` on the rows.
+    counts : FloatArray
+        ``(C, K)``: the Kish effective count ``(sum w)^2 / sum w^2`` of each cell's rows at
+        each level, 0 where the cell has no row at the level.  With equal weights it is the
+        row count.
+    """
+
+    features: tuple[str, ...]
+    named: tuple[tuple[int, str], ...]
+    cells: FloatArray
+    counts: FloatArray
+
+    def where(self, cell: int) -> str:
+        """The pattern of cell ``cell``, such as ``"A1 = 0, B = 1"``; empty for one cell."""
+        return ", ".join(f"{name} = {self.cells[cell, i]:g}" for i, name in self.named)
+
+
+def _cell_table(
+    data: LongitudinalData, node: _Node, codes: FloatArray, rows: np.ndarray
+) -> _CellTable | None:
+    """The cells of ``node`` on ``rows``; ``None`` with no row, no 0/1 feature or one level."""
+    discrete = [
+        f for f in node.features if all(_is_discrete_factor(data, g, rows) for g in f.factors)
+    ]
+    if not rows.any() or not discrete or node.n_levels < 2:
+        return None
+    phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
+    level = codes[rows].astype(int)
+    w = np.asarray(data.weights, dtype=float)[rows]
+    cells, cell_of = np.unique(phi, axis=0, return_inverse=True)
+    cell_of = np.asarray(cell_of).reshape(-1)
+    mass = np.zeros((len(cells), node.n_levels))
+    square = np.zeros_like(mass)
+    np.add.at(mass, (cell_of, level), w)
+    np.add.at(square, (cell_of, level), w**2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        counts = np.where(square > 0.0, mass**2 / square, 0.0)
+    return _CellTable(
+        features=tuple(f.name for f in discrete),
+        named=tuple((i, f.name) for i, f in enumerate(discrete) if f.factors),
+        cells=cells,
+        counts=counts,
+    )
 
 
 def _refuse_unidentified_cells(
@@ -2088,19 +2195,11 @@ def _refuse_unidentified_cells(
     joins no cell, and a continuous history variable that determines the treatment inside a
     cell is invisible here; the identification ratio's warning covers both.
     """
-    rows = present
-    discrete = [
-        f for f in node.features if all(_is_discrete_factor(data, g, rows) for g in f.factors)
-    ]
-    if not rows.any() or not discrete or node.n_levels < 2:
+    table = _cell_table(data, node, codes, present)
+    if table is None:
         return
-    phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
-    level = codes[rows].astype(int)
-    cells, cell_of = np.unique(phi, axis=0, return_inverse=True)
-    cell_of = np.asarray(cell_of).reshape(-1)
+    cells, counts = table.cells, table.counts
     k = node.n_levels
-    counts = np.zeros((len(cells), k))
-    np.add.at(counts, (cell_of, level), 1.0)
     takes = counts > 0.0
     rank = np.linalg.matrix_rank(cells)
 
@@ -2119,17 +2218,16 @@ def _refuse_unidentified_cells(
 
     if joint_rank(takes) == rank * (k - 1):
         return
-    named = [(i, f.name) for i, f in enumerate(discrete) if f.factors]
 
     def subject(c: int, quantifier: str) -> str:
-        where = ", ".join(f"{name} = {cells[c, i]:g}" for i, name in named)
+        where = table.where(c)
         return f"{quantifier} row with {where}" if where else f"{quantifier} row"
 
     def listed(clauses: list[str]) -> str:
         more = f"; and {len(clauses) - 3} more cells" if len(clauses) > 3 else ""
         return "; ".join(clauses[:3]) + more
 
-    features = [f.name for f in discrete]
+    features = list(table.features)
     for code in range(k):
         varies = takes[:, code] & (counts[:, code] < counts.sum(axis=1))
         rank_l = np.linalg.matrix_rank(cells[varies]) if varies.any() else 0
@@ -2148,7 +2246,7 @@ def _refuse_unidentified_cells(
             else f"{subject(c, 'every')} takes level {label}"
             for c in needed
         ]
-        raise _invalid(
+        raise DataError(
             f"at node {node.time} ({node.treatment}) {listed(clauses)}, so the cells where "
             f"level {label} varies do not identify every coefficient of the blip features "
             f"{features!r} (positivity fails on those rows).",
@@ -2156,25 +2254,187 @@ def _refuse_unidentified_cells(
         )
     full = joint_rank(takes)
     clauses = []
-    for c in np.flatnonzero(~takes.all(axis=1)):
+    for c in np.flatnonzero(~takes.all(axis=1)).tolist():
         widened = takes.copy()
         widened[c] = True
         if joint_rank(widened) > full:
             levels = " and ".join(
                 _level_text(data, node.time, s) for s in np.flatnonzero(takes[c]).tolist()
             )
-            where = ", ".join(f"{name} = {cells[c, i]:g}" for i, name in named)
+            where = table.where(c)
             clauses.append(
                 f"rows with {where} take only levels {levels}"
                 if where
                 else f"rows take only levels {levels}"
             )
-    raise _invalid(
+    raise DataError(
         f"at node {node.time} ({node.treatment}) {listed(clauses)}, so taken together the "
         f"levels each cell takes do not identify every coefficient of the blip features "
         f"{features!r} (positivity fails on those rows).",
         alternative="Drop the feature, merge treatment levels, or check positivity.",
     )
+
+
+def _cell_information(table: _CellTable) -> tuple[float, int, int]:
+    """The effective count ``k_eff`` of a node's cells, and the cell and level that attain it.
+
+    With ``n_{c,l}`` the effective count of cell ``c`` at level ``l``, ``n_c`` its sum over the
+    levels and ``p_c`` the cell's shares of the non-reference levels, the learner-free
+    information is ``J = sum_c n_c kron(phi_c phi_c', diag(p_c) - p_c p_c')``: the g-estimation
+    Jacobian when the propensity is saturated in the cells, the limit the learners approach.
+    ``k_eff = 1 / max_{c, l} v' J^+ v`` over the occurring cells and the non-reference levels,
+    with ``v = kron(phi_c, e_l)``: the rows' worth of information behind the least-informed
+    contrast of one level against the reference in one cell.  For a binary node a saturated
+    design's term is ``n_{c,1} n_{c,0} / n_c``.  An additive design reads the cells that
+    identify a joint cell through additivity, so one form covers both.  A ``J`` of less than
+    full rank on the cells' span (a design the cell rule refuses) reads 0.
+
+    Returns
+    -------
+    tuple of (float, int, int)
+        ``k_eff``, the row of ``table.cells`` and the level code that attain it.
+    """
+    cells, counts = table.cells, table.counts
+    k = counts.shape[1]
+    size = cells.shape[1] * (k - 1)
+    jacobian = np.zeros((size, size))
+    for phi, n in zip(cells, counts, strict=True):
+        total = float(n.sum())
+        share = n[1:] / total
+        jacobian += total * np.kron(np.outer(phi, phi), np.diag(share) - np.outer(share, share))
+    inverse = np.linalg.pinv(jacobian)
+    worst, attained = 0.0, (0, 1)
+    for c, phi in enumerate(cells):
+        for level in range(1, k):
+            unit = np.zeros(k - 1)
+            unit[level - 1] = 1.0
+            v = np.kron(phi, unit)
+            quadratic = float(v @ inverse @ v)
+            if quadratic > worst:
+                worst, attained = quadratic, (c, level)
+    full = int(np.linalg.matrix_rank(cells)) * (k - 1)
+    if not worst > 0.0 or np.linalg.matrix_rank(jacobian) < full:
+        return 0.0, *attained
+    return 1.0 / worst, *attained
+
+
+def _refuse_weak_cells(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
+    """Refuse a discrete node whose least-informed cell contrast is below the floor.
+
+    The cell rule asks that the cells identify the blip at all.  A cell contrast identified by
+    two or three rows still fits, but its interval covers far less often than stated: a
+    training fold that holds none of the rows separates, and one that holds a few leaves a
+    heavy-tailed standard error.  The fit therefore refuses, before any learner, a node whose
+    :func:`_cell_information` reads below :data:`CELL_INFORMATION_FLOOR`.  The counts are Kish
+    effective counts, so a cell of many rows that carry the weight of one reads about 1.  The
+    floor does not scale with ``n`` or the number of features: it is the information of each
+    cell's contrast.  A dose node and a feature with a continuous factor join no cell; the
+    identification ratio's warning covers them.
+    """
+    if not _ENFORCE_CELL_FLOOR:
+        return
+    for node in nodes:
+        if node.continuous:
+            continue
+        codes, present = _node_rows(data, node)
+        table = _cell_table(data, node, codes, present)
+        if table is None:
+            continue
+        value, cell, level = _cell_information(table)
+        if value >= CELL_INFORMATION_FLOOR:
+            continue
+        where = table.where(cell)
+        subject = f"the rows with {where}" if where else "the rows"
+        raise DataError(
+            f"at node {node.time} ({node.treatment}) {subject} hold about {value:.1f} rows' "
+            "worth of information on the contrast of level "
+            f"{_level_text(data, node.time, level)} against level "
+            f"{_level_text(data, node.time, 0)}; each cell needs at least "
+            f"{CELL_INFORMATION_FLOOR}, so the blip at node {node.time} is too weakly "
+            "identified for an interval.",
+            alternative="Drop the feature, merge treatment levels, or collect more data.",
+        )
+
+
+def _refuse_unidentified_training_folds(
+    data: LongitudinalData, nodes: Sequence[_Node], folds: Folds
+) -> None:
+    """Refuse a split whose training rows of some fold cannot identify a node's blip.
+
+    Each fold's nuisances are fitted on the other folds' rows.  When the rows that identify a
+    cell contrast all fall in one fold, its training rows hold none of them, and a
+    :class:`~cleverly.learners.GLM` treatment model separates there.  The per-feature count
+    and the cell rule run on the training rows of every fold, before any learner, and on a
+    refit's frozen split too.  A learner can still separate on its history design where every
+    cell varies, or inside its own inner folds; that failure stays the learner's.
+    """
+    if folds.is_single:
+        return
+    assignment = np.asarray(folds.assignment)
+    for node in nodes:
+        if node.continuous:
+            continue
+        codes, present = _node_rows(data, node)
+        for fold in range(folds.n_folds):
+            try:
+                _refuse_unidentified_rows(data, node, codes, present & (assignment != fold))
+            except DataError as error:
+                raise DataError(
+                    f"the training rows of fold {fold} (every row outside it) cannot identify "
+                    f"the blip at node {node.time} ({node.treatment}): the rows that identify "
+                    f"it all fall in fold {fold}, so its training fold cannot fit. On those "
+                    f"training rows, {error.refusal.condition}",
+                    alternative="Drop the feature, merge treatment levels, or collect more data.",
+                ) from error
+
+
+def _node_cell_information(
+    data: Any, blip_features: Mapping[Any, Any] | None = None, **columns: Any
+) -> dict[int, float]:
+    """The effective count ``k_eff`` of each discrete node with cells, as the floor reads it.
+
+    A private helper for the study that calibrates :data:`CELL_INFORMATION_FLOOR` and records
+    ``k_eff`` on every draw.  It runs no check and fits nothing.
+
+    Parameters
+    ----------
+    data : DataFrame or LongitudinalData
+        The data, as :meth:`StructuralNestedMean.fit` reads it.
+    blip_features : mapping or None, default=None
+        The blip features, as :class:`StructuralNestedMean` reads them.
+    **columns : Any
+        The column keywords of :meth:`StructuralNestedMean.fit`: ``outcome``, ``treatment``,
+        ``baseline``, ``time_varying``, ``weights`` and the rest.
+
+    Returns
+    -------
+    dict of int to float
+        ``k_eff`` keyed by node, counted from one.  A dose node, and a node with no 0/1
+        feature, has no entry.
+    """
+    from .estimator import _SequentialEstimator
+
+    settings: dict[str, Any] = {
+        "baseline": None,
+        "time_varying": None,
+        "censoring": None,
+        "id": None,
+        "weights": None,
+        "weights_type": "probability",
+        "weights_estimated": False,
+        "family": "auto",
+        **columns,
+    }
+    prepared = _SequentialEstimator._prepare(data, **settings)
+    out: dict[int, float] = {}
+    for node in _parse_blip_features(prepared, blip_features):
+        if node.continuous:
+            continue
+        codes, present = _node_rows(prepared, node)
+        table = _cell_table(prepared, node, codes, present)
+        if table is not None:
+            out[node.time] = _cell_information(table)[0]
+    return out
 
 
 def _identification_ratios(

@@ -25,4 +25,3 @@ The `moved` column says which results the change moves. The `owner` column names
 
 | manifest | sha256 | section | moved | owner |
 | --- | --- | --- | --- | --- |
-| `continuous_survival_bootstrap_cross_fitted` | `9042de45eca972207a81e97c2169bd8b22fd2dcdeb07b88e65b1933175fb99bf` | `continuous-survival-bootstrap-cross-fitted.md#continuous-time-survival-full-refit-bootstrap-cross-fitted` | every fit and every bootstrap refit (Fix-21) | fix 5 |

@@ -226,3 +226,70 @@ def test_an_eliminated_fit_keeps_the_declared_censoring() -> None:
     sub, rows = data.from_node(2)
     assert sub.retained is not None
     np.testing.assert_array_equal(sub.retained, data.retained[rows, 1:])
+
+
+def _weighted_censored_panel(markov_order: int | None) -> LongitudinalData:
+    """Four nodes, weights, and censoring after node 2 (``nan`` arms and covariates after it)."""
+    frame = _mk4(n=400, seed=3)
+    rng = np.random.default_rng(3)
+    stayed = rng.random(len(frame)) < 0.7
+    frame = frame.assign(
+        p=rng.uniform(0.5, 2.0, len(frame)),
+        C1=1.0,
+        C2=stayed.astype(float),
+        C3=np.where(stayed, 1.0, np.nan),
+        C4=np.where(stayed, 1.0, np.nan),
+    )
+    frame.loc[~stayed, ["L3", "A3", "L4", "A4", "Y"]] = np.nan
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        data = LongitudinalData.from_frame(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2", "A3", "A4"],
+            baseline=["W"],
+            time_varying=[["L1"], ["L2"], ["L3"], ["L4"]],
+            censoring=["C1", "C2", "C3", "C4"],
+            weights="p",
+        )
+    return data if markov_order is None else data.with_markov_order(markov_order)
+
+
+def _same(left: Any, right: Any) -> bool:
+    if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
+        return (
+            isinstance(left, np.ndarray)
+            and isinstance(right, np.ndarray)
+            and left.shape == right.shape
+            and left.dtype == right.dtype
+            and np.array_equal(left, right, equal_nan=left.dtype.kind == "f")
+        )
+    if isinstance(left, tuple) and isinstance(right, tuple):
+        return len(left) == len(right) and all(map(_same, left, right))
+    return bool(left == right)
+
+
+@pytest.mark.parametrize("markov_order", [None, 1])
+def test_the_sub_panel_is_the_subset_with_its_history_as_baseline(
+    markov_order: int | None,
+) -> None:
+    """Filled from the parent's rows, ``H_t`` and every field equal the subset's (X137 part 3).
+
+    The baseline is the subset's unwindowed history design, the later covariate blocks are the
+    subset's, and every field :meth:`LongitudinalData.subset` decides -- the renormalised
+    weights, ``markov_order`` and the rest -- is the subset's own.
+    """
+    data = _weighted_censored_panel(markov_order)
+    sub, rows = data.from_node(3)
+    reference = data.subset(rows)
+    assert (~rows).any(), "the witness needs a unit out of the sub-panel"
+    assert not np.allclose(data.weights[rows], reference.weights), "renormalisation shows"
+    baseline = reference.full_history_design(3)
+    assert sub.baseline.tobytes() == np.ascontiguousarray(baseline).tobytes()
+    assert sub.baseline.shape == baseline.shape
+    assert sub.baseline_names == reference.full_history_names(3)
+    assert all(map(_same, sub.time_varying[1:], reference.time_varying[3:]))
+    assert sub.time_varying_names[1:] == reference.time_varying_names[3:]
+    assert sub.markov_order == markov_order
+    for name in _FROM_NODE_KEPT:
+        assert _same(getattr(sub, name), getattr(reference, name)), name

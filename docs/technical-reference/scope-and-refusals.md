@@ -884,6 +884,7 @@ it. All but the last row raise before any learner.
 | `id=` | `implementation_gap`, [X51](../roadmap.md#x51-c-tmle-point-estimates-for-further-targets) | no clustered result, as point `CTMLE` |
 | `treatment_learner=`, `censoring_learner=`, `competing_learner=` or `pseudo_learner=` | `api_redirection` | the candidates are the paper's main-term models; `outcome_learner=` fits the hazards |
 | the settings of another strategy, `selection_inner_folds` other than 2, `selection_estimand=`, `loss="squared"`, `q_bounds=`, `density_bins=` or `ratio=` | `invalid_declaration` | no inner split; selection is per arm; the penalty is on the log-likelihood; the outcome is an event indicator |
+| `selection_folds=` that is not an integer of at least 2, `penalty=` that is not `True` or `False`, or a `selection_split=` whose fold count differs from `selection_folds=` | `MethodConfigurationError`, `invalid_declaration` | the message names the value to pass |
 | a node at which every eligible row is censored, at or before the last horizon | `invalid_declaration` | no one is at risk of the event there or later; set `horizons=` before it |
 | `truncation_curve()` and `simulated_confounding` on a fitted result, when called | `implementation_gap`, X62 | each replay would rerun the selection, and no study measures that |
 
