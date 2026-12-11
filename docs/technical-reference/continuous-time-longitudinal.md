@@ -52,11 +52,21 @@ verifies the first three.
 window of the last visit,
 
 $$
-x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k\bigr), \qquad A(s_{-1}) = 0,
+x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k,\ 1\{k = 0\}\bigr), \qquad A(s_{-1}) = \tfrac12,
 $$
 
 so the fit identifies $\psi$ when the law is window-Markov in this sense. This is a model
 restriction, stated in `ContinuousLongitudinalRecord.history_restriction`.
+
+A baseline visit has no previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
+and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
+($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
+columns, and a standardized column to its own negative, so every default library fits the same
+model whichever level sorts first. A supplied learner is invariant too when it is unpenalized or
+penalizes standardized main terms by a sign-invariant penalty; a penalized
+`CoxHazard("interaction")` is not, since its products with the treatment are not mapped to their
+own negatives. A filler at one code pools "no previous visit" with "previously at
+that level", and the estimates then depend on the coding (audit finding X171-F7).
 
 **Visit cap.** The fit models visits up to a cap $K^*_r$ per regime: the largest $K$ at which
 every outer training fold holds at least five units (`VISIT_CAP_MIN_FOLLOWERS`) that followed
@@ -168,11 +178,13 @@ take `entry=` for delayed entry. With `cross_fit=True` (the default) every nuisa
 of fold, with folds drawn per unit, so a unit's segment and visit rows share one outer fold and
 one label in each library's inner cross-validation.
 
-The baseline indicator $b$ gives the baseline treatment model coefficients of its own: without it,
+The default treatment model interacts the window's first-visit indicator $b = 1\{k = 0\}$ with
+$W$, $L(s_k)$ and $s_k$, which gives the baseline treatment model coefficients of its own: without it,
 one logistic model pooled over baseline and later visits is misspecified whenever the two mechanisms
 differ, and on the study's law CT that made the influence curve 7 to 8% wider than the Monte Carlo
 spread at every $n$ (`tests/canonical/continuous_time_longitudinal/pilot-diagnosis.md`). At baseline
-$A(s_{k-1})$, $k$ and $s_k$ are zero, so the unpenalized member equals two separate fits; the L1
+$A(s_{k-1})$ is the constant filler and $k$ is zero, so their interactions are left out, and the
+unpenalized member equals two separate fits; the L1
 members penalize the baseline's departure from the visit coefficients. With no visit among the
 training rows the design is $x_k$ alone, so the fit reduces to the baseline engine's. A supplied
 `treatment_learner` reads $x_k$ as it is.
@@ -220,15 +232,15 @@ The constants are read from the study's committed `floors.csv`, and
 
 | condition | supported when | constant |
 | --- | --- | --- |
-| nuisances | every library and learner is the default, cross-fitted, with the default settings (`norm`, `g_bounds`, `max_iter`, `step_size`, `tol`, `n_folds`, `learner_folds`, `alpha`) | `LONGITUDINAL_DEFAULTS` |
+| nuisances | cross-fitted, with the default settings (`norm`, `g_bounds`, `max_iter`, `step_size`, `tol`, `n_folds`, `learner_folds`, `alpha`); the learners are not read (see below) | `LONGITUDINAL_DEFAULTS` |
 | causes | two | `LONGITUDINAL_CAUSES` |
 | sample size | at least 1,000 units | `LONGITUDINAL_N` |
 | regimes | static levels or declared rules; every rule row passed | |
 | event share | between 9.2% and 24.4% of the units have an event of the estimate's cause by its time, the range of the gated rows' median shares | `LONGITUDINAL_EVENT_SHARE` |
 | sparsity | the relative SD of the influence-curve variance, `variance_rel_sd`, is at most 0.224, the largest median at which the gated rows pass | `LONGITUDINAL_REL_SD` |
 | followers | at least 49 units follow each regime of the estimate at every decision visit and are at risk at the last target time, the fewest any gated fit saw | `LONGITUDINAL_FOLLOWERS` |
-| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.178, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
-| weight floor | the floor raised at most 0.18% of the weighted cells at risk, the largest share any gated fit saw | `LONGITUDINAL_BOUNDED_SHARE` |
+| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.189, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
+| weight floor | the floor raised at most 0.19% of the weighted cells at risk, the largest share any gated fit saw | `LONGITUDINAL_BOUNDED_SHARE` |
 | jump bounds | the engine bounded no hazard jump and no visit jump | |
 
 Otherwise the estimate reads `experimental`, and the reason names every condition that fails. The
@@ -252,7 +264,7 @@ The diagnostics read `record` and refit nothing:
 | --- | --- | --- |
 | `diagnostics.support()` | `ContinuousLongitudinalSupport` | the weight floor and the share of followers' cells it raised (`bounded_share`), with the severity tiers of the point support report; the shares of node rows whose death or visit jump was bounded (`jump_bound_share`, `visit_bound_share`); each regime's $K^*_r$ (`caps`), its share past the cap at each target time (`past_cap_share`) and its followers at the last target time (`followers_at_last`) |
 | `diagnostics.score_equations()` | `ContinuousLongitudinalScores` | each target's final $\lvert P_n D^* \rvert / \hat\sigma$ against $s_n$, each node's score (`node_scores`) and its accepted steps |
-| `diagnostics.nuisance_models()` | `ContinuousLongitudinalNuisances` | each hazard's, the visit intensity's, the censoring hazard's and the treatment model's candidates, losses and choice; a cross-fitted fit records the first fold's |
+| `diagnostics.nuisance_models()` | `ContinuousLongitudinalNuisances` | each hazard's, the visit intensity's, the censoring hazard's and the treatment model's candidates, losses and choice; a cross-fitted fit records the first fold's. The [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members, read by `inverse_weight_calibration(result)` and the calibration check of `diagnostics.learners()`, test each decision visit's treatment model per regime and, per regime, the cumulative weight over the decision and censoring steps |
 | `diagnostics.influence()` | the influence report | the influence curves of the estimates |
 
 `validate()` runs the score, support and nuisance checks, and fails when a node walk stopped short of its cutoff. `validate()` and `assess()` run as on a continuous-time survival fit, because every kind's battery runs in the capability sweep; the items that would replay the fit (the refutation and the truncation curve) and the sensitivity rows name their refusals. The three report classes live in
@@ -304,7 +316,7 @@ and the tilt puts the clever covariate in the exponent.
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
 for every memory budget and, at an integer `threads_per_fit`, every `n_jobs`, which run the
-blocks on threads (`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
+blocks on threads (`test_continuous_longitudinal_memory.py::test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
 Cox model's per-row scale and baseline, and from each stratified learner's cell curves, rather
 than kept as `(c, M)` arrays per hazard; the continuation's grid hazards are evaluated in blocks
 of $2^{20}$ cells. A node's walk either holds the whole node (four node states: the fit, the
@@ -314,32 +326,35 @@ steps per pass so that a rebuild serves more than one step.
 
 Before any learner the fit predicts two peaks, every node walked whole and every node streamed
 with no block kept (`longitudinal_memory`), and refuses when even the streamed peak exceeds
-`max_memory_bytes`. Otherwise it walks whole when that fits the budget, or the free memory where
-no budget is given, and keeps as many blocks as fit beside the streamed peak. The prediction
-counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
+`max_memory_bytes`. Otherwise it walks whole when that fits the budget, and keeps as many blocks
+as fit beside the streamed peak. With no `max_memory_bytes` the budget is the smaller of 0.75 of
+the free memory and 2 GiB (the ceiling alone where the platform reports no memory), never less
+than the streamed peak: the ceiling bounds the cache only and refuses nothing, and the refusal
+names it.
+
+The nuisance phase, the hazard and treatment selections before the walk, has its own
+term (`longitudinal_nuisance_bytes`): the larger of a hazard selection (its Cox design, the
+standardized copy and one streaming block) and the treatment selection (one design of the visits
+and its blocks), beside the data's columns and the fitted models' kept rows;
+`test_the_nuisance_term_bounds_the_nuisance_phase` checks that it bounds the phase's traced peak
+within 1.5 times with the interaction design and 1.8 times with the treatment design. The
+prediction counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
 censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
 plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
 and hazard, its bound before the strata are known, so the guard can be pessimistic for it.
-`test_the_memory_guard_bounds_the_measured_peak` checks that the prediction bounds the traced
+`test_continuous_longitudinal_memory.py::test_the_memory_guard_bounds_the_measured_peak` checks that the prediction bounds the traced
 peak within 1.5 times, walked whole and streamed, with 2 and 50 covariates, and
 `test_each_kept_block_costs_what_the_guard_prices` checks the price of a kept block. A learner's
 own working memory is not counted.
 
 ## Evidence
 
-**Rerun pending.** The [study below](method-evidence/continuous-time-longitudinal.md) ran before
-the window fit of [Initial fits](#initial-fits), in which the censoring fit counted the end of
-follow-up at day 30 as censoring, so its numbers describe the earlier fit until its regeneration
-lands
-([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
-
 The registered study [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md)
 fits the default cross-fitted fit at n = 1,000 on one law, in continuous time and on whole days,
 with always treat, never treat and the rule "treat when $L(s) = 1$". Every one of its 48 gated
 primary rows passes, as do the 12 double-robustness rows with the outcome side wrong, the
-plug-in control and both calibration rows. One fit of 3,200 was lost to a defect since fixed, and
-the [red-cell ledger](method-evidence/red-cells.md) accepts the two accounting rows it turns red
-by a named exception. The fast tier checks the engine on two exact laws passed by weight,
+plug-in control and both calibration rows: the continuous-time row reads an SE ratio of 1.037,
+interval 1.006 to 1.069 against 1.07. The fast tier checks the engine on two exact laws passed by weight,
 `tests/discrete_law_continuous_longitudinal.py`: law PL (one random visit time) and law PL2 (two
 visit times, certain and uncertain visits, a second visit node).
 

@@ -1,12 +1,5 @@
 # Learner-assessment readings on the remaining families
 
-**Rerun pending.** The committed run's law CS cells predate the change that fits the continuous-time
-hazards only up to the last target time. Before it, every hazard was fitted on all follow-up, so the
-CS rows below and the gates that read them describe that earlier fit. Laws S and L1 fit no
-continuous-time engine and do not move.
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-names the results that move and the fix that owns the regeneration.
-
 This study validates the readings that `cleverly` prints about a user's own learners on three
 more families, not the learners themselves. The history test of `result.diagnostics.learners()`
 (`checks=("history",)`) is read on the mechanisms of a static mediation fit, on the propensity of
@@ -79,13 +72,13 @@ records.
 | `families_direct` | `P-bslow__n2000` | diagnostic | P-bslow, P-ok-M with b a k-NN classifier, k = round(n^0.3): its estimate and SE on 1,000 direct draws at n = 2,000 | reported with no verdict | bias -0.0037 to 0.0015, coverage 0.9470, SE ratio 1.0064 | reported |
 | `families_direct` | `P-gSL-CS__calslope[propensity]` | diagnostic | P-gSL-CS, P-ok-CS with a Super Learner propensity on X1 to X4: the calibration slope of the propensity on its direct draws | reported with no verdict | mean calibration slope 0.9763 | reported |
 | `families_direct` | `P-gSL-CS__error[propensity]` | diagnostic | P-gSL-CS, P-ok-CS with a Super Learner propensity on X1 to X4: the out-of-fold L2 error of the propensity on its direct draws | reported with no verdict | mean L2 error 0.0505 | reported |
-| `families_direct` | `P-gSL-CS__n1000` | diagnostic | P-gSL-CS, P-ok-CS with a Super Learner propensity on X1 to X4: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0012 to 0.0040, coverage 0.9540, SE ratio 1.0897 | reported |
+| `families_direct` | `P-gSL-CS__n1000` | diagnostic | P-gSL-CS, P-ok-CS with a Super Learner propensity on X1 to X4: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0012 to 0.0041, coverage 0.9530, SE ratio 1.0779 | reported |
 | `families_direct` | `P-gSL-L1__calslope[propensity]` | diagnostic | P-gSL-L1, P-ok-L1 with a Super Learner propensity on W: the calibration slope of the propensity on its direct draws | reported with no verdict | mean calibration slope 0.9876 | reported |
 | `families_direct` | `P-gSL-L1__error[propensity]` | diagnostic | P-gSL-L1, P-ok-L1 with a Super Learner propensity on W: the out-of-fold L2 error of the propensity on its direct draws | reported with no verdict | mean L2 error 0.0755 | reported |
 | `families_direct` | `P-gSL-L1__n1000` | diagnostic | P-gSL-L1, P-ok-L1 with a Super Learner propensity on W: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0066 to 0.0124, coverage 0.9150, SE ratio 0.8981 | reported |
 | `families_direct` | `P-gdrop-CS__calslope[propensity]` | diagnostic | P-gdrop-CS, P-ok-CS with the propensity on X1 and X2 only: the calibration slope of the propensity on its direct draws | reported with no verdict | mean calibration slope 0.9902 | reported |
 | `families_direct` | `P-gdrop-CS__error[propensity]` | diagnostic | P-gdrop-CS, P-ok-CS with the propensity on X1 and X2 only: the out-of-fold L2 error of the propensity on its direct draws | reported with no verdict | mean L2 error 0.1937 | reported |
-| `families_direct` | `P-gdrop-CS__n1000` | diagnostic | P-gdrop-CS, P-ok-CS with the propensity on X1 and X2 only: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0047 to 0.000242, coverage 0.9170, SE ratio 0.9164 | reported |
+| `families_direct` | `P-gdrop-CS__n1000` | diagnostic | P-gdrop-CS, P-ok-CS with the propensity on X1 and X2 only: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0044 to 0.000539, coverage 0.9180, SE ratio 0.9109 | reported |
 | `families_direct` | `P-gdrop-L1__calslope[propensity]` | diagnostic | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: the calibration slope of the propensity on its direct draws | reported with no verdict | mean calibration slope 0.9232 | reported |
 | `families_direct` | `P-gdrop-L1__error[propensity]` | diagnostic | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: the out-of-fold L2 error of the propensity on its direct draws | reported with no verdict | mean L2 error 0.2276 | reported |
 | `families_direct` | `P-gdrop-L1__n1000` | diagnostic | P-gdrop-L1, P-ok-L1 with the propensity fitted without W1: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0058 to 0.0080, coverage 0.9480, SE ratio 1.0384 | reported |
@@ -100,7 +93,7 @@ records.
 | `families_direct` | `P-ins-M__n2000` | diagnostic | P-ins-M, P-ok-M with b an in-sample 50-tree random forest: its estimate and SE on 1,000 direct draws at n = 2,000 | reported with no verdict | bias -0.0048 to -0.000025, coverage 0.9180, SE ratio 0.8869 | reported |
 | `families_direct` | `P-ok-CS__calslope[propensity]` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: the calibration slope of the propensity on its direct draws | reported with no verdict | mean calibration slope 0.9878 | reported |
 | `families_direct` | `P-ok-CS__error[propensity]` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: the out-of-fold L2 error of the propensity on its direct draws | reported with no verdict | mean L2 error 0.0340 | reported |
-| `families_direct` | `P-ok-CS__n1000` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0025 to 0.0027, coverage 0.9500, SE ratio 1.0192 | reported |
+| `families_direct` | `P-ok-CS__n1000` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0025 to 0.0028, coverage 0.9480, SE ratio 1.0146 | reported |
 | `families_direct` | `P-ok-L1__calslope[propensity]` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): the calibration slope of the propensity on its direct draws | reported with no verdict | mean calibration slope 0.9498 | reported |
 | `families_direct` | `P-ok-L1__error[propensity]` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): the out-of-fold L2 error of the propensity on its direct draws | reported with no verdict | mean L2 error 0.0713 | reported |
 | `families_direct` | `P-ok-L1__n1000` | diagnostic | P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity): its estimate and SE on 1,000 direct draws at n = 1,000 | reported with no verdict | bias -0.0105 to 0.0090, coverage 0.9500, SE ratio 1.0169 | reported |
@@ -170,9 +163,9 @@ records.
 | `families_ladder` | `P-ins-M__downward` | diagnostic | P-ins-M, P-ok-M with b an in-sample 50-tree random forest: whether the 0.7 rung (120 refits) rejects at 5% with rho below 1 | reported with no verdict | flag rate 0, 99% interval 0 to 0.0261 | reported |
 | `families_ladder` | `P-ins-M__scaled` | positive | P-ins-M, P-ok-M with b an in-sample 50-tree random forest: whether the 0.7 rung's rho, read again with the fit's SE scaled by 0.8, fails to move by exactly 1.25 | on every pipeline of the cell every rho moves by exactly 1.25 (relative tolerance 1e-9) (G4') | share whose rho did not move by 1.25: 0 | pass |
 | `families_ladder` | `P-ins-M__upward` | positive | P-ins-M, P-ok-M with b an in-sample 50-tree random forest: whether the 0.7 rung (120 refits) rejects at 5% with rho above 1 (G4) | its rate of upward rejections has a 95% Clopper-Pearson interval above P-ok-M's | flag rate 0.5050, 99% interval 0.4122 to 0.5975 | pass |
-| `families_ladder` | `P-ok-CS__downward` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: whether the 0.7 rung (120 refits) rejects at 5% with rho below 1 | reported with no verdict | flag rate 0.0950, 99% interval 0.0493 to 0.1609 | reported |
+| `families_ladder` | `P-ok-CS__downward` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: whether the 0.7 rung (120 refits) rejects at 5% with rho below 1 | reported with no verdict | flag rate 0.0850, 99% interval 0.0421 to 0.1487 | reported |
 | `families_ladder` | `P-ok-CS__scaled` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: whether the 0.7 rung's rho, read again with the fit's SE scaled by 0.8, fails to move by exactly 1.25 | reported with no verdict | share whose rho did not move by 1.25: 0 | reported |
-| `families_ladder` | `P-ok-CS__upward` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: whether the 0.7 rung (120 refits) rejects at 5% with rho above 1 | reported with no verdict | flag rate 0.1100, 99% interval 0.0604 to 0.1790 | reported |
+| `families_ladder` | `P-ok-CS__upward` | diagnostic | P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS: whether the 0.7 rung (120 refits) rejects at 5% with rho above 1 | reported with no verdict | flag rate 0.1350, 99% interval 0.0796 to 0.2085 | reported |
 | `families_ladder` | `P-ok-M__downward` | diagnostic | P-ok-M, the registered `mediation-static` correctly specified pipeline on law S: whether the 0.7 rung (120 refits) rejects at 5% with rho below 1 | reported with no verdict | flag rate 0.0400, 99% interval 0.0130 to 0.0905 | reported |
 | `families_ladder` | `P-ok-M__scaled` | diagnostic | P-ok-M, the registered `mediation-static` correctly specified pipeline on law S: whether the 0.7 rung's rho, read again with the fit's SE scaled by 0.8, fails to move by exactly 1.25 | reported with no verdict | share whose rho did not move by 1.25: 0 | reported |
 | `families_ladder` | `P-ok-M__upward` | diagnostic | P-ok-M, the registered `mediation-static` correctly specified pipeline on law S: whether the 0.7 rung (120 refits) rejects at 5% with rho above 1 | read by G4's separation rule; the verdict is G4's, not one on this pipeline's SE | flag rate 0.0550, 99% interval 0.0219 to 0.1106 | reported |
@@ -205,9 +198,7 @@ P-hdrop's $h$ on 0.6950 of data sets, so its detection on law S depends on $n$.
 The calibration slope does not see these reductions. It flagged P-hdrop's $h$ on 0 of 200 data
 sets, P-gdrop-CS's propensity on 0 and P-gdrop-L1's on 0.0050. A mechanism fitted on a subset of
 its inputs is calibrated on those inputs, which is what the slope reads. Law L1's slope cells
-are tested in the point fit's calibration family with its inverse-weight members, so a targeted
-rerun refitted those 600 data sets and replayed every other row
-(`tests/canonical/learner_assessment_families/family_regen/record.json`).
+are tested in the point fit's calibration family with its inverse-weight members.
 
 The controls behave as declared. The own-input basis flagged P-hdrop on 0.0050, P-gdrop-CS on 0 and P-gdrop-L1 on
 0.0050. The intercept-only basis flagged each on 0. K5', the own-input window on the reduced
@@ -230,22 +221,22 @@ The readings with no verdict:
   error 0.0563 against P-ok-M's 0.0303). It rejected with $\rho > 1$ on 0.1100 of data sets and
   with $\rho < 1$ on 0.0250. Its direct simulation covered 0.9540 with an SE ratio of 1.0262, so a
   rejection at this rate is not a finding that its SE is short.
-- **The continuous-survival ladder.** P-ok-CS rejected with $\rho > 1$ on 0.1100 of data sets
-  and with $\rho < 1$ on 0.0950, while its direct simulation covered 0.9500 with an SE ratio of
-  1.0192. The registered subset rule's false-alarm rate of 0.080 to 0.095 on a continuous-time
+- **The continuous-survival ladder.** P-ok-CS rejected with $\rho > 1$ on 0.1350 of data sets
+  and with $\rho < 1$ on 0.0850, while its direct simulation covered 0.9480 with an SE ratio of
+  1.0146. The registered subset rule's false-alarm rate of 0.076 to 0.093 on a continuous-time
   survival fit was measured with the default learners and ten folds. These pipelines fit five
   folds and interaction Cox hazards, so the two rates are not one configuration. No SE-short
   pipeline was found: no screened candidate read an SE ratio below 0.90, so the separation rule
   G9 had no pipeline and the ladder gives no verdict here.
 - **Drift.** P-bslow's $\Delta(1/2)$ interval lay beyond 0.1 SE on 0.7600 of 50 data sets, P-ok-M's
-  on 0 and P-ok-CS's on 0.0800. A continuous-survival share refit reruns the hazard library's
+  on 0 and P-ok-CS's on 0.1600. A continuous-survival share refit reruns the hazard library's
   selection on the thinned units, so its drift includes how that selection responds to the
   smaller sample.
 - **The static pseudo-regression slopes on P-ok-M.** None flagged on 200 data sets. Their mean
   reported SE was about four times their spread over data sets (0.0508 against 0.0116 for the
   first), so these slopes read conservatively.
 - **The adaptive mechanisms' direct simulations.** P-gSL-L1 covered 0.9150 with an SE ratio of
-  0.8981, and P-gdrop-CS 0.9170 with 0.9164. P-hdrop covered 0.9520: a reduced $h$ leaves the
+  0.8981, and P-gdrop-CS 0.9180 with 0.9109. P-hdrop covered 0.9520: a reduced $h$ leaves the
   estimate consistent through $b$, and the history test reads the mechanism, not the estimate.
 
 ## Measured values
@@ -310,19 +301,19 @@ from the committed results and checked at the precision printed.
 | `properties[families_ladder/P-bSL__downward]:rejection_rate` | 0.0250 | P-bSL, rho < 1 |
 | `properties[families_direct/P-bSL__n2000]:coverage` | 0.9540 | P-bSL's coverage |
 | `properties[families_direct/P-bSL__n2000]:se_ratio` | 1.0262 | P-bSL's SE ratio |
-| `properties[families_ladder/P-ok-CS__upward]:rejection_rate` | 0.1100 | P-ok-CS, rho > 1 |
-| `properties[families_ladder/P-ok-CS__downward]:rejection_rate` | 0.0950 | P-ok-CS, rho < 1 |
-| `properties[families_direct/P-ok-CS__n1000]:coverage` | 0.9500 | P-ok-CS's coverage |
-| `properties[families_direct/P-ok-CS__n1000]:se_ratio` | 1.0192 | P-ok-CS's SE ratio |
+| `properties[families_ladder/P-ok-CS__upward]:rejection_rate` | 0.1350 | P-ok-CS, rho > 1 |
+| `properties[families_ladder/P-ok-CS__downward]:rejection_rate` | 0.0850 | P-ok-CS, rho < 1 |
+| `properties[families_direct/P-ok-CS__n1000]:coverage` | 0.9480 | P-ok-CS's coverage |
+| `properties[families_direct/P-ok-CS__n1000]:se_ratio` | 1.0146 | P-ok-CS's SE ratio |
 | `printed[c_m3_drift/P-bslow/beyond_tau]:value` | 0.7600 | P-bslow's share with Delta(1/2) beyond 0.1 SE |
 | `printed[c_m3_drift/P-ok-M/beyond_tau]:value` | 0 | P-ok-M's share |
-| `printed[c_s2_drift/beyond_tau]:value` | 0.0800 | P-ok-CS's share |
+| `printed[c_s2_drift/beyond_tau]:value` | 0.1600 | P-ok-CS's share |
 | `printed[c_m1_pseudo/pseudo u[0]/mean_se]:value` | 0.0508 | the first pseudo-regression slope's mean SE |
 | `printed[c_m1_pseudo/pseudo u[0]/slope_sd]:value` | 0.0116 | its SD over data sets |
 | `properties[families_direct/P-gSL-L1__n1000]:coverage` | 0.9150 | P-gSL-L1's coverage |
 | `properties[families_direct/P-gSL-L1__n1000]:se_ratio` | 0.8981 | P-gSL-L1's SE ratio |
-| `properties[families_direct/P-gdrop-CS__n1000]:coverage` | 0.9170 | P-gdrop-CS's coverage |
-| `properties[families_direct/P-gdrop-CS__n1000]:se_ratio` | 0.9164 | P-gdrop-CS's SE ratio |
+| `properties[families_direct/P-gdrop-CS__n1000]:coverage` | 0.9180 | P-gdrop-CS's coverage |
+| `properties[families_direct/P-gdrop-CS__n1000]:se_ratio` | 0.9109 | P-gdrop-CS's SE ratio |
 | `properties[families_direct/P-hdrop__n2000]:coverage` | 0.9520 | P-hdrop's coverage |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |

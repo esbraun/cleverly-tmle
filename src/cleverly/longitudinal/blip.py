@@ -63,10 +63,11 @@ from __future__ import annotations
 
 import copy
 import warnings
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
 
 import numpy as np
 
@@ -88,7 +89,13 @@ from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..inference.delta import Transform
-from ..inference.influence import ParameterEstimate, Scale, family_of, make_estimate
+from ..inference.influence import (
+    ParameterEstimate,
+    Scale,
+    family_of,
+    has_t_reference,
+    make_estimate,
+)
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -818,7 +825,9 @@ class BlipProjection:
     alpha_sig : float, default=0.05
         The significance level of the intervals.
     simultaneous : bool, default=True
-        Whether to report simultaneous multiplier bands over every coefficient.
+        Whether to report simultaneous multiplier bands over every coefficient.  A fit with
+        fewer than 40 clusters of positive weight reads a Student t reference and reports
+        no band.
     n_multiplier : int, default=10_000
         The multiplier draws of the bands.
     multiplier_kind : str, default="mammen"
@@ -853,6 +862,18 @@ class BlipProjection:
     blip_projection : The one-call form.
     StructuralNestedMean : The linear structural nested mean model of the same blip.
     LongitudinalData.from_node : The sub-panel each node is fitted on.
+
+    Notes
+    -----
+    A node's sub-panel holds the node's full-history design as its baseline.  The fit keeps
+    one node's sub-panel alive at a time, and the result keeps none: reading
+    ``result.node_fits[k]`` rebuilds that node's sub-panel from the parent panel, which costs
+    one full-history design's time and memory on each read the caller does not hold.  The fit
+    itself is not slower for it: at 100,000 rows and 100 covariates it took about 110 s, where
+    holding every sub-panel took about 270 s.  The reports that read a sub-panel pay the
+    rebuilds instead: the nuisance report rebuilds each node once, and one ``assess()`` call
+    rebuilds each node about seven times (its learner checks and weight readings read them in
+    turn).  The score report and the fold count read the fits without their sub-panels.
 
     Examples
     --------
@@ -1156,6 +1177,10 @@ class BlipProjection:
                 else None
             )
             pieces.append(_read_node(node, prepared, rows, fit, phi, weight, kappa, stage))
+            # The sub-panel's baseline is a full-history design; the result rebuilds it on
+            # access, so only one node's is alive while the next node fits.
+            node_fits[-1] = _slim(fit)
+            del fit, stage
         status = precedent_status(tuple(fit.inference_status for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
@@ -1176,7 +1201,7 @@ class BlipProjection:
             data=prepared,
             config=config,
             folds=folds,
-            node_fits=tuple(node_fits),
+            node_fits=NodeFits(prepared, tuple(node.time for node in nodes), tuple(node_fits)),
             coefficients=tuple(piece.beta for piece in pieces),
             reference_projection=tuple(piece.alpha for piece in pieces),
             prefix_fits=tuple(piece.prefix for piece in pieces),
@@ -1499,7 +1524,9 @@ class BlipProjection:
     ) -> SimultaneousBands | None:
         """Joint multiplier bands over every reported coefficient."""
         chosen = {name: estimate for name, estimate in estimates.items() if band_member(estimate)}
-        if not self.simultaneous or len(chosen) < 2:
+        # A few-cluster fit reads a Student t reference, which the multiplier band does not
+        # cover (X165-F2): the fit reports no band, as the structural nested mean does.
+        if not self.simultaneous or len(chosen) < 2 or has_t_reference(chosen):
             return None
         bands = simultaneous_bands(
             chosen,
@@ -1842,6 +1869,8 @@ class BlipProjection:
             )
             plan = _at_node(node, partial(inner._planned_fits, sub, nominal=nominal))
             builder.absorb(plan, partial(_stage_a_scope, node.time))
+            # One node's sub-panel at a time: the next node's is built after this one is freed.
+            del inner, sub, plan
             if node.time in prefixed:
                 learner = resolve_learner(
                     self.pseudo_learner,
@@ -1946,6 +1975,70 @@ def _rows_at(data: LongitudinalData, time: int) -> BoolArray:
 # ------------------------------------------------------------------------ the result
 
 
+def _slim(fit: LongitudinalResult) -> LongitudinalResult:
+    """``fit`` without its sub-panel, which :class:`NodeFits` rebuilds on access."""
+    slim = copy.copy(fit)
+    object.__setattr__(slim, "data", None)
+    return slim
+
+
+@dataclass(frozen=True)
+class NodeFits(Sequence["LongitudinalResult"]):
+    """The node fits of a blip result, each with its sub-panel rebuilt when it is read.
+
+    A node's sub-panel (:meth:`~cleverly.longitudinal.LongitudinalData.from_node`) holds the
+    node's full-history design as its baseline, so holding every node's panel costs about one
+    design per node.  The fits are kept without it, and a read rebuilds it from the parent
+    panel, a pure function of it, bit for bit the panel the node fitted.  A rebuilt fit is
+    held weakly, so repeated reads of a fit the caller holds do not rebuild it.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The parent panel.
+    times : tuple of int
+        Each fit's node, counted from one.
+    slim : tuple of LongitudinalResult
+        The fits without their sub-panels.
+    """
+
+    data: LongitudinalData
+    times: tuple[int, ...]
+    slim: tuple[LongitudinalResult, ...]
+    _rebuilt: weakref.WeakValueDictionary[int, LongitudinalResult] = field(
+        default_factory=weakref.WeakValueDictionary, init=False, repr=False, compare=False
+    )
+
+    def __len__(self) -> int:
+        return len(self.slim)
+
+    @overload
+    def __getitem__(self, index: int) -> LongitudinalResult: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[LongitudinalResult, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> Any:
+        if isinstance(index, slice):
+            return tuple(self[k] for k in range(len(self))[index])
+        k = range(len(self))[index]
+        fit = self._rebuilt.get(k)
+        if fit is None:
+            fit = copy.copy(self.slim[k])
+            object.__setattr__(fit, "data", self.data.from_node(self.times[k])[0])
+            self._rebuilt[k] = fit
+        return fit
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = dict(self.__dict__)
+        del state["_rebuilt"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        object.__setattr__(self, "_rebuilt", weakref.WeakValueDictionary())
+
+
 @dataclass(frozen=True)
 class BlipProjectionResult:
     """The projection coefficients of each declared node's blip, with their joint covariance.
@@ -1965,8 +2058,10 @@ class BlipProjectionResult:
         The settings of the fit.
     folds : Folds
         The realized outer split, shared by every node.
-    node_fits : tuple of LongitudinalResult
-        Each declared node's working-model fit on its sub-panel, in node order.
+    node_fits : NodeFits
+        Each declared node's working-model fit on its sub-panel, in node order.  A sequence
+        that rebuilds a fit's sub-panel when the fit is read, so the result never holds
+        every node's panel at once.
     coefficients : tuple of ndarray
         Each node's ``(p_t, S_t (J_t - 1))`` coefficients: one row per feature and one column
         per slot and non-reference level, slot-major (:attr:`BlipNode.slots`; one slot on an
@@ -1983,7 +2078,9 @@ class BlipProjectionResult:
     label : str
         What the intervals are valid for.
     simultaneous : SimultaneousBands or None
-        Joint bands over every coefficient.
+        Joint bands over every coefficient. ``None`` when the fit asked for none, chose
+        fewer than two coefficients, or read a Student t reference (fewer than 40 clusters
+        of positive weight).
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order.
     prefix_fits : tuple of PrefixFit or None
@@ -2008,7 +2105,7 @@ class BlipProjectionResult:
     data: LongitudinalData
     config: BlipConfig
     folds: Folds
-    node_fits: tuple[LongitudinalResult, ...]
+    node_fits: NodeFits
     coefficients: tuple[FloatArray, ...]
     reference_projection: tuple[FloatArray, ...]
     provenance: Provenance
@@ -2382,6 +2479,7 @@ class BlipProjectionResult:
         """
         report: dict[str, Any] = {}
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
+        # The nuisance rows read each node's sub-panel, so it is rebuilt one node at a time.
         for declared, fit, stage in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
             record: dict[str, Any] = {}
             if stage is not None:
@@ -2478,7 +2576,10 @@ class BlipProjectionResult:
             rows["passed"].append(done and abs(score) <= tolerance)
 
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
-        for declared, fit, prefix in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
+        # The slim fits: the report reads no sub-panel, so none is rebuilt.
+        for declared, fit, prefix in zip(
+            self.config.nodes, self.node_fits.slim, prefixes, strict=True
+        ):
             for msm_fit in fit.msm_fits:
                 depth = len(msm_fit.nodes)
                 suffix = "" if msm_fit.cause is None else f" [{msm_fit.cause}]"

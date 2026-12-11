@@ -104,10 +104,10 @@ bias left, toward zero.
 | `submodel_alpha` | `submodel_alpha` | `0.9995` | point, over time, mediation | how far inside the range the logistic correction keeps predictions. Not the interval's `alpha` |
 | `target_weights` | `target_weights` | `False` | point | whether observation weights enter the correction |
 | `step_size` | `step_size` | `0.001` | point, over time, exact times | the step of `algorithm="one_step"` |
-| `max_iter` | `max_iter` | `20` | point, over time, exact times | the most correction rounds. A point fit that stops before its score check passes reads experimental |
+| `max_iter` | `max_iter` | `20` | point, over time, exact times | the most correction rounds. A point or over-time fit that stops before its score equations are solved reads experimental |
 | `tol` | `tol` | `1e-10` | point, over time, exact times, mediation | the tolerance of the default stopping rule |
 | `stopping` | `stopping` | `'relative'` | point, over time | the rule that decides the correction is done: `"relative"`, or the `tmle3` rules `"scaled_var"` and `"sample_size"` |
-| `step_bound` | `step_bound` | `None` | point, over time | the longest step of one round. `None` takes the full step |
+| `step_bound` | `step_bound` | `None` | point, over time | the longest step of one round. `None` takes the full step. A bound too short for the walk to finish within `max_iter` leaves the score unsolved, so the fit reads experimental |
 | `step_search` | `step_search` | `True` | point, over time | under `step_bound`, search for the best step length |
 | `iterate` | `iterate` | `'last'` | point, over time | report the last round (`"last"`) or the round with the smallest score (`"best"`) |
 | `conditional_form` | `conditional_form` | `'arm_mean'` | point | how the ATT and ATC average after the correction; `"known_score"` needs declared treatment chances |
@@ -156,7 +156,7 @@ run.
 | `run_id` | `run_id` | `None` | point, over time, exact times, trial, dose curve, mediation | a label of your own, stored with the result |
 | `n_jobs` | `n_jobs` | `1` | point, over time, exact times, dose curve | how many model fits run at the same time |
 | `threads_per_fit` | `threads_per_fit` | `None` | point, over time, exact times, trial, dose curve, mediation | the threads each model fit may use inside its numerical libraries; `None` keeps the setting in force, by default each library's own count. [Use more cores](run-time-and-memory.md#use-more-cores) |
-| `max_memory_bytes` | `max_memory_bytes` | `None` | over time, exact times | the memory budget a fit checks before any model is fitted; `None` reads the free memory. It changes how a fit runs, never what it returns |
+| `max_memory_bytes` | `max_memory_bytes` | `None` | point, over time, exact times | the memory budget a fit checks before any model is fitted; on a point treatment only a [model of the effect over a continuous dose](estimands.md) reads it, and every other point fit refuses it; `None` reads the free memory. It changes how a fit runs, never what it returns |
 | `keep_learners` | `keep_learners` | `False` | point, over time, trial, dose curve | keep each fold's fitted model on the result as `result.fitted_learners`. It changes what the result holds, never what it reports; [keep the fitted models](methods-learners.md#keep-the-fitted-models) |
 
 `threads_per_fit=None` reads [`cleverly.learners.set_thread_limit`](../api/learners.md), whose

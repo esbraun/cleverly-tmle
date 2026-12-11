@@ -84,7 +84,9 @@ from .exceptions import (
 from .inference.influence import spread_name
 from .targets.population_intervention import (
     NATURAL_COURSE_SUPPORT_REFUSAL,
+    OBSERVED_LAW_NUISANCE_REFUSAL,
     is_natural_course_fit,
+    is_observed_law_fit,
 )
 from .utils.frames import emit_frame
 from .utils.memos import without_memos
@@ -1612,11 +1614,16 @@ def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
     # The learner tools cover TMLE fits only, and a later part of X130 reaches the other
     # TMLE families. The row carries the record ``learners()`` raises, so the two agree.
     refusal = learner_tools_refusal(result, "learners()")
+    refused = (
+        AssessmentStatus.NOT_APPLICABLE
+        if refusal is OBSERVED_LAW_NUISANCE_REFUSAL
+        else AssessmentStatus.UNAVAILABLE
+    )
     return tuple(
         replace(
             row,
             available=refusal is None,
-            status=AssessmentStatus.PASSED if refusal is None else AssessmentStatus.UNAVAILABLE,
+            status=AssessmentStatus.PASSED if refusal is None else refused,
             refusal=refusal,
         )
         if row.operation == "learners" and (refusal is not None or not row.available)
@@ -1645,6 +1652,19 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
     if family == "effect_modification":
         # A curve has its own fit-wide rules; none of the point rules below reads a curve.
         return _curve_fit_wide_rules(result, rows)
+    if family == "point" and is_observed_law_fit(result):
+        # The complete-outcome natural-course mean ran no learner: no nuisance to report.
+        rows = tuple(
+            replace(
+                row,
+                available=False,
+                status=AssessmentStatus.NOT_APPLICABLE,
+                refusal=OBSERVED_LAW_NUISANCE_REFUSAL,
+            )
+            if row.operation in ("support", "truncation_curve", "nuisance_models")
+            else row
+            for row in rows
+        )
     if family == "point" and is_natural_course_fit(result):
         rows = tuple(
             replace(
@@ -2739,7 +2759,8 @@ def _exposure_ranking_replayability(result: Any) -> Replayability:
     """
     if not result.keep_fits:
         return Replayability(False, False, False, False, False, ("candidate fits",))
-    slots = [replayability(fit) for fit in result.kept_fits.values()]
+    # ``fits`` rebuilds one candidate's fit at a time, and each is dropped once read.
+    slots = [replayability(fit) for fit in result.fits.values()]
     flags = (
         "summarize_existing_artifacts",
         "retarget_cached_nuisances",
@@ -3547,77 +3568,11 @@ class _CapabilityFacade:
         """
 
         def compute() -> DiagnosticReport:
-            items = []
-            for declared in self.capabilities:
-                operation_arguments = dict(supplied.get(declared.operation, {}))
-                capability = self._capability_for_arguments(declared.operation, operation_arguments)
-                if capability.accepts_random_state and random_state is not None:
-                    # Before the gates, not after them. The seed is part of the request for
-                    # every row that accepts one, and injecting it inside the invocation
-                    # branch left a deferred ``refute`` row reporting ``arguments == {}``
-                    # after ``run_all(random_state=7)``. That row is not deterministic, so a
-                    # caller replaying it from ``item.arguments`` reproduced a different
-                    # draw from the one the report would have taken.
-                    operation_arguments["random_state"] = random_state
-                skipped = self._skipped(
-                    capability,
-                    operation_arguments,
-                    include_refits=include_refits,
-                    include_retargets=include_retargets,
-                )
-                if skipped is not None:
-                    items.append(skipped)
-                    continue
-                try:
-                    token = _RETAIN_PACKED.set(True)
-                    try:
-                        report = getattr(self, capability.operation)(**operation_arguments)
-                    finally:
-                        _RETAIN_PACKED.reset(token)
-                    # The row keeps the curve's frame, as the cache does.
-                    if isinstance(report, TruncationCurve):
-                        report = report.to_frame()
-                except CapabilityError as error:
-                    # A capability refusal is an expected result of asking a broad battery to
-                    # inspect one fitted object.  Keep it visible as an omission and continue to
-                    # later rows.  Catch only the refusal type: ``KeyError`` and ``TypeError``
-                    # are structural defects, and turning either into a scientific-sounding
-                    # report row would hide an implementation error.
-                    items.append(
-                        AssessmentItem(
-                            capability.operation,
-                            AssessmentStatus.UNAVAILABLE,
-                            f"the operation declined this request: {error}",
-                            (
-                                f"call result.{self._attribute}.{capability.operation}() "
-                                f"directly for the refusal in full",
-                            ),
-                            arguments=self._effective_arguments(
-                                capability.operation, operation_arguments, None
-                            ),
-                            refusal=error.refusal,
-                        )
-                    )
-                else:
-                    effective = self._effective_arguments(
-                        capability.operation, operation_arguments, report
-                    )
-                    interpreted = _interpreted(
-                        capability.operation, report, self._result, operation_arguments
-                    )
-                    items.append(
-                        replace(
-                            interpreted,
-                            _report=_pack_cached(report, _result_backend(self._result)),
-                            arguments=effective,
-                        )
-                    )
-            return DiagnosticReport(
-                tuple(items),
+            return self._compose_report(
                 include_refits=include_refits,
                 include_retargets=include_retargets,
-                backend=_result_backend(self._result),
-                surface=self._attribute,
+                supplied=supplied,
+                random_state=random_state,
             )
 
         return _cached(
@@ -3634,6 +3589,91 @@ class _CapabilityFacade:
                 "random_state": random_state,
             },
             compute,
+        )
+
+    def _compose_report(
+        self,
+        *,
+        include_refits: bool,
+        include_retargets: bool,
+        supplied: Mapping[str, Mapping[str, Any]],
+        random_state: int | None,
+    ) -> DiagnosticReport:
+        """Run every declared operation once, in declared order, into one combined report.
+
+        :meth:`_run_all` caches what this returns.  The exposure-ranking composer overrides
+        it to visit its candidates one at a time.
+        """
+        items = []
+        for declared in self.capabilities:
+            operation_arguments = dict(supplied.get(declared.operation, {}))
+            capability = self._capability_for_arguments(declared.operation, operation_arguments)
+            if capability.accepts_random_state and random_state is not None:
+                # Before the gates, not after them. The seed is part of the request for
+                # every row that accepts one, and injecting it inside the invocation
+                # branch left a deferred ``refute`` row reporting ``arguments == {}``
+                # after ``run_all(random_state=7)``. That row is not deterministic, so a
+                # caller replaying it from ``item.arguments`` reproduced a different
+                # draw from the one the report would have taken.
+                operation_arguments["random_state"] = random_state
+            skipped = self._skipped(
+                capability,
+                operation_arguments,
+                include_refits=include_refits,
+                include_retargets=include_retargets,
+            )
+            if skipped is not None:
+                items.append(skipped)
+                continue
+            try:
+                token = _RETAIN_PACKED.set(True)
+                try:
+                    report = getattr(self, capability.operation)(**operation_arguments)
+                finally:
+                    _RETAIN_PACKED.reset(token)
+                # The row keeps the curve's frame, as the cache does.
+                if isinstance(report, TruncationCurve):
+                    report = report.to_frame()
+            except CapabilityError as error:
+                # A capability refusal is an expected result of asking a broad battery to
+                # inspect one fitted object.  Keep it visible as an omission and continue to
+                # later rows.  Catch only the refusal type: ``KeyError`` and ``TypeError``
+                # are structural defects, and turning either into a scientific-sounding
+                # report row would hide an implementation error.
+                items.append(self._declined(capability.operation, operation_arguments, error))
+            else:
+                effective = self._effective_arguments(
+                    capability.operation, operation_arguments, report
+                )
+                interpreted = _interpreted(
+                    capability.operation, report, self._result, operation_arguments
+                )
+                items.append(
+                    replace(
+                        interpreted,
+                        _report=_pack_cached(report, _result_backend(self._result)),
+                        arguments=effective,
+                    )
+                )
+        return DiagnosticReport(
+            tuple(items),
+            include_refits=include_refits,
+            include_retargets=include_retargets,
+            backend=_result_backend(self._result),
+            surface=self._attribute,
+        )
+
+    def _declined(
+        self, operation: str, arguments: Mapping[str, Any], error: CapabilityError
+    ) -> AssessmentItem:
+        """The combined-report row of an operation whose call refused this request."""
+        return AssessmentItem(
+            operation,
+            AssessmentStatus.UNAVAILABLE,
+            f"the operation declined this request: {error}",
+            (f"call result.{self._attribute}.{operation}() directly for the refusal in full",),
+            arguments=self._effective_arguments(operation, arguments, None),
+            refusal=error.refusal,
         )
 
     def _validated_arguments(
@@ -4820,6 +4860,43 @@ class DiagnosticsFacade(_CapabilityFacade):
         self._require("refute", kwargs, called_as="planned_refits")
         return planned_refits(self._result, **kwargs)
 
+    def _validation_items(self) -> tuple[AssessmentItem, ...]:
+        """The rows of :func:`validate_result`: each validation operation, run or refused.
+
+        The exposure-ranking composer overrides it to visit its candidates one at a time.
+        """
+        items = []
+        for name in VALIDATION_OPERATIONS:
+            capability = self.capability(name)
+            if not capability.available:
+                items.append(_item_from_capability(capability))
+                continue
+            report = getattr(self, name)()
+            items.append(
+                replace(
+                    _interpreted(name, report, self._result, _NO_ARGUMENTS),
+                    _report=_pack_cached(report, _result_backend(self._result)),
+                )
+            )
+        return tuple(items)
+
+    def _validated_with(
+        self,
+        sensitivity: SensitivityFacade,
+        diagnostic_arguments: Mapping[str, Mapping[str, Any]],
+        sensitivity_arguments: Mapping[str, Mapping[str, Any]],
+        random_state: int | None,
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        """Clear ``assess()``'s argument blocks on this facade and on ``sensitivity``.
+
+        The diagnostics block is checked first.  The exposure-ranking composer overrides it
+        to check both blocks on each candidate in one visit.
+        """
+        return (
+            self._validated_arguments(diagnostic_arguments, random_state),
+            sensitivity._validated_arguments(sensitivity_arguments, random_state),
+        )
+
     def run_all(
         self,
         *,
@@ -5094,6 +5171,7 @@ def _dose_score_item(report: Any) -> AssessmentItem:
 def _score_item(
     report: Any, result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    from .estimators._mediation_assessment import MediationScoreReport
     from .estimators.dose_response import DoseResponseScoreReport
     from .estimators.ep import DebiasingScores
 
@@ -5108,6 +5186,8 @@ def _score_item(
     if isinstance(report, DoseResponseScoreReport):
         return _dose_score_item(report)
     ratios = []
+    if isinstance(report, MediationScoreReport):
+        ratios = [float(value) / float(report.tolerance) for value in report.scores]
     for row in getattr(report, "rows", ()):
         if hasattr(row, "ratio"):
             ratios.append(float(row.ratio))
@@ -6320,26 +6400,12 @@ def _interpreted(
 ) -> AssessmentItem:
     """The combined-report row of one operation's report.
 
-    An exposure-ranking report holds one report per candidate.  Each is read by the
-    operation's interpreter against its own candidate's fit, and the rows are combined.
+    An exposure-ranking run reads each candidate's report against that candidate's fit in
+    its own pass (:mod:`cleverly._exposure_ranking_assessment`), so this reads one fit.
     """
-    interpret = INTERPRETERS[operation]
     if getattr(result, "assessment_family", None) == "blip":
         return _blip_item(operation, report, result, arguments)
-    if not isinstance(report, CandidateReports):
-        return interpret(report, result, arguments)
-    return _combined_candidate_item(
-        operation,
-        {
-            # A curve is read as its frame, as the combined report of one fit reads it.
-            candidate: interpret(
-                each.to_frame() if isinstance(each, TruncationCurve) else each,
-                result.kept_fits[candidate],
-                arguments,
-            )
-            for candidate, each in report.items()
-        },
-    )
+    return INTERPRETERS[operation](report, result, arguments)
 
 
 #: What the combined row says when the point support report is not in its ``adequate``
@@ -6455,20 +6521,7 @@ def validate_result(result: Any, diagnostics: DiagnosticsFacade | None = None) -
 
     def compute() -> ValidationReport:
         facade = result.diagnostics if diagnostics is None else diagnostics
-        items = []
-        for name in VALIDATION_OPERATIONS:
-            capability = facade.capability(name)
-            if not capability.available:
-                items.append(_item_from_capability(capability))
-                continue
-            report = getattr(facade, name)()
-            items.append(
-                replace(
-                    _interpreted(name, report, result, _NO_ARGUMENTS),
-                    _report=_pack_cached(report, _result_backend(result)),
-                )
-            )
-        return ValidationReport(tuple(items), _result_backend(result))
+        return ValidationReport(facade._validation_items(), _result_backend(result))
 
     return _cached(result, "validate", (), {}, compute)
 
@@ -6519,11 +6572,11 @@ def assess_result(
     # Validate both surfaces before either one runs, and carry the cleared arguments
     # forward.  A block that is wrong for the sensitivity facade must not first make the
     # diagnostics facade refit anything.
-    diagnostic_arguments = diagnostics._validated_arguments(
-        {k: v for k, v in supplied.items() if k in diagnostic_names}, random_state
-    )
-    sensitivity_arguments = sensitivity._validated_arguments(
-        {k: v for k, v in supplied.items() if k in sensitivity_names}, random_state
+    diagnostic_arguments, sensitivity_arguments = diagnostics._validated_with(
+        sensitivity,
+        {k: v for k, v in supplied.items() if k in diagnostic_names},
+        {k: v for k, v in supplied.items() if k in sensitivity_names},
+        random_state,
     )
     return AssessmentReport(
         validation=validate_result(result, diagnostics),
@@ -8305,12 +8358,20 @@ class SensitivityFacade(_CapabilityFacade):
         # estimand and does not settle the choice.
         if "estimand" in kwargs or (positional and args):
             return args, kwargs
-        candidates = self._estimand_candidates(operation)
+        candidates = self._default_candidates(operation)
         if len(candidates) != 1:
             return args, kwargs
         if positional:
             return (candidates[0], *args), kwargs
         return args, {**kwargs, "estimand": candidates[0]}
+
+    def _default_candidates(self, operation: str) -> tuple[str, ...]:
+        """The parameters :meth:`_with_default_parameter` picks the sole one of.
+
+        :meth:`_estimand_candidates` here; the exposure-ranking composer binds a request as
+        its first candidate's facade does, so it answers with that candidate's.
+        """
+        return self._estimand_candidates(operation)
 
     def run_all(
         self,
@@ -8364,7 +8425,9 @@ def _cache_eviction_rule(
     deterministic from saved artifacts qualifies. Every refit is kept, whatever its seed: a
     seed fixes only the randomness the package routes through it, and a learner's nested
     splitter or a user callback can read global state. A bound under an assumed consistent
-    mechanism refits the treatment learner on a selecting C-TMLE fit, so it is kept too.
+    mechanism refits the treatment learner on a selecting C-TMLE fit, so it is kept too, as is
+    the nuisance report of a two-phase fit, whose inverse-weight reading refits the
+    ``phase_one_learner`` for its augmentation.
     """
     if operation in _EVICTABLE_OPERATIONS:
         return True
@@ -8372,6 +8435,8 @@ def _cache_eviction_rule(
     if surface not in ("diagnostics", "sensitivity"):
         return False
     if kwargs.get("assume_consistent_mechanism"):
+        return False
+    if operation == "diagnostics.nuisance_models" and _recorded_rows(result.data) is not None:
         return False
     facade = getattr(result, surface)
     if name not in {row.operation for row in facade.capabilities}:

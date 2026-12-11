@@ -134,12 +134,11 @@ GATED_OFF_GRID: dict[str, str] = {
     ),
     "continuous-time-longitudinal": (
         "its 48 primary rows, its mechanism_correct rows, the plug-in control and its "
-        "calibration rows with their shrunk-SE controls gated the declared run of 8cead461 "
+        "calibration rows with their shrunk-SE controls gated the declared run of 627986d3 "
         "(through its own scientific_failures hook for all but the primary rows), and its "
         "support floors are computed from the primary rows (floors.csv), not from a property "
-        "family. Its two red accounting rows, from one lost fit, are accepted by the named "
-        "exception in red_cells.ACCEPTED_BY_EXCEPTION. It declares no property cell and no "
-        "comparator, so ContinuousLongitudinalTMLE has no grid row"
+        "family. It declares no property cell and no comparator, so ContinuousLongitudinalTMLE "
+        "has no grid row"
     ),
     "adaptive-tmle-selective": (
         "its primary coverage tests gated the declared run of c6f9e51c (artifacts at 8f2a91a5), "
@@ -1672,10 +1671,12 @@ class TestPublishedVerdicts:
         # the band. The readings named C are diagnostic.
         weights = published["property"].isin({"inverse_weight", "balance"})
         if weights.any():
-            # X132 Part B's longitudinal study shares the families and the rule (no ratio cell).
+            # X132 Part B's longitudinal and Part C's families studies share the families and
+            # the rule (no ratio cell).
             assert study.slug in {
                 "inverse-weight-calibration",
                 "inverse-weight-calibration-longitudinal",
+                "inverse-weight-calibration-families",
             }, (
                 f"{study.slug} reuses the inverse_weight or balance family name, which only "
                 f"X132's studies' rule below checks; give it its own per-row rule"
@@ -3629,6 +3630,11 @@ DECLARED_CELLS = "declared_cells"
 #: Studies whose ``declared_cells`` serve the property differential and whose truths are not
 #: a ``dgp.truth()`` integral, each with the test that binds its committed truths instead.
 TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
+    "inverse-weight-calibration-families": (
+        "a rate cell's truth is the nominal level 0.05, which no draw of a law integrates; "
+        "tests/unit/test_inverse_weight_calibration_families_declared_design.py::"
+        "test_every_committed_property_truth_is_declared binds every committed row"
+    ),
     "inverse-weight-calibration-longitudinal": (
         "a rate cell's truth is the nominal level 0.05, which no draw of a law integrates; "
         "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
@@ -3873,6 +3879,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "inverse-weight-calibration-families": (
+        "tests/unit/test_inverse_weight_calibration_families_declared_design.py::"
+        "test_every_sample_seed_of_the_run_and_the_pilot_is_distinct"
+    ),
     "inverse-weight-calibration-longitudinal": (
         "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
         "test_every_sample_seed_of_the_run_and_the_pilot_is_distinct"

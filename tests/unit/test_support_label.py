@@ -15,9 +15,9 @@ Each class names a component that can vanish and a witness that fails when it do
 * ``TestAWithheldStatusWinsOverAShownOne`` pins the two-tier precedence.
 * ``TestAShownStatus`` and ``TestFewClusterT`` pin the shown statuses and the t reference.
 * ``TestRepeats`` pins the label of a median over fold draws.
-* ``TestAContinuousDoseMSMWithholdsTheInterval`` pins X158-F1: the stratified continuous-dose
-  MSM rows license the point only, while the binary-arm twin of the same study still reads
-  ``supported``.
+* ``TestAContinuousDoseMSMLicensesTheInterval`` pins X158-F2: the stratified continuous-dose
+  MSM rows license the Wald interval calibrated at n = 8,000, as the binary-arm twin of the
+  same study does.
 """
 
 from __future__ import annotations
@@ -730,7 +730,9 @@ class TestADerivedEstimate:
         assert ratio.support.label == "supported"
 
     def test_a_ratio_of_an_experimental_fit_is_experimental(self) -> None:
-        frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
+        # Clusters of 20 rows carry large_clusters, so no row covers the fit; clusters of 18
+        # rows or fewer at 40 clusters would match T12.
+        frame = make_clustered(n=800, cluster_size=20, seed=5, family="binomial")[0]
         result = (
             TMLE(**linear_in_sample(estimands=("ey1", "ey0")))
             .fit(frame, outcome="Y", treatment="A", id="cluster")
@@ -741,12 +743,11 @@ class TestADerivedEstimate:
         assert ratio.support == combine_support([result["ey1"].support, result["ey0"].support])
 
 
-class TestAContinuousDoseMSMWithholdsTheInterval:
-    """X158-F1: the registered dose cells measure bias only, and their slope intervals cover
-    0.83 to 0.86, so no continuous-dose MSM coefficient reads ``supported``.  The control is the
-    same stratified identity MSM on a binary treatment (row T17), which still licenses its
-    interval, so the change is not a blanket downgrade; the positive test's ``Row ... licenses no
-    Wald interval`` assertion pins the dose fit to its own rows."""
+class TestAContinuousDoseMSMLicensesTheInterval:
+    """X158-F2: the interval-calibration family measures the dose MSM interval, and every
+    n = 8,000 cell and control passes on both links, so each continuous-dose MSM coefficient
+    reads ``supported`` under its own row, with the calibration sample size in its limits.  The
+    binary-arm twin (row T17) pins that the dose fit resolves to the dose rows, not to T17."""
 
     @staticmethod
     def _fit(link: str, *, dose: bool) -> Any:
@@ -786,16 +787,15 @@ class TestAContinuousDoseMSMWithholdsTheInterval:
     @pytest.mark.parametrize(
         ("link", "row"), [("identity", "T16.dose_identity"), ("logit", "T16.dose_logit")]
     )
-    def test_each_dose_coefficient_reads_experimental(self, link: str, row: str) -> None:
+    def test_each_dose_coefficient_reads_supported(self, link: str, row: str) -> None:
         result = self._fit(link, dose=True)
         assert len(result) > 0
         for name in result:
             support = result[name].support
-            assert support.label == "experimental", name
-            assert f"Row {row} licenses no Wald interval" in support.reason
+            assert support.label == "supported", name
+            assert f"Row {row} covers this configuration" in support.reason
             assert any(
-                "No study licenses the continuous-dose MSM interval" in limit
-                for limit in support.limits
+                "The interval is calibrated at n = 8,000" in limit for limit in support.limits
             )
 
     def test_the_binary_arm_twin_still_reads_supported(self) -> None:

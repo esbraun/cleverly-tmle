@@ -262,8 +262,14 @@ Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three 
 five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md),
 [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
+Each gives the chances of treatment and of staying in the data (`treatment_probabilities=` and
+`censoring_probabilities=`) and measures an outcome at the end. A plan that sets the treatment at
+three or more decisions, with those chances fitted instead, has no study of its own, so it reads
+experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
+have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
 as [Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)

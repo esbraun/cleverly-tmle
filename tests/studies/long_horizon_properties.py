@@ -575,7 +575,7 @@ def draw(key: Key) -> pd.DataFrame:
 
 def _learners(m: int) -> dict[str, Any]:
     def logistic() -> LogisticRegression:
-        return LogisticRegression(penalty=None, max_iter=2_000)
+        return LogisticRegression(C=np.inf, max_iter=2_000)
 
     return {
         "probabilities": False,

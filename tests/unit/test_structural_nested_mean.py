@@ -27,9 +27,10 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 
 import cleverly
-from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError, RefusalReason
 from cleverly.inference.cluster import cluster_sums, influence_covariance
 from cleverly.inference.multiplier import multiplier_critical_value, simultaneous_bands
 from cleverly.interventions import Shift, Stochastic
@@ -46,6 +47,8 @@ from cleverly.longitudinal import (
 )
 from cleverly.longitudinal import _blip_features as features
 from cleverly.longitudinal import structural as module
+from cleverly.longitudinal.structural import CELL_INFORMATION_FLOOR
+from tests.studies import structural_nested_mean_laws as snmm_laws
 
 from .. import discrete_law_structural as laws
 from ._inference_status_support import assert_shows_interval
@@ -70,16 +73,18 @@ def _fit(
         "simultaneous": False,
         **settings,
     }
-    return StructuralNestedMean(regimens, blip_features=features, **settings).fit(
-        laws.frame(law),
-        outcome="Y",
-        treatment=law.treatments,
-        baseline=law.baseline,
-        time_varying=law.time_varying,
-        weights="p",
-        family="gaussian",
-        continuous_treatment=list(law.doses),
-    )
+    table = laws.frame(law)
+    with snmm_laws.population_fit(table):
+        return StructuralNestedMean(regimens, blip_features=features, **settings).fit(
+            table,
+            outcome="Y",
+            treatment=law.treatments,
+            baseline=law.baseline,
+            time_varying=law.time_varying,
+            weights="p",
+            family="gaussian",
+            continuous_treatment=list(law.doses),
+        )
 
 
 def _regimens(law: laws.Law) -> dict[str, list[float]]:
@@ -461,8 +466,10 @@ def test_m2_a_period_state_treatment_nuisance_misses_by_the_limit(
 
     def period_state(data: Any, time: int) -> np.ndarray:
         design = real(data, time)
+        if time != 2:
+            return design
         # The history design at node 2 is [W, S1, S2, A1].  The state omits S1.
-        return design[:, [0, 2, 3]] if time == 2 else design
+        return design.rows(np.arange(data.n))[:, [0, 2, 3]]
 
     monkeypatch.setattr(module, "_treatment_design", period_state)
     broken = _fit(law)
@@ -638,7 +645,7 @@ REGIMENS = {"always": [1, 1], "never": [0, 0]}
 
 
 def test_w6_the_structural_label_survives_save_and_load(tmp_path: Any) -> None:
-    result = snmm(_simulated(), regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
     frame = result.to_frame()
     assert set(frame["model"]) == {module.SNMM_LABEL}
     assert len(frame["model"]) == len(result)
@@ -657,7 +664,7 @@ def test_w6_the_structural_label_survives_save_and_load(tmp_path: Any) -> None:
 
 def test_status_follows_the_fold_count_the_learners_and_the_weights() -> None:
     frame = _simulated()
-    cross = snmm(frame, regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    cross = snmm(frame, regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
     assert cross.inference_status == "influence_curve"
     insample = snmm(frame, regimens=REGIMENS, n_folds=1, **GLMS, **SIM)
     assert insample.inference_status == "influence_curve"
@@ -679,7 +686,7 @@ def test_status_follows_the_fold_count_the_learners_and_the_weights() -> None:
     cross_adaptive = snmm(
         frame,
         regimens=REGIMENS,
-        n_folds=2,
+        n_folds=5,
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(max_iter=1000),
         random_state=0,
@@ -695,13 +702,13 @@ def test_status_follows_the_fold_count_the_learners_and_the_weights() -> None:
         estimated = snmm(
             weighted,
             regimens=REGIMENS,
-            n_folds=2,
+            n_folds=5,
             weights="w",
             weights_estimated=True,
             **GLMS,
             **SIM,
         )
-        few = snmm(_simulated(clusters=8), regimens=REGIMENS, n_folds=2, id="id", **GLMS, **SIM)
+        few = snmm(_simulated(clusters=8), regimens=REGIMENS, n_folds=5, id="id", **GLMS, **SIM)
     assert_shows_interval(estimated, "estimated_weight_plugin", None)
     assert_shows_interval(few, "few_cluster_plugin", 6)
 
@@ -730,7 +737,7 @@ def test_weights_and_clusters() -> None:
     ):
         assert abs(weighted.psi(name) - replicated.psi(name)) < 1e-9, name
     clustered = snmm(
-        _simulated(400, clusters=40), regimens=REGIMENS, n_folds=4, id="id", **GLMS, **SIM
+        _simulated(400, clusters=40), regimens=REGIMENS, n_folds=5, id="id", **GLMS, **SIM
     )
     assignment = clustered.folds.assignment
     labels = clustered.data.cluster
@@ -898,6 +905,14 @@ def _refused(
     assert raised.value.refusal.reason is reason
     if roadmap is not None:
         assert raised.value.refusal.roadmap == roadmap
+    return raised.value
+
+
+def _data_refused(call: Callable[[], Any]) -> DataError:
+    """The declaration refusals the data decide: a :class:`DataError` with the invalid reason."""
+    with pytest.raises(DataError) as raised:
+        call()
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     return raised.value
 
 
@@ -1146,11 +1161,12 @@ def test_a_regression_learner_fits_a_dose_node_with_a_binary_outcome() -> None:
     classifiers = {
         "outcome_learner": GLM(family="binomial"),
         "treatment_learner": GLM(family="binomial"),
-        "n_folds": 2,
+        "n_folds": 5,
         "random_state": 0,
         "simultaneous": False,
     }
-    with pytest.raises(DataError, match="binomial target"):
+    # A binomial GLM cannot regress a dose, and the refusal names the remedy (X165-F3).
+    with pytest.raises(CapabilityError, match="regression_learner="):
         StructuralNestedMean(None, **classifiers).fit(frame, **design)
     fitted = StructuralNestedMean(
         None, regression_learner=GLM(family="gaussian"), **classifiers
@@ -1173,7 +1189,7 @@ def test_check_model_scope_and_rank_rule() -> None:
     assert "Structural model check" in check.summary()
     single = snmm(frame, regimens={"only": [1, 1]}, n_folds=1, **GLMS, **SIM)
     _refused(RefusalReason.INVALID_DECLARATION, single.check_model)
-    cross = snmm(frame, regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    cross = snmm(frame, regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
     _refused(RefusalReason.INVALID_DECLARATION, cross.check_model)
     assert cross.check_model(q_bounds=(-30.0, 30.0)).tested
     strict = result.check_model(rank_floor=10.0)
@@ -1184,12 +1200,12 @@ def test_check_model_uses_the_folds_of_the_structural_fit() -> None:
     """The nonparametric fit draws no split of its own: the shared folds are the fit's."""
     # Without a seed each fit would draw a different split, so only sharing makes them equal.
     result = snmm(
-        _simulated(500), regimens=REGIMENS, n_folds=3, **{**GLMS, "random_state": None}, **SIM
+        _simulated(500), regimens=REGIMENS, n_folds=5, **{**GLMS, "random_state": None}, **SIM
     )
     check = result.check_model(q_bounds=(-30.0, 30.0))
     assert np.array_equal(check.ltmle.folds.assignment, result.folds.assignment)
     assert isinstance(check.ltmle, cleverly.longitudinal.LongitudinalResult)
-    assert check.ltmle.config.n_folds == 3
+    assert check.ltmle.config.n_folds == 5
     assert isinstance(LTMLE, type)
 
 
@@ -1335,7 +1351,7 @@ def test_check_model_covariance_degrees_of_freedom_and_clusters(clustered: bool)
 
 def test_the_one_call_form_equals_the_class() -> None:
     frame = _simulated(200)
-    kwargs = {**GLMS, "n_folds": 2}
+    kwargs = {**GLMS, "n_folds": 5}
     by_class = StructuralNestedMean(REGIMENS, **kwargs).fit(frame, **SIM)
     by_call = snmm(frame, regimens=REGIMENS, **kwargs, **SIM)
     assert list(by_class) == list(by_call)
@@ -1344,7 +1360,7 @@ def test_the_one_call_form_equals_the_class() -> None:
 
 def test_the_summary_prints_the_condition_and_the_bands() -> None:
     result = snmm(
-        _simulated(300), regimens=REGIMENS, n_folds=2, **{**GLMS, "simultaneous": True}, **SIM
+        _simulated(300), regimens=REGIMENS, n_folds=5, **{**GLMS, "simultaneous": True}, **SIM
     )
     summary = result.summary()
     assert summary.table("Simultaneous 95% bands").rows
@@ -1366,3 +1382,949 @@ def test_simulated_confounding_refuses_with_the_row_the_facade_declares() -> Non
         simulated_confounding(result, grid=grid)
     assert str(refusal.value) == row.refusal.message()
     assert "package defect" not in str(refusal.value)
+
+
+# --------------------------------------------------------------------- identification on a feature
+
+
+def _once_on(levels: int, *, keep_reference: bool = False, n: int = 2_000) -> pd.DataFrame:
+    """Two nodes; once node 1 is treated, node 2's treatment is determined on A1's rows.
+
+    ``levels=2``: A2 = 1 when A1 = 1.  ``levels=3``: A2 = 2 when A1 = 1, or, with
+    ``keep_reference``, A2 in {1, 2} when A1 = 1, so only the reference level 0 is absent there
+    (the direction psi_{1,A1} + psi_{2,A1} is not identified, and every column of the block still
+    varies).
+    """
+    rng = np.random.default_rng(7)
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    l2 = w + a1 + rng.normal(size=n)
+    free = rng.integers(0, levels, n)
+    if levels == 2:
+        a2 = np.where(a1 == 1, 1, free)
+    elif keep_reference:
+        a2 = np.where(a1 == 1, 1 + rng.integers(0, 2, n), free)
+    else:
+        a2 = np.where(a1 == 1, 2, free)
+    y = w + l2 + a1 + 0.5 * (a2 > 0) + rng.normal(size=n)
+    return pd.DataFrame({"W": w, "A1": a1, "L2": l2, "A2": a2, "Y": y})
+
+
+_ONCE_ON = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W"],
+    "time_varying": [[], ["L2"]],
+}
+
+
+class _Unfit(RegressorMixin, BaseEstimator):
+    """A regressor that fails if any fit or prediction reaches it."""
+
+    def fit(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a learner was fitted before the refusal")
+
+    def predict(self, *args: Any) -> Any:
+        raise AssertionError("a learner was used before the refusal")
+
+
+class _UnfitClassifier(ClassifierMixin, BaseEstimator):
+    """A classifier that fails if any fit or prediction reaches it."""
+
+    def fit(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a learner was fitted before the refusal")
+
+    def predict(self, *args: Any) -> Any:
+        raise AssertionError("a learner was used before the refusal")
+
+    def predict_proba(self, *args: Any) -> Any:
+        raise AssertionError("a learner was used before the refusal")
+
+
+@pytest.mark.parametrize(("levels", "keep_reference"), [(2, False), (3, False), (3, True)])
+@pytest.mark.parametrize("n_folds", [1, 5])
+def test_f1_a_feature_whose_rows_miss_a_level_is_refused_before_any_learner(
+    levels: int, keep_reference: bool, n_folds: int
+) -> None:
+    """The count refuses where the standardized eigenvalue passes, with no learner fitted.
+
+    The learners raise if called, so the refusal comes before the first nuisance fit (a ``GLM``
+    used to fail on separation instead, and an adaptive learner to fit and read ``supported``).
+    """
+
+    frame = _once_on(levels, keep_reference=keep_reference)
+    error = _data_refused(
+        lambda: StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=_Unfit(),
+            treatment_learner=_UnfitClassifier(),
+            n_folds=n_folds,
+        ).fit(frame, family="gaussian", **_ONCE_ON),
+    )
+    assert "no row with A1 != 0 takes the level(s) 0" in str(error)
+
+
+def test_f1_a_zero_weight_row_does_not_count_toward_a_level() -> None:
+    """Witness of the weight mask: only zero-weight rows of A1 = 1 take A2 = 0, so it refuses.
+
+    The same rows unweighted carry every level, and the fit runs.
+    """
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    rng = np.random.default_rng(11)
+    n = 2_000
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 0.5, n)
+    a2 = rng.binomial(1, 0.5, n)
+    y = w + a1 + a2 + rng.normal(size=n)
+    frame = pd.DataFrame({"W": w, "A1": a1, "L2": w + rng.normal(size=n), "A2": a2, "Y": y}).assign(
+        wt=np.where((a1 == 1) & (a2 == 0), 0.0, 1.0)
+    )
+    estimator = StructuralNestedMean(
+        blip_features={2: ["A1"]},
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=5,
+        random_state=0,
+    )
+    error = _data_refused(
+        lambda: estimator.fit(frame, family="gaussian", weights="wt", **_ONCE_ON),
+    )
+    assert "no row with A1 != 0 takes the level(s) 0" in str(error)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        estimator.fit(frame, family="gaussian", **_ONCE_ON)
+
+
+def _complement(levels: int = 2, *, additive: bool = False, n: int = 2_000) -> pd.DataFrame:
+    """Node 2's treatment never takes the reference level on the rows with A1 = 0.
+
+    ``levels=2``: A2 = 1 there.  ``levels=3``: A2 in {1, 2} there.  Where A1 = 1 it is free.
+    With ``additive`` (two levels), node 2 also reads a baseline indicator B, and only the
+    joint cell A1 = 1, B = 1 has its treatment determined; the additive features {1, A1, B}
+    are still identified by the other three cells.
+    """
+    rng = np.random.default_rng(13)
+    w = rng.normal(size=n)
+    b = rng.binomial(1, 0.5, n)
+    a1 = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    l2 = w + a1 + rng.normal(size=n)
+    free = rng.integers(0, levels, n)
+    if additive:
+        a2 = np.where((a1 == 1) & (b == 1), 1, free)
+    else:
+        a2 = np.where(a1 == 0, 1 + rng.integers(0, levels - 1, n), free)
+    y = w + l2 + a1 + (0.5 + 0.7 * a1) * (a2 > 0) + rng.normal(size=n)
+    return pd.DataFrame({"W": w, "B": b.astype(float), "A1": a1, "L2": l2, "A2": a2, "Y": y})
+
+
+def _cells(allowed: dict[tuple[int, int], tuple[int, ...]], n: int = 4_000) -> pd.DataFrame:
+    """Three levels at node 2, drawn uniformly from the set each cell (A1, B) allows."""
+    rng = np.random.default_rng(17)
+    w = rng.normal(size=n)
+    b = rng.binomial(1, 0.5, n)
+    a1 = rng.binomial(1, 0.5, n)
+    l2 = w + a1 + rng.normal(size=n)
+    a2 = np.array(
+        [rng.choice(allowed[(int(x), int(z))]) for x, z in zip(a1, b, strict=True)], dtype=int
+    )
+    y = w + l2 + a1 + 0.5 * (a2 == 1) + 0.8 * (a2 == 2) + rng.normal(size=n)
+    return pd.DataFrame({"W": w, "B": b.astype(float), "A1": a1, "L2": l2, "A2": a2, "Y": y})
+
+
+_WITH_B = {**_ONCE_ON, "baseline": ["W", "B"]}
+
+
+@pytest.mark.parametrize("learner", ["glm", "logistic"])
+def test_f1_a_determined_complement_cell_is_refused_though_every_feature_count_passes(
+    learner: str,
+) -> None:
+    """With features {1, A1}, the intercept is identified only by the A1 = 0 rows.
+
+    The A1 = 0 rows all take A2 = 1, yet A1's rows and the intercept's rows (every row) carry
+    both levels, so the per-feature count passes.  The cell rule refuses (a
+    ``LogisticRegression`` fit used to return the intercept at 4 to 7, truth 0.5, with no
+    warning, and a ``GLM`` fit crashed on separation).
+    """
+    from sklearn.linear_model import LogisticRegression
+
+    treatment = GLM(family="binomial") if learner == "glm" else LogisticRegression()
+    error = _data_refused(
+        lambda: StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=GLM(),
+            treatment_learner=treatment,
+            n_folds=5,
+            random_state=0,
+        ).fit(_complement(), family="gaussian", **_ONCE_ON),
+    )
+    assert "no row with A1 = 0 takes level 0" in str(error)
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+def test_f1_the_cell_rule_refuses_before_any_learner(levels: int) -> None:
+    """The learners raise if called; with three levels the A1 = 0 rows take only 1 and 2."""
+    error = _data_refused(
+        lambda: StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=_Unfit(),
+            treatment_learner=_UnfitClassifier(),
+            n_folds=5,
+        ).fit(_complement(levels), family="gaussian", **_ONCE_ON),
+    )
+    assert "no row with A1 = 0 takes level 0" in str(error)
+
+
+def test_f1_a_continuous_feature_does_not_hide_a_deficient_discrete_block() -> None:
+    """Witness of scope: W joins no cell, and the block {1, A1} alone is not identified."""
+    error = _data_refused(
+        lambda: StructuralNestedMean(
+            blip_features={2: ["A1", "W"]},
+            outcome_learner=_Unfit(),
+            treatment_learner=_UnfitClassifier(),
+            n_folds=5,
+        ).fit(_complement(), family="gaussian", **_ONCE_ON),
+    )
+    assert "no row with A1 = 0 takes level 0" in str(error)
+
+
+def test_f1_a_determined_reference_category_of_a_one_hot_baseline_is_refused() -> None:
+    """A baseline with three categories coded C1, C2: the rows with C = 0 are all treated."""
+    rng = np.random.default_rng(19)
+    n = 3_000
+    w = rng.normal(size=n)
+    c = rng.integers(0, 3, n)
+    a1 = rng.binomial(1, 0.5, n)
+    a2 = np.where(c == 0, 1, rng.binomial(1, 0.5, n))
+    frame = pd.DataFrame(
+        {
+            "W": w,
+            "C1": (c == 1).astype(float),
+            "C2": (c == 2).astype(float),
+            "A1": a1,
+            "L2": w + rng.normal(size=n),
+            "A2": a2,
+            "Y": w + a1 + a2 + rng.normal(size=n),
+        }
+    )
+    error = _data_refused(
+        lambda: StructuralNestedMean(
+            blip_features={2: ["C1", "C2"]},
+            outcome_learner=_Unfit(),
+            treatment_learner=_UnfitClassifier(),
+            n_folds=5,
+        ).fit(frame, family="gaussian", **{**_ONCE_ON, "baseline": ["W", "C1", "C2"]}),
+    )
+    assert "no row with C1 = 0, C2 = 0 takes level 0" in str(error)
+
+
+def test_f1_three_level_sets_that_each_identify_alone_can_fail_together() -> None:
+    """Every level varies on cells that span {1, A1, B}, yet the joint Jacobian is singular.
+
+    Cells (A1, B) take {0, 1}, {0, 2}, {1, 2} and every level.  The contrast u_1 = (0, -t, t),
+    u_2 = (t, -t, 0) is equal across the levels of every cell, so the coefficients are not
+    identified though each level on its own passes.
+    """
+    allowed = {(0, 0): (0, 1), (1, 0): (0, 2), (0, 1): (1, 2), (1, 1): (0, 1, 2)}
+    error = _data_refused(
+        lambda: StructuralNestedMean(
+            blip_features={2: ["A1", "B"]},
+            outcome_learner=_Unfit(),
+            treatment_learner=_UnfitClassifier(),
+            n_folds=5,
+        ).fit(_cells(allowed), family="gaussian", **_WITH_B),
+    )
+    assert "take only levels" in str(error)
+
+
+def test_f1_a_three_level_additive_design_with_one_restricted_cell_still_fits() -> None:
+    """Witness of scope: only cell A1 = 1, B = 1 takes {1, 2}; six equations, six unknowns."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    allowed = {(0, 0): (0, 1, 2), (1, 0): (0, 1, 2), (0, 1): (0, 1, 2), (1, 1): (1, 2)}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            blip_features={2: ["A1", "B"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(_cells(allowed), family="gaussian", **_WITH_B)
+    assert np.isfinite(result["blip[A2:2:B]"].psi)
+
+
+def test_f1_an_additive_design_with_a_determined_joint_cell_still_fits() -> None:
+    """Witness of scope: the cell rule asks for identification, not for a saturated design."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            blip_features={2: ["A1", "B"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(_complement(additive=True), family="gaussian", **_WITH_B)
+    assert np.isfinite(result["blip[A2:1:B]"].psi)
+
+
+def test_f1_the_cell_rule_is_what_refuses_the_complement(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deliberate-mutation control: without the cell rule the complement law fits, and wrongly."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    monkeypatch.setattr(module, "_refuse_unidentified_cells", lambda *args: None)
+    monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(_complement(), family="gaussian", **_ONCE_ON)
+    intercept = result["blip[A2:1:intercept]"]
+    assert abs(intercept.psi - 0.5) > 1.0 or intercept.std_error > 1.0
+
+
+def test_f1_the_intercept_alone_on_such_a_design_still_fits() -> None:
+    """Witness of scope: node 2's intercept has rows at every level (the A1 = 0 rows)."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(_once_on(2), family="gaussian", **_ONCE_ON)
+    assert np.isfinite(result["blip[A2:1:intercept]"].psi)
+
+
+def test_f1_the_standardized_eigenvalue_is_blind_to_the_case_the_count_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deliberate-mutation control: without the count, the shipped eigenvalue floor passes.
+
+    The A1 column of node 2's block carries almost no residual on its rows, yet the block,
+    standardized to unit diagonal, reads an eigenvalue near 1.  The identification ratio reads
+    the scale the standardization removes.
+    """
+    frame = _once_on(2)
+    monkeypatch.setattr(module, "_refuse_unsupported_levels", lambda data, nodes: None)
+    monkeypatch.setattr(module, "_refuse_unidentified_training_folds", lambda *args: None)
+    monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        from sklearn.linear_model import LinearRegression, LogisticRegression
+
+        result = StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(frame, family="gaussian", **_ONCE_ON)
+    record = result.structural_diagnostics
+    assert record.smallest_eigenvalue[1] > 0.9
+    ratio = record.identification_ratio[1]
+    assert ratio[1] < 1e-2 < ratio[0]
+    assert any(issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught)
+
+
+def test_f1_the_ratio_reads_near_one_and_does_not_warn_with_overlap() -> None:
+    frame = _simulated()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = StructuralNestedMean(REGIMENS, **GLMS).fit(frame, **SIM)
+    assert all(np.nanmin(r) > 0.3 for r in result.structural_diagnostics.identification_ratio)
+    assert not any(issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught)
+
+
+# ------------------------------------------------------------------- the cell information floor
+
+
+def _thin(
+    minority: int,
+    *,
+    levels: int = 2,
+    where: str = "A1 = 1",
+    n: int = 2_000,
+    seed: int = 23,
+) -> pd.DataFrame:
+    """Node 2's level 0 has ``minority`` rows in one cell; the other cells are free.
+
+    ``where`` names the thin cell: ``"A1 = 1"``, ``"A1 = 0"`` or ``"A1 = 1, B = 1"``.  In it the
+    rows take the non-reference levels uniformly, except the first ``minority`` of them, which
+    take level 0.
+    """
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=n)
+    b = rng.binomial(1, 0.5, n)
+    a1 = rng.binomial(1, 0.5, n)
+    l2 = w + a1 + rng.normal(size=n)
+    cell = {
+        "A1 = 1": a1 == 1,
+        "A1 = 0": a1 == 0,
+        "A1 = 1, B = 1": (a1 == 1) & (b == 1),
+    }[where]
+    a2 = rng.integers(0, levels, n)
+    a2[cell] = 1 + rng.integers(0, levels - 1, int(cell.sum()))
+    a2[np.flatnonzero(cell)[:minority]] = 0
+    y = w + l2 + a1 + 0.5 * (a2 > 0) + rng.normal(size=n)
+    return pd.DataFrame({"W": w, "B": b.astype(float), "A1": a1, "L2": l2, "A2": a2, "Y": y})
+
+
+def _untouched(n_folds: int, features: dict[Any, Any]) -> StructuralNestedMean:
+    return StructuralNestedMean(
+        blip_features=features,
+        outcome_learner=_Unfit(),
+        treatment_learner=_UnfitClassifier(),
+        n_folds=n_folds,
+        random_state=0,
+    )
+
+
+_THIN_CASES = {
+    "binary": ({"where": "A1 = 1"}, {2: ["A1"]}, "A1 = 1"),
+    "complement": ({"where": "A1 = 0"}, {2: ["A1"]}, "A1 = 0"),
+    "thin reference": ({"where": "A1 = 1", "levels": 3}, {2: ["A1"]}, "A1 = 1"),
+    "product": ({"where": "A1 = 1, B = 1"}, {2: [("A1", "B")]}, "A1*B = 1"),
+}
+
+
+@pytest.mark.parametrize("case", list(_THIN_CASES))
+@pytest.mark.parametrize("n_folds", [1, 5])
+def test_the_floor_refuses_just_below_it_and_not_just_above(case: str, n_folds: int) -> None:
+    """Four rows of level 0 in the thin cell refuse before any learner; six reach the learner.
+
+    The learners raise if touched, so a fit the floor lets through stops at the first nuisance
+    fit, and one it refuses never gets there.
+    """
+    settings, features, where = _THIN_CASES[case]
+    assert CELL_INFORMATION_FLOOR == 5  # the counts 4 and 6 straddle the floor
+    below = _thin(4, **settings)
+    error = _data_refused(
+        lambda: _untouched(n_folds, features).fit(below, family="gaussian", **_WITH_B)
+    )
+    assert f"the rows with {where} hold about 4.0 rows' worth" in str(error)
+    assert "each cell needs at least 5" in str(error)
+    above = _thin(6, **settings)
+    with pytest.raises(AssertionError, match="a learner was"):
+        _untouched(n_folds, features).fit(above, family="gaussian", **_WITH_B)
+
+
+@pytest.mark.parametrize("learner", ["glm", "logistic"])
+def test_the_complement_law_refuses_below_the_floor_and_fits_above_it(learner: str) -> None:
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    def fit(minority: int) -> StructuralNestedMeanResult:
+        treatment = GLM(family="binomial") if learner == "glm" else LogisticRegression()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return StructuralNestedMean(
+                blip_features={2: ["A1"]},
+                outcome_learner=LinearRegression(),
+                treatment_learner=treatment,
+                n_folds=5,
+                random_state=0,
+            ).fit(_thin(minority, where="A1 = 0"), family="gaussian", **_ONCE_ON)
+
+    error = _data_refused(lambda: fit(4))
+    assert "the rows with A1 = 0 hold about 4.0" in str(error)
+    assert np.isfinite(fit(6)["blip[A2:1:intercept]"].std_error)
+
+
+def _table(cells: list[list[float]], counts: list[list[float]]) -> Any:
+    return module._CellTable(
+        features=("intercept",),
+        named=(),
+        cells=np.asarray(cells, dtype=float),
+        counts=np.asarray(counts, dtype=float),
+    )
+
+
+def test_the_cell_information_of_a_saturated_binary_design_is_the_cell_term() -> None:
+    """``n_1 n_0 / n_c``: 2.97 for 3 of 300 rows, 3 for a balanced 6 and 6, and the weakest."""
+    lopsided = _table([[1, 0], [1, 1]], [[100, 100], [3, 297]])
+    value, cell, level = module._cell_information(lopsided)
+    assert value == pytest.approx(3 * 297 / 300, rel=1e-9)
+    assert (cell, level) == (1, 1)
+    # Within 10% of the cell's minority count on a lopsided design.
+    assert abs(value - 3) / 3 < 0.1
+    balanced = _table([[1, 0], [1, 1]], [[100, 100], [6, 6]])
+    assert module._cell_information(balanced)[0] == pytest.approx(3.0, rel=1e-9)
+
+
+def test_the_cell_information_of_a_thin_reference_level() -> None:
+    """Three levels: the contrast of level 1 against a reference of 4 rows reads ``1/(1/4+1/n_1)``."""
+    table = _table([[1, 0], [1, 1]], [[100, 100, 100], [4, 400, 400]])
+    value, cell, _ = module._cell_information(table)
+    assert value == pytest.approx(1 / (1 / 4 + 1 / 400), rel=1e-9)
+    assert cell == 1
+
+
+def test_the_cell_information_reads_the_additive_cells() -> None:
+    """Features {1, A1, B}: three balanced cells of 100 rows each identify the coefficients.
+
+    An empty joint cell is not a contrast, so ``k_eff`` is each cell's own term, ``50 * 50 /
+    100 = 25``.  A joint cell that occurs with its treatment determined adds no information,
+    and its contrast is ``(1, 1, 1) = -(1, 0, 0) + (1, 1, 0) + (1, 0, 1)``, so it reads
+    ``1 / (3 / 25)``.
+    """
+    cells = [[1, 0, 0], [1, 1, 0], [1, 0, 1]]
+    counts = [[50, 50], [50, 50], [50, 50]]
+    assert module._cell_information(_table(cells, counts))[0] == pytest.approx(25.0, rel=1e-9)
+    determined = module._cell_information(_table([*cells, [1, 1, 1]], [*counts, [0, 40]]))
+    assert determined[0] == pytest.approx(25 / 3, rel=1e-9)
+    assert determined[1] == 3
+
+
+def test_an_unidentified_table_reads_zero() -> None:
+    assert module._cell_information(_table([[1, 0], [1, 1]], [[100, 100], [0, 50]]))[0] == 0.0
+
+
+def _additive(*, determined: bool, n: int = 4_000) -> pd.DataFrame:
+    """Features {1, A1, B}; the joint cell A1 = 1, B = 1 is empty, or all treated."""
+    rng = np.random.default_rng(29)
+    w = rng.normal(size=n)
+    b = rng.binomial(1, 0.5, n)
+    a1 = rng.binomial(1, 0.5, n)
+    if not determined:
+        a1 = np.where(b == 1, 0, a1)
+        b = np.where(rng.random(n) < 0.3, 1, b) * (a1 == 0)
+    l2 = w + a1 + rng.normal(size=n)
+    a2 = rng.binomial(1, 0.5, n)
+    if determined:
+        a2 = np.where((a1 == 1) & (b == 1), 1, a2)
+    y = w + l2 + a1 + (0.5 + 0.7 * a1 - 0.4 * b) * a2 + rng.normal(size=n)
+    return pd.DataFrame({"W": w, "B": b.astype(float), "A1": a1, "L2": l2, "A2": a2, "Y": y})
+
+
+@pytest.mark.parametrize("determined", [False, True])
+def test_an_additive_law_whose_joint_cell_is_empty_or_determined_is_not_refused(
+    determined: bool,
+) -> None:
+    """The other cells are thick, so the floor passes; ``psi_A1``'s SE matches their information.
+
+    With the propensity saturated in the cells and a unit residual variance, the variance of
+    the node-2 coefficients is ``J^{-1}``, ``J`` the information the floor reads.
+    """
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    frame = _additive(determined=determined)
+    information = module._node_cell_information(
+        frame, {2: ["A1", "B"]}, family="gaussian", **_WITH_B
+    )
+    assert information[2] > 10 * CELL_INFORMATION_FLOOR
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            blip_features={2: ["A1", "B"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(frame, family="gaussian", **_WITH_B)
+    a1, b, a2 = (frame[c].to_numpy() for c in ("A1", "B", "A2"))
+    phi = np.column_stack([np.ones(len(frame)), a1, b])
+    cells = {tuple(row) for row in phi}
+    jacobian = np.zeros((3, 3))
+    for cell in cells:
+        rows = (phi == cell).all(axis=1)
+        share = a2[rows].mean()
+        jacobian += rows.sum() * share * (1 - share) * np.outer(cell, cell)
+    expected = np.sqrt(np.linalg.inv(jacobian)[1, 1])
+    assert result["blip[A2:1:A1]"].std_error == pytest.approx(expected, rel=0.2)
+    assert abs(result["blip[A2:1:A1]"].psi - 0.7) < 4 * expected
+
+
+def test_the_data_refusals_raise_data_error_with_the_invalid_declaration_reason() -> None:
+    """The per-feature count, the cell rule, the floor and the training-fold check."""
+    count = _data_refused(
+        lambda: _untouched(1, {2: ["A1"]}).fit(_once_on(2), family="gaussian", **_ONCE_ON)
+    )
+    cell = _data_refused(
+        lambda: _untouched(1, {2: ["A1"]}).fit(_complement(), family="gaussian", **_ONCE_ON)
+    )
+    floor = _data_refused(
+        lambda: _untouched(1, {2: ["A1"]}).fit(_thin(2), family="gaussian", **_ONCE_ON)
+    )
+    assert type(count) is type(cell) is type(floor) is DataError
+    assert "too weakly identified" in str(floor)
+
+
+def test_the_floor_is_on_by_default() -> None:
+    assert module._ENFORCE_CELL_FLOOR is True
+    assert isinstance(CELL_INFORMATION_FLOOR, int) and CELL_INFORMATION_FLOOR > 0
+
+
+def test_the_study_hook_turns_off_the_floor_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
+    with pytest.raises(AssertionError, match="a learner was"):
+        _untouched(1, {2: ["A1"]}).fit(_thin(2), family="gaussian", **_ONCE_ON)
+    _data_refused(
+        lambda: _untouched(1, {2: ["A1"]}).fit(_complement(), family="gaussian", **_ONCE_ON)
+    )
+
+
+def test_unequal_weights_in_a_cell_refuse_and_equal_weights_do_not() -> None:
+    """Kish counts: eight rows of level 0 pass, the same rows with one carrying most weight not."""
+    frame = _thin(8)
+    thin = np.flatnonzero((frame["A1"] == 1).to_numpy() & (frame["A2"] == 0).to_numpy())
+    assert len(thin) == 8
+    equal = frame.assign(wt=2.5)
+    with pytest.raises(AssertionError, match="a learner was"):
+        _untouched(1, {2: ["A1"]}).fit(equal, family="gaussian", weights="wt", **_ONCE_ON)
+    unequal = equal.copy()
+    unequal.loc[unequal.index[thin[0]], "wt"] = 250.0
+    with warnings.catch_warnings():
+        # The weights are concentrated, by design, and say so.
+        warnings.simplefilter("ignore")
+        error = _data_refused(
+            lambda: _untouched(1, {2: ["A1"]}).fit(
+                unequal, family="gaussian", weights="wt", **_ONCE_ON
+            )
+        )
+    assert "too weakly identified" in str(error)
+
+
+def test_the_glm_still_separates_on_a_history_where_every_cell_varies() -> None:
+    """Scope of the checks: an intercept-only blip with A2 determined on the A1 = 1 rows.
+
+    Its one cell holds every row and takes both levels, so the count, the cell rule, the floor
+    and the training-fold check pass, and the ``GLM`` treatment model's separation is the
+    learner's own ``DataError``.
+    """
+    frame = _once_on(2)
+    assert module._node_cell_information(frame, None, family="gaussian", **_ONCE_ON)[2] > 100
+    with pytest.raises(DataError) as raised:
+        StructuralNestedMean(
+            outcome_learner=GLM(),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=5,
+            random_state=0,
+        ).fit(frame, family="gaussian", **_ONCE_ON)
+    message = str(raised.value)
+    assert "too weakly identified" not in message and "training rows" not in message
+
+
+def _thin_in_one_fold() -> tuple[pd.DataFrame, Folds]:
+    """Eight rows of level 0 in the A1 = 1 cell, every one of them in fold 0 of five."""
+    frame = _thin(8)
+    thin = (frame["A1"] == 1).to_numpy() & (frame["A2"] == 0).to_numpy()
+    assignment = np.arange(len(frame)) % 5
+    assignment[thin] = 0
+    return frame, Folds(assignment.astype(np.int64), 5)
+
+
+def _glm_fit(frame: pd.DataFrame) -> StructuralNestedMeanResult:
+    from sklearn.linear_model import LinearRegression
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=5,
+            random_state=0,
+        ).fit(frame, family="gaussian", **_ONCE_ON)
+
+
+def test_a_frozen_split_whose_training_rows_miss_a_level_is_refused_naming_the_fold() -> None:
+    frame, folds = _thin_in_one_fold()
+    result = _glm_fit(frame)
+    error = _data_refused(lambda: result.estimator.refit(result.data, frozen_folds=(folds,)))
+    assert "the training rows of fold 0" in str(error)
+    assert "no row with A1 != 0 takes the level(s) 0" in str(error)
+
+
+def test_without_the_training_fold_check_the_glm_separates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deliberate-mutation control: the same frozen split reaches the learner and separates."""
+    frame, folds = _thin_in_one_fold()
+    result = _glm_fit(frame)
+    monkeypatch.setattr(module, "_refuse_unidentified_training_folds", lambda *args: None)
+    with pytest.raises(DataError) as raised, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result.estimator.refit(result.data, frozen_folds=(folds,))
+    assert "training rows" not in str(raised.value)
+    assert "information matrix is singular" in str(raised.value)
+
+
+def test_a_placebo_refit_that_refuses_names_the_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A refusal raised in a placebo refit says which refit raised it."""
+    from cleverly.validation import refute
+
+    result = snmm(_simulated(400), regimens=REGIMENS, n_folds=1, **GLMS, **SIM)
+    floor = module._refuse_weak_cells
+
+    def refuse_on_refit(data: Any, nodes: Any) -> None:
+        floor(data, nodes)
+        raise DataError("the refit's cells are too thin.")
+
+    monkeypatch.setattr(module, "_refuse_weak_cells", refuse_on_refit)
+    with pytest.raises(DataError, match=r"on placebo draw 1 of 2: the refit's cells are too thin"):
+        refute(result, estimand="blip[A1:1:intercept]", tests=("placebo",), n_replicates=2)
+
+
+def test_the_documented_example_is_not_refused() -> None:
+    """The example of the structural reference page, on its seed and four others."""
+    from cleverly.datasets import make_longitudinal
+
+    design = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W1", "W2"],
+        "time_varying": [[], ["L2"]],
+    }
+    features = {1: ["W1"], 2: ["W1", "A1"]}
+    for seed in range(5):
+        frame, _ = make_longitudinal(n=300, seed=seed, censoring=False)
+        information = module._node_cell_information(frame, features, **design)
+        assert min(information.values()) >= 2 * CELL_INFORMATION_FLOOR, seed
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+    result = snmm(
+        frame,
+        regimens={"always": 1, "never": 0},
+        reference="never",
+        blip_features=features,
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        n_folds=5,
+        random_state=0,
+        **design,
+    )
+    assert np.isfinite(result["blip[A2:1.0:A1]"].std_error)
+
+
+def _edge_frame() -> pd.DataFrame:
+    """A two-node frame with a categorical, a constant and a duplicated baseline column."""
+    rng = np.random.default_rng(3)
+    n = 800
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    l2 = w + a1 + rng.normal(size=n)
+    a2 = rng.binomial(1, 1 / (1 + np.exp(-0.5 * l2)))
+    y = w + l2 + a1 + 0.5 * a2 + rng.normal(size=n)
+    return pd.DataFrame(
+        {
+            "W": w,
+            "K": 1.0,
+            "Wc": w,
+            "cat": pd.Categorical(rng.choice(list("abc"), n)),
+            "A1": a1,
+            "L2": l2,
+            "A2": a2,
+            "Y": y,
+        }
+    )
+
+
+_EDGE = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W", "K", "Wc", "cat"],
+    "time_varying": [[], ["L2"]],
+    "family": "gaussian",
+}
+
+
+def _edge_estimator(blip: dict[int, list[Any]]) -> StructuralNestedMean:
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    return StructuralNestedMean(
+        blip_features=blip,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=5,
+        random_state=0,
+    )
+
+
+def test_f7_a_categorical_feature_reads_its_indicator_columns() -> None:
+    """``"cat"`` expands to ``cat__b`` and ``cat__c``, as the encoded names do (X165-F7)."""
+    frame = _edge_frame()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        by_name = _edge_estimator({1: ["cat"]}).fit(frame, **_EDGE)
+        by_code = _edge_estimator({1: ["cat__b", "cat__c"]}).fit(frame, **_EDGE)
+    named = by_name.to_frame().set_index("estimand")
+    coded = by_code.to_frame().set_index("estimand")
+    assert {"blip[A1:1:cat__b]", "blip[A1:1:cat__c]"} <= set(named.index)
+    np.testing.assert_allclose(named["psi"], coded.loc[named.index, "psi"], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("column", ["K", "Wc"])
+def test_f7_a_screened_out_feature_is_refused_naming_the_screen(column: str) -> None:
+    """A constant or duplicate column the screen dropped is named as dropped, not unknown."""
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: [column]}).fit(_edge_frame(), **_EDGE),
+    )
+    assert "the covariate screen dropped" in str(error)
+    assert "is not a column of the data" not in str(error)
+
+
+@pytest.mark.parametrize("partly", [True, False], ids=["some-indicators", "every-indicator"])
+def test_f7_a_categorical_with_screened_indicators_is_refused_naming_them(partly: bool) -> None:
+    """A categorical the screen narrowed is refused, never fitted with fewer indicators."""
+    frame = _edge_frame()
+    if partly:
+        extra = "Wb"
+        frame = frame.assign(Wb=(frame.cat == "b").astype(float))
+        column, indicator = "cat", "cat__b"
+    else:
+        extra = "one"
+        frame = frame.assign(one=pd.Categorical(["z"] * len(frame)))
+        column, indicator = "one", "one__z"
+    declared = {**_EDGE, "baseline": ["W", extra, "K", "Wc", "cat"]}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: [column]}).fit(frame, **declared),
+    )
+    assert "the covariate screen dropped" in str(error)
+    assert indicator in str(error)
+    assert "is not a column of the data" not in str(error)
+
+
+def test_f7_a_later_categorical_is_refused_by_the_column_name() -> None:
+    """The time-order refusal names the column the user wrote, not one of its indicators."""
+    rng = np.random.default_rng(4)
+    frame = _edge_frame().assign(C2=lambda f: pd.Categorical(rng.choice(list("xy"), len(f))))
+    declared = {**_EDGE, "time_varying": [[], ["L2", "C2"]]}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: ["C2"]}).fit(frame, **declared),
+    )
+    assert "'C2'" in str(error)
+    assert "C2__" not in str(error)
+    assert "after the treatment it modifies" in str(error)
+
+
+def test_f3_a_binomial_glm_regressing_a_continuous_target_is_refused_with_the_remedy() -> None:
+    """``GLM(family="binomial")`` cannot regress a feature product, and the refusal says so."""
+    frame = _edge_frame().assign(Y=lambda f: (f.Y.median() < f.Y).astype(float))
+    binary = {**_EDGE, "family": "binomial"}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: StructuralNestedMean(
+            blip_features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=5,
+            random_state=0,
+        ).fit(frame, **binary),
+    )
+    assert "regression_learner=" in str(error)
+    assert "GLM(family='binomial')" in str(error)
+
+
+def test_f3_a_binomial_glm_still_regresses_a_target_on_the_unit_interval() -> None:
+    """A feature on [0, 1] keeps every product on [0, 1], which the binomial GLM still fits."""
+    frame = _edge_frame().assign(
+        Y=lambda f: (f.Y.median() < f.Y).astype(float),
+        L2=lambda f: 1 / (1 + np.exp(-f.L2)),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            blip_features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=5,
+            random_state=0,
+        ).fit(frame, **{**_EDGE, "family": "binomial"})
+    assert np.isfinite(result.estimates["blip[A2:1:L2]"].psi)
+
+
+def test_f4_the_band_note_does_not_say_a_blip_has_no_interval() -> None:
+    """The blips have intervals and lie outside the band family of levels and contrasts."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            {"a": 1, "n": 0},
+            reference="n",
+            blip_features={2: ["W"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(_edge_frame(), **_EDGE)
+    text = " ".join(str(result.summary()).split())
+    blips = [name for name in result.estimates if name.startswith("blip[")]
+    assert blips
+    assert all(result.estimates[name].supplies_inference for name in blips)
+    assert "which have no interval" not in text
+    assert "lie outside the family the bands cover" in text
+
+
+# ------------------------------------------------------------ the single-split fold floor
+
+
+def _few_fold_refused(call: Callable[[], Any], realized: int) -> MethodConfigurationError:
+    with pytest.raises(MethodConfigurationError) as raised, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        call()
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    message = str(raised.value)
+    assert f"one split of {realized} folds" in message
+    assert "Remark 3.1" in message
+    assert "n_folds >= 5" in message and "n_folds=1" in message
+    return raised.value
+
+
+def test_the_single_split_fold_floor_is_five() -> None:
+    assert module._MIN_SINGLE_SPLIT_FOLDS == 5
+
+
+@pytest.mark.parametrize("n_folds", [2, 3, 4])
+def test_a_single_split_of_two_to_four_folds_is_refused(n_folds: int) -> None:
+    _few_fold_refused(
+        lambda: snmm(_simulated(), regimens=REGIMENS, n_folds=n_folds, **GLMS, **SIM), n_folds
+    )
+
+
+def test_a_request_capped_below_the_floor_by_the_clusters_is_refused() -> None:
+    """Ten folds over three clusters realize three, and the check reads the realized split."""
+    _few_fold_refused(
+        lambda: snmm(_simulated(clusters=3), regimens=REGIMENS, n_folds=10, id="id", **GLMS, **SIM),
+        3,
+    )
+
+
+def test_a_refit_on_a_frozen_two_fold_split_is_refused() -> None:
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
+    folds = Folds((np.arange(result.data.n) % 2).astype(np.int64), 2)
+    _few_fold_refused(lambda: result.estimator.refit(result.data, frozen_folds=(folds,)), 2)
+
+
+@pytest.mark.parametrize("n_folds", [1, 5])
+def test_in_sample_and_five_fold_fits_pass_the_floor(n_folds: int) -> None:
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=n_folds, **GLMS, **SIM)
+    assert result.folds.n_folds == n_folds
+
+
+def test_without_the_floor_a_two_fold_fit_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deliberate-mutation control: at a floor of two the refused fit goes through."""
+    monkeypatch.setattr(module, "_MIN_SINGLE_SPLIT_FOLDS", 2)
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    assert result.folds.n_folds == 2
+
+
+def test_a_five_fold_fits_own_refits_read_its_folds() -> None:
+    """The model check and a planned refit on the fit's own folds both pass the floor."""
+    result = snmm(_simulated(500), regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
+    check = result.check_model(q_bounds=(-30.0, 30.0))
+    assert check.ltmle.folds.n_folds == 5
+    plan = result.estimator._planned_refit(result.data, frozen_folds=(result.folds,))
+    assert plan is not None

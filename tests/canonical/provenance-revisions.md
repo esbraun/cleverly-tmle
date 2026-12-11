@@ -1517,3 +1517,103 @@ property differential's perturbations, which move `rejected` and leave the recor
 the rows keeps the study's verdict on what the differential perturbs, as its rule reads it. No
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
+
+## The continuous-time-longitudinal carried calibration row (Fix-21 L registration, 2026-12-09)
+
+The Fix-21 rerun ran at 7f92b9e2 and its merge exited 1 on one red gated row, the `cont_cf`
+calibration row (SE ratio 1.0468, 99% interval 1.0151 to 1.0802 against 1.07). The project owner
+registered the row red under the roadmap owner `Fix-21-censoring-variance`. The registration
+then edited two modules: `tests/studies/continuous_time_longitudinal.py` adds
+`CALIBRATION_OWNER`, `CALIBRATION_CARRIED` and `CALIBRATION_DECISION` and extends
+`EXCLUDED_HOOK`, and `tests/studies/continuous_time_longitudinal_readings.py` lets the
+calibration gate carry a row only at the SE ratio `CALIBRATION_CARRIED` pins. Neither edit
+touches a law, seed, fit, cell or written artifact: the committed files are the bytes the merge
+wrote, and `run.log` keeps its exit code. So the manifest's `study_module_sha256`
+(`a5188a9e…`) and the readings module's hash (`3766265b…`) keep the bytes that ran.
+
+## The carried calibration row removed after the F7 regeneration (X171, 2026-12-11)
+
+The X171-F7 regeneration ran at 627986d3, with the carry above still in both modules, and its
+merge exited 0: the `cont_cf` calibration row reads an SE ratio of 1.0367 (99% interval 1.0056
+to 1.0694) and passes the calibration rule, so the carry pinned nothing. The registration then
+removed `CALIBRATION_OWNER`, `CALIBRATION_CARRIED`, `CALIBRATION_DECISION` and the carried clause
+of `EXCLUDED_HOOK` from `tests/studies/continuous_time_longitudinal.py`, and the carry from the
+calibration gate of `tests/studies/continuous_time_longitudinal_readings.py`, which returns that
+module to the bytes `3766265b…` had before the carry. With no red row the carried and uncarried
+gates read the same rows, so no reading, verdict, cell, seed, fit or written artifact moves. The
+manifest's `study_module_sha256` (`ff92c650…` and `a8bbec2d…`) keeps the bytes that ran.
+
+## The dose-curve quadrature helper (X158-F2, 2026-12-07)
+
+`DoseResponse.quadrature` in `src/cleverly/dose_response.py` now builds its composite
+Gauss-Legendre rule through `composite_rule`, shared with the continuous-dose working model,
+and `DoseResponseTMLE._quadrature` reads its density breaks through `density_breaks`. The nodes
+and weights are bit-identical to the inline code they replace
+(`tests/unit/test_continuous_msm_integral.py::test_the_dose_curve_rule_is_unchanged_by_the_shared_helper`,
+with and without density breaks, at `refine` 1 and 2), so no dose-response study moves and the
+manifests keep the module bytes that ran.
+
+## The spooled-rows map release (X158-F2 assembly, 2026-12-10)
+
+`write_spooled_rows` in `tests/studies/evidence/manifest.py` read each spooled column back
+through a memory map and left the last map open, so on Windows the scratch directory's cleanup
+failed (WinError 32) after the study had written its rows. It now closes every map, and drops
+every array that views one, before the directory is cleaned. The parquet it writes is
+byte-identical. The X158-F2 run of `canonical-stratified-incremental-msm` at `bdd6024e` ran the
+old module bytes with this release patched in memory (cleverly-beta-plans
+`rows/X158/fixes/F2/windows_map_release.py`), so its run key kept the tree it hashed; the
+manifest's module hashes record the bytes at `bdd6024e`, and the edit, merged afterwards, moves
+no cell, seed or published byte.
+
+## The diagnostic-row verdict helper (X158-F2 assembly, 2026-12-10)
+
+`stratified_incremental_msm_properties.summarise` marked its diagnostic rows (the n = 2,000
+dose cells and the intercepts) as stating no verdict with two inline assignments. They now call
+`property_verdicts.diagnostic_rows_state_no_verdict`, which makes the same two assignments in the
+shared package, so `survival_ctmle_properties`, which imports `Columns` from that module, no
+longer counts it as an undeclared verdict writer. The rows it writes are identical; no cell,
+seed, fit or published byte moved, so the manifest keeps the module bytes that ran at `bdd6024e`.
+
+## The ep-outcome-types docstring edit (X159 registration, 2026-12-09)
+
+After the run, the module docstring of `tests/studies/ep_outcome_types.py` renamed the support
+table it cites from `EP_MEASURED_OUTCOME` to `EP_MEASURED`, the name the registration gave it.
+The edit is a docstring only: no cell, seed, fit or published byte moved, so the manifest's
+module hash keeps the bytes that ran.
+
+## The learner-assessment-reassignment bands edit (X173-F1, 2026-12-09)
+
+`EquivalenceBands` lost its `minimum_draws` field, and a reassignment verdict now needs the
+default bands and `DEFAULT_BAND_REPLICATES` (400) draws. The study module passed the default
+bands through `dataclasses.replace(..., minimum_draws=...)`; it now passes `outcome_bands=BANDS`,
+the same default bands. Every arm ran at R = 400 with the default bands, in both the `selected`
+and `main` modes, so each arm read the default bands at the calibrated count before and after the
+edit, and the readings, verdicts and draws are unchanged. Only the smoke stream (`smoke(draws=10)`),
+which has no committed artifact, now reads at `L1` instead of through `minimum_draws=10`. No cell, seed or fit moved, so the manifest's `study_module_sha256` keeps the bytes
+that ran.
+
+## The scikit-learn 1.10 keyword edit (2026-12-10)
+
+scikit-learn 1.10 removes `LogisticRegression`'s `penalty` keyword, so `penalty=None` raises a
+`TypeError` there. The study modules that built an unpenalized fit with `penalty=None` now pass
+`C=numpy.inf`: `boundary_node_ltmle`, `canonical_known_mechanism`, `canonical_point_survival`,
+`conditional_projection`, `known_node_mechanisms_properties`, `known_score_att_law`,
+`long_horizon_properties`, `longitudinal_mtp_common` and `policy_point_mtp_properties`, all under
+`tests/studies/`. The edit is result-neutral: scikit-learn 1.8 and 1.9, which wrote every
+committed record, map `penalty=None` to `C=inf` before the solver runs, so both spellings fit the
+same objective by the same path (`test_c_infinity_is_the_penalty_none_fit` in
+`tests/unit/test_learned_rule_arms_harness.py` compares the coefficients at `atol=1e-12`). The
+library's own logistic fits pass `alpha=1/C` on 1.10 through
+`cleverly.learners._sklearn_logistic`, which fits the objective `C` fits there (coefficients
+equal to the last bit on the binary, L1 and multinomial checks of the port). No cell, seed or
+published byte moved, so each manifest's `study_module_sha256` keeps the bytes that ran.
+
+## The SNMM cell-floor pilot's fold-floor hook (2026-12-10)
+
+`StructuralNestedMean` now refuses a single split with two to four realized folds. The 2-fold
+pilot arms of `tests/studies/snmm_cell_floor.py` measure that setting, so the module's private
+`_pilot_fold_floor` context manager lowers `_MIN_SINGLE_SPLIT_FOLDS` to the arm's fold count
+while one pilot fit runs and restores it on exit. The edit is result-neutral: the refusal stops
+a fit before any computation, so a fit the hook lets through draws the same folds and seeds,
+fits the same cells and runs the same arithmetic it ran before the refusal existed. No cell,
+seed or published byte moved, so a manifest's `study_module_sha256` keeps the bytes that ran.

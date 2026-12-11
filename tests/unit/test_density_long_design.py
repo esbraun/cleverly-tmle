@@ -109,7 +109,7 @@ def _density(learner: object, sparse: bool, monkeypatch: pytest.MonkeyPatch) -> 
     return fitted.density_at(a)
 
 
-@pytest.mark.parametrize("options", [{}, {"C": 1e10}, {"penalty": "l1"}, {"dual": True}], ids=str)
+@pytest.mark.parametrize("options", [{}, {"C": 1e10}, {"l1_ratio": 1.0}, {"dual": True}], ids=str)
 def test_liblinear_fits_the_same_density_on_either_design(
     monkeypatch: pytest.MonkeyPatch, options: dict[str, object]
 ) -> None:

@@ -35,7 +35,12 @@ from cleverly import (
     TimeToEvent,
     TMLEMethod,
 )
-from cleverly.exceptions import CapabilityError, LongitudinalError
+from cleverly.exceptions import (
+    CapabilityError,
+    LongitudinalError,
+    MethodConfigurationError,
+    RefusalReason,
+)
 from cleverly.learners.crossfit import Folds, make_folds
 from cleverly.longitudinal import (
     LTMLE,
@@ -314,6 +319,37 @@ def test_check_1_the_full_set_candidate_is_hazard_ltmle_at_a_equals_a(
         plan, "full", None, terms, None, mutated.start, horizon, data.weights, 0
     )
     assert module._regimen_fit(data, plan, wrong, horizon).psi_scaled != reference.psi_scaled
+
+
+def test_the_full_set_mechanism_is_the_unpenalized_fit_on_every_term() -> None:
+    """The mechanism the at-risk positivity check reads (:func:`full_set_mechanism`) is the
+    collaborative fit's own unpenalized logistic regression of ``A`` on every covariate, and
+    of censoring on ``A`` and every covariate, read at each arm.  Censoring depends on ``A``
+    here, so a full set that dropped ``A`` from the censoring model would miss it."""
+    data = _a_censoring()
+    selector = _selector(data, LogisticRegression(max_iter=1000))
+    mechanism = module.full_set_mechanism(data, selector.plans, selector)
+    unpenalized = {"C": np.inf, "solver": "newton-cholesky", "tol": 1e-12, "max_iter": 100}
+    g1 = LogisticRegression(**unpenalized).fit(data.baseline, data.treatment[:, 0])
+    eligible, censored = module.eligible_censoring(data)
+    rows, nodes = np.nonzero(eligible[:, 1:])
+    design = np.column_stack(
+        [(nodes == 1).astype(float), data.treatment[rows, 0], data.baseline[rows]]
+    )
+    g2 = LogisticRegression(**unpenalized).fit(design, censored[:, 1:][rows, nodes])
+    assert abs(g2.coef_[0, 1]) > 1.0
+    ones = np.ones(data.n)
+    for plan in selector.plans:
+        level = selector.arm(plan)
+        for label in (plan.label, level_label(level)):
+            np.testing.assert_allclose(
+                mechanism.treatment[0][label], g1.predict_proba(data.baseline)[:, level], atol=1e-6
+            )
+            for k in (1, 2):
+                at = np.column_stack([float(k == 2) * ones, level * ones, data.baseline])
+                np.testing.assert_allclose(
+                    mechanism.censoring[k][label], 1.0 - g2.predict_proba(at)[:, 1], atol=1e-6
+                )
 
 
 # --------------------------------------------------------- check 2: the g1 selection
@@ -1046,6 +1082,32 @@ def test_repeated_splits_are_refused_before_a_learner() -> None:
     with pytest.raises(CapabilityError) as caught:
         SurvivalCTMLE(ARMS, outcome_learner=_Refuse(), repeats=3).fit(_data(_survival_frame()))
     assert caught.value.refusal is module.BOOTSTRAP_REFUSAL
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"selection_folds": 1}, "selection_folds must be an integer of at least 2; got 1"),
+        ({"selection_folds": True}, "selection_folds must be an integer of at least 2; got True"),
+        ({"selection_folds": 2.5}, "selection_folds must be an integer of at least 2; got 2.5"),
+        ({"penalty": 1}, "penalty must be True or False; got 1"),
+        (
+            {"selection_split": [0, 1, 2] * 4, "selection_folds": 5},
+            "selection_split= declares 3 folds, and selection_folds= is 5",
+        ),
+    ],
+)
+def test_a_bad_selector_setting_is_a_method_configuration_error(
+    settings: dict[str, Any], message: str
+) -> None:
+    """Each setting check raises the library's own error, still a ``ValueError`` (X169-F4)."""
+    with pytest.raises(MethodConfigurationError) as caught:
+        SurvivalCTMLE(ARMS, outcome_learner=_Refuse(), **settings)
+    assert isinstance(caught.value, ValueError)
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert message in str(caught.value)
+    assert caught.value.refusal.condition.endswith(".")
+    assert caught.value.refusal.alternative
 
 
 def _design_cases() -> list[tuple[str, Any, Any, Any]]:

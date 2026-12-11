@@ -33,9 +33,9 @@ network per fold ([the Deep LTMLE joint learner](../technical-reference/longitud
 It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
 experimental. A fit that blends the network with a chain of regressions,
 `joint_initial="stack"`, is supported on any cross-fitted survival panel of five time points
-with censoring, always or never treat, and the Wald interval, with a slightly wide interval and a
-small bias stated as limits. The label does not read the network, the chain of regressions, the
-sample size or the data: the
+with censoring, any static plan or known rule (the study measured always and never treat), and
+the Wald interval, with a slightly wide interval and a small bias stated as limits. The label does
+not read the network, the chain of regressions, the sample size or the data: the
 [validation study](../technical-reference/method-evidence/deep-ltmle-stack.md) measured one
 network, one chain, 2,000 people and one simulated population.
 [One network for every time point](methods-learners.md#one-network-for-every-time-point)
@@ -197,6 +197,11 @@ treatment column. A value lists columns. A tuple of columns declares a product. 
 always a feature. A feature may read the baseline columns, the covariates through its node, and
 the earlier treatments.
 
+A categorical column stands for its indicator columns, one per level after the first. A column
+the covariate screen drops, because it is constant or duplicates another, is refused by name, and
+so is a categorical column any of whose indicators the screen drops
+([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
+
 ```python
 from cleverly.datasets import make_longitudinal
 from cleverly.learners import GLM
@@ -209,7 +214,7 @@ result = StructuralNestedMean(
     blip_features={1: ["W1"], 2: ["W1", "A1"]},
     outcome_learner=GLM(family="binomial"),
     treatment_learner=GLM(family="binomial"),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 ).fit(
     frame,
@@ -244,6 +249,44 @@ covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose no
 covers known weights and 40 or more clusters. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
 prints a `support` column and the reason.
 
+A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
+four folds, or one that the row count or the cluster count caps below five, raises
+`MethodConfigurationError`: one split with that few folds gives intervals that under-cover. Pass
+`n_folds=5` or more, `repeats=11` or more, or `n_folds=1` to fit in sample
+([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
+
+`repeats=R` draws R independent splits into folds and fits the whole estimator on each, at its own
+seed. Each estimate is the median of the R draws, and its variance adds each draw's distance from
+that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
+computed in every draw and then combined, so the reported contrast is the median of the draws'
+contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
+and estimates, and `result.repeat_spread()` shows how much the split moves each estimate.
+
+```python
+repeated = StructuralNestedMean(
+    {"always": 1, "never": 0},
+    outcome_learner=GLM(family="binomial"),
+    treatment_learner=GLM(family="binomial"),
+    n_folds=2,
+    repeats=11,
+    random_state=0,
+).fit(
+    frame,
+    outcome="Y",
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+)
+print(repeated.repeat_spread())
+```
+
+A repeated fit reads `experimental`, since no registered study covers it. When a fold's training
+rows cannot identify a blip, the fit draws that split again with a new seed, at most three draws
+per requested split in all, and `result.repeats[r].redraws` records how many it replaced. A fit
+with `repeats` above 1 has no single split, so `result.folds` and `result.fitted_learners` refuse;
+read them from `result.repeats[r]`. `check_model()` reads the R recorded splits and refits no
+structural estimator.
+
 Check the model against `LTMLE`.
 
 ```python
@@ -261,6 +304,8 @@ non-rejection does not confirm the model.
 | `n_folds > 1` | the influence-curve intervals |
 | `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
+
+A feature whose rows never take some level of its node, as when a treatment once started is always continued, has no identified coefficient, and the fit [refuses it](../technical-reference/structural-dynamic-effects.md#refusals) before any learner. The fit also refuses a group of rows, one combination of the 0/1 features, where only a handful of rows take some treatment level. An interval resting on so few rows covers the truth far less often than it claims. A coefficient whose treatment the history nearly determines raises a `PositivityWarning`.
 
 The estimator refuses a rule, a policy, censoring, survival and repeated outcomes. It refuses a
 static level, a contrast and `check_model` when a feature reads a time-varying covariate.

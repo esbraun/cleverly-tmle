@@ -403,7 +403,7 @@ def engine(regimes: tuple[str, ...], configuration: str = "default") -> Continuo
     """The cross-fitted fit of ``regimes``, with a configuration's misspecified learners."""
     return ContinuousLongitudinalTMLE(
         list(laws.TIMES),
-        regimes={name: laws.REGIMES[name] for name in regimes},
+        regimens={name: laws.REGIMES[name] for name in regimes},
         reference=laws.REFERENCE,
         causes=laws.CAUSES,
         cross_fit=True,

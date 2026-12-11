@@ -7,6 +7,13 @@ its own seed descriptor, never from the shared generator of the call. A draw's r
 therefore a function of the fit, the request, the library versions and its seed alone, so a
 draw stored by an interrupted call is the draw an uninterrupted call computes, and a resume
 that loads it and runs the rest returns the same report bit for bit.
+
+The default tests (``placebo``, ``subset`` and ``random_common_cause``) draw from the call's
+shared generator (X174-F1). Each of their stored draws records the generator's state before the
+draw, as a digest, and after it. A resume that reaches the draw at the recorded state loads it
+and moves the generator to the recorded state after it, so every later draw, of this test or
+another, is the draw an uninterrupted call makes, and the report is the same bit for bit. A
+draw reached at another state refuses.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from ..exceptions import CapabilityError, RefusalReason
+from ..utils.random import generator_state, note_learner_fit
 
 if TYPE_CHECKING:
     from .refute import EmpiricalRefitRecord
@@ -34,9 +42,54 @@ if TYPE_CHECKING:
 
 __all__ = ["RefutationCheckpoint", "RefutationProgress"]
 
-#: The tests a checkpoint stores. The default tests draw from the call's shared generator and
-#: run 20 draws, so a checkpoint does not cover them.
+
+@dataclass(frozen=True)
+class SharedDraw:
+    """One finished draw of a test that draws from the call's shared generator (X174-F1).
+
+    Parameters
+    ----------
+    key : str
+        A digest of the generator's state before the draw, or of the seed of a draw that does
+        not touch the generator.
+    psi : float
+        The refit's estimate.
+    std_error : float
+        The refit's plug-in standard error.
+    after : dict or None
+        The generator's state after the draw, which a resume restores; ``None`` for a draw
+        that does not move the generator.
+    """
+
+    key: str
+    psi: float
+    std_error: float
+    after: dict[str, Any] | None
+
+
+def state_key(state: Mapping[str, Any]) -> str:
+    """A process-stable digest of a generator state from :func:`generator_state`.
+
+    Parameters
+    ----------
+    state : mapping
+        The state.
+
+    Returns
+    -------
+    str
+        Its digest.
+    """
+    return hashlib.sha256(json.dumps(state, sort_keys=True, default=int).encode()).hexdigest()
+
+
+#: The tests that draw from the call's shared generator. Their stored draws are
+#: :class:`SharedDraw` records keyed by the generator's state (X174-F1).
+SHARED_GENERATOR_TESTS = ("placebo", "subset", "random_common_cause")
+
+#: The tests a checkpoint stores.
 CHECKPOINTED_TESTS = (
+    *SHARED_GENERATOR_TESTS,
     "dummy_outcome",
     "simulated_outcome",
     "plasmode",
@@ -88,9 +141,10 @@ class RefutationCheckpoint:
     ``dummy_outcome``, ``simulated_outcome``, ``plasmode``, ``reassignment``,
     ``bootstrap_stability`` and ``bootstrap_measurement_error`` is written as one JSON file,
     under a temporary name and then renamed, so a call stopped mid-write never reads a partial
-    file. Run the same call again with the same directory and it loads the stored draws, refits
-    only the missing ones, and returns the report an uninterrupted call returns. The placebo,
-    noise and subset tests are not stored.
+    file. Each finished draw of ``placebo``, ``subset`` and ``random_common_cause`` is written
+    the same way, with the state of the call's generator before and after it. Run the same call
+    again with the same directory and it loads the stored draws, refits only the missing ones,
+    and returns the report an uninterrupted call returns.
 
     The directory records the request on first use: the estimator's class and settings, the
     data's fingerprint, the resolved seed and repeat seeds, every estimate and standard error of
@@ -153,7 +207,9 @@ class RefutationCheckpoint:
     def _path(self, test: str, replicate: int) -> Path:
         return Path(self.directory) / test / f"draw-{replicate:09d}.json"
 
-    def load(self, test: str, replicate: int) -> EmpiricalRefitRecord | ReplicationFailure | None:
+    def load(
+        self, test: str, replicate: int
+    ) -> EmpiricalRefitRecord | ReplicationFailure | SharedDraw | None:
         """Return the stored draw ``replicate`` of ``test``, or ``None`` when there is none.
 
         Parameters
@@ -165,7 +221,7 @@ class RefutationCheckpoint:
 
         Returns
         -------
-        EmpiricalRefitRecord, ReplicationFailure or None
+        EmpiricalRefitRecord, ReplicationFailure, SharedDraw or None
             The stored draw, or ``None``.
         """
         path = self._path(test, replicate)
@@ -182,7 +238,7 @@ class RefutationCheckpoint:
             The test.
         replicate : int
             The draw's index.
-        outcome : EmpiricalRefitRecord or ReplicationFailure
+        outcome : EmpiricalRefitRecord, ReplicationFailure or SharedDraw
             What the draw returned.
         """
         _write_json(self._path(test, replicate), _to_json(test, outcome))
@@ -212,7 +268,13 @@ def _to_json(test: str, outcome: Any) -> dict[str, Any]:
         for field in dataclasses.fields(outcome)
         for value in (getattr(outcome, field.name),)
     }
-    kind = "record" if isinstance(outcome, EmpiricalRefitRecord) else "failure"
+    kind = (
+        "record"
+        if isinstance(outcome, EmpiricalRefitRecord)
+        else "shared"
+        if isinstance(outcome, SharedDraw)
+        else "failure"
+    )
     return {"test": test, "kind": kind, "fields": fields}
 
 
@@ -222,6 +284,8 @@ def _from_json(payload: Mapping[str, Any]) -> Any:
 
     if payload["kind"] == "failure":
         return ReplicationFailure(**payload["fields"])
+    if payload["kind"] == "shared":
+        return SharedDraw(**payload["fields"])
     fields = dict(payload["fields"])
     if fields.get("nuisance") is not None:
         fields["nuisance"] = np.asarray(fields["nuisance"], dtype=float)
@@ -231,9 +295,24 @@ def _from_json(payload: Mapping[str, Any]) -> Any:
 # ------------------------------------------------------------------ the request key
 
 
+#: Part names that take a plural verb.
+_PLURAL_PARTS = frozenset({"bands", "data", "draws", "seeds", "estimates", "library versions"})
+
+
+def _listed(parts: list[str]) -> str:
+    """The parts as prose: "bands", "bands and draws", "bands, draws and seeds"."""
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
+def _differ(parts: list[str]) -> str:
+    """The verb that agrees with the parts that differ ("bands differ", "process differs")."""
+    plural = len(parts) > 1 or parts[0] in _PLURAL_PARTS
+    return "differ" if plural else "differs"
+
+
 def _refuse(directory: Any, message: str, alternative: str) -> CapabilityError:
     return CapabilityError(
-        f"the checkpoint directory {str(directory)!r} {message}",
+        f"the checkpoint directory {str(directory)!r} {message.rstrip('.')}.",
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=alternative,
     )
@@ -612,7 +691,8 @@ class CheckpointSession:
                 raise seed_refusal(self.checkpoint, int(common[key]["root"]), resolved)
             raise _refuse(
                 self.checkpoint.directory,
-                f"holds draws of another request: its {_PART_NAMES[key]} differs",
+                f"holds draws of another request: its {_PART_NAMES[key]} "
+                f"{_differ([_PART_NAMES[key]])}",
                 "Use a fresh directory for this request.",
             )
 
@@ -645,7 +725,8 @@ class CheckpointSession:
             )
             raise _refuse(
                 self.checkpoint.directory,
-                f"holds draws of another {name} request: its {', '.join(differing)} differs",
+                f"holds draws of another {name} request: its {_listed(differing)} "
+                f"{_differ(differing)}",
                 "Use a fresh directory for this request.",
             )
 
@@ -671,11 +752,52 @@ class CheckpointSession:
         stored = self.checkpoint.load(name, replicate)
         if stored is None:
             return None
+        if isinstance(stored, SharedDraw):
+            raise _refuse(
+                self.checkpoint.directory,
+                f"stores draw {replicate} of {name} from the shared generator, and this call "
+                f"derives it from seed {seed}",
+                "Use a fresh directory for this request.",
+            )
         if int(stored.seed) != int(seed):
             raise _refuse(
                 self.checkpoint.directory,
-                f"stores draw {replicate} of {name} at seed {stored.seed}, and this call derives "
-                f"{seed}",
+                f"stores draw {replicate} of {name} at seed {stored.seed}, and this call "
+                f"derives {seed}",
+                "Use a fresh directory for this request.",
+            )
+        return stored
+
+    def load_shared(self, name: str, replicate: int, key: str) -> SharedDraw | None:
+        """The stored draw of a shared-generator test, checked against ``key``, or ``None``.
+
+        Parameters
+        ----------
+        name : str
+            The test.
+        replicate : int
+            The draw's index.
+        key : str
+            :func:`state_key` of the generator state this call reaches before the draw, or the
+            key of a draw that does not touch the generator.
+
+        Returns
+        -------
+        SharedDraw or None
+            The stored draw.
+        """
+        if self.checkpoint is None:
+            return None
+        stored = self.checkpoint.load(name, replicate)
+        if stored is None:
+            return None
+        if not isinstance(stored, SharedDraw) or stored.key != key:
+            raise _refuse(
+                self.checkpoint.directory,
+                f"stores draw {replicate} of {name} from another generator state than this "
+                "call reaches. The placebo, subset and random_common_cause draws share one "
+                "generator, so the tests, their order and every request part of a test that "
+                "draws before this one must match the first call",
                 "Use a fresh directory for this request.",
             )
         return stored
@@ -689,7 +811,7 @@ class CheckpointSession:
             The test.
         replicate : int
             The draw's index.
-        outcome : EmpiricalRefitRecord or ReplicationFailure
+        outcome : EmpiricalRefitRecord, ReplicationFailure or SharedDraw
             The draw.
         """
         if self.checkpoint is not None and not self.read_only:
@@ -705,3 +827,100 @@ class CheckpointSession:
         """
         if self.progress is not None:
             self.progress(record)
+
+
+class SharedDraws:
+    """Load or run, and store, the draws of the shared-generator tests of one call (X174-F1).
+
+    Parameters
+    ----------
+    session : CheckpointSession or None
+        The call's session; ``None`` runs every draw and stores nothing.
+    rng : numpy.random.Generator
+        The call's shared generator.
+    """
+
+    def __init__(self, session: CheckpointSession | None, rng: np.random.Generator) -> None:
+        self.session = session
+        self.rng = rng
+        # Finished and loaded draws of each test, for the progress callback.
+        self.tallies: dict[str, list[int]] = {}
+
+    def __call__(
+        self,
+        test: str,
+        replicate: int,
+        requested: int,
+        fit: Callable[..., tuple[float, float]],
+        draw: Callable[[], Any] | None = None,
+        *,
+        key: str | None = None,
+    ) -> tuple[float, float]:
+        """One draw: its estimate and standard error, loaded from the checkpoint or run.
+
+        The draw runs ``fit(draw())``, or ``fit()`` without ``draw``. With ``key`` ``None``
+        the draw takes its data from the generator: it is keyed by the generator's state, and a
+        loaded draw moves the generator to the state the stored draw left it in, so every later
+        draw is the one an uninterrupted call makes. A draw that reads a recorded state, or a
+        seed, passes that as ``key`` and leaves the generator alone.
+
+        Parameters
+        ----------
+        test : str
+            The test.
+        replicate : int
+            The draw's index within the test.
+        requested : int
+            The draws the test runs, for the progress callback.
+        fit : callable
+            Refits the drawn data, or the draw without ``draw``, and returns its estimate and
+            standard error.
+        draw : callable or None
+            Draws the data that ``fit`` reads.
+        key : str or None
+            The key of a draw that does not touch the generator.
+
+        Returns
+        -------
+        tuple of float
+            The estimate and the standard error.
+        """
+        session = self.session
+        if session is None:
+            return fit() if draw is None else fit(draw())
+        live = key is None
+        draw_key = state_key(generator_state(self.rng)) if key is None else key
+        loaded = session.load_shared(test, replicate, draw_key)
+        tally = self.tallies.setdefault(test, [0, 0])
+        if loaded is not None:
+            # The stored draw replaces a refit, so the answer depends on a learner fit as
+            # much as a refitted one does, and the assessment cache must not pin it.
+            note_learner_fit()
+            if live and loaded.after is not None:
+                self.rng.bit_generator.state = loaded.after
+            fitted = (float(loaded.psi), float(loaded.std_error))
+            tally[1] += 1
+        else:
+            psi, std_error = fit() if draw is None else fit(draw())
+            fitted = (float(psi), float(std_error))
+            session.save(
+                test,
+                replicate,
+                SharedDraw(
+                    key=draw_key,
+                    psi=fitted[0],
+                    std_error=fitted[1],
+                    after=generator_state(self.rng) if live else None,
+                ),
+            )
+        tally[0] += 1
+        session.report(
+            RefutationProgress(
+                test=test,
+                completed=tally[0],
+                requested=requested,
+                failed=0,
+                resumed=tally[1],
+            )
+        )
+        return fitted

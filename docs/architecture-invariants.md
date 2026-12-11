@@ -190,7 +190,8 @@ intended.
 A `K`-level arm enters a design matrix as `K - 1` drop-first indicators, through the shared
 `data.validate.arm_indicators`. At `K = 2` that rule is the single 0/1 code column itself, which is
 what delivers the bit-for-bit guarantee above rather than a separate compatibility branch. Both
-`CausalData.treatment_block` and `LongitudinalData.history_design` call it, so a design that
+`CausalData.treatment_block` and `LongitudinalData.history_design` (with its row form
+`history_rows`) call it, so a design that
 conditions on an arm is coded the same way wherever it is built, and a longitudinal node's block is
 sized by *that node's* level count rather than by a panel-wide one. One ordinal column is not an
 acceptable simplification: it constrains any learner linear in its design to an ordered response in
@@ -691,6 +692,20 @@ No gate runs at the level of the run, and the run's `replayability` is a summary
 reads. Anything that reads a run's fits refuses a `keep_fits=False` run with
 `KEEP_FITS_REFUSAL`, the record that `result.fits` raises. A plot that draws one fit's nuisance
 models redirects to `result.fits[candidate]`.
+
+A ranking keeps each candidate's fit without its covariate design, and `result.fits[candidate]`
+rebuilds the design from one shared covariate store on every read
+(`cleverly.exposure_ranking._KeptFits`). A composer therefore holds one candidate's fit at a time.
+It caches the records built once per ranking from each candidate's capability rows and the
+composed reports of each request, never a facade or a fit. It rebuilds each candidate at most
+twice per composed call, once to ask the gates and once to run, plus once more when `assess()`
+checks an arguments block, plus once per ranking for the records; a request already answered
+rebuilds nothing. No report that a candidate
+operation returns, and nothing filed in an assessment cache, may hold that candidate's fit or
+design. In `tests/unit/test_rank_exposures_retention.py`, a reference walk finds no design
+reachable from any kept fit or cache, a weak-reference count finds no design alive after a call
+or while its reports are held, and a design count bounds each composed call's rebuilds; each has
+a control that fails when a composer keeps its facades or runs operation by operation.
 
 A replay slot reads the checks that its call runs before any learner. The slot `refit_nuisances`
 reads `TMLE._refit_configuration_refusal`. That method runs `_configured_for_refit` and then

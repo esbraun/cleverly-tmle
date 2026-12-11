@@ -28,6 +28,8 @@ from ..exceptions import CapabilityError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.sparse import influence_row
+from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
+from ..provenance import build as provenance_build
 from .result import _json_ready, _TargetedRisks, contrast_name, level_name
 
 if TYPE_CHECKING:
@@ -64,7 +66,7 @@ LONGITUDINAL_CAUSES: Final[int] = 2
 #: rung over the fits of a gated primary row such that every gated primary row at or below it
 #: passes, read after the run from the study's committed ``floors.csv``.  Every gated row
 #: passed, static and rule alike, so the value is the largest median rung of any gated row.
-LONGITUDINAL_REL_SD: Final[float] = 0.22353336729101952
+LONGITUDINAL_REL_SD: Final[float] = 0.22431157476934716
 
 #: The share of units with an event of the estimate's cause by its time, inside which a risk or
 #: risk difference reads supported: the range of the gated rows' median shares (cause 2 at day
@@ -79,12 +81,12 @@ LONGITUDINAL_FOLLOWERS: Final[int] = 49
 #: The largest estimated share of a regime's followers past its visit cap :math:`K^*` before a
 #: target time, over every fit of the gated rows.  An estimate whose regime's share at its time
 #: is larger reads experimental; above :data:`PAST_CAP_SHARE` the fit also warns (W2).
-LONGITUDINAL_PAST_CAP_SHARE: Final[float] = 0.1776787070035202
+LONGITUDINAL_PAST_CAP_SHARE: Final[float] = 0.18892662026596446
 
 #: The largest share of weighted cells at risk whose :math:`\pi S_c` product was raised to the
 #: floor, over every fit of the gated rows (``bounded_share``).  A larger share reads
 #: experimental.
-LONGITUDINAL_BOUNDED_SHARE: Final[float] = 0.001797937787020189
+LONGITUDINAL_BOUNDED_SHARE: Final[float] = 0.0019235768131011177
 
 #: The constructor settings the study measures, each at the value it fits.
 LONGITUDINAL_DEFAULTS: Final[Mapping[str, Any]] = {
@@ -118,9 +120,9 @@ RATIO_REASON: Final[str] = (
 #: The limits every estimate states.
 LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "The hazards, the visit intensity, the censoring hazard and the treatment model read the "
-    "history through the window (A(s_k), W, L(s_k), A(s_{k-1}), k, s_k) of the last visit; the "
-    "risk is identified under that restriction, no unmeasured confounding at each treatment "
-    "time, positivity and censoring independent of the outcome given the history.",
+    "history through the window (A(s_k), W, L(s_k), A(s_{k-1}), k, s_k, 1{k = 0}) of the last "
+    "visit; the risk is identified under that restriction, no unmeasured confounding at each "
+    "treatment time, positivity and censoring independent of the outcome given the history.",
     "Visits after the cap K* are not modelled: the regime holds at baseline and the first K* "
     "visits, and the record's past_cap_share bounds the gap to the regime at every visit. Past "
     "the cap, censoring and the hazards read the window of visit K*, so the capped risk is "
@@ -399,6 +401,9 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         A copy of the estimator, with its seed resolved.
     data : ContinuousLongitudinalData or None
         The container the fit read.
+    provenance : Provenance or None
+        The units, the digests of the data and of the outer folds, the seed and the package
+        versions of the fit. ``None`` only on a result built by hand.
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order.
     """
@@ -413,6 +418,7 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
     backend: str | None = None
     estimator: ContinuousLongitudinalTMLE | None = field(default=None, repr=False)
     data: ContinuousLongitudinalData | None = field(default=None, repr=False)
+    provenance: Provenance | None = field(default=None, repr=False)
     fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
 
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
@@ -535,7 +541,7 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         >>> cox = [CoxHazard("main")]
         >>> fit = ContinuousLongitudinalTMLE(
         ...     [2.0, 6.0],
-        ...     regimes={"always": 1, "never": 0},
+        ...     regimens={"always": 1, "never": 0},
         ...     reference="never",
         ...     cross_fit=False,
         ...     hazard_library=cox,
@@ -619,7 +625,7 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         >>> cox = [CoxHazard("main")]
         >>> fit = ContinuousLongitudinalTMLE(
         ...     [2.0, 6.0],
-        ...     regimes={"always": 1, "never": 0},
+        ...     regimens={"always": 1, "never": 0},
         ...     reference="never",
         ...     cross_fit=False,
         ...     hazard_library=cox,
@@ -973,6 +979,12 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         return _save(self, path)
 
 
+def _stable(values: Any) -> np.ndarray:
+    """``values`` as an array whose bytes are its values: labels by their text, not pointers."""
+    array = np.asarray(values)
+    return array if array.dtype.kind in "biufcmM" else array.astype(str)
+
+
 def build_result(
     fit: Any,
     psis: Sequence[FloatArray],
@@ -1002,7 +1014,7 @@ def build_result(
         The result, with the reference regime first.
     """
     est, data = fit.est, fit.data
-    labels = [regime.label for regime in est._regimes]
+    labels = [regime.label for regime in est._regimens]
     order = [labels.index(est.reference)] + [
         r for r, label in enumerate(labels) if label != est.reference
     ]
@@ -1115,4 +1127,25 @@ def build_result(
         backend=data.backend,
         estimator=est._copy(fit.seed),
         data=data,
+        provenance=provenance_build(
+            n=n,
+            n_covariates=int(
+                data.n_baseline + np.asarray(data.covariates).reshape(len(data.unit), -1).shape[1]
+            ),
+            n_clusters=None,
+            data_fingerprint=fingerprint_array(
+                data.time,
+                data.event,
+                data.baseline,
+                data.unit,
+                data.visit_time,
+                data.covariates,
+                _stable(data.treatment),
+                data.decision,
+            ),
+            fold_fingerprint=fold_fingerprint([np.asarray(fit.folds)]),
+            design_fingerprint=design_fingerprint(data),
+            learners=(est,),
+            random_state=est.random_state,
+        ),
     )

@@ -124,7 +124,12 @@ One outer split is drawn on the full panel and shared by every node. For each de
 2. **The working-model fit.** The shipped pooled MSM pass (`LTMLE(cells, msm=MSM(...))`) runs on the
    sub-panel with the cells and design above, the weight $w_t$ in both blocks, and the outer split
    restricted to the sub-panel rows. Its observation weights are the fit's own. The fit is kept as
-   `result.node_fit(t)`, and `result.node_fits` holds them all in node order.
+   `result.node_fit(t)`, and `result.node_fits` holds them all in node order. The sub-panel's
+   baseline is a full-history design, so the fit keeps one node's sub-panel alive at a time and the
+   result keeps none: reading a node fit rebuilds its sub-panel from the parent panel, bit for bit
+   the one it was fitted on. The fit is not slower for it (about 110 s against 270 s at 100,000
+   rows and 100 covariates); the reports that read a sub-panel pay the rebuilds instead, about
+   seven per node in one `assess()` call.
 3. **The coefficients.** From the targeted first-node values $\bar Q^{*c}_1$ of each cell
    (`cell_terms`),
    $\hat\beta_{t,a} = M_n^{-1} P_n[w^{\mathrm{obs}} w_t\varphi_t(\bar Q^{*a}_1 - \bar Q^{*r}_1)]$ with

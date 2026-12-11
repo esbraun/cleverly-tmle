@@ -200,7 +200,10 @@ def _header(result: StructuralNestedMeanResult) -> tuple[list[tuple[str, str]], 
         (vocabulary.TIME_POINTS, _time_points(result)),  # type: ignore[arg-type]
         (
             vocabulary.OUT_OF_FOLD,
-            "no" if config.n_folds <= 1 else f"{config.n_folds} folds",
+            "no"
+            if config.n_folds <= 1
+            else f"{config.n_folds} folds"
+            + (f", median of {config.repeats} splits" if config.repeats > 1 else ""),
         ),
         (vocabulary.OUTCOME_MODEL, outcome),
         (vocabulary.TREATMENT_MODEL, learner_name(learners["treatment"])),
@@ -240,7 +243,13 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
     data = result.data
     diagnostics = result.structural_diagnostics
     lines: list[str] = []
-    if config.n_folds > 1:
+    if config.n_folds > 1 and config.repeats > 1:
+        replaced = sum(repeat.redraws for repeat in result.repeats)
+        lines.append(
+            f"Folds: {config.n_folds}, in each of {config.repeats} splits combined by the "
+            "median rule" + (f"; {replaced} drawn split(s) replaced." if replaced else ".")
+        )
+    elif config.n_folds > 1:
         lines.append(f"Folds: {config.n_folds}.")
     lines.append(
         vocabulary.STRUCTURAL_FAMILY.format(

@@ -731,15 +731,15 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
 
 def test_the_fit_reads_supported_from_g47(result: LongitudinalResult) -> None:
     """The cross-fitted censored two-node fit matches the row the ``learned-regimen-ltmle``
-    study registered. The only other row that lists the ``learned`` kind is ``G66``, the
-    three-node fit, which its node count keeps apart."""
+    study registered. The only other row that lists the ``learned`` kind is ``G47.three_node``,
+    the three-node fit, which its node count keeps apart."""
     estimate = result[LABEL]
     assert (estimate.support.label, estimate.support.row) == ("supported", "G47")
     key = result.config.support_key
     assert key is not None and "learned" in key.family
     learned = {row.id: row for row in LONGITUDINAL_ROWS if "learned" in row.key.family}
-    assert sorted(learned) == ["G47", "G66"]
-    assert len(learned["G66"].key.treatment) == 3 != len(learned["G47"].key.treatment)
+    assert sorted(learned) == ["G47", "G47.three_node"]
+    assert len(learned["G47.three_node"].key.treatment) == 3 != len(learned["G47"].key.treatment)
     # One parameter, so no simultaneous band is built, and no contrast is reported.
     assert list(result.estimates) == [LABEL]
     assert result.simultaneous is None
@@ -1122,3 +1122,25 @@ def test_save_load_and_dumps_loads_keep_the_record(
     path = result.save(tmp_path / "learned.joblib")
     _same(result, cleverly.load(path))
     _same(result, loads(dumps(result)))
+
+
+def test_an_empty_branch_refusal_does_not_offer_the_refused_in_sample_fit() -> None:
+    """A branch no unit takes names the learned regimen's remedies, not ``n_folds=1`` (X165-F9).
+
+    ``n_folds=1`` refuses a learned regimen, so the general cross-fit remedy would send the
+    user from one refusal to another.
+    """
+    from cleverly.exceptions import LongitudinalError
+
+    frame = panel()
+    frame.loc[frame.A1 == 1, "A2"] = frame.loc[frame.A1 == 1, "A2"].where(
+        frame.loc[frame.A1 == 1, "A2"].isna(), 1.0
+    )
+    with pytest.raises(LongitudinalError) as raised:
+        fit(frame)
+    message = str(raised.value)
+    assert "branch (1, 0)" in message
+    assert "a learned regimen has no in-sample fit" in message
+    assert "n_folds=1" not in message
+    assert "CrossFitting(enabled=False)" not in message
+    assert "fewer folds" not in message

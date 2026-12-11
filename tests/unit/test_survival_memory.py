@@ -24,6 +24,7 @@ import itertools
 import tracemalloc
 import warnings
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -36,12 +37,18 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly.datasets import make_longitudinal, make_point_survival
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, LongitudinalResult, pooled_hazards
+from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import hazard as hazard_module
+from cleverly.longitudinal import regimen as regimen_module
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.longitudinal._fit_cache import fit_cache
 from cleverly.longitudinal.data import LongitudinalData
+from cleverly.longitudinal.estimator import _frozen_plans
 from cleverly.longitudinal.hazard import HazardState, _per_survivor
 from cleverly.longitudinal.pooled_hazards import StackedRows
+from cleverly.longitudinal.regimen import resolve_plans
+
+from ._hazard_walk_support import held_walk
 
 NODES = 5
 REGIMENS = {"never": 0, "always": 1}
@@ -180,6 +187,61 @@ def test_the_stacked_rows_gather_in_blocks(monkeypatch: pytest.MonkeyPatch) -> N
     assert np.array_equal(stack.rows(index), _materialised(stack)[index])
 
 
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_a_block_of_the_stack_is_its_rows_in_its_memory_order(order: str) -> None:
+    rng = np.random.default_rng(2)
+    stack = StackedRows(np.asarray(rng.normal(size=(13, 3)), order=order), np.arange(1.0, 5.0))
+    whole = stack.rows()
+    for start, stop in ((0, 52), (0, 5), (5, 13), (12, 27), (26, 52), (51, 52)):
+        block = stack.block(start, stop)
+        assert np.array_equal(block, whole[start:stop])
+        assert block.flags.f_contiguous if order == "F" else block.flags.c_contiguous
+
+
+@pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
+@pytest.mark.parametrize("folds", [1, 3])
+def test_a_stack_predicted_in_blocks_is_the_stack_predicted_whole(
+    frames: dict[int, pd.DataFrame],
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    folds: int,
+) -> None:
+    # Blocks of 16 rows, so every prediction design spans many blocks and a boundary falls
+    # inside each node's rows; the materialised path predicts each design in one call.
+    monkeypatch.setattr(StackedRows, "predict_block", 16)
+    settings = {"survival_model": model, "n_folds": folds, "hazard_pooling": "pooled"}
+    blocked = _fit(frames[2], 2, **settings)
+    request.getfixturevalue("materialised_stacks")
+    whole = _fit(frames[2], 2, **settings)
+    _assert_same(blocked, whole)
+
+
+@pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
+@pytest.mark.parametrize("block", [16, 10**9])
+def test_a_single_fold_pooled_fit_never_builds_a_whole_stack(
+    frames: dict[int, pd.DataFrame], monkeypatch: pytest.MonkeyPatch, model: str, block: int
+) -> None:
+    # The memory witness of E1: a whole stack larger than one block is never built, so the
+    # fit holds the training rows and one block of prediction rows, never ``(n T, w + 1)``.
+    # The mutation control (a block past the stack's size) predicts each stack whole.
+    monkeypatch.setattr(StackedRows, "predict_block", block)
+    shipped = StackedRows.rows
+    built: list[int] = []
+
+    def rows(self: StackedRows, index: Any = None) -> np.ndarray:
+        if index is None:
+            built.append(self.shape[0])
+        return shipped(self, index)
+
+    monkeypatch.setattr(StackedRows, "rows", rows)
+    _fit(frames[1], 1, survival_model=model, n_folds=1, hazard_pooling="pooled")
+    if block == 16:
+        assert built == []
+    else:
+        assert built and min(built) > 16
+
+
 @pytest.fixture
 def materialised_stacks(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The pre-X137 pooled path: every plan's stack built whole before the fit."""
@@ -280,20 +342,22 @@ def test_the_history_is_shared_and_read_only_inside_a_fit(
 # ---------------------------------------------------------------- the hazard walk
 
 
-def _old_post_init(self: HazardState) -> None:
+def _old_state_arrays(
+    logits: np.ndarray, full: Any, node_bounds: Any
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The pre-X137 ``HazardState.__post_init__``, one new array per expression."""
-    eta = np.asarray(self.logits, dtype=float)
+    eta = np.asarray(logits, dtype=float)
     expo = np.exp(eta)
     events = expo.sum(axis=-1)
-    if self.full is None:
+    if full is None:
         denominator = 1.0 + events
         none = 1.0 / denominator
     else:
-        held = hazard_module._per_unit(np.asarray(self.full, dtype=bool), 3)
+        held = hazard_module._per_unit(np.asarray(full, dtype=bool), 3)
         denominator = np.where(held, events, 1.0 + events)
         none = np.where(held, 0.0, 1.0 / denominator)
     hazards = expo / denominator[..., None]
-    bounds = self.node_bounds
+    bounds = node_bounds
     if bounds is not None and bounds.active:
         bounded = bounds.hazards(eta)
         hazards[:, bounds.bounded] = bounded
@@ -302,9 +366,7 @@ def _old_post_init(self: HazardState) -> None:
     survival = np.cumprod(none, axis=1)
     before = np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
     incidence = np.cumsum(before[..., None] * hazards, axis=1)
-    object.__setattr__(self, "hazards", hazards)
-    object.__setattr__(self, "survival", survival)
-    object.__setattr__(self, "incidence", incidence)
+    return hazards, survival, incidence
 
 
 def _old_direction(
@@ -357,18 +419,25 @@ def test_the_hazard_walk_is_the_old_walk(
 ) -> None:
     settings = {"survival_model": "hazard", "targeting": "one_step", "n_folds": folds}
     in_place = hazard_module.direction
+    state_arrays = hazard_module._state_arrays
 
     def read_only(state: HazardState, *args: Any) -> np.ndarray:
-        # The in-place direction writes only to buffers it made: with every state array
-        # read-only, a write to one raises here.
-        for name in ("logits", "hazards", "survival", "incidence"):
-            getattr(state, name).flags.writeable = False
+        # The in-place direction writes only to buffers it made: with the logits and every
+        # state array of every row block read-only, a write to one raises here.
+        state.logits.flags.writeable = False
         return in_place(state, *args)
+
+    def read_only_arrays(*args: Any) -> tuple[np.ndarray, ...]:
+        arrays = state_arrays(*args)
+        for array in arrays:
+            array.flags.writeable = False
+        return arrays
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hazard_module, "direction", read_only)
+        patch.setattr(hazard_module, "_state_arrays", read_only_arrays)
         shipped = _fit(frames[causes], causes, **settings)
-    monkeypatch.setattr(HazardState, "__post_init__", _old_post_init)
+    monkeypatch.setattr(hazard_module, "_state_arrays", _old_state_arrays)
     monkeypatch.setattr(hazard_module, "direction", _old_direction)
     old = _fit(frames[causes], causes, **settings)
     _assert_same(shipped, old)
@@ -462,8 +531,8 @@ def _fit_wide(frame: pd.DataFrame, model: str, folds: int, **settings: Any) -> L
 POOLED_BOUND = {
     ("iterated_mean", 1): 0.5,
     ("iterated_mean", 3): 0.25,
-    ("hazard", 1): 0.8,
-    ("hazard", 3): 0.45,
+    ("hazard", 1): 1.0,
+    ("hazard", 3): 0.8,
 }
 
 
@@ -482,8 +551,10 @@ def test_a_pooled_fit_holds_at_most_one_stack_beside_the_node_fit(
     wide: pd.DataFrame, model: str, folds: int
 ) -> None:
     # Cross-fitted, one gathered fold block of training rows; one fold, one whole stack,
-    # predicted one plan at a time.  Measured with this learner: 0.11 and 0.49 stacks on one
-    # fold (iterated mean, hazard), 0.0 and 0.22 cross-fitted.
+    # predicted one plan at a time.  Measured with this learner: 0.11 and 0.88 stacks on one
+    # fold (iterated mean, hazard), 0.0 and 0.63 cross-fitted.  The hazard excess grew with
+    # X137 part 2c because the node-wise reference fell 0.345 stacks (the blocked walk); the
+    # pooled peak itself is unchanged (2.168 against 2.167 stacks).
     assert _pooled_excess(wide, model, folds) < POOLED_BOUND[model, folds]
 
 
@@ -493,7 +564,7 @@ def test_a_pooled_fit_holds_at_most_one_stack_beside_the_node_fit(
 def test_the_memory_test_sees_whole_stacks(wide: pd.DataFrame, model: str, folds: int) -> None:
     # The mutation control: the path before X137 held R + 1 = 3 whole stacks (the plans and
     # the observed arms) beside the training copy, which the bound above refuses.  Measured
-    # 2.43 and 4.33 stacks on one fold, 2.11 and 4.25 cross-fitted.
+    # 2.43 and 4.75 stacks on one fold, 2.11 and 4.67 cross-fitted.
     assert _pooled_excess(wide, model, folds) >= POOLED_BOUND[model, folds]
 
 
@@ -502,7 +573,7 @@ def test_the_memory_test_sees_a_whole_stack_built_twice(
     wide: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, model: str
 ) -> None:
     # The second mutation control: one fold predicts at ``rows(None)``, and building it as
-    # node blocks then ``vstack`` holds the stack twice (measured 1.18 and 1.40 stacks).
+    # node blocks then ``vstack`` holds the stack twice (measured 1.18 and 1.79 stacks).
     monkeypatch.setattr(StackedRows, "rows", _vstack_rows)
     assert _pooled_excess(wide, model, 1) >= POOLED_BOUND[model, 1]
 
@@ -640,13 +711,9 @@ def test_a_hazard_state_reads_its_logits_only() -> None:
         frozen = source.copy(order="K")
         frozen.flags.writeable = False
         state = HazardState(frozen, held)
-        reference = HazardState.__new__(HazardState)
-        object.__setattr__(reference, "logits", source.copy(order="K"))
-        object.__setattr__(reference, "full", held)
-        object.__setattr__(reference, "node_bounds", None)
-        _old_post_init(reference)
-        for name in ("hazards", "survival", "incidence"):
-            got, want = getattr(state, name), getattr(reference, name)
+        reference = _old_state_arrays(source.copy(order="K"), held, None)
+        for name, want in zip(("hazards", "survival", "incidence"), reference, strict=True):
+            got = getattr(state, name)
             assert np.array_equal(got, want) and got.strides == want.strides, name
 
 
@@ -654,10 +721,10 @@ def test_a_hazard_state_holds_one_temporary() -> None:
     rng = np.random.default_rng(5)
     logits = rng.normal(size=(20_000, 10, 2, 1)) - 2.0
     cell = logits.nbytes
-    shipped = _traced_peak(lambda: HazardState(logits))
+    shipped = _traced_peak(lambda: HazardState(logits).incidence)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(HazardState, "__post_init__", _old_post_init)
-        old = _traced_peak(lambda: HazardState(logits))
+        patch.setattr(hazard_module, "_state_arrays", _old_state_arrays)
+        old = _traced_peak(lambda: HazardState(logits).incidence)
     # The state keeps hazards, survival and incidence (three cell-sized arrays with one cause);
     # building them holds one more (measured 4.0 cells).  The construction before X137 held
     # 9.0, the mutation control.
@@ -665,6 +732,181 @@ def test_a_hazard_state_holds_one_temporary() -> None:
     assert old >= 4.5 * cell, old / cell
 
 
+def _walk_peak(walk: Any, block: int, monkeypatch: pytest.MonkeyPatch) -> float:
+    """The traced peak of four steps of ``walk`` in row blocks of ``block``, in cells.
+
+    A cell is one ``(n, T, L, J)`` float array, the size of the state's logits.
+    """
+    inputs = walk.inputs
+    monkeypatch.setattr(hazard_module, "_WALK_BLOCK", block)
+    shape = (inputs.n_regimens, inputs.n_causes, len(walk.horizons))
+    targets = tuple(("r", None, h) for h in range(int(np.prod(shape))))
+    seen: dict[str, Any] = {}
+
+    def run() -> None:
+        seen["fit"] = hazard_module.walk_curve(
+            walk.state,
+            inputs,
+            walk.horizons,
+            targets,  # type: ignore[arg-type]
+            step_size=0.5,
+            tol=1e-12,
+            max_steps=4,
+            warn=False,
+        )[1]
+
+    peak = _traced_peak(run)
+    assert seen["fit"].n_iter == 4
+    return peak / walk.state.logits.nbytes
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"causes": 1}, {"causes": 2}, {"causes": 2, "trimmed": True}],
+    ids=["one_cause", "competing", "trimmed"],
+)
+def test_the_hazard_walk_holds_logits_not_state_arrays(
+    monkeypatch: pytest.MonkeyPatch, settings: dict[str, Any]
+) -> None:
+    # The walk holds the current and the candidate logits and a step it moves the candidate
+    # into; every other array is a row block's or the size of the at-risk panel (measured
+    # 3.71, 3.37 and 3.37 cells).  The mutation control is one block of every row, the walk
+    # before X137 part 2c in all but its state arrays (measured 12.24, 9.45 and 10.08 cells;
+    # the unblocked walk at 55f03a8b held 14.57, 11.29 and 11.91).
+    walk = held_walk(3, n=20_000, times=6, regimens=2, horizons=(3, 6), **settings)
+    assert walk.inputs.n_causes == settings["causes"]
+    blocked = _walk_peak(walk, 1024, monkeypatch)
+    whole = _walk_peak(walk, 10**6, monkeypatch)
+    assert blocked <= 4.25, blocked
+    assert whole >= 4.25, whole
+
+
 # Keep the sequential module imported: the witnesses above patch the hazard module only, and
 # the history patch reaches the recursion through ``LongitudinalData``.
 assert sequential_module is not None
+
+
+def _shipped_clip_logits(logits: np.ndarray, bounds: Any, bounded: Any = None) -> np.ndarray:
+    """``clip_logits`` as shipped before X137 part 2b: ``np.where`` then ``np.clip``."""
+    eta = np.asarray(logits, dtype=float)
+    low, high = bounds
+    top = np.max(eta, axis=-1)
+    over = np.isfinite(top) & (top > high)
+    if bounded is not None:
+        node = np.asarray(bounded, dtype=bool).reshape((1, -1) + (1,) * (eta.ndim - 3))
+        over = over & ~node
+    with np.errstate(invalid="ignore"):
+        shifted = np.where(over[..., None], (eta - top[..., None]) + high, eta)
+    return np.asarray(np.clip(shifted, low, high), dtype=float)
+
+
+@pytest.mark.parametrize("bounded", [None, np.array([False, True, False, False])])
+def test_the_in_place_clip_is_the_shipped_clip(bounded: Any) -> None:
+    rng = np.random.default_rng(3)
+    logits = rng.normal(scale=8.0, size=(50, 4, 2, 3))
+    logits[0, 0, 0, :] = np.nan
+    logits[1, 1, 1, 0] = -np.inf
+    logits[2, 2, 0, :] = [np.inf, 1.0, -2.0]
+    bounds = (-6.0, 5.0)
+    expected = _shipped_clip_logits(logits, bounds, bounded)
+    got = hazard_module.clip_logits(logits, bounds, bounded)
+    assert got.tobytes() == expected.tobytes() and got.strides == expected.strides
+    held = np.clip(logits[:, :, :, :1], -6.0, 5.0)
+    held[1, 1, 1, 0] = -np.inf  # a hazard held at zero stays there
+    state = HazardState(held)
+    delta = rng.normal(scale=4.0, size=state.logits.shape)
+    old = np.where(
+        np.isneginf(state.logits), -np.inf, _shipped_clip_logits(state.logits + delta, bounds)
+    )
+    assert state.moved(delta, bounds).logits.tobytes() == old.tobytes()
+
+
+def test_a_moved_state_is_the_shipped_move_with_causes_and_bounded_nodes() -> None:
+    # Three causes, steps that push whole cells over the upper bound (so the shift of every
+    # cause by the cell's top decides values), a bounded node the shift skips, and logits at
+    # minus infinity in cells the step also moves: a move that read the wrong logits,
+    # dropped the bounded nodes or restored minus infinity before the clip differs here.
+    rng = np.random.default_rng(6)
+    logits = np.clip(rng.normal(scale=2.0, size=(60, 4, 2, 3)), -6.0, 5.0)
+    logits[1, 1, 1, 0] = -np.inf
+    logits[3, 2, 0, 2] = -np.inf
+    bounded = np.array([False, True, False, False])
+    node_bounds = hazard_module.HazardBounds(bounded, np.zeros((4, 3)), np.ones((4, 3)))
+    state = HazardState(logits, None, node_bounds)
+    delta = rng.normal(scale=6.0, size=logits.shape)
+    bounds = (-6.0, 5.0)
+    shifted = state.logits + delta
+    top = np.max(shifted, axis=-1)
+    assert np.any((top > bounds[1]) & ~bounded[None, :, None])
+    assert np.any((top > bounds[1]) & bounded[None, :, None])
+    expected = np.where(
+        np.isneginf(state.logits), -np.inf, _shipped_clip_logits(shifted, bounds, bounded)
+    )
+    assert state.moved(delta, bounds).logits.tobytes() == expected.tobytes()
+    step = delta.copy()
+    moved = state.moved_into(step, bounds)
+    assert moved.logits is step and step.tobytes() == expected.tobytes()
+
+
+def test_held_factors_of_one_are_one_shared_read_only_vector(
+    frames: dict[int, pd.DataFrame], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A point treatment holds every later node; each plan's factor there is one, and every
+    # such factor is the same read-only vector of the fit (X137 part 2b), never a copy per
+    # plan and node.
+    seen: list[Any] = []
+    shipped = sequential_module.fit_mechanism
+
+    def record(*args: Any, **kwargs: Any) -> Any:
+        seen.append(mechanism := shipped(*args, **kwargs))
+        return mechanism
+
+    monkeypatch.setattr(sequential_module, "fit_mechanism", record)
+    monkeypatch.setattr(estimator_module, "fit_mechanism", record, raising=False)
+    _fit(frames[1], 1)
+    assert seen
+    factors = [
+        factor for mechanism in seen for node in mechanism.treatment[1:] for factor in node.values()
+    ]
+    assert len(factors) >= 2 * (NODES - 1)
+    assert all(factor is factors[0] for factor in factors)
+    assert not factors[0].flags.writeable and np.all(factors[0] == 1.0)
+
+
+def _regimens(data: LongitudinalData) -> list[Any]:
+    return [
+        regimen_module.Regimen(label, (arm,) * data.n_decisions) for label, arm in REGIMENS.items()
+    ]
+
+
+def test_static_plans_are_resolved_read_only_and_kept_without_a_copy(
+    frames: dict[int, pd.DataFrame],
+) -> None:
+    data = _fit(frames[1], 1).data
+    plans = resolve_plans(_regimens(data), data)
+    for plan in plans:
+        assert not plan.values.flags.writeable and plan.values.flags.owndata
+    kept = _frozen_plans(plans)
+    assert all(new.values is old.values for new, old in zip(kept, plans, strict=True))
+    writeable = np.array(plans[0].values)
+    view = np.array(plans[0].values)[:, :]
+    view.setflags(write=False)
+    for values in (writeable, view):
+        (copied,) = _frozen_plans([replace(plans[0], values=values)])
+        assert copied.values is not values and not copied.values.flags.writeable
+        assert np.array_equal(copied.values, values)
+    assert writeable.flags.writeable
+
+
+def test_a_resolved_plan_never_freezes_the_callers_array(
+    frames: dict[int, pd.DataFrame], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Were encoding to hand back the assignment it was given, the freeze must not reach the
+    # caller's array: resolution copies it first.
+    data = _fit(frames[1], 1).data
+    mine = np.zeros((data.n, data.n_times))
+    monkeypatch.setattr(regimen_module.Regimen, "assignment", lambda self, data: mine)
+    monkeypatch.setattr(type(data), "encode_assignment", lambda self, assignment, label: assignment)
+    (plan,) = resolve_plans(_regimens(data)[:1], data)
+    assert mine.flags.writeable
+    assert plan.values is not mine and not plan.values.flags.writeable
