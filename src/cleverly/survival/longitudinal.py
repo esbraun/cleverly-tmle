@@ -42,9 +42,9 @@ from typing import Any, Final, Literal
 
 import numpy as np
 
+from .._cost_check import cost_checked
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._typing import FloatArray, IntArray
-from .._cost_check import cost_checked
 from .._warnings import records_fit
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError, PositivityWarning
@@ -52,11 +52,10 @@ from ..learners._fitting import seed_unset
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
-from . import _chunked
+from . import _chunked, _walk_cost
 from . import _longitudinal_nuisance as nuisance
 from . import _longitudinal_stream as stream
 from . import _longitudinal_targeting as targeting
-from . import _walk_cost
 from ._longitudinal_data import ContinuousLongitudinalData
 from ._longitudinal_nuisance import (
     HISTORY_RESTRICTION,
@@ -1973,8 +1972,7 @@ class _Fit:
             sum(row.core_seconds[2] for row in walk),
         )
         cells = [
-            sum(row.cells for row in walk if row.regime == regime.label)
-            for regime in est._regimens
+            sum(row.cells for row in walk if row.regime == regime.label) for regime in est._regimens
         ]
         M = int(self.grid.size)
         extrapolated = (

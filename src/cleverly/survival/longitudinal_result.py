@@ -141,6 +141,7 @@ LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "to 0.849 (reported, not gated).",
 )
 
+
 def coarsened_limit(resolution: float) -> str:
     """The limit a fit on coarsened times states (:meth:`ContinuousLongitudinalData.coarsen`).
 

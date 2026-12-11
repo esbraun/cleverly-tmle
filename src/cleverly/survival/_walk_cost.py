@@ -15,6 +15,7 @@ thread, median of three warm runs per cell).
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -53,7 +54,7 @@ def speedup(jobs: int) -> float:
     points = SPEEDUP
     if k >= points[-1][0]:
         return points[-1][1]
-    for (lo, s_lo), (hi, s_hi) in zip(points, points[1:]):
+    for (lo, s_lo), (hi, s_hi) in itertools.pairwise(points):
         if lo <= k <= hi:
             return s_lo + (s_hi - s_lo) * (k - lo) / (hi - lo)
     return 1.0
@@ -115,7 +116,9 @@ def on_grid(horizons: Iterable[float], resolution: float) -> bool:
         coarsened data accepts the target times.
     """
     h = float(resolution)
-    return all(abs(t / h - round(t / h)) <= TOLERANCE * max(1.0, t / h) for t in map(float, horizons))
+    return all(
+        abs(t / h - round(t / h)) <= TOLERANCE * max(1.0, t / h) for t in map(float, horizons)
+    )
 
 
 @dataclass(frozen=True)

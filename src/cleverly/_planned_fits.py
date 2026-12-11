@@ -433,8 +433,7 @@ class PlannedFits:
                 "cells": [row.cells for row in self.walk],
                 "kept_share": [row.kept_share for row in self.walk],
                 **{
-                    name: [row.core_seconds[i] for row in self.walk]
-                    for i, name in enumerate(names)
+                    name: [row.core_seconds[i] for row in self.walk] for i, name in enumerate(names)
                 },
             },
             backend=backend if backend is not None else self.backend,

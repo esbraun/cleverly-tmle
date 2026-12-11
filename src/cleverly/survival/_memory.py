@@ -1079,7 +1079,16 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     budget = available_memory() if max_memory_bytes is None else int(max_memory_bytes)
     if budget is None or predicted <= budget:
         return
-    source = f"max_memory_bytes={budget}" if explicit else "the memory available now"
+    if explicit:
+        source = f"max_memory_bytes={budget}"
+    else:
+        from ._chunked import DEFAULT_RESIDENT_CEILING
+
+        ceiling = f"{DEFAULT_RESIDENT_CEILING / 1024.0**3:g} GiB"
+        source = (
+            f"the memory available now (the default ceiling of {ceiling} bounds only the "
+            "blocks a walk keeps, and this peak keeps none)"
+        )
     error = ContinuousSurvivalMemoryError(
         f"The continuous-time longitudinal fit is predicted to hold at least "
         f"{_gib(predicted)} at once, with its nodes walked a block of rows at a time, and the "
