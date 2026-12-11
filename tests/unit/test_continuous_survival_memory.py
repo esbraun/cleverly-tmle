@@ -25,7 +25,7 @@ import pandas as pd
 import pytest
 
 from cleverly import CausalStudy, RegimeContrast, TimeToEvent
-from cleverly.exceptions import CleverlyError, DataError, MethodConfigurationError
+from cleverly.exceptions import CleverlyError, MethodConfigurationError
 from cleverly.survival import (
     ContinuousSurvivalTMLE,
     CoxHazard,
@@ -760,7 +760,7 @@ def test_the_default_budget_reads_the_available_memory(monkeypatch: pytest.Monke
 
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "1"])
 def test_the_budget_is_a_positive_integer(value: Any) -> None:
-    with pytest.raises(DataError, match="max_memory_bytes"):
+    with pytest.raises(MethodConfigurationError, match="max_memory_bytes"):
         _estimator(max_memory_bytes=value)
 
 

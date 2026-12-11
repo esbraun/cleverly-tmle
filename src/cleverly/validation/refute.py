@@ -91,6 +91,7 @@ import copy
 import enum
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
@@ -5764,6 +5765,22 @@ def _on_draw(error: CleverlyError, label: str) -> CleverlyError:
     return type(error)(refusal=refusal)
 
 
+def _named_refit(
+    call: Callable[[], tuple[float, float]], label: str, *, named: bool
+) -> tuple[float, float]:
+    """Run one refit; with ``named``, a refusal it raises names the refit by ``label``.
+
+    A structural fit refuses data its cells cannot identify, and a refit of a perturbed copy
+    can refuse where the original fit ran, so the refusal says which refit raised it.
+    """
+    try:
+        return call()
+    except CleverlyError as error:
+        if not named:
+            raise
+        raise _on_draw(error, label) from error
+
+
 def _band_placebo_draw(
     data: Any, bands: PointBands | PanelBands, rng: np.random.Generator, mode: str | None
 ) -> Any:
@@ -7027,17 +7044,22 @@ def _refute_fit(
                     )
                 )
                 continue
-            fits = (
-                [
-                    refit(_band_placebo_draw(data, bands, replay(state), placebo_mode))
-                    for state in banded_states
-                ]
-                if banded_states is not None and bands is not None
-                else [
-                    refit(_placebo_data(data, rng, placebo_mode, kernel))
-                    for _ in range(replicate_count)
-                ]
-            )
+            banded = banded_states is not None and bands is not None
+            count = len(banded_states) if banded and banded_states is not None else replicate_count
+            fits = []
+            for i in range(count):
+                if banded:
+                    assert banded_states is not None and bands is not None
+                    draw = _band_placebo_draw(data, bands, replay(banded_states[i]), placebo_mode)
+                else:
+                    draw = _placebo_data(data, rng, placebo_mode, kernel)
+                fits.append(
+                    _named_refit(
+                        partial(refit, draw),
+                        f"on placebo draw {i + 1} of {count}",
+                        named=structural,
+                    )
+                )
             values = tuple(psi for psi, _ in fits)
             learned = _is_learned_rule_fit(result)
             # A learned-rule level and an MSM coefficient read on their reported scale; only
@@ -7215,11 +7237,15 @@ def _refute_fit(
             # it keeps the generator state before each draw and regenerates the draw at its
             # refit; ``rng`` is consumed exactly as by drawing every subset up front.
             def subset_fit(index: np.ndarray) -> tuple[float, float]:
-                return refit(
-                    data.subset(index),
-                    frozen_folds=_sliced_folds(result, index),
-                    rule_rows=index,
-                    hold_rule=True,
+                return _named_refit(
+                    lambda: refit(
+                        data.subset(index),
+                        frozen_folds=_sliced_folds(result, index),
+                        rule_rows=index,
+                        hold_rule=True,
+                    ),
+                    f"on the refit of a {len(index)}-row subset",
+                    named=structural,
                 )
 
             rungs: list[tuple[float, list[tuple[float, float]], int, int]] = []

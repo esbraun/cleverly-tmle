@@ -44,7 +44,7 @@ from cleverly.assessment import (
 )
 from cleverly.bases import Linear, Modifiers
 from cleverly.datasets import make_linear_ate
-from cleverly.exceptions import DataError
+from cleverly.exceptions import MethodConfigurationError
 from cleverly.utils import random as random_module
 from tests.unit._capability_sweep_support import KINDS, sweep_arguments
 
@@ -723,7 +723,7 @@ def test_pinned_answers_stay_above_the_budget() -> None:
 
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "1"])
 def test_the_budget_must_be_a_positive_integer(value: Any) -> None:
-    with pytest.raises(DataError, match="max_bytes must be a positive integer"):
+    with pytest.raises(MethodConfigurationError, match="max_bytes must be a positive integer"):
         AssessmentCache().max_bytes = value
 
 

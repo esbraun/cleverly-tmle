@@ -25,9 +25,9 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.data.validate import arm_indicators
 from cleverly.datasets import make_longitudinal, make_longitudinal_survival
-from cleverly.longitudinal import LTMLE, SDR, LongitudinalData
+from cleverly.longitudinal import LTMLE, SDR, LongitudinalData, sequential
 from cleverly.longitudinal import data as data_module
-from cleverly.longitudinal.data import PlanRows, assignment_matrix
+from cleverly.longitudinal.data import HistoryRows, PlanRows, assignment_matrix
 from tests.unit.test_longitudinal_memory_guard import _markov_panel, _width_panels
 
 
@@ -366,9 +366,27 @@ def _same_result(a: Any, b: Any) -> None:
 def test_a_fit_is_unchanged_when_every_design_is_whole(
     kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The hazard nodes read :meth:`plan_designs`; the iterated-mean and SDR nodes build
+    :class:`HistoryRows`.  Both are swapped for the frozen whole design, and each swap must be
+    reached, so a route that stops calling one cannot pass by comparing a fit with itself."""
     by_row = _fit(kind)
-    monkeypatch.setattr(data_module.LongitudinalData, "plan_designs", _materialised)
+    hits = {"plan_designs": 0, "HistoryRows": 0}
+
+    def materialised(self: LongitudinalData, *args: Any, **kwargs: Any) -> dict[str, np.ndarray]:
+        hits["plan_designs"] += 1
+        return _materialised(self, *args, **kwargs)
+
+    def frozen(
+        data: LongitudinalData, time: int, treatment: Any = None, *, include_current: bool = False
+    ) -> np.ndarray:
+        hits["HistoryRows"] += 1
+        return _frozen_history_design(data, time, treatment, include_current)
+
+    monkeypatch.setattr(data_module.LongitudinalData, "plan_designs", materialised)
+    monkeypatch.setattr(sequential, "HistoryRows", frozen)
     whole = _fit(kind)
+    reached = "plan_designs" if kind == "hazard" else "HistoryRows"
+    assert hits[reached] > 0, hits
     _same_result(by_row, whole)
 
 
@@ -523,6 +541,13 @@ def test_a_learner_that_writes_its_input_on_one_fold_leaves_the_fit_unchanged() 
     _same_result(fit(True), fit(False))
 
 
+def _whole_history(
+    data: LongitudinalData, time: int, treatment: Any = None, *, include_current: bool = False
+) -> np.ndarray:
+    """:class:`HistoryRows`' design built whole, as the mechanisms built it before row sources."""
+    return data.history_design(time, treatment=treatment, include_current=include_current)
+
+
 def test_a_treatment_node_holds_one_design_not_one_per_regimen(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -549,10 +574,11 @@ def test_a_treatment_node_holds_one_design_not_one_per_regimen(
         designs = kwargs.get("predict_designs", {})
         if "observed_treatment" in "".join(map(str, designs)):
             # The second node's treatment cross-fit is the first with an arm range, so its
-            # regimen designs are PlanRows (whole matrices under the materialising mutation).
+            # regimen designs are row sources (whole matrices under the materialising mutation).
             peaks["calls"] = peaks.get("calls", 0) + 1
             if peaks["calls"] == 2:
-                assert any(isinstance(d, PlanRows) for d in designs.values()) or mode["whole"]
+                sources = (HistoryRows, PlanRows)
+                assert any(isinstance(d, sources) for d in designs.values()) or mode["whole"]
                 peaks["node"] = tracemalloc.get_traced_memory()[0] - peaks["start"]
         return real(*args, **kwargs)
 
@@ -582,7 +608,8 @@ def test_a_treatment_node_holds_one_design_not_one_per_regimen(
 
     monkeypatch.setattr(sequential, "cross_fit_predictions", traced)
     by_row = run()
-    monkeypatch.setattr(data_module.LongitudinalData, "plan_designs", _materialised)
+    # The old path: every regimen's whole design, built before the cross-fit.
+    monkeypatch.setattr(sequential, "HistoryRows", _whole_history)
     mode["whole"] = True
     whole = run()
     # Live when the first node's cross-fit starts, in designs at the widest node: the fit's
@@ -826,3 +853,27 @@ def test_a_bootstrap_replicates_policy_nodes_match_whole_arm_designs(
     assert set(by_row.bootstrap.draws) == set(whole.bootstrap.draws)
     for name, draws in by_row.bootstrap.draws.items():
         assert np.array_equal(draws, whole.bootstrap.draws[name], equal_nan=True), name
+
+
+def test_the_stacked_order_is_numpys() -> None:
+    """``_hstack_order`` reads the layout ``np.hstack`` gives, on every mix of shapes and orders.
+
+    A whole history design filled block by block takes this order, so a learner fitted on it
+    sums in the same order as on the stacked design; a wrong reading changes last digits.
+    """
+    import itertools
+
+    def block(n: int, k: int, order: str, view: bool) -> np.ndarray:
+        base = np.ones((n, k + 2 * view), order=order)  # type: ignore[call-overload]
+        return base[:, 1 : 1 + k] if view else base
+
+    kinds = [(k, o, v) for k in (0, 1, 2, 3) for o in "CF" for v in (False, True)]
+    for n in (1, 2, 5):
+        for size in (1, 2, 3):
+            for combo in itertools.product(kinds, repeat=size):
+                blocks = [block(n, *kind) for kind in combo]
+                stacked = np.hstack(blocks)
+                if stacked.flags.c_contiguous and stacked.flags.f_contiguous:
+                    continue
+                order = data_module._hstack_order([(b.shape, b.strides) for b in blocks])
+                assert (order == "F") == bool(stacked.flags.f_contiguous), (n, combo)
