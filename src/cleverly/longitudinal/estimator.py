@@ -8800,7 +8800,7 @@ class _SequentialEstimator:
             levels = level_plans(prepared)
         if hazard:
             self._plan_hazard_block(
-                state, (*plans, *levels), plans, levels, folds, learners, counter, add
+                state, (*plans, *levels), plans, levels, folds, learners, counter, add, builder
             )
             return
         if self._plan_fits_mechanism(prepared, plans):
@@ -8959,8 +8959,12 @@ class _SequentialEstimator:
         learners: dict[str, Any],
         counter: FitCounter,
         add: Callable[..., None],
+        builder: PlanBuilder,
     ) -> None:
-        """The fits of :meth:`_hazard_block`: the mechanism and the initial hazards."""
+        """The fits of :meth:`_hazard_block`: the mechanism and the initial hazards.
+
+        ``builder`` takes a search that fits no learner; this block runs none.
+        """
         prepared = state.prepared
         self._plan_mechanism(prepared, mechanism_plans, 0, folds, learners, counter, add)
         if later_covariates(prepared):
