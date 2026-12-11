@@ -708,16 +708,9 @@ Super Learner outcome model, whose standard error matched its spread (ratio 1.03
 with $\rho > 1$ on 11%. On the survival law the ladder gives no pass or fail. A cross-fitted
 pipeline with five folds was rejected with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5%, while
 the [refutation study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md)
-measured 8.0% to 9.5% for the subset rule with ten folds and the default learners. Drift on a
+measured 7.6% to 9.3% for the subset rule with ten folds and the default learners. Drift on a
 survival fit reruns the hazard and treatment model selections on each smaller sample and takes
 minutes, so call `learners(plan_only=True)` first to count the refits.
-
-**Rerun pending.** The subset rule's 8.0% to 9.5% comes from the [refutation
-study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md), which ran
-before a fix to how the models of each event's rate and of leaving follow-up use the data: they are
-now fitted only up to the last time point you ask about. It is being rerun on the fixed models
-([list of
-reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 Blip projections, effect curves, trials with external data, continuous-time longitudinal fits
 and two-phase, case-control and replicate-weight samples run the same tools, with their wiring

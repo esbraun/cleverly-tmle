@@ -902,7 +902,7 @@ def test_t9_continuous_survival_ladder_gives_no_verdict(
     )
     assert check.flagged is None
     assert families.CS_LADDER_LINE in check.reading
-    assert "0.080 to 0.095" in check.reading
+    assert "0.076 to 0.093" in check.reading
     # While the refutation study's rerun is pending, the reading says so after the line it quotes.
     for limit in pending_limits(("refuter-calibration-continuous-survival",)):
         assert check.reading.index(limit) > check.reading.index(families.CS_LADDER_LINE)

@@ -281,7 +281,7 @@ def population_limit(name: str) -> dict[str, float]:
         n_folds=1,
         simultaneous=False,
     )
-    with finite.population_fit(table):
+    with laws.population_fit(table):
         result = estimator.fit(
             table,
             outcome="Y",

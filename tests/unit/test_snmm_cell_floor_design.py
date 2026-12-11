@@ -666,3 +666,36 @@ def test_thick_gate_fails_a_hidden_interaction(monkeypatch: pytest.MonkeyPatch) 
     reading = study.thick_readings("product", spec=hidden, arms=["glm_k1"])["glm_k1"]
     assert reading["kept"] == study.THICK_DRAWS
     assert abs(reading["bias_over_sd"]) > study.thick_bias_limit()
+
+
+_PRIMARY = Path(__file__).resolve().parents[1] / "canonical" / "snmm_cell_floor" / "primary"
+
+
+def test_registered_primary_sets_the_shipped_floor() -> None:
+    """The committed primary's cells, read again by the declared rule, choose the shipped floor.
+
+    Each family cell's status is recomputed from its committed reading, each band's status from
+    its cells over the gated arms, and the floor from the bands; the confirmation draws must read
+    some ``[K/2, K)`` cell below nominal, and nothing returns the plan to review.
+    """
+    decision = json.loads((_PRIMARY / "decision.json").read_text())
+    assert decision["smoke"] is False
+    assert decision["replicates"] == 2_400
+    assert decision["gated_arms"] == list(study.FAMILY_ARMS)
+    cells = pd.read_csv(_PRIMARY / "cells_final.csv")
+    family = {band.name for band in study.family_bands(study.CANDIDATES[0])}
+    gated = study.gated(cells.loc[cells["band"].isin(family)])
+    recomputed = [study.cell_status(row, int(row["target"])) for row in gated.to_dict("records")]
+    assert recomputed == gated["status"].tolist()
+    expected = len(study.LAWS) * 2 * len(study.FAMILY_ARMS)
+    statuses = {
+        band: study.band_status(group["status"], len(group), expected)
+        for band, group in gated.groupby("band")
+    }
+    assert statuses == decision["band_statuses"]
+    floor, unresolved = study.chosen_floor(statuses)
+    assert unresolved is None
+    assert floor == decision["floor"] == structural.CELL_INFORMATION_FLOOR
+    confirmed = pd.DataFrame(decision["confirmed"]).assign(target=decision["confirm_kept"])
+    assert study.boundary_holds(confirmed)
+    assert study.returns_to_review(floor, True, None) == decision["return_to_review"] == []

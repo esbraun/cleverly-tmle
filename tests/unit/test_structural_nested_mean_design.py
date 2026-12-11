@@ -446,7 +446,7 @@ def _exact_fit(name: str, **settings: Any) -> Any:
         simultaneous=False,
         **settings,
     )
-    with warnings.catch_warnings(), finite.population_fit(table):
+    with warnings.catch_warnings(), laws.population_fit(table):
         warnings.simplefilter("ignore")
         return estimator.fit(
             table,
@@ -1121,7 +1121,7 @@ def _exact_difference_moments(name: str) -> tuple[np.ndarray, np.ndarray]:
         n_folds=1,
         simultaneous=False,
     )
-    with warnings.catch_warnings(), finite.population_fit(table):
+    with warnings.catch_warnings(), laws.population_fit(table):
         warnings.simplefilter("ignore")
         result = estimator.fit(
             table,

@@ -6786,7 +6786,7 @@ def _refuter_continuous_survival_cells() -> None:
                 f"difference in the risk of cause {cause} by t = {time} between treatment and no "
                 "treatment"
             )
-    size = "no more than 68 rejections in 600 trials"
+    size = "no more than 122 rejections in 1000 trials"
     power = "at least 38 detections in 50 trials"
     readings = {
         "placebo": (

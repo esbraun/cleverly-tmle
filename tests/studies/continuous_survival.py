@@ -332,21 +332,43 @@ def _replicate(
     return [{**row, **extra} for row in result_rows(result, truth, scenario, replicate)]
 
 
+def shard_keys(
+    replicates: int,
+    shard: tuple[int, int] | None = None,
+    scenarios: tuple[str, ...] | None = None,
+) -> list[tuple[str, int]]:
+    """The ``(cell, replicate)`` keys of a run, or of shard ``(index, total)`` of it.
+
+    Shard ``i`` of ``k`` holds every replicate ``r`` with ``r % k == i - 1`` in every cell
+    (:func:`~tests.studies.evidence.replication.in_shard`).
+    """
+    chosen = tuple(STUDY.scenarios) if scenarios is None else scenarios
+    return [
+        (scenario, replicate)
+        for scenario in chosen
+        for replicate in range(replicates)
+        if replication.in_shard(replicate, shard)
+    ]
+
+
 def draw_and_fit(
     *,
     replicates: int,
     n: int,
     n_jobs: int = STUDY_JOBS,
     scenarios: tuple[str, ...] | None = None,
+    shard: tuple[int, int] | None = None,
 ) -> replication.PhaseResult:
-    """Every cell of ``scenarios`` (all by default), each at its declared size."""
+    """Every cell of ``scenarios`` (all by default), each at its declared size.
+
+    ``shard`` fits only that shard's keys (:func:`shard_keys`), for a declared run split across
+    machines (``regenerate.py --shard``).
+    """
     sizes = STUDY.sizes(n)
-    chosen = tuple(STUDY.scenarios) if scenarios is None else scenarios
     outcomes = replication.fit_primary(
         [
             (scenario, replicate, sizes[scenario])
-            for scenario in chosen
-            for replicate in range(replicates)
+            for scenario, replicate in shard_keys(replicates, shard, scenarios)
         ],
         _replicate,
         draw=_draw,
