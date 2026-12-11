@@ -4112,6 +4112,19 @@ def _validate_measurement_error_eligibility(
                 reason=RefusalReason.API_REDIRECTION,
                 alternative=f"Select the original variable {generated[indicator]!r}.",
             )
+        sources = data.covariate_sources
+        twin_of = {
+            sources.get(name, name): sources.get(twin, twin)
+            for name, twin in data.duplicate_covariates
+        }
+        copy = next((name for name in unknown if name in twin_of), None)
+        if copy is not None:
+            raise CapabilityError(
+                f"{copy!r} was dropped at ingestion as an exact copy of {twin_of[copy]!r}, so "
+                "the fit never read it.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative=f"Select the retained variable {twin_of[copy]!r}.",
+            )
         raise CapabilityError(
             f"unknown adjustment variables {unknown}; choose from {sorted(original)}",
             reason=RefusalReason.INVALID_DECLARATION,
@@ -4134,14 +4147,18 @@ def _validate_measurement_error_eligibility(
 
 
 def _perturbed_variables(data: Any, declaration: BootstrapMeasurementError) -> tuple[str, ...]:
-    """Return the declared variables a point draw perturbs: every one but the strata."""
-    held = set(getattr(data, "strata_names", ()))
+    """Return the declared variables a point draw perturbs: every one but the strata.
+
+    A stratum declared by a column dropped as an exact copy is held through its retained
+    twin, which carries the same values.
+    """
+    held = set(data.strata_covariates)
     return tuple(name for name in declaration.variables if name not in held)
 
 
 def _held_strata(data: Any, declaration: BootstrapMeasurementError) -> tuple[str, ...]:
     """Return the declared strata variables, which a point draw holds at recorded values."""
-    held = set(getattr(data, "strata_names", ()))
+    held = set(data.strata_covariates)
     return tuple(name for name in declaration.variables if name in held)
 
 

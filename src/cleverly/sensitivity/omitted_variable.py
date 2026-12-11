@@ -4258,7 +4258,11 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
                 f"Name {sources[name]!r} to drop its whole encoded block"
             )
     kept = result.data.covariate_sources
-    twin_of = {name: kept.get(twin, twin) for name, twin in result.data.duplicate_covariates}
+    # A categorical copy is dropped indicator by indicator: key the pair by the caller's names.
+    twin_of = {
+        kept.get(name, name): kept.get(twin, twin)
+        for name, twin in result.data.duplicate_covariates
+    }
     for name in names:
         if name in twin_of:
             raise DataError(
@@ -4387,7 +4391,9 @@ def _stratum_benchmark_refusal(
         return None
     if parameter.stratum is None:
         return None
-    strata = tuple(name for name in named if name in tuple(result.data.strata_names))
+    # A stratum declared by a column dropped as an exact copy is read through its retained
+    # twin, so benchmarking the twin drops the stratum's values too (X147-F13).
+    strata = tuple(name for name in named if name in result.data.strata_covariates)
     if not strata:
         return None
     listed = ", ".join(repr(name) for name in strata)
