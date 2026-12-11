@@ -4387,7 +4387,9 @@ def _stratum_benchmark_refusal(
         return None
     if parameter.stratum is None:
         return None
-    strata = tuple(name for name in named if name in tuple(result.data.strata_names))
+    # A stratum declared by a column dropped as an exact copy is read through its retained
+    # twin, so benchmarking the twin drops the stratum's values too (X147-F13).
+    strata = tuple(name for name in named if name in result.data.strata_covariates)
     if not strata:
         return None
     listed = ", ".join(repr(name) for name in strata)

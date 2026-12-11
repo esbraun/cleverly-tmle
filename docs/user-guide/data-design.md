@@ -39,7 +39,9 @@ equals another column's name is refused, so rename one of the two.
 
 A column with one value, numeric or not, is dropped with a warning, as is an exact copy of another
 column. The fit never uses a dropped copy, so a request that names it, as a modifier or in a
-[benchmark](sensitivity.md), is refused and names the column that was kept.
+[benchmark](sensitivity.md), is refused and names the column that was kept. Strata declared by a
+dropped copy are read through the kept column, so a rule that holds the strata fixed holds that
+column too.
 
 ## Point treatment
 

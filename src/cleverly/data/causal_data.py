@@ -1238,6 +1238,18 @@ class CausalData:
         return tuple(dict.fromkeys(sources.get(name, name) for name in self.dropped_covariates))
 
     @property
+    def strata_covariates(self) -> tuple[str, ...]:
+        """The caller's names of the adjustment covariates that carry the strata.
+
+        A stratum column names itself. A stratum column dropped from the adjustment set as an
+        exact duplicate is carried by the retained column it copies, so that column's name
+        is listed after it: the fit reads the stratum's values through the retained twin.
+        """
+        sources = self.covariate_sources
+        carried = (sources.get(name, name) for name in self.columns_carrying(self.strata_names))
+        return tuple(dict.fromkeys((*self.strata_names, *carried)))
+
+    @property
     def indicator_sources(self) -> dict[str, str]:
         """Each generated indicator column, mapped to the covariate it encodes.
 
