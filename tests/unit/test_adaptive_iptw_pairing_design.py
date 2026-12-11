@@ -285,6 +285,7 @@ def _pair(gap: float, *, scenario: str = "p_insample", replicates: int = 200) ->
     reference = pd.DataFrame(
         {**base, "implementation": study.REFERENCE, "estimate": estimate + gap * 0.01}
     )
+    subject[study.VARIANCE_MULTIPLIER] = 1.0
     rows = pd.concat([subject, reference], ignore_index=True)
     rows["inference_estimate"] = rows["estimate"]
     return rows
@@ -298,6 +299,44 @@ def test_the_agreement_rule_reads_its_bound() -> None:
     crossfit = study.agreement(_pair(0.5 * study.AGREEMENT_CROSSFIT, scenario="pd_known_arms"))
     assert bool(crossfit["passed"].item())
     assert study.agreement_bound("pd_known_arms_one_step") == study.AGREEMENT_EXACT
+
+
+def test_the_standard_errors_agree_on_the_curve_without_the_leverage_correction() -> None:
+    # X151-F5: the package's variance carries the leverage multiplier and drtmle's does not.
+    # The rule divides it out, so a pair that differs only by it passes, and one whose
+    # multiplier is not recorded (or not undone) fails the exact bound.
+    multiplier = 1.0076
+    rows = _pair(0.0)
+    subject = rows["implementation"] == study.IMPLEMENTATION
+    rows.loc[subject, "std_error"] *= np.sqrt(multiplier)
+    rows.loc[subject, study.VARIANCE_MULTIPLIER] = multiplier
+    table = study.agreement(rows)
+    assert bool(table["passed"].item()) and float(table["se_gap_q99"].item()) < 1e-12
+    assert float(table["multiplier_max"].item()) == multiplier
+    rows.loc[subject, study.VARIANCE_MULTIPLIER] = 1.0
+    assert not bool(study.agreement(rows)["passed"].item())
+    rows.loc[subject, study.VARIANCE_MULTIPLIER] = np.nan
+    with pytest.raises(ValueError, match="no variance multiplier"):
+        study.agreement(rows)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "corrected"), [("pd_known_arms_one_step", True), ("p_insample", False)]
+)
+def test_the_subject_rows_carry_the_leverage_multiplier_they_were_fitted_with(
+    scenario: str, corrected: bool
+) -> None:
+    # Nonzero witness: on the verdict scenario the correction scales the variance, so the
+    # undoing in ``agreement`` is not a no-op there.
+    key = (scenario, 0, study.STUDY.n_of(scenario))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _, _, rows = study._replicate(key, study._draw(key))
+    multipliers = np.array([row[study.VARIANCE_MULTIPLIER] for row in rows], dtype=float)
+    if corrected:
+        assert bool((multipliers > 1.0 + 1e-3).all())
+    else:
+        assert bool((multipliers == 1.0).all())
 
 
 def test_a_lost_replicate_leaves_the_quantiles_and_the_accounting_counts_it() -> None:
