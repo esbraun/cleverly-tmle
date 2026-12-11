@@ -48,9 +48,9 @@ from cleverly.longitudinal import (
 from cleverly.longitudinal import _blip_features as features
 from cleverly.longitudinal import structural as module
 from cleverly.longitudinal.structural import CELL_INFORMATION_FLOOR
+from tests.studies import structural_nested_mean_laws as snmm_laws
 
 from .. import discrete_law_structural as laws
-from ..studies import structural_nested_mean_laws as snmm_laws
 from ._inference_status_support import assert_shows_interval
 from ._source_mutation import mutate
 

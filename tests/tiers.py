@@ -392,6 +392,8 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "estimand_floors",
         "estimand_floor_snapshot",
         "structural_econml_parity",
+        "structural_nested_mean",
+        "structural_refutation",
         "shared_oat_replay",
         "ctmle_sequence_replay",
         "rm18_learner_weight_se_diagnostic",
