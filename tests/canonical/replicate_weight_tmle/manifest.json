@@ -5,41 +5,41 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly",
-      "cleverly_version": "0.2.9",
-      "cleverly_commit": "9e1de8e96a1dbe5cb4aea1ea4a414abefc8d50cc",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "9029c60edcc18b29f7da62a8c22462064330eaaa",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.4",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.1.1",
+      "pandas": "3.1.2",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
-      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null,
     "shards": [
       {
         "shard": "1/2",
-        "commit": "9e1de8e96a1dbe5cb4aea1ea4a414abefc8d50cc",
-        "seconds": 23185.9,
+        "commit": "9029c60edcc18b29f7da62a8c22462064330eaaa",
+        "seconds": 6911.1,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev",
-            "openblas 0.3.34.106.0"
+            "openblas 0.3.34.237.2"
           ],
-          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
         }
       },
       {
         "shard": "2/2",
-        "commit": "9e1de8e96a1dbe5cb4aea1ea4a414abefc8d50cc",
-        "seconds": 24712.6,
+        "commit": "9029c60edcc18b29f7da62a8c22462064330eaaa",
+        "seconds": 5058.5,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev",
-            "openblas 0.3.34.106.0"
+            "openblas 0.3.34.237.2"
           ],
           "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
         }
@@ -512,29 +512,29 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/replicate_weight_tmle.py": "d84415ca3b37dbcdb6a780e72906a4f3104e0a660dce20995e5ba6e6bdc51ccc",
-    "tests/studies/replicate_weight_tmle_properties.py": "eb9f038938c01f87124dffc89a9241eac73db47f86eecd7a1930eadee95aecf7",
-    "tests/studies/replicate_weight_laws.py": "31886264a7a050ab81a8264418edee455e148e3626f03d140ba60c0e9eac6ab3",
+    "tests/studies/replicate_weight_tmle.py": "3e26b881f4350aafc83379eee03311463427e6991045328effb68132f5999f2a",
+    "tests/studies/replicate_weight_tmle_properties.py": "6875759dab1e16349bf02f10dc1ba7c623eccb2dff139da2d55b38f2602da6f9",
+    "tests/studies/replicate_weight_laws.py": "b525621aed5efc03271a8f13f0dc8859b63a7141f02bcfbe8049b79f379f8df0",
     "tests/studies/replicate_weight_designs.py": "904a11bc6161bfb5ee5eaa4bf98d06430a00eaa38aeaf67f5af4f4c5230e5f16",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
-    "src/cleverly/data/replicates.py": "dc36371195fad5c744bf3c848b99e5bd2235b0c8f2389a9253bcbc76051f3c83",
-    "src/cleverly/inference/replicate.py": "e79e121e08c07601af00fa34909b7dbfca61f942dbb7429797cd90eb2669b465",
-    "src/cleverly/inference/cluster.py": "2b2257fc1941ca4a4827a71abbe8d2db8bd9bca9e92ce2c5b19cb4b434dbd26f",
-    "src/cleverly/inference/multiplier.py": "d637da30c938a63c01874f82744796f4fb3c19ccb771fa8a78a215804aa33fe3",
-    "src/cleverly/estimators/tmle.py": "58ce7de42c95bb665921a3cd1de531ff6283295d06a473c156305f29f8f51737",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
-    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
-    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "src/cleverly/data/replicates.py": "6af1efc43a71d37eb65ee508bc10529b0eb6e8ac717866a607529704e7ab3630",
+    "src/cleverly/inference/replicate.py": "404583abfcf10f2c017e76f9dd67662993459fcc3abd8e78dc5661ecfae89b6d",
+    "src/cleverly/inference/cluster.py": "ac0b00482bae7d137df071bc2b250b09e8a65e693b8dd55b7fdb7e0a436ee15d",
+    "src/cleverly/inference/multiplier.py": "1909f0c01b194d32ac8c85c4669e41fcfb5ed0d4bff3f289320a8d7060d1017e",
+    "src/cleverly/estimators/tmle.py": "e0c776d4bc4f9ea0e9729b19c6e17799114c929c8b4cc0ce7d3ad0e1478c227a",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "508a066cfa43bc0a7992ed72adc130b1226e1bd24c0b084aab1347e07172fb74",
-    "summary.csv": "ab5ed0431a3535e50247f5000838b923efcf5154fc46b53b9953fc2379dcfffe",
+    "replicates.parquet": "90cb3892441d5882929fde3c5d220fd5d44815d1dbc3fa6e5a38cfb89d3adf50",
+    "summary.csv": "869eb00d08b18dfdf5ba00bcb8b28dc48194e23b544eb65865ac643582cc5d82",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "0b87b8eceff9cfced984aa7b7f3a8381b36fb76679662b4453bd162a2cfaea2b",
-    "property-replicates.parquet": "9a62d35f8672cb526f128cff4b9ba5e164b12f4dcf4dd82a97c5cba9197a8926",
-    "properties.csv": "ae158b055f16ab36c54bdb9d399498d162cc58299756a31379328c1a79b16e42"
+    "performance-tests.csv": "14d177427d3d44738fbe2d81152264735552feb7917c133965d3fb8f5e6becfd",
+    "property-replicates.parquet": "74891a902d456279542fd1af806ee6fac051f55f2fe2c1d3aeefafc84c2adc97",
+    "properties.csv": "4eed2bd9eb3a9da68a83adfe76d0f9308d57e41bce9f3a64f023a2f3adae2e03"
   }
 }
