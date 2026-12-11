@@ -235,16 +235,26 @@ def _reverse_running_sums(block: FloatArray) -> None:
         np.cumsum(backward, out=backward)
 
 
-def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArray) -> FloatArray:
+def _tail_rows(
+    weights: FloatArray,
+    Z: FloatArray,
+    rows: IntArray,
+    start: IntArray,
+    subtract_from: FloatArray | None = None,
+) -> FloatArray:
     """``sum_{k >= start_e} weights[k] * Z[rows[k]]`` for each start index, a block at a time.
 
     The rows are scanned from the last block to the first.  The running sum carried from the
     later blocks is added to a block's last row before the block's own running sum, so every
     addition is the one a single reversed running sum makes: the result is the same for any
     block size.  No ``(n, q)`` product exists; ``start`` at or past the end sums nothing.
+
+    With ``subtract_from``, each sum is subtracted from its row of that ``(starts, q)`` array in
+    place, which is returned: the numbers of ``subtract_from - _tail_rows(...)``, without the
+    second array.
     """
     n, q = rows.size, Z.shape[1]
-    out = np.zeros((start.size, q))
+    out = np.zeros((start.size, q)) if subtract_from is None else subtract_from
     carry = np.zeros(q)
     step = _block_rows(q)
     for hi in range(n, 0, -step):
@@ -257,7 +267,10 @@ def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArr
         product[:, -1] += carry
         _reverse_running_sums(product)
         picked = np.flatnonzero((start >= lo) & (start < hi))
-        out[picked] = product[:, start[picked] - lo].T
+        if subtract_from is None:
+            out[picked] = product[:, start[picked] - lo].T
+        else:
+            out[picked] -= product[:, start[picked] - lo].T
         carry = product[:, 0].copy()  # not a view, so the block is freed here
         del product
     return out
@@ -328,7 +341,7 @@ def _loglik_parts(
     s1 = _tail_rows(risk[order], Z, order, sets.start)
     if sets.entry_order is not None:
         assert sets.entry_start is not None
-        s1 -= _tail_rows(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start)
+        _tail_rows(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start, s1)
     s1 /= s0[:, None]
     zbar = s1
     step = _block_rows(q)
@@ -344,7 +357,17 @@ def _loglik_parts(
             block = Z[sets.event_sum_rows[lo : lo + step]]
             block[0] += event_sum
             event_sum = block.sum(axis=0)
-    grad = event_sum - (sets.deaths[:, None] * zbar).sum(axis=0)
+    # The weighted event-time sum, a block of event times at a time with the carry folded in
+    # as above: no (events, q) product beside zbar.
+    if q == 1:
+        weighted_sum = (sets.deaths[:, None] * zbar).sum(axis=0)
+    else:
+        weighted_sum = np.zeros(q)
+        for lo in range(0, zbar.shape[0], step):
+            block = sets.deaths[lo : lo + step, None] * zbar[lo : lo + step]
+            block[0] += weighted_sum
+            weighted_sum = block.sum(axis=0)
+    grad = event_sum - weighted_sum
     # H in row order: the event times whose risk set holds the row, less (with delayed entry)
     # those at or before its entry; a sum of positive terms, so a rounding-negative value is 0.
     jump = sets.deaths / s0

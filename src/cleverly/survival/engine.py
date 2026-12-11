@@ -526,7 +526,11 @@ def _fit_propensity_rows(
 
     The loops run folds outside and candidates inside, so each fold's design is built once;
     every loss term is stored and summed afterwards in the array route's fold order, so the
-    losses are the same floats.
+    losses are the same floats.  Every default candidate standardizes its design with a default
+    :class:`~sklearn.preprocessing.StandardScaler` first; that scaling is fitted once per design
+    and applied in place, so neither the fold designs nor the prediction design is copied.  Each
+    candidate's scaler would fit the same numbers and scale by the same operations, so the fits
+    are those of the pipelines.
     """
     from sklearn.base import clone
 
@@ -538,13 +542,17 @@ def _fit_propensity_rows(
         del Lt
         return model.predict_proba(build(predict_rows))[:, 1], None
     candidates = _logistic_candidates(random_state)
+    models = [_scaled_model(candidate) for _, candidate in candidates]
     terms: list[list[float]] = [[] for _ in candidates]
     for fold in np.unique(folds):
         fit_rows = folds != fold
         D_fit, D_out = build(train_rows[fit_rows]), build(train_rows[~fit_rows])
+        scaler = _in_place_scaler().fit(D_fit)
+        scaler.transform(D_fit)
+        scaler.transform(D_out)
         y = At[~fit_rows]
-        for c, (_, candidate) in enumerate(candidates):
-            model = clone(candidate).fit(D_fit, At[fit_rows])
+        for c, model_step in enumerate(models):
+            model = clone(model_step).fit(D_fit, At[fit_rows])
             p = np.clip(model.predict_proba(D_out)[:, 1], 1e-12, 1 - 1e-12)
             terms[c].append(float(np.sum(y * np.log(p) + (1 - y) * np.log1p(-p))))
         del D_fit, D_out
@@ -556,10 +564,34 @@ def _fit_propensity_rows(
         losses.append(loss)
     chosen = int(np.argmin(losses))
     Lt = build(train_rows)
-    model = clone(candidates[chosen][1]).fit(Lt, At)
+    scaler = _in_place_scaler().fit(Lt)
+    scaler.transform(Lt)
+    model = clone(models[chosen]).fit(Lt, At)
     del Lt
     selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
-    return model.predict_proba(build(predict_rows))[:, 1], selection
+    D_predict = build(predict_rows)
+    scaler.transform(D_predict)
+    return model.predict_proba(D_predict)[:, 1], selection
+
+
+def _in_place_scaler() -> Any:
+    """A default :class:`~sklearn.preprocessing.StandardScaler` that scales in place."""
+    from sklearn.preprocessing import StandardScaler
+
+    return StandardScaler(copy=False)
+
+
+def _scaled_model(candidate: Any) -> Any:
+    """The model step of a default treatment candidate, whose only other step is a default
+    scaler."""
+    from sklearn.base import clone
+    from sklearn.preprocessing import StandardScaler
+
+    (_, scale), (_, model) = candidate.steps
+    default = StandardScaler().get_params()
+    if type(scale) is not StandardScaler or scale.get_params() != default:
+        raise AssertionError("a default treatment candidate scales with a default StandardScaler")
+    return clone(model)
 
 
 def _stratified_folds(event: IntArray, n_folds: int, rng: np.random.Generator) -> IntArray:
