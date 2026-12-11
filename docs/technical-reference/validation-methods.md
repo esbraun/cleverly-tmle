@@ -4111,7 +4111,17 @@ five tests run each draw from its own seed (the generated tests from
 `_bootstrap_design`), and never from the call's shared generator. A draw's record is therefore a
 function of the fit, the request, the library versions and its seed, so a resume that loads the
 stored draws and refits the missing ones in order returns the uninterrupted report bit for bit.
-The placebo, noise and subset tests draw from the shared generator and are not stored.
+
+The placebo, subset and `random_common_cause` tests draw from the call's shared generator
+(X174-F1). Each of their stored draws is keyed by a SHA-256 digest of the generator's state
+before the draw (`state_key`) and records the state after it. A resume that reaches the draw at
+the recorded state loads it and sets the generator to the recorded state after it, so every
+later draw, of this test or of the next, is the draw an uninterrupted call makes, and the report
+is the same bit for bit. A draw that replays a recorded state (the band-rank placebo sets, the
+structural subset draws) is keyed by that state, and a seed-only refit of `seed_spread=True` by
+its seed; neither moves the generator. A stored draw reached at another state refuses. The
+preview (`planned_refits`) cannot reach those states, so it counts every draw of these three
+tests.
 
 The directory's `request.json` records, on first use:
 
@@ -4122,7 +4132,7 @@ The directory's `request.json` records, on first use:
 | seeds | the resolved root seed and the fit's repeat seeds (a structural fit's fit seeds) |
 | estimates | every estimate and plug-in standard error, as `float.hex` |
 | request | the estimand |
-| per test | draw count; process and bands (generated tests); resolved resampling, and the declaration and rule (measurement error) |
+| per test | draw count; process and bands (generated tests); resolved resampling, and the declaration and rule (measurement error); the draw and bands (`placebo`), `noise_nodes` (`random_common_cause`) and the fractions (`subset`) |
 | library versions | `cleverly`, NumPy, SciPy and scikit-learn |
 | sampling | for a sampled call, the limit, the rule, the unit count and the sample seed, and `null` for an unsampled call; each stored test's part also records the sampled baseline's estimate and standard error |
 
@@ -5211,6 +5221,13 @@ node `t + 1`. `future_treatment_node=t` selects the node, and the default is 1.
 The test uses the outcome and treatment learners and the fold count of the fit. The bounds rule
 and the learner rule of the negative-control outcome apply to the control. Its p-value is the
 control fit's own Wald test of 0, as for the negative-control outcome.
+
+On a `"mover"` or `"skew_t"` interval that test inverts the asymmetric interval, so its z is the
+normal-equivalent z of the p-value, `Phi^-1(1 - p/2)`, not the estimate over its standard error.
+The p-value stops at the inversion grid's floor of `1e-15`, so this z stops at about 8.03 however
+far the estimate lies. The detail of both control tests names that z, says when it sits at the
+floor, and prints the estimate's distance from the reference in standard errors beside it
+(X174-F2).
 
 The reading is valid only when `C` is measured before `A_{t+1}`, has no effect on `A_{t+1}`, and gets no feedback from `A_{t+1}`. The
 code cannot check this condition, so the report states it and stays at `L0`. `refute()` refuses
