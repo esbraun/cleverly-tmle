@@ -4253,7 +4253,7 @@ class LongitudinalData:
         return width
 
     def column_shapes(self) -> tuple[Shape, tuple[Shape, ...]]:
-        """The ``(binary, coded, continuous)`` column counts of the baseline and of each
+        """The ``(binary, coded, mid, dense)`` column counts of the baseline and of each
         time-varying block (:func:`~cleverly.learners._cost.design_shape`), which
         :meth:`history_shape` reads.
 
@@ -4278,8 +4278,8 @@ class LongitudinalData:
         """The column counts by class of :meth:`history_design`, as :meth:`history_width`
         counts its columns.
 
-        A decision node's indicators are binary; a continuous node adds one continuous
-        column and a binary indicator per atom.
+        A decision node's indicators are binary; a continuous node adds one dense column
+        (its values are read as continuous, unscanned) and a binary indicator per atom.
 
         Parameters
         ----------
@@ -4293,7 +4293,7 @@ class LongitudinalData:
         Returns
         -------
         Shape
-            ``(binary, coded, continuous)``; the entries sum to :meth:`history_width`.
+            ``(binary, coded, mid, dense)``; the entries sum to :meth:`history_width`.
         """
         from ..learners._cost import add_shapes
 
@@ -4301,7 +4301,7 @@ class LongitudinalData:
             raise DataError(f"time {time} is outside 1..{self.n_times}")
         base, blocks = column_shapes if column_shapes is not None else self.column_shapes()
         start = self.window_start(time)
-        binary = continuous = 0.0
+        binary = dense = 0.0
         last = time if include_current else time - 1
         for t in range(self.window_arm_start(time), last + 1):
             if self.is_held_node(t):
@@ -4313,14 +4313,14 @@ class LongitudinalData:
                     if levels:
                         binary += len(levels) - 1
                     else:
-                        continuous += 1
+                        dense += 1
                         binary += len(atoms.get(names[index], ()))
             elif self.is_continuous_node(t):
-                continuous += 1
+                dense += 1
                 binary += len(self.node_atoms(t))
             else:
                 binary += len(self.treatment_levels[t - 1]) - 1
-        return add_shapes(base, *blocks[start - 1 : time], (binary, 0.0, continuous))
+        return add_shapes(base, *blocks[start - 1 : time], (binary, 0.0, 0.0, dense))
 
     def full_history_design(self, time: int, *, include_current: bool = False) -> FloatArray:
         """:meth:`history_design` with the Markov window ignored: the whole observed past.

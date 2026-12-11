@@ -80,15 +80,27 @@ fits the estimate covers and leaves out, and `plan.member_hours` splits it by ca
 point, low and high CPU hours and the wall time of each (`plan.member_core_hours` keeps only the
 points).
 
-Each candidate fit is priced from its training rows, its covariates by kind (binary, coded with
-fewer than 33 values, or continuous), the prevalence of a binary target, whether treatment
-screening may drop covariates first, and the threads it runs on. When a fit falls outside what
-the candidates were timed on (fewer than 500 or more than 90,000 rows, very wide designs, or more
-threads than were measured), or when only the number of covariates is known, the summary and the
-warning say so. `plan.extrapolated`, `plan.beyond_threads` and `plan.shape_unknown` record the
-same cases. On k busy cores the wall time is at best that CPU time divided by k, and at worst
-the CPU time itself. The warning below states the wall time over the whole range: from the low
-end with every usable core busy to the high end on one thread.
+Each candidate fit is priced from its training rows, its covariates by kind (binary; coded, with
+at most 32 distinct values; mid, with at most 255; or dense, with more), the prevalence of a
+binary target, whether treatment screening may drop covariates first, and the threads it runs on.
+A column with more than 1,024 values is counted as dense as soon as its first 1,024 values hold
+more than 255 distinct ones. When a fit falls outside what the candidates were timed on (fewer
+than 500 rows, very wide designs, or more threads than were measured), or when only the number
+of covariates is known, the summary and the warning say so. `plan.extrapolated`,
+`plan.beyond_threads` and `plan.shape_unknown` record the same cases. On k busy cores the wall
+time is at best that CPU time divided by k, and at worst the CPU time itself. The warning states
+the wall time over the whole range: from the low end with every usable core busy to the high end
+on one thread.
+
+Some fits are not priced at all, and the summary and the warning name each candidate and the
+reason. A fit on more than 90,000 training rows is beyond the timed rows, so no candidate prices
+it. A candidate whose cost model did not pass its calibration check is not priced anywhere. A
+lasso fit with too few rows, or too few events of the rarer class, per covariate is outside the
+range its cost model covers, and the summary gives the most its solver can take when that bound
+is known. `plan.unpriced_members` lists these cases. When the gradient-boosting candidate is not
+priced, no total is stated, since it takes most of the default library's time:
+`plan.total_suppressed` is then true and `plan.default_core_hours` covers the other candidates
+only.
 
 The estimate comes from a cost model fitted to timed fits of each candidate, so it is a guide for
 planning, not a measurement. Its range allows for that model's error. It also allows, as an

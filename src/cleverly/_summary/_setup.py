@@ -1436,7 +1436,7 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         (vocabulary.PLANNED_FOLDS, vocabulary.PLANNED_FOLDS_TEXT[plan.folds]),
     ]
     cost_notes: tuple[str, ...] = ()
-    if plan.default_core_hours is not None:
+    if plan.default_core_hours is not None or plan.unpriced_members:
         from ..learners._cost import cost_lines
 
         cpu, _, cost_notes = cost_lines(plan, None)

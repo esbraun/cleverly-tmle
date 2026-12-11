@@ -1069,8 +1069,8 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
 
     narrow = design_shape(prefix.checked.w)
     if sum(narrow) == 0:
-        narrow = (1.0, 0.0, 0.0)
-    wide = add_shapes(narrow, (2.0, 0.0, 0.0))
+        narrow = (1.0, 0.0, 0.0, 0.0)
+    wide = add_shapes(narrow, (2.0, 0.0, 0.0, 0.0))
     return builder.build(state, shape=(narrow, wide), threads=fit_threads(method))
 
 

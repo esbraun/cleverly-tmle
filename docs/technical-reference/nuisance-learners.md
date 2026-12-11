@@ -196,10 +196,15 @@ Both boosting models use 200 iterations, learning rate 0.05, 15 leaves, at least
 and no early stopping. Both forests use 300 trees with at least 10 rows per leaf. Every candidate
 that takes a `random_state` receives the ensemble's seed.
 
-A cost model prices one fit of each candidate as c × rows^a × width^b CPU seconds per (candidate,
-task), fitted to single-thread timings (`src/cleverly/learners/_cost.py`); the lasso's internal
-cross-validation is part of its price. `planned_fits` sums it over the planned fits, and a fit
-over the line raises `CostWarning` before its first learner
+A cost model prices one fit of each candidate per (candidate, task) from single-thread timings
+(`src/cleverly/learners/_cost.py`). It reads a design's columns as four counts: binary; coded, at
+most 32 distinct values; mid, at most 255, the histogram's bin limit; and dense, beyond. Gradient
+boosting's form is linear in the rows per column class, and the forest's is a power or n log n
+law per class. The lasso's form is a law in rows per column, and for classification in events
+of the rarer class per column, and it includes the lasso's internal cross-validation. A lasso fit below the ratio its law was measured at, a fit on more
+than 90,000 rows, and a candidate whose model failed calibration are not priced; with gradient
+boosting not priced, no total is stated. `planned_fits` sums the prices over the planned fits,
+and a fit over the line raises `CostWarning` before its first learner
 ([run time and memory](../user-guide/run-time-and-memory.md#know-what-the-default-learners-cost)).
 
 ## Parametric learners with a stacked score

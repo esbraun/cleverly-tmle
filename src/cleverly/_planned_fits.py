@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from .learners._fitting import Task
     from .learners.crossfit import Folds
 
-__all__ = ["PlannedFitRow", "PlannedFits", "SearchWork"]
+__all__ = ["PlannedFitRow", "PlannedFits", "SearchWork", "UnpricedFits"]
 
 Bound = Literal["exact", "upper"]
 
@@ -54,7 +54,7 @@ Bound = Literal["exact", "upper"]
 SizeKey = tuple[str, str, int, float, bool]
 
 #: A role's design columns by class over its fits: ``(narrowest, widest)`` shapes.
-ShapeRange = tuple[tuple[float, float, float], tuple[float, float, float]]
+ShapeRange = tuple[tuple[float, float, float, float], tuple[float, float, float, float]]
 FoldState = Literal["realized", "outer realized", "one draw"]
 
 #: scikit-learn's default fold count of an estimator whose ``cv`` is ``None``.
@@ -108,6 +108,57 @@ class MemberPrice:
 
 
 @dataclass(frozen=True)
+class UnpricedFits:
+    """Default-library fits of one member and task that the cost model refuses to price.
+
+    Parameters
+    ----------
+    member : str
+        The default-library member.
+    task : {"classification", "regression"}
+        The fits' task.
+    reason : str
+        Why they are not priced, as a clause after "not priced"
+        (:class:`~cleverly.learners._cost.NotPriced`).
+    fits : int
+        The candidate fits.
+    ceiling : float or None
+        The most CPU seconds they can take together, or ``None`` when any of them is
+        unbounded.
+    """
+
+    member: str
+    task: str
+    reason: str
+    fits: int
+    ceiling: float | None = None
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """``(member, task, reason)``, which fits are grouped by."""
+        return self.member, self.task, self.reason
+
+    def __add__(self, other: UnpricedFits) -> UnpricedFits:
+        ceiling = (
+            None if self.ceiling is None or other.ceiling is None else self.ceiling + other.ceiling
+        )
+        return UnpricedFits(self.member, self.task, self.reason, self.fits + other.fits, ceiling)
+
+    def times(self, factor: int) -> UnpricedFits:
+        """These fits ``factor`` times over."""
+        ceiling = None if self.ceiling is None else self.ceiling * factor
+        return UnpricedFits(self.member, self.task, self.reason, self.fits * factor, ceiling)
+
+
+def _merge_unpriced(
+    into: dict[tuple[str, str, str], UnpricedFits], items: Any, times: int = 1
+) -> None:
+    for item in items:
+        scaled = item.times(times)
+        into[item.key] = into[item.key] + scaled if item.key in into else scaled
+
+
+@dataclass(frozen=True)
 class PlannedFitRow:
     """The fits of one nuisance role in one scope.
 
@@ -154,7 +205,10 @@ class PlannedFitRow:
         Whether a priced fit runs on more threads than the cost model was measured at.
     shape_unknown : bool
         Whether a priced fit's design columns were given without their classes, so it is
-        priced with every column continuous.
+        priced with every column dense.
+    unpriced_members : tuple of UnpricedFits
+        The default-library fits among :attr:`unpriced_fits` that the cost model refuses,
+        by member, task and reason.
     """
 
     role: str
@@ -173,6 +227,7 @@ class PlannedFitRow:
     member_prices: tuple[tuple[str, MemberPrice], ...] = ()
     beyond_threads: bool = False
     shape_unknown: bool = False
+    unpriced_members: tuple[UnpricedFits, ...] = ()
 
     def __repr__(self) -> str:
         from ._summary import short_repr
@@ -308,6 +363,8 @@ class PlannedFits:
     default_core_hours : tuple of float or None
     priced_fits : int
     unpriced_fits : int
+    unpriced_members : tuple of UnpricedFits
+    total_suppressed : bool
     extrapolated : bool
     beyond_threads : bool
     shape_unknown : bool
@@ -411,6 +468,22 @@ class PlannedFits:
     def unpriced_fits(self) -> int:
         """Default-library candidate fits that :attr:`default_core_hours` leaves out."""
         return sum(row.unpriced_fits for row in self.rows)
+
+    @property
+    def unpriced_members(self) -> tuple[UnpricedFits, ...]:
+        """The default-library fits the cost model refuses, by member, task and reason."""
+        total: dict[tuple[str, str, str], UnpricedFits] = {}
+        for row in self.rows:
+            _merge_unpriced(total, row.unpriced_members)
+        return tuple(total.values())
+
+    @property
+    def total_suppressed(self) -> bool:
+        """Whether no total is stated because gradient boosting, which dominates, is not priced.
+
+        :attr:`default_core_hours` then holds the other members' share alone.
+        """
+        return any(item.member == "hist_gradient_boosting" for item in self.unpriced_members)
 
     @property
     def priced_fits(self) -> int:
@@ -558,6 +631,9 @@ class Count:
         Whether an already-priced fit ran beyond the measured thread counts.
     shape_unknown : bool
         Whether an already-priced fit was priced without its columns' classes.
+    refused : dict
+        Already-refused default-library fits by ``(member, task, reason)``, carried by a row
+        absorbed from another preview.
     """
 
     fits: int = 0
@@ -572,6 +648,7 @@ class Count:
     member_prices: dict[str, MemberPrice] = field(default_factory=dict)
     beyond_threads: bool = False
     shape_unknown: bool = False
+    refused: dict[tuple[str, str, str], UnpricedFits] = field(default_factory=dict)
 
     def add(self, other: Count, times: int = 1) -> None:
         """Add ``times`` copies of ``other``'s counts to this one.
@@ -596,6 +673,7 @@ class Count:
         for key, value in other.sizes.items():
             self.sizes[key] += value * times
         self.unpriced += other.unpriced * times
+        _merge_unpriced(self.refused, other.refused.values(), times)
         self.extrapolated = self.extrapolated or other.extrapolated
         self.beyond_threads = self.beyond_threads or other.beyond_threads
         self.shape_unknown = self.shape_unknown or other.shape_unknown
@@ -982,11 +1060,15 @@ def _selects_columns(learner: Learner) -> bool:
 
 
 def _prevalence(y: FloatArray) -> float:
-    """The share of ones in a binary target, to 0.01; 0.5 for any other target."""
+    """The share of ones in a binary target, to 0.0001; 0.5 for any other target.
+
+    The lasso classifier's priced domain reads the rarer class's share, so a rare target
+    keeps four decimals.
+    """
     values = np.unique(y)
     if values.size == 0 or not np.isin(values, (0.0, 1.0)).all():
         return 0.5
-    return round(float(np.mean(y)), 2)
+    return round(float(np.mean(y)), 4)
 
 
 def _size_into(
@@ -1021,6 +1103,7 @@ class Priced:
 
     members: dict[str, MemberPrice] = field(default_factory=dict)
     unpriced: int = 0
+    refused: dict[tuple[str, str, str], UnpricedFits] = field(default_factory=dict)
     beyond: bool = False
     beyond_threads: bool = False
 
@@ -1038,58 +1121,59 @@ def _price(
     priced threads.  The low end prices it at the narrowest shape divided by
     :data:`~cleverly.learners._cost.SPREAD`, the high end at the widest times it on one
     thread.  With the shape unknown (a width with no column classes), the point and high end
-    read every column as continuous and the low end every column as binary.
+    read every column as dense and the low end every column as binary.  A fit the cost model
+    refuses at the widest shape (:class:`~cleverly.learners._cost.NotPriced`) is counted
+    unpriced, by member, task and reason.
     """
     from .learners._cost import (
         CALIBRATED_MIN_ROWS,
-        CALIBRATED_ROWS,
         CALIBRATED_WIDTH,
         SPREAD,
+        NotPriced,
         fit_seconds,
     )
 
     narrow, wide = shapes
     if shape_unknown:
         narrow_width, wide_width = sum(narrow), sum(wide)
-        middle = (0.0, 0.0, (narrow_width + wide_width) / 2.0)
-        narrow = (narrow_width, 0.0, 0.0)
-        wide = (0.0, 0.0, wide_width)
+        middle: tuple[float, float, float, float] = (
+            0.0,
+            0.0,
+            0.0,
+            (narrow_width + wide_width) / 2.0,
+        )
+        narrow = (narrow_width, 0.0, 0.0, 0.0)
+        wide = (0.0, 0.0, 0.0, wide_width)
     else:
-        middle = (
-            (narrow[0] + wide[0]) / 2.0,
-            (narrow[1] + wide[1]) / 2.0,
-            (narrow[2] + wide[2]) / 2.0,
+        middle = cast(
+            "tuple[float, float, float, float]",
+            tuple((a + b) / 2.0 for a, b in zip(narrow, wide, strict=True)),
         )
     out = Priced()
     for (member, task, rows, prevalence, screened), fits in sizes.items():
         k = threads.get(member, 1)
-        kwargs = {"prevalence": prevalence, "screened": screened}
-        mid = fit_seconds(member, task, rows, middle, threads=k, **kwargs)  # type: ignore[arg-type]
-        if mid is None:
+        most = fit_seconds(
+            member, task, rows, wide, threads=1, prevalence=prevalence, screened=screened
+        )
+        mid = fit_seconds(
+            member, task, rows, middle, threads=k, prevalence=prevalence, screened=screened
+        )
+        least = fit_seconds(
+            member, task, rows, narrow, threads=k, prevalence=prevalence, screened=screened
+        )
+        if (
+            isinstance(most, NotPriced)
+            or isinstance(mid, NotPriced)
+            or isinstance(least, NotPriced)
+        ):
+            refused = next(item for item in (most, mid, least) if isinstance(item, NotPriced))
             out.unpriced += fits
+            _merge_unpriced(
+                out.refused,
+                (UnpricedFits(member, task, refused.reason, 1, refused.ceiling),),
+                fits,
+            )
             continue
-        least = cast(
-            "tuple[float, float, bool]",
-            fit_seconds(
-                member,
-                task,
-                rows,
-                narrow,
-                threads=k,
-                **kwargs,  # type: ignore[arg-type]
-            ),
-        )
-        most = cast(
-            "tuple[float, float, bool]",
-            fit_seconds(
-                member,
-                task,
-                rows,
-                wide,
-                threads=1,
-                **kwargs,  # type: ignore[arg-type]
-            ),
-        )
         price = MemberPrice(
             point=mid[0],
             low=least[0] / SPREAD,
@@ -1099,21 +1183,17 @@ def _price(
         ).times(fits)
         out.members[member] = out.members.get(member, MemberPrice()) + price
         out.beyond_threads = out.beyond_threads or mid[2]
-        out.beyond = (
-            out.beyond
-            or not CALIBRATED_MIN_ROWS <= rows <= CALIBRATED_ROWS
-            or sum(wide) > CALIBRATED_WIDTH
-        )
+        out.beyond = out.beyond or rows < CALIBRATED_MIN_ROWS or sum(wide) > CALIBRATED_WIDTH
     return out
 
 
 def width_range(width: tuple[int, int]) -> ShapeRange:
     """A ``(narrowest, widest)`` width as shapes whose classes are unknown.
 
-    :meth:`PlanBuilder.build` reads such a range as every column continuous (the point and
-    high end) or binary (the low end).
+    :meth:`PlanBuilder.build` reads such a range as every column dense (the point and high
+    end) or binary (the low end).
     """
-    return (0.0, 0.0, float(width[0])), (0.0, 0.0, float(width[1]))
+    return (0.0, 0.0, 0.0, float(width[0])), (0.0, 0.0, 0.0, float(width[1]))
 
 
 def point_shapes(data: Any) -> ShapeRange:
@@ -1138,8 +1218,13 @@ def point_shapes(data: Any) -> ShapeRange:
     covariates = np.asarray(data.covariates)
     classes = [column_class(covariates[:, j]) for j in range(covariates.shape[1])]
 
-    def shape_of(kinds: list[int]) -> tuple[float, float, float]:
-        return float(kinds.count(0)), float(kinds.count(1)), float(kinds.count(2))
+    def shape_of(kinds: list[int]) -> tuple[float, float, float, float]:
+        return (
+            float(kinds.count(0)),
+            float(kinds.count(1)),
+            float(kinds.count(2)),
+            float(kinds.count(3)),
+        )
 
     blocks = [shape_of(classes)]
     treatment = np.asarray(data.treatment)
@@ -1157,7 +1242,7 @@ def point_shapes(data: Any) -> ShapeRange:
         index = {name: j for j, name in enumerate(data.covariate_names)}
         kept = [classes[index[name]] for name in names if name in index]
         # A declared empty subset fits on one constant column.
-        narrow = shape_of(kept) if kept else (1.0, 0.0, 0.0)
+        narrow = shape_of(kept) if kept else (1.0, 0.0, 0.0, 0.0)
     if sum(narrow) > sum(wide):
         narrow = wide
     return narrow, wide
@@ -1187,7 +1272,7 @@ def history_shapes(data: Any) -> ShapeRange:
         key=sum,
     )
     if sum(narrow) == 0:
-        narrow = (1.0, 0.0, 0.0)
+        narrow = (1.0, 0.0, 0.0, 0.0)
     return narrow, wide
 
 
@@ -1632,6 +1717,7 @@ class PlanBuilder:
             count = Count(fits=row.fits, candidates=Counter(dict(row.by_candidate)))
             count.internal_cv = {name: cv.get(name) for name in count.candidates}
             count.unpriced = row.unpriced_fits
+            _merge_unpriced(count.refused, row.unpriced_members)
             count.extrapolated = row.extrapolated
             count.beyond_threads = row.beyond_threads
             count.shape_unknown = row.shape_unknown
@@ -1717,6 +1803,7 @@ class PlanBuilder:
             unpriced, beyond = count.unpriced, count.extrapolated
             beyond_threads, unknown = count.beyond_threads, count.shape_unknown
             priced_fits = count.priced_fits
+            refused = dict(count.refused)
             if count.sizes:
                 role_shape = shape if shapes is None else shapes.get(entry.role, shape)
                 role_unknown = role_shape is None and width is not None
@@ -1731,6 +1818,7 @@ class PlanBuilder:
                     for member, price in priced.members.items():
                         members[member] = members.get(member, MemberPrice()) + price
                     unpriced += priced.unpriced
+                    _merge_unpriced(refused, priced.refused.values())
                     priced_fits += sum(count.sizes.values()) - priced.unpriced
                     beyond = beyond or priced.beyond
                     beyond_threads = beyond_threads or priced.beyond_threads
@@ -1757,6 +1845,7 @@ class PlanBuilder:
                     member_prices=tuple(sorted(members.items(), key=lambda item: -item[1].point)),
                     beyond_threads=bool(beyond_threads and core[0] > 0.0),
                     shape_unknown=bool(unknown and core[0] > 0.0),
+                    unpriced_members=tuple(refused.values()),
                 )
             )
         priced_members = {m for row in rows for m, _ in row.member_prices}

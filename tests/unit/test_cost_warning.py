@@ -27,11 +27,12 @@ import cleverly.datasets
 from cleverly import _cost_check
 from cleverly._summary.vocabulary import PLANNED_COST, SECTION_PLANNED_COST
 from cleverly.learners import _cost, _fitting
-from cleverly.learners._cost import LogLinear, MemberCost
+from cleverly.learners._cost import Boosting, MemberCost
 
 
 def _fake_costs(log_c: float) -> dict[tuple[str, str], MemberCost]:
-    model = MemberCost(cpu={1: LogLinear(log_c=log_c, a=1.0, b=1.0)})
+    per_cell = float(np.exp(log_c))
+    model = MemberCost(cpu=Boosting(f0=0.0, f1=0.0, a=(0.0,) * 4, b=(per_cell,) * 4))
     return {(m, t): model for m in _cost.DEFAULT_MEMBERS for t in ("classification", "regression")}
 
 
@@ -533,6 +534,8 @@ def test_the_wall_time_spans_the_cpu_range() -> None:
         beyond_threads=False,
         shape_unknown=False,
         unpriced_fits=0,
+        unpriced_members=(),
+        total_suppressed=False,
     )
     _, wall, _ = cost_lines(plan, 4, best=0.5)
     assert wall == f"{duration_text(0.5)} to {duration_text(9.0)}"
