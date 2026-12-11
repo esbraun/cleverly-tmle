@@ -9,8 +9,12 @@ the memory budget leaves streamed).  The walk runs on ``n_jobs`` threads at the 
 speedup :data:`SPEEDUP`.  The range is the calibration's spread around the point,
 :data:`SPREAD`, and the price is marked extrapolated past :data:`CALIBRATED_CELLS`.
 
-Calibration: plans ``rows/X171/fixes/F5`` (probe ``p09_scale_cell.py`` on law CT, one BLAS
-thread, median of three warm runs per cell).
+Calibration: plans ``rows/X171/fixes/F5/calibration`` (probe ``p09_scale_cell.py`` on law CT,
+one BLAS thread, median of three warm runs per cell): :data:`KEPT_SECONDS` is the mean per-cell
+cost of the whole walks at n = 500, 1,000 and 2,000, :data:`STREAMED_SECONDS` the mean extra of
+the zero-kept walks at n = 1,000 and 2,000.  The held-out cells ran 1.15 times the point at
+n = 4,000 (a quarter streamed) and 1.8 times at n = 3,000 zero-kept: a streamed cell costs more
+as the grid grows, so a price past the calibrated cells is a low estimate.
 """
 
 from __future__ import annotations
@@ -21,16 +25,17 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 #: Single-core seconds per walked cell of a kept block, over the whole fit.
-KEPT_SECONDS = 8.6e-6
+KEPT_SECONDS = 9.1e-6
 #: Extra single-core seconds per walked cell of a block rebuilt between passes.
-STREAMED_SECONDS = 6.6e-6
+STREAMED_SECONDS = 6.4e-6
 #: ``(low, high)`` factors on the point price: the calibration cells' spread.
 SPREAD = (0.7, 1.5)
-#: The walked cells of the largest calibration cell, past which a price is extrapolated.
-CALIBRATED_CELLS = 70_000_000
+#: The walked cells per regime of the largest calibration cell (n = 2,000), past which a price is
+#: extrapolated.
+CALIBRATED_CELLS = 17_700_000
 #: The measured walk speedup by ``n_jobs``; between the points it is interpolated, past the
 #: last it stays at the last one's.
-SPEEDUP: tuple[tuple[int, float], ...] = ((1, 1.0), (2, 1.1), (4, 1.2))
+SPEEDUP: tuple[tuple[int, float], ...] = ((1, 1.0), (2, 1.3), (4, 1.5))
 #: The resolutions a warning offers, finest first.
 RESOLUTIONS = (0.25, 0.5, 1.0)
 #: The tolerance of the grid map ``ceil(t / h - TOLERANCE) * h``.

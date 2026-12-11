@@ -316,13 +316,15 @@ and the tilt puts the clever covariate in the exponent.
 
 `planned_fits` prices the walk before any learner, as serial work (`plan.serial_work`, shown as
 Serial CPU): its walked cells, node rows times grid times summed over nodes and regimes
-(`plan.walk_frame()` lists them by regime and node), at $8.6 \times 10^{-6}$ core-seconds per
-cell over the whole fit, plus $6.6 \times 10^{-6}$ for each cell whose block is rebuilt between
+(`plan.walk_frame()` lists them by regime and node), at $9.1 \times 10^{-6}$ core-seconds per
+cell over the whole fit, plus $6.4 \times 10^{-6}$ for each cell whose block is rebuilt between
 passes rather than kept. The range is 0.7 to 1.5 times the point, the spread of the calibration
 cells (probe `p09_scale_cell.py` on the registered law, one BLAS thread), and a price past
-$7 \times 10^{7}$ cells per regime is marked extrapolated. The walk runs on `n_jobs` threads at
-the measured speedup, 1.1 times at 2 and 1.2 times at 4, so it adds to the wall time almost
-undivided. `plan.predicted_peak_bytes` holds the memory guard's predicted peak, and
+$1.77 \times 10^{7}$ cells per regime, the largest calibration cell, is marked extrapolated. Past
+it the price runs low: two held-out cells took 1.15 times the point at n = 4,000 with a quarter
+of the blocks streamed and 1.8 times at n = 3,000 with every block streamed, since a rebuilt
+block costs more per cell as the grid grows. The walk runs on `n_jobs` threads at the measured
+speedup, 1.3 times at 2 and 1.5 times at 4, so it adds to the wall time largely undivided. `plan.predicted_peak_bytes` holds the memory guard's predicted peak, and
 `planned_fits` raises the same memory refusal as the fit.
 
 A fit makes the same price before its first learner and raises a `CostWarning` when the walk and
