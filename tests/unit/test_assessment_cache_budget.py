@@ -909,6 +909,10 @@ _SAFE = {
         "the share draw's int seed, set by the drift check"
     ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
+    ("validation/refute.py", "_subset_draw(data, np.random.default_rng(0), fraction)[1:]"): (
+        "constant: only the unit and row counts are read, which depend on the data and the "
+        "fraction, not the draw"
+    ),
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
     ("longitudinal/estimator.py", "SeedSequence([entropy"): "list seed",
