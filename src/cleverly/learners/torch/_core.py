@@ -437,11 +437,14 @@ class TrainingData:
 
     Parameters
     ----------
-    tensors : tuple of torch.Tensor
-        The fit's tensors, indexed by row on axis 0: the ``(n, p)`` standardized ``float32``
-        inputs and the targets.  The targets are the standardized target as a ``float32``
-        ``(n, 1)`` tensor for a regressor, the class codes 0 and 1 as a ``float32`` ``(n, 1)``
-        tensor for two classes, and the class codes as a ``long`` ``(n,)`` tensor for more.
+    batch : callable
+        ``batch(rows)`` returns the fit's tensors for ``rows`` (positions as a ``LongTensor``),
+        in the order ``loss`` reads them.  For an ``(n, p)`` learner they are the standardized
+        ``float32`` inputs and the targets indexed by row: the standardized target as a
+        ``float32`` ``(b, 1)`` tensor for a regressor, the class codes 0 and 1 as a ``float32``
+        ``(b, 1)`` tensor for two classes, and the class codes as a ``long`` ``(b,)`` tensor for
+        more.  :class:`~cleverly.learners.torch.TDTransformer` builds its batches on demand
+        from the panel's compact tokens rather than holding full-size inputs.
     weights : torch.Tensor
         ``(n,)`` ``float32`` observation weights as passed to ``fit``, not normalized.
     train_rows : torch.Tensor
@@ -450,7 +453,7 @@ class TrainingData:
         Positions of the package's seeded validation split; empty when nothing is held.
     loss : callable
         ``loss(module, batch) -> (b,)``, the per-row loss of what the slot estimates, where
-        ``batch`` is ``tensors`` indexed by the batch's rows.  The squared error for a
+        ``batch`` is ``batch(rows)`` for the batch's rows.  The squared error for a
         regressor and the log loss for a classifier.
     batch_loss : callable
         ``batch_loss(rows)``, the weighted batch loss the package's own loop minimizes for the
@@ -461,7 +464,7 @@ class TrainingData:
         ``max_epochs``, ``patience``), for the function to read or ignore.
     """
 
-    tensors: tuple[Any, ...]
+    batch: Callable[[Any], Sequence[Any]]
     weights: Any
     train_rows: Any
     validation_rows: Any
@@ -916,7 +919,7 @@ def train(
     torch: Any,
     module: Any,
     loss: Callable[[Any, Sequence[Any]], Any],
-    tensors: Sequence[Any],
+    batch: Callable[[Any], Sequence[Any]],
     weights: Any,
     *,
     train_rows: np.ndarray,
@@ -934,6 +937,7 @@ def train(
     train_step: Callable[[TrainStep], Any] | None = None,
     restore_changed: bool = False,
     optimizer_state: list[Any] | None = None,
+    eval_rows: int | None = None,
 ) -> TrainingRecord:
     """Fit ``module`` by AdamW, or the optimizer a hook builds, with early stopping.
 
@@ -948,9 +952,10 @@ def train(
         The network, initialized.
     loss : callable
         ``loss(module, batch)`` returns the per-row losses of a batch, where ``batch`` is
-        ``tensors`` indexed by the batch's rows.
-    tensors : sequence of torch.Tensor
-        The inputs and targets, indexed on their first axis by row.
+        ``batch(rows)`` for the batch's rows.
+    batch : callable
+        ``batch(rows)`` returns the inputs and targets of ``rows``, in the order ``loss``
+        reads them.
     weights : torch.Tensor
         ``(n,)`` observation weights.
     train_rows : numpy.ndarray
@@ -985,6 +990,10 @@ def train(
         a user module shares is not written to.  The default network restores them all.
     optimizer_state : list or None
         When given, receives the optimizer's ``state_dict`` (as NumPy) at the kept epoch.
+    eval_rows : int or None
+        Rows per no-grad pass of each epoch's training and validation loss; the per-row losses
+        are joined before the one weighted sum, so the value does not depend on it.  ``None``
+        evaluates all rows in one pass.
 
     Returns
     -------
@@ -1017,15 +1026,23 @@ def train(
     mean_weight = float(train_weights.sum()) / int(train_index.numel())
 
     def batch_loss(rows: Any) -> Any:
-        batch = [tensor[rows] for tensor in tensors]
-        return mini_batch_loss(loss(module, batch), weights[rows], mean_weight)
+        return mini_batch_loss(loss(module, batch(rows)), weights[rows], mean_weight)
 
     def weighted(rows: Any) -> float:
         total = float(weights[rows].sum())
         if total <= 0.0:
             return 0.0
-        batch = [tensor[rows] for tensor in tensors]
-        return float((loss(module, batch) * weights[rows]).sum()) / total
+        size = int(rows.numel())
+        if eval_rows is None or size <= eval_rows:
+            losses = loss(module, batch(rows))
+        else:
+            losses = torch.cat(
+                [
+                    loss(module, batch(rows[start : start + eval_rows]))
+                    for start in range(0, size, eval_rows)
+                ]
+            )
+        return float((losses * weights[rows]).sum()) / total
 
     def closure_for(rows: Any) -> Callable[[], Any]:
         def closure() -> Any:

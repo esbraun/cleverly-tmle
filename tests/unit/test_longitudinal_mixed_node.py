@@ -515,11 +515,11 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "the joint learner's token block, not a node slot"
     ),
     ("learners/torch/transformer.py", "_at"): "a joint network's treatment head, not a node slot",
-    ("learners/torch/transformer.py", "TDTransformer.predict_panel"): (
-        "a joint network's treatment head, not a node slot"
-    ),
     ("learners/torch/transformer.py", "TDTransformer.joint_loss.loss"): (
         "a joint network's treatment head, not a node slot"
+    ),
+    ("learners/torch/transformer.py", "TDTransformer._fit_batches"): (
+        "the joint learner's token block, gathered per training batch, not a node slot"
     ),
     ("longitudinal/joint.py", "panel_tokens"): (
         "after its own refusal of every node that is not a binary categorical node"

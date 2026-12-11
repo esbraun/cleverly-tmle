@@ -446,7 +446,7 @@ def network_key(
     tokens = joint_module.panel_tokens(data, scaler=scaler)
     arms, followers = joint_module._plan_inputs(data, plans)
     return _digest(
-        tokens.values,
+        tokens.padded(),
         tokens.visible,
         followers,
         arms,
