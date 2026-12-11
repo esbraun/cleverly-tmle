@@ -342,8 +342,11 @@ def _tail_pieces(
         product = np.multiply(Z[rows[lo:hi]].T, weights[lo:hi], order="C")
         product[:, -1] += carry
         _reverse_running_sums(product)
-        yield product[:, start[a:b] - lo].T
+        piece = product[:, start[a:b] - lo].T
+        # Freed before the reader holds the piece, so a suspended reader keeps one block.
         del product
+        yield piece
+        del piece
     beyond = start.size - np.searchsorted(start, n, side="left")
     if beyond:
         yield np.zeros((beyond, q))
@@ -358,19 +361,31 @@ def _zbar_blocks(
     events = sets.start.size
 
     def chunks(pieces: Iterator[FloatArray]) -> Iterator[FloatArray]:
-        buffer = np.empty((min(step, events), q))
+        size = min(step, events)
+        buffer: FloatArray | None = None
         filled = 0
         for piece in pieces:
-            used = 0
-            while used < piece.shape[0]:
-                take = min(piece.shape[0] - used, buffer.shape[0] - filled)
+            rows, used = piece.shape[0], 0
+            while used < rows:
+                if not filled and rows - used >= size:
+                    # A whole chunk inside one piece is read in place, without a copy.
+                    yield piece[used : used + size]
+                    used += size
+                    continue
+                if buffer is None:
+                    buffer = np.empty((size, q))
+                take = min(rows - used, size - filled)
                 buffer[filled : filled + take] = piece[used : used + take]
                 filled, used = filled + take, used + take
-                if filled == buffer.shape[0]:
+                if used == rows:
+                    del piece  # not held while the reader works
+                if filled == size:
+                    # The reader is done with a chunk before it asks for the next, so the
+                    # buffer is filled again in place.
                     yield buffer
-                    buffer = np.empty(buffer.shape)
                     filled = 0
         if filled:
+            assert buffer is not None
             yield buffer[:filled]
 
     order = sets.order
@@ -475,6 +490,7 @@ def _loglik_parts(
             block = Z[sets.event_sum_rows[lo : lo + step]]
             block[0] += event_sum
             event_sum = block.sum(axis=0)
+            del block
     # The weighted event-time sum, a block of event times at a time with the carry folded in
     # as above, and the information's event-time term on the same blocks.
     gain = np.zeros((q, q), order="F")
@@ -492,7 +508,9 @@ def _loglik_parts(
             block = sets.deaths[lo:hi, None] * zbar
             block[0] += weighted_sum
             weighted_sum = block.sum(axis=0)
-            _syrk_into(gain, zbar * root_deaths[lo:hi, None])
+            del block
+            zbar *= root_deaths[lo:hi, None]
+            _syrk_into(gain, zbar)
             lo = hi
     grad = event_sum - weighted_sum
     # H in row order: the event times whose risk set holds the row, less (with delayed entry)
