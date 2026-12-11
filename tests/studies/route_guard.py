@@ -44,8 +44,13 @@ def stopping_at_resolution(skip: int = 0) -> Iterator[None]:
 
     The point fit resolves in ``TMLE._resolved`` on every path; the longitudinal fit checks its
     prepared data in ``_refuse_prepared`` on every path, before the resolution.  The first
-    ``skip`` routed fits run in full.
+    ``skip`` routed fits run in full.  The cost check is off inside, since its plan step
+    resolves the same routes before the fit does (X138).
     """
+    from cleverly.learners import _cost
+
+    costs = _cost.COSTS
+    _cost.COSTS = {}
     point = TMLE._resolved
     sequential = longitudinal_module._SequentialEstimator._refuse_prepared
     seen = [0]
@@ -71,6 +76,7 @@ def stopping_at_resolution(skip: int = 0) -> Iterator[None]:
     finally:
         TMLE._resolved = point  # type: ignore[method-assign]
         longitudinal_module._SequentialEstimator._refuse_prepared = sequential
+        _cost.COSTS = costs
 
 
 def route_of(call: Callable[[], Any], skip: int = 0) -> RatioRoute | None:

@@ -280,8 +280,13 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "planned fits, timing and parallel jobs",
-        (S + "_planned_fits.py", S + "utils/phases.py", S + "utils/parallel.py"),
-        (UG + "methods-learners.md",),
+        (
+            S + "_planned_fits.py",
+            S + "_cost_check.py",
+            S + "utils/phases.py",
+            S + "utils/parallel.py",
+        ),
+        (UG + "methods-learners.md", UG + "run-time-and-memory.md"),
         see=(UG + "settings.md",),
     ),
     # ---- results, labels, refusals ----------------------------------------------------------

@@ -196,6 +196,12 @@ Both boosting models use 200 iterations, learning rate 0.05, 15 leaves, at least
 and no early stopping. Both forests use 300 trees with at least 10 rows per leaf. Every candidate
 that takes a `random_state` receives the ensemble's seed.
 
+A cost model prices one fit of each candidate as c × rows^a × width^b CPU seconds per (candidate,
+task), fitted to single-thread timings (`src/cleverly/learners/_cost.py`); the lasso's internal
+cross-validation is part of its price. `planned_fits` sums it over the planned fits, and a fit
+over the line raises `CostWarning` before its first learner
+([run time and memory](../user-guide/run-time-and-memory.md#know-what-the-default-learners-cost)).
+
 ## Parametric learners with a stacked score
 
 A Super Learner has no estimating equation the package can differentiate. `GLM`,

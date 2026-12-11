@@ -3598,9 +3598,12 @@ def plan_nuisances(
         fit_mask: BoolArray | None = None,
         constant_skip: bool = False,
         times: int = 1,
+        screened: bool = False,
     ) -> Count:
         if nominal_folds is not None:
-            return count_nominal(learner, target, nominal_folds * times, task=task)
+            return count_nominal(
+                learner, target, nominal_folds * times, task=task, screened=screened
+            )
         assert folds is not None
         return count_cross_fit(
             learner,
@@ -3612,10 +3615,13 @@ def plan_nuisances(
             groups=groups,
             constant_skip=constant_skip,
             seed_fixed=seed_fixed,
+            screened=screened,
         )
 
-    # The screen selects columns and fits no learner, so the counts read the bare learner.
-    del screen_treatment, min_retain
+    # The screen selects columns and fits no learner, so the counts read the bare learner;
+    # its price reads every design between the empty screen and the full one.
+    del min_retain
+    screened = bool(screen_treatment and data.mechanism_covariate_names)
     treatment_model = treatment_learner
     if vector and data.component_atoms and folds is not None:
         check_component_atoms(
@@ -3731,7 +3737,7 @@ def plan_nuisances(
             PlannedRole(
                 "treatment_learner",
                 "tilted treatment mechanism",
-                role(treatment_model, data.treatment, task="classification"),
+                role(treatment_model, data.treatment, task="classification", screened=screened),
                 False,
             )
         )
@@ -3742,7 +3748,13 @@ def plan_nuisances(
             PlannedRole(
                 "treatment_learner",
                 "treatment mechanism",
-                role(treatment_model, data.treatment, task="classification", fit_mask=recorded),
+                role(
+                    treatment_model,
+                    data.treatment,
+                    task="classification",
+                    fit_mask=recorded,
+                    screened=screened,
+                ),
                 False,
             )
         )

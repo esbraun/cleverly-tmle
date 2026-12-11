@@ -85,6 +85,7 @@ import numpy as np
 from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cost_check import cost_checked, fit_threads, in_fit, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -102,7 +103,14 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._planned_fits import Count, FitCounter, PlanBuilder, PlannedFits, count_learner
+from .._planned_fits import (
+    Count,
+    FitCounter,
+    PlanBuilder,
+    PlannedFits,
+    count_learner,
+    history_shapes,
+)
 from .._ratio_route import (
     REQUESTED,
     RatioRoute,
@@ -7356,6 +7364,7 @@ class _SequentialEstimator:
     @records_fit
     @keeps_learners
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -8236,7 +8245,8 @@ class _SequentialEstimator:
                     raise
                 raise _named_draw(error, index, len(draws)) from error
         memory: _memory_guard.Prediction | None = None
-        if self._retention_guard and self._check_memory:
+        # The cost check's silent preview leaves the memory guard to the fit it precedes.
+        if self._retention_guard and self._check_memory and not (preview and in_fit()):
             # Before any learner, and after every other preflight: the predicted peak of the
             # whole call against the budget (X106 J2d).
             memory = _memory_guard.check_fit(
@@ -8613,7 +8623,7 @@ class _SequentialEstimator:
             self._plan_jackknife(state, plans, unresolved, builder)
         if state.memory is not None:
             builder.note(_memory_guard.preview_note(state.memory))
-        return builder.build(fold_state)
+        return builder.build(fold_state, shape=history_shapes(prepared), threads=fit_threads(self))
 
     def _plan_replicate_refit(
         self,
@@ -10114,6 +10124,7 @@ class _SequentialEstimator:
         return template
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: LongitudinalData,
@@ -12195,6 +12206,7 @@ class IPSI(_SequentialEstimator):
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(self, data: Any, **kwargs: Any) -> LongitudinalResult:
         """Fit on a wide dataframe, or on an already-built :class:`LongitudinalData`.
 

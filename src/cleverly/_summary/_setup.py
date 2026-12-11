@@ -1428,6 +1428,18 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         ),
         (vocabulary.PLANNED_FOLDS, vocabulary.PLANNED_FOLDS_TEXT[plan.folds]),
     ]
+    cost_notes: tuple[str, ...] = ()
+    if plan.default_core_hours is not None:
+        from ..learners._cost import cost_lines
+
+        cpu, _, cost_notes = cost_lines(plan, None)
+        header.append((vocabulary.PLANNED_COST, cpu))
+    if plan.serial_core_hours is not None:
+        from ..learners._cost import serial_lines
+
+        serial_cpu, serial_notes = serial_lines(plan)
+        header.append((vocabulary.PLANNED_SERIAL, serial_cpu))
+        cost_notes = (*cost_notes, *serial_notes)
     rows = []
     for row in plan.rows:
         exact = row.bound == "exact"
@@ -1463,6 +1475,8 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         ),
     ]
     sections = []
+    if cost_notes:
+        sections.append(SummarySection(vocabulary.SECTION_PLANNED_COST, cost_notes))
     if detail == "full":
         sections.append(
             SummarySection(

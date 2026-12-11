@@ -1,7 +1,8 @@
 # Exceptions and warnings
 
 Catch `CleverlyError` subclasses when an application can recover from invalid data, configuration,
-or lifecycle use. Treat warnings as requests to inspect convergence, overlap, or weighting.
+or lifecycle use. Treat warnings as requests to inspect convergence, overlap, weighting, or the
+cost of the default learners.
 
 ```{eval-rst}
 .. autosummary::
@@ -13,6 +14,7 @@ or lifecycle use. Treat warnings as requests to inspect convergence, overlap, or
    cleverly.MethodConfigurationError
    cleverly.NotFittedError
    cleverly.ConvergenceWarning
+   cleverly.CostWarning
    cleverly.InSampleLearnerWarning
    cleverly.MonteCarloWarning
    cleverly.ParameterSpaceWarning

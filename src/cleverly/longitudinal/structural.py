@@ -38,6 +38,7 @@ import numpy as np
 from scipy import stats
 
 from .._assessment_cache import AssessmentCache
+from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -1246,6 +1247,7 @@ class StructuralNestedMean:
     @records_fit
     @keeps_learners
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -1559,6 +1561,7 @@ class StructuralNestedMean:
         self._refuse_reference_dose(prepared)
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: LongitudinalData,
@@ -1737,7 +1740,7 @@ class StructuralNestedMean:
 
     def _plan_prepared(self, prepared: LongitudinalData, *, nominal: bool) -> PlannedFits:
         """The record of :meth:`_planned_fits` on a prepared panel."""
-        from .._planned_fits import FitCounter, PlanBuilder
+        from .._planned_fits import FitCounter, PlanBuilder, history_shapes
         from .._summary._learners import learner_name
 
         self._refuse_design(prepared)
@@ -1821,7 +1824,11 @@ class StructuralNestedMean:
                         )
         builder.multiply("outer folds", folds.n_folds)
         builder.multiply("nodes", len(nodes))
-        return builder.build("realized" if known else "one draw")
+        return builder.build(
+            "realized" if known else "one draw",
+            shape=history_shapes(prepared),
+            threads=fit_threads(self),
+        )
 
     def _check_positivity(
         self, nodes: Sequence[_Node], stage: _Stage, data: LongitudinalData
