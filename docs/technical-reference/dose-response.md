@@ -153,7 +153,8 @@ inputs are the canonical gradient and the second-order remainder above.
    $\bar Q^* = \bar Q + \varepsilon w_{h,a_0}$ (`fluctuation="linear"`), fitted with row weights
    $1/\hat g(A \mid W)$ where $w_{h,a_0}(A) \ne 0$ and zero elsewhere. $\varepsilon$ solves
    $P_n H(Y - \bar Q^*) = 0$, the efficient score. With strata each stratum has its own
-   $\varepsilon$. No fluctuation is shared between pairs.
+   $\varepsilon$. No fluctuation is shared between pairs. The score weight is $H$ after the
+   cap described below, which leaves it unchanged on an ordinary fit.
 4. Report $\hat\theta_h(a_0) = n^{-1}\sum_i \int_D w_{h,a_0}(a)\,\bar Q^*(a, W_i)\,da$ by the rule
    of step 2. The submodel is one function of $(a, W)$ read at the nodes, so the score equation
    $P_n D(\hat P^*) = 0$ holds once the fluctuation is solved. `result.scores` records each pair's
@@ -183,6 +184,23 @@ $\varepsilon$ then holds at every order, because each row term is $w^k H$, whose
 most $(\max w)^{2k} E H^2$, so the CV-TMLE argument above needs, in place of $1/\hat g$ bounded,
 a cross-fitted $\hat g$ with $P_n w^2/\hat g$ bounded in probability and the product rate of the
 remainder.
+
+**Why one row's score weight is capped.** On the linear path $\varepsilon$ is a ratio of means
+over rows, so a single row with a fitted density far too small sets it: with $H_i$ in the thousands,
+$\varepsilon \approx (Y_i - \bar Q_i)/w(A_i)$, and that one residual moves the point by many standard
+errors. The node Kish size does not see such a row, because it averages the density over the
+nodes. In the npcausal dose-response study about one replicate in a hundred had one, and the
+uncapped intervals there missed. So before solving, each pair and stratum takes its rows by
+$\lvert H \rvert$, largest first, with $s_i = \omega_i H_i^2$; a row is an outlier when $s_i$
+exceeds the sum of $s$ over all smaller rows, the scan stops at the first row that is not, and
+every outlier's $\lvert H \rvert$ is clipped to that row's, sign kept
+(`cleverly.dose_response.cap_score_weight`). The score and the influence curve both read the
+clipped weight, and `capped_rows` reports how many rows were clipped. When $E H^2$ is finite,
+$\max_i H_i^2/\sum_j H_j^2 \to 0$, so the cap binds with probability tending to zero and the
+asymptotics are those of the uncapped estimator; a fixed quantile cap would instead clip on every
+fit and leave a bias $E[(H - H_c)(\bar Q_0 - \bar Q)]$ at every $n$. When the cap binds the
+interval keeps its `influence_curve` label: the clipped row is one a normal approximation could
+not have used.
 
 **Why the variance uses the initial residual.** The targeted residuals $Y - \bar Q^*$ are fitted
 values of a one-parameter regression whose weights concentrate on the rows with a small density,
@@ -268,7 +286,8 @@ columns.
 | `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ rows, without observation weights (`cleverly.dose_response.node_kish`). The label reads it |
 | `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic |
 | `min_density` | the smallest fitted density over the loaded observed doses and the pair's nodes |
-| `max_covariate` | the largest $\lvert H_i \rvert$ |
+| `max_covariate` | the largest $\lvert H_i \rvert$, before the cap |
+| `capped_rows` | rows whose score weight the cap clipped; zero on an ordinary fit |
 | `below_floor` | whether `kish`, or `rows`, is below `DoseResponse.support_floor` (default 60) |
 
 A pair below the floor keeps its interval and its place in the band, and its estimate carries the

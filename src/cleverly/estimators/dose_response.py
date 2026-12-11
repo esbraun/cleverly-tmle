@@ -37,6 +37,7 @@ from ..dose_response import (
     DoseResponse,
     QuadratureRule,
     _fluctuate,
+    cap_score_weight,
     density_breaks,
     influence_curve,
     inverse_density,
@@ -144,6 +145,7 @@ class _Cell:
     epsilon: float = 0.0
     score: float = float("nan")
     converged: bool = False
+    capped: int = 0
 
     @property
     def solved(self) -> bool:
@@ -357,6 +359,10 @@ class PairSupport:
         The smallest fitted density over the loaded observed doses and the pair's nodes.
     max_covariate : float
         The largest absolute clever covariate.
+    capped_rows : int
+        Rows whose score weight :func:`~cleverly.dose_response.cap_score_weight` clipped,
+        each carrying more of the score's variance than every smaller row together: zero on an
+        ordinary fit, and a fitted density far too small at those rows otherwise.
     below_floor : bool
         Whether :attr:`kish`, or :attr:`rows`, is below the declaration's floor.
     """
@@ -370,6 +376,7 @@ class PairSupport:
     sample_kish: float
     min_density: float
     max_covariate: float
+    capped_rows: int
     below_floor: bool
 
 
@@ -753,8 +760,8 @@ class DoseResponseSupportReport:
         -------
         DataFrame
             Columns ``name``, ``bandwidth``, ``dose``, ``stratum``, ``rows``, ``kish`` (the node
-            Kish the label reads), ``sample_kish``, ``min_density``, ``max_covariate`` and
-            ``below_floor``.
+            Kish the label reads), ``sample_kish``, ``min_density``, ``max_covariate``,
+            ``capped_rows`` and ``below_floor``.
         """
         names = (
             "name",
@@ -766,6 +773,7 @@ class DoseResponseSupportReport:
             "sample_kish",
             "min_density",
             "max_covariate",
+            "capped_rows",
             "below_floor",
         )
         return frame_from_dict(
@@ -1794,8 +1802,9 @@ class DoseResponseTMLE:
             cell.observed_zero = bool(np.any((g_obs <= 0.0) & (rows.weight_obs != 0.0)))
             if cell.observed_zero:
                 continue
+            score_weight, cell.capped = cap_score_weight(rows.h_obs, rows.omega)
             cell.epsilon, cell.score, cell.converged = solve_fluctuation(
-                y, q_obs, rows.h_obs, rows.weight_obs, rows.omega, fluctuation=self.fluctuation
+                y, q_obs, score_weight, rows.weight_obs, rows.omega, fluctuation=self.fluctuation
             )
             del rows
         observing = _untargeted_observer is not None
@@ -1853,7 +1862,8 @@ class DoseResponseTMLE:
                 psi = float(np.mean(omega * integral))
                 # The residual at the regression the fluctuation started from: the targeted
                 # residual's variance runs short when the fluctuation moves the regression far.
-                influence = influence_curve(y, q_start, rows.h_obs, integral, psi, omega)
+                score_weight, _ = cap_score_weight(rows.h_obs, omega)
+                influence = influence_curve(y, q_start, score_weight, integral, psi, omega)
                 inside = rows.mask > 0.0
                 minimum = found.minimum[cell.stratum, used]
                 report = support_from(
@@ -1879,6 +1889,7 @@ class DoseResponseTMLE:
                         report.sample_kish,
                         report.min_density,
                         report.max_covariate,
+                        cell.capped,
                         below,
                     )
                 )

@@ -22,6 +22,7 @@ from cleverly.dose_response import (
     BOUND,
     DoseResponse,
     _fluctuate,
+    cap_score_weight,
     equivalent_kernel,
     influence_curve,
     plug_in,
@@ -84,6 +85,11 @@ def _target(toy: Toy, omega: np.ndarray, fluctuation: str = "logistic"):  # type
     )
 
 
+def _capped(toy: Toy, omega: np.ndarray) -> np.ndarray:
+    """The score weight :func:`target_pair` reads: on these tail toys the cap binds on 1-2 rows."""
+    return cap_score_weight(toy.h_obs, omega)[0]
+
+
 @pytest.fixture(scope="module")
 def toy() -> Toy:
     return _toy(4.0)
@@ -96,15 +102,18 @@ def test_the_linear_fluctuation_is_the_hajek_one_step(toy: Toy) -> None:
     fitted = _target(toy, omega, "linear")
     square = float(toy.pair_weights @ toy.node_weight)
     plug = float(np.mean(toy.q_nodes @ toy.pair_weights))
-    residual = float(np.mean(toy.h_obs * (toy.y - toy.q_obs)))
+    h_obs = _capped(toy, omega)
+    residual = float(np.mean(h_obs * (toy.y - toy.q_obs)))
     assert abs(residual) > 0.05  # a start far from solving the score
-    expected = plug + square * residual / float(np.mean(toy.h_obs * toy.w_obs))
+    expected = plug + square * residual / float(np.mean(h_obs * toy.w_obs))
     assert fitted.psi == pytest.approx(expected, rel=1e-12)
 
 
 def test_the_node_shift_is_epsilon_times_the_weight(toy: Toy) -> None:
     omega = np.ones_like(toy.y)
-    epsilon, _, converged = solve_fluctuation(toy.y, toy.q_obs, toy.h_obs, toy.w_obs, omega)
+    epsilon, _, converged = solve_fluctuation(
+        toy.y, toy.q_obs, _capped(toy, omega), toy.w_obs, omega
+    )
     assert converged
     assert abs(epsilon) > 0.1
     targeted = _fluctuate(toy.q_nodes, toy.node_weight, epsilon, "logistic", BOUND)
@@ -163,14 +172,15 @@ def test_the_curve_takes_the_initial_residual(toy: Toy) -> None:
     fitted = _target(toy, omega)
     targeted = _fluctuate(toy.q_nodes, toy.node_weight, fitted.epsilon, "logistic", BOUND)
     integral = plug_in(targeted, toy.pair_weights, omega)
-    residual = toy.h_obs * (toy.y - toy.q_obs)
+    h_obs = _capped(toy, omega)
+    residual = h_obs * (toy.y - toy.q_obs)
     expected = residual - residual.mean() + integral - fitted.psi
     np.testing.assert_allclose(fitted.influence_curve, expected, rtol=1e-12, atol=1e-12)
     assert abs(float(np.mean(fitted.influence_curve))) <= 1e-10 * float(np.std(expected))
     # Mutation: the targeted residual Y - Q* gives a materially different standard error here,
     # where the misspecified start puts Q* far from Q.
     star = _fluctuate(toy.q_obs, toy.w_obs, fitted.epsilon, "logistic", BOUND)
-    mutated = influence_curve(toy.y, star, toy.h_obs, integral, fitted.psi, omega)
+    mutated = influence_curve(toy.y, star, h_obs, integral, fitted.psi, omega)
     ratio = float(np.std(mutated)) / float(np.std(fitted.influence_curve))
     assert abs(ratio - 1.0) > 0.05
 
@@ -235,3 +245,99 @@ def test_the_old_covariate_saturates_where_the_new_one_does_not(a0: float) -> No
     assert old_shift > 1_000.0
     assert new_shift < 3.0
     assert new_shift == pytest.approx(abs(new) * float(np.abs(toy.node_weight).max()), rel=1e-12)
+
+
+# ------------------------------------------------------------------ the score-weight cap
+
+
+def _central(seed: int = 11) -> Toy:
+    """A pair at the centre of the dose law, where no row outweighs the rest."""
+    return _toy(2.0, seed=seed)
+
+
+def test_the_cap_is_a_no_op_bitwise_when_nothing_binds() -> None:
+    toy = _central()
+    omega = np.ones_like(toy.y)
+    capped, count = cap_score_weight(toy.h_obs, omega)
+    assert count == 0
+    assert capped is toy.h_obs
+    fitted = _target(toy, omega, "linear")
+    square = float(toy.pair_weights @ toy.node_weight)
+    plug = float(np.mean(toy.q_nodes @ toy.pair_weights))
+    residual = float(np.mean(toy.h_obs * (toy.y - toy.q_obs)))
+    expected = plug + square * residual / float(np.mean(toy.h_obs * toy.w_obs))
+    assert fitted.psi == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0])
+def test_a_row_with_a_far_too_small_density_is_clipped_with_its_sign(sign: float) -> None:
+    # A planted row whose fitted density is 100 times too small: H grows 100-fold.  A boundary
+    # kernel can be negative, so the planted H is tried with either sign.
+    toy = _central()
+    omega = np.ones_like(toy.y)
+    h_obs = toy.h_obs.copy()
+    row = int(np.argmax(np.abs(toy.h_obs)))
+    h_obs[row] = sign * 100.0 * abs(toy.h_obs[row])
+    capped, count = cap_score_weight(h_obs, omega)
+    assert count == 1
+    rest = np.delete(np.abs(h_obs), row)
+    assert capped[row] == sign * float(rest.max())
+    np.testing.assert_array_equal(np.delete(capped, row), np.delete(h_obs, row))
+
+
+def test_the_cap_keeps_one_bad_row_from_setting_the_point_and_the_curve() -> None:
+    # The X158-F6 failure: the weighted fluctuation's epsilon is a Hajek ratio, so one row with
+    # H in the thousands (a density 300 times too small here) sets it to that row's residual over its weight.
+    toy = _central()
+    omega = np.ones_like(toy.y)
+    clean = _target(toy, omega, "linear")
+    row = int(np.argmax(np.abs(toy.y - toy.q_obs) * (toy.w_obs > 0.5 * toy.w_obs.max())))
+    planted = Toy(**{**toy.__dict__, "h_obs": toy.h_obs.copy()})
+    planted.h_obs[row] *= 300.0
+    fitted = _target(planted, omega, "linear")
+    se = float(np.std(clean.influence_curve)) / np.sqrt(toy.y.size)
+    assert abs(fitted.psi - clean.psi) < 0.5 * se
+    assert (
+        abs(float(np.std(fitted.influence_curve)) / float(np.std(clean.influence_curve)) - 1) < 0.2
+    )
+    # Mutation: without the cap the point moves by several standard errors and the curve's
+    # spread grows many-fold.
+    square = float(toy.pair_weights @ toy.node_weight)
+    plug = float(np.mean(toy.q_nodes @ toy.pair_weights))
+    h = planted.h_obs
+    uncapped = plug + square * float(np.mean(h * (toy.y - toy.q_obs))) / float(
+        np.mean(h * toy.w_obs)
+    )
+    assert abs(uncapped - clean.psi) > 3.0 * se
+    integral = plug_in(toy.q_nodes, toy.pair_weights, omega)
+    wide = influence_curve(toy.y, toy.q_obs, h, integral, fitted.psi, omega)
+    assert float(np.std(wide)) > 3.0 * float(np.std(fitted.influence_curve))
+
+
+def test_the_cap_reads_the_rows_own_stratum_and_survey_weights() -> None:
+    toy = _central()
+    h_obs = toy.h_obs.copy()
+    order = np.argsort(-np.abs(h_obs))
+    big, other = int(order[0]), int(order[1])
+    h_obs[big] *= 100.0
+    stratum = np.zeros_like(toy.y)
+    stratum[: toy.y.size // 2] = 1.0
+    stratum[big] = 1.0
+    stratum[other] = 0.0
+    inside, count = cap_score_weight(h_obs, stratum)
+    assert count == 1
+    # The cap is the stratum's own next row, not the pooled sample's.
+    own = np.abs(h_obs[(stratum > 0) & (np.arange(h_obs.size) != big)])
+    assert abs(inside[big]) == float(own.max())
+    pooled, _ = cap_score_weight(h_obs, np.ones_like(toy.y))
+    assert abs(pooled[big]) == abs(h_obs[other])
+    assert abs(inside[big]) != abs(pooled[big])
+    # A row outside the stratum is left as it is, however large.
+    outside = stratum.copy()
+    outside[big] = 0.0
+    kept, count = cap_score_weight(h_obs, outside)
+    assert count == 0 and kept[big] == h_obs[big]
+    # A survey weight scales a row's share: a tiny one keeps the planted row inside the rest.
+    survey = np.ones_like(toy.y)
+    survey[big] = 1e-6
+    assert cap_score_weight(h_obs, survey)[1] == 0

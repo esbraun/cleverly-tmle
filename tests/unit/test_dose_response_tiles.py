@@ -19,7 +19,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.estimators.dose_response as engine
 from cleverly._support import UNCLASSIFIED
-from cleverly.dose_response import DoseResponse, target_pair
+from cleverly.dose_response import DoseResponse, cap_score_weight, target_pair
 from cleverly.estimators import DoseResponseTMLE
 from cleverly.estimators._nuisance import NodePredictions, fit_nuisances
 from cleverly.exceptions import DataError
@@ -93,6 +93,7 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
     g_obs = nuisance.density.density_at(data.treatment)
     y = nuisance.scaler.scale(data.outcome)
     out = {}
+    capped = 0
     for code in range(data.n_strata):
         mask = (data.strata == code).astype(float)
         for p, (h, a0) in enumerate(CURVE.pairs):
@@ -102,6 +103,7 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
                 weight_obs, g_obs, out=np.zeros_like(weight_obs), where=weight_obs != 0.0
             )
             node_weight = CURVE.weight(h, a0, rule.nodes)
+            capped += cap_score_weight(h_obs, data.weights * mask)[1]
             fitted = target_pair(
                 y,
                 q_obs,
@@ -115,6 +117,8 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
             )
             name = engine._pair_cell_name(h, a0, data.stratum_label(code))
             out[name] = (fitted.psi, fitted.influence_curve)
+    # At n = 1,001 the score-weight cap binds on two tail cells, so the tiles' cap is compared too.
+    assert capped > 0 or n != 1_001
     return out
 
 

@@ -52,6 +52,7 @@ __all__ = [
     "KernelName",
     "PairTarget",
     "QuadratureRule",
+    "cap_score_weight",
     "composite_rule",
     "density_breaks",
     "equivalent_kernel",
@@ -601,6 +602,62 @@ def _fluctuate(
     return np.asarray(expit(logit(clipped) + epsilon * h), dtype=float)
 
 
+#: The share of the score's variance one row may carry, against every smaller row together,
+#: before :func:`cap_score_weight` clips it.
+SCORE_WEIGHT_SHARE: Final[float] = 1.0
+
+
+def cap_score_weight(
+    h_obs: FloatArray, row_weights: FloatArray, share: float = SCORE_WEIGHT_SHARE
+) -> tuple[FloatArray, int]:
+    r"""Clip the score weights of rows that each outweigh every smaller row together.
+
+    Rows are taken by :math:`|H|`, largest first, with :math:`s_i = \omega_i H_i^2` each row's
+    part of the score's variance.  A row is an outlier when :math:`s_i` exceeds ``share`` times
+    the sum of :math:`s` over the rows below it; the scan stops at the first row that is not,
+    and every outlier's :math:`|H|` is clipped to that row's, sign kept.  When
+    :math:`E[H^2]` is finite, :math:`\max_i H_i^2 / \sum_j H_j^2 \to 0`, so the cap binds
+    with probability tending to zero and the estimator's expansion is the uncapped one.  It
+    catches a single row whose fitted density is far too small (X158-F6): one such row sets
+    the weighted fluctuation's :math:`\varepsilon` to its own residual.  Nothing binds on an
+    ordinary fit, and then the weights come back unchanged.
+
+    Parameters
+    ----------
+    h_obs : ndarray
+        ``(n,)`` clever covariate at the observed dose.
+    row_weights : ndarray
+        ``(n,)`` observation weights; a zero-weight row carries no share and is left as it is.
+    share : float
+        The share a row may carry against every smaller row together.
+
+    Returns
+    -------
+    tuple
+        ``(capped, n_capped)``: the clipped weights, and how many rows were clipped.
+    """
+    size = np.abs(h_obs)
+    part = row_weights * h_obs * h_obs
+    # Only rows that carry a share are scanned: a zero-weight row (another stratum's) or a
+    # zero-H row neither stops the scan nor is clipped.
+    carrying = np.flatnonzero(part > 0.0)
+    if carrying.size < 2:
+        return h_obs, 0
+    order = carrying[np.argsort(-size[carrying], kind="stable")]
+    ordered = part[order]
+    below = np.cumsum(ordered[::-1])[::-1] - ordered
+    inside = ordered <= share * below
+    # With every carrying row an outlier (a cell of a few rows) the smallest one sets the cap.
+    first = int(np.argmax(inside)) if inside.any() else ordered.size - 1
+    cap = float(size[order[first]])
+    clipped = order[:first][size[order[:first]] > cap]
+    if clipped.size == 0:
+        return h_obs, 0
+    capped = h_obs.astype(float, copy=True)
+    capped[clipped] = np.sign(h_obs[clipped]) * cap
+    return capped, int(clipped.size)
+
+
 def target_pair(
     y: FloatArray,
     q_obs: FloatArray,
@@ -627,7 +684,8 @@ def target_pair(
     cannot saturate it.  ``"linear"`` uses :math:`\bar Q + \varepsilon w`.
 
     The influence curve takes its residual at the initial regression,
-    :math:`H\{Y - \bar Q(A, W)\} + \int_D w\bar Q_\varepsilon(\cdot, W) - \psi`.
+    :math:`H\{Y - \bar Q(A, W)\} + \int_D w\bar Q_\varepsilon(\cdot, W) - \psi`.  The
+    score and the curve both read :math:`H` after :func:`cap_score_weight`.
 
     Parameters
     ----------
@@ -663,6 +721,7 @@ def target_pair(
     """
     omega = np.asarray(row_weights, dtype=float)
     omega = omega / omega.mean()
+    h_obs, _ = cap_score_weight(h_obs, omega)
     epsilon, score, converged = solve_fluctuation(
         y,
         q_obs,
