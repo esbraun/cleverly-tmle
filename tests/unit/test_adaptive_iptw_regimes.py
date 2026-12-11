@@ -518,7 +518,16 @@ class TestW10RegimeAndNaturalCourseKeys:
         curve = s.mean_one(frame["wt"].to_numpy()) * ref["curve"]
         sums = np.bincount(cluster, weights=curve)
         n = len(frame)
-        variance = len(sums) * np.var(sums, ddof=1) / n**2
+        # The delete-one-cluster jackknife on each cluster's share of the centring mass
+        # (X151-F1 V3); unequal sizes here, so it is not the de-meaned
+        # ``J var(S_g) / n**2``.  Ten clusters withhold the interval, and a withheld
+        # estimate keeps its builder's plug-in variance, centred one per row
+        # (``restamp_cluster_reference`` re-centres only an estimate that shows one).
+        shares = np.bincount(cluster).astype(float) / n
+        leveraged = (sums - shares * sums.sum()) / (1.0 - shares)
+        variance = (len(sums) - 1) / len(sums) * np.sum(leveraged**2) / n**2
+        demeaned = len(sums) * np.var(sums, ddof=1) / n**2
+        assert abs(variance - demeaned) > 1e-6
         estimate = result.estimates["ey_regime[rule]"]
         assert estimate.plugin_std_error == pytest.approx(float(np.sqrt(variance)), abs=1e-10)
         independent = float(np.sqrt(np.var(curve, ddof=1) / n))
