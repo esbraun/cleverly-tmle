@@ -56,8 +56,9 @@ x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k,\ 1\{k = 0\}\bigr), \qqua
 $$
 
 so the fit identifies $\psi$ when the law is window-Markov in this sense. This is a model
-restriction, stated in `ContinuousLongitudinalRecord.history_restriction`. A baseline visit has no
-previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
+restriction, stated in `ContinuousLongitudinalRecord.history_restriction`.
+
+A baseline visit has no previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
 and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
 ($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
 columns, and a standardized column to its own negative, so every default library fits the same
@@ -329,7 +330,9 @@ with no block kept (`longitudinal_memory`), and refuses when even the streamed p
 as fit beside the streamed peak. With no `max_memory_bytes` the budget is the smaller of 0.75 of
 the free memory and 2 GiB (the ceiling alone where the platform reports no memory), never less
 than the streamed peak: the ceiling bounds the cache only and refuses nothing, and the refusal
-names it. The nuisance phase, the hazard and treatment selections before the walk, has its own
+names it.
+
+The nuisance phase, the hazard and treatment selections before the walk, has its own
 term (`longitudinal_nuisance_bytes`): the larger of a hazard selection (its Cox design, the
 standardized copy and one streaming block) and the treatment selection (one design of the visits
 and its blocks), beside the data's columns and the fitted models' kept rows;
