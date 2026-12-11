@@ -8,6 +8,10 @@ route's, so the continuous-time longitudinal results do not move.
 
 from __future__ import annotations
 
+import gc
+import tracemalloc
+import warnings
+
 import numpy as np
 import pytest
 from sklearn.preprocessing import StandardScaler
@@ -70,3 +74,33 @@ def test_rows_route_is_the_array_route(monkeypatch) -> None:
     assert rows_selection.chosen == selection.chosen
     # Each fold's training and held-out designs once, then the training and prediction designs.
     assert len(built) == 2 * 3 + 2
+
+
+def _traced_peak(call) -> int:
+    gc.collect()
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        call()
+        return tracemalloc.get_traced_memory()[1] - start
+    finally:
+        tracemalloc.stop()
+
+
+def test_rows_route_holds_about_one_training_design(monkeypatch) -> None:
+    """Witness: the selection's peak is about one training design (the final fit's), not the
+    two or more that a copied fold design, a scaled copy or the scaler's full-size temporaries
+    add.  The array route on the same design holds about 2.6 designs; the rows route before
+    the block-wise moments held about 2.2."""
+    monkeypatch.setattr(engine, "_SCALING_BLOCK", 256)
+    rng = np.random.default_rng(2)
+    n, q = 20_000, 30
+    L = rng.normal(size=(n, q)) * 3.0 + 1.0
+    A = (rng.uniform(size=n) < 1.0 / (1.0 + np.exp(-0.3 * L[:, 1]))).astype(int)
+    train, predict, folds = np.ones(n, bool), np.arange(0, n, 10), np.arange(n) % 3
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        peak = _traced_peak(
+            lambda: _fit_propensity(None, lambda rows: L[rows], A, train, predict, folds, 1)
+        )
+    assert peak <= 1.6 * L.nbytes

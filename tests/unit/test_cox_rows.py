@@ -67,3 +67,33 @@ def test_column_std_is_numpy_std(shape: tuple[int, int], monkeypatch) -> None:
     Z = np.random.default_rng(shape[0]).normal(3.0, 2.0, size=shape)
     monkeypatch.setattr(cox, "_block_rows", lambda q: 64)
     np.testing.assert_array_equal(_column_std(Z, Z.mean(axis=0)), Z.std(axis=0))
+
+
+def test_fit_on_rows_holds_one_design_and_its_event_sums(monkeypatch) -> None:
+    """Witness: a fit on rows read in place holds its standardized design, the risk-set sums
+    of its event times (at most a design's size) and per-row vectors, with small blocks; a
+    copy of the gathered rows, of the design or of the event sums adds about one more design.
+    The plain fit on ``X[rows]`` peaks at about 3.4 designs here."""
+    import gc
+    import tracemalloc
+
+    monkeypatch.setattr(cox, "_BLOCK_BYTES", 1 << 16)
+    rng = np.random.default_rng(0)
+    n, p = 20_000, 12
+    X = rng.normal(size=(n, p))
+    X[:, 0] = rng.integers(0, 2, n)
+    rows = np.sort(rng.choice(n, 15_000, replace=False))
+    entry = rng.uniform(0, 1, rows.size)
+    time = entry + rng.exponential(1.0, rows.size)
+    event = (rng.uniform(size=rows.size) < 0.7).astype(float)
+    model = CoxHazard("interaction")
+    gc.collect()
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        model._fit_rows(X, rows, time, event, entry)
+        peak = tracemalloc.get_traced_memory()[1] - start
+    finally:
+        tracemalloc.stop()
+    design = 8 * rows.size * model.coef_.size
+    assert peak <= 2.85 * design
