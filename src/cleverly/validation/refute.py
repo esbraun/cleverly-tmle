@@ -89,6 +89,7 @@ from __future__ import annotations
 
 import copy
 import enum
+import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -149,7 +150,9 @@ from ._refute_checkpoint import (
     CheckpointSession,
     RefutationCheckpoint,
     RefutationProgress,
+    SharedDraws,
     request_parts,
+    state_key,
 )
 from ._sampled_refute import (
     RefutationSample,
@@ -5963,6 +5966,11 @@ def _noise_data(data: Any, rng: np.random.Generator, index: int, nodes: bool) ->
     )
 
 
+def _subset_rows(data: Any, rng: np.random.Generator, fraction: float) -> np.ndarray:
+    """The row positions of one subset draw (:func:`_subset_draw`)."""
+    return _subset_draw(data, rng, fraction)[0]
+
+
 def _subset_draw(
     data: Any, rng: np.random.Generator, fraction: float
 ) -> tuple[np.ndarray, int, int]:
@@ -6856,6 +6864,7 @@ def _refute_fit(
             # The ladder is refused on this family (X130 Part D), so one fraction reaches it.
             subset_fraction=subset_fractions(subset_fraction)[0],
             seed_spread=seed_spread,
+            session=session,
         )
     estimand = request.estimand
     n_replicates = request.n_replicates
@@ -6987,6 +6996,8 @@ def _refute_fit(
     def on_scale(value: float) -> float:
         return float(np.log(value)) if is_ratio else float(value)
 
+    stored_fit = SharedDraws(session, rng)
+
     for name in requested:
         if n_replicates is not None:
             replicate_count = n_replicates
@@ -7027,15 +7038,32 @@ def _refute_fit(
                     )
                 )
                 continue
+            if session is not None:
+                session.test(name, {"draws": replicate_count, "draw": placebo_draw, "bands": bands})
             fits = (
                 [
-                    refit(_band_placebo_draw(data, bands, replay(state), placebo_mode))
-                    for state in banded_states
+                    stored_fit(
+                        name,
+                        index,
+                        len(banded_states),
+                        refit,
+                        functools.partial(
+                            _band_placebo_draw, data, bands, replay(state), placebo_mode
+                        ),
+                        key=state_key(state),
+                    )
+                    for index, state in enumerate(banded_states)
                 ]
                 if banded_states is not None and bands is not None
                 else [
-                    refit(_placebo_data(data, rng, placebo_mode, kernel))
-                    for _ in range(replicate_count)
+                    stored_fit(
+                        name,
+                        index,
+                        replicate_count,
+                        refit,
+                        functools.partial(_placebo_data, data, rng, placebo_mode, kernel),
+                    )
+                    for index in range(replicate_count)
                 ]
             )
             values = tuple(psi for psi, _ in fits)
@@ -7168,13 +7196,22 @@ def _refute_fit(
             noise_folds = structural_frozen_folds(result) if structural else None
             if structural:
                 repeat_seeds = structural_fit_seeds(result)  # type: ignore[assignment]
+            total = replicate_count * (2 if seed_spread else 1)
+            if session is not None:
+                session.test(name, {"draws": replicate_count, "noise_nodes": noise_nodes})
             noise_fits = [
-                refit(
-                    _noise_data(data, rng, index, noise_nodes),
-                    seed=fit_seed,
-                    frozen_folds=noise_folds,
-                    frozen_seeds=repeat_seeds,
-                    hold_rule=True,
+                stored_fit(
+                    name,
+                    index,
+                    total,
+                    functools.partial(
+                        refit,
+                        seed=fit_seed,
+                        frozen_folds=noise_folds,
+                        frozen_seeds=repeat_seeds,
+                        hold_rule=True,
+                    ),
+                    functools.partial(_noise_data, data, rng, index, noise_nodes),
                 )
                 for index in range(replicate_count)
             ]
@@ -7186,8 +7223,15 @@ def _refute_fit(
             extras = [("spread of the paired differences (SE units)", shift_sd)]
             if seed_spread:
                 child = _generated_child_seeds(seed, name, replicate_count)
+                # The seed-only refits take no draw from ``rng``; each is keyed by its seed.
                 base_fits = [
-                    refit(data, seed=child[index], hold_rule=True)
+                    stored_fit(
+                        name,
+                        replicate_count + index,
+                        total,
+                        functools.partial(refit, data, seed=child[index], hold_rule=True),
+                        key=f"seed {child[index]}",
+                    )
                     for index in range(replicate_count)
                 ]
                 _, _, seed_only = paired_shift(
@@ -7223,25 +7267,46 @@ def _refute_fit(
                 )
 
             rungs: list[tuple[float, list[tuple[float, float]], int, int]] = []
-            for fraction in subset_fractions(subset_fraction):
+            fractions = subset_fractions(subset_fraction)
+            total_draws = replicate_count * len(fractions)
+            if session is not None:
+                session.test(name, {"draws": replicate_count, "fractions": list(fractions)})
+            for rung, fraction in enumerate(fractions):
                 fits = []
                 subset_states: list[dict[str, Any]] = []
-                units = size = 0
-                for _ in range(replicate_count):
+                # The unit and draw counts depend on the data and the fraction, not the draw.
+                units, size = _subset_draw(data, np.random.default_rng(0), fraction)[1:]
+                for draw in range(replicate_count):
                     if structural:
                         subset_states.append(generator_state(rng))
-                    index, units, size = _subset_draw(data, rng, fraction)
-                    if structural:
+                        index = _subset_draw(data, rng, fraction)[0]
                         thin = structural_subset_refusal(result, [index])
                         if thin is not None:
                             # A draw that would stop at the Jacobian floor part way through
                             # the test refuses it before the first refit.
                             raise CapabilityError.from_refusal(thin)
+                        del index
                     else:
-                        fits.append(subset_fit(index))
-                    del index
-                for state in subset_states:
-                    fits.append(subset_fit(_subset_draw(data, replay(state), fraction)[0]))
+                        fits.append(
+                            stored_fit(
+                                name,
+                                rung * replicate_count + draw,
+                                total_draws,
+                                subset_fit,
+                                functools.partial(_subset_rows, data, rng, fraction),
+                            )
+                        )
+                for draw, state in enumerate(subset_states):
+                    fits.append(
+                        stored_fit(
+                            name,
+                            rung * replicate_count + draw,
+                            total_draws,
+                            subset_fit,
+                            functools.partial(_subset_rows, data, replay(state), fraction),
+                            key=state_key(state),
+                        )
+                    )
                 rungs.append((fraction, fits, units, size))
             # The record reads the largest fraction; a ladder gives no verdict (X130 plan 2.2).
             _, fits, units, size = rungs[0]
