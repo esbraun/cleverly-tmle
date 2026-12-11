@@ -263,14 +263,8 @@ still for that step and tries the step again; the pair moves on the next step. T
 
 ## Inference
 
-The switched-variance study was rerun on the window fit of [Initial fits](#initial-fits), and the
-figures this section quotes from it are current.
-
-**Rerun pending.** The coverage, standard-error ratios and floors this section quotes from the
-[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) study
-come from a run that predates that window fit; the in-sample bootstrap study has been rerun on it.
-The regeneration is tracked in
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
+The switched-variance and both bootstrap studies were rerun on the window fit of
+[Initial fits](#initial-fits), and the figures this section quotes from them are current.
 
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
 on the logit scale and mapped back, as for every unclustered bounded mean ([small-sample
@@ -489,7 +483,7 @@ The registered record [continuous-time survival full-refit bootstrap,
 cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
 (`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
 fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 999 fits
-the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.044, and every row meets
+the percentile interval covers 0.930 to 0.960 with SE ratio 0.965 to 1.050, and every row meets
 the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
 and both the percentile and Wald intervals mildly undercover the risks of cause 2. One fit is
 lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
@@ -996,15 +990,6 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 `CapabilityError`; a mixed hazard library does so at fit, when its selection runs.
 
 ## Evidence
-
-**Rerun pending.** Every study this section names except the main, switched-variance, causes,
-functionals and in-sample bootstrap studies, which have
-been rerun, ran before the window fit of [Initial fits](#initial-fits): the
-[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) study.
-Its numbers describe the
-earlier fit until its regeneration lands
-([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
-The labels below still follow those studies.
 
 The registered study [continuous-time survival TMLE](method-evidence/continuous-time-survival.md)
 gates the default cross-fitted fit at n = 1,000 on one law with two causes, at the median and the
