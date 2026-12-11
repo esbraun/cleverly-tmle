@@ -244,6 +244,12 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
 #: The differential's replicate cap: every cell keeps its shape at this size.
 DIFFERENTIAL_BUDGET = 50
 
+#: The differential's per-row cost relative to ``SHARD_COST``'s two-minute group: each kind's
+#: summary reads 6,400 rows split over many small cells and takes about 0.48 s on one core, six
+#: times the rate that sizing assumes.  Without it three groups of about 2,600 kinds each run
+#: about 21 minutes, close to the per-unit CI budget; with it each group runs about 4 minutes.
+DIFFERENTIAL_COST_FACTOR = 6
+
 
 def differential_cells() -> tuple[str, ...]:
     """The cells the differential reads: every cell, since a gate pairs a gated cell with its
