@@ -312,6 +312,48 @@ grows linearly in $n$; on continuous times $M$ grows with $n$ and the cost is qu
 exact walk over fewer cells is known: the product-limit survival does not separate over the grid
 and the tilt puts the clever covariate in the exponent.
 
+### The price before the fit
+
+`planned_fits` prices the walk before any learner, as serial work (`plan.serial_work`, shown as
+Serial CPU): its walked cells, node rows times grid times summed over nodes and regimes
+(`plan.walk_frame()` lists them by regime and node), at $8.6 \times 10^{-6}$ core-seconds per
+cell over the whole fit, plus $6.6 \times 10^{-6}$ for each cell whose block is rebuilt between
+passes rather than kept. The range is 0.7 to 1.5 times the point, the spread of the calibration
+cells (probe `p09_scale_cell.py` on the registered law, one BLAS thread), and a price past
+$7 \times 10^{7}$ cells per regime is marked extrapolated. The walk runs on `n_jobs` threads at
+the measured speedup, 1.1 times at 2 and 1.2 times at 4, so it adds to the wall time almost
+undivided. `plan.predicted_peak_bytes` holds the memory guard's predicted peak, and
+`planned_fits` raises the same memory refusal as the fit.
+
+A fit makes the same price before its first learner and raises a `CostWarning` when the walk and
+the learners together would take more than an hour of wall time at best. The warning states the
+walked cells, the grid, the kept share and the predicted peak, and names the cheaper options: a
+coarser grid where the target times lie on it (the finest of widths 0.25, 0.5 and 1 that brings
+the fit under the hour, or the coarsest of them otherwise), fewer or earlier target times, and
+`n_jobs`. It changes no number.
+
+### Coarsened times
+
+`fit(..., resolution=h)`, `ContinuousLongitudinalData.from_frame(..., resolution=h)` and
+`ContinuousLongitudinalData.coarsen(h)` map every time to the grid $h, 2h, \ldots$ by
+$\lceil t/h - 10^{-9} \rceil h$, so the grid has at most the follow-up over $h$ times and the
+cost grows linearly in $n$. The estimand changes with it: the fit targets the risk of the process
+on the grid, an $O(h)$ approximation of the continuous-time risk. Within a cell censoring is read
+after an event, as the engine orders ties, and a treatment decided inside a cell acts from the
+cell's end, a lag of up to $h$.
+
+Visits inside one cell collapse into the last of them, which carries the cell's covariates and
+treatment; a `decision=` column is true for the merged visit when any collapsed visit was a
+decision. A visit in the cell of the unit's event is dropped and counted, since the engine reads
+death before a visit at the same time. A visit in the cell of the unit's censoring is kept. A unit
+whose treatment changes between visits inside one cell is counted and warned; `strict=True`
+refuses such data and names the first units. A target time off the grid is refused with the
+nearest grid times named, never moved. The record keeps `resolution` and `treatment_changes`
+beside `dropped_visits`, the summary prints them, and the label's limits gain the line "Coarsened
+times". Coarsening whole-day data to $h = 1$ changes nothing.
+
+GAP_PLACEHOLDER
+
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
 for every memory budget and, at an integer `threads_per_fit`, every `n_jobs`, which run the
@@ -326,7 +368,10 @@ steps per pass so that a rebuild serves more than one step.
 Before any learner the fit predicts two peaks, every node walked whole and every node streamed
 with no block kept (`longitudinal_memory`), and refuses when even the streamed peak exceeds
 `max_memory_bytes`. Otherwise it walks whole when that fits the budget, or the free memory where
-no budget is given, and keeps as many blocks as fit beside the streamed peak. The prediction
+no budget is given, and keeps as many blocks as fit beside the streamed peak. Under the default
+the kept blocks may fill the smaller of 0.75 of the free memory and 2 GiB (the ceiling alone where
+the platform reports no memory), never less than the streamed peak: the ceiling bounds the cache
+only and refuses nothing, and the refusal names it. The prediction
 counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
 censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
 plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row

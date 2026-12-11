@@ -217,7 +217,10 @@ def replicated(horizon: float = 2.5) -> tuple[pd.DataFrame, float]:
 def test_the_walk_cells_are_node_rows_times_grid_times() -> None:
     frame, tau = replicated()
     est = ContinuousLongitudinalTMLE([tau], regimens={"always": 1, "never": 0}, cross_fit=False)
-    plan = est._planned_fits(frame, **COLUMNS)
+    plan = est.planned_fits(frame, **COLUMNS)
+    assert [work.name for work in plan.serial_work] == ["the targeting walk"]
+    assert "Serial CPU" in str(plan.summary())
+    assert len(plan.walk_frame()) == len(plan.walk)
     # Brute force: the grid holds every exit and later visit at or before tau, and tau.
     exits = frame.groupby("id")["stop"].max()
     visits = frame.loc[frame.start > 0, "start"]

@@ -314,6 +314,12 @@ the visit's time and count. The [technical reference](../technical-reference/con
 states this assumption, the cap on the number of visits modelled, what the fit refuses, and every
 condition of the `supported` label.
 
+The cost grows with the number of distinct visit and event times. With many people and times
+recorded to the minute, the fit warns before it starts when it would take more than an hour, and
+names a coarser time grid that would not. `visit_risks.planned_fits(visits, ...)`, with the
+arguments of `fit`, prices it without fitting, and `fit(..., resolution=1.0)` rounds every time
+up to the grid; [Fit less](run-time-and-memory.md#fit-less) says what that changes.
+
 ## Summarize the risk curves with a trend line
 
 A trend line can summarize the risk curves too: fit a straight line in time through each plan's

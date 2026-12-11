@@ -629,8 +629,9 @@ class ContinuousLongitudinalTMLE:
     max_memory_bytes : int or None
         The memory budget; the fit refuses before any learner when its predicted peak with
         every node streamed exceeds it, and otherwise keeps as many of each node's row blocks
-        between passes as fit (``None``: a share of the free memory).  Results do not depend
-        on it.
+        between passes as fit (``None``: the smaller of 0.75 of the free memory and 2 GiB,
+        never less than the streamed peak; the default refuses only when the streamed peak
+        exceeds the free memory).  Results do not depend on it.
     n_jobs : int or None
         Threads that build and walk each node's row blocks; results do not depend on it.
     threads_per_fit : int or None, default=None
@@ -885,6 +886,62 @@ class ContinuousLongitudinalTMLE:
             strict=strict,
         )
         return _Fit(self, container).plan()
+
+    def planned_fits(
+        self,
+        data: Any,
+        *,
+        id: str,
+        start: str,
+        stop: str,
+        event: str,
+        treatment: str,
+        baseline: Sequence[str],
+        time_varying: Sequence[str],
+        decision: str | None = None,
+        resolution: float | None = None,
+        strict: bool = False,
+    ) -> Any:
+        """Price the fit :meth:`fit` would make on the same arguments, before any learner.
+
+        Runs every check :meth:`fit` runs before its first learner, including the memory
+        refusal, and fits nothing.
+
+        Parameters
+        ----------
+        data : pandas.DataFrame
+            The counting-process rows, as :meth:`fit` takes them.
+        id, start, stop, event, treatment : str
+            The columns, as :meth:`fit` takes them.
+        baseline, time_varying : sequence of str
+            The covariate columns, as :meth:`fit` takes them.
+        decision : str or None
+            The decision-visit column, as :meth:`fit` takes it.
+        resolution : float or None
+            The grid width to coarsen the times to, as :meth:`fit` takes it.
+        strict : bool
+            Refuse a treatment change inside a grid cell, as :meth:`fit` takes it.
+
+        Returns
+        -------
+        PlannedFits
+            The model fits counted unfitted; ``serial_work`` prices the targeting walk,
+            ``walk_frame()`` lists its cells by regime and node, and ``predicted_peak_bytes``
+            holds the memory guard's predicted peak.
+        """
+        return self._planned_fits(
+            data,
+            id=id,
+            start=start,
+            stop=stop,
+            event=event,
+            treatment=treatment,
+            baseline=baseline,
+            time_varying=time_varying,
+            decision=decision,
+            resolution=resolution,
+            strict=strict,
+        )
 
     def _planned_fits_data(self, data: ContinuousLongitudinalData) -> Any:
         """The model fits and the walk :meth:`fit_data` would make on a container, unfitted."""

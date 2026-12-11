@@ -98,13 +98,16 @@ not stored on the result, and
 
 A method can also price serial work of its own, outside any learner fit, such as a search whose
 steps each wait on the last. `plan.serial_work` lists it, `plan.serial_core_hours` gives its CPU
-range, and the summary shows it as Serial CPU. Since it runs on one core, it adds to the wall time
-undivided, and a method that prices it checks the cost whichever learners you pass. For most
-methods `plan.serial_work` is empty.
+range, and the summary shows it as Serial CPU. Work that runs in turn adds to the wall time
+undivided; work that a few threads can share divides by its own measured speedup, and
+`plan.serial_wall_hours` gives the resulting wall range. A method that prices serial work checks
+the cost whichever learners you pass. For most methods `plan.serial_work` is empty.
 
 A refit of a fitted result, such as a refutation's, does not check again. The continuous-time
-survival estimators do not check at all, because their defaults are hazard and logistic models
-rather than the default library. The cheaper options, in the order the warning gives them:
+survival estimators do not check their learners, because their defaults are hazard and logistic
+models rather than the default library. `ContinuousLongitudinalTMLE` prices its targeting walk as
+serial work instead, and warns when the walk and its learners would pass the hour
+([distinct times](#fit-less) below). The cheaper options, in the order the warning gives them:
 
 - **More cores.** With `threads_per_fit=None` the forest and the lasso train on one thread, so a
   default fit leaves most cores idle. `threads_per_fit=` and `n_jobs=`
@@ -144,6 +147,12 @@ ensemble, so each of these is a lever:
   of distinct times. Times recorded to the day keep that number bounded by the follow-up in
   days; times recorded to the second make it grow with the data, and the run time with its
   square ([cost and memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory)).
+  `estimator.planned_fits(frame, **columns)` takes the arguments of `fit` and prices the walk
+  before any learner: `print(plan.summary())` shows it as Serial CPU, and `plan.walk_frame()`
+  lists its cells by regime and node. `fit(frame, **columns, resolution=1.0)` maps the times to a
+  grid of width 1, so the cost grows linearly again. The fit then targets the risk on that grid,
+  an approximation of the continuous-time risk, and its label says so
+  ([coarsened times](../technical-reference/continuous-time-longitudinal.md#coarsened-times)).
 - **Kept fits.** `rank_exposures` keeps one shared copy of the covariates and a fixed set of
   per-row numbers for each candidate, and rebuilds a candidate's fit when you read
   it. It keeps no fitted model, so a learner that stores its training data adds nothing per
