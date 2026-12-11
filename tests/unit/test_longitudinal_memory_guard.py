@@ -39,7 +39,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
 from cleverly.datasets import make_longitudinal, make_point_survival
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.interventions import Incremental
 from cleverly.learners import SuperLearner
 from cleverly.longitudinal import (
@@ -1672,7 +1672,9 @@ def test_sdr_and_ipsi_check_the_budget_as_ltmle_does() -> None:
         (IPSI, -5),
     )
     for build, value in cases:
-        with pytest.raises(DataError, match="max_memory_bytes must be a positive integer"):
+        with pytest.raises(
+            MethodConfigurationError, match="max_memory_bytes must be a positive integer"
+        ):
             build({"always": 1}, max_memory_bytes=value)
     assert SDR({"always": 1}, max_memory_bytes=10**9).max_memory_bytes == 10**9
     assert IPSI([Incremental(2.0)], max_memory_bytes=10**9).max_memory_bytes == 10**9
