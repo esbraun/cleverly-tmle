@@ -163,6 +163,12 @@ def map_parallel(
         func = functools.partial(
             _with_threads, get_thread_limit(), thread_share(jobs), os.getpid(), func
         )
+    if jobs != 1 and len(items) > 1:
+        # A worker sees no context variable of this one; a fit inside a task is nested in
+        # the caller's fit, whose cost check already counted it (:mod:`cleverly._cost_check`).
+        from .._cost_check import carry_mark
+
+        func = carry_mark(func)
     frame = handover()
     if frame is not None:
         return _map_in_frame(frame, func, items, jobs, prefer, require)

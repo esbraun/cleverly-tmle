@@ -25,7 +25,9 @@ import math
 import os
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -131,6 +133,7 @@ __all__ = [
     "record_fit",
     "record_refusal_site",
     "recording_directory",
+    "records_off",
     "regimen_kinds",
     "regimen_tilt_measures",
     "registered_rows",
@@ -4515,6 +4518,23 @@ def _option_text(option: BandOption) -> str:
 # --------------------------------------------------------------------- record switch
 
 
+_RECORDS_OFF: ContextVar[bool] = ContextVar("cleverly_support_records_off", default=False)
+
+
+@contextmanager
+def records_off() -> Iterator[None]:
+    """Turn the record switch off for the block.
+
+    For a silent preview of a call that the call itself then repeats, such as the cost
+    check's plan step: the call writes its own records, once.
+    """
+    token = _RECORDS_OFF.set(True)
+    try:
+        yield
+    finally:
+        _RECORDS_OFF.reset(token)
+
+
 def recording_directory() -> Path | None:
     """The directory the record switch names, or ``None`` when it is off.
 
@@ -4522,8 +4542,10 @@ def recording_directory() -> Path | None:
     -------
     Path or None
         The value of :data:`RECORD_ENVIRONMENT_VARIABLE` as a path, or ``None`` when it is
-        unset or empty.
+        unset or empty, or inside :func:`records_off`.
     """
+    if _RECORDS_OFF.get():
+        return None
     value = os.environ.get(RECORD_ENVIRONMENT_VARIABLE, "")
     return Path(value) if value else None
 

@@ -80,7 +80,7 @@ import re
 import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
 import narwhals as nw
 import numpy as np
@@ -136,6 +136,9 @@ from ..utils.frames import (
 from . import _fit_cache
 from ._fit_cache import cached
 from .panel import PanelLayout
+
+if TYPE_CHECKING:
+    from ..learners._cost import Shape
 
 __all__ = [
     "Assignment",
@@ -4248,6 +4251,76 @@ class LongitudinalData:
             else:
                 width += len(self.treatment_levels[t - 1]) - 1
         return width
+
+    def column_shapes(self) -> tuple[Shape, tuple[Shape, ...]]:
+        """The ``(binary, coded, mid, dense)`` column counts of the baseline and of each
+        time-varying block (:func:`~cleverly.learners._cost.design_shape`), which
+        :meth:`history_shape` reads.
+
+        Returns
+        -------
+        tuple
+            ``(baseline shape, per-node block shapes)``.
+        """
+        from ..learners._cost import design_shape
+
+        return design_shape(self.baseline), tuple(
+            design_shape(block) for block in self.time_varying
+        )
+
+    def history_shape(
+        self,
+        time: int,
+        *,
+        include_current: bool = False,
+        column_shapes: tuple[Shape, tuple[Shape, ...]] | None = None,
+    ) -> Shape:
+        """The column counts by class of :meth:`history_design`, as :meth:`history_width`
+        counts its columns.
+
+        A decision node's indicators are binary; a continuous node adds one dense column
+        (its values are read as continuous, unscanned) and a binary indicator per atom.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        include_current : bool
+            Count the block of the node's own decision.
+        column_shapes : tuple or None
+            :meth:`column_shapes`, read once by a caller that asks for many nodes.
+
+        Returns
+        -------
+        Shape
+            ``(binary, coded, mid, dense)``; the entries sum to :meth:`history_width`.
+        """
+        from ..learners._cost import add_shapes
+
+        if not 1 <= time <= self.n_times:
+            raise DataError(f"time {time} is outside 1..{self.n_times}")
+        base, blocks = column_shapes if column_shapes is not None else self.column_shapes()
+        start = self.window_start(time)
+        binary = dense = 0.0
+        last = time if include_current else time - 1
+        for t in range(self.window_arm_start(time), last + 1):
+            if self.is_held_node(t):
+                continue
+            if self.node_kind(t) == "mixed":
+                atoms = self.component_atoms(t)
+                names = self.component_names(t)
+                for index, levels in enumerate(self.component_levels[t - 1]):
+                    if levels:
+                        binary += len(levels) - 1
+                    else:
+                        dense += 1
+                        binary += len(atoms.get(names[index], ()))
+            elif self.is_continuous_node(t):
+                dense += 1
+                binary += len(self.node_atoms(t))
+            else:
+                binary += len(self.treatment_levels[t - 1]) - 1
+        return add_shapes(base, *blocks[start - 1 : time], (binary, 0.0, 0.0, dense))
 
     def full_history_design(self, time: int, *, include_current: bool = False) -> FloatArray:
         """:meth:`history_design` with the Markov window ignored: the whole observed past.

@@ -24,8 +24,9 @@ from typing import Any, ClassVar, Final, Literal, get_args
 import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cost_check import cost_checked, fit_threads
 from .._inference_status import STATUS_RECORDS
-from .._planned_fits import PlanBuilder, PlannedFits
+from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
@@ -1428,6 +1429,7 @@ class DoseResponseTMLE:
     @keeps_learners
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -1550,7 +1552,7 @@ class DoseResponseTMLE:
         builder = PlanBuilder()
         for item in roles:
             builder.add(item.role, f"{item.what}, per fold", labels[item.role], item.count)
-        return builder.build(state)
+        return builder.build(state, shape=point_shapes(prepared), threads=fit_threads(self))
 
     def _prepared(
         self,
