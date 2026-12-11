@@ -341,6 +341,37 @@ class RowDesign:
             blocks.append(np.full((blocks[0].shape[0], 1), float(self.level)))
         return np.hstack(blocks)
 
+    def block(self, start: int, stop: int) -> FloatArray:
+        """The design's rows ``start`` to ``stop``, in the memory order of :meth:`rows` for
+        ``None``.
+
+        A contiguous range is built from views of each block, about as fast per row as the
+        whole design, where a gathered index (:meth:`rows`) reorders the covariates into C
+        order. A plug-in rule's fold workers predict at every row this way, one chunk at a
+        time (X161-F1).
+
+        Parameters
+        ----------
+        start, stop : int
+            The first row and one past the last.
+
+        Returns
+        -------
+        ndarray
+            ``(stop - start, width)`` float matrix, equal to ``rows(None)[start:stop]``.
+        """
+        treatment = self.treatment[start:stop]
+        if treatment.strides[0] == 0:
+            # As in ``rows(None)``: a broadcast block is materialized first, so the stacked
+            # block takes the memory order the whole design has.
+            treatment = np.array(treatment, order="C")
+        blocks = [treatment, self.covariates[start:stop]]
+        if isinstance(self.level, np.ndarray):
+            blocks.append(self.level[start:stop].reshape(-1, 1))
+        elif self.level is not None:
+            blocks.append(np.full((stop - start, 1), float(self.level)))
+        return np.hstack(blocks)
+
     def _gather(self, index: IntArray) -> FloatArray:
         """``rows(index)``, written block by block into one C-ordered array.
 
