@@ -143,11 +143,13 @@ The pilot (:mod:`tests.studies.cumulative_bound_rate_pilot`) runs first, on its 
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import math
 import time
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -896,8 +898,41 @@ def lower_bound(k: int, r: int, level: float = 0.95) -> float:
 # ---- the gates ----------------------------------------------------------------------------------
 
 
+# The arm frames of the property rows a table is being read from, split once by cell.  A table
+# reads several hundred arm frames from the same rows; splitting once instead of filtering each
+# time is a speed-up only (each frame is the same rows in the same order).
+_INDEXED: ContextVar[tuple[pd.DataFrame, dict[str, pd.DataFrame]] | None] = ContextVar(
+    "_INDEXED", default=None
+)
+
+
+@contextlib.contextmanager
+def _indexed(rows: pd.DataFrame) -> Iterator[None]:
+    if (active := _INDEXED.get()) is not None and active[0] is rows:
+        yield
+        return
+    frames = {
+        str(cell): chosen.sort_values("replicate", ignore_index=True)
+        for cell, chosen in rows.groupby("cell", sort=False)
+    }
+    token = _INDEXED.set((rows, frames))
+    try:
+        yield
+    finally:
+        _INDEXED.reset(token)
+
+
 def _arm_frame(rows: pd.DataFrame, group: str, estimator: str, tag: str, arm: str) -> pd.DataFrame:
-    chosen = rows.loc[rows["cell"] == cell_name(group, estimator, tag, arm)]
+    return _cell_frame(rows, cell_name(group, estimator, tag, arm))
+
+
+def _cell_frame(rows: pd.DataFrame, cell: str) -> pd.DataFrame:
+    """The rows of ``cell``, sorted by replicate."""
+    active = _INDEXED.get()
+    if active is not None and active[0] is rows:
+        found = active[1].get(cell)
+        return rows.iloc[0:0].reset_index(drop=True) if found is None else found
+    chosen = rows.loc[rows["cell"] == cell]
     return chosen.sort_values("replicate", ignore_index=True)
 
 
@@ -905,6 +940,9 @@ def paired(a: pd.DataFrame, b: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame
     common = np.intersect1d(a["replicate"].to_numpy(), b["replicate"].to_numpy())
 
     def pick(frame: pd.DataFrame) -> pd.DataFrame:
+        if np.array_equal(frame["replicate"].to_numpy(), common):
+            # Already sorted, with every replicate in common: the selection is the whole frame.
+            return frame.reset_index(drop=True)
         chosen = frame.loc[frame["replicate"].isin(common)]
         return chosen.sort_values("replicate", ignore_index=True)
 
@@ -1202,7 +1240,7 @@ def _identity_gate(rows: pd.DataFrame, group: Group, estimator: str) -> list[dic
     cells = [
         cell_name(group.name, estimator, tag, arm) for tag in ESTIMANDS for arm in ("auto", "old")
     ]
-    frame = rows.loc[rows["cell"] == cells[0]]
+    frame = _cell_frame(rows, cells[0])
     if frame.empty:
         return []
     # Every row of a key and estimator carries the key's two counts; read one cell's.
@@ -1238,10 +1276,13 @@ def _trigger_gate(
     cells = [
         cell_name(group.name, estimator, tag, arm) for tag in ESTIMANDS for arm in group.spec.arms
     ]
-    frame = rows.loc[rows["cell"].isin(cells)]
-    if frame.empty:
+    frames = [_cell_frame(rows, cell) for cell in cells]
+    read = sum(len(frame) for frame in frames)
+    if read == 0:
         return []
-    unexplained = int((frame["record_trigger"].fillna("") == "unexplained").sum())
+    unexplained = sum(
+        int((frame["record_trigger"].fillna("") == "unexplained").sum()) for frame in frames
+    )
     return [
         _gate(
             gate=f"{group.name}__{estimator}:trigger",
@@ -1251,7 +1292,7 @@ def _trigger_gate(
             estimand="both",
             arm="all",
             metric="unexplained",
-            replicates=len(frame),
+            replicates=read,
             value=float(unexplained),
             mcse=math.nan,
             line="0 withheld fits that neither T1, T2 nor a withheld level explains",
@@ -1267,6 +1308,11 @@ def _trigger_gated(group: Group) -> bool:
 
 def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
     """Every gate and every gated-form reading, read off the property rows alone."""
+    with _indexed(rows):
+        return _gate_table(rows)
+
+
+def _gate_table(rows: pd.DataFrame) -> pd.DataFrame:
     out: list[dict[str, Any]] = []
     for group in GROUPS.values():
         spec = group.spec
@@ -1402,6 +1448,11 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
     where plug-in coverage is nominal, show whether the status over-withholds; C1 ``auto``'s
     shown share is set against the declared :data:`C1_SHOWN_BAND`.
     """
+    with _indexed(rows):
+        return _reading_table(rows)
+
+
+def _reading_table(rows: pd.DataFrame) -> pd.DataFrame:
     out: list[dict[str, Any]] = []
     for group in GROUPS.values():
         for estimator in ESTIMATORS:
