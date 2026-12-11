@@ -877,10 +877,9 @@ class LongitudinalMemory:
     def resident(self, max_memory_bytes: int | None) -> tuple[int | None, int]:
         """The blocks to keep (``None``: walk every node whole) and the predicted peak.
 
-        Under an explicit budget, or :data:`~._chunked.RESIDENT_SHARE` of the memory available
-        now, divided by :data:`ALLOCATOR_MARGIN`: the whole walk when it fits, otherwise as many
-        kept blocks as fit beside the streamed peak.  Where the platform reports no memory every
-        node is walked whole.  The choice changes how often a block is rebuilt, never a result.
+        Under the budget of :func:`default_budget`, divided by :data:`ALLOCATOR_MARGIN`: the whole
+        walk when it fits, otherwise as many kept blocks as fit beside the streamed peak.  The
+        choice changes how often a block is rebuilt, never a result.
 
         Parameters
         ----------
@@ -892,16 +891,7 @@ class LongitudinalMemory:
         tuple
             The kept blocks and the prediction that goes with them.
         """
-        from ._chunked import RESIDENT_SHARE
-
-        if max_memory_bytes is None:
-            available = available_memory()
-            if available is None:
-                return None, self.whole
-            budget = RESIDENT_SHARE * available
-        else:
-            budget = float(max_memory_bytes)
-        budget /= ALLOCATOR_MARGIN
+        budget = default_budget(max_memory_bytes, self.streamed) / ALLOCATOR_MARGIN
         if self.whole <= budget:
             return None, self.whole
         free = max(budget - self.streamed, 0.0)
@@ -1105,14 +1095,45 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     raise error
 
 
+def default_budget(max_memory_bytes: int | None, streamed: float) -> float:
+    """The memory a walk's kept blocks may fill, before the allocator margin.
+
+    An explicit ``max_memory_bytes`` is the budget as given.  Under the default it is the
+    smaller of :data:`~cleverly.survival._chunked.RESIDENT_SHARE` of the memory available now
+    and :data:`~cleverly.survival._chunked.DEFAULT_RESIDENT_CEILING`, or the ceiling where the
+    platform reports no memory, and never less than the walk's streamed peak (no kept block).
+    The default bounds the cache only: the streamed walk's own check is against the memory
+    available (:func:`check_longitudinal_memory`).
+
+    Parameters
+    ----------
+    max_memory_bytes : int or None
+        The fit's budget.
+    streamed : float
+        The walk's predicted peak with no block kept.
+
+    Returns
+    -------
+    float
+        The budget in bytes.
+    """
+    from ._chunked import DEFAULT_RESIDENT_CEILING, RESIDENT_SHARE
+
+    if max_memory_bytes is not None:
+        return float(max_memory_bytes)
+    available = available_memory()
+    cap = float(DEFAULT_RESIDENT_CEILING)
+    if available is not None:
+        cap = min(RESIDENT_SHARE * available, cap)
+    return max(float(streamed), cap)
+
+
 def resident_count(shape: dict[str, Any], bounds: Any, max_memory_bytes: int | None) -> int:
     """The blocks a walk keeps between passes: as many as the rest of the budget holds.
 
-    The budget is the explicit one, or under the default
-    :data:`~cleverly.survival._chunked.RESIDENT_SHARE` of the memory available now; the kept
-    blocks are as many as leave the walk's prediction times :data:`ALLOCATOR_MARGIN` within it.
-    Every block is kept where the platform reports no memory.  The count changes only how often
-    a pass rebuilds a block, never a result.
+    The budget is :func:`default_budget`'s; the kept blocks are as many as leave the walk's
+    prediction times :data:`ALLOCATOR_MARGIN` within it.  The count changes only how often a
+    pass rebuilds a block, never a result.
 
     Parameters
     ----------
@@ -1128,18 +1149,10 @@ def resident_count(shape: dict[str, Any], bounds: Any, max_memory_bytes: int | N
     int
         The kept blocks, the first ones in row order.
     """
-    from ._chunked import RESIDENT_SHARE
-
-    if max_memory_bytes is None:
-        available = available_memory()
-        if available is None:
-            return len(bounds)
-        budget = RESIDENT_SHARE * available
-    else:
-        budget = float(max_memory_bytes)
-    budget /= ALLOCATOR_MARGIN
     estimate = peak_bytes(**shape)
-    free = budget - max(estimate.phases["walk"], estimate.phases["off_grid"])
+    streamed = max(estimate.phases["walk"], estimate.phases["off_grid"])
+    budget = default_budget(max_memory_bytes, streamed) / ALLOCATOR_MARGIN
+    free = budget - streamed
     J, G = int(shape["causes"]), int(shape["kept"])
     count = units = 0
     for lo, hi in bounds:
