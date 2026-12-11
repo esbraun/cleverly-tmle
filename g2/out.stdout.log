@@ -1,3 +1,4 @@
 shard 2/3: 2134 keys into /tmp/x171-g2/out
 shard 2/3: 2134 keys into /tmp/x171-g2/out
 cleverly-continuous-time-longitudinal/primary: reusing 476 checkpointed replicates
+shard 2/3 wrote /tmp/x171-g2/out; complete: True
