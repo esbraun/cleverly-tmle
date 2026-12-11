@@ -352,7 +352,14 @@ nearest grid times named, never moved. The record keeps `resolution` and `treatm
 beside `dropped_visits`, the summary prints them, and the label's limits gain the line "Coarsened
 times". Coarsening whole-day data to $h = 1$ changes nothing.
 
-GAP_PLACEHOLDER
+One draw of the study's law at $n = 4{,}000$ (`sample_ct`, seed 20261219, probe
+`rows/X171/probes/p19_coarsen_gap.py` in the plans repository) shows the size of the change. The
+exact fit walked 7,893 distinct times in 2,303 seconds; $h = 1$ walked 30 in 34 seconds and $h = 0.5$
+walked 60 in 41 seconds, on the same machine. Over the 18 risk and risk-difference estimates with a
+known truth, coarsening moved an estimate by at most 0.018 (0.74 of its standard error; median 0.0014)
+at $h = 1$ and by at most 0.010 (0.46 standard errors; median 0.0017) at $h = 0.5$. The mean absolute
+error against the truth was 0.0157 exact, 0.0128 at $h = 1$ and 0.0151 at $h = 0.5$. This is one draw
+of one law, a scale for the change and not a validation gate.
 
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
