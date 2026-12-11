@@ -66,7 +66,7 @@ LONGITUDINAL_CAUSES: Final[int] = 2
 #: rung over the fits of a gated primary row such that every gated primary row at or below it
 #: passes, read after the run from the study's committed ``floors.csv``.  Every gated row
 #: passed, static and rule alike, so the value is the largest median rung of any gated row.
-LONGITUDINAL_REL_SD: Final[float] = 0.22839627019147468
+LONGITUDINAL_REL_SD: Final[float] = 0.22431157476934716
 
 #: The share of units with an event of the estimate's cause by its time, inside which a risk or
 #: risk difference reads supported: the range of the gated rows' median shares (cause 2 at day
@@ -81,12 +81,12 @@ LONGITUDINAL_FOLLOWERS: Final[int] = 49
 #: The largest estimated share of a regime's followers past its visit cap :math:`K^*` before a
 #: target time, over every fit of the gated rows.  An estimate whose regime's share at its time
 #: is larger reads experimental; above :data:`PAST_CAP_SHARE` the fit also warns (W2).
-LONGITUDINAL_PAST_CAP_SHARE: Final[float] = 0.19103828364987363
+LONGITUDINAL_PAST_CAP_SHARE: Final[float] = 0.18892662026596446
 
 #: The largest share of weighted cells at risk whose :math:`\pi S_c` product was raised to the
 #: floor, over every fit of the gated rows (``bounded_share``).  A larger share reads
 #: experimental.
-LONGITUDINAL_BOUNDED_SHARE: Final[float] = 0.0018325968286976866
+LONGITUDINAL_BOUNDED_SHARE: Final[float] = 0.0019235768131011177
 
 #: The constructor settings the study measures, each at the value it fits.
 LONGITUDINAL_DEFAULTS: Final[Mapping[str, Any]] = {

@@ -6,7 +6,7 @@
     "subject": {
       "implementation": "cleverly-continuous-time-longitudinal",
       "cleverly_version": "0.2.10",
-      "cleverly_commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
+      "cleverly_commit": "627986d341705a2619f0531f2f08081da5a54c6a",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
       "numpy": "2.5.4",
@@ -20,21 +20,8 @@
     "shards": [
       {
         "shard": "1/3",
-        "commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
-        "seconds": 34550.6,
-        "invocations": 1,
-        "machine": {
-          "blas": [
-            "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.106.0 SkylakeX"
-          ],
-          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
-        }
-      },
-      {
-        "shard": "2/3",
-        "commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
-        "seconds": 37276.5,
+        "commit": "627986d341705a2619f0531f2f08081da5a54c6a",
+        "seconds": 34449.5,
         "invocations": 1,
         "machine": {
           "blas": [
@@ -45,9 +32,9 @@
         }
       },
       {
-        "shard": "3/3",
-        "commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
-        "seconds": 33520.1,
+        "shard": "2/3",
+        "commit": "627986d341705a2619f0531f2f08081da5a54c6a",
+        "seconds": 23247.1,
         "invocations": 1,
         "machine": {
           "blas": [
@@ -55,6 +42,19 @@
             "openblas 0.3.34.106.0 SkylakeX"
           ],
           "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "3/3",
+        "commit": "627986d341705a2619f0531f2f08081da5a54c6a",
+        "seconds": 28962.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
         }
       }
     ]
@@ -208,12 +208,12 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/continuous_time_longitudinal.py": "a5188a9e618dabd166cca9cbbbd031162b8baaadde826facce6b3a45a6f555ff",
-    "tests/studies/continuous_time_longitudinal_law.py": "8c43fa06fb00d4fa8435d6ced96b1265f9eb952729c94c0e202ff0af09750bb4",
-    "tests/studies/continuous_time_longitudinal_readings.py": "3766265bf2a9e9cabceb8f389f2d6ab4b92ba8f3c07dc301367b16b449cf6581",
+    "tests/studies/continuous_time_longitudinal.py": "ff92c650e7464e7f34ec5b51bb35b99de44377d42ed217cadb9602261a2174e0",
+    "tests/studies/continuous_time_longitudinal_law.py": "97dcd0c5a8b1451ea1fa2dd435d387df4746ecf8f629c0b2b9bec743992d2d4e",
+    "tests/studies/continuous_time_longitudinal_readings.py": "a8bbec2da67d0a36d8171c9b17c59c71e8a02f0665ad7732cb98bb39b1b1fa77",
     "tests/studies/continuous_time_longitudinal_properties.py": "229ee403c8fbbab5bd350703c15dd3331dcf9deb13ca6c253cea34884d07271c",
-    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
-    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/properties.py": "37834c2e9cf8739a4342537a84df3682270236f716f11fe6bf659db311082232",
+    "tests/studies/evidence/property_verdicts.py": "4ff6af1a7b39ba6fe74a2c3201808985ca410085e549cd4c3f5f0506d133d76a",
     "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
@@ -221,21 +221,21 @@
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "c0ec36d1ac9f20d238cc10e8d93a2b139e6d4f18750554124296a27e6049a0a7",
-    "summary.csv": "1975eaf378907350445c8ab933b506cd4ea7819d1dff6b81d2eca24c3910aa94",
+    "replicates.parquet": "90a21f8b9b8df2e144644bad377db61a3ea6492c0a7df263cda148e02f252940",
+    "summary.csv": "2daac6b45e9492ce89e82b6cb599530f813c4077bb18306cfeda87528f2b0093",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "b31d85cd4d48ba1ae6d54fd068281260d83a7f354ea28a576a59c431baf63028",
+    "performance-tests.csv": "2debe394fb2424b8e6f3fcfb35c61cb0a4bb129b8b2a6a21ebe968cff509ebcc",
     "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
     "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
-    "longitudinal-rows.csv.gz": "1a5f2a5bd257f21aeb05b7080d816cfd1dfa58f1b880d0c2c55e221855d81bbf",
-    "secondary-rows.csv.gz": "bbd0fe64efb2de865929ba027b0246481008bda0d27ddb5b9c94077d5d3fc195",
-    "calibration.csv": "458eed4319eecc150af17644e67be4cdc94e944486c1464d70e8147ef5dfa348",
-    "mechanism-correct.csv": "58b82703dbfb7d5d696d4bab71aa632153feab30a0ebd127e0cd9b7e158a1294",
-    "misspecified.csv": "9f32b68338efa50b5366b7ac691e415551a77f6bd8fa32dc92d90aa287baf8b1",
-    "ltmle-pairing.csv": "8d02dfe8258a79e88221806da2a8ee15ca2e329f8d3821766b85d44deb6ab4f6",
-    "targeting-readings.csv": "6585627d88a081a0e7a987e4fe21574a8f2e61a08c3fac5f559893d2bd4c2689",
-    "visit-cap.csv": "b75d61f994772239fdc241dc13fa804a0f7b874477df01f65d042cf984949ce6",
-    "floors.csv": "ca443ad1d4b16c0419a8c28655a503ab2e6b0520301c5cc2a3092e403f0d568d",
-    "exposed-rows.csv": "24fec72f5d623e91d7480c9d07da4ab365d97f59ce13b54212e3b5ca2611c397"
+    "longitudinal-rows.csv.gz": "f6b381cb1473a920b05359ba7d08f80c5fe5e818cf828d9d15adcac0c0da6b15",
+    "secondary-rows.csv.gz": "adcceee98e790078de6836c8e03a172aafc42529b033b4f95c960d415dc8f386",
+    "calibration.csv": "8b30e225a6815ab456861d7e5e2da5970ee30a5d330918aa3500e7c9ff103f4f",
+    "mechanism-correct.csv": "7dcfd69721c1edb65e368060669eff9ac07a705c71863f6fc7cad297a039650a",
+    "misspecified.csv": "9b882cc2be6d664211a67cf4aea2374747a9ee6d8e1be69301bd1266acecc41d",
+    "ltmle-pairing.csv": "a7f2c0ca40ee9d2d648c74d2a0cc4fdf92269a7a19e6ead3a4a089eaaa2b78a0",
+    "targeting-readings.csv": "47c7f18d7ae9097e0132f95e2117c400e7a777402963824fcfbca033456f811e",
+    "visit-cap.csv": "be3ecae23cf8cc79d6d8506895f8a4824cd1ad1c52357a04e07bad14a28466b0",
+    "floors.csv": "59f527ea4d6a24037c4703b96487a6c940be0cb9f51d4c4a2363d64a02c2a24d",
+    "exposed-rows.csv": "b0e956f31508ae377961263e5988c4a509d87e50029816cba95596ee469015b8"
   }
 }

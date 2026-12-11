@@ -1531,6 +1531,18 @@ touches a law, seed, fit, cell or written artifact: the committed files are the 
 wrote, and `run.log` keeps its exit code. So the manifest's `study_module_sha256`
 (`a5188a9e…`) and the readings module's hash (`3766265b…`) keep the bytes that ran.
 
+## The carried calibration row removed after the F7 regeneration (X171, 2026-12-11)
+
+The X171-F7 regeneration ran at 627986d3, with the carry above still in both modules, and its
+merge exited 0: the `cont_cf` calibration row reads an SE ratio of 1.0367 (99% interval 1.0056
+to 1.0694) and passes the calibration rule, so the carry pinned nothing. The registration then
+removed `CALIBRATION_OWNER`, `CALIBRATION_CARRIED`, `CALIBRATION_DECISION` and the carried clause
+of `EXCLUDED_HOOK` from `tests/studies/continuous_time_longitudinal.py`, and the carry from the
+calibration gate of `tests/studies/continuous_time_longitudinal_readings.py`, which returns that
+module to the bytes `3766265b…` had before the carry. With no red row the carried and uncarried
+gates read the same rows, so no reading, verdict, cell, seed, fit or written artifact moves. The
+manifest's `study_module_sha256` (`ff92c650…` and `a8bbec2d…`) keeps the bytes that ran.
+
 ## The dose-curve quadrature helper (X158-F2, 2026-12-07)
 
 `DoseResponse.quadrature` in `src/cleverly/dose_response.py` now builds its composite
