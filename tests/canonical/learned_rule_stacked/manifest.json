@@ -5,16 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-learned-rule-stacked",
-      "cleverly_version": "0.2.4",
-      "cleverly_commit": "e4051bb48ae9167f3e78b44e82b88b7ba264f6c1",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "9029c60edcc18b29f7da62a8c22462064330eaaa",
       "cleverly_worktree_clean": true,
-      "python": "3.13.16",
-      "numpy": "2.5.4",
+      "python": "3.13.14",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.1.1",
+      "pandas": "3.1.2",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
-      "dependency_lock_sha256": "97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22"
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "declared_stack": {
       "versions": {
@@ -28,11 +28,11 @@
       "differences": {
         "python": {
           "declared": "3.13.7",
-          "ran": "3.13.16"
+          "ran": "3.13.14"
         },
         "numpy": {
           "declared": "2.4.6",
-          "ran": "2.5.4"
+          "ran": "2.5.5"
         },
         "scipy": {
           "declared": "1.18.0",
@@ -40,7 +40,7 @@
         },
         "pandas": {
           "declared": "3.0.5",
-          "ran": "3.1.1"
+          "ran": "3.1.2"
         },
         "scikit_learn": {
           "declared": "1.9.0",
@@ -125,26 +125,26 @@
     "tests/studies/learned_rule_stacked_properties.py": "5946356ca7a3558b616ec7af4e42f9aa4f14cf4a2114e5842988b99819fc86ab",
     "tests/studies/_learned_rule_stacked_law.py": "f4e73a8b3191d8047fe360caeac641ac28249deea0d706717957db1461474601",
     "tests/studies/_learned_rule_compositions_law.py": "e902d710039f83906540a22363e07de32a10ecaaaeac7d20063c9bc49bb681d3",
-    "tests/studies/_learned_rule_law.py": "b5ac84993710a463f4f118b8a4adb61e3895b7d749925a04802f75b4ebfa5225",
-    "src/cleverly/estimators/tmle.py": "3c4b9958d33dc39ca1efed0466e705afbcf44ae9e515e9907edac5a8733f607a",
-    "src/cleverly/estimators/_nuisance.py": "ec5a9f35c449602c5fe612ad8bd9948f701f4a1c53550123a0c57d2b0e706fe4",
-    "src/cleverly/interventions/learned.py": "b481c500c4e92b70aef6bb13496d641d5d6754e530e05978f55b4295ffadcae0",
-    "src/cleverly/inference/cluster.py": "d27708ce0ffe10aa0bdaf0ccb72b62d9a90ecfaf7dc7056f3314b476b549e3ae",
-    "src/cleverly/learners/crossfit.py": "5adc6d48078dfb36ac328b02ddeeef0845af11d9d7b4a51ca1a15293137e8eb3",
+    "tests/studies/_learned_rule_law.py": "e2db2a8cf5db1850c1d484f41fe2fd081a2ccf83c464abfcad0f093da840d7ab",
+    "src/cleverly/estimators/tmle.py": "e0c776d4bc4f9ea0e9729b19c6e17799114c929c8b4cc0ce7d3ad0e1478c227a",
+    "src/cleverly/estimators/_nuisance.py": "c01bd2bd9028398df58605c0ff4af832fa81670a37f8d6faf126cb29588c0070",
+    "src/cleverly/interventions/learned.py": "cc1931ff99e9bbdb00e3357bf90a58bef000dc026c4a439d3e3cf19bdf9b45d4",
+    "src/cleverly/inference/cluster.py": "ac0b00482bae7d137df071bc2b250b09e8a65e693b8dd55b7fdb7e0a436ee15d",
+    "src/cleverly/learners/crossfit.py": "edd8967459f880ec73033ced26ff9fdd52ae894ef1e5ba18237abfa32c03679b",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "1167356fe67ff14c53c62266c6140c880e0f14af90eaf3914571c6f85dfc1505",
-    "tests/studies/evidence/property_verdicts.py": "80dd5aa45bdb65f5b8526861035d1012c389d0e6e492eb46febc40fa65a2316e",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "b4683fbe9c61f099f24afeff684f8292b15ac07687949a6a8333fadc50e3b8a9",
-    "summary.csv": "dd43ba324f6953bbeb40009a67c4185311493b7fd8292cdb6dc83b4f37af44cd",
+    "replicates.parquet": "7cb1f97834f17cd5940625770d84794614a53108ffe275a596f8e90aa19a1594",
+    "summary.csv": "943aa87442b615467e6e3f7c2257d99ad5121cf726ff5bc006d8229e1551d96e",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "c35cb07d1e94fe719eb33bdd08804f6dfb18d3bd8ed657ecb135959508cc6cd7",
-    "property-replicates.parquet": "5d30ce7e3bc159e5f5da5dc1dbf845e0bfd08c4546973baecbd8452d8a8031f9",
-    "properties.csv": "13b5e842a8fd23fe8566014536911e1456147cd54f889b5cff3b123f553bd5a9",
-    "harness.csv.gz": "548329d67f574c1f300f3cc2a4d3463a3a3fa75e63cafd01931bfb8f225eee56"
+    "performance-tests.csv": "e5dd3eab41b1217733c7c278540f9690e974d9327e43c7d73a89f621e682d355",
+    "property-replicates.parquet": "2f786d421316bf87d4663d296cd5f326ebde0a34402b39d50cf22497ffbd3369",
+    "properties.csv": "4effecc2a00c499fc3532bf86ab76599cd48479bb7f3e8b1f3fd255a64adef64",
+    "harness.csv.gz": "124657c985633d815cc6df125f3b335ea0f12ad12216e465b244a83aabc61cbe"
   }
 }
