@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-ctmle-oat-per-arm",
-      "cleverly_version": "0.1.2",
-      "cleverly_commit": "9e0426d36aace16d8288fd393e9ef1e3e04d3467",
-      "cleverly_worktree_clean": false,
-      "python": "3.13.7",
-      "numpy": "2.5.4",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "daf64b25564789555bce9b1fef1b4aead84dd2be",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.0.6",
-      "scikit_learn": "1.9.1"
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": {
       "implementation": "drtmle-r-oat-per-arm-strata-missing",
@@ -21,7 +23,7 @@
       "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
       "reference_construction": "per arm a: drtmle(W, A = as.numeric(!is.na(A) & DeltaA == 1 & A == a), Y = ifelse(DeltaY == 1, Y, NA), DeltaY, DeltaA, a_0 = c(1, 0), adapt_g = TRUE, stratify = TRUE, Qn = list(qa, qa), glm_g = list(A = B, DeltaY = B, DeltaA = B) with B the cubic in qlogis(pmin(pmax(Q1W, 1e-6), 1 - 1e-6)), cvFolds = 1, guard = NULL, targeted_se = TRUE, tolg = 1e-4, maxIter = 100, tolIC = 1e-10); qa is this package's initial outcome regression; on the strata scenario the same call on each stratum's rows; tmle$est[1] and tmle$cov[1, 1] give the arm mean and its variance; each TMLE curve is rebuilt on the logistic submodel at the reported estimate and checked against tmle$cov[1, 1] to 1e-8; contrasts by the delta method on the stacked curves; the stratum curves embedded as 1{S = s} / P_n(S = s) times the subset curve, and the marginal as the P_n(S = s) mixture with its mass term",
       "red_cell_owner": "F19",
-      "reading_rule": "Defect suspects (diagnose, fix, re-run under a fresh declaration): a truth row whose bias component fails; any red paired row; any red property or control row other than a routed ladder rung; a failed replicate; and a truth row red on coverage or the SE ratio whose SE ratio is not short. Routed to F19 in red_cells.py OWNERS, as X17's rows are: a truth row of cleverly-ctmle-oat-per-arm or of drtmle-r-oat-per-arm-strata-missing that is red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1, and the upper end of its 99% SE-ratio interval below 1.07. A root_n_and_efficiency rung reads the same way: red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1 and the upper end of its 99% bootstrap SE-ratio interval below 1.07, it is routed to F19; red on its bias, it is a defect suspect"
+      "reading_rule": "Defect suspects (diagnose, fix, re-run under a fresh declaration): a truth row whose bias component fails; any red paired row; any red property or control row other than a routed ladder rung; a failed replicate; and a truth row red on coverage or the SE ratio whose SE ratio is not short. Routed to F19 in red_cells.py OWNERS, as X17's rows are: a truth row of cleverly-ctmle-oat-per-arm or of drtmle-r-oat-per-arm-strata-missing that is red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1, and the upper end of its 99% SE-ratio interval below 1.07. A root_n_and_efficiency rung reads the same way: red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1 and the upper end of its 99% bootstrap SE-ratio interval below 1.07, it is routed to F19; red on its bias, it is a defect suspect. Added after the run, as a strengthening that changes no routing of the committed run: a routed truth row or rung also needs a point SE ratio of at least 0.70, and a shorter one is a defect suspect (the lowest routed row, three_arm_missing ey[1], reads 0.736)"
     }
   },
   "configuration": {
@@ -30,6 +32,10 @@
     "seed": 20261029,
     "resampling_seed": 2026102901,
     "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-ctmle-oat-per-arm": 0.01,
+      "drtmle-r-oat-per-arm-strata-missing": 0.01
+    },
     "scenarios": {
       "strata": [
         "ey0",
@@ -92,10 +98,12 @@
       "three_arm_missing": "three_arm_missing",
       "missing_treatment": "missing_treatment"
     },
-    "reading_rule": "Defect suspects (diagnose, fix, re-run under a fresh declaration): a truth row whose bias component fails; any red paired row; any red property or control row other than a routed ladder rung; a failed replicate; and a truth row red on coverage or the SE ratio whose SE ratio is not short. Routed to F19 in red_cells.py OWNERS, as X17's rows are: a truth row of cleverly-ctmle-oat-per-arm or of drtmle-r-oat-per-arm-strata-missing that is red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1, and the upper end of its 99% SE-ratio interval below 1.07. A root_n_and_efficiency rung reads the same way: red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1 and the upper end of its 99% bootstrap SE-ratio interval below 1.07, it is routed to F19; red on its bias, it is a defect suspect",
+    "reading_rule": "Defect suspects (diagnose, fix, re-run under a fresh declaration): a truth row whose bias component fails; any red paired row; any red property or control row other than a routed ladder rung; a failed replicate; and a truth row red on coverage or the SE ratio whose SE ratio is not short. Routed to F19 in red_cells.py OWNERS, as X17's rows are: a truth row of cleverly-ctmle-oat-per-arm or of drtmle-r-oat-per-arm-strata-missing that is red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1, and the upper end of its 99% SE-ratio interval below 1.07. A root_n_and_efficiency rung reads the same way: red only on its coverage or SE-ratio reading, with bias_equivalent True, a point SE ratio below 1 and the upper end of its 99% bootstrap SE-ratio interval below 1.07, it is routed to F19; red on its bias, it is a defect suspect. Added after the run, as a strengthening that changes no routing of the committed run: a routed truth row or rung also needs a point SE ratio of at least 0.70, and a shorter one is a defect suspect (the lowest routed row, three_arm_missing ey[1], reads 0.736)",
     "failure_probe": "replications 0 to 1,999 of every cell and every primary scenario (24,000 fits, 5,982 CPU seconds on three processes) raised nothing. Targeting ended above tol = 1e-10 with a ConvergenceWarning in n_500 400, n_2000 55, n_8000 7, strata_missing 31, weighted_strata_missing 45 and strata_missing_outcome_wrong 25 of 2,000 fits, and in no primary fit; such a fit returns its estimate and counts as a replication. The re-declared rung n_4000 was probed the same way on replications 0 to 1,999: no fit raised, and 19 of 2,000 ended with a ConvergenceWarning; the same probe re-read n_2000 55 and n_8000 7. The R reference was not probed",
     "measured_budget": "Python, CPU seconds per fit: primaries (fit, longhand and shipped refit) strata 0.099, missing_outcome 0.057, three_arm_missing 0.074, missing_treatment 0.069; properties natural_course_insample 0.049, missing_outcome_crossfit 0.177, strata_missing 0.368, weighted_strata_missing 0.579, strata_missing_outcome_wrong 0.353, n_2000 0.357, n_8000 0.470, and the first run's dropped rung n_500 0.338. The re-declared rung n_4000 was measured on a second machine, on replications 0 to 1,999: 0.293, against 0.259 for n_2000 and 0.359 for n_8000 there, so about 0.39 on the first machine. A 20-replicate smoke of n_4000 there took 6.8 CPU seconds (0.342 per fit). The declared run is 3,200 primary and 6,400 property fits, about 2,400 CPU seconds (0.7 CPU-hours) before the shared summaries. R: 13 drtmle calls per primary replication, 10,400 calls, not measured here (plan estimate 0.6 to 1.5 CPU-hours)",
-    "ladder": "root_n_and_efficiency at n = 2,000, 4,000 and 8,000, R = 800 each (condition r: pass probability 0.950 at d = 0.10). Re-declared after the first run (commit ae53bbb), whose ladder was n = 500, 2,000, 8,000. Its n_500 rung read a mean SE ratio of 1.575 (mean plug-in SE 0.0884, empirical SD 0.0561), a median SE of 1.00 empirical SDs, coverage 0.954 and an equivalent bias; 40 of 800 fits (5%) had an SE above twice the empirical SD, and without them the mean ratio was 1.035. The reported_se slope read -0.71. The diagnosis found no code defect: each factor was fitted on about 20 to 35 rows per stratum, arm and fold, and the unpenalized cubic factor learner extrapolated the design toward zero at one or two rows, whose term dominated the plug-in variance. The rung measured learner instability in small cells, not the rate, and was dropped. Condition t, added with the re-declaration: the smallest factor training cell (stratum x arm x fold training complement, recorded rows) holds at least 100 rows in expectation at the smallest rung; 117.1 at n = 2,000 (S = 2, arm 0, share 0.0732, four fifths in training), 29.3 at n = 500. The rerun of the property phase supersedes the first run's property artifacts; the primaries, the pairing, the robustness cells, the laws, the seeds and the reading rule are unchanged",
+    "ladder": "root_n_and_efficiency at n = 2,000, 4,000 and 8,000, R = 800 each (condition r: pass probability 0.950 at d = 0.10). Re-declared after the first run (commit ae53bbb), whose ladder was n = 500, 2,000, 8,000. Its n_500 rung read a mean SE ratio of 1.575 (mean plug-in SE 0.0884, empirical SD 0.0561), a median SE of 1.00 empirical SDs, coverage 0.954 and an equivalent bias; 40 of 800 fits (5%) had an SE above twice the empirical SD, and without them the mean ratio was 1.035. The reported_se slope read -0.71. The diagnosis found no code defect: each factor was fitted on about 20 to 35 rows per stratum, arm and fold, and the unpenalized cubic factor learner extrapolated the design toward zero at one or two rows, whose term dominated the plug-in variance. The rung measured learner instability in small cells, not the rate, and was dropped. Condition t, added with the re-declaration: the smallest factor training cell (stratum x arm x fold training complement, recorded rows) holds at least 100 rows in expectation at the smallest rung; 117.1 at n = 2,000 (S = 2, arm 0, share 0.0732, four fifths in training), 29.3 at n = 500. The rerun of the property phase supersedes the first run's property artifacts; the primaries, the pairing, the robustness cells, the laws, the seeds and the reading rule are unchanged. Condition t restated after the rerun, without a new floor: a factor fit is bound by the smaller class of its binary target, and on the strata law that is the nonrespondents of arm 0 in S = 2. The expected count of that class per stratum, arm, fold and factor (oat_per_arm_extension_laws.smallest_minority_class) is 9.9 at n = 500, 39.5 at n = 2,000, 59.2 in the strata_missing cells at n = 3,000, 79.0 at n = 4,000 and 157.9 at n = 8,000. The declared ladder does not meet the 100-row floor on that count, and the measured consequence is a tail of 3 in 800 fits at n = 2,000 and of 2 in 800 in the strata_missing cells, with a standard error above twice the empirical SD",
+    "property_summary_revision": "properties.csv was summarized again from the committed property-replicates.csv.gz, with no new fit, after the rerun: the summary now multiplies the log-scale plugin_std_error of each rr and or row by its estimate (the delta method), so each SE ratio compares a standard error and an empirical SD of psi. The rerun's first summary compared the log-scale standard error with the SD of psi (missing_outcome_crossfit SE ratio 0.559 for rr and 0.322 for or). No verdict changed. study_module_sha256 records the modules of the run that fitted the replicates",
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -120,39 +128,38 @@
       "rmse_ratio_noninferiority_margin": 1.1,
       "coverage_difference_noninferiority_margin": -0.025,
       "calibration_excess_noninferiority_margin": 0.05
-    },
-    "property_summary_revision": "properties.csv was summarized again from the committed property-replicates.csv.gz, with no new fit, after the rerun: the summary now multiplies the log-scale plugin_std_error of each rr and or row by its estimate (the delta method), so each SE ratio compares a standard error and an empirical SD of psi. The rerun's first summary compared the log-scale standard error with the SD of psi (missing_outcome_crossfit SE ratio 0.559 for rr and 0.322 for or). No verdict changed. study_module_sha256 records the modules of the run that fitted the replicates"
+    }
   },
   "study_module_sha256": {
-    "tests/studies/canonical_ctmle_oat_per_arm_strata_missing.py": "1aeaf31c130b4a708fef55f1857aef1ab183e7526f2ce12e8909f9527dbd8e1c",
-    "tests/studies/ctmle_oat_per_arm_strata_missing_properties.py": "b254058fe3689b1d5662a33babae376dc28b6bb32e1fe94b2d4845b2b5db0acb",
-    "tests/studies/oat_per_arm_extension_laws.py": "61cc553a45a8cddfcd1afbe7f699b13c7665da0a96b352ae1bb5162a2ddccd8b",
-    "tests/studies/oat_per_arm_laws.py": "081894d3d80766dbef1ea2ab44b39020ac3006ce604d1a732f0a3a414a197c2c",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
-    "tests/studies/evidence/comparison.py": "cda1befd03a8b7509c8e1310bd911501dc2fd11c91b64451ba2b19476b689d6b",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
-    "tests/studies/evidence/performance.py": "571183d18985b44bb432488961cde3e586eaf0483a99755e82b9e6fe0306bf00",
-    "tests/studies/evidence/properties.py": "47031348a18c7f610dd2e47441ed50d6a05bf120bceace63bfe93e6c7c7611ab",
-    "tests/studies/evidence/property_verdicts.py": "5e65c9ecce2c7d4e34d5d9bdd825ef7d41cf550c2138fa3d9621c4dd0028a4ef",
-    "tests/studies/evidence/schema.py": "0bd947501cc19c2abbbc78826079faf42043806a283889d6e2abe6e325b09c1e",
+    "tests/studies/canonical_ctmle_oat_per_arm_strata_missing.py": "8497e3d10145501a9056239bf81b8145271671b1ec3ee313ff4f527c8f3600ac",
+    "tests/studies/ctmle_oat_per_arm_strata_missing_properties.py": "6890bac1f0b90ebe163cbcb463b48706cf18e0e4d8dfd05aa01d9c3829f78ad7",
+    "tests/studies/oat_per_arm_extension_laws.py": "a8134087f7cef805e07c0e53ade8f2ccbcfc2e6584818904efb72e95f1f092a3",
+    "tests/studies/oat_per_arm_laws.py": "fcfd60b1eb55433fd4ebe0301d606a80a6228d98ab4ed5d426df731721c4acf5",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
     "tests/canonical/drtmle/Dockerfile": "470471189bf2b407411d6a89a533e073fd4f2dffb971a9480702658d5da88fe2",
-    "tests/canonical/drtmle_oat_per_arm_strata_missing/run_drtmle_oat_per_arm_strata_missing.R": "e384f28c71136b48267f702930d986c124b421e10253205c24e583d9918b8130",
+    "tests/canonical/drtmle_oat_per_arm_strata_missing/run_drtmle_oat_per_arm_strata_missing.R": "902db4aa5c140de8b381213f9be180068141f5497266b569e6cc56c45507db1a",
     "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
   },
   "reference_sha256": {
     "tests/canonical/drtmle/Dockerfile": "470471189bf2b407411d6a89a533e073fd4f2dffb971a9480702658d5da88fe2",
-    "tests/canonical/drtmle_oat_per_arm_strata_missing/run_drtmle_oat_per_arm_strata_missing.R": "e384f28c71136b48267f702930d986c124b421e10253205c24e583d9918b8130",
+    "tests/canonical/drtmle_oat_per_arm_strata_missing/run_drtmle_oat_per_arm_strata_missing.R": "902db4aa5c140de8b381213f9be180068141f5497266b569e6cc56c45507db1a",
     "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
   },
   "sha256": {
-    "replicates.parquet": "2574ca474267bba2958b1aef9dd54556d8da9badede3bc337b8c34da23e70969",
-    "summary.csv": "b8017e3556870313f9093f66ac5cd34e46ee82df2262c774cdaf80c850fa636e",
-    "equivalence.csv": "de708edef48d2f6db3f872e5753b8ee551d3618142976f060284165a5e0c2530",
-    "performance-tests.csv": "b35b6fb4d7ca660315218b2e1775cb8016e1fc8480e63a7f779d5db3714fc47e",
-    "property-replicates.parquet": "b7182872d59a62c1924784a6f7d2f8e44659ee78c873d3ff53d369293b231f64",
-    "properties.csv": "c7ad671042afdc8e99d54855d3aae89c1707b6860bac9855b66ab283345b00f6",
+    "replicates.parquet": "5995a9504a098e38628493cfb5c05913435331482b7728e6ac5a6e037ba448b8",
+    "summary.csv": "965f2b1372a93dc2c04b170efb82526691f312b5202caaedf8295eef022bd2a9",
+    "equivalence.csv": "cdfe37a1e4e0bd2a592e1e9852964346fa392a31a71ce8f8c7e6234b7df3e0fd",
+    "performance-tests.csv": "178cd0dd6f9d40e137cdaf2df6b3746d88348d7e64ae1ce305fd620d0e03a8d7",
+    "property-replicates.parquet": "b2771b71bd7abcbd46aefc77698faf7704d773988fa052cbcdd97a280e560bf3",
+    "properties.csv": "2e1afbc87af2aaf5f45716740fc95f7f1bda72915f98abda3de8f52c5752b36f",
     "design-gap.csv": "bf742db43a422dbcf4ed431e408cc54b87a9cd34d2710ae6496a4e3f9d9be48a",
-    "fit-diagnostics.csv": "832e6a312a25ba7cdff2c320e8cff2de693c1496d5e08cee1cf7fb0442a9253d"
+    "fit-diagnostics.csv": "c9dc3b6ca78fc2012b1c944d368e405c5e5dcd8f8ff0959c3e51aabb1a94df9d"
   }
 }
