@@ -302,14 +302,37 @@ def test_negative_weight_rows_are_dropped_before_the_root() -> None:
     assert blocked.all()
 
 
-def test_random_planted_collinearity_decides_as_the_dense_loop() -> None:
-    rng = np.random.default_rng(6)
-    for _ in range(200):
+def _relative_residuals(design: Any, weights: Any) -> np.ndarray:
+    """Each column's weighted Gram-Schmidt residual over its own norm, in the dense loop's order."""
+    rows = weights > 0
+    matrix = design[rows] * np.sqrt(weights[rows])[:, None]
+    residuals = np.ones(matrix.shape[1])
+    basis: list[Any] = []
+    for column in range(matrix.shape[1]):
+        vector = matrix[:, column].copy()
+        norm = np.linalg.norm(vector)
+        for unit in basis:
+            vector -= (unit @ vector) * unit
+        residuals[column] = np.linalg.norm(vector) / norm
+        if residuals[column] >= _ALIAS_TOLERANCE:
+            basis.append(vector / np.linalg.norm(vector))
+    return residuals
+
+
+def _planted_draw(rng: Any) -> tuple[Any, Any, int, tuple[Any, ...]]:
+    """One design with a planted combination whose residual is clear of the tolerance.
+
+    The planted residual is relative to the combination, but the column the loop measures is
+    the last of the dependent set, which can sit after it.  A draw counts only when the
+    measured residual is outside the band [1e-12.5, 1e-10.5] and every other column keeps a
+    residual of at least 1e-3: the rounding of either path, about machine epsilon over that
+    floor, then stays two orders below the gap to the tolerance.  Draws that miss are redrawn.
+    """
+    while True:
         n = int(rng.integers(40, 400))
         k = int(rng.integers(2, 8))
         base = rng.normal(size=(n, k)) * 10.0 ** rng.uniform(-3, 3, size=k)
         columns = [np.ones(n), *base.T]
-        # Outside the band [1e-12.5, 1e-10.5] around the tolerance, either side of it.
         exponent = rng.choice([rng.uniform(-16, -12.5), rng.uniform(-10.5, -4)])
         mix = rng.normal(size=k)
         combined = base @ mix
@@ -322,8 +345,25 @@ def test_random_planted_collinearity_decides_as_the_dense_loop() -> None:
         design = np.column_stack(columns)
         weights = rng.uniform(0.1, 5.0, size=n)
         weights[rng.uniform(size=n) < 0.1] = 0.0
-        dense, blocked = _agree(design, weights, size=int(rng.integers(3, 50)))
-        assert np.array_equal(dense, blocked), (n, k, exponent, position)
+        size = int(rng.integers(3, 50))
+        residuals = np.sort(_relative_residuals(design, weights))
+        measured = residuals[0]
+        if residuals[1] >= 1e-3 and not 10.0**-12.5 <= measured <= 10.0**-10.5:
+            return design, weights, size, (n, k, exponent, position, measured)
+
+
+def test_random_planted_collinearity_decides_as_the_dense_loop() -> None:
+    rng = np.random.default_rng(6)
+    dropped = kept = 0
+    for _ in range(200):
+        design, weights, size, label = _planted_draw(rng)
+        dense, blocked = _agree(design, weights, size=size)
+        assert np.array_equal(dense, blocked), label
+        dropped += int(not dense.all())
+        kept += int(dense.all())
+    # Both sides of the tolerance are exercised.
+    assert dropped >= 40
+    assert kept >= 40
 
 
 # ------------------------------------------------------------------ the whole fit
