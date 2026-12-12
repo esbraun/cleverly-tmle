@@ -1,0 +1,13 @@
+property,cell,role,requested,failed,rate,bound,allowed,leg,complete_case,worst_case,imputation,leg_passed,gate_passed,reason
+simultaneous_coverage,crossfit_strata__normal_reference_control,reference_control,5600,2,0.00035714285714285714,0.01,56,failure bound,2.0,56.0,,True,False,failures not accountable
+simultaneous_coverage,crossfit_strata__normal_reference_control,reference_control,5600,2,0.00035714285714285714,0.01,56,failures not accountable,,,no declared clause,False,False,failures not accountable
+simultaneous_coverage,crossfit_strata__normal_reference_control,reference_control,5600,2,0.00035714285714285714,0.01,56,informative-failure witness,1.7001224727890265,0.8302072168631655,replicate 1395: largest absolute standardized value,True,False,failures not accountable
+simultaneous_coverage,crossfit_strata__normal_reference_control,reference_control,5600,2,0.00035714285714285714,0.01,56,informative-failure witness,1.7141887254166903,0.9062165058949625,replicate 5506: largest absolute standardized value,True,False,failures not accountable
+simultaneous_coverage,crossfit_strata__pointwise_joint_control,control,5600,2,0.00035714285714285714,0.01,56,failure bound,2.0,56.0,,True,True,within bound
+simultaneous_coverage,crossfit_strata__pointwise_joint_control,control,5600,2,0.00035714285714285714,0.01,56,joint coverage below nominal,0.26028875276468055,0.2601766370088494,support: j=2 covered,True,True,within bound
+simultaneous_coverage,crossfit_strata__pointwise_joint_control,control,5600,2,0.00035714285714285714,0.01,56,informative-failure witness,1.7001224727890265,0.8302072168631655,replicate 1395: largest absolute standardized value,True,True,within bound
+simultaneous_coverage,crossfit_strata__pointwise_joint_control,control,5600,2,0.00035714285714285714,0.01,56,informative-failure witness,1.7141887254166903,0.9062165058949625,replicate 5506: largest absolute standardized value,True,True,within bound
+simultaneous_coverage,crossfit_strata__t_band,positive,5600,2,0.00035714285714285714,0.01,56,failure bound,2.0,56.0,,True,True,within bound
+simultaneous_coverage,crossfit_strata__t_band,positive,5600,2,0.00035714285714285714,0.01,56,joint coverage in calibration band,0.009318876528661924,0.00930837370016413,support: j=2 covered,True,True,within bound
+simultaneous_coverage,crossfit_strata__t_band,positive,5600,2,0.00035714285714285714,0.01,56,informative-failure witness,1.7001224727890265,0.8302072168631655,replicate 1395: largest absolute standardized value,True,True,within bound
+simultaneous_coverage,crossfit_strata__t_band,positive,5600,2,0.00035714285714285714,0.01,56,informative-failure witness,1.7141887254166903,0.9062165058949625,replicate 5506: largest absolute standardized value,True,True,within bound

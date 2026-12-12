@@ -1,23 +1,26 @@
 === band-t-reference declared run
-command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/band_t_reference/regenerate.py --output /tmp/fix2-run-main-2 --jobs 4
-commit: a11bcf62c7548eefcf5da8d632ce7a5e128a1cce; upstream a11bcf62c7548eefcf5da8d632ce7a5e128a1cce
+command: /home/user/cleverly-tmle/.venv/bin/python /tmp/claude-0/x151-regen-band_t_reference/tests/canonical/band_t_reference/regenerate.py --output /tmp/claude-0/x151-regen-band_t_reference-out --jobs 4
+commit: 2198ab0f6d261ba2944e25626cf30530fae297bc; upstream 2198ab0f6d261ba2944e25626cf30530fae297bc
 clean tree: True
-cleverly 0.2.4 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 117, sha256 dca430a13a93ae947782cdcb46900cefd326085cb80418307493300e1b6629a9
+cleverly 0.2.10 from /tmp/claude-0/x151-regen-band_t_reference/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 ddd01b41a2314d27c9d13c7ec24f3283b54217ad76cb4d4b071f78e57d595e20
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-11-13T05:07:08+00:00
-note: resumed from /root/.cache/cleverly/runs/band-t-reference/c610a8c62db1, reused the Python phase
-finished: 2026-11-13T06:51:33+00:00
-wall seconds: 6265.6
-exit code: 0
+started: 2026-12-12T08:36:32+00:00
+note: resumed from /root/.cache/cleverly/runs/band-t-reference/74555883f228, reused the Python phase
+finished: 2026-12-12T08:41:36+00:00
+wall seconds: 303.7
+exit code: 1
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: 2d88046a4890b346ddffb8f829cee947b7f300cf099caeb63207ec43145b9fa8
-sha256 performance-tests.csv: a258be1b8c7d89b12266896694441c7c8be216aa59c258778392bbf9017e5907
-sha256 properties.csv: 555473feaae0d6d1b5d601b0b3e3922c7d8e191df4a0bd7c7ffaa6ada712f5bb
-sha256 property-replicates.parquet: b25125ecc4fec8858493ccba5cd34d1227c20f76d2c605b041c0d4f09466a2c3
-sha256 replicates.parquet: 7ad706ec969367e4cc9ec61730c817cbf1307e45aab55c483c0a64aebfb9ccc3
-sha256 summary.csv: 7520e54f3d5470dae54745ce6eebe99264139bcb4155f8a67e088dec9a921afb
-sha256 t-band-replicates.csv: b0983aab6a53bf4b56c0bacfeb05aa528c9e3f1678ae5fe5bda3b370d10de047
+sha256 manifest.json: 04a4aece03f4369846010297ce9f27e85127436caadf244c5a25f2757260c103
+sha256 performance-tests.csv: b6cd2da08e049ce674a72d455e0a337af6fe35a46a1c1b9bcd1248b3995b9e7f
+sha256 properties.csv: 0c6264dc1dcd18c93a142d4dea6331c476aca236a1aed7614ba8db53985940d1
+sha256 property-failure-accounting.csv: 2403169f6a95a0b0b1c5919df168994a1b76303f3257cc493e34ef7e3b23a6f6
+sha256 property-failure-witnesses.parquet: 511ff4e5783e9d0fe9baf6d873eee57780ac03196f91abf1ae18494bdec5135e
+sha256 property-failures.csv: eb29d4078161788f72059df08a8b130ca5f57d0ac1d402d79b07e2a66115141a
+sha256 property-replicates.parquet: 49661c96cf030d6f3c334258c37412576263dc8e7c7e0939556d6ea44e0732c5
+sha256 replicates.parquet: 503e2c8626033e021f0b04a98d11a3f3747e5d2215c09649b1a0a0ef187e8e45
+sha256 summary.csv: a463afe36314c5387a9230e1bcd6c92c5206e5c1c2122f3a63d44747edb9b1e3
+sha256 t-band-replicates.csv: 14e76dd9bcadcd3b08522505e6f19816a58e0b64ccf2d34f3996832f2343aa62
 
