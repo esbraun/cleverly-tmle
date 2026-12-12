@@ -1273,6 +1273,12 @@ class ParameterEstimate:
         The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
         under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
         estimates.
+    score_offset : float
+        The sample mean the curve carries by construction rather than through an unsolved
+        equation; :attr:`score` subtracts it. Zero except for a continuous dose's working-model
+        coefficients, whose curve reads the initial residual while the fluctuation solved its
+        score at the targeted one (:func:`msm_coefficients`). The ``"centered"`` rule, the only
+        one those coefficients use, takes the mean off the variance either way.
 
     Attributes
     ----------
@@ -1387,6 +1393,7 @@ class ParameterEstimate:
     floor_reason: str | None = None
     curve_t_reference: bool = False
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
+    score_offset: float = 0.0
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -2176,12 +2183,14 @@ class ParameterEstimate:
 
     @property
     def score(self) -> float:
-        """Mean of the influence curve.
+        """Mean of the influence curve, less :attr:`score_offset`.
 
         Targeting is supposed to drive this to zero; :mod:`cleverly.validation.score`
-        compares it against the standard error to decide whether it did.
+        compares it against the standard error to decide whether it did.  The offset is the
+        part of the mean the curve carries by construction, so what is left is the equation
+        the fluctuation solved.
         """
-        return float(np.mean(self.influence_curve))
+        return float(np.mean(self.influence_curve)) - self.score_offset
 
     def with_bootstrap(self, summary: BootstrapSummary) -> ParameterEstimate:
         """Return a copy with bootstrap inference attached.
@@ -2917,6 +2926,7 @@ def make_estimate(
     replicates: ReplicateWeights | None = None,
     refit: tuple[RefitCovariance, FloatArray, Sequence[int]] | None = None,
     partition: FoldPartition | None = None,
+    score_offset: float = 0.0,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -3029,6 +3039,8 @@ def make_estimate(
     partition : FoldPartition or None, default=None
         The validation partition of a ``"fold_evaluated"`` estimate, needed on a clustered fit
         and under the fold-centred form, and carried on the estimate. Only that rule takes it.
+    score_offset : float, default=0.0
+        The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
 
     Returns
     -------
@@ -3203,6 +3215,7 @@ def make_estimate(
         curve_t_reference=curve_t_reference,
         switched=switched,
         partition=partition,
+        score_offset=float(score_offset),
     )
 
 
@@ -3485,6 +3498,8 @@ def median_estimates(
             [np.asarray(parts[int(index)].influence_curve, dtype=float) for index in central],
             axis=0,
         )
+        # The curve is the central draws' average, so its mean by construction is too.
+        score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
         variance = _median_adjusted_variance(points, [part.variance for part in parts])
         out[name] = ParameterEstimate(
             name=name,
@@ -3507,6 +3522,7 @@ def median_estimates(
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),
             rule_widened=any(part.rule_widened for part in parts),
+            score_offset=score_offset,
             # Every draw shares one replicate design, so the median carries the record and
             # its contrasts, covariance and band read the replicate operator.
             replicate=parts[0].replicate,
@@ -3524,6 +3540,20 @@ def _expect(submodel: Submodel, group: str) -> None:
     """
     if submodel.group != group:
         raise ValueError(f"expected the {group!r} submodel; got {submodel.group!r}")
+
+
+def _initial_residual(
+    outcome: FloatArray, initial: FloatArray, observed: BoolArray | None
+) -> FloatArray:
+    """``Y - Qbar`` at the observed rows from an initial fit's predictions, zero elsewhere."""
+    y = np.asarray(outcome, dtype=float).reshape(-1)
+    q = np.asarray(initial, dtype=float).reshape(-1)
+    if q.shape != y.shape:
+        raise ValueError(f"the initial predictions have shape {q.shape}; expected {y.shape}")
+    residual = y - q
+    if observed is None:
+        return residual
+    return np.where(np.asarray(observed, dtype=bool), residual, 0.0)
 
 
 def _residual(outcome: FloatArray, targeted: InitialFit, observed: BoolArray | None) -> FloatArray:
@@ -3549,6 +3579,10 @@ class ArmMean(NamedTuple):
 
     psi: float
     influence_curve: FloatArray
+    #: The curve's sample mean by construction, which
+    #: :attr:`ParameterEstimate.score_offset` carries; zero but for a continuous dose's
+    #: working-model coefficients (:func:`msm_coefficients`).
+    offset: float = 0.0
 
 
 def natural_course_mean(
@@ -4364,6 +4398,7 @@ def msm_coefficients(
     link: str = "identity",
     *,
     arms: Sequence[float] | None = None,
+    initial: FloatArray | None = None,
 ) -> dict[float, ArmMean]:
     r"""A working model's coefficients and their influence curves, keyed by coefficient.
 
@@ -4432,6 +4467,19 @@ def msm_coefficients(
         The targeted arms ``design`` is keyed by, in order, when it covers only some of
         them: a continuous dose's coarse rule (:attr:`~cleverly.msm.MSMSet.coarse_arms`).
         ``None`` means every targeted arm.
+    initial : FloatArray or None
+        A continuous dose's initial outcome regression at the observed dose, on the scaled
+        outcome, as the fluctuation started from it: out of fold when cross-fitted, and
+        bounded as the logistic solver bounds it.  Given, the curve's residual is
+        :math:`Y - \bar Q` rather than :math:`Y - \bar Q^*`, with the node term still at
+        :math:`\bar Q^*`.  That term's sample mean is not zero, because the fluctuation solved
+        its score at :math:`\bar Q^*`; the ``"centered"`` variance rule, the only one a working
+        model's coefficients use, takes it off.  The weighted fluctuation moves the observed rows by
+        :math:`\epsilon^\top h\varphi(A)`, which is :math:`O(1)` under a misspecified
+        :math:`\bar Q`, and the targeted residual it leaves runs the standard error short of
+        the replicate spread (``docs/technical-reference/msm-projections.md``).  ``None`` keeps
+        the targeted residual: the arm MSMs, whose clever covariate is bounded by the arm
+        positivity floor.
 
     Both arrays are passed plainly rather than as a
     :class:`~cleverly.msm.MSMSet`, on the same terms as ``regimes`` and ``policies``: the
@@ -4458,7 +4506,10 @@ def msm_coefficients(
             f"the working model's weights must have shape {phi.shape[:2]}; got {h.shape}"
         )
 
-    residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+    if initial is None:
+        residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+    else:
+        residual = scaler.unscale_influence(_initial_residual(outcome, initial, observed))
     predictions = _raw_predictions(targeted, levels, scaler)
 
     spec = link_for(str(link))
@@ -4483,9 +4534,17 @@ def msm_coefficients(
     plugin = np.einsum("ijp,ij->ip", weighted_design, predictions - fitted)
     contribution = w[:, None] * (submodel.observed * residual[:, None] + plugin)
     influence = np.linalg.solve(fit.jacobian, contribution.T).T
+    # The part of the curve's mean that the initial residual puts there: the targeted
+    # residual's curve has mean zero once the fluctuation solved its score, so the score
+    # check reads the curve's mean less this, which is that equation (ParameterEstimate.score).
+    offsets = np.zeros(phi.shape[2], dtype=float)
+    if initial is not None:
+        targeted_residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+        shift = w[:, None] * submodel.observed * (residual - targeted_residual)[:, None]
+        offsets = np.linalg.solve(fit.jacobian, shift.mean(axis=0))
 
     return {
-        float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]))
+        float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]), float(offsets[j]))
         for j in range(phi.shape[2])
     }
 

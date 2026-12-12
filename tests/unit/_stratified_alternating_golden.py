@@ -5,8 +5,8 @@ stratified alternating targeting changed any source file.  Do not edit by hand. 
 binned conditional density (refined tail bins, the log-polygon reading), so the two entries that
 fit one, ``continuous_msm_identity`` and ``strata_shifts`` (``density_bins=6``), were regenerated
 with ``golden_summaries`` on the Fix-9 code; every other entry is unchanged.  X158-F6 fits the
-continuous MSM's fluctuation in weighted form, so ``continuous_msm_identity`` was regenerated
-again on that code.
+continuous MSM's fluctuation in weighted form and builds its curve from the initial-Q residual,
+so ``continuous_msm_identity`` was regenerated again on that code; its curve no longer sums to zero.
 """
 
 GOLDEN: dict[str, dict[str, float]] = {
@@ -28,13 +28,13 @@ GOLDEN: dict[str, dict[str, float]] = {
     },
     "continuous_msm_identity": {
         "msm[(intercept)]|psi": 1.7333466911141817,
-        "msm[(intercept)]|square": 2.4125393341068304,
-        "msm[(intercept)]|sum": 1.8204104890173767e-11,
-        "msm[(intercept)]|probe": 47.321353453260194,
+        "msm[(intercept)]|square": 2.5059261944772864,
+        "msm[(intercept)]|sum": 7.21535612273199,
+        "msm[(intercept)]|probe": 47.43216557600759,
         "msm[a]|psi": 1.1145513910323146,
-        "msm[a]|square": 8.148764330797395,
-        "msm[a]|sum": 7.922551503725117e-13,
-        "msm[a]|probe": -86.67211227669904,
+        "msm[a]|square": 8.889943276665903,
+        "msm[a]|sum": -107.02718710787016,
+        "msm[a]|probe": -82.5653447908087,
         "msm|epsilon0": 0.0021539829436775853,
         "msm|epsilon1": -0.07005001777593035,
     },

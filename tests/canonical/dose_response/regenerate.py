@@ -75,7 +75,10 @@ endpoint into ``passed``, which the driver gates, although the declaration said 
 row is never red.  That is an instrument defect, not a finding: every gated row and the
 targeting-gain clause (3.34 and 2.65 efficient SEs against a floor of 1.5) were green.  The
 module now marks diagnostic rows as never red, and the run is repeated in full under the new
-commit on the same seeds, as the route above prescribes.
+commit on the same seeds, as the route above prescribes.  The record was regenerated in full
+on the same seeds at ``58538bfa`` (Fix-9, the refined conditional density) and at ``d04af48c``
+(X158-F6: the weighted fluctuation with its vanishing score-weight cap and the initial-Q
+residual standard error); both runs passed every gate.
 
 The claim-boundary reading (the pointwise interval read against the unsmoothed curve at dose
 2.5) is reported from the ``binary`` rows and gates nothing; the properties module states its

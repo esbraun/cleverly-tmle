@@ -81,6 +81,9 @@ def one_draw(job):
         )
     table = result.to_frame()
     table.insert(0, "seed", seed)
+    table = table.rename(
+        columns={"psi": "estimate", "std_err": "std_error", "ci_lower": "lower", "ci_upper": "upper"}
+    )
     return table[["seed", "bandwidth", "dose", "estimate", "std_error", "lower", "upper", "kish"]]
 
 

@@ -604,15 +604,15 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "double_robustness/dose_logit",
             ],
             limits=[
-                "The interval is calibrated at n = 8,000: SE ratio 0.987 to 1.022, coverage "
-                "0.944 to 0.955 over the 8 MSM coefficients. At n = 2,000 the SE ratio is "
-                "0.958 to 1.02 and the coverage 0.936 to 0.958; the marginal and v2 slopes "
-                "read defect_suspect and the v1 slope and v2 intercept finite_sample. The key "
-                "holds no sample size, so a smaller fit also reads supported.",
+                "The interval is calibrated at n = 8,000: SE ratio 0.989 to 1.025, coverage "
+                "0.946 to 0.955 over the 8 MSM coefficients. At n = 2,000 (a reading, not "
+                "gated) the SE ratio is 0.968 to 1.025 and the coverage 0.942 to 0.958, and "
+                "every coefficient reads calibrated. The key holds no sample size, so a "
+                "smaller fit also reads supported.",
                 dose_learners,
                 "With the treatment model right and the outcome model wrong (n = 2,000) the "
                 "bias claim covers the MSM slopes: standardized bias -0.006 to 0.044, coverage "
-                "0.933 to 0.944. The intercepts are readings, with standardized bias -0.054 to "
+                "0.949 to 0.957. The intercepts are readings, with standardized bias -0.054 to "
                 "0.092. The v1 slope has no gated control, because the wrong outcome model is "
                 "nearly right in that stratum.",
             ],
@@ -632,16 +632,16 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "double_robustness/dose_identity",
             ],
             limits=[
-                "The interval is calibrated at n = 8,000: SE ratio 0.984 to 1.023, coverage "
-                "0.948 to 0.957 over the 8 MSM coefficients. At n = 2,000 the SE ratio is "
-                "0.959 to 1.02 and the coverage 0.941 to 0.959; the v2 slope reads "
-                "defect_suspect. The key holds no sample size, so a smaller fit also reads "
-                "supported.",
+                "The interval is calibrated at n = 8,000: SE ratio 0.985 to 1.025, coverage "
+                "0.948 to 0.958 over the 8 MSM coefficients. At n = 2,000 (a reading, not "
+                "gated) the SE ratio is 0.971 to 1.025 and the coverage 0.942 to 0.960, and "
+                "every coefficient reads calibrated. The key holds no sample size, so a "
+                "smaller fit also reads supported.",
                 dose_learners,
                 "With the treatment model right and the outcome model wrong (n = 2,000) the "
                 "bias claim covers the MSM slopes: standardized bias -0.019 to -0.006, coverage "
-                "0.944 to 0.957. The intercepts are readings, with standardized bias -0.019 to "
-                "0.009.",
+                "0.961 to 0.994, so the interval is conservative there. The intercepts are "
+                "readings, with standardized bias -0.019 to 0.009.",
             ],
         )
     )

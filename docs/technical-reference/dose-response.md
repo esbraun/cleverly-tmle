@@ -145,18 +145,85 @@ inputs are the canonical gradient and the second-order remainder above.
    The rule is `cleverly.dose_response.composite_rule` on the breaks
    `cleverly.dose_response.density_breaks` reads from the bin edges, the same helpers the
    continuous-dose working model integrates with ([MSM projections](msm-projections.md)).
-3. For each pair, fit one pooled one-dimensional fluctuation over all rows, with the out-of-fold
-   clever covariate $H(A, W) = w_{h,a_0}(A)/\hat g(A \mid W)$:
-   $\operatorname{logit} \bar Q^*(a, W) = \operatorname{logit} \bar Q(a, W) + \varepsilon H(a, W)$
-   on the scaled outcome (`fluctuation="logistic"`, the default), or
-   $\bar Q^* = \bar Q + \varepsilon H$ (`fluctuation="linear"`). No fluctuation is shared between
-   pairs.
+3. For each pair, fit one pooled one-dimensional weighted fluctuation over all rows, along the
+   kernel weight with the out-of-fold clever covariate $H(A, W) = w_{h,a_0}(A)/\hat g(A \mid W)$
+   as its score weight:
+   $\operatorname{logit} \bar Q^*(a, W) = \operatorname{logit} \bar Q(a, W) + \varepsilon\,
+   w_{h,a_0}(a)$ on the scaled outcome (`fluctuation="logistic"`, the default), or
+   $\bar Q^* = \bar Q + \varepsilon w_{h,a_0}$ (`fluctuation="linear"`), fitted with row weights
+   $1/\hat g(A \mid W)$ where $w_{h,a_0}(A) \ne 0$ and zero elsewhere. $\varepsilon$ solves
+   $P_n H(Y - \bar Q^*) = 0$, the efficient score. With strata each stratum has its own
+   $\varepsilon$. No fluctuation is shared between pairs. The score weight is $H$ after the
+   cap described below.
 4. Report $\hat\theta_h(a_0) = n^{-1}\sum_i \int_D w_{h,a_0}(a)\,\bar Q^*(a, W_i)\,da$ by the rule
    of step 2. The submodel is one function of $(a, W)$ read at the nodes, so the score equation
    $P_n D(\hat P^*) = 0$ holds once the fluctuation is solved. `result.scores` records each pair's
    score at its solution.
-5. Form each pair's Wald interval from its cross-fitted influence curve, and the band from the
-   stacked curves by the studentized max-$t$ multiplier bootstrap (`simultaneous_bands`).
+5. Form each pair's Wald interval from its cross-fitted influence curve
+   $H\{Y - \bar Q(A, W)\} + \int_D w_{h,a_0}\bar Q^*(\cdot, W) - \hat\theta_h(a_0)$, whose residual is
+   the initial out-of-fold regression's, and the band from the stacked curves by the studentized
+   max-$t$ multiplier bootstrap (`simultaneous_bands`).
+
+**Why the submodel moves along $w$.** In earlier releases the fluctuation moved along $H$ itself. A small
+fitted density then made $\varepsilon H$ reach hundreds on the logit scale at some nodes, the
+logistic map saturated there, and the plug-in moved by amounts no expansion in $\varepsilon$
+describes: at tail doses the point was pushed one way by 0.1 to 0.2 standard errors and spread
+more than its standard error. Along $w$ the shift at node $a_k$ is $\varepsilon w_{h,a_0}(a_k)$, the
+same for every row and bounded by $\lvert\varepsilon\rvert \max w$. On the logistic path the plug-in
+moves by at most $\lvert\varepsilon\rvert \int_D w^2 / 4$ from the initial one, and on
+the linear path the estimate is exactly a normalised one-step,
+
+$$
+\hat\theta = P_n \int_D w\,\bar Q(\cdot, W) + \Bigl(\int_D w^2\Bigr)
+\frac{P_n H(Y - \bar Q)}{P_n w(A)^2/\hat g(A \mid W)}.
+$$
+
+`tests/unit/test_dose_response_fluctuation.py` checks both, the score, the per-stratum scores and
+the shift. **This project's lemma, not a cited theorem:** the expansion of the plug-in in
+$\varepsilon$ then holds at every order, because each row term is $w^k H$, whose variance is at
+most $(\max w)^{2k} E H^2$, so the CV-TMLE argument above needs, in place of $1/\hat g$ bounded,
+a cross-fitted $\hat g$ with $P_n w^2/\hat g$ bounded in probability and the product rate of the
+remainder.
+
+**Why one row's score weight is capped.** On the linear path $\varepsilon$ is a ratio of means
+over rows, so a single row with a fitted density far too small sets it: with $H_i$ in the thousands,
+$\varepsilon \approx (Y_i - \bar Q_i)/w(A_i)$, and that one residual moves the point by many standard
+errors. The node Kish size does not see such a row, because it averages the density over the
+nodes. In the npcausal dose-response study about one replicate in a hundred had one, and the
+uncapped intervals there missed. So before solving, each pair and stratum takes its rows by
+$\lvert H \rvert$, largest first, with $s_i = \omega_i H_i^2$; a row is an outlier when $s_i$
+exceeds the sum of $s$ over all smaller rows, the scan stops at the first row that is not, and
+every outlier's $\lvert H \rvert$ is clipped to that row's, sign kept
+(`cleverly.dose_response.cap_score_weight`). The score and the influence curve both read the
+clipped weight, and `capped_rows` reports how many rows were clipped. When $E H^2$ is finite,
+$\max_i H_i^2/\sum_j H_j^2 \to 0$, so the cap binds with probability tending to zero and the
+asymptotics are those of the uncapped estimator. The remainder it drops is $o(n^{-1/2})$ in mean,
+so double robustness in $\bar Q$ is kept. The binding rate falls slowly where $H$ is
+heavy-tailed, with $E H^2$ finite but higher moments infinite: in the floor-60 acceptance study's
+laws it clipped one or two rows in about one supported fit in ten with node Kish below 100, and
+at one tail pair on 19, 13 and 9 of 150 seeds at $n$ = 1,000, 2,000 and 4,000. It binds with the
+true density too. Where it bound it moved the point by a median 0.24 standard errors, toward the
+truth, lowered the RMSE by 9-26% in every cell, and changed the standard error by a median 7%,
+with coverage unchanged (16 fits gained, 11 lost, over 1,095 paired fits). A fixed quantile cap
+would instead clip on every fit and leave a bias $E[(H - H_c)(\bar Q_0 - \bar Q)]$ at every $n$.
+When the cap binds the interval keeps its `influence_curve` label: the limit law is the uncapped
+one, and paired against the uncapped fits coverage is unchanged and the RMSE lower.
+
+The rule catches one row that dominates every smaller row, or a chain of such rows. It does not
+catch two bad rows of about the same size, whose $\omega H^2$ differ by less than the ordinary
+rows' sum: the larger does not outweigh the other plus the rest, so neither is clipped. Rows are ordered by $\lvert H \rvert$ and judged
+by $\omega H^2$, so under survey weights a row with the largest $\lvert H \rvert$ and a small
+weight stops the scan above a dominating row with a larger weight. In a cell of two carrying rows
+the larger is always clipped to the smaller; such a cell is far below the support floor.
+
+**Why the variance uses the initial residual.** The targeted residuals $Y - \bar Q^*$ are fitted
+values of a one-parameter regression whose weights concentrate on the rows with a small density,
+so they run low exactly where those rows decide the variance. The initial out-of-fold residual
+has no such fitting bias. It is centred, $P_n H(Y - \bar Q)$ being taken off, so the curve has
+mean zero. When $\bar Q$ is consistent the two residuals give the same asymptotic variance; when it
+is not they estimate different variances, and neither is claimed conservative. In the coverage
+pilots the initial residual's interval covered 0.02 to 0.08 more at low node Kish than the
+targeted one.
 
 The fit repeats steps 4 and 5 with twice the nodes and records the largest change relative to a
 pair's standard error as `result.quadrature_shift`. It adds a note to `result.warnings` when that
@@ -230,18 +297,32 @@ columns.
 | field | meaning |
 | --- | --- |
 | `rows` | rows whose observed dose gets a nonzero weight |
-| `kish` | the Kish effective size of the clever covariate, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, without observation weights |
+| `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ rows, without observation weights (`cleverly.dose_response.node_kish`). The label reads it |
+| `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic, before the cap |
 | `min_density` | the smallest fitted density over the loaded observed doses and the pair's nodes |
-| `max_covariate` | the largest $\lvert H_i \rvert$ |
-| `below_floor` | whether `kish` is below `DoseResponse.support_floor` (default 50) |
+| `max_covariate` | the largest $\lvert H_i \rvert$, before the cap |
+| `capped_rows` | rows whose score weight the cap clipped |
+| `below_floor` | whether `kish`, or `rows`, is below `DoseResponse.support_floor` (default 60) |
 
 A pair below the floor keeps its interval and its place in the band, and its estimate carries the
 inference status `low_dose_support_plugin`, and the fit warns with `DataWarning`. The label says
-that the normal approximation behind the interval rests on few effective rows. The default floor
-is provisional, and the label is not a validated screen.
+that the normal approximation behind the interval rests on few effective rows.
+
+The node Kish size is the population Kish size $n (E\lvert H \rvert)^2 / E H^2$ written as
+integrals over the dose interval, so it reads the fitted density at the quadrature nodes. The
+sample Kish size of $H$ runs high under a heavy-tailed $H$, because a sample rarely holds the rows
+that set $E H^2$; the coverage pilots found tail pairs whose sample Kish sat far above the floor while their
+intervals under-covered. The node Kish reads only the fitted density, which can promise rows the
+sample lacks, so a pair whose window loads fewer rows than the floor is below it too. The default floor of 60 is the smallest floor a
+band rule on the coverage pilots did not reject, and an acceptance study on fresh seeds accepted it:
+in nine simulated configurations and 60,000 fits, no node-Kish band at or above 60 covered less
+than 0.93 beyond its Bonferroni margin, and the fits in [60, 120) pooled covered 0.936. Just above the floor, on
+heavy-tailed laws at node Kish 60 to 80, the interval covers about 0.925 to 0.94, with the misses
+in the lower tail: the Wald interval is symmetric and the estimate's
+distribution is skewed there.
 
 In the
-[dose-response pilot](method-evidence/dose-response.md#sizing) the Kish size did not separate the
+[dose-response pilot](method-evidence/dose-response.md#sizing) the sample Kish size, which the label read then, did not separate the
 intervals that under-cover: an unlabelled stratified pair with a mean Kish size of 69 covered
 0.908 at n = 4,000, and at the tail pair a larger Kish size came with a smaller reported SE and no
 smaller error. The registered run repeats both readings. The stratified pair at n = 8,000 (mean
@@ -309,7 +390,8 @@ refits, so a saved fit answers them too.
 - `support()` returns a `DoseResponseSupportReport`: the `pair_support` records, the floor, the
   number of pairs below it and the quadrature shift. Its row reads `completed`, or `warning`
   when some pair is below the floor, naming the pairs that carry the experimental
-  `low_dose_support_plugin` interval. It never reads `passed`, because the floor is provisional
+  `low_dose_support_plugin` interval. It never reads `passed`, because the floor bounds a label measured on
+  simulated laws, not a positivity test of the sample
   ([X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor)).
 - `score_equations()` returns a `DoseResponseScoreReport`: each pair's mean fluctuation score at
   its solution, on the scaled outcome, against the package's score threshold, read with each
@@ -355,12 +437,11 @@ checks each row, the score scale and the out-of-fold source of the outcome recor
 | a declared support that cuts one or two pairs' kernels names exactly those pairs; a covering support changes nothing | `::test_a_support_that_cuts_a_kernel_is_refused_before_any_learner`, `::test_a_covering_support_changes_nothing` |
 
 The [registered study](method-evidence/dose-response.md) passes every gate: 27 primary rows
-(lowest coverage 0.9207, worst standardized bias 0.030) and 7 property cells, including the band's
+(lowest coverage 0.9273, worst standardized bias 0.029) and 7 property cells, including the band's
 joint coverage, exact-efficiency calibration and the targeting gain. It has no comparator.
 A [separate study](method-evidence/dose-response-npcausal.md) pairs `DoseResponseTMLE` with
 npcausal `ctseff` on a law where the curve is a line, so both smoothed curves equal it. Its
 [validation grid row](method-evidence/validation-grid.md) and
 [results](method-evidence/dose-response-npcausal.md#results-of-the-declared-run) give the paired
-verdicts. One pair is red under `reporting`: at bandwidth 2 and dose 3.5 it is equivalent on its
-complete cases and unaccounted under the worst case of the failure accounting, owned by
-`X93-failure-worst-case` ([red cells](method-evidence/red-cells.md)).
+verdicts. All six pairs conclude equivalent, each surviving the worst case of the failure
+accounting for the six replications `ctseff` failed.
