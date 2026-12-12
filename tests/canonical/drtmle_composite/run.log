@@ -1,22 +1,23 @@
 === composite-missing-drtmle declared run
-command: 'C:\Users\erics\Documents\Projects\cleverly-tmle-beta-x23\.venv\Scripts\python.exe' 'C:\Users\erics\Documents\Projects\cleverly-tmle-beta-x23\tests\canonical\drtmle_composite\regenerate.py' --output C:/Users/erics/Documents/Projects/x23-run --jobs 16
-commit: c6dc7a936801c703c85a5a56dd80407b209c2bac; upstream c6dc7a936801c703c85a5a56dd80407b209c2bac
+command: 'C:\Users\erics\x151-regen\x151-regen-drtmle_composite-r4\.venv\Scripts\python.exe' 'C:\Users\erics\x151-regen\x151-regen-drtmle_composite-r4\tests\canonical\drtmle_composite\regenerate.py' --output C:/Users/erics/x151-regen/x151-regen-drtmle_composite-r4-out --jobs 16
+commit: daf64b25564789555bce9b1fef1b4aead84dd2be; upstream daf64b25564789555bce9b1fef1b4aead84dd2be
 clean tree: True
-cleverly 0.1.2 from C:\Users\erics\Documents\Projects\cleverly-tmle-beta-x23\src\cleverly\__init__.py
-python 3.13.7; numpy 2.5.3; scipy 1.18.1; pandas 3.0.6; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 130, sha256 02442616648e069a8be69029a4cb1de94317308e3c852f6f46e6834df53d5f62
+cleverly 0.2.10 from C:\Users\erics\x151-regen\x151-regen-drtmle_composite-r4\src\cleverly\__init__.py
+python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 116, sha256 801d4edbf6600801c834813cada1a270c7c36d44a0523b5e2c8a7e2fa7de2ab6
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 16
-started: 2026-10-03T13:29:40+00:00
-finished: 2026-10-03T14:16:20+00:00
-wall seconds: 2799.8
+started: 2026-12-11T23:13:01+00:00
+note: resumed from /cache/composite-missing-drtmle/c415b167b865/run_study__reference-results, reused 0 groups
+finished: 2026-12-12T00:01:48+00:00
+wall seconds: 2926.7
 exit code: 0
-sha256 equivalence.csv: 8dd3ba2d94d6af54f9988c76481387d399f0d8251e29887b3b6bf40b47a7321f
+sha256 equivalence.csv: f4a17d937d9f0731f9c9abf30ce80d5a62587c09e42a496da1c132e3fa4eebb0
 sha256 fit-exits.csv: 1d5a2529b965a610dad0fca58e5a1589df2da8549e9f1f23d6d5d3ffd8102ae5
-sha256 manifest.json: db7753e50181ee37e3ec7f8f1c135c46fe4baecf0d043a12795ae610e1dbc935
-sha256 performance-tests.csv: 6c683138a759d2d98305e02ce80de737d2f38a3011bacaf76dd48b0fcd2f29dd
-sha256 properties.csv: 246767a404794284fc391ff40f91cf4b840d223b7ac1c6f0b97c54f71dce7d22
-sha256 property-replicates.csv.gz: 3871ebd32c66496cc19bd4a796043bb6749f43d0807af6c22c809c4c20233188
-sha256 replicates.csv.gz: ec566b9aa8fafaa1283a9d8cf54e376b408898078a17aabeb330e2ce85ea83a8
-sha256 summary.csv: 363cc53e2490837d7c37f849947d6deec2a0c40a159a49913c85d8115b5b78e1
+sha256 manifest.json: f5ccd1b6e6bd69327232ed52af04570073cb47f8b86f9214b953e3ca183b0ac8
+sha256 performance-tests.csv: 9b375d492a52e4da459aba05c48b19df88e0a4eb5cfeffc760f6c0608a4dcd28
+sha256 properties.csv: 3a9cc091d3c4512f810789ff44b015714209c3894df220ab0f792bb2b94a8b29
+sha256 property-replicates.parquet: 7729d2b4ad300956ff38e4ef97c436f658df04ac45a514ace6851b4602d1a8b1
+sha256 replicates.parquet: 9e6c119e019fb11cbe5b12a654bf48544c9b4aec32ec4e7256800a046dfc7c4d
+sha256 summary.csv: 76bf6522604b60680a388a1618c241b811ded070bf71c4caa9fd25dea7a534ce
 
