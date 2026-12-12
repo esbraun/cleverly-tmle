@@ -4278,8 +4278,9 @@ a learner recursion. It runs its own guard with the same budget and the same ref
 predictions and their cumulative products, the targeted hazard state and the targeting inputs,
 each $n \times T$ per treatment level. The search keeps such a position only while it can still
 read it: the latest accepted one, the best of the pass in progress and the one being scored. The
-selected full-data position of each arm and horizon is kept until the end. The pooled censoring
-fits never build the stacked design. They read it one block of rows at a time beside four doubles
+selected full-data position of each arm and horizon is kept until the end.
+
+The pooled censoring fits never build the stacked design. They read it one block of rows at a time beside four doubles
 per stacked row (target, weights, linear predictor and mean), and their cached fits keep only
 coefficients. With $n$ units, $T$ nodes, $w$ baseline columns, $a$ static arms, $h$ horizons and
 $s$ stacked censoring rows, the prediction is
