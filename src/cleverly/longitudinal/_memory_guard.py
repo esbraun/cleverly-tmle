@@ -390,8 +390,9 @@ RANGE_FIELDS: dict[str, Callable[[FitCounts], int]] = {
 #     were refitted on the row-blocked separable walk (X137 part 3).
 # WORKER_BYTES: a started loky worker's idle resident set (213 to 238 MiB measured).
 # HELPER_BYTES: loky's two helper processes (14 and 39 MiB measured).
-# WORKER_SHARE: per family, ``(F, w, m)`` at each measured fold count: the share of a draw a
-#     fold worker holds, and the multiple of a draw the parent holds.
+# WORKER_SHARE: per family, ``(F, w, m, c)`` at each measured fold count: the share of a draw a
+#     fold worker holds, the multiple of a draw the parent holds, and a fixed term in bytes that
+#     does not grow with the draw (X157-F7; zero for every family but ``ipsi`` and ``sdr``).
 # FITTED: per family, ``(low, high)`` of every field of :data:`RANGE_FIELDS` over the fitted
 #     cells.
 # EXTENSIONS: per family, one ``(fields that leave the fitted bounds, the largest value of
@@ -538,20 +539,30 @@ CONSTANTS: dict[str, dict[str, float]] = {
 }
 WORKER_BYTES = 251658240
 HELPER_BYTES = 67108864
-WORKER_SHARE: dict[str, tuple[tuple[int, float, float], ...]] = {
-    "hazard_backward": ((10, 0.12, 1.2),),
-    "hazard_one_node": ((10, 0.06, 1.07),),
-    "hazard_paths": ((10, 0.09, 1.2),),
-    "hazard_separable": ((10, 0.02, 1.09),),
-    "ipsi": ((3, 0.81, 1.92), (5, 0.85, 1.47), (10, 1.39, 1.96), (20, 0.94, 2.46)),
-    "ltmle": ((10, 0.39, 1.54),),
-    "ltmle_continuous": ((10, 0.8, 1.0),),
-    "ltmle_continuous_classifier": ((10, 0.01, 1.15),),
-    "ltmle_continuous_index": ((10, 0.49, 1.0),),
-    "sdr": ((3, 0.68, 2.1), (5, 0.85, 1.71), (10, 1.52, 2.22), (20, 1.81, 2.67)),
-    "sdr_continuous": ((10, 0.68, 1.61),),
-    "sdr_continuous_classifier": ((10, 0.75, 3.11),),
-    "sdr_continuous_index": ((10, 0.16, 1.15),),
+WORKER_SHARE: dict[str, tuple[tuple[int, float, float, float], ...]] = {
+    "hazard_backward": ((10, 0.12, 1.2, 0.0),),
+    "hazard_one_node": ((10, 0.06, 1.07, 0.0),),
+    "hazard_paths": ((10, 0.09, 1.2, 0.0),),
+    "hazard_separable": ((10, 0.02, 1.09, 0.0),),
+    "ipsi": (
+        (3, 0.388, 1.497, 0.0),
+        (5, 0.557, 1.0, 106954752.0),
+        (10, 0.7, 1.0, 475004928.0),
+        (20, 1.083, 1.0, 762314752.0),
+    ),
+    "ltmle": ((10, 0.39, 1.54, 0.0),),
+    "ltmle_continuous": ((10, 0.8, 1.0, 0.0),),
+    "ltmle_continuous_classifier": ((10, 0.01, 1.15, 0.0),),
+    "ltmle_continuous_index": ((10, 0.49, 1.0, 0.0),),
+    "sdr": (
+        (3, 0.186, 1.715, 0.0),
+        (5, 0.172, 2.42, 0.0),
+        (10, 0.603, 1.0, 376438784.0),
+        (20, 0.254, 5.303, 0.0),
+    ),
+    "sdr_continuous": ((10, 0.68, 1.61, 0.0),),
+    "sdr_continuous_classifier": ((10, 0.75, 3.11, 0.0),),
+    "sdr_continuous_index": ((10, 0.16, 1.15, 0.0),),
 }
 FITTED: dict[str, dict[str, tuple[int, int]]] = {
     "hazard_backward": {
@@ -1283,8 +1294,8 @@ JOINT_RANGE: dict[str, tuple[int, int]] = {
 }
 
 
-def share(family: str, folds: int) -> tuple[float, float]:
-    """The worker share ``w`` and the parent multiple ``m`` of a family at ``folds`` folds.
+def share(family: str, folds: int) -> tuple[float, float, float]:
+    """The worker share ``w``, the parent multiple ``m`` and the fixed term ``c`` at ``folds``.
 
     Linear between the measured fold counts of :data:`WORKER_SHARE` and flat below the first.
     Above the last, a family measured at several fold counts follows its last segment's slope,
@@ -1300,21 +1311,23 @@ def share(family: str, folds: int) -> tuple[float, float]:
     Returns
     -------
     tuple of float
-        ``(w, m)``.
+        ``(w, m, c)``, ``c`` in bytes.
     """
     points = WORKER_SHARE[family]
     measured = [point[0] for point in points]
     if len(points) > 1 and folds > measured[-1]:
-        (f0, w0, m0), (f1, w1, m1) = points[-2], points[-1]
-        step = (folds - f1) / (f1 - f0)
-        return (
-            max(max(point[1] for point in points), w1 + (w1 - w0) * step),
-            max(max(point[2] for point in points), m1 + (m1 - m0) * step),
+        before, last = points[-2], points[-1]
+        step = (folds - last[0]) / (last[0] - before[0])
+        w, m, c = (
+            max(
+                max(point[i] for point in points),
+                last[i] + (last[i] - before[i]) * step,
+            )
+            for i in (1, 2, 3)
         )
-    return (
-        float(np.interp(folds, measured, [point[1] for point in points])),
-        float(np.interp(folds, measured, [point[2] for point in points])),
-    )
+        return w, m, c
+    w, m, c = (float(np.interp(folds, measured, [point[i] for point in points])) for i in (1, 2, 3))
+    return w, m, c
 
 
 def draw_bytes(counts: FitCounts) -> float:
@@ -1803,12 +1816,14 @@ def predict(counts: FitCounts) -> Prediction:
     ``repeats`` draws are kept.  At one worker a bootstrap replicate lives beside the kept
     result.  At ``j > 1`` workers the larger of two terms runs on top: the fold fan-out, when
     there are several folds, and the parallel replicates, when there is a bootstrap.  loky
-    starts all ``j`` workers on the first parallel submit, whatever the number of tasks, so
-    both count ``j`` worker baselines (:data:`WORKER_BYTES`) and the helper processes
-    (:data:`HELPER_BYTES`).  The simultaneous band (:func:`band_bytes`) adds once.  A pooled
-    fit's stacks (:func:`pooled_bytes`) end before its recursion, so a draw peaks at the larger
-    of the two: the kept draws are ``max(repeats * draw, (repeats - 1) * draw + pooled)``, and
-    a worker or a replicate, which rebuilds the stacks, counts ``max(draw, pooled)``.
+    starts all ``j`` workers on the first parallel submit, whatever the number of tasks, so both
+    count ``j`` worker baselines (:data:`WORKER_BYTES`) and the helper processes
+    (:data:`HELPER_BYTES`).  The fold fan-out is ``(m - 1) * draw + min(j, F) * w * draw + c``
+    on top of those, with :func:`share`'s ``(w, m, c)`` at the fit's fold count ``F``.  The
+    simultaneous band (:func:`band_bytes`) adds once.  A pooled fit's stacks
+    (:func:`pooled_bytes`) end before its recursion, so a draw peaks at the larger of the two:
+    the kept draws are ``max(repeats * draw, (repeats - 1) * draw + pooled)``, and a worker or a
+    replicate, which rebuilds the stacks, counts ``max(draw, pooled)``.
 
     A joint learner (:class:`JointCounts`) fits its networks before the recursion, so the call
     peaks at the larger of two phases: the joint phase, ``(repeats - 1) * draw`` plus
@@ -1834,8 +1849,8 @@ def predict(counts: FitCounts) -> Prediction:
     started = jobs * WORKER_BYTES + HELPER_BYTES
     workers = 0.0
     if jobs > 1 and counts.folds > 1:
-        w, m = share(counts.family, counts.folds)
-        workers = (m - 1.0) * whole + min(jobs, counts.folds) * w * whole + started
+        w, m, c = share(counts.family, counts.folds)
+        workers = (m - 1.0) * whole + min(jobs, counts.folds) * w * whole + c + started
     # Bootstrap replicates and replicate-weight refits are both whole draws refitted in
     # parallel, and a replicate design refuses the bootstrap, so at most one is nonzero.
     replicates = max(counts.bootstrap, counts.refits)

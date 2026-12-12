@@ -4037,13 +4037,16 @@ only the cells left out of the fit. The fitted cells ran with GLM, logistic and 
 draw, no bootstrap, no censoring and one worker. Cells the unpenalized GLM refused as singular were
 refitted with a least-squares outcome regression on the same counts.
 
-The worker share and the parent multiple, measured in a fresh process per case on cold workers at
-20,000 units and on warm workers at 100,000, with the larger figure taken:
+The worker share $w$ and the parent multiple $m$ are multiples of the draw; $c$ is a fixed term
+that does not grow with the draw, in MiB here and zero for every family but `sdr` and `ipsi`. The
+other families' points were measured in a fresh process per case on cold workers at 20,000 units
+and on warm workers at 100,000, with the larger figure taken. The `sdr` and `ipsi` points were
+refitted by X157-F7 (below):
 
-| family | $(F, w, m)$ |
+| family | $(F, w, m, c)$ |
 | --- | --- |
-| `sdr` | (3, 0.68, 2.10), (5, 0.85, 1.71), (10, 1.52, 2.22), (20, 1.81, 2.67) |
-| `ipsi` | (3, 0.81, 1.92), (5, 0.85, 1.47), (10, 1.39, 1.96), (20, 0.94, 2.46) |
+| `sdr` | (3, 0.186, 1.715, 0), (5, 0.172, 2.420, 0), (10, 0.603, 1.000, 359), (20, 0.254, 5.303, 0) |
+| `ipsi` | (3, 0.388, 1.497, 0), (5, 0.557, 1.000, 102), (10, 0.700, 1.000, 453), (20, 1.083, 1.000, 727) |
 | `ltmle` | 0.39, 1.54 at every $F$ |
 | `ltmle_continuous` | 0.80, 1.00 at every $F$ |
 | `sdr_continuous` | 0.68, 1.61 at every $F$ (measured at 10) |
@@ -4056,9 +4059,22 @@ The worker share and the parent multiple, measured in a fresh process per case o
 | `hazard_paths` | 0.09, 1.20 at every $F$ |
 | `hazard_separable` | 0.02, 1.09 at every $F$ (measured at 10) |
 
-Between measured fold counts $w$ and $m$ are linear, and below the first they are flat. Above 20
-folds `sdr` and `ipsi` follow their last segment's slope, never below the largest measured value.
-The $w$ and $m$ form, and the two process constants, were chosen after the worker runs were seen.
+Between measured fold counts $w$, $m$ and $c$ are linear, and below the first they are flat. Above
+20 folds `sdr` and `ipsi` follow their last segment's slope, never below the largest measured
+value. The $w$ and $m$ form, and the two process constants, were chosen after the worker runs were
+seen.
+
+A pure per-draw share took up the fixed part of a worker's memory at 20,000 units and then scaled
+it with the draw, so the earlier `ipsi` and `sdr` points over-predicted by about 3.4 times at
+100,000 units and two workers (audit finding X157-F7). The refit
+(`tests/diagnostics/x106_j2d_memory/x157/fit/fitshare.py`, whose last output line the points are)
+solves a linear program per family and fold count over every parallel run of those families: the
+X157 cold runs on current code at 20,000 to 200,000 units, the X106 J2d rev 9 cold runs that ran
+before X137 part 2a cut these families' memory and were not measured again, and drift rows that
+hold the current runs at the archived shapes to the largest environment ratio between November's
+runs and the same pre-X137 code run today. Each row is held to at least 1.29 times its footprint and
+to its proportional-set-size rise, each shape measured at two sizes to the growth it showed, and
+within that the program minimizes the largest ratio, then $c$, then $m$, then $w$.
 
 ### Pooled hazards in the guard
 
@@ -4330,9 +4346,19 @@ fixed buffer dominates: 5.02 and 4.08 at 2,000 units (outside that family's rang
 Because the largest reading without the band is 3.50, the refusal states: "At one worker it can
 exceed the true peak by up to 3.5 times, more on fits under about 20 MiB with the simultaneous band
 on, and more with n_jobs > 1 or a liblinear treatment learner." Over the 92 parallel runs in a fresh process (2,000 to 100,000 units,
-two and four workers, 2 to 20 folds, and parallel bootstraps) the prediction reads 1.29 to 1.94
+two and four workers, 2 to 20 folds, and parallel bootstraps) the J2d rev 9 prediction read 1.29 to 1.94
 times the measured resident footprint of the parent and every worker. The lowest, 1.29 to 1.30, are
 `SDR` and `IPSI` at 5,000 units and 7 to 10 folds (`rev9/coldterm.out`).
+
+Those readings are of the J2d rev 9 points, which X157-F7 replaced for `SDR` and `IPSI`. Over the 96
+parallel `IPSI` and `SDR` rows the refit covers (67 on current code, 26 archived rev 9 rows and 3
+drift rows), the prediction reads 1.29 to 2.24 times the measured resident footprint, at the shapes
+the refit fitted and checked (`x157/fit/fit.out`). Every measured fold count of both families has a
+row at 1.29, where the floor binds: 6 archived rev 9 rows and 3 current-code `IPSI` rows at 100,000
+units. The highest, 2.24, is the linearity check at 200,000 units, above the fitted range, which is
+held to the floor but not to the sharpness objective; the audit cell, `IPSI` at 10 folds and 100,000
+units, reads 1.80 to 1.97. The archived rows ran on code that used more memory than today's, so
+their ratios understate how far today's fits sit above the floor.
 
 A learned regimen at $K$ nodes counts each of its $2^K$ branch plans as a full recursion, with no
 simultaneous band, which it never builds. The count is an upper bound that over-predicts by more
