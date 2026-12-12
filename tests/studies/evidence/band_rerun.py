@@ -201,9 +201,9 @@ POST_FLIP = {
 #: made; :func:`regenerated_findings` holds each entry to its committed manifest.
 REGENERATED = {
     "dose-response": (
-        "58538bfa7ce7a5395afa2137aa447db1b707e81e",
-        "Fix-9: regenerated in full on the refined conditional density, whose bin edges and "
-        "log-linear read move every fit",
+        "d04af48c35f5f27587d864a1c52791e950df2aec",
+        "X158-F6: regenerated in full on the weighted fluctuation, the initial-Q residual "
+        "standard error and the vanishing score-weight cap, which move every fit",
     ),
     "longitudinal-mtp": (
         "58538bfa7ce7a5395afa2137aa447db1b707e81e",

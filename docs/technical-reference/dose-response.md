@@ -437,7 +437,7 @@ checks each row, the score scale and the out-of-fold source of the outcome recor
 | a declared support that cuts one or two pairs' kernels names exactly those pairs; a covering support changes nothing | `::test_a_support_that_cuts_a_kernel_is_refused_before_any_learner`, `::test_a_covering_support_changes_nothing` |
 
 The [registered study](method-evidence/dose-response.md) passes every gate: 27 primary rows
-(lowest coverage 0.9207, worst standardized bias 0.030) and 7 property cells, including the band's
+(lowest coverage 0.9273, worst standardized bias 0.029) and 7 property cells, including the band's
 joint coverage, exact-efficiency calibration and the targeting gain. It has no comparator.
 A [separate study](method-evidence/dose-response-npcausal.md) pairs `DoseResponseTMLE` with
 npcausal `ctseff` on a law where the curve is a line, so both smoothed curves equal it. Its
