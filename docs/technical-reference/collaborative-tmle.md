@@ -602,6 +602,13 @@ on solves; at $n = 10{,}000$, at least 18.8 to 22.8 hours per horizon. These pro
 solve measured at $w \le 20$, which grew linearly in $n$, so they are floors. Naming fewer
 `horizons` cuts the cost linearly.
 
+**Memory.** Before it fits any model, the fit predicts the peak of its search and stops with an
+error when that is more than `max_memory_bytes=` or, without it, the memory the machine has free.
+The pooled $\hat g_2$ fits never build the stacked person-time design: they read it one block of
+rows at a time, so the stack costs four doubles per row.
+[The collaborative selection in the guard](longitudinal-tmle.md#the-collaborative-selection-in-the-guard)
+gives the prediction and its calibration.
+
 **Positivity.** The at-risk positivity check of
 [the longitudinal page](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) reads the full-set candidate,
 $\hat g_1$ on every $W$ and $\hat g_2$ on $\{A\} \cup W$, built from the cached fits. Positivity

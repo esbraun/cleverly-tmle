@@ -1546,8 +1546,9 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     """
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
-        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI and "
-        "SurvivalDRTMLE fits, of the continuous-time TMLE and of a continuous-dose MSM "
+        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
+        "SurvivalDRTMLE and SurvivalCTMLE fits, of the continuous-time TMLE and of a "
+        "continuous-dose MSM "
         "(TMLE(msm=...) with doses=). "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
@@ -2423,8 +2424,6 @@ default="greedy"
         """
         if longitudinal:
             kwargs = TMLEMethod.estimator_kwargs(self, longitudinal=True)
-            _refuse_unguarded_memory(self, "SurvivalCTMLE")
-            del kwargs["max_memory_bytes"]
             if self.models.survival_model is None:
                 kwargs["survival_model"] = "hazard"
             if self.inference.simultaneous is None:

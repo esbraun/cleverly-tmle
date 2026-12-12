@@ -479,6 +479,7 @@ def test_the_mechanisms_rebuilt_from_cached_fits_equal_the_cached_predictions(
     trains: list[tuple[str, Any]] = [("full", None), ("cv1", _fold_train(selector, 1))]
     trains.append(("crafted", all_censored))
     seen_all_censored = False
+    worst = 0.0
     for branch, train in trains:
         for g1 in ((), ("W1",), ("W1", "W3")):
             got = m.treatment(branch, train, g1)
@@ -490,7 +491,14 @@ def test_the_mechanisms_rebuilt_from_cached_fits_equal_the_cached_predictions(
         for g2 in ((), ("A",), ("A", "W3"), ("W1", "W2", "W3")):
             kept = m.retention(branch, train, g2)
             expected = _reference_retention(m, branch, train, g2)
-            assert kept.retention.tobytes() == expected[0].tobytes()
+            # The reference solves the stacked design in one piece; the engine streams it in
+            # row blocks (X169-F2), so the two Newton solves agree to rounding, not to the bit.
+            np.testing.assert_allclose(kept.retention, expected[0], rtol=0, atol=1e-11)
             assert (kept.converged, kept.dropped, kept.held) == expected[1:]
+            # A second call rebuilds from the cached fits and is the same to the bit.
+            again = m.retention(branch, train, g2).retention
+            assert again.tobytes() == kept.retention.tobytes()
+            worst = max(worst, float(np.max(np.abs(kept.retention - expected[0]))))
             seen_all_censored |= any(kind == module.ALL_CENSORED for _, _, kind in kept.held)
     assert seen_all_censored, "the crafted mask must hold a node at the all-censored retention"
+    assert worst < 1e-11
