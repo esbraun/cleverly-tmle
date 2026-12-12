@@ -124,7 +124,12 @@ One outer split is drawn on the full panel and shared by every node. For each de
 2. **The working-model fit.** The shipped pooled MSM pass (`LTMLE(cells, msm=MSM(...))`) runs on the
    sub-panel with the cells and design above, the weight $w_t$ in both blocks, and the outer split
    restricted to the sub-panel rows. Its observation weights are the fit's own. The fit is kept as
-   `result.node_fit(t)`, and `result.node_fits` holds them all in node order.
+   `result.node_fit(t)`, and `result.node_fits` holds them all in node order. The sub-panel's
+   baseline is a full-history design, so the fit keeps one node's sub-panel alive at a time and the
+   result keeps none: reading a node fit rebuilds its sub-panel from the parent panel, bit for bit
+   the one it was fitted on. The fit is not slower for it (about 110 s against 270 s at 100,000
+   rows and 100 covariates); the reports that read a sub-panel pay the rebuilds instead, about
+   seven per node in one `assess()` call.
 3. **The coefficients.** From the targeted first-node values $\bar Q^{*c}_1$ of each cell
    (`cell_terms`),
    $\hat\beta_{t,a} = M_n^{-1} P_n[w^{\mathrm{obs}} w_t\varphi_t(\bar Q^{*a}_1 - \bar Q^{*r}_1)]$ with
@@ -324,6 +329,12 @@ An in-sample fit reads `experimental`: on law P it under-reads its SE by 3.0 to 
 $n$ = 4,000 against the cross-fitted SE of the same draw, so the study reports that cell
 without a verdict. Competing risks, repeated outcomes, `eliminate=`, clusters, observation
 weights and other outcome types have exact-law evidence only and read `experimental`.
+
+A coefficient does not read its node fits' inference statuses. A node fit whose cumulative bound
+clips more than 5% of a scored node's rows raises a `PositivityWarning` that names the node, and
+the coefficient keeps its interval. The withheld status `"truncated_cumulative_plugin"` of
+[longitudinal TMLE](longitudinal-tmle.md) applies to `LTMLE` and `SDR` estimates, and no study
+has measured it for a projection's coefficients.
 
 ## Validation
 

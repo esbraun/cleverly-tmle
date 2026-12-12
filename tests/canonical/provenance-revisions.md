@@ -1518,6 +1518,31 @@ the rows keeps the study's verdict on what the differential perturbs, as its rul
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
 
+## The continuous-time-longitudinal carried calibration row (Fix-21 L registration, 2026-12-09)
+
+The Fix-21 rerun ran at 7f92b9e2 and its merge exited 1 on one red gated row, the `cont_cf`
+calibration row (SE ratio 1.0468, 99% interval 1.0151 to 1.0802 against 1.07). The project owner
+registered the row red under the roadmap owner `Fix-21-censoring-variance`. The registration
+then edited two modules: `tests/studies/continuous_time_longitudinal.py` adds
+`CALIBRATION_OWNER`, `CALIBRATION_CARRIED` and `CALIBRATION_DECISION` and extends
+`EXCLUDED_HOOK`, and `tests/studies/continuous_time_longitudinal_readings.py` lets the
+calibration gate carry a row only at the SE ratio `CALIBRATION_CARRIED` pins. Neither edit
+touches a law, seed, fit, cell or written artifact: the committed files are the bytes the merge
+wrote, and `run.log` keeps its exit code. So the manifest's `study_module_sha256`
+(`a5188a9e…`) and the readings module's hash (`3766265b…`) keep the bytes that ran.
+
+## The carried calibration row removed after the F7 regeneration (X171, 2026-12-11)
+
+The X171-F7 regeneration ran at 627986d3, with the carry above still in both modules, and its
+merge exited 0: the `cont_cf` calibration row reads an SE ratio of 1.0367 (99% interval 1.0056
+to 1.0694) and passes the calibration rule, so the carry pinned nothing. The registration then
+removed `CALIBRATION_OWNER`, `CALIBRATION_CARRIED`, `CALIBRATION_DECISION` and the carried clause
+of `EXCLUDED_HOOK` from `tests/studies/continuous_time_longitudinal.py`, and the carry from the
+calibration gate of `tests/studies/continuous_time_longitudinal_readings.py`, which returns that
+module to the bytes `3766265b…` had before the carry. With no red row the carried and uncarried
+gates read the same rows, so no reading, verdict, cell, seed, fit or written artifact moves. The
+manifest's `study_module_sha256` (`ff92c650…` and `a8bbec2d…`) keeps the bytes that ran.
+
 ## The dose-curve quadrature helper (X158-F2, 2026-12-07)
 
 `DoseResponse.quadrature` in `src/cleverly/dose_response.py` now builds its composite
@@ -1582,3 +1607,13 @@ library's own logistic fits pass `alpha=1/C` on 1.10 through
 `cleverly.learners._sklearn_logistic`, which fits the objective `C` fits there (coefficients
 equal to the last bit on the binary, L1 and multinomial checks of the port). No cell, seed or
 published byte moved, so each manifest's `study_module_sha256` keeps the bytes that ran.
+
+## The SNMM cell-floor pilot's fold-floor hook (2026-12-10)
+
+`StructuralNestedMean` now refuses a single split with two to four realized folds. The 2-fold
+pilot arms of `tests/studies/snmm_cell_floor.py` measure that setting, so the module's private
+`_pilot_fold_floor` context manager lowers `_MIN_SINGLE_SPLIT_FOLDS` to the arm's fold count
+while one pilot fit runs and restores it on exit. The edit is result-neutral: the refusal stops
+a fit before any computation, so a fit the hook lets through draws the same folds and seeds,
+fits the same cells and runs the same arithmetic it ran before the refusal existed. No cell,
+seed or published byte moved, so a manifest's `study_module_sha256` keeps the bytes that ran.

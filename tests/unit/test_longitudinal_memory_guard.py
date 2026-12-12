@@ -22,6 +22,8 @@ worker runs are its evidence (``docs/technical-reference/longitudinal-tmle.md``,
 
 from __future__ import annotations
 
+import importlib.util
+import json
 import math
 import re
 import tracemalloc
@@ -39,7 +41,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
 from cleverly.datasets import make_longitudinal, make_point_survival
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.interventions import Incremental
 from cleverly.learners import SuperLearner
 from cleverly.longitudinal import (
@@ -94,6 +96,19 @@ def test_the_reference_carries_the_generated_tables() -> None:
     assert generate.constants_table(generate.ROUTE_FAMILIES) in text
     assert generate.ranges_table() in text
     assert generate.extensions_table() in text
+    for row in generate.share_rows():
+        assert row in text
+
+
+def test_the_reference_quotes_the_share_refit() -> None:
+    # X157-F7: the sdr and ipsi readings are recomputed from x157/'s records at the installed
+    # points, so a change to either table or records that moves them fails here.
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.share_phrases() if phrase not in text]
+    assert not missing, missing
+    low, _ = generate.share_readings()["range"]
+    assert low >= 1.29
+    assert generate.share_readings()["audit"][1] <= 2.0
 
 
 def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
@@ -115,8 +130,23 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
         "twin",
         "variants",
     }
-    assert len(in_range) == 97
+    # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead.
+    assert len(in_range) == 94
     assert "plans repository" not in text
+
+
+def test_the_reference_quotes_the_separable_refit() -> None:
+    # The hazard_separable constants come from ``separable/``, retraced on the row-blocked walk
+    # over the part D cells, and the reference quotes its readings.
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.separable_phrases() if phrase not in text]
+    assert not missing, missing
+    assert set(generate.separable_constants()) == set(generate.RETRACED)
+    assert generate.separable_readings()["cells"] == (98, 3)
+    low, high = generate.separable_readings()["fitted"]
+    assert low >= 1.35 and high <= 3.5
+    low, high = generate.separable_readings()["checked"]
+    assert low >= 1.0 and high <= 3.5
 
 
 def test_the_predicate_reads_extbox_out_with_one_documented_correction() -> None:
@@ -198,11 +228,11 @@ TRACED: dict[str, tuple[dict[str, Any], str, tuple[str, ...]]] = {
         "hazard_backward",
         ("RTJ", "TJ", "RSJ", "FRT"),
     ),
-    # Hazard with two static and two separable arms, T 8: 1.72, then 0.53.
+    # Hazard with two static and two separable arms, T 8: 1.36, then 0.23 (refitted constants).
     "separable": (
         {"est": "hz_separable", "T": 8, "R": 4, "folds": 1, "H": 8, "J": 2},
         "hazard_separable",
-        ("RSJ", "RT"),
+        ("RSJ",),
     ),
 }
 
@@ -302,30 +332,32 @@ def _fixed(**changes: Any) -> FitCounts:
     return replace(base, **changes)
 
 
-#: ``(family, folds) -> (w, m)``, read off ``worker-share.json`` and worked out by hand:
+#: ``(family, folds) -> (w, m, c)``, read off ``worker-share.json`` and worked out by hand:
 #: linear between measured folds, the last segment's slope above the last, never below the
-#: largest measured value, and flat for a family measured at one fold count.
+#: largest measured value, and flat for a family measured at one fold count.  ``c`` is the fixed
+#: term in bytes (X157-F7): 359 MiB at SDR F10, 453 and 727 MiB at IPSI F10 and F20.
 SHARES = {
-    ("sdr", 3): (0.68, 2.10),
-    ("sdr", 5): (0.85, 1.71),
-    ("sdr", 7): (0.85 + 0.67 * 2 / 5, 1.71 + 0.51 * 2 / 5),
-    ("sdr", 10): (1.52, 2.22),
-    ("sdr", 20): (1.81, 2.67),
-    ("sdr", 30): (1.81 + 0.29, 2.67 + 0.45),
-    ("ipsi", 30): (1.39, 2.46 + 0.50),
-    ("ltmle", 3): (0.39, 1.54),
-    ("ltmle", 10): (0.39, 1.54),
+    ("sdr", 3): (0.186, 1.715, 0.0),
+    ("sdr", 5): (0.172, 2.42, 0.0),
+    ("sdr", 7): (0.172 + 0.431 * 2 / 5, 2.42 - 1.42 * 2 / 5, 376_438_784 * 2 / 5),
+    ("sdr", 10): (0.603, 1.0, 376_438_784.0),
+    ("sdr", 15): (0.4285, 3.1515, 188_219_392.0),
+    ("sdr", 20): (0.254, 5.303, 0.0),
+    ("sdr", 30): (0.603, 5.303 + 4.303, 376_438_784.0),
+    ("ipsi", 30): (1.083 + 0.383, 1.497, 762_314_752.0 + 287_309_824.0),
+    ("ltmle", 3): (0.39, 1.54, 0.0),
+    ("ltmle", 10): (0.39, 1.54, 0.0),
 }
 
 
-def _written_out(counts: FitCounts, w: float, m: float) -> int:
+def _written_out(counts: FitCounts, w: float, m: float, c: float = 0.0) -> int:
     """The whole-call formula of plan rev 11b, with 240 and 64 MiB per worker and helpers."""
     draw = _memory_guard.draw_bytes(counts)
     j = counts.jobs
     started = j * 240 * MIB + 64 * MIB
     workers = 0.0
     if j > 1 and counts.folds > 1:
-        workers = (m - 1) * draw + min(j, counts.folds) * w * draw + started
+        workers = (m - 1) * draw + min(j, counts.folds) * w * draw + c + started
     bootstrap = 0.0
     if counts.bootstrap:
         bootstrap = (
@@ -334,24 +366,24 @@ def _written_out(counts: FitCounts, w: float, m: float) -> int:
     return math.ceil(1.35 * (counts.repeats * draw + max(workers, bootstrap)))
 
 
-def _witness(counts: FitCounts, w: float, m: float) -> bool:
-    return abs(_memory_guard.predicted_bytes(counts) - _written_out(counts, w, m)) <= 1
+def _witness(counts: FitCounts, w: float, m: float, c: float = 0.0) -> bool:
+    return abs(_memory_guard.predicted_bytes(counts) - _written_out(counts, w, m, c)) <= 1
 
 
 @pytest.mark.parametrize(("family", "folds"), sorted(SHARES))
 def test_the_worker_term_follows_the_measured_shares(family: str, folds: int) -> None:
-    w, m = SHARES[(family, folds)]
-    assert _memory_guard.share(family, folds) == pytest.approx((w, m), abs=1e-12)
+    w, m, c = SHARES[(family, folds)]
+    assert _memory_guard.share(family, folds) == pytest.approx((w, m, c), abs=1e-6)
     counts = _fixed(family=family, folds=folds)
-    assert _witness(counts, w, m)
+    assert _witness(counts, w, m, c)
 
 
 def test_two_draws_count_twice_at_one_worker_and_at_four() -> None:
     for changes in ({"jobs": 1}, {"jobs": 4, "folds": 10}):
         one = _fixed(**changes)
         two = replace(one, repeats=2)
-        w, m = SHARES[("sdr", one.folds)] if one.jobs > 1 else (0.0, 0.0)
-        assert _witness(two, w, m)
+        w, m, c = SHARES[("sdr", one.folds)] if one.jobs > 1 else (0.0, 0.0, 0.0)
+        assert _witness(two, w, m, c)
         draw = _memory_guard.draw_bytes(one)
         assert _memory_guard.predicted_bytes(two) - _memory_guard.predicted_bytes(one) == (
             pytest.approx(1.35 * draw, abs=2)
@@ -378,8 +410,7 @@ def test_the_bootstrap_and_the_fold_fan_out_take_the_larger() -> None:
     replicates = _fixed(folds=3, bootstrap=4, panel_bytes=400 * MIB)
     folds = _fixed(folds=10, bootstrap=1, panel_bytes=MIB)
     for counts in (replicates, folds):
-        w, m = SHARES[("sdr", counts.folds)]
-        assert _witness(counts, w, m)
+        assert _witness(counts, *SHARES[("sdr", counts.folds)])
     assert _memory_guard.predict(replicates).bootstrap > _memory_guard.predict(replicates).workers
     assert _memory_guard.predict(folds).workers > _memory_guard.predict(folds).bootstrap
     one = _fixed(jobs=1, bootstrap=2)
@@ -406,24 +437,36 @@ def test_the_n_jobs_remedy_appears_exactly_when_the_worker_term_is_not_zero(
     assert ("parallel workers" in str(error)) is parallel
 
 
-def _mutated_share(monkeypatch: pytest.MonkeyPatch, rule: Callable[[float, float], Any]) -> None:
+def _mutated_share(
+    monkeypatch: pytest.MonkeyPatch, rule: Callable[[float, float, float], Any]
+) -> None:
     points = _memory_guard.WORKER_SHARE["sdr"]
     monkeypatch.setitem(
-        _memory_guard.WORKER_SHARE, "sdr", tuple((f, *rule(w, m)) for f, w, m in points)
+        _memory_guard.WORKER_SHARE, "sdr", tuple((f, *rule(w, m, c)) for f, w, m, c in points)
     )
 
 
-def test_mutation_a_parent_multiple_of_one_fails_the_f10_witness(
+def test_mutation_a_parent_multiple_of_one_fails_the_f20_witness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _mutated_share(monkeypatch, lambda w, m: (w, 1.0))
-    assert not _witness(_fixed(folds=10), *SHARES[("sdr", 10)])
+    _mutated_share(monkeypatch, lambda w, m, c: (w, 1.0, c))
+    assert not _witness(_fixed(folds=20), *SHARES[("sdr", 20)])
 
 
 def test_mutation_a_share_frozen_at_three_folds_fails_the_f10_witness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _mutated_share(monkeypatch, lambda w, m: (0.68, m))
+    first = _memory_guard.WORKER_SHARE["sdr"][0][1]
+    _mutated_share(monkeypatch, lambda w, m, c: (first, m, c))
+    assert not _witness(_fixed(folds=10), *SHARES[("sdr", 10)])
+
+
+def test_mutation_a_dropped_fixed_term_fails_the_f10_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # X157-F7: the per-fold-count fixed term is the part of the worker term that does not scale
+    # with the draw; without it the SDR F10 prediction falls by 1.35 * 359 MiB.
+    _mutated_share(monkeypatch, lambda w, m, c: (w, m, 0.0))
     assert not _witness(_fixed(folds=10), *SHARES[("sdr", 10)])
 
 
@@ -435,6 +478,182 @@ def test_mutation_a_dropped_process_constant_fails_the_four_worker_witness(
     assert _witness(counts, *SHARES[("sdr", 10)])
     monkeypatch.setattr(_memory_guard, constant, 0)
     assert not _witness(counts, *SHARES[("sdr", 10)])
+
+
+# ------------------------------------------------------------------ the IPSI and SDR refit (X157-F7)
+
+FITSHARE = Path(generate.__file__).parent / "x157" / "fit" / "fitshare.py"
+#: The X106 J2d rev 9 points the refit replaced, for control (b).
+REV9_SHARE = {
+    "ipsi": (
+        (3, 0.81, 1.92, 0.0),
+        (5, 0.85, 1.47, 0.0),
+        (10, 1.39, 1.96, 0.0),
+        (20, 0.94, 2.46, 0.0),
+    ),
+    "sdr": (
+        (3, 0.68, 2.1, 0.0),
+        (5, 0.85, 1.71, 0.0),
+        (10, 1.52, 2.22, 0.0),
+        (20, 1.81, 2.67, 0.0),
+    ),
+}
+
+
+def _fitshare() -> Any:
+    spec = importlib.util.spec_from_file_location("x157_fitshare", FITSHARE)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _records(fitshare: Any) -> list[Path]:
+    return [
+        fitshare.HERE.parent / "records" / "records.jsonl",
+        fitshare.HERE.parent / "records-run3" / "current.jsonl",
+    ]
+
+
+def _row_ratios(monkeypatch: pytest.MonkeyPatch, rows: list[dict]) -> list[tuple[dict, float]]:
+    """Each parallel record row through the live :func:`predict`, as predicted over measured G.
+
+    The records keep the draw and band the guard predicted, not the whole counts, so the counts
+    are the fixed ones at the row's family, folds, jobs and n with those two terms patched in;
+    every other term is zero on these fits (no pooled stacks, drift, learner, bootstrap).
+    """
+    out = []
+    for row in rows:
+        monkeypatch.setattr(_memory_guard, "draw_bytes", lambda _c, d=row["draw"]: d)
+        monkeypatch.setattr(_memory_guard, "band_bytes", lambda _c, b=row["band"]: b)
+        counts = _fixed(
+            estimator=row["family"].upper(),
+            family=row["family"],
+            folds=row["folds"],
+            jobs=row["jobs"],
+            n=row["n"],
+        )
+        prediction = _memory_guard.predict(counts)
+        assert prediction.pooled == prediction.drift == prediction.learner == 0.0
+        out.append((row, prediction.predicted / row["G"]))
+    return out
+
+
+def test_the_refit_shares_are_the_last_line_of_its_output() -> None:
+    last = json.loads((FITSHARE.parent / "fit.out").read_text().splitlines()[-1])
+    stored = json.loads((Path(generate.__file__).parent / "worker-share.json").read_text())
+    for family in ("ipsi", "sdr"):
+        assert stored["share"][family] == last[family]
+        assert _memory_guard.WORKER_SHARE[family] == tuple(
+            (f, w, m, float(c)) for f, w, m, c in last[family]
+        )
+    others = set(_memory_guard.WORKER_SHARE) - {"ipsi", "sdr"}
+    assert all(point[3] == 0.0 for family in others for point in _memory_guard.WORKER_SHARE[family])
+
+
+def test_the_refit_reproduces_the_installed_shares(capsys: pytest.CaptureFixture[str]) -> None:
+    # Rerunning the two-stage program on the committed records gives the installed points, to
+    # within what a different LP solver build could move them.
+    fitshare = _fitshare()
+    points = fitshare.main(_records(fitshare))
+    capsys.readouterr()
+    for family, refit in points.items():
+        installed = _memory_guard.WORKER_SHARE[family]
+        assert [p[0] for p in refit] == [p[0] for p in installed]
+        for (_, w, m, c), (_, w0, m0, c0) in zip(refit, installed, strict=True):
+            assert w == pytest.approx(w0, abs=0.002)
+            assert m == pytest.approx(m0, abs=0.002)
+            assert c == pytest.approx(c0, abs=2 * MIB)
+
+
+def test_the_live_prediction_reproduces_the_recorded_predictions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The reconstruction of _row_ratios is the guard's own call: under the rev 9 table the run
+    # recorded with, it gives the prediction each run 2 record logged.
+    fitshare = _fitshare()
+    monkeypatch.setattr(_memory_guard, "WORKER_SHARE", {**_memory_guard.WORKER_SHARE, **REV9_SHARE})
+    lines = [json.loads(line) for line in _records(fitshare)[0].read_text().splitlines()]
+    recorded = [
+        r["prediction"]
+        for r in lines
+        if r["status"] == "ok"
+        and r["prediction"]["jobs"] >= 2
+        and r["prediction"]["family"] in fitshare.FAMILIES
+    ]
+    assert len(recorded) >= 40
+    for p in recorded:
+        monkeypatch.setattr(_memory_guard, "draw_bytes", lambda _c, d=p["draw"]: d)
+        monkeypatch.setattr(_memory_guard, "band_bytes", lambda _c, b=p["band"]: b)
+        counts = _fixed(
+            estimator=p["family"].upper(), family=p["family"], folds=p["folds"], jobs=p["jobs"]
+        )
+        assert abs(_memory_guard.predicted_bytes(counts) - p["predicted"]) <= 2
+
+
+def test_every_parallel_record_row_is_covered_and_the_audit_cell_is_sharp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Safety: every IPSI and SDR parallel row (run 2, run 3, the archived rev 9 rows not
+    # superseded, and the drift rows) reads at least 1.29 of its footprint and at least its PSS
+    # rise.  Sharpness: the audit cell (IPSI F10 100k, X157-F7's 3.4x) reads at most 2.0.
+    fitshare = _fitshare()
+    rows = fitshare.rows(_records(fitshare))
+    assert {r["source"] for r in rows} == {"run2", "J2d-rev9", "drift"}
+    ratios = _row_ratios(monkeypatch, rows)
+    for row, ratio in ratios:
+        assert ratio >= 1.29 - 1e-9, row
+        assert ratio * row["G"] >= row["P"], row
+    audit = [ratio for row, ratio in ratios if row["label"] == '"audit"']
+    assert len(audit) == 7  # run 2 at j 2 and 4, run 3 two more at j 2
+    assert max(audit) <= 2.0
+
+
+def test_control_a_share_without_the_fixed_term_overshoots_the_audit_cell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Control (a): the same program with c held at zero must still cover every row, so at
+    # IPSI F10 it takes the 20k rows' slope at 100k, and the audit cell reads above 2.0.
+    fitshare = _fitshare()
+    rows = fitshare.rows(_records(fitshare))
+    group = [r for r in rows if r["family"] == "ipsi" and r["folds"] == 10]
+    w, m, c = fitshare.fit(group, 10, fixed_term=False)
+    assert c == 0
+    points = tuple(
+        (10, w, m, 0.0) if point[0] == 10 else point for point in _memory_guard.WORKER_SHARE["ipsi"]
+    )
+    monkeypatch.setitem(_memory_guard.WORKER_SHARE, "ipsi", points)
+    audit = [r for r in group if r["label"] == '"audit"']
+    assert max(ratio for _, ratio in _row_ratios(monkeypatch, audit)) > 2.0
+
+
+def test_control_b_the_rev9_table_misses_the_floor_at_ipsi_f20(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Control (b): the table X157-F7 replaced reads below 1.29 at IPSI F20 20k, which the
+    # records can see.
+    fitshare = _fitshare()
+    rows = [r for r in fitshare.rows(_records(fitshare)) if r["family"] == "ipsi"]
+    monkeypatch.setattr(_memory_guard, "WORKER_SHARE", {**_memory_guard.WORKER_SHARE, **REV9_SHARE})
+    low = min(ratio for row, ratio in _row_ratios(monkeypatch, rows) if row["folds"] == 20)
+    assert low < 1.29
+
+
+def test_control_c_a_dropped_fixed_term_under_predicts(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Control (c): the fitted w and m without their c under-predict the measured footprint at
+    # IPSI F20 and SDR F10, so c carries real bytes.
+    fitshare = _fitshare()
+    rows = fitshare.rows(_records(fitshare))
+    for family in ("ipsi", "sdr"):
+        monkeypatch.setitem(
+            _memory_guard.WORKER_SHARE,
+            family,
+            tuple((f, w, m, 0.0) for f, w, m, _ in _memory_guard.WORKER_SHARE[family]),
+        )
+    ratios = _row_ratios(monkeypatch, rows)
+    for family, folds in (("ipsi", 20), ("sdr", 10)):
+        cell = [ratio for row, ratio in ratios if (row["family"], row["folds"]) == (family, folds)]
+        assert min(cell) < 1.0
 
 
 # ------------------------------------------------------------------ the in-range predicate
@@ -1672,7 +1891,9 @@ def test_sdr_and_ipsi_check_the_budget_as_ltmle_does() -> None:
         (IPSI, -5),
     )
     for build, value in cases:
-        with pytest.raises(DataError, match="max_memory_bytes must be a positive integer"):
+        with pytest.raises(
+            MethodConfigurationError, match="max_memory_bytes must be a positive integer"
+        ):
             build({"always": 1}, max_memory_bytes=value)
     assert SDR({"always": 1}, max_memory_bytes=10**9).max_memory_bytes == 10**9
     assert IPSI([Incremental(2.0)], max_memory_bytes=10**9).max_memory_bytes == 10**9

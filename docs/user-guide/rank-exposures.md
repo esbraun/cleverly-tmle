@@ -195,9 +195,20 @@ training data, such as k-nearest neighbours, keeps no copy of the covariates eit
 `ranking.fits[candidate]` rebuilds that candidate's fit, covariates included, each time you read
 it, and returns a new object; hold it in a variable to use it more than once. `validate()`,
 `assess()` and each `diagnostics` and `sensitivity` call rebuild one candidate's fit at a time,
-so they never hold more than one candidate's covariates. A `diagnostics` or `sensitivity` call
+so they never hold more than one candidate's covariates. On Linux with glibc they also give the
+freed memory back to the system after each candidate, so the run's resident memory stays near
+its fitted level. A `diagnostics` or `sensitivity` call
 rebuilds each candidate twice; the result keeps its answer, so the same call again rebuilds
 nothing.
+
+Each candidate keeps its own answers for as long as the result lives, and nothing caps them by
+default. After `assess()` that is about five columns of numbers per row of the data for each
+candidate, mostly the omitted-confounder sensitivity elements: about 0.4 GB at 100,000 rows and
+100 candidates, against about 3 MB after `validate()`. Most of those answers can be computed again
+exactly, so a budget drops them without changing any result: set
+`ranking.fits[candidate].assessment_cache.max_bytes` on a candidate, as
+[limit the memory of saved answers](results-assessment.md#limit-the-memory-of-saved-answers)
+explains, and that candidate's next call recomputes what was dropped.
 
 `keep_fits=False` releases each candidate's data and fit before the next one starts, and
 prepares each candidate's data a second time for its fit. Each

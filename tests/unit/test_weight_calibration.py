@@ -1052,18 +1052,8 @@ FAMILY_REFUSALS = {
         None,
     ),
     "dose_response": (_stand_in("dose_response"), RefusalReason.INVALID_DECLARATION, None),
-    "two-phase": (
-        _stand_in("point", **{**_NO_DESIGN, "two_phase": object()}),
-        RefusalReason.IMPLEMENTATION_GAP,
-        "X132",
-    ),
-    "case-control": (
-        _stand_in("point", **{**_NO_DESIGN, "case_control": object()}),
-        RefusalReason.IMPLEMENTATION_GAP,
-        "X132",
-    ),
-    "replicate design": (
-        _stand_in("point", **{**_NO_DESIGN, "replicates": object()}),
+    "longitudinal case-control": (
+        _stand_in("longitudinal", "tmle", **{**_NO_DESIGN, "case_control": object()}),
         RefusalReason.IMPLEMENTATION_GAP,
         "X132",
     ),
@@ -1116,9 +1106,7 @@ TEXTS = {
     "effect curve without a fit": "this curve keeps no producing fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
     "continuous treatment.",
-    "two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
-    "case-control": "refuses a fit with a sampling design (two-phase or case-control)",
-    "replicate design": "refuses a replicate-weight design",
+    "longitudinal case-control": "refuses a fit with a sampling design (two-phase or case-control)",
     "longitudinal replicate design": "refuses a replicate-weight design",
     "longitudinal two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
     "blip replicate design": "refuses a replicate-weight design",
@@ -2259,5 +2247,7 @@ def test_cross_fitted_mediation_and_atmle_members_cut_within_folds(
     assert {t.mechanism for t in reading.tests} >= {"propensity", "compatibility"}
     assert seen and all(seen)
     seen.clear()
-    inverse_weight_calibration(_trial_fit("pooled", False, True))
+    # A fresh fit: the shared cached one may already hold its reading from an earlier test in
+    # this worker, and a cached reading keys no bins, so the spy would see nothing.
+    inverse_weight_calibration(_trial_fit.__wrapped__("pooled", False, True))
     assert seen and all(seen)

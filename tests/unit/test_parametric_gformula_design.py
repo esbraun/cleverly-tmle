@@ -45,10 +45,12 @@ Seeds: ``SEED`` and ``RESAMPLING_SEED`` are new, and no other registered study u
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import math
 import re
 import warnings
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -134,6 +136,19 @@ def test_the_declared_cells_are_the_cells_a_run_publishes() -> None:
     published = {tuple(key) for key in rows.groupby(["property", "cell"]).groups}
     assert published == set(declared)
     assert int(rows["failed_replicates"].max()) == 0
+    assert list(rows.columns) == list(properties.ROW_COLUMNS)
+    ltmle = rows["cell"].str.endswith("__ltmle")
+    assert set(rows.loc[~ltmle, "inference"]) == {study.INFERENTIAL}
+    # The real fit-level path: replicate 0 of ``shared_g2`` withholds its contrast under the
+    # shipped ``g_bounds="auto"``, so a change that never withholds, or withholds everywhere,
+    # moves this pin.
+    assert dict(zip(rows.loc[ltmle, "cell"], rows.loc[ltmle, "inference"], strict=True)) == {
+        "target_g1_treat_all__ltmle": study.INFERENTIAL,
+        "target_g1_contrast__ltmle": study.INFERENTIAL,
+        "target_g1_rule__ltmle": study.INFERENTIAL,
+        "target_g2_treat_all__ltmle": study.INFERENTIAL,
+        "target_g2_contrast__ltmle": study.WITHHELD,
+    }
     for (family, name), cell in declared.items():
         selected = rows.loc[(rows["property"] == family) & (rows["cell"] == name)]
         np.testing.assert_allclose(
@@ -1457,7 +1472,9 @@ MLE_PROBE: dict[tuple[str, int], tuple[int, int]] = {
 #: recordable error (``DataError``).  These are the fit sets that fit a method beside NICE: the
 #: ``LTMLE`` and ``IPSI`` fits of the shared-target sets and the ICE fit of the paired sets.  The
 #: ``G1`` shared-target failures are the ``LTMLE`` fit, whose ``treat_none`` follower regression
-#: separates on about 0.7% of draws (``arm_failures.py``).
+#: separates on about 0.7% of draws (``arm_failures.py``).  A withheld ``LTMLE`` estimate
+#: (:data:`~tests.studies.canonical_parametric_gformula.WITHHELD`) is written, not failed, so it
+#: is not counted here.
 FIT_SET_PROBE: dict[str, tuple[int, int]] = {
     "shared_g1": (3_000, 20),
     "paired_g1": (3_000, 0),
@@ -1518,6 +1535,237 @@ def test_the_probe_can_fail_on_a_separated_draw() -> None:
     with pytest.raises(DataError), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         _fit_book("G1", frame)
+
+
+class _Relabelled:
+    """A fitted result whose estimates carry ``status``, read through the real estimates."""
+
+    def __init__(self, result: Any, status: str, fit_status: str) -> None:
+        self._result = result
+        self._status = status
+        self.inference_status = fit_status
+
+    def __getitem__(self, name: str) -> Any:
+        return dataclasses.replace(self._result[name], inference=self._status)
+
+
+def _shared_rows(monkeypatch: pytest.MonkeyPatch, method: str, status: str) -> list[dict[str, Any]]:
+    """The ``shared_g2`` rows of one small draw, with every estimate of ``method`` at ``status``."""
+    fit = study.fit
+
+    def relabelled(name: str, *args: Any, **kwargs: Any) -> Any:
+        result = fit(name, *args, **kwargs)
+        if name != method:
+            return result
+        return _Relabelled(result, status, study.INFERENTIAL)
+
+    monkeypatch.setattr(study, "fit", relabelled)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return properties.fit_set_rows("shared_g2", 0, properties.draw("G2", 2_000, 5))
+
+
+def test_a_withheld_ltmle_estimate_is_reported_and_labelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``LTMLE`` arm writes a withheld estimate, labelled, with its plug-in interval.
+
+    The accepted statuses are the arm's own: the ``IPSI`` arm and every NICE fit stay strict.
+    """
+    assert study.BASELINE_STATUSES == {
+        "ltmle": (study.INFERENTIAL, study.WITHHELD),
+        "ipsi": (study.INFERENTIAL,),
+    }
+    assert study.WITHHELD == "truncated_cumulative_plugin"
+    rows = pd.DataFrame(_shared_rows(monkeypatch, "ltmle", study.WITHHELD))
+    assert set(rows.columns) == set(properties.ROW_COLUMNS)
+    ltmle = rows["cell"].str.endswith("__ltmle")
+    assert int(ltmle.sum()) == 2 and int((~ltmle).sum()) == 2
+    assert set(rows.loc[ltmle, "inference"]) == {study.WITHHELD}
+    assert set(rows.loc[~ltmle, "inference"]) == {study.INFERENTIAL}
+    # The row reads the plug-in diagnostic: the same numbers as the unlabelled fit, which
+    # differs only in its status.
+    monkeypatch.undo()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plain = pd.DataFrame(
+            properties.fit_set_rows("shared_g2", 0, properties.draw("G2", 2_000, 5))
+        )
+    assert set(plain["inference"]) == {study.INFERENTIAL}
+    pd.testing.assert_frame_equal(rows.drop(columns="inference"), plain.drop(columns="inference"))
+    assert (rows.loc[ltmle, "std_error"] > 0).all()
+
+
+def test_nice_and_other_statuses_still_refuse_a_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A withheld NICE estimate stops the run; an unaccepted ``LTMLE`` status fails the replicate."""
+    from cleverly._inference_status import CONSTANT_NODE_STATUS
+    from cleverly.exceptions import DataError
+
+    with pytest.raises(study.StatusMismatch, match="truncated_cumulative_plugin"):
+        _shared_rows(monkeypatch, "nice", study.WITHHELD)
+    monkeypatch.undo()
+    with pytest.raises(DataError, match="the ltmle arm"):
+        _shared_rows(monkeypatch, "ltmle", CONSTANT_NODE_STATUS)
+
+
+class _OneEstimate:
+    inference_status = "influence_curve"
+
+    def __init__(self, estimate: Any) -> None:
+        self._estimate = estimate
+
+    def __getitem__(self, name: str) -> Any:
+        return self._estimate
+
+
+@pytest.mark.parametrize(
+    ("status", "supplies"),
+    [("influence_curve", False), ("truncated_cumulative_plugin", True)],
+)
+def test_require_status_refuses_a_status_that_disagrees_with_its_interval(
+    status: str, supplies: bool
+) -> None:
+    """An accepted status is read only when its interval claim matches it."""
+    estimate = SimpleNamespace(inference=status, supplies_inference=supplies)
+    fitted = _OneEstimate(estimate)
+    with pytest.raises(study.StatusMismatch):
+        study.require_status(fitted, ["x"], study.BASELINE_STATUSES["ltmle"])
+    # The control: the same status with the matching interval claim is read.
+    fitted = _OneEstimate(SimpleNamespace(inference=status, supplies_inference=not supplies))
+    study.require_status(fitted, ["x"], study.BASELINE_STATUSES["ltmle"])
+
+
+def _synthetic_shared_rows() -> pd.DataFrame:
+    """Ten replicates of one ``LTMLE`` and one NICE ``shared_target`` cell, three withheld."""
+    records = []
+    for replicate in range(10):
+        withheld = replicate < 3
+        for cell, status in (
+            ("target_g2_contrast__ltmle", study.WITHHELD if withheld else study.INFERENTIAL),
+            ("target_g2_contrast__nice", study.INFERENTIAL),
+        ):
+            records.append(
+                {
+                    "property": "shared_target",
+                    "cell": cell,
+                    "replicate": replicate,
+                    "inference": status,
+                    # The withheld plug-in intervals miss and the shown ones cover, so the
+                    # shown coverage (7 of 7) differs from the pooled one (7 of 10).
+                    "covered": not (withheld and cell.endswith("__ltmle")),
+                }
+            )
+    return pd.DataFrame.from_records(records)
+
+
+def test_a_shared_ltmle_cell_counts_its_withheld_replicates_and_reads_the_shown_ones() -> None:
+    """The withheld rows stay in the cell; the count and the shown coverage are published."""
+    rows = _synthetic_shared_rows()
+    summary = pd.DataFrame({"property": ["shared_target"] * 2, "cell": sorted(set(rows["cell"]))})
+    properties._withheld_readings(summary, rows)
+    ltmle = summary.set_index("cell").loc["target_g2_contrast__ltmle"]
+    assert (ltmle["withheld_replicates"], ltmle["shown_replicates"]) == (3.0, 7.0)
+    assert ltmle["shown_coverage"] == 1.0
+    assert ltmle["shown_coverage_ci_upper"] == 1.0
+    assert 0.0 < ltmle["shown_coverage_ci_lower"] < 1.0
+    # The NICE arm never withholds, so it carries none of the readings.
+    nice = summary.set_index("cell").loc["target_g2_contrast__nice"]
+    assert nice[list(properties.WITHHELD_COLUMNS)].isna().all()
+    # Rows written before the ``inference`` column existed publish none of the columns, so the
+    # recomputation of the committed artifacts stays equal to them until the rerun lands.
+    old = summary.loc[:, ["property", "cell"]]
+    properties._withheld_readings(old, rows.drop(columns="inference"))
+    assert list(old.columns) == ["property", "cell"]
+
+
+def test_the_evidence_table_prints_the_withheld_count_and_the_shown_coverage() -> None:
+    """A ``shared_target`` ``LTMLE`` row prints its count beside the pooled readings."""
+    from tests.studies.evidence import document
+
+    base = {
+        "property": "shared_target",
+        "cell": "target_g2_contrast__ltmle",
+        "role": "diagnostic",
+        "replicates": 1_200,
+        "bias_ci_lower": -0.03,
+        "bias_ci_upper": -0.005,
+        "coverage_ci_lower": 0.89,
+        "coverage_ci_upper": 0.93,
+        "se_ratio": 0.875,
+    }
+    row = SimpleNamespace(
+        **base,
+        withheld_replicates=950.0,
+        shown_coverage_ci_lower=0.91,
+        shown_coverage_ci_upper=0.97,
+    )
+    text = document.measured(row)
+    assert "950 of 1200 replicates withheld" in text
+    assert "shown coverage 0.9100 to 0.9700" in text
+    plain = document.measured(SimpleNamespace(**base))
+    assert "withheld" not in plain and text.startswith(plain)
+
+
+def test_every_row_needs_an_inference_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A row that lost its status stops the run instead of being read as inferential."""
+    rows = _synthetic_shared_rows()
+    rows.loc[0, "inference"] = None
+    monkeypatch.setattr(properties, "run_fit_set", lambda name, **_: rows)
+    with pytest.raises(AssertionError, match="without an inference status"):
+        properties.generate_property_rows(n_jobs=1, fit_sets=["shared_g2"])
+
+
+#: The run the committed artifacts recorded before the ``inference`` column existed (it came in
+#: with ``8fd5e82c``).  It is the only run exempt from the committed-row check below, so any
+#: regeneration, at any later commit, must carry the column and the pinned counts.
+PRE_INFERENCE_RUN = "b778e4dd39e5883c19a6b5d87c75976a140e8897"
+#: The withheld ``LTMLE`` rows of each ``shared_target`` cell under ``g_bounds="auto"``, counted
+#: by refitting every replicate of ``shared_g1`` and ``shared_g2`` at this design.  ``shared_g1``
+#: withholds through the clip share (T1), ``shared_g2`` through its smaller bound at n = 8,000.
+WITHHELD_ROWS = {
+    "target_g1_contrast__ltmle": 18,
+    "target_g1_rule__ltmle": 0,
+    "target_g1_treat_all__ltmle": 0,
+    "target_g2_contrast__ltmle": 950,
+    "target_g2_treat_all__ltmle": 255,
+}
+
+
+def test_the_committed_rows_label_their_inference() -> None:
+    """The committed rows carry each estimate's status, and the summary its withheld counts.
+
+    The pinned nonzero counts are the witness that withholding happened in the run the
+    artifacts record; a run that never withheld, or withheld on a NICE or ``IPSI`` row, fails.
+    """
+    import json
+
+    from tests.studies.evidence.manifest import read_rows, row_parts
+
+    folder = study.STUDY.artifacts
+    manifest = json.loads((folder / "manifest.json").read_text())
+    commit = manifest["generated_with"]["subject"]["cleverly_commit"]
+    rows = pd.concat(
+        [read_rows(part) for part in row_parts(folder / "property-replicates.parquet")],
+        ignore_index=True,
+    )
+    if commit == PRE_INFERENCE_RUN:
+        assert "inference" not in rows.columns
+        pytest.skip(f"the committed run {commit[:8]} predates the inference column")
+    assert list(rows.columns) == list(properties.ROW_COLUMNS)
+    assert rows["inference"].notna().all()
+    ltmle = (rows["property"] == "shared_target") & rows["cell"].str.endswith("__ltmle")
+    assert set(rows.loc[~ltmle, "inference"]) == {study.INFERENTIAL}
+    assert set(rows.loc[ltmle, "inference"]) <= set(study.BASELINE_STATUSES["ltmle"])
+    withheld = rows.loc[ltmle & (rows["inference"] == study.WITHHELD)]
+    counts = withheld.groupby("cell").size().to_dict()
+    assert {cell: counts.get(cell, 0) for cell in WITHHELD_ROWS} == WITHHELD_ROWS
+    published = pd.read_csv(folder / "properties.csv").set_index(["property", "cell"])
+    for cell, count in WITHHELD_ROWS.items():
+        row = published.loc[("shared_target", cell)]
+        assert row["withheld_replicates"] == count
+        assert row["shown_replicates"] == row["replicates"] - count
+    others = published.drop(index=[("shared_target", cell) for cell in WITHHELD_ROWS])
+    assert others["withheld_replicates"].isna().all()
 
 
 # ----------------------------------------------------------------- (g) sizes and the budget

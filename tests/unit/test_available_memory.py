@@ -10,7 +10,10 @@ that limit and not on ``MemAvailable``.
 
 from __future__ import annotations
 
+import gc
+import os
 import sys
+import weakref
 from pathlib import Path
 
 import pytest
@@ -180,3 +183,77 @@ def test_linux_caps_mem_available_by_the_cgroup_headroom(
     # Without a limit the host count stands.
     (root / "memory.max").write_text("max", encoding="ascii")
     assert memory.available_memory() == 9437184 * 1024
+
+
+def test_return_freed_heap_is_a_no_op_without_glibc(monkeypatch: pytest.MonkeyPatch) -> None:
+    memory._malloc_trim.cache_clear()
+    monkeypatch.setattr(sys, "platform", "darwin")
+    try:
+        assert memory._malloc_trim() is None
+        memory.return_freed_heap()
+    finally:
+        memory._malloc_trim.cache_clear()
+
+
+def test_return_freed_heap_trims_every_arena(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    monkeypatch.setattr(memory, "_malloc_trim", lambda: calls.append)
+    memory.return_freed_heap()
+    assert calls == [0]
+
+
+def test_return_freed_heap_collects_a_released_object_a_cycle_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The object is freed before the trim, which then finds its pages free."""
+
+    class Node:
+        pass
+
+    node = Node()
+    node.self = node  # type: ignore[attr-defined]
+    released = weakref.ref(node)
+    del node
+    seen: list[bool] = []
+    monkeypatch.setattr(memory, "_malloc_trim", lambda: lambda pad: seen.append(released() is None))
+    gc.disable()
+    try:
+        assert released() is not None
+        memory.return_freed_heap(released)
+    finally:
+        gc.enable()
+    assert seen == [True]
+
+
+def _resident_bytes() -> int:
+    with open("/proc/self/statm", encoding="ascii") as handle:
+        return int(handle.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+
+#: Settings under which glibc does not serve the test's arrays from its heap.
+_ALLOCATOR_SETTINGS = ("GLIBC_TUNABLES", "MALLOC_MMAP_THRESHOLD_", "LD_PRELOAD")
+
+
+@pytest.mark.skipif(memory._malloc_trim() is None, reason="needs glibc's malloc_trim")
+@pytest.mark.skipif(
+    any(name in os.environ for name in _ALLOCATOR_SETTINGS),
+    reason="the allocator is tuned or replaced, so the arrays may not come from the heap",
+)
+def test_return_freed_heap_gives_back_pages_that_kept_arrays_pin() -> None:
+    """The pattern of a pass over candidates: a large array freed, smaller ones kept between.
+
+    Freeing a mapped array under glibc's 32 MB ceiling raises the mapping threshold, so the
+    1 MB arrays come from the heap. Keeping every eighth one pins the heap's top; the 224 MB
+    freed between them stays resident until the heap is trimmed.
+    """
+    import numpy as np
+
+    np.ones(16 * 2**20 // 8)  # allocated and freed: lifts the mapping threshold
+    arrays = [np.ones(2**20 // 8) for _ in range(256)]
+    kept = arrays[::8]
+    del arrays
+    before = _resident_bytes()
+    memory.return_freed_heap()
+    after = _resident_bytes()
+    assert len(kept) == 32
+    assert before - after > 128 * 2**20

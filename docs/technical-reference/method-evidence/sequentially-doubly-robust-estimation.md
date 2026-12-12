@@ -236,7 +236,7 @@ the exact laws.
 
 The `construction_diagnostic` and `sdr_tmle_agreement` cells state no verdict. The stitched cell
 fits Step 2 of Section 5.3 as printed. The tree cell estimates the mechanism with trees of at
-least 50 rows a leaf, under the default bounds (0.01, 1).
+least 50 rows a leaf, at the bounds (0.01, 1).
 
 One property cell fails its own rule, and the diagnosis finds no defect in `SDR`. It is a
 reporting cell below its tail size, and the

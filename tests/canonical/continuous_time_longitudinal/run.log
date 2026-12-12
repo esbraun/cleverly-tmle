@@ -1,33 +1,31 @@
 === continuous-time-longitudinal declared run
-command: /usr/local/bin/python /home/user/cleverly-tmle/tests/canonical/continuous_time_longitudinal/regenerate.py --output /tmp/e2-merged --jobs 4
-commit: 8cead46122cce9ebbdca868707feb7479ac49a28; upstream 8cead46122cce9ebbdca868707feb7479ac49a28
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/continuous_time_longitudinal/regenerate.py --output /tmp/x171/mergeout
+commit: 627986d341705a2619f0531f2f08081da5a54c6a; upstream 627986d341705a2619f0531f2f08081da5a54c6a
 clean tree: True
-cleverly 0.2.8 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.18; numpy 2.5.3; scipy 1.18.1; pandas 3.0.5; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 118, sha256 7d243c9c447fe9c089e42826ee4531696fb0e0a0933c8c34a20d8ee6e2b5cddd
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-11-26T18:03:23+00:00
-finished: 2026-11-26T18:04:30+00:00
-wall seconds: 67.0
-exit code: 1
-sha256 calibration.csv: 9b57dc497be014a43c0edc04c3816db3896ddd7fa6566a8f38c024fd16537a28
+started: 2026-12-11T09:59:50+00:00
+finished: 2026-12-11T10:00:39+00:00
+wall seconds: 49.7
+exit code: 0
+sha256 calibration.csv: 8b30e225a6815ab456861d7e5e2da5970ee30a5d330918aa3500e7c9ff103f4f
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 exposed-rows.csv: 3fe1c999687883d868e859720c9d52d061ba8729aacd0b85f2a4bd29cee35fb4
-sha256 failure-accounting.csv: 236b38642128980b69bb7a398a674231b36c99ff5fc52dac5b611647bc5dc7f1
-sha256 failures.csv: 5dfa74dde50e8ce450cb8b2af6233a15d1c02cfd139af0d7539dd7fe19a75d30
-sha256 floors.csv: 8d70a5bd3e09fab904acd482cc11c45ed2eef12e9b0105e8f5eb9cd11e436200
-sha256 longitudinal-rows.csv.gz: 2c9efbde7abd374b7699c318b3a042e16a3da4ccd9868deda8475060186be762
-sha256 ltmle-pairing.csv: 95d58ddae05ad1c09b355f97bb805472fb07f8be6a761d012d68821c2adb3d39
-sha256 manifest.json: 94416522cf0a6dbf4706e0e5074b6f9f4d562ca014a45270470f4aca14296726
-sha256 mechanism-correct.csv: 6d494f2723225295140a5e4344007214bd95949c6dae4a650ccc7b67adfa0976
-sha256 misspecified.csv: 8bbfaef60262690cd1367eefd0f2d63dd41993c446bff0161bf0c285071dc670
-sha256 performance-tests.csv: d9bd68d91f58a7aef667d4bc053a244ad440fb8a7d94461704062e419ae241cd
+sha256 exposed-rows.csv: b0e956f31508ae377961263e5988c4a509d87e50029816cba95596ee469015b8
+sha256 floors.csv: 59f527ea4d6a24037c4703b96487a6c940be0cb9f51d4c4a2363d64a02c2a24d
+sha256 longitudinal-rows.csv.gz: f6b381cb1473a920b05359ba7d08f80c5fe5e818cf828d9d15adcac0c0da6b15
+sha256 ltmle-pairing.csv: a7f2c0ca40ee9d2d648c74d2a0cc4fdf92269a7a19e6ead3a4a089eaaa2b78a0
+sha256 manifest.json: 00bd9b3c67a19fb5c3ed840f0226dc3d11e1bda599c01774ad7991bbd65e74bf
+sha256 mechanism-correct.csv: 7dcfd69721c1edb65e368060669eff9ac07a705c71863f6fc7cad297a039650a
+sha256 misspecified.csv: 9b882cc2be6d664211a67cf4aea2374747a9ee6d8e1be69301bd1266acecc41d
+sha256 performance-tests.csv: 2debe394fb2424b8e6f3fcfb35c61cb0a4bb129b8b2a6a21ebe968cff509ebcc
 sha256 properties.csv: f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a
 sha256 property-replicates.parquet: dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8
-sha256 replicates.parquet: c2a5a81bc05c70e6c7d56ad87463a7f69e24f6ae19b7f8f91cf8a93152ebfcbf
-sha256 secondary-rows.csv.gz: 6e251bd9dfee14d36c8ce69054d3ecc5408d9f52238d58e9604d0ffb5cb4fe27
-sha256 summary.csv: 26b9bbbd37ce7c9df0cea56928674eaad8265ed709a16474c372cee214a5bdca
-sha256 targeting-readings.csv: 53db35e00f6abfad6f03e4204935e81bc61b461974fd6a6d7f64354506a97820
-sha256 visit-cap.csv: 78a7da2ce37b1dc6473fb7cec9427dbd93276fdd79363293861f05bec404818d
+sha256 replicates.parquet: 90a21f8b9b8df2e144644bad377db61a3ea6492c0a7df263cda148e02f252940
+sha256 secondary-rows.csv.gz: adcceee98e790078de6836c8e03a172aafc42529b033b4f95c960d415dc8f386
+sha256 summary.csv: 2daac6b45e9492ce89e82b6cb599530f813c4077bb18306cfeda87528f2b0093
+sha256 targeting-readings.csv: 47c7f18d7ae9097e0132f95e2117c400e7a777402963824fcfbca033456f811e
+sha256 visit-cap.csv: be3ecae23cf8cc79d6d8506895f8a4824cd1ad1c52357a04e07bad14a28466b0
 

@@ -38,8 +38,11 @@ it to a numeric dtype; if it is a true category, group its rare values first. A 
 equals another column's name is refused, so rename one of the two.
 
 A column with one value, numeric or not, is dropped with a warning, as is an exact copy of another
-column. The fit never uses a dropped copy, so a request that names it, as a modifier or in a
-[benchmark](sensitivity.md), is refused and names the column that was kept.
+column. The fit never uses a dropped copy, so a request that names it, as a modifier, in a
+[benchmark](sensitivity.md) or as a measurement-error variable, is refused and names the column
+that was kept. Strata declared by a dropped copy are read through the kept column, so a benchmark
+on a stratum value refuses the kept column and `bootstrap_measurement_error` holds it at its
+recorded values.
 
 ## Point treatment
 
@@ -606,7 +609,7 @@ $(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information
 `data.weight_report()` prints it. Below a quarter of the rows the data warn with
 `WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
 million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
-defined.
+defined. The sample-size rule of `g_bounds="auto"` reads this effective size, not the row count.
 
 ### Replicate-weight designs
 

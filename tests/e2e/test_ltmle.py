@@ -21,6 +21,7 @@ from cleverly.datasets import (
 from cleverly.exceptions import DataError, PositivityWarning
 from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalResult
 from cleverly.longitudinal.estimator import _level_head
+from cleverly.utils.bounds import resolve_cumulative_g_bounds
 from cleverly.validation.longitudinal import LONGITUDINAL_CONSTANT_TARGET_IN_FOLD
 
 #: Fast-tier settings: parametric nuisances, few folds, seeded.  The mechanism of
@@ -64,14 +65,15 @@ def run(frame: Any, **overrides: Any) -> LongitudinalResult:
     return LTMLE(regimens, **settings).fit(frame, **columns)
 
 
-def test_the_signature_exposes_a_fixed_numeric_default() -> None:
-    assert inspect.signature(LTMLE).parameters["g_bounds"].default == (0.01, 1.0)
+def test_the_signature_defaults_to_the_sample_size_rule() -> None:
+    assert inspect.signature(LTMLE).parameters["g_bounds"].default == "auto"
 
 
-def test_auto_is_not_a_longitudinal_bound_selection_procedure() -> None:
+def test_auto_on_a_small_panel_is_ltmle_s_fixed_bound() -> None:
     frame, _ = make_longitudinal(n=200, seed=90)
-    with pytest.raises(ValueError, match="no automatic cumulative-bound selection"):
-        run(frame, g_bounds="auto")
+    result = run(frame, g_bounds="auto")
+    assert result.config.g_bounds == (0.01, 1.0)
+    assert result.config.g_bounds_spec == "auto"
 
 
 @pytest.fixture(scope="module")
@@ -744,13 +746,17 @@ class TestObservationWeights:
         assert "treats the fitted weights as known" in summary.note("weights_estimated").text
         assert dict(summary.header)[vocabulary.WEIGHTS_TREATED] == "estimated"
 
-    def test_the_default_bound_is_fixed_not_resolved_from_effective_n(self) -> None:
+    def test_the_default_bound_resolves_at_the_effective_n(self) -> None:
         frame, _ = self._biased()
         result = run(frame, weights="w")
         assert result.data.effective_n < result.n
-        assert result.config.g_bounds == (0.01, 1.0)
+        expected = resolve_cumulative_g_bounds("auto", result.data.effective_n)
+        assert result.config.g_bounds == expected
+        assert result.config.g_bounds_spec == "auto"
         settings = result.summary(detail="full").section("Settings").lines
-        assert settings[0].startswith("Probability limits [0.01, 1] (the default) on ")
+        assert settings[0].startswith(
+            f"Probability limits auto -> [{expected[0]:.4g}, {expected[1]:.4g}] on "
+        )
 
     def test_an_explicit_bound_is_never_second_guessed(self) -> None:
         frame, _ = self._biased()

@@ -24,7 +24,13 @@ from ._typing import (
     TargetingScheme,
 )
 from .exceptions import MethodConfigurationError, Refusal, RefusalReason
-from .fluctuation._score import check_iterate, check_step_bound, check_stopping_rule
+from .fluctuation._score import (
+    STEP_BOUND_ONE_STEP_REFUSAL,
+    TARGETING_STEP_BOUND_ONE_STEP_REFUSAL,
+    check_iterate,
+    check_step_bound,
+    check_stopping_rule,
+)
 from .inference.bootstrap import Resampling
 from .inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
@@ -55,6 +61,7 @@ from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refus
 from .learners._threads import check_threads_per_fit
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
+from .longitudinal.hazard import HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
 from .longitudinal.pooled_hazards import check_hazard_pooling
 from .longitudinal.ratio_trim import check_ratio_trim
 from .riesz._refusals import R_D1, R_O1, R_O2, R_O3, mechanism_learner_refusal
@@ -81,7 +88,6 @@ __all__ = [
     "BASELINE_POINT_REFUSAL",
     "BASELINE_POLICY_VARIANCE_REFUSAL",
     "BASELINE_RATIO_TRIM_REFUSAL",
-    "DEFAULT_LONGITUDINAL_G_BOUNDS",
     "DOSE_RESPONSE_FIELDS",
     "DOSE_RESPONSE_FOLD_FIELDS",
     "DOSE_RESPONSE_FOLD_REFUSAL",
@@ -127,11 +133,6 @@ __all__ = [
     "sdr_no_fluctuation_refusal",
 ]
 
-
-#: What ``g_bounds="auto"`` resolves to on the sequential engine.  It restates that engine's own
-#: signature default rather than importing it, because importing ``cleverly.estimators`` here
-#: would invert this module's place in the dependency order.
-DEFAULT_LONGITUDINAL_G_BOUNDS = (0.01, 1.0)
 
 #: Why the SDR estimator refuses a fluctuation setting. The setting has no meaning on an
 #: estimator with no fluctuation, so the code is the one :data:`IPSI_NO_FLUCTUATION` takes.
@@ -821,7 +822,10 @@ class Targeting:
     algorithm : {"iterative", "one_step"}, default="iterative"
         Targeting algorithm.
     g_bounds : {"auto"}, float, or tuple of float, default="auto"
-        Treatment or cumulative-mechanism bounds.
+        Treatment or cumulative-mechanism bounds. On a point fit ``"auto"`` is the
+        sample-size rule of :func:`~cleverly.utils.bounds.resolve_g_bounds`; on a
+        longitudinal fit it is that rate capped at ``0.01``
+        (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`).
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome. ``None`` widens the observed range by
         ten percent, which reads every observed outcome, so a cross-fitted fit of a
@@ -975,7 +979,9 @@ class Targeting:
             )
         check_iterate(self.iterate, self.fluctuation)
         check_stopping_rule(self.stopping, self.fluctuation)
-        check_step_bound(self.step_bound, self.step_search, self.fluctuation, self.algorithm)
+        check_step_bound(
+            self.step_bound, self.step_search, self.fluctuation, self.algorithm, keyword="algorithm"
+        )
         check_ratio_trim(self.ratio_trim)
         _check_targeting_bounds(self)
 
@@ -1697,6 +1703,18 @@ def _refuse_node_bounds(method: TMLEMethod, estimator: str) -> None:
         raise MethodConfigurationError.from_refusal(node_bounds_refusal(estimator))
 
 
+def _step_bound_one_step_refusal(survival_model: str | None) -> Refusal:
+    """Return the step-bound refusal beside one-step targeting in the study's own keywords.
+
+    :class:`Targeting` names its ``algorithm=`` field.  A study user who typed ``targeting=``
+    meets the same refusal in that keyword, and in the hazard keywords (H13) under
+    ``survival_model="hazard"``.
+    """
+    if survival_model == "hazard":
+        return HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
+    return TARGETING_STEP_BOUND_ONE_STEP_REFUSAL
+
+
 def _refuse_curve_settings(method: TMLEMethod, name: str) -> None:
     """Refuse a hazard or isotonic setting on an estimator that is not the targeted fit."""
     if (
@@ -1850,10 +1868,15 @@ class TMLEMethod:
                 if shortcut in overrides
             }
             if changes:
-                method = replace(
-                    method,
-                    **{group_name: replace(getattr(method, group_name), **changes)},
-                )
+                try:
+                    group = replace(getattr(method, group_name), **changes)
+                except MethodConfigurationError as exc:
+                    if exc.refusal is STEP_BOUND_ONE_STEP_REFUSAL and "targeting" in overrides:
+                        raise MethodConfigurationError.from_refusal(
+                            _step_bound_one_step_refusal(method.models.survival_model)
+                        ) from None
+                    raise
+                method = replace(method, **{group_name: group})
         return method
 
     def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
@@ -1952,10 +1975,6 @@ class TMLEMethod:
                     # The policy-weighted fit defines each variance as a maximum, which is
                     # not a covariance, so it has no band to build.
                     common["simultaneous"] = False
-            # Longitudinal cumulative bounds have a fixed-pair contract. ``auto`` is a
-            # point-treatment policy and has no sequential meaning.
-            if common["g_bounds"] == "auto":
-                common["g_bounds"] = DEFAULT_LONGITUDINAL_G_BOUNDS
             common["ratio_trim"] = targeting.ratio_trim
             common["hazard_pooling"] = models.hazard_pooling
             return common

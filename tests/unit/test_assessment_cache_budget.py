@@ -44,7 +44,7 @@ from cleverly.assessment import (
 )
 from cleverly.bases import Linear, Modifiers
 from cleverly.datasets import make_linear_ate
-from cleverly.exceptions import DataError
+from cleverly.exceptions import MethodConfigurationError
 from cleverly.utils import random as random_module
 from tests.unit._capability_sweep_support import KINDS, sweep_arguments
 
@@ -723,7 +723,7 @@ def test_pinned_answers_stay_above_the_budget() -> None:
 
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "1"])
 def test_the_budget_must_be_a_positive_integer(value: Any) -> None:
-    with pytest.raises(DataError, match="max_bytes must be a positive integer"):
+    with pytest.raises(MethodConfigurationError, match="max_bytes must be a positive integer"):
         AssessmentCache().max_bytes = value
 
 
@@ -909,7 +909,14 @@ _SAFE = {
         "the share draw's int seed, set by the drift check"
     ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
+    ("validation/refute.py", "_subset_draw(data, np.random.default_rng(0), fraction)[1:]"): (
+        "constant: only the unit and row counts are read, which depend on the data and the "
+        "fraction, not the draw"
+    ),
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
+    ("longitudinal/structural.py", "SeedSequence([int(self.random_state), _REDRAW_ENTROPY])"): (
+        "list seed: a seeded repeated fit's replacement splits, from random_state and a tag"
+    ),
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
     ("longitudinal/estimator.py", "SeedSequence([entropy"): "list seed",
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
@@ -1073,7 +1080,11 @@ _DIRECT_FITS = {
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
     "study.py": (7, "fit time, including the mediation fit"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
-    "survival/engine.py": (3, "fit time and the refit truncation curve"),
+    "survival/engine.py": (
+        7,
+        "fit time, the refit truncation curve, the treatment fits on a row set and the"
+        " block-wise scaler moments",
+    ),
     "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),
     "survival/longitudinal.py": (1, "fit time; the engine refuses every refit"),
     "datasets/two_decisions.py": (

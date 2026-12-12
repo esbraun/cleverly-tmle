@@ -33,10 +33,25 @@ the point TMLE, learned regimens at more than two nodes, and per-estimate few-cl
 - The scalar `subset` refutation verdict is withdrawn on point and longitudinal fits. The test
   still runs and prints its reading, with no verdict.
   ([#950](https://github.com/esbraun/cleverly-tmle/pull/950))
+- `StructuralNestedMean` refuses a cross-fitted fit or refit that realizes two to four outer
+  folds, with `MethodConfigurationError`. One split with that few folds gives intervals that
+  under-cover: at n = 500 a 2-fold fit covered 0.942 (GLM) and 0.931 (spline), where a 10-fold
+  fit covered 0.951 and 0.948. Pass `n_folds >= 5` with at least five clusters, `repeats >= 11`,
+  or `n_folds=1`. The row count and the cluster count cap the folds a request realizes, so
+  `n_folds=10` over three clusters is refused too.
+- `StructuralNestedMeanResult.folds` and `.fitted_learners` are properties now, read from
+  `result.repeats[0]`, and refuse on a fit of more than one split. The refit's `frozen_folds=`
+  and `frozen_seeds=` take one entry per split. `config.fit_seed` is `None` on a repeated fit.
 
 ## Added
 
 ### Methods
+
+- `StructuralNestedMean(repeats=R)` draws R independent splits into folds and combines them by
+  the median rule of Chernozhukov et al. (2018, equation 3.14). Contrasts are the median of the
+  splits' contrasts. At 11 or more splits a fit with two to four folds runs. A split whose training
+  rows cannot identify a blip is drawn again, up to three draws per requested split, and
+  `result.repeats[r].redraws` records it. A repeated fit reads `experimental`.
 
 - `MediationTMLE` estimates the static interventional direct and indirect effects of Díaz, Hejazi,
   Rudolph and van der Laan (2021) with a binary mediator-outcome confounder, and the natural

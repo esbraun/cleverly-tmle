@@ -98,7 +98,7 @@ bias left, toward zero.
 | --- | --- | --- | --- | --- |
 | `fluctuation` | `fluctuation` | `'logistic'` | point, dose curve | the form of the correction: `"logistic"` keeps predictions inside the outcome's range, `"linear"` does not |
 | `algorithm` | `targeting` | `'iterative'` | point, over time | repeat the correction until the score is near zero (`"iterative"`), or take small steps along one path (`"one_step"`) |
-| `g_bounds` | `g_bounds` | `'auto'` | point, over time, exact times, trial, mediation | the cap on extreme treatment probabilities. `"auto"` uses 5/(√n log n) for most quantities and 0.025 for the effect among the treated (ATT) or untreated (ATC); over time, (0.01, 1.0) |
+| `g_bounds` | `g_bounds` | `'auto'` | point, over time, exact times, trial, mediation | the cap on extreme treatment probabilities. `"auto"` uses 5/(√n log n) for most quantities and 0.025 for the effect among the treated (ATT) or untreated (ATC). Over time it caps each cumulative probability from below at the smaller of 0.01 and 5/(√n log n), which is 0.01 up to about 3,700 units |
 | `q_bounds` | `q_bounds` | `None` | point, over time, dose curve, mediation | the known range of a continuous outcome. A cross-fitted fit of a continuous outcome raises an error without it; give the range the outcome can logically take |
 | `nuisance_bound` | `nuisance_bound` | `0.01` | point | the smallest fitted chance of an observed outcome (and of the intermediate variable's level a direct effect fixes). On a fit with missing outcomes, missing treatments or an intermediate variable, a value above `0.01`, the floor every study ran, makes the result experimental |
 | `submodel_alpha` | `submodel_alpha` | `0.9995` | point, over time, mediation | how far inside the range the logistic correction keeps predictions. Not the interval's `alpha` |
@@ -276,7 +276,6 @@ formula ([conditional effects](conditional-effects.md#fit-the-effect-without-cho
 | `simultaneous` | `DRTMLEMethod` over time | `False` |
 | `survival_model` | `DRTMLEMethod` over time | `'hazard'` |
 | `max_iter` | `DRTMLEMethod` over time | `200` |
-| `g_bounds` | over time | `(0.01, 1.0)` |
 | `max_iter` | exact times | `500` |
 | `step_size` | exact times | `0.1` |
 | `tol` | exact times | `None` |

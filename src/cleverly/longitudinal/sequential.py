@@ -138,7 +138,7 @@ from ..data.known_mechanism import (
 )
 from ..data.validate import arm_indicators, component_dose_layout
 from ..data.weighting import effective_sample_size
-from ..estimators._nuisance import ConstantFit, cross_fit_predictions, fit_mixed_density
+from ..estimators._nuisance import ConstantFit, Design, cross_fit_predictions, fit_mixed_density
 from ..exceptions import (
     CapabilityError,
     ConvergenceWarning,
@@ -200,7 +200,7 @@ from ..learners.density import (
 )
 from ..learners.density_ratio import classifier_ratio
 from ..learners.super_learner import SuperLearnerDiagnostics
-from ..utils.bounds import OutcomeScaler, bound, resolve_g_bounds
+from ..utils.bounds import CUMULATIVE_BOUND_CAP, OutcomeScaler, bound, resolve_g_bounds
 from ..utils.parallel import map_parallel
 from ..utils.phases import (
     PhaseProfile,
@@ -210,7 +210,7 @@ from ..utils.phases import (
     profiling,
 )
 from ._fit_cache import cached
-from .data import LongitudinalData, RegimenMasks
+from .data import CovariateHistoryRows, HistoryRows, LongitudinalData, PlanRows, RegimenMasks
 from .pooled_hazards import PooledCensoring, fit_pooled_censoring
 from .ratio_trim import RatioTrim, bound_implied
 from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
@@ -230,6 +230,7 @@ __all__ = [
     "RegimenFit",
     "SequentialStep",
     "StitchedInitial",
+    "at_risk_lower",
     "at_risk_positivity",
     "at_risk_threshold",
     "fit_mechanism",
@@ -894,17 +895,41 @@ def _skips_positivity(fit: RegimenFit, time: int) -> bool:
     return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
 
 
+def at_risk_lower(bounds: tuple[float, float], spec: object) -> float:
+    """The lower limit :func:`at_risk_threshold` reads for a fit's cumulative bound.
+
+    An ``"auto"`` bound reads ``0.01``, the cap the rule never exceeds, so the warning does
+    not loosen when the bound shrinks above an effective size of 3,702: it is a warning
+    about the data, not about the bound.  An explicit bound reads its own lower limit.
+
+    Parameters
+    ----------
+    bounds : tuple of float
+        The resolved cumulative ``(lower, upper)`` pair the fit ran at.
+    spec : object
+        The fit's ``g_bounds`` specification, ``"auto"`` or an explicit bound.
+
+    Returns
+    -------
+    float
+        The lower limit.
+    """
+    if isinstance(spec, str) and spec == "auto":
+        return max(float(bounds[0]), CUMULATIVE_BOUND_CAP)
+    return float(bounds[0])
+
+
 def at_risk_threshold(lower: float, n: float) -> float:
     """The probability below which :func:`at_risk_positivity` counts a unit's plan factor.
 
     The larger of the fit's lower ``g_bounds`` limit and ``5 / (sqrt(n) log n)``, the
     automatic bound the point family's positivity warning reads
-    (:func:`~cleverly.utils.bounds.resolve_g_bounds`).  The longitudinal default limit is
-    the fixed 0.01 of R ``ltmle``, and a penalized logistic fit floors a separated arm's
-    probability just above it (about 0.012 for scikit-learn's default on a deterministic
-    node of 2000 units), so the fixed limit alone would miss the violation the point family
-    reports.  As in the point family, ``n`` is the Kish effective sample size, which equals
-    the number of units when the weights are constant.
+    (:func:`~cleverly.utils.bounds.resolve_g_bounds`).  An ``"auto"`` cumulative bound reads
+    the limit 0.01 here (:func:`at_risk_lower`), and a penalized logistic fit floors a
+    separated arm's probability just above it (about 0.012 for scikit-learn's default on a
+    deterministic node of 2000 units), so the fixed limit alone would miss the violation the
+    point family reports.  As in the point family, ``n`` is the Kish effective sample size,
+    which equals the number of units when the weights are constant.
 
     Parameters
     ----------
@@ -1823,6 +1848,11 @@ def fit_mechanism(
             if hazard_pooling == "pooled" and data.eliminated
             else None
         )
+    # One read-only factor of exactly one serves every plan at every node that fits no model
+    # (a held or density-ratio node's treatment, every node's censoring without censoring),
+    # rather than one n-vector per plan and node (X137 part 2b).
+    held_ones = np.ones(data.n)
+    held_ones.flags.writeable = False
     for time in range(1, data.n_times + 1):
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
         # The rows a learner trains on.  The same array as ``at_risk`` on a fit of every
@@ -1832,7 +1862,7 @@ def fit_mechanism(
         if data.is_held_node(time):
             # An identity node of a held design: its factor is exactly one in the
             # numerator and the denominator, and it fits no model.
-            treatment.append({plan.label: np.ones(data.n) for plan in plans})
+            treatment.append({plan.label: held_ones for plan in plans})
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
         elif tilted_treatment_at(data, time) is not None:
@@ -1920,7 +1950,7 @@ def fit_mechanism(
             # mixed node on the classifier route, carried in the numerator; the
             # denominator's treatment factor is one there, so the bound applies to the
             # censoring product and the categorical factors only.
-            treatment.append({plan.label: np.ones(data.n) for plan in plans})
+            treatment.append({plan.label: held_ones for plan in plans})
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
         elif supplied is not None and time in supplied.treatment:
@@ -1948,7 +1978,7 @@ def fit_mechanism(
                 )
         treatment_models.append(node_models[0] if node_models else None)
         if not data.censoring_names:
-            censoring.append({plan.label: np.ones(data.n) for plan in plans})
+            censoring.append({plan.label: held_ones for plan in plans})
             continue
         divided = divided_censoring_at(data, time)
         tilted = tilted_censoring_at(data, time)
@@ -2417,20 +2447,18 @@ def _retention_factor(
             f"censoring_probabilities at {data.censoring_names[time - 1]!r} gives probability "
             "0 to what {count} at-risk unit(s) did",
         )
-    # As at a treatment node: one read-only observed design, and every regimen's by row.
-    observed = data.history_design(time, include_current=True)
-    observed.flags.writeable = False
-    designs = data.plan_designs(
-        time, {plan.label: plan.values for plan in plans}, observed, include_current=True
-    )
+    designs = {
+        plan.label: HistoryRows(data, time, plan.values, include_current=True) for plan in plans
+    }
     observed_key = _internal_prediction_key(tuple(designs), key)
-    prediction_designs = {**designs, observed_key: observed}
+    observed_design = HistoryRows(data, time, include_current=True)
+    prediction_designs = {**designs, observed_key: observed_design}
     constant_folds: list[int] = []
     models: list[Any] | None = [] if keep_models else None
     with phase("mechanism_fit"):
         predictions, diagnostics = cross_fit_predictions(
             learner,
-            observed,
+            observed_design,
             stayed,
             weights,
             folds,
@@ -2920,13 +2948,10 @@ def _categorical_node(
     sample size of those weights on ``fit_at`` goes into ``tilt_effective_n`` under the node's
     column.
     """
-    # One observed design, read-only, serves the fit, the observed-arm prediction and, by
-    # row, every regimen's design (PlanRows): R + 2 full designs become one (X163-F9).
-    observed = data.history_design(time)
-    observed.flags.writeable = False
-    designs = data.plan_designs(time, {plan.label: plan.values for plan in plans}, observed)
+    designs = {plan.label: HistoryRows(data, time, plan.values) for plan in plans}
     observed_key = _internal_prediction_key(tuple(designs), "observed_treatment")
-    prediction_designs = {**designs, observed_key: observed}
+    observed_design = HistoryRows(data, time)
+    prediction_designs = {**designs, observed_key: observed_design}
     weights = data.weights
     if declared is not None:
         weights = _tilt_weights(
@@ -2944,7 +2969,7 @@ def _categorical_node(
         classes = tuple(float(code) for code in range(len(data.treatment_levels[time - 1])))
         probabilities, diagnostics = cross_fit_predictions(
             treatment_learner,
-            observed,
+            observed_design,
             arm,
             weights,
             folds,
@@ -3929,6 +3954,29 @@ def _carried(policy: FloatArray, by_arm: FloatArray) -> FloatArray:
     return np.asarray(np.sum(policy * by_arm, axis=1), dtype=float)
 
 
+def _arm_designs(
+    data: LongitudinalData, plan: Plan, time: int, design: Design, levels: range
+) -> dict[str, FloatArray | PlanRows]:
+    """A policy node's per-arm prediction designs, keyed ``arm_{code}``.
+
+    At a categorical policy node of a full-history design, ``outcome_design(..., arm=code)``
+    is ``design`` with its trailing block (the current node's indicators) set to ``code``,
+    so each arm is a :class:`~cleverly.longitudinal.data.PlanRows` over the shared
+    ``design`` that builds only the rows a prediction asks for: the node holds one design rather
+    than ``1 + K`` (X137 part 4, audit finding X157-F6).  A mixed or continuous node, and a
+    Markov window design, build each arm's design whole as before.
+    """
+    if data.markov_order is not None or data.node_kind(time) != "categorical":
+        return {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
+    # A policy plan's design is built whole (``outcome_design``), never as covariate rows.
+    assert isinstance(design, np.ndarray)
+    width = len(data.treatment_levels[time - 1])
+    return {
+        f"arm_{code}": PlanRows(design, arm_indicators(np.full(data.n, float(code)), width))
+        for code in levels
+    }
+
+
 def _fit_node_regression(
     data: LongitudinalData,
     plan: Plan,
@@ -3992,17 +4040,21 @@ def _fit_node_regression(
     _check_policy_arm_support(data, plan, time, at_risk, fitted_on, outer_fold=outer_fold)
     with phase("pseudo_outcome"):
         next_outcome = _pseudo_outcome(data, carried, time, cause)
-    design = outcome_design(data, plan, time)
     policy_node = plan.is_policy_node(time)
+    # Without a policy block the design is the covariate history alone, built for the rows a
+    # cross-fit asks for rather than held at full size beside the learner's training copy.
+    design: Design = (
+        CovariateHistoryRows(data, time)
+        if data.markov_order is None and not plan.has_policy
+        else outcome_design(data, plan, time)
+    )
     if both_arms:
         # Before the node's own fit, so a refused request costs no regression.
         _check_arm_node(data, plan, time, horizon)
     levels = range(plan.policy_at(time).shape[1] if policy_node else 0)
     continuous_node = policy_node and data.node_kind(time) != "categorical"
-    predict_designs = (
-        {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
-        if policy_node
-        else {"history": design}
+    predict_designs: dict[str, Design] = (
+        dict(_arm_designs(data, plan, time, design, levels)) if policy_node else {"history": design}
     )
     if continuous_node:
         # A dose has no level to select the observed-arm prediction from, so it is

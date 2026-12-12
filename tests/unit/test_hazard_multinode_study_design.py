@@ -24,7 +24,7 @@ from cleverly import _support
 from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import estimator as estimator_module
-from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP
 from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_multinode as study
 from tests.studies import hazard_multinode_law as law
@@ -185,7 +185,7 @@ class TestTheTruths:
         assert smallest == pytest.approx(expected, abs=1e-4)
         assert smallest >= 10.0 * study.G_BOUNDS
         if law_name == "base":
-            assert smallest < 2.0 * DEFAULT_LTMLE_G_BOUNDS[0]
+            assert smallest < 2.0 * CUMULATIVE_BOUND_CAP
 
 
 # ---------------------------------------------------------------------------- held prefix cells

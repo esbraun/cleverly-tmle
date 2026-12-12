@@ -365,7 +365,7 @@ class _Keyed(Exception):
     """Carries the key a fit reached, so the fit stops before any learner runs."""
 
 
-def _row(nodes: int, **settings: Any) -> str | None:
+def _row(nodes: int, regimens: Any = REGIMENS, **settings: Any) -> str | None:
     """The support row a joint fit of ``nodes`` censored survival nodes matches, or ``None``."""
     import cleverly.longitudinal.estimator as estimator_module
     from cleverly._support import classify_key, longitudinal_key
@@ -376,7 +376,7 @@ def _row(nodes: int, **settings: Any) -> str | None:
         raise _Keyed(longitudinal_key(estimator, data, **kwargs))
 
     estimator = LTMLE(
-        REGIMENS,
+        regimens,
         n_folds=5,
         horizons=(nodes - 2, nodes),
         joint_learner=TDTransformer(),
@@ -400,6 +400,29 @@ def test_only_a_stacked_five_node_fit_matches_its_row() -> None:
     assert _row(5, joint_initial="stack", outcome_learner=GLM()) == "G68"
     assert _row(5) != "G68"
     assert _row(3, joint_initial="stack", outcome_learner=GLM()) != "G68"
+
+
+def test_the_stacked_row_keys_any_static_plan_or_known_rule() -> None:
+    """``G68`` keys the regimen kind, so a non-constant static plan and a known rule match it.
+
+    The library maps every static plan and every known deterministic rule to the ``static``
+    key (``regimen_kinds``), and the user guide says so (X167-F2). The study measured only
+    always against never treat, which the row's limits text names.
+    """
+    from cleverly.longitudinal import DynamicRegimen
+
+    stop = {"stop": (1, 1, 1, 1, 0), "never": 0}
+    assert _row(5, stop, joint_initial="stack", outcome_learner=GLM()) == "G68"
+    while_positive = DynamicRegimen(
+        "treat while L > 0",
+        tuple(
+            (lambda history, t=t: (history[f"L{t}"].to_numpy() > 0).astype(float))
+            for t in range(1, 6)
+        ),
+        rule_kind="known",
+    )
+    rule = [while_positive, DynamicRegimen("never", (0.0,) * 5, rule_kind="known")]
+    assert _row(5, rule, joint_initial="stack", outcome_learner=GLM()) == "G68"
 
 
 def test_the_stacked_recursion_learners_reach_the_qualifiers() -> None:

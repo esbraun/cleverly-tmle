@@ -58,12 +58,7 @@ from cleverly.inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFA
 from cleverly.inference.results import reported_status
 from cleverly.interventions import Incremental, Shift, Stochastic
 from cleverly.longitudinal import LTMLE, LongitudinalData
-from cleverly.longitudinal.estimator import DEFAULT_LTMLE_G_BOUNDS
-from cleverly.methods import (
-    DEFAULT_LONGITUDINAL_G_BOUNDS,
-    SHORTCUTS,
-    SURVIVAL_DRIFT_MAX_ITER,
-)
+from cleverly.methods import SHORTCUTS, SURVIVAL_DRIFT_MAX_ITER
 from cleverly.msm import MSM
 from cleverly.study import (
     _ARM_STATEMENTS,
@@ -1368,7 +1363,7 @@ def test_every_engine_and_the_method_share_one_default_band() -> None:
         assert parameters["n_multiplier"].default == DEFAULT_N_REPLICATES == 10_000
         assert parameters["multiplier_kind"].default == DEFAULT_KIND == "mammen"
         assert parameters["band_scale"].default == DEFAULT_BAND_SCALE == "logit"
-    assert DEFAULT_LONGITUDINAL_G_BOUNDS == DEFAULT_LTMLE_G_BOUNDS
+    assert sequential["g_bounds"].default == "auto"
 
     method = TMLEMethod()
     assert method.inference.n_multiplier == DEFAULT_N_REPLICATES

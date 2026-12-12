@@ -24,7 +24,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
@@ -46,6 +46,7 @@ __all__ = [
     "STEP_SEARCH_REFUSAL",
     "STOPPING_RULES",
     "STOP_CONTEXT_MISSING",
+    "TARGETING_STEP_BOUND_ONE_STEP_REFUSAL",
     "BestIterate",
     "StopContext",
     "absolute_score_weights",
@@ -257,13 +258,22 @@ def check_rule_bootstrap(stopping: object, n_bootstrap: int) -> None:
         raise CapabilityError.from_refusal(RULE_BOOTSTRAP_REFUSAL)
 
 
-#: The refusal of a step bound beside ``targeting="one_step"``, which already walks the universal
-#: least-favorable submodel in steps of ``step_size``.
+#: The refusal of a step bound beside ``Targeting(algorithm="one_step")``, which already walks
+#: the universal least-favorable submodel in steps of ``step_size``.
 STEP_BOUND_ONE_STEP_REFUSAL = Refusal(
     RefusalReason.API_REDIRECTION,
     "algorithm='one_step' already walks the universal least-favorable submodel in steps of "
     "step_size.",
     "step_bound= bounds the steps of algorithm='iterative'.",
+)
+
+#: The same refusal in the ``targeting=`` keyword of ``TMLE``, ``TargetingSpec`` and
+#: ``CausalStudy.estimate``.
+TARGETING_STEP_BOUND_ONE_STEP_REFUSAL = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "targeting='one_step' already walks the universal least-favorable submodel in steps of "
+    "step_size.",
+    "step_bound= bounds the steps of targeting='iterative'.",
 )
 
 #: The refusal of ``step_search=False`` without a step bound, which has no step to choose.
@@ -278,6 +288,7 @@ def check_step_bound(
     step_search: object,
     fluctuation: FluctuationKind | str,
     targeting: str = "iterative",
+    keyword: Literal["targeting", "algorithm"] = "targeting",
 ) -> None:
     """Refuse a step bound that is malformed, or that its algorithm or fluctuation cannot take.
 
@@ -295,6 +306,9 @@ def check_step_bound(
         The fluctuation the step belongs to.
     targeting : {"iterative", "one_step"}
         The algorithm the step belongs to.
+    keyword : {"targeting", "algorithm"}
+        The keyword the caller declares the algorithm by, which the one-step refusal names:
+        ``"algorithm"`` for :class:`cleverly.Targeting`, ``"targeting"`` everywhere else.
 
     Raises
     ------
@@ -322,7 +336,11 @@ def check_step_bound(
             raise MethodConfigurationError.from_refusal(STEP_SEARCH_REFUSAL)
         return
     if targeting == "one_step":
-        raise MethodConfigurationError.from_refusal(STEP_BOUND_ONE_STEP_REFUSAL)
+        raise MethodConfigurationError.from_refusal(
+            STEP_BOUND_ONE_STEP_REFUSAL
+            if keyword == "algorithm"
+            else TARGETING_STEP_BOUND_ONE_STEP_REFUSAL
+        )
     if fluctuation == "linear":
         raise MethodConfigurationError.from_refusal(LINEAR_RULE_REFUSAL)
 

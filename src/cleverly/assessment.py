@@ -8426,7 +8426,9 @@ def _cache_eviction_rule(
     deterministic from saved artifacts qualifies. Every refit is kept, whatever its seed: a
     seed fixes only the randomness the package routes through it, and a learner's nested
     splitter or a user callback can read global state. A bound under an assumed consistent
-    mechanism refits the treatment learner on a selecting C-TMLE fit, so it is kept too.
+    mechanism refits the treatment learner on a selecting C-TMLE fit, so it is kept too, as is
+    the nuisance report of a two-phase fit, whose inverse-weight reading refits the
+    ``phase_one_learner`` for its augmentation.
     """
     if operation in _EVICTABLE_OPERATIONS:
         return True
@@ -8434,6 +8436,8 @@ def _cache_eviction_rule(
     if surface not in ("diagnostics", "sensitivity"):
         return False
     if kwargs.get("assume_consistent_mechanism"):
+        return False
+    if operation == "diagnostics.nuisance_models" and _recorded_rows(result.data) is not None:
         return False
     facade = getattr(result, surface)
     if name not in {row.operation for row in facade.capabilities}:

@@ -214,7 +214,8 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
     """The tokens of a panel, as :class:`~cleverly.learners.torch.TDTransformer` reads them.
 
     One baseline token, then the covariate, treatment, censoring and outcome tokens of each
-    node, each padded with zeros to the widest block.  A token the unit did not reach is
+    node, each block stored at its own width (:meth:`PanelTokens.padded` pads them with zeros
+    to the widest block).  A token the unit did not reach is
     masked and holds zeros: the covariate, treatment and censoring tokens of node ``t`` are
     observed on a unit still observed and event-free entering ``t``, and its outcome token on
     such a unit still observed after ``t``.
@@ -255,7 +256,7 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
     ...     frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"],
     ...     time_varying=[["L1"], ["L2"]],
     ... )
-    >>> panel_tokens(data).values.shape
+    >>> panel_tokens(data).padded().shape
     (40, 9, 1)
     """
     if data.is_repeated:
@@ -270,13 +271,10 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
             else OutcomeScaler.from_outcome(data.observed_outcomes())
         )
     n, n_nodes = data.n, data.n_times
-    blocks = [data.baseline, *data.time_varying]
-    width = max([1, *(block.shape[1] for block in blocks)])
     length = 1 + 4 * n_nodes
-    values = np.zeros((n, length, width))
     visible = np.zeros((n, length), dtype=bool)
-    baseline = np.nan_to_num(np.asarray(data.baseline, dtype=float))
-    values[:, 0, : baseline.shape[1]] = baseline
+    # C-ordered blocks: the scaling statistics and the row gathers read them by row.
+    baseline = np.ascontiguousarray(np.nan_to_num(np.asarray(data.baseline, dtype=float)))
     visible[:, 0] = True
     uncensored = np.asarray(data.uncensored, dtype=bool)
     if data.event is not None:
@@ -286,24 +284,26 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
         event = np.zeros((n, n_nodes), dtype=bool)
     at_risk = np.zeros((n, n_nodes), dtype=bool)
     treatment = np.zeros((n, n_nodes))
+    scalars = np.zeros((n, 3 * n_nodes))
+    covariates = []
     for time in range(1, n_nodes + 1):
         entering = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+        observed_after = entering & uncensored[:, time - 1]
         at_risk[:, time - 1] = entering
         codes = np.nan_to_num(np.asarray(data.treatment[:, time - 1], dtype=float))
         treatment[:, time - 1] = np.where(entering, codes, 0.0)
-        covariates = np.nan_to_num(np.asarray(data.time_varying[time - 1], dtype=float))
-        values[:, covariate_position(time), : covariates.shape[1]] = covariates
-        values[:, treatment_position(time), 0] = treatment[:, time - 1]
-        values[:, censoring_position(time), 0] = uncensored[:, time - 1]
-        values[:, outcome_position(time), 0] = event[:, time - 1]
+        block = np.nan_to_num(np.asarray(data.time_varying[time - 1], dtype=float))
+        covariates.append(np.ascontiguousarray(np.where(entering[:, None], block, 0.0)))
+        scalars[:, 3 * (time - 1)] = treatment[:, time - 1]
+        scalars[:, 3 * (time - 1) + 1] = np.where(entering, uncensored[:, time - 1], 0.0)
+        scalars[:, 3 * (time - 1) + 2] = np.where(observed_after, event[:, time - 1], 0.0)
         for position in (
             covariate_position(time),
             treatment_position(time),
             censoring_position(time),
         ):
             visible[:, position] = entering
-        visible[:, outcome_position(time)] = entering & uncensored[:, time - 1]
-    values = np.where(visible[..., None], values, 0.0)
+        visible[:, outcome_position(time)] = observed_after
     if data.is_survival:
         final = np.zeros(n)
     else:
@@ -311,7 +311,9 @@ def panel_tokens(data: LongitudinalData, *, scaler: OutcomeScaler | None = None)
         raw = np.nan_to_num(np.asarray(data.outcome, dtype=float))
         final = np.where(observed, np.clip(scaler.scale(raw), 0.0, 1.0), 0.0)
     return PanelTokens(
-        values=values,
+        baseline=baseline,
+        covariates=tuple(covariates),
+        scalars=scalars,
         visible=visible,
         treatment=treatment,
         uncensored=uncensored & at_risk,
@@ -405,12 +407,14 @@ def _fit_fold(
     out; the single fold of a one-fold draw files it as fold ``0``.
     """
     with inside_learner():
+        # The network reads the fold's rows from the whole panel by index, so no worker
+        # gathers a fold's copy of the tokens.
         fitted = clone(learner).fit_panel(
-            tokens.subset(train), followers[:, train], arms[:, train], horizons, weights[train]
+            tokens, followers[:, train], arms[:, train], horizons, weights[train], rows=train
         )
     with kept_as(nuisance="joint", role="joint_learner"), held_out(fold, folds):
         file_fit(fitted)
-    return fitted, fitted.predict_panel(tokens.subset(test), arms[:, test], horizons)
+    return fitted, fitted.predict_panel(tokens, arms[:, test], horizons, rows=test)
 
 
 def fit_networks(

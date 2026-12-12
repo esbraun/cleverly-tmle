@@ -9,7 +9,7 @@ experimental label with the record's ``shown_reason``. A withheld status supplie
 three and names the reason. A consumer reads the table and never branches on a status name, so
 a new status is one new entry here and one new member of the Literal. The one exception is the
 estimator that stamps a parameter status (:data:`PARAMETER_STATUSES`), which names it through
-:data:`CONSTANT_NODE_STATUS`.
+:data:`CONSTANT_NODE_STATUS` or :data:`TRUNCATED_CUMULATIVE_STATUS`.
 
 A leaf module. It imports the standard library and the leaf :mod:`cleverly._refusal` only, so
 :mod:`cleverly.exceptions`, which the rest of the package imports, can read the table at
@@ -71,6 +71,7 @@ __all__ = [
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
     "TRIMMED_RATIO_STATUS",
+    "TRUNCATED_CUMULATIVE_STATUS",
     "T_REFERENCE_NOTE",
     "UNMEASURED_ESTIMAND_STATUS",
     "UNMEASURED_REASONS",
@@ -104,6 +105,7 @@ InferenceStatus = Literal[
     "reduced_regression_plugin",
     "estimated_weight_plugin",
     "trimmed_ratio_plugin",
+    "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
     "few_cluster_plugin",
@@ -1250,6 +1252,47 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "evidence covers."
             ),
         ),
+        "truncated_cumulative_plugin": StatusRecord(
+            plain_reason=(
+                "The cumulative bound (g_bounds=) clipped more than 5% of a regimen's scored "
+                "rows, or admitted weights so large that a few rows carry the influence curve, "
+                "and no result gives an interval for that fit. Lower a bound that clips, or "
+                "add data."
+            ),
+            reason=(
+                "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "
+                "standard error when its regimen's cumulative bound (g_bounds=) clips more "
+                "than 5% of a scored node's rows, or when the resolved bound lies below 0.01, "
+                "the regimen admits a cumulative probability below 0.01, and a few rows carry "
+                "the influence curve (relative SD of the variance above 0.125). A binding "
+                "bound leaves the term (1 - g/g_b)(Q* - Q0) on the clipped rows, of the size "
+                "of the error of the outcome regressions, and the plug-in curve omits it; "
+                "large admitted weights make the plug-in standard error run low. No result "
+                "read here gives an interval for either fit. The point estimate stands. The "
+                "plug-in standard error of the efficient influence curve at the bounded "
+                "mechanism remains as a diagnostic under plugin_std_error and "
+                "plugin_interval. F33 in docs/roadmap.md reopens this with a bound-selection "
+                "rule that carries interval theory."
+            ),
+            assessment_note=(
+                "the reported curve is a truncated-mechanism diagnostic: no confidence "
+                "interval or p-value is available for a regimen whose cumulative bound binds "
+                "or admits weights that a few rows dominate, and F33 in the roadmap is the "
+                "condition that reopens it"
+            ),
+            bootstrap_note=(
+                "a sensitivity check; the full-refit bootstrap repairs the variance at the "
+                "fixed bound but centres on the truncated parameter, so it does not reopen "
+                "the interval"
+            ),
+            diagnostic_noun="plug-in interval",
+            reopened_by="F33",
+            alternative=(
+                "When the bound clips, lower it (g_bounds='auto' or a smaller lower limit); "
+                "when a few rows dominate, add data. The opt-in full-refit bootstrap "
+                "(n_bootstrap=) is a sensitivity check, not an interval."
+            ),
+        ),
         "adaptive_baseline_plugin": StatusRecord(
             plain_reason=(
                 "This fit reads a regression from a learner other than cleverly.learners.GLM, and "
@@ -1841,6 +1884,10 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
 #: The status of a longitudinal fit whose ``ratio_trim=`` moved a positive per-node ratio.
 #: The estimator stamps it by name, so the name lives here once.
 TRIMMED_RATIO_STATUS: Final = "trimmed_ratio_plugin"
+#: The status of an LTMLE or SDR estimate whose regimen's cumulative bound clips more than
+#: 5% of a scored node's rows, or whose sub-0.01 "auto" bound admits weights that a few rows
+#: dominate. A parameter status, which the estimator stamps by name.
+TRUNCATED_CUMULATIVE_STATUS: Final = "truncated_cumulative_plugin"
 #: The status of a sequential g-computation or IPW fit that reads a regression fitted by a
 #: learner other than :class:`~cleverly.learners.GLM`.
 ADAPTIVE_BASELINE_STATUS: Final = "adaptive_baseline_plugin"
@@ -1938,12 +1985,14 @@ ESTIMAND_FLOOR_STATUSES: Final[frozenset[str]] = frozenset(
 
 #: The statuses one parameter takes beside the status of its fit. Every other status holds
 #: for the whole fit. :data:`CONSTANT_NODE_STATUS` marks a longitudinal parameter whose
-#: recursion read a constant node regression, and the other parameters of that fit keep their
+#: recursion read a constant node regression, and :data:`TRUNCATED_CUMULATIVE_STATUS` one
+#: whose regimen's cumulative bound binds; the other parameters of that fit keep their
 #: status. A derived estimate that reads such a parameter takes it too. A reader therefore
 #: asks each estimate's ``supplies_inference``, and never the fit's status alone.
 PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
     {
         CONSTANT_NODE_STATUS,
+        TRUNCATED_CUMULATIVE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
         UNMEASURED_ESTIMAND_STATUS,
         "stack_failure_plugin",

@@ -2525,7 +2525,9 @@ def structural_key(
     data : LongitudinalData
         The prepared panel.
     cross_fitted : bool
-        Whether the outer split holds more than one fold.
+        Whether the outer split holds more than one fold.  A cross-fitted fit that combines
+        more than one split (``estimator.repeats``) reads the splitting
+        ``("cross_fitted", "repeated")``.
     has_regimens : bool
         Whether the fit declares static regimens.
     covariate_features : bool
@@ -2552,7 +2554,13 @@ def structural_key(
         missing=("complete",),
         treatment=levels,
         weighting=_weighting(data),
-        splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
+        splitting=(
+            ("cross_fitted", "repeated")
+            if cross_fitted and getattr(estimator, "repeats", 1) != 1
+            else ("cross_fitted",)
+            if cross_fitted
+            else ("in_sample",)
+        ),
         dependence="",
         qualifiers=frozenset(),
         options=(("covariate_features", bool(covariate_features)),),
@@ -3241,8 +3249,9 @@ TRUNCATION_OPENING: Final[str] = "The treatment mechanism is truncated at g_boun
 #: :func:`~cleverly._inference_status.measured_truncation` applies.
 DEFAULT_STUDIED_POINT_G_BOUNDS: Final[tuple[float, float]] = STACKED_MEASURED_G_BOUNDS
 
-#: The cumulative bound a longitudinal fit's studies are read as running: the LTMLE default.
-#: No longitudinal study ran a bound narrower than 0.01.
+#: The cumulative bound a longitudinal fit's studies are read as running: R ``ltmle``'s fixed
+#: default, which ``g_bounds="auto"`` equals up to an effective size of 3,702 and is narrower
+#: than above it. No longitudinal study ran a bound narrower than 0.01.
 DEFAULT_STUDIED_CUMULATIVE_G_BOUNDS: Final[tuple[float, float]] = (0.01, 1.0)
 
 #: The advice the truncation condition gives.
@@ -3251,10 +3260,11 @@ TRUNCATION_ALTERNATIVE: Final[str] = (
     "diagnostics.support()."
 )
 
-#: The advice the truncation condition gives on a longitudinal fit, which has no ``"auto"``.
+#: The advice the truncation condition gives on a longitudinal fit, whose ``"auto"`` is never
+#: narrower than the studied bound.
 TRUNCATION_LONGITUDINAL_ALTERNATIVE: Final[str] = (
-    "Keep the default g_bounds=(0.01, 1.0), or a bound at least as wide, and report the share "
-    "truncated with diagnostics.support()."
+    "Keep g_bounds='auto', or a bound at least as wide, and report the share truncated with "
+    "diagnostics.support()."
 )
 
 #: The relative tolerance of a bound comparison, so that a pair resolved from ``"auto"`` and
@@ -3288,14 +3298,15 @@ def truncation_reason(
     interval misses it and the estimate is no longer doubly robust (X182-F5). A bound is covered
     when it is at least as wide as the bound the studies ran (``studied``, else the default
     threshold) or as ``"auto"`` resolved at ``n``, which truncates a subset of the rows the
-    default does. A longitudinal bound has no ``"auto"``.
+    default does. A longitudinal ``"auto"`` resolves to at most the studied ``(0.01, 1)``, so
+    a longitudinal bound is compared with the studied bound alone.
 
     Parameters
     ----------
     pairs : iterable of (tuple of float, bool)
         Each bound the estimate divides by, with whether it is the ATT/ATC bound.
     n : float or None
-        The sample size ``"auto"`` is resolved at, or ``None`` when there is no ``"auto"``.
+        The sample size a point ``"auto"`` is resolved at, or ``None`` to skip that comparison.
     studied : tuple of float or None, default None
         The bound the matched row's studies ran, or ``None`` for the default threshold.
     longitudinal : bool, default False
@@ -3856,8 +3867,6 @@ def longitudinal_truncation(
     Classification
         The classification, with any earlier truncation condition replaced.
     """
-    from .utils.bounds import resolve_cumulative_g_bounds
-
     if classification.row is None or getattr(estimator, "_direct", False):
         return _with_truncation(classification, None)
     ratio = _resolved_ratio(estimator, data) if hasattr(estimator, "ratio") else "density"
@@ -3866,7 +3875,9 @@ def longitudinal_truncation(
         data,
         known_nodes,
         ratio,
-        resolve_cumulative_g_bounds(estimator.g_bounds),
+        # The pair the fit runs at: "auto" resolved at the panel's effective size, or the
+        # pair a parent fit froze, so the classification and the fit read one bound.
+        estimator._cumulative_bounds(data),
         classification.row.id,
     )
     return _with_truncation(classification, reason)

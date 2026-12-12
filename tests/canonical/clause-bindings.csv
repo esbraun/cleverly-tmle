@@ -631,6 +631,7 @@ ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,bias equivalent,affine
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,coverage floor,none
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,se ratio sanity,se_high
 ctmle-oat-per-arm-strata-missing,root_n_rate,slope in root-n band,contract
+cumulative-bound-rate,cumulative_bound_rate,the declared gates of cumulative-bound-rate on the cell,bias
 deep-ltmle-stack,interval_calibration,coverage in calibration band,bias
 deep-ltmle-stack,interval_calibration,se ratio in calibration band,none
 deep-ltmle-stack,interval_calibration,shifted-read coverage below band,pair_collapse
@@ -1700,7 +1701,7 @@ projection-methods,one_wrong_inference,standardized bias grows,pair_collapse
 refuter-calibration-band,refuter_power,detections at least 38 of 50,rejection/0.1
 refuter-calibration-band,refuter_size,rejections at most 20 of 200,se_low
 refuter-calibration-continuous-survival,refuter_power,detections at least 38 of 50,se_low
-refuter-calibration-continuous-survival,refuter_size,rejections at most 68 of 600,se_low
+refuter-calibration-continuous-survival,refuter_size,rejections at most 122 of 1000,se_low
 repeated-crossfit-tmle,double_robustness,bias discriminated,pair_collapse
 repeated-crossfit-tmle,double_robustness,bias equivalent,bias
 repeated-crossfit-tmle,double_robustness,se ratio in union band,se/0.05

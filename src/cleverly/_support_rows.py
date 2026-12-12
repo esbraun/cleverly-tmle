@@ -6640,6 +6640,8 @@ def _structural_rows() -> list[SupportRow]:
         "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
         "does not vanish at n = 512,000 in an earlier draft of the study.",
         "The EconML DynamicDML comparator runs are pending.",
+        "Single-split fits use five or more folds; two-fold single-split intervals "
+        "under-cover (measured).",
     )
 
     def row(
@@ -8854,6 +8856,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "separate candidate fits that no support key reads. "
         "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
+    ),
+    "cumulative-bound-rate": (
+        "It measures LTMLE and SDR horizon intervals under the fixed and the rate-shrinking "
+        'cumulative bound to set the default g_bounds="auto" and the withholding rule, past '
+        "which an estimate takes truncated_cumulative_plugin and reports no interval. No support "
+        "row was declared before the run, so the study licenses none and moves no label (X164-F5)."
     ),
 }
 

@@ -9,8 +9,10 @@ file                   what it holds
 =====================  =========================================================================
 ``constants.json``     the per-family draw constants (bytes per unit per count, ``c0`` in bytes)
                        fitted by ``fit.py``; ``CONSTANTS``
-``worker-share.json``  ``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m)`` points
-                       of the worker term, written by ``coldterm.py``; ``WORKER_SHARE``
+``worker-share.json``  ``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m, c)``
+                       points of the worker term, written by ``coldterm.py`` with ``c = 0``;
+                       ``WORKER_SHARE``.  ``ipsi`` and ``sdr`` were refitted by X157-F7
+                       (``x157/fit/fitshare.py``, whose last output line they are)
 ``extbox.out``         the in-range predicate written by ``extbox.py``: each family's fitted
                        bounds and the box of each checked extension; ``FITTED`` and
                        ``EXTENSIONS``, then the floor check's verdict.  One correction is
@@ -33,6 +35,20 @@ them:
     ``fit.out`` (every family's fitted and checked cells against the shipped constants),
     ``fit-no-ceiling.out`` (the refit without the 3.5 ceiling), ``band_check.out`` (the refitted
     families' band cells) and ``liblinear-readings.jsonl``.
+
+``separable/`` (X137 part 3, from the part D grid rerun on the row-blocked separable walk)
+    ``cells.jsonl``, ``fit.out`` and ``constants.json``: the ``hazard_separable`` constants,
+    which replace that family's entry of ``constants.json`` (:func:`constants`), and the
+    readings :func:`separable_phrases` quotes.
+
+``x157/`` (X157-F7, from the plans repository's ``rows/X157/guard/``)
+    ``fit/fitshare.py``, its output ``fit/fit.out`` and its inputs: run 2's
+    ``records/records.jsonl`` and run 3's ``records-run3/current.jsonl`` (cold parallel ``IPSI``
+    and ``SDR`` runs on current code, with the guard's prediction parts), ``records-run3/
+    pre-x137.jsonl`` (the drift anchors on pre-X137 code) and ``fit/archived/`` (the J2d rev 9
+    cold rows, with each row's draw recomputed by the current ``draw_bytes`` in ``draw.json``).
+    The fit's last output line is the ``ipsi`` and ``sdr`` points of ``worker-share.json``
+    (:func:`share_rows`).
 
 ``python -m tests.diagnostics.x106_j2d_memory.generate`` prints the literals to paste into the
 module and the Markdown tables of ``docs/technical-reference/longitudinal-tmle.md``.
@@ -139,14 +155,60 @@ FAMILIES = (
 
 
 def constants() -> dict[str, dict[str, float]]:
-    """The per-family draw constants, as ``constants.json`` holds them."""
-    return dict(json.loads((HERE / "constants.json").read_text()))
+    """The per-family draw constants: ``constants.json``, with the retraced families of
+    ``separable/constants.json`` in place of theirs (:data:`SEPARABLE_DIR`)."""
+    table = dict(json.loads((HERE / "constants.json").read_text()))
+    table.update(separable_constants())
+    return table
+
+
+#: The separable records (X137 part 3), from the plans X106 part D grid (``grid.py`` and
+#: ``fit.py`` of ``rows/X106/D/evidence/2026-11-25-j2d-recal/``) rerun on the row-blocked
+#: separable walk: the same 98 fitted and 3 checked ``hazard_separable`` cells, ``cells.jsonl``
+#: (one row per cell), ``fit.out`` and ``constants.json``.  The cells and their counts are the
+#: part D ones, so the fitted bounds of ``extbox.out`` still hold.
+SEPARABLE_DIR = HERE / "separable"
+
+#: The families whose constants ``separable/`` refits, whose rows of ``part_d/fit.out`` read the
+#: constants before the refit and so leave :func:`accuracy_readings`.
+RETRACED = ("hazard_separable",)
+
+
+def separable_constants() -> dict[str, dict[str, float]]:
+    """The refitted constants of the :data:`RETRACED` families (``separable/constants.json``)."""
+    raw = json.loads((SEPARABLE_DIR / "constants.json").read_text())
+    assert set(raw) == set(RETRACED), sorted(raw)
+    return dict(raw)
+
+
+def separable_readings() -> dict[str, tuple[float, float]]:
+    """The fitted and checked ranges of ``separable/fit.out``, and the per-size fitted ranges."""
+    families, cells = _fit_summary(SEPARABLE_DIR / "fit.out")
+    fitted = [float(row[key]) for row in families for key in ("low", "high")]
+    checked = [float(cast(float, c["ratio"])) for c in cells]
+    return {
+        "fitted": (min(fitted), max(fitted)),
+        "checked": (min(checked), max(checked)),
+        "cells": (sum(int(row["cells"]) for row in families), len(checked)),
+    }
+
+
+def separable_phrases() -> tuple[str, ...]:
+    """The sentences of the reference that quote :func:`separable_readings`."""
+    r = separable_readings()
+    fitted, checked = r["cells"]
+    return (
+        f"refitted on the same {fitted:.0f} fitted and {checked:.0f} checked cells traced again on the row-blocked walk",
+        f"the prediction reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times the traced peak on the fitted cells and {_two(r['checked'][0])} to {_two(r['checked'][1])} on the checked ones",
+    )
 
 
 #: The pooled-phase records (X168-F6, refitted by X137 part 1 on stacks built by index), from
 #: plans ``rows/X137/cal/grid_x137.py`` (X168-F6's grid with high-at-risk sets) and
 #: ``rows/X137/cal/fit5.py``: ``cells.jsonl``
-#: (one row per cell), ``fit.out`` and ``constants.json``.
+#: (one row per cell), ``fit.out`` and ``constants.json``.  The one ``hazard_separable`` cell
+#: (a held-out check, whose peak falls in the walk) was traced again on the row-blocked
+#: separable walk when ``separable/`` refitted that family (X137 part 3).
 POOLED_DIR = HERE / "pooled"
 
 
@@ -409,11 +471,234 @@ def drift_phrases() -> tuple[str, ...]:
     )
 
 
-def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float], ...]]]:
-    """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m)`` points."""
+JOINT_DIR = HERE / "joint"
+JOINT_KEYS = ("torch", "torch_worker", "activation", "residual")
+
+
+def joint_cells() -> list[dict[str, Any]]:
+    """Every joint-learner record of ``joint/cells.jsonl`` (X167-F1 change 10).
+
+    Each record holds a calibration cell's guard counts, read by ``fit_counts`` on the cell's
+    own call, and its readings: ``joint`` the joint phase's peak over the baseline, ``whole``
+    the whole call's, and at ``j > 1`` workers ``per_worker`` one worker's share.  ``kind`` is
+    ``traced`` (Python allocations), ``rss`` (one process's high-water mark) or ``pss`` (the
+    process tree's proportional set size).
+    """
+    calibration = [cast(dict[str, Any], row) for row in _jsonl(JOINT_DIR / "cells.jsonl")]
+    return calibration + [row for row in held_cells() if row["joined"]]
+
+
+def held_cells() -> list[dict[str, Any]]:
+    """Every held-out record of ``joint/held.jsonl`` (X167-F1 change 11, job H, plan A6).
+
+    The records have :func:`joint_cells`' fields plus ``set`` (the job H machine),
+    ``joined`` (a floor miss of H1-H4 that joined the fit under A6 rule 4, so
+    :func:`joint_cells` holds it too), ``extends`` (a cell whose pass widens :func:`joint_range`
+    under A6 rule 3) and ``missed`` (a replacement cell of H5/H6 that missed a floor after the
+    refit: A6's second miss, so under plan A7 no cell extends and the range is the calibration
+    box).  A joined cell never extends, and a missed cell neither joins nor extends.
+    """
+    rows = [cast(dict[str, Any], row) for row in _jsonl(JOINT_DIR / "held.jsonl")]
+    assert not any(row["joined"] and row["extends"] for row in rows)
+    assert not any(row["missed"] and (row["joined"] or row["extends"]) for row in rows)
+    assert not (any(row["missed"] for row in rows) and any(row["extends"] for row in rows))
+    return rows
+
+
+def joint_counts(row: dict[str, Any]) -> Any:
+    """A joint record's guard counts."""
+    from cleverly.longitudinal import _memory_guard as guard
+
+    raw = dict(row["counts"])
+    raw["horizons"] = tuple(raw["horizons"])
+    raw["pooled"] = tuple(tuple(phase) for phase in raw.get("pooled", ()))
+    raw["joint"] = guard.JointCounts(**raw["joint"])
+    return guard.FitCounts(**raw)
+
+
+def _joint_floor(row: dict[str, Any]) -> float:
+    """The bytes a cell's joint prediction must reach before :data:`MARGIN`."""
+    from cleverly.longitudinal import _memory_guard as guard
+
+    floor = 1.0 if row["kind"] == "traced" else guard.LEARNER_RESIDENT_FLOOR / guard.MARGIN
+    return floor * float(row["joint"])
+
+
+def joint_ceiling(row: dict[str, Any]) -> bool:
+    """Whether a cell's reading bounds the prediction from above as well as below.
+
+    A traced reading at ``j > 1`` workers sees the parent's Python allocations only, not the
+    workers or PyTorch, so it is a floor and nothing more.
+    """
+    return bool(row["kind"] != "traced" or int(row["jobs"]) == 1)
+
+
+def joint_fit() -> dict[str, float]:
+    """The joint family's constants, fitted on ``joint/cells.jsonl``.
+
+    Stage 1, on the one-process cells: ``torch``, ``activation`` and ``residual`` minimize the
+    largest margined prediction over a resident (``rss``) reading, subject to at least
+    :data:`MARGIN` times every traced peak and :data:`LEARNER_RESIDENT_FLOOR` times every
+    resident one.  Stage 2, on the worker cells: ``torch_worker`` is the least that keeps each
+    tree's reading, and each worker's share, under the same resident floor.  The constants
+    round up: the intercepts to whole bytes, the slopes to four decimals.
+    """
+    import math
+
+    import numpy as np
+    from scipy.optimize import linprog
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    zero = dict.fromkeys(JOINT_KEYS, 0.0)
+
+    def features(counts: Any) -> tuple[float, np.ndarray]:
+        known = guard.joint_bytes(counts, zero)
+        unit = [
+            guard.joint_bytes(counts, {**zero, key: 1.0}) - known
+            for key in ("torch", "activation", "residual")
+        ]
+        return known, np.array(unit)
+
+    single = [r for r in joint_cells() if int(r["jobs"]) == 1]
+    # Variables: torch, activation, residual, and the bound t on the resident ratios.
+    rows, bounds = [], []
+    for row in single:
+        known, x = features(joint_counts(row))
+        rows.append([*(-x), 0.0])
+        bounds.append(known - _joint_floor(row))
+        if row["kind"] == "rss":
+            value = float(row["joint"])
+            rows.append([*(x / value), -1.0])
+            bounds.append(-known / value)
+    result = linprog(
+        [0.0, 0.0, 0.0, 1.0], A_ub=rows, b_ub=bounds, bounds=[(0, None)] * 4, method="highs"
+    )
+    assert result.success, result.message
+    torch = float(math.ceil(result.x[0]))
+    activation = math.ceil(result.x[1] * 1e4) / 1e4
+    residual = math.ceil(result.x[2] * 1e4) / 1e4
+    fitted = {"torch": torch, "torch_worker": 0.0, "activation": activation, "residual": residual}
+    need = 0.0
+    for row in joint_cells():
+        jobs = int(row["jobs"])
+        if jobs == 1:
+            continue
+        counts = joint_counts(row)
+        short = _joint_floor(row) - guard.joint_bytes(counts, fitted)
+        need = max(need, short / jobs)
+        if row.get("per_worker") is not None:
+            worker = guard._joint_parts(counts)[2]
+            one = worker + activation * guard._joint_parts(counts)[3]
+            one += residual * guard._joint_parts(counts)[4]
+            floor = guard.LEARNER_RESIDENT_FLOOR / guard.MARGIN * float(row["per_worker"])
+            need = max(need, floor - guard.WORKER_BYTES - one)
+    fitted["torch_worker"] = float(math.ceil(need))
+    return fitted
+
+
+def joint_constants() -> dict[str, float]:
+    """The joint constants (``joint/constants.json``)."""
+    raw = json.loads((JOINT_DIR / "constants.json").read_text())
+    return {key: float(raw[key]) for key in JOINT_KEYS}
+
+
+JOINT_FIELDS = {
+    "n": "n",
+    "T": "n_times",
+    "plans": "plans",
+    "compact": "compact",
+    "networks": "networks",
+    "batch_size": "batch_size",
+    "d_model": "d_model",
+    "heads": "heads",
+    "d_ff": "d_ff",
+    "layers": "layers",
+    "folds": "folds",
+}
+
+
+def joint_range() -> dict[str, tuple[int, int]]:
+    """The bounds of each joint field over the calibration cells and the held-out cells that
+    extend them (a joined cell does not: plan A6 rule 4)."""
+    values: dict[str, list[int]] = {field: [] for field in JOINT_FIELDS}
+    rows = [row for row in joint_cells() if not row.get("joined")]
+    for row in rows + [row for row in held_cells() if row["extends"]]:
+        counts = row["counts"]
+        for field, key in JOINT_FIELDS.items():
+            values[field].append(int(counts[key] if key in counts else counts["joint"][key]))
+    return {field: (min(v), max(v)) for field, v in values.items()}
+
+
+def joint_readings() -> dict[str, Any]:
+    """The joint section's quoted readings, from ``joint/cells.jsonl`` and the installed guard.
+
+    ``phase`` is each cell's margined joint prediction over its reading; ``whole`` the margined
+    whole-call prediction over the whole call's reading; ``bare``, on the resident cells, the
+    whole-call prediction before the margin without the joint learner's terms over the same
+    reading.  The cells :func:`joint_ceiling` leaves out enter none of them.
+    """
+    from dataclasses import replace
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    ratios: dict[str, list[float]] = {"phase": [], "whole": [], "bare": []}
+    for row in joint_cells():
+        if not joint_ceiling(row):
+            continue
+        counts = joint_counts(row)
+        ratios["phase"].append(guard.MARGIN * guard.joint_bytes(counts) / float(row["joint"]))
+        whole = float(row["whole"])
+        ratios["whole"].append(guard.predicted_bytes(counts) / whole)
+        if row["kind"] != "traced":
+            bare = guard.predicted_bytes(replace(counts, joint=None)) / guard.MARGIN
+            ratios["bare"].append(bare / whole)
+    return {key: (min(values), max(values)) for key, values in ratios.items()}
+
+
+def joint_table() -> str:
+    """The reference's table of the joint constants and the joint range."""
+    labels = {
+        "torch": "$c_{\\text{torch}}$, bytes",
+        "torch_worker": "$c_{\\text{torch,worker}}$, bytes",
+        "activation": "$c_{\\text{act}}$",
+        "residual": "$c_{\\text{res}}$",
+    }
+    names = {
+        "n": "units",
+        "T": "nodes",
+        "plans": "regimens",
+        "compact": "stored values per row",
+        "networks": "networks per fold",
+        "batch_size": "batch size",
+        "d_model": "model width",
+        "heads": "attention heads",
+        "d_ff": "feed-forward width",
+        "layers": "layers",
+        "folds": "outer folds",
+    }
+    rows = ["| constant | value |", "| --- | --- |"]
+    rows += [f"| {labels[k]} | {_number(v)} |" for k, v in joint_constants().items()]
+    rows += ["", "| range | value |", "| --- | --- |"]
+    rows += [f"| {names[f]} | {_span(lo, hi)} |" for f, (lo, hi) in joint_range().items()]
+    return "\n".join(rows)
+
+
+def joint_phrases() -> tuple[str, ...]:
+    """The sentences of the reference's joint section that quote :func:`joint_readings`."""
+    r = joint_readings()
+    return (
+        f"the joint phase reads {_two(r['phase'][0])} to {_two(r['phase'][1])} times its peak",
+        f"the whole call reads {_two(r['whole'][0])} to {_two(r['whole'][1])} times its peak",
+        f"Without the joint terms the guard's estimate before the margin is {_two(r['bare'][0])} to {_two(r['bare'][1])} of the resident peak",
+    )
+
+
+def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float, float], ...]]]:
+    """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m, c)`` points."""
     record = json.loads((HERE / "worker-share.json").read_text())
     share = {
-        family: tuple((int(f), float(w), float(m)) for f, w, m in points)
+        family: tuple((int(f), float(w), float(m), float(c)) for f, w, m, c in points)
         for family, points in record["share"].items()
     }
     return int(record["worker_bytes"]), int(record["helper_bytes"]), share
@@ -476,7 +761,7 @@ def literal() -> str:
         f"CONSTANTS: dict[str, dict[str, float]] = {constants()!r}",
         f"WORKER_BYTES = {worker}",
         f"HELPER_BYTES = {helper}",
-        f"WORKER_SHARE: dict[str, tuple[tuple[int, float, float], ...]] = {share!r}",
+        f"WORKER_SHARE: dict[str, tuple[tuple[int, float, float, float], ...]] = {share!r}",
         f"FITTED: dict[str, dict[str, tuple[int, int]]] = {fitted!r}",
         f"EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {boxes!r}",
         f"POOLED: dict[str, dict[str, float]] = {pooled_constants()!r}",
@@ -495,6 +780,101 @@ def _number(value: float) -> str:
     if value >= 100:
         return f"{value:,.0f}"
     return f"{float(f'{value:.3g}'):g}"
+
+
+#: The families whose worker share was measured at several fold counts, with a fixed term.
+SHARE_FAMILIES = ("sdr", "ipsi")
+
+
+def share_rows() -> tuple[str, ...]:
+    """The reference's worker-share rows of :data:`SHARE_FAMILIES`, ``c`` in MiB.
+
+    The points are the last output line of ``x157/fit/fit.out``, which ``worker-share.json``
+    must carry (``tests/unit/test_longitudinal_memory_guard.py`` checks both).
+    """
+    _, _, share = workers()
+    return tuple(
+        f"| `{family}` | "
+        + ", ".join(f"({f}, {w:.3f}, {m:.3f}, {c / 2**20:.0f})" for f, w, m, c in share[family])
+        + " |"
+        for family in SHARE_FAMILIES
+    )
+
+
+def _fitshare() -> Any:
+    """``x157/fit/fitshare.py``, loaded by path (``x157/`` is not a package)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "x157_fitshare", HERE / "x157" / "fit" / "fitshare.py"
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError("x157/fit/fitshare.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def share_readings() -> dict[str, Any]:
+    """The installed shares over the rows the X157-F7 refit covers, as prediction over footprint.
+
+    The rows are ``fitshare.rows()`` on run 2 and run 3's current-code records: every parallel
+    ``IPSI`` and ``SDR`` run, the archived rev 9 rows that ran before X137 and were not measured
+    again, and the drift rows.  The prediction is ``fitshare.unmargined`` at the installed points
+    with :data:`~cleverly.longitudinal._memory_guard.MARGIN`; the guard's tests check that the
+    live ``predict()`` gives the same on every row.
+    """
+    fitshare = _fitshare()
+    _, _, share = workers()
+    records = [
+        HERE / "x157" / "records" / "records.jsonl",
+        HERE / "x157" / "records-run3" / "current.jsonl",
+    ]
+    rated = []
+    for row in fitshare.rows(records):
+        point = fitshare.share([list(p) for p in share[row["family"]]], row["folds"])
+        ratio = fitshare.MARGIN * fitshare.unmargined(point, row) / row["G"]
+        rated.append((round(ratio, 2), row))
+    ratios = [ratio for ratio, _ in rated]
+    low = min(ratios)
+    audit = [ratio for ratio, row in rated if row["label"] == '"audit"']
+    return {
+        "rows": len(rated),
+        "sources": {
+            s: sum(row["source"] == s for _, row in rated) for s in ("run2", "J2d-rev9", "drift")
+        },
+        "range": (low, max(ratios)),
+        "lowest": sorted(
+            (row["family"], row["folds"], row["n"], row["source"]) for r, row in rated if r == low
+        ),
+        "audit": (min(audit), max(audit)),
+        "highest": max(rated, key=lambda rated_row: rated_row[0])[1],
+    }
+
+
+def share_phrases() -> tuple[str, ...]:
+    """The reference's phrases that quote :func:`share_readings`, with spaces collapsed."""
+    r = share_readings()
+    low, high = r["range"]
+    sources = r["sources"]
+    lowest = r["lowest"]
+    floors = {(family, folds) for family, folds, _, _ in lowest}
+    if floors != {(family, f) for family in SHARE_FAMILIES for f in (3, 5, 10, 20)}:
+        raise AssertionError(f"the rows at the floor changed: {lowest}")
+    archived = sum(source == "J2d-rev9" for *_, source in lowest)
+    current = sorted({(family, n) for family, _, n, source in lowest if source == "run2"})
+    if len(current) != 1:
+        raise AssertionError(f"the current-code rows at the floor changed: {current}")
+    ((family, n),) = current
+    top = r["highest"]
+    if (top["family"], top["folds"], top.get("check")) != ("ipsi", 10, True):
+        raise AssertionError(f"the highest refit row changed: {top}")
+    return (
+        f"Over the {r['rows']} parallel `IPSI` and `SDR` rows the refit covers ({sources['run2']} on current code, {sources['J2d-rev9']} archived rev 9 rows and {sources['drift']} drift rows), the prediction reads {_two(low)} to {_two(high)} times the measured resident footprint",
+        f"Every fitted fold count of both families (3, 5, 10 and 20) has a row at {_two(low)}, where the floor binds: {archived} archived rev 9 rows and {len(lowest) - archived} current-code `{family.upper()}` rows at {n:,} units",
+        f"The highest, {_two(high)}, is the linearity check at {top['n']:,} units",
+        f"the audit cell, `IPSI` at 10 folds and 100,000 units, reads {_two(r['audit'][0])} to {_two(r['audit'][1])}",
+    )
 
 
 def constants_table(families: tuple[str, ...] = MAIN_FAMILIES) -> str:
@@ -791,6 +1171,8 @@ def accuracy_readings() -> dict[str, object]:
     the test to pin.
     """
     families, cells = _fit_summary(HERE / "part_d" / "fit.out")
+    families = [row for row in families if row["family"] not in RETRACED]
+    cells = [c for c in cells if c["family"] not in RETRACED]
     fitted = [float(row[key]) for row in families for key in ("low", "high")]
     refitted = [
         float(row[key]) for row in families if row["family"] in REFITTED for key in ("low", "high")
@@ -933,7 +1315,7 @@ def accuracy_phrases() -> tuple[str, ...]:
         f"traced about {round(max(r['binned_route']), -2):,.0f} MiB (`rev9/bins.jsonl`), {max(r['index_route']):.0f} MiB and {min(r['classifier_route']):.1f} to {max(r['classifier_route']):.1f} MiB (`rev9/dens.jsonl`)",
         f"band-on cells read down to {_two(r['outside'])} (`rev9/band_check-outside.out`)",
         f"Over the {count} parallel runs",
-        f"the prediction reads {_two(parallel_low)} to {_two(parallel_high)} times the measured resident footprint",
+        f"the J2d rev 9 prediction read {_two(parallel_low)} to {_two(parallel_high)} times the measured resident footprint",
         f"the other families' {words.get(gaps, str(gaps))} small `gap` cells read {_two(gap_low)} to {_two(gap_high)} times the traced peak",
         f"Over the {a['fitted_traced'][0]} traced and {a['fitted_rss'][0]} resident default-library cells the constants were fitted to",
         f"the prediction reads {_two(a['fitted_traced'][1])} to {_two(a['fitted_traced'][2])} times the traced peak and {_two(a['fitted_rss'][1])} to {_two(a['fitted_rss'][2])} times the resident rise",
@@ -963,6 +1345,8 @@ def main() -> None:
     print(pooled_table())
     print()
     print(drift_table())
+    print()
+    print(joint_table())
 
 
 if __name__ == "__main__":
@@ -979,8 +1363,23 @@ __all__ = [
     "constants",
     "constants_table",
     "extensions_table",
+    "joint_ceiling",
+    "joint_cells",
+    "joint_constants",
+    "joint_counts",
+    "joint_fit",
+    "joint_phrases",
+    "joint_range",
+    "joint_readings",
+    "joint_table",
     "literal",
     "predicate",
     "ranges_table",
+    "separable_constants",
+    "separable_phrases",
+    "separable_readings",
+    "share_phrases",
+    "share_readings",
+    "share_rows",
     "workers",
 ]

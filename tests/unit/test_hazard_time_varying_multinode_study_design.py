@@ -41,7 +41,7 @@ from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal import hazard_backward as backward
-from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP
 from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_time_varying_multinode as study
 from tests.studies import hazard_time_varying_multinode_law as law
@@ -316,7 +316,7 @@ class TestThePositivity:
         at least twice the clip's ``1 - alpha``."""
         reading = law.positivity(law.LAW)
         assert reading["g_min"] >= 0.15 and reading["g_max"] <= 0.85
-        assert reading["cumulative_min"] > DEFAULT_LTMLE_G_BOUNDS[0]
+        assert reading["cumulative_min"] > CUMULATIVE_BOUND_CAP
         assert reading["hazard_min"] >= 2.0 * (1.0 - HAZARD_ALPHA)
         assert reading["hazard_max"] <= HAZARD_ALPHA
         expected = {

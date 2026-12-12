@@ -36,7 +36,7 @@ from cleverly.estimators.dose_response import (
     dose_response_support,
 )
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError
 
 SUPPORT = (0.0, 5.0)
 A_RANGE = (-1.0, 6.0)
@@ -801,7 +801,9 @@ def test_an_explicit_memory_budget_reads_the_tiled_prediction() -> None:
             _sample(400, 4), outcome="Y", treatment="A", covariates=["W"]
         )
     for wrong in (0, -5, 1.5, True, "4GB"):
-        with pytest.raises(DataError, match="max_memory_bytes must be a positive integer"):
+        with pytest.raises(
+            MethodConfigurationError, match="max_memory_bytes must be a positive integer"
+        ):
             DoseResponseTMLE(FIT_CURVE, max_memory_bytes=wrong)  # type: ignore[arg-type]
 
 

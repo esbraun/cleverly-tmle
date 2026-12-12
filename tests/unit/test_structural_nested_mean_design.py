@@ -446,7 +446,7 @@ def _exact_fit(name: str, **settings: Any) -> Any:
         simultaneous=False,
         **settings,
     )
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), laws.population_fit(table):
         warnings.simplefilter("ignore")
         return estimator.fit(
             table,
@@ -480,6 +480,13 @@ def test_the_declared_order_is_the_lowest_exact_order(name: str) -> None:
         assert _exact_error(name, order - 1) > 1e-6, name
 
 
+def _materialise(design: Any) -> np.ndarray:
+    """The regression design as a matrix; history designs arrive as row sources."""
+    if isinstance(design, np.ndarray):
+        return np.array(design, dtype=float)
+    return np.array(design.rows(np.arange(design.shape[0])), dtype=float)
+
+
 def _regression_gaps(
     name: str, learners: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, float]:
@@ -492,13 +499,13 @@ def _regression_gaps(
     original = snmm_module._regress
 
     def recording(
-        data: Any, learners: Any, role: str, design: np.ndarray, target: np.ndarray, *rest: Any
+        data: Any, learners: Any, role: str, design: Any, target: np.ndarray, *rest: Any
     ) -> np.ndarray:
         prediction = original(data, learners, role, design, target, *rest)
         captured.append(
             (
                 role,
-                np.array(design, dtype=float),
+                _materialise(design),
                 np.array(target, dtype=float),
                 np.array(data.weights, dtype=float),
                 np.array(prediction, dtype=float),
@@ -1121,7 +1128,7 @@ def _exact_difference_moments(name: str) -> tuple[np.ndarray, np.ndarray]:
         n_folds=1,
         simultaneous=False,
     )
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), laws.population_fit(table):
         warnings.simplefilter("ignore")
         result = estimator.fit(
             table,

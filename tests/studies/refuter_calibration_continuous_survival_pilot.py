@@ -6,6 +6,11 @@ row per trial, estimand and reading to ``refuter_calibration_continuous_survival
 beside this module, with the error class of a trial that raised. Run it as
 ``python -m tests.studies.refuter_calibration_continuous_survival_pilot --jobs N``.
 
+The size readings of the first declared run serve as the pilot of the Fix-21 rerun
+(:data:`RUN_PILOT`): the 600 committed size trials of
+``tests/canonical/refuter_calibration_continuous_survival``, read before the rerun, resized the
+size cells from 600 to 1,000 trials (:func:`write_run_pilot`).
+
 =========================  =====================================================================
 group                      what it sizes
 =========================  =====================================================================
@@ -37,6 +42,12 @@ from cleverly.utils.quantiles import beta_quantile
 from tests.studies import refuter_calibration_continuous_survival as study
 
 OUTPUT = Path(__file__).with_name("refuter_calibration_continuous_survival_pilot.csv.gz")
+#: The size readings of the first declared run, in the pilot's columns: the pilot of the
+#: Fix-21 rerun's size cells.
+RUN_PILOT = Path(__file__).with_name("refuter_calibration_continuous_survival_run_pilot.csv.gz")
+#: The digest of the committed ``manifest.json`` whose ``property-replicates.parquet``
+#: :data:`RUN_PILOT` holds (the run that ``tests/canonical/reruns-pending.md`` pins).
+RUN_PILOT_MANIFEST_SHA256 = "087d80136bca2682ca0c9867de27467edb169ae2e9b58044906a8979777e56d7"
 
 #: Trials per pilot group.
 PILOTS: dict[str, int] = {"size": 200, "power": 12, "dependent_censoring": 4, "imbalanced": 4}
@@ -117,6 +128,42 @@ if __name__ == "__main__":
 def read(path: Path = OUTPUT) -> pd.DataFrame:
     """The committed pilot rows."""
     return pd.read_csv(path, low_memory=False, float_precision="round_trip")
+
+
+def run_pilot_rows(replicates: pd.DataFrame) -> pd.DataFrame:
+    """The size rows of a declared run's ``property-replicates.parquet``, in the pilot's columns.
+
+    A size row's ``estimate`` is its reading's statistic (``t`` or ``rho``), so
+    :func:`signed_scores` reads the result as it reads the pilot.
+    """
+    size = replicates.loc[replicates["property"] == study.SIZE_FAMILY]
+    parts = size["cell"].str.split("__", n=1, expand=True)
+    estimand, reading = parts[0], parts[1]
+    return pd.DataFrame(
+        {
+            "group": "size",
+            "trial": size["replicate"].to_numpy(),
+            "estimand": estimand.to_numpy(),
+            "reading": reading.to_numpy(),
+            "statistic": size["estimate"].to_numpy(),
+            "rejected": size["rejected"].to_numpy(),
+            "refusal": "",
+        }
+    ).sort_values(["trial", "estimand", "reading"], ignore_index=True)
+
+
+def write_run_pilot() -> pd.DataFrame:
+    """Write :data:`RUN_PILOT` from the committed run :data:`RUN_PILOT_MANIFEST_SHA256` names."""
+    import hashlib
+
+    from tests.studies.evidence.manifest import read_rows
+
+    manifest = study.STUDY.artifacts / "manifest.json"
+    if hashlib.sha256(manifest.read_bytes()).hexdigest() != RUN_PILOT_MANIFEST_SHA256:
+        raise RuntimeError(f"{manifest} is not the run the pilot was read from")
+    rows = run_pilot_rows(read_rows(study.STUDY.artifacts / "property-replicates.parquet"))
+    rows.to_csv(RUN_PILOT, index=False, compression={"method": "gzip", "mtime": 0})
+    return rows
 
 
 def signed_scores(rows: pd.DataFrame) -> pd.DataFrame:
