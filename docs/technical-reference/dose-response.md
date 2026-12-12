@@ -195,7 +195,9 @@ $\lvert H \rvert$, largest first, with $s_i = \omega_i H_i^2$; a row is an outli
 exceeds the sum of $s$ over all smaller rows, the scan stops at the first row that is not, and
 every outlier's $\lvert H \rvert$ is clipped to that row's, sign kept
 (`cleverly.dose_response.cap_score_weight`). The score and the influence curve both read the
-clipped weight, and `capped_rows` reports how many rows were clipped. When $E H^2$ is finite,
+clipped weight, and `capped_rows` reports how many rows were clipped.
+
+When $E H^2$ is finite,
 $\max_i H_i^2/\sum_j H_j^2 \to 0$, so the cap binds with probability tending to zero and the
 asymptotics are those of the uncapped estimator. The remainder it drops is $o(n^{-1/2})$ in mean,
 so double robustness in $\bar Q$ is kept. The binding rate falls slowly where $H$ is
@@ -206,6 +208,7 @@ true density too. Where it bound it moved the point by a median 0.24 standard er
 truth, lowered the RMSE by 9-26% in every cell, and changed the standard error by a median 7%,
 with coverage unchanged (16 fits gained, 11 lost, over 1,095 paired fits). A fixed quantile cap
 would instead clip on every fit and leave a bias $E[(H - H_c)(\bar Q_0 - \bar Q)]$ at every $n$.
+
 When the cap binds the interval keeps its `influence_curve` label: the limit law is the uncapped
 one, and paired against the uncapped fits coverage is unchanged and the RMSE lower.
 
