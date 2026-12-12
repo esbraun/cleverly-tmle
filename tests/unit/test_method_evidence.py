@@ -6091,6 +6091,10 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
         ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
         ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
+        # cumulative-bound-rate (X164-F5): each gate reads a paired metric across arms, a
+        # control's metric, a floor over the fits that show an interval, an exact identity or a
+        # trigger count, and a lost fit has no candidate value the study can defend.
+        ("cumulative_bound_rate", "the declared gates of cumulative-bound-rate on the cell"),
     }
 )
 
