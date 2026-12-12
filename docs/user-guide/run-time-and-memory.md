@@ -177,7 +177,8 @@ about three times as long on threads as in processes. Keep the default processes
 ## Set a memory limit
 
 Three kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
-`SDR`, `IPSI`, and the drift-corrected survival fit `SurvivalDRTMLE`), fits with exact event
+`SDR`, `IPSI`, the drift-corrected survival fit `SurvivalDRTMLE`, and the collaborative survival
+fit `SurvivalCTMLE`), fits with exact event
 times, and a straight-line or other simple model of the effect over a continuous dose
 (`MSMProjection` with `doses=`). They estimate what the whole fit needs and stop
 with an error when that is more than the memory the machine has free. Pass `max_memory_bytes=` to

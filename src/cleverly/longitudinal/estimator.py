@@ -2287,7 +2287,7 @@ class _Preflight(NamedTuple):
     estimator: Any
     #: The memory guard's prediction the call was admitted with (X106 J2d); ``None`` for an
     #: estimator or a bootstrap replicate the guard does not check.
-    memory: _memory_guard.Prediction | None = None
+    memory: _memory_guard.Prediction | _memory_guard.SelectionPrediction | None = None
     #: The keeping draw the first draw's tuned caps were fitted in, under
     #: ``keep_learners=True``; the draw's fit files into it too.
     first_draw: DrawHandle | None = None
@@ -6392,7 +6392,9 @@ class _SequentialEstimator:
     #: The rows a study keeps from this fit (``_ReportedRows``); ``None`` keeps every row.
     #: Only the sparse-influence warning reads it, to name a flagged row the result drops.
     _reported_rows: _ReportedRows | None = None
-    #: Whether this class runs the memory guard (X106 J2d): ``LTMLE``, ``SDR`` and ``IPSI``.
+    #: Whether this class runs the memory guard of :func:`_memory_guard.check_fit` (X106 J2d):
+    #: ``LTMLE``, ``SDR``, ``IPSI`` and ``SurvivalDRTMLE``.  ``SurvivalCTMLE`` overrides
+    #: :meth:`_memory_check` with its own prediction instead (X169-F2).
     _retention_guard: ClassVar[bool] = False
     #: Whether this fit runs it.  A bootstrap replicate does not: the call that runs the
     #: replicates counted them before its first learner.
@@ -7455,6 +7457,33 @@ class _SequentialEstimator:
         else:
             resolve_plans(regimens, prepared, allow_set_dose=self._allow_set_dose)
 
+    def _memory_check(
+        self, prepared: LongitudinalData, **counts: Any
+    ) -> _memory_guard.Prediction | _memory_guard.SelectionPrediction | None:
+        """The memory guard's check of the whole call, before any learner (X106 J2d).
+
+        Parameters
+        ----------
+        prepared : LongitudinalData
+            The prepared panel.
+        **counts : Any
+            The keyword arguments of :func:`_memory_guard.fit_counts` after ``data``.
+
+        Returns
+        -------
+        Prediction or SelectionPrediction or None
+            The prediction the call was admitted with, or ``None`` for a class the guard does
+            not check.
+
+        Raises
+        ------
+        LongitudinalMemoryError
+            When the prediction exceeds the budget.
+        """
+        if not self._retention_guard:
+            return None
+        return _memory_guard.check_fit(self, prepared, **counts)
+
     def _preflight_followers(
         self,
         data: LongitudinalData,
@@ -8433,12 +8462,11 @@ class _SequentialEstimator:
                 if len(draws) == 1:
                     raise
                 raise _named_draw(error, index, len(draws)) from error
-        memory: _memory_guard.Prediction | None = None
-        if self._retention_guard and self._check_memory:
+        memory: _memory_guard.Prediction | _memory_guard.SelectionPrediction | None = None
+        if self._check_memory:
             # Before any learner, and after every other preflight: the predicted peak of the
             # whole call against the budget (X106 J2d).
-            memory = _memory_guard.check_fit(
-                self,
+            memory = self._memory_check(
                 prepared,
                 plans=(len(regimens) if checked is None else len(checked) + len(separable)),
                 horizons=horizons,
@@ -8810,7 +8838,11 @@ class _SequentialEstimator:
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             self._plan_jackknife(state, plans, unresolved, builder)
         if state.memory is not None:
-            builder.note(_memory_guard.preview_note(state.memory))
+            builder.note(
+                _memory_guard.selection_note(state.memory)
+                if isinstance(state.memory, _memory_guard.SelectionPrediction)
+                else _memory_guard.preview_note(state.memory)
+            )
         return builder.build(fold_state)
 
     def _plan_replicate_refit(
