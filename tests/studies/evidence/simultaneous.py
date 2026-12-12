@@ -1000,7 +1000,8 @@ def t_band_rows(
     Raises
     ------
     AssertionError
-        If the fit reported no band and did not refuse one, the rebuilt band's ``c`` differs
+        If the fit reported no band and neither refused it nor skipped it over a constant arm
+        cell the study also finds (:func:`skipped_band_members`), the rebuilt band's ``c`` differs
         from the fit's, the package df differs from the study's, the expansion gate fails, or
         a row's coverage indicator is not its statistic inside its critical value.
     """
@@ -1018,9 +1019,15 @@ def t_band_rows(
         "refused": refused is not None,
         "constant_cells": ";".join(constant_cells),
     }
+    skipped = skipped_band_members(result, estimates)
     if fitted is None:
-        if refused is None:
+        if refused is None and not skipped:
             raise AssertionError(f"the {label} fit reported no simultaneous band")
+        if skipped and not constant_cells:
+            raise AssertionError(
+                f"the {label} fit skipped its band over the constant arm cells {list(skipped)}, "
+                "which the study's copy does not find"
+            )
         critical = refused_critical_value(result, estimates)
         sentinel = (critical + REFUSED_MARGIN, critical, False)
         readings += [

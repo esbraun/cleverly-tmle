@@ -671,3 +671,42 @@ def test_the_main_page_says_the_gains_gate_nothing() -> None:
 
     text = (ROOT / study.STUDY.document).read_text(encoding="utf-8")
     assert "**The paired gains gate nothing.**" in text
+
+
+class _Skipped:
+    """A fit stub that skipped its band: the package's own skip over a constant arm cell."""
+
+    def __init__(self, result: Any) -> None:
+        self._result = result
+        self.simultaneous = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._result, name)
+
+    def __getitem__(self, name: str) -> Any:
+        return self._result[name]
+
+
+def test_a_band_the_package_skips_over_a_constant_arm_cell_is_the_sentinel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X151 regen witness (crossfit_strata replicate 1395, V=2|A=1 constant): the package skips
+    its band over a constant arm cell, and the row module's copy finds the same cell.  Every band
+    row is the not-covered sentinel, as for a band built over it.  Control: a skip the study's
+    copy does not find, or no band with neither a refusal nor a skip, still raises."""
+    result, _, _ = _one("strata_n1000")
+    truth = {name: float(result[name].psi) for name in result.estimates}
+    stub = _Skipped(result)
+    monkeypatch.setattr(joint, "skipped_band_members", lambda *_: ("ey[1][V=2]",))
+    rows = _rows(stub, truth, ("V=2|A=1",))
+    for suffix in (joint.T_BAND, joint.REFERENCE_CONTROL):
+        assert rows[suffix]["covered"] == 0
+        assert rows[suffix]["estimate"] == pytest.approx(
+            rows[suffix]["std_error"] + joint.REFUSED_MARGIN
+        )
+    assert rows[joint.CONTROL]["covered"] == 1
+    with pytest.raises(AssertionError, match="does not find"):
+        _rows(stub, truth)
+    monkeypatch.setattr(joint, "skipped_band_members", lambda *_: ())
+    with pytest.raises(AssertionError, match="reported no simultaneous band"):
+        _rows(stub, truth, ("V=2|A=1",))

@@ -1541,3 +1541,15 @@ arm's pointwise interval a Student t reference at the capped df and scales its v
   reported standard error (`reported_inference`), which is the same number whenever inference is
   shown and the plug-in diagnostic on the withheld row. The family gates on targeting displacement
   alone, so no verdict reads the value it changes.
+
+## The t-band reading of a band skipped over a constant arm cell (X151 F1+F5 regen, 2026-12-12)
+
+`tests/studies/evidence/simultaneous.py`, `t_band_rows`: the band-t-reference study already gives
+every band row the not-covered sentinel when the row module finds a constant arm cell in the
+replicate (plan 2.5), whatever band the fit shows. When the package instead skips its band over
+that cell (an estimate with status `constant_arm_cell_plugin`, `skipped_band_members`), the
+function raised "reported no simultaneous band" (crossfit_strata replicates 1395 and 5506,
+`V=2|A=1`, runner S2R at cleverly-tmle aba633e7cc). It now writes the same sentinel rows, as
+`joint_coverage_rows` already did, and still raises when the package skips a band the row
+module's copy does not find. No row's `covered` changes from what the study's rule assigns; no
+cell, seed or fit moved.
