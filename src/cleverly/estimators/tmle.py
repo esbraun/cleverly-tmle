@@ -9434,6 +9434,17 @@ class TMLE:
         # other fit, and then `counterfactual_means` is untouched character for character.
         corrections = self._corrections(data, nuisance, fluctuation, targeted, scaled, submodel)
         known_score = self._known_score(data, group)
+        # A continuous-dose MSM's curve reads the residual at the initial fit the
+        # fluctuation started from (`msm_coefficients`, `initial`).
+        msm_initial = (
+            None
+            if msm is None or not data.is_continuous_treatment
+            else (
+                nuisance.outcome
+                if self.fluctuation == "linear"
+                else nuisance.outcome.shrunk(self.alpha)
+            ).observed
+        )
         if index is not None:
             scaled = scaled[index]
             targeted = _slice_fit(targeted, index)
@@ -9447,6 +9458,7 @@ class TMLE:
             policies = None if policies is None else policies.subset(index)
             incremental = None if incremental is None else incremental.subset(index)
             msm = None if msm is None else msm.subset(index)
+            msm_initial = None if msm_initial is None else msm_initial[index]
             contrast = None if contrast is None else contrast.subset(index)
             corrections = (
                 None
@@ -9493,6 +9505,7 @@ class TMLE:
             msm_design=None if msm is None else msm.coarse_design,
             msm_weights=None if msm is None else msm.coarse_weights,
             msm_arms=None if msm is None else msm.coarse_arms,
+            msm_initial=msm_initial,
             msm_link="identity" if msm is None else str(msm.link),
             effect_modification=contrast,
             always_label=(
@@ -9756,6 +9769,9 @@ class TMLE:
                     outcome_family=estimate.outcome_family,
                     # The embedded curve's mean is the stratum's own residual.
                     rule_widened=estimate.rule_widened,
+                    # The embedding keeps the curve's mean, so the mean it carries by
+                    # construction is the stratum's own.
+                    score_offset=estimate.score_offset,
                 )
 
             for estimate in estimates.values():
@@ -10559,6 +10575,9 @@ def _average_over_folds(
             partition=partition,
             bounds=parts[0].bounds,
             rule_widened=any(part.rule_widened for part in parts),
+            # The aggregate curve's mean is the folds' equal average of their means, so the
+            # mean each fold's curve carries by construction averages the same way.
+            score_offset=float(np.mean([part.score_offset for part in parts])),
         )
 
     if dropped:
