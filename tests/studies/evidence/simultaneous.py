@@ -292,19 +292,21 @@ def _band_reading(
 
 
 def _pointwise_reading(
-    estimates: Mapping[str, Any], truth: Mapping[str, float]
+    estimates: Mapping[str, Any], truth: Mapping[str, float], critical: float
 ) -> tuple[float, bool]:
     """``(statistic, covered)`` of the pointwise intervals, the statistic on their scales.
 
     An estimate whose plug-in interval is not reported (a constant arm cell, or an estimate on
-    its bound) has no interval to cover the truth, so the row counts as a miss with an
-    infinite statistic.
+    its bound) has no interval to cover the truth, so the row counts as a miss with the
+    refused-band sentinel ``critical + REFUSED_MARGIN``: a finite statistic above the
+    pointwise ``critical``, as a refused band's row records, so the replicate is a miss and
+    not a lost replicate.
     """
     if any(
         not all(math.isfinite(limit) for limit in estimate.plugin_interval)
         for estimate in estimates.values()
     ):
-        return math.inf, False
+        return float(critical) + REFUSED_MARGIN, False
     statistic = max(
         _normal_equivalent(
             estimate,
@@ -492,7 +494,7 @@ def joint_coverage_rows(
             )
         band_statistic, band_critical, band = _band_reading(bands, estimates, truth)
     _observe(label, result, estimates, bands, refused)
-    point_statistic, pointwise = _pointwise_reading(estimates, truth)
+    point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     band_cell, control_cell = joint_cells(label)
     return [
         _judged_row(
@@ -690,7 +692,7 @@ def scale_coverage_rows(
             f"the {label} identity control's critical value {identity_reading[1]!r} is not "
             f"the band's {band_reading[1]!r}"
         )
-    point_statistic, pointwise = _pointwise_reading(estimates, truth)
+    point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     band_cell, control_cell = joint_cells(label)
     readings: list[tuple[str, str, float, float, bool]] = [
         (band_cell, "positive", *band_reading),
@@ -1011,7 +1013,7 @@ def t_band_rows(
     fitted = result.simultaneous
     refused = refused_scale(result, estimates)
     band_cell, reference_cell, control_cell = t_cells(label)
-    point_statistic, pointwise = _pointwise_reading(estimates, truth)
+    point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     readings: list[tuple[str, str, float, float, bool]] = []
     record: dict[str, Any] = {
         "label": label,

@@ -1553,3 +1553,17 @@ function raised "reported no simultaneous band" (crossfit_strata replicates 1395
 `joint_coverage_rows` already did, and still raises when the package skips a band the row
 module's copy does not find. No row's `covered` changes from what the study's rule assigns; no
 cell, seed or fit moved.
+
+## The pointwise control's statistic when an interval is not reported (X151 F1+F5 regen, 2026-12-12)
+
+`tests/studies/evidence/simultaneous.py`, `_pointwise_reading`: when an estimate in the family
+reports no plug-in interval (a constant arm cell under F5's `constant_arm_cell_plugin`, or an
+estimate on its bound), the pointwise joint control was already a miss, but its statistic was
+`inf`. The replication harness drops a row with a non-finite estimate as a lost replicate, so
+runner S2R2 (cleverly-tmle 2198ab0f6d) lost crossfit_strata replicates 1395 and 5506 instead of
+counting them as the misses the study's rule (plan 2.5) assigns. The statistic is now the
+refused-band sentinel `pointwise critical + REFUSED_MARGIN`, finite and above the critical value,
+in all three readers (`joint_coverage_rows`, `scale_coverage_rows`, `t_band_rows`). No row's
+`covered` changes; only a replicate that was lost becomes a counted miss. Records committed
+before this change that lost a replicate this way (npcausal_stratified_incremental replicate 398,
+within its failure bound) keep their recorded accounting until their next regeneration.

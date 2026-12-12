@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -710,3 +711,26 @@ def test_a_band_the_package_skips_over_a_constant_arm_cell_is_the_sentinel(
     monkeypatch.setattr(joint, "skipped_band_members", lambda *_: ())
     with pytest.raises(AssertionError, match="reported no simultaneous band"):
         _rows(stub, truth, ("V=2|A=1",))
+
+
+def test_a_pointwise_interval_that_is_not_reported_is_a_finite_miss() -> None:
+    """X151 regen witness (crossfit_strata replicates 1395 and 5506): a constant arm cell's
+    estimate reports no plug-in interval, so the pointwise joint control is a miss.  Its
+    statistic is the finite sentinel ``critical + REFUSED_MARGIN``, not ``inf``, which the
+    replication harness would drop as a lost replicate.  Control: a reported interval that
+    holds the truth stays covered, at a statistic inside the critical value."""
+    missing = SimpleNamespace(plugin_interval=(math.nan, math.nan))
+    statistic, covered = joint._pointwise_reading(
+        {"ey[1][V=2]": missing}, {"ey[1][V=2]": 0.5}, 1.96
+    )
+    assert not covered
+    assert math.isfinite(statistic)
+    assert statistic == pytest.approx(1.96 + joint.REFUSED_MARGIN)
+    result, _, _ = _one("strata_n1000")
+    name = next(iter(result.estimates))
+    estimate = result[name]
+    statistic, covered = joint._pointwise_reading(
+        {name: estimate}, {name: float(estimate.psi)}, properties.CRITICAL
+    )
+    assert covered
+    assert statistic <= properties.CRITICAL
