@@ -742,6 +742,7 @@ class TargetContext:
         scale: Scale,
         *,
         reads: Iterable[float] | None = None,
+        score_offset: float = 0.0,
     ) -> ParameterEstimate:
         """Attach inference to an estimate that is *already* in the outcome's own units.
 
@@ -750,7 +751,9 @@ class TargetContext:
         be unscaled again.  The ``msm`` target is the built-in case -- a coefficient vector
         has no single :class:`Scale` to map back with, so
         :func:`~cleverly.inference.influence.msm_coefficients` solves the projection where
-        the coefficients are reported. ``reads`` is as in :meth:`finish`.
+        the coefficients are reported. ``reads`` is as in :meth:`finish`. ``score_offset``
+        is the curve's mean by construction
+        (:attr:`~cleverly.inference.ParameterEstimate.score_offset`).
         """
         self._record_reads(name, reads)
         return make_estimate(
@@ -763,4 +766,5 @@ class TargetContext:
             alpha=self.alpha_sig,
             covariance_rule=self.covariance_rule,
             rule_widened=self.rule_widened,
+            score_offset=score_offset,
         )

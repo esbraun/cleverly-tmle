@@ -266,6 +266,32 @@ def test_the_curve_reads_the_initial_residual_and_the_targeted_one_fails(cross_f
     assert np.max(np.abs(targeted / initial - 1.0)) > 0.02
 
 
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_the_score_row_reads_the_solved_equation_not_the_initial_residual_mean(
+    cross_fit: bool,
+) -> None:
+    """The initial-residual curve's mean is not zero by design, so the score row subtracts the
+    part it carries by construction and reads the targeted equation, which the fluctuation
+    solved.  Witness: under a wrong ``Q`` the raw mean is far past the row's threshold, and a
+    mutation that drops the offset fails the row (X158-F6)."""
+    from dataclasses import replace
+
+    from cleverly.validation.score import score_check
+
+    frame = alarm_sample(2000, 500_006)
+    result = alarm_fit(frame, wrong=True, cross_fit=cross_fit)
+    rows = {row.name: row for row in score_check(result).rows}
+    for term in ("(intercept)", "a"):
+        name = f"msm[{term}]"
+        estimate = result[name]
+        row = rows[name]
+        assert row.kind == "influence curve"
+        assert row.passed, (name, row.score, row.threshold)
+        raw = abs(float(np.mean(estimate.influence_curve)))
+        assert raw > 10.0 * row.threshold, (name, raw, row.threshold)
+        assert abs(replace(estimate, score_offset=0.0).score) > row.threshold
+
+
 def test_the_linear_fluctuation_curve_reads_the_initial_residual() -> None:
     """The linear fluctuation's curve also reads ``Y - Q``: the reference solves the closed-form
     least squares with the ``1/g`` weights, moves the nodes by ``h phi(a_k)^T eps``, and its

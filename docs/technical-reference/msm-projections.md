@@ -79,7 +79,9 @@ The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weig
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
 When $\bar Q$ is consistent the two residuals give the same asymptotic variance. When it is not,
 they estimate different variances. The initial residual's term has a nonzero sample mean, which
-the centred variance rule takes off. In a residual probe (alarm law, a misspecified
+the centred variance rule takes off. Each coefficient records that mean as its `score_offset`, and
+its `score` (the mean of its curve less the offset) is the targeted equation the fluctuation
+solved, so `score_check` holds the coefficient's influence-curve row to that equation. In a residual probe (alarm law, a misspecified
 logistic $\bar Q$, R = 2,000 per cell) the $Y-\bar Q^*$ standard error ran 1 to 3% below the
 replicate standard deviation and the initial-residual one within 2% of it, with a paired
 coverage gain of +0.0025 to +0.0105. A check through the library's own cross-fitted path,
