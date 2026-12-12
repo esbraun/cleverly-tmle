@@ -41,6 +41,7 @@ from tests.studies.evidence.properties import (
     PropertyCell,
     control_row,
     replicate_row,
+    within_cluster_df,
 )
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
@@ -178,7 +179,7 @@ def _cell_rows(key: _Key, drawn: _Drawn) -> list[dict[str, Any]]:
     sizes, clusters, replicate, requested = key
     estimate, truth = fit_drawn(drawn)
     standard_error = estimate.plugin_std_error
-    if estimate.reference_df != clusters - 2:
+    if not within_cluster_df(estimate.reference_df, clusters - 2):
         raise AssertionError(f"J = {clusters} reports reference_df {estimate.reference_df}")
     n = nominal_n(sizes, clusters)
     common = {"property_name": FAMILY, "replicate": replicate, "requested": requested}

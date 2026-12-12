@@ -98,6 +98,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import clustered_unequal_laws as laws
 from tests.studies.canonical_cvtmle import fitted_rows
 from tests.studies.evidence import replication
+from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate
 from tests.studies.point_study_helpers import initial_estimates, primary_rows
@@ -514,9 +515,9 @@ def jensen_factor(k: int) -> float:
 
 def _checked(result: Any, cell: Cell) -> Any:
     estimate = result[TARGETS[cell.law]]
-    if estimate.reference_df != cell.df:
+    if not within_cluster_df(estimate.reference_df, cell.df):
         raise AssertionError(
-            f"{cell.name}: the fit reports reference_df {estimate.reference_df}, not J - V"
+            f"{cell.name}: the fit reports reference_df {estimate.reference_df}, not in [1, J - V]"
         )
     return estimate
 

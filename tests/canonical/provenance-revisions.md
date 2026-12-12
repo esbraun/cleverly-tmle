@@ -1567,3 +1567,16 @@ in all three readers (`joint_coverage_rows`, `scale_coverage_rows`, `t_band_rows
 `covered` changes; only a replicate that was lost becomes a counted miss. Records committed
 before this change that lost a replicate this way (npcausal_stratified_incremental replicate 398,
 within its failure bound) keep their recorded accounting until their next regeneration.
+
+## The few-cluster harnesses' reference_df check reads the effective-cluster rule (X151 F1+F5 regen, 2026-12-12)
+
+Seven study harnesses (`few_cluster_floor_ltmle`, `few_cluster_arm_means_ltmle`,
+`few_cluster_floor_tmle`, `few_cluster_fold_variance`, `few_cluster_crossfit_properties`,
+`clustered_unequal_properties`, `clustered_few_cluster_properties`) asserted that every clustered
+estimate reports exactly `J - 2` (or `J - V`) degrees of freedom. X151 F1 made the reference read
+`max(K_df - 2, 1)` from the estimate's own effective cluster count, which lies below `J - 2` at
+unequal cluster sizes, so runner F stopped on `reference_df 1.2144, not J - 2`
+(few_cluster_floor_ltmle, unequal40, J = 4). The check is now `tests.studies.evidence.properties.within_cluster_df`:
+the df lies in `[1, J - 2]` (or `[1, J - V]`), and the normal reference still stops the run. It
+changes no row a completed run wrote; it only lets the runs complete. Records regenerated before
+this change ran harnesses where every checked draw passed the old equality.
