@@ -300,7 +300,10 @@ and the logistic fluctuation: `RZ04` with the analytic representer, `RZ05` with 
 representer on the default dictionary and tuning, each for the regimen means and their contrast.
 A longitudinal Riesz key names the representer, submodel, dictionary, tuning and fluctuation, so
 a regimen fit on any other configuration reads experimental. The analytic weighted fit is the
-exact twin of `LTMLE` and takes the shipped row.
+exact twin of `LTMLE` and takes the shipped row, and with it the
+[`truncated_cumulative_plugin`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
+status when its cumulative bound clips or its admitted weights are sparse. A direct fit divides by
+no cumulative mechanism and never takes that status.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and
 `inner_folds=5`, the settings every registered direct arm ran. A theorem tuning that changes

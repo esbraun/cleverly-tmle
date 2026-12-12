@@ -609,7 +609,7 @@ $(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information
 `data.weight_report()` prints it. Below a quarter of the rows the data warn with
 `WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
 million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
-defined.
+defined. The sample-size rule of `g_bounds="auto"` reads this effective size, not the row count.
 
 ### Replicate-weight designs
 

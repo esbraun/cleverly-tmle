@@ -188,8 +188,10 @@ def arm_rows(
                 psi = se = low = high = np.nan
             else:
                 estimate = result[estimand]
-                psi, se = float(estimate.psi), float(estimate.std_error)
-                low, high = (float(value) for value in estimate.ci)
+                # The plug-in reads: equal to .std_error and .ci on an inferential estimate, and
+                # still defined where a fit withholds its interval (X164-F5 at a small pilot n).
+                psi, se = float(estimate.psi), float(estimate.plugin_std_error)
+                low, high = (float(value) for value in estimate.plugin_interval)
             q = q_error.get(target)
             readings = stack.get(target, {})
             row = {

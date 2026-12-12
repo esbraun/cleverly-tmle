@@ -200,7 +200,7 @@ from ..learners.density import (
 )
 from ..learners.density_ratio import classifier_ratio
 from ..learners.super_learner import SuperLearnerDiagnostics
-from ..utils.bounds import OutcomeScaler, bound, resolve_g_bounds
+from ..utils.bounds import CUMULATIVE_BOUND_CAP, OutcomeScaler, bound, resolve_g_bounds
 from ..utils.parallel import map_parallel
 from ..utils.phases import (
     PhaseProfile,
@@ -230,6 +230,7 @@ __all__ = [
     "RegimenFit",
     "SequentialStep",
     "StitchedInitial",
+    "at_risk_lower",
     "at_risk_positivity",
     "at_risk_threshold",
     "fit_mechanism",
@@ -894,17 +895,41 @@ def _skips_positivity(fit: RegimenFit, time: int) -> bool:
     return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
 
 
+def at_risk_lower(bounds: tuple[float, float], spec: object) -> float:
+    """The lower limit :func:`at_risk_threshold` reads for a fit's cumulative bound.
+
+    An ``"auto"`` bound reads ``0.01``, the cap the rule never exceeds, so the warning does
+    not loosen when the bound shrinks above an effective size of 3,702: it is a warning
+    about the data, not about the bound.  An explicit bound reads its own lower limit.
+
+    Parameters
+    ----------
+    bounds : tuple of float
+        The resolved cumulative ``(lower, upper)`` pair the fit ran at.
+    spec : object
+        The fit's ``g_bounds`` specification, ``"auto"`` or an explicit bound.
+
+    Returns
+    -------
+    float
+        The lower limit.
+    """
+    if isinstance(spec, str) and spec == "auto":
+        return max(float(bounds[0]), CUMULATIVE_BOUND_CAP)
+    return float(bounds[0])
+
+
 def at_risk_threshold(lower: float, n: float) -> float:
     """The probability below which :func:`at_risk_positivity` counts a unit's plan factor.
 
     The larger of the fit's lower ``g_bounds`` limit and ``5 / (sqrt(n) log n)``, the
     automatic bound the point family's positivity warning reads
-    (:func:`~cleverly.utils.bounds.resolve_g_bounds`).  The longitudinal default limit is
-    the fixed 0.01 of R ``ltmle``, and a penalized logistic fit floors a separated arm's
-    probability just above it (about 0.012 for scikit-learn's default on a deterministic
-    node of 2000 units), so the fixed limit alone would miss the violation the point family
-    reports.  As in the point family, ``n`` is the Kish effective sample size, which equals
-    the number of units when the weights are constant.
+    (:func:`~cleverly.utils.bounds.resolve_g_bounds`).  An ``"auto"`` cumulative bound reads
+    the limit 0.01 here (:func:`at_risk_lower`), and a penalized logistic fit floors a
+    separated arm's probability just above it (about 0.012 for scikit-learn's default on a
+    deterministic node of 2000 units), so the fixed limit alone would miss the violation the
+    point family reports.  As in the point family, ``n`` is the Kish effective sample size,
+    which equals the number of units when the weights are constant.
 
     Parameters
     ----------

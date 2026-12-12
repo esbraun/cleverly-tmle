@@ -921,7 +921,9 @@ class RieszLTMLE(LTMLE):
             supplied=supplied,
         )
 
-    def _warn_on_truncation(self, draws: Sequence[Any]) -> None:  # type: ignore[override]
+    def _warn_on_truncation(  # type: ignore[override]
+        self, draws: Sequence[Any], *, withholds: bool = False
+    ) -> None:
         """The shipped truncation warning on the analytic route; none on the direct route.
 
         A direct fit divides by no cumulative mechanism, so no bound truncates it.
@@ -930,9 +932,12 @@ class RieszLTMLE(LTMLE):
         ----------
         draws : sequence of mapping of str to RegimenFit
             Each draw's fits.
+        withholds : bool, default=False
+            Whether the clipped regimens' estimates take the truncation status, as on
+            ``LTMLE``.
         """
         if not self._direct:
-            LTMLE._warn_on_truncation(draws)
+            LTMLE._warn_on_truncation(draws, withholds=withholds)
 
     def _preflight(self, data: Any, **declaration: Any) -> Any:
         """The shipped preflight, the Riesz catalog's design refusals, and no in-sample remedy.

@@ -815,6 +815,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.continuous_survival_variance import STUDY as CONTINUOUS_SURVIVAL_VARIANCE
     from tests.studies.continuous_time_longitudinal import STUDY as CONTINUOUS_TIME_LONGITUDINAL
+    from tests.studies.cumulative_bound_rate import STUDY as CUMULATIVE_BOUND_RATE
     from tests.studies.deep_ltmle_stack import STUDY as DEEP_LTMLE_STACK
     from tests.studies.default_bands import STUDY as DEFAULT_SIMULTANEOUS_BANDS
     from tests.studies.dose_response import STUDY as DOSE_RESPONSE
@@ -1122,6 +1123,7 @@ def registered() -> tuple[StudyRecord, ...]:
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,
+        CUMULATIVE_BOUND_RATE,
         CTMLE_OAT_PER_ARM,
         CTMLE_OAT_PER_ARM_PARAMETRIC,
         CTMLE_OAT_PER_ARM_PARAMETRIC_CROSSFIT,

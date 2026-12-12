@@ -1,0 +1,362 @@
+{
+  "schema_version": 2,
+  "study": "rate-based cumulative bound",
+  "slug": "cumulative-bound-rate",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-cumulative-bound-rate",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/4",
+        "commit": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06",
+        "seconds": 12238.0,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/4",
+        "commit": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06",
+        "seconds": 1434.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06",
+        "seconds": 21785.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06",
+        "seconds": 11908.7,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 400,
+    "n": 32000,
+    "seed": 2026164505,
+    "resampling_seed": 2026164506,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-cumulative-bound-rate": 0.01
+    },
+    "scenarios": {
+      "law5_32k_ref_ltmle": [
+        "ey_regimen[never @ t=5]"
+      ]
+    },
+    "fit": "LTMLE and SDR, regimens always/never, reference never, logistic outcome, treatment and censoring learners (max_iter=1000), linear pseudo learner, simultaneous=False",
+    "arms": {
+      "auto": "auto",
+      "old": "(0.01, 1.0)",
+      "ref": "(1e-08, 1.0)"
+    },
+    "estimands": {
+      "never5": "ey_regimen[never @ t=5]",
+      "ate5": "ate_regimen[always vs never @ t=5]"
+    },
+    "groups": {
+      "c1_is": {
+        "cell": "c1",
+        "law": "law5",
+        "n": 32000,
+        "n_folds": 1,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 2000
+      },
+      "c1_cf": {
+        "cell": "c1",
+        "law": "law5",
+        "n": 32000,
+        "n_folds": 5,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 2000
+      },
+      "c2_is": {
+        "cell": "c2",
+        "law": "law5",
+        "n": 128000,
+        "n_folds": 1,
+        "arms": [
+          "auto",
+          "ref"
+        ],
+        "replicates": 2000
+      },
+      "c2_cf": {
+        "cell": "c2",
+        "law": "law5",
+        "n": 128000,
+        "n_folds": 5,
+        "arms": [
+          "auto",
+          "ref"
+        ],
+        "replicates": 500
+      },
+      "c4_is": {
+        "cell": "c4",
+        "law": "law5",
+        "n": 8000,
+        "n_folds": 1,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 3000
+      },
+      "c4_cf": {
+        "cell": "c4",
+        "law": "law5",
+        "n": 8000,
+        "n_folds": 5,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 3000
+      },
+      "c5_is": {
+        "cell": "c5",
+        "law": "law5",
+        "n": 2000,
+        "n_folds": 1,
+        "arms": [
+          "auto",
+          "ref"
+        ],
+        "replicates": 2000
+      },
+      "c5_cf": {
+        "cell": "c5",
+        "law": "law5",
+        "n": 2000,
+        "n_folds": 5,
+        "arms": [
+          "auto",
+          "ref"
+        ],
+        "replicates": 2000
+      },
+      "c6_is": {
+        "cell": "c6",
+        "law": "law5_nv",
+        "n": 8000,
+        "n_folds": 1,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 1000
+      },
+      "c6_cf": {
+        "cell": "c6",
+        "law": "law5_nv",
+        "n": 8000,
+        "n_folds": 5,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 1000
+      },
+      "c7_is": {
+        "cell": "c7",
+        "law": "law5_nv",
+        "n": 32000,
+        "n_folds": 1,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 1000
+      },
+      "c7_cf": {
+        "cell": "c7",
+        "law": "law5_nv",
+        "n": 32000,
+        "n_folds": 5,
+        "arms": [
+          "auto",
+          "old",
+          "ref"
+        ],
+        "replicates": 1000
+      }
+    },
+    "lines": {
+      "coverage": 0.935,
+      "se_ratio": [
+        0.955,
+        1.07
+      ],
+      "eta": {
+        "coverage": 0.005,
+        "se_ratio": 0.01,
+        "bias": 0.02
+      },
+      "multiplier": {
+        "c1": {
+          "coverage": 2.0,
+          "se_ratio": 2.0,
+          "bias": 2.0
+        },
+        "c2": {
+          "coverage": 2.0,
+          "se_ratio": 2.0,
+          "bias": 2.0
+        },
+        "c4": {
+          "coverage": 3.0,
+          "se_ratio": 2.0,
+          "bias": 2.0
+        }
+      },
+      "relative": {
+        "c1:ref": [
+          "coverage",
+          "se_ratio",
+          "bias"
+        ],
+        "c2:ref": [
+          "bias"
+        ],
+        "c4:old": [
+          "coverage",
+          "se_ratio",
+          "bias"
+        ]
+      },
+      "controls": {
+        "c1:old": "fails_se",
+        "c1:ref": "passes"
+      },
+      "identity_min_fits": 100,
+      "c1_shown_band": [
+        0.55,
+        0.9
+      ],
+      "floor": [
+        0.925,
+        0.9,
+        0.9
+      ],
+      "shown_comparator": "ref",
+      "shown_min_fits": 10,
+      "selectivity": {
+        "group": "c4_is",
+        "upper": 0.925,
+        "z": 2.0
+      }
+    },
+    "streams": {
+      "c1": "x164f5-c1",
+      "c2": "x164f5-c2",
+      "c4": "x164f5-c4",
+      "c5": "x164f5-c5",
+      "c6": "x164f5-c6",
+      "c7": "x164f5-c7"
+    },
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/cumulative_bound_rate.py": "d89aee6f5e6bf7aa72b202a6f4dc24514b1e9e97710ec441b32030fb79f82c4a",
+    "tests/studies/cumulative_bound_rate_properties.py": "12e8abc35692d745a418f82743b7d86d2e94e5232dc7596de268cc74c4d27ab5",
+    "tests/studies/cumulative_bound_rate_pilot.py": "54bbf6a46ff1ab58f5e7363aa3bf2ec08deed6a58c68aad32b27c742f839b837",
+    "tests/studies/_cumulative_bound_rate_law.py": "528b0d0d4b6c6aad30466e4634931abb2424e9b1dc1be711850161ee46e47c63",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "c5a35864dadbeb8fea066afedcd3a30c4588aedafeb7ac58fc0aefee4ce9d4b4",
+    "summary.csv": "d147c6771e09a623b57434196263f22ff1e4186cc87562e45b30a5cfa851ab76",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "1d55a2e624b9bdc938d31bd8f84d35cc78f4d4a8549028cb3ef59e9293093d65",
+    "property-replicates.parquet": "acd93e6de0d2404d35693942706ff8b838e4273958d53effbc80542d1c2544ff",
+    "properties.csv": "69ed3b7d5818cec2c06b915914dfdb38ad8fbc96bd423bb60d58bb34d71b169d",
+    "gates.csv": "b853b41290de8b85ed5e59aa7d2e5893157f55771a6f8b4d174a05738aced7da",
+    "readings.csv": "488499e85c6fe4fde535786c5646b24879b2343d9606d5b831d88639402c21e8"
+  }
+}

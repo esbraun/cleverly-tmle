@@ -61,6 +61,7 @@ fluctuation is pooled across the regimens where the point-treatment one is not.
 from __future__ import annotations
 
 import copy
+import functools
 import numbers
 import warnings
 from abc import ABCMeta, abstractmethod
@@ -92,6 +93,7 @@ from .._inference_status import (
     KIND_RANGES,
     PARAMETER_STATUSES,
     TRIMMED_RATIO_STATUS,
+    TRUNCATED_CUMULATIVE_STATUS,
     InferenceStatus,
     PanelDesign,
     cluster_interval_floor,
@@ -273,7 +275,12 @@ from ..inference.results import (
     sole_estimate,
     with_derived_bootstrap,
 )
-from ..inference.sparse import influence_report, warn_sparse_influence
+from ..inference.sparse import (
+    SPARSE_INFLUENCE_THRESHOLD,
+    influence_report,
+    influence_row,
+    warn_sparse_influence,
+)
 from ..interventions import RiskRatioTilt
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
@@ -339,7 +346,7 @@ from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold
 from ..provenance import build as provenance_build
 from ..targets.base import parameter_name
 from ..utils.bounds import (
-    DEFAULT_LTMLE_G_BOUNDS,
+    CUMULATIVE_BOUND_CAP,
     OutcomeScaler,
     policy_scale_refusal,
     resolve_cumulative_g_bounds,
@@ -465,6 +472,7 @@ from .sequential import (
     StitchedInitial,
     SuppliedFactors,
     _filled_matrix,
+    at_risk_lower,
     at_risk_positivity,
     at_risk_threshold,
     boundary_loadings,
@@ -998,6 +1006,11 @@ MONTE_CARLO_WARN_SHARE = 0.10
 #: Match the point-treatment estimator's warning threshold.  The exact share remains
 #: available in ``diagnostics()`` below this value; the warning is only the interruption.
 _TRUNCATION_WARN_FRACTION = 0.05
+#: The estimators whose parameters take
+#: :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`: the two whose targeting
+#: divides by the bounded cumulative mechanism and whose default bound is ``"auto"`` studied
+#: for it (X164-F5).
+_TRUNCATION_ESTIMATORS = frozenset({"tmle", "sdr"})
 
 
 def _arm_phrase(value: object) -> str:
@@ -2015,7 +2028,11 @@ class LongitudinalConfig:
     regimens: tuple[RegimenSpec, ...]
     reference: str
     n_folds: int
+    #: The cumulative bound pair the fit ran at: ``g_bounds_spec`` resolved at the panel's
+    #: effective size, or the pair a parent fit froze.
     g_bounds: tuple[float, float]
+    #: ``"auto"`` when the fit was asked for the sample-size rule, else :attr:`g_bounds`.
+    g_bounds_spec: Literal["auto"] | tuple[float, float]
     q_bounds: tuple[float, float] | None
     alpha_sig: float
     random_state: int | None = None
@@ -5240,6 +5257,93 @@ def _reference_df(data: LongitudinalData, inference: InferenceStatus) -> int | N
     return cluster_reference_df(data.cluster, data.weights if data.is_weighted else None)
 
 
+def _cumulative_truncation(fit: RegimenFit) -> tuple[bool, bool]:
+    """Whether a regimen's cumulative bound binds materially, and whether it admits small g.
+
+    The two per-regimen inputs of
+    :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`, both read on the scored
+    rows of the out-of-fold mechanism the fit retained, the one its targeting divided by.
+
+    Parameters
+    ----------
+    fit : RegimenFit
+        One regimen's fit at its resolved bound.
+
+    Returns
+    -------
+    tuple of (bool, bool)
+        Whether more than ``_TRUNCATION_WARN_FRACTION`` (5%) of a scored node's rows had
+        their cumulative prefix replaced by the bound, the share
+        :meth:`LongitudinalResult._max_truncated` reports and :meth:`LTMLE._warn_on_truncation`
+        warns at; and whether a scored row keeps a bounded cumulative probability below
+        :data:`~cleverly.utils.bounds.CUMULATIVE_BOUND_CAP`, a weight the studied bound
+        ``(0.01, 1)`` would have clipped.
+    """
+    clipped = False
+    admits = False
+    for node in fit.scored_nodes:
+        rows = _clipped_prefix(fit.cumulative_unbounded, fit.cumulative, node.time, node.trained_on)
+        if rows.size and float(np.mean(rows)) > _TRUNCATION_WARN_FRACTION:
+            clipped = True
+        bounded = fit.cumulative[:, node.time - 1][node.trained_on]
+        if bounded.size and float(np.min(bounded)) < CUMULATIVE_BOUND_CAP:
+            admits = True
+    return clipped, admits
+
+
+def _truncation_status(
+    status: InferenceStatus,
+    curve: FloatArray,
+    flags: Sequence[tuple[bool, bool]],
+    *,
+    truncation: str,
+    name: str,
+    cluster: IntArray | None,
+) -> InferenceStatus:
+    """``status``, or :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`.
+
+    The status takes the parameter when a regimen it reads meets T1 (its bound clips more
+    than 5% of a scored node's rows, under any bound source), or under ``truncation="auto"``
+    meets T2: the regimen admits a scored cumulative probability below 0.01 and the
+    estimate's influence curve has ``variance_rel_sd`` above
+    :data:`~cleverly.inference.sparse.SPARSE_INFLUENCE_THRESHOLD`.  T2 reads only the
+    rate-based default, the one configuration that admits weights the shipped ``(0.01, 1)``
+    clipped; a bound the user set below 0.01 keeps the status it had.  A status that withholds
+    inference already comes first in the table and so stays
+    (:func:`~cleverly._inference_status.precedent_status`).
+
+    Parameters
+    ----------
+    status : str
+        The parameter's status before this check.
+    curve : FloatArray
+        ``(n,)`` influence curve of the estimate.
+    flags : sequence of tuple of (bool, bool)
+        :func:`_cumulative_truncation` of each regimen the parameter reads.
+    truncation : {"off", "fixed", "auto"}
+        ``"off"`` outside LTMLE and SDR, ``"fixed"`` under a numeric bound, ``"auto"``
+        under ``g_bounds="auto"``.
+    name : str
+        The parameter's name, for :func:`~cleverly.inference.sparse.influence_row`.
+    cluster : IntArray or None
+        Cluster codes, so T2 reads the cluster sums of the curve.
+
+    Returns
+    -------
+    str
+        The parameter's status.
+    """
+    if truncation == "off" or not flags:
+        return status
+    flagged = any(clipped for clipped, _ in flags)
+    if not flagged and truncation == "auto" and any(admits for _, admits in flags):
+        row = influence_row(name, np.asarray(curve, dtype=float), cluster=cluster)
+        flagged = bool(row.variance_rel_sd > SPARSE_INFLUENCE_THRESHOLD)
+    if not flagged:
+        return status
+    return precedent_status((status, TRUNCATED_CUMULATIVE_STATUS))
+
+
 def _estimates(
     data: LongitudinalData,
     fits: Mapping[str, RegimenFit],
@@ -5253,6 +5357,7 @@ def _estimates(
     boundary_reach: str | None = None,
     design: PanelDesign | None = None,
     family: str | None = None,
+    truncation: str = "off",
 ) -> _Reported:
     """Compose every reported name, its estimate, its index and its fits, in one pass.
 
@@ -5293,6 +5398,11 @@ def _estimates(
         The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
         Each estimate reads its kind's floor on ``design`` in the family's table
         (:data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`).
+    truncation : {"off", "fixed", "auto"}, default "off"
+        Whether, and under which triggers, an estimate that reads a regimen whose cumulative
+        bound binds takes :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`
+        (:func:`_truncation_status`).  LTMLE and SDR pass ``"auto"`` under
+        ``g_bounds="auto"`` and ``"fixed"`` otherwise; every other estimator passes ``"off"``.
 
     Returns
     -------
@@ -5335,6 +5445,7 @@ def _estimates(
             inference=general,
             classification=classification,
             policy=policy,
+            truncation=truncation,
         )
     survival = data.is_survival
     curve = data.reports_curve
@@ -5387,6 +5498,12 @@ def _estimates(
                 reads = True
         return {"node": node, "node_gradient": gradient} if reads else {}
 
+    # Each regimen's T1 and admitted-weight flags, read once and shared by its level and
+    # every contrast that reads it.
+    truncated = {
+        id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
+        for fit in fits.values()
+    }
     for fit in fits.values():
         name = level_name[id(fit)]
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
@@ -5395,13 +5512,21 @@ def _estimates(
         bounds = parameter_bounds("mean", data.family)
         own_level, floor, why = floor_status(*level_kind(fit.regimen, design, data, fit))
         floor_records[name] = (floor, why)
-        status = bounded_status(
-            _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
+        level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
+        status = _truncation_status(
+            bounded_status(
+                _parameter_status(own_level, fit, supplemented=supplemented), level, bounds
+            ),
+            level_curve,
+            (truncated[id(fit)],),
+            truncation=truncation,
+            name=name,
+            cluster=cluster,
         )
         estimates[name] = make_estimate(
             name,
             level,
-            scaler.unscale_influence(fit.influence_curve_scaled),
+            level_curve,
             **node_carried((fit, 1.0)),
             n=data.n,
             cluster=data.cluster,
@@ -5436,28 +5561,42 @@ def _estimates(
         own, floor, why = floor_status(kind, reason, follow)
         floor_records[name] = (floor, why)
         mean_bounds = parameter_bounds("mean", data.family)
+        # A level that takes the truncation status passes it to the contrast through
+        # ``levels``; the contrast's own curve then reads T2 for the admitted weights.
         levels = tuple(
             bounded_status(
                 _parameter_status(inference, read, supplemented=supplemented),
                 level_of[id(read)].psi,
                 mean_bounds,
             )
+            if level_of[id(read)].inference != TRUNCATED_CUMULATIVE_STATUS
+            else TRUNCATED_CUMULATIVE_STATUS
             for read in (fit, base)
         )
-        status = bounded_status(
-            precedent_status(
-                (
-                    _parameter_status(own, fit, base, supplemented=supplemented),
-                    *levels,
-                )
+        contrast_curve = scaler.unscale_influence(
+            fit.influence_curve_scaled - base.influence_curve_scaled
+        )
+        status = _truncation_status(
+            bounded_status(
+                precedent_status(
+                    (
+                        _parameter_status(own, fit, base, supplemented=supplemented),
+                        *levels,
+                    )
+                ),
+                difference,
+                bounds,
             ),
-            difference,
-            bounds,
+            contrast_curve,
+            (truncated[id(fit)], truncated[id(base)]),
+            truncation=truncation,
+            name=name,
+            cluster=cluster,
         )
         estimates[name] = make_estimate(
             name,
             difference,
-            scaler.unscale_influence(fit.influence_curve_scaled - base.influence_curve_scaled),
+            contrast_curve,
             **node_carried((fit, 1.0), (base, -1.0)),
             n=data.n,
             cluster=data.cluster,
@@ -5513,6 +5652,7 @@ def _policy_estimates(
     inference: InferenceStatus,
     classification: Classification | None,
     policy: _PolicyMatrix,
+    truncation: str = "off",
 ) -> _Reported:
     """:func:`_estimates` under ``variance="policy_weighted"``.
 
@@ -5526,7 +5666,8 @@ def _policy_estimates(
     unscaled curve, the same call on the same array as the level's own influence-curve
     variance.  Rescaling the targeting-scale entry would differ from it in the last bit, and
     the natural level would then read ``variance_source == "policy_weighted"`` with no
-    change of measure behind it.
+    change of measure behind it.  ``truncation`` is :func:`_estimates`'s, and the T2 check
+    reads each estimate's influence curve, as there.
     """
     survival = data.is_survival
     curve = data.reports_curve
@@ -5570,16 +5711,28 @@ def _policy_estimates(
 
     positions = {id(fit): position for position, fit in enumerate(ordered)}
     level_of: dict[int, ParameterEstimate] = {}
+    truncated = {
+        id(fit): (_cumulative_truncation(fit) if truncation != "off" else (False, False))
+        for fit in ordered
+    }
     for fit, name in zip(ordered, level_names, strict=True):
         index[name] = (fit.regimen.label, fit.cause, fit.horizon)
         contributors[name] = (fit,)
         level = scaler.unscale_level(fit.psi_scaled)
         bounds = parameter_bounds("mean", data.family)
-        status = bounded_status(_parameter_status(inference, fit), level, bounds)
+        level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
+        status = _truncation_status(
+            bounded_status(_parameter_status(inference, fit), level, bounds),
+            level_curve,
+            (truncated[id(fit)],),
+            truncation=truncation,
+            name=name,
+            cluster=data.cluster,
+        )
         estimates[name] = make_estimate(
             name,
             level,
-            scaler.unscale_influence(fit.influence_curve_scaled),
+            level_curve,
             **carried((positions[id(fit)], 1.0)),
             n=data.n,
             cluster=data.cluster,
@@ -5607,21 +5760,31 @@ def _policy_estimates(
         difference = scaler.unscale_difference(fit.psi_scaled - base.psi_scaled)
         bounds = parameter_bounds("difference", data.family)
         # A contrast reads both levels and takes the status of either, as in _estimates.
-        status = bounded_status(
-            precedent_status(
-                (
-                    _parameter_status(inference, fit, base),
-                    level_of[id(fit)].inference,
-                    level_of[id(base)].inference,
-                )
+        contrast_curve = scaler.unscale_influence(
+            fit.influence_curve_scaled - base.influence_curve_scaled
+        )
+        status = _truncation_status(
+            bounded_status(
+                precedent_status(
+                    (
+                        _parameter_status(inference, fit, base),
+                        level_of[id(fit)].inference,
+                        level_of[id(base)].inference,
+                    )
+                ),
+                difference,
+                bounds,
             ),
-            difference,
-            bounds,
+            contrast_curve,
+            (truncated[id(fit)], truncated[id(base)]),
+            truncation=truncation,
+            name=name,
+            cluster=data.cluster,
         )
         estimates[name] = make_estimate(
             name,
             difference,
-            scaler.unscale_influence(fit.influence_curve_scaled - base.influence_curve_scaled),
+            contrast_curve,
             **carried((positions[id(fit)], 1.0), (positions[id(base)], -1.0)),
             n=data.n,
             cluster=data.cluster,
@@ -5953,6 +6116,19 @@ def _warn_parameter_statuses(
             continue
         shown = ", ".join(names[:_WARNED_NAMES])
         more = f", and {len(names) - _WARNED_NAMES} more" if len(names) > _WARNED_NAMES else ""
+        if status == TRUNCATED_CUMULATIVE_STATUS:
+            # The bound, not the data's outcome values, withholds this interval, so the
+            # warning ends with the record's own alternative.
+            _warn(
+                f"{len(names)} reported parameter(s) take the {status!r} status: "
+                f"{shown}{more}. "
+                + status_record(status).reason
+                + " "
+                + status_record(status).alternative,
+                PositivityWarning,
+                stacklevel=3,
+            )
+            continue
         kind = ""
         if (
             status == CONSTANT_NODE_STATUS
@@ -6225,6 +6401,14 @@ class _SequentialEstimator:
     _frozen_folds: tuple[Folds, ...] | None = None
     #: One seed per draw that a refit uses instead of the seeds of ``random_state``.
     _frozen_seeds: tuple[int, ...] | None = None
+    #: The cumulative bound a parent fit resolved ``g_bounds="auto"`` to.  A bootstrap
+    #: replicate, a refit and a replay use it instead of resolving at their own effective
+    #: size, so a resample with a different Kish size estimates the same parameter.
+    _frozen_g_bounds: tuple[float, float] | None = None
+    #: Whether :meth:`fit` keeps :attr:`_frozen_g_bounds`.  Only the copies that
+    #: :meth:`refit`, a bootstrap replicate and a blip projection's inner fit run set it, so
+    #: ``result.estimator.fit(other_data)`` resolves ``"auto"`` at ``other_data``'s size.
+    _keeps_frozen_g_bounds: bool = False
     #: Whether a cross-fitted working-model fit keeps each fold's untargeted first-node
     #: values (:attr:`~cleverly.longitudinal.msm.MSMRegimenFit.fold_first`), which
     #: :class:`~cleverly.longitudinal.BlipProjection` regresses further back.
@@ -6244,7 +6428,7 @@ class _SequentialEstimator:
         competing_learner: Learner | None = None,
         n_folds: int = 10,
         learner_folds: int = 5,
-        g_bounds: CumulativeGBounds = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
         alpha_sig: float = 0.05,
         simultaneous: bool = True,
@@ -7641,11 +7825,17 @@ class _SequentialEstimator:
 
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
-            self._warn_on_truncation([repeat.fits for repeat in repeats])
+            self._warn_on_truncation(
+                [repeat.fits for repeat in repeats],
+                withholds=self._truncation_mode() != "off",
+            )
         # Not a bound but the data: a g-computation estimate extrapolates for those units too.
+        g_bounds_spec: Literal["auto"] | tuple[float, float] = (
+            "auto" if self.g_bounds == "auto" else bounds
+        )
         self._warn_on_at_risk_positivity(
             repeats,
-            at_risk_threshold(bounds[0], prepared.effective_n),
+            at_risk_threshold(at_risk_lower(bounds, g_bounds_spec), prepared.effective_n),
             prepared,
             bool(prepared.eliminated),
         )
@@ -7664,6 +7854,7 @@ class _SequentialEstimator:
             separable=separable,
             n_folds=repeats[0].folds.n_folds,
             g_bounds=bounds,
+            g_bounds_spec=g_bounds_spec,
             q_bounds=self.q_bounds,
             alpha_sig=self.alpha_sig,
             random_state=self.random_state,
@@ -7799,7 +7990,7 @@ class _SequentialEstimator:
             msm=model,
             fitted_method=self._estimator,
             repeats=repeats,
-            estimator=self._refit_template(),
+            estimator=self._frozen_template(bounds),
         )
         centring = _longitudinal_centring_warning(result)
         if centring is not None:
@@ -8181,9 +8372,7 @@ class _SequentialEstimator:
                     policy_paths = slots.n_slots
             checked = branch_plans(plans[0]) if learned is not None else plans
             # Every declared factor is checked against the bounds before any learner.
-            preflight_known_mechanisms(
-                prepared, checked, resolve_cumulative_g_bounds(self.g_bounds)
-            )
+            preflight_known_mechanisms(prepared, checked, self._cumulative_bounds(prepared))
 
             self._refuse_undeclared_policy_scale(prepared, plans)
         self._refuse_unbounded_cross_fitted_scale(prepared)
@@ -8213,10 +8402,11 @@ class _SequentialEstimator:
         scaler = self._scaler(prepared)
         # Before any learner: a bound the data cannot hold is a declaration error.
         resolved_bounds, declared_bounds = self._resolve_node_bounds(prepared, scaler)
-        # A cumulative path probability is not a point-treatment propensity.  There is no
-        # automatic rule here: the constructor default is the visible fixed R ``ltmle``
-        # heuristic, and every other accepted value is an explicit scalar or pair.
-        bounds = resolve_cumulative_g_bounds(self.g_bounds)
+        # A cumulative path probability is not a point-treatment propensity: "auto" is the
+        # point-treatment rate capped at 0.01, R ``ltmle``'s fixed ``gbounds`` lower value,
+        # and equals that default only at an effective size up to 3,702.  A cross-fitted
+        # fit resolves at the full size, not a fold's.
+        bounds = self._cumulative_bounds(prepared)
         horizons = self._horizons(prepared)
         if self.restricted_horizons:
             self._refuse_restricted(prepared, horizons)
@@ -9600,6 +9790,7 @@ class _SequentialEstimator:
             if self.variance == "policy_weighted"
             else None
         )
+        truncation = self._truncation_mode()
         with phase("influence_curve"):
             reported = (
                 _estimates(
@@ -9614,6 +9805,7 @@ class _SequentialEstimator:
                     boundary_reach=boundary_reach,
                     design=design,
                     family=floor_family,
+                    truncation=truncation,
                 )
                 if model is None
                 else _msm_estimates(
@@ -9640,6 +9832,7 @@ class _SequentialEstimator:
                     boundary_reach=boundary_reach,
                     design=design,
                     family=floor_family,
+                    truncation=truncation,
                 ).estimates
                 if moves
                 else None
@@ -9720,7 +9913,7 @@ class _SequentialEstimator:
         else:
             bootstrap = run_bootstrap(
                 prepared,
-                self._bootstrap_estimates,
+                functools.partial(self._bootstrap_estimates, g_bounds=g_bounds),
                 n_replicates=self.n_bootstrap,
                 resampling=self.bootstrap_resampling,
                 random_state=self.random_state,
@@ -10125,6 +10318,49 @@ class _SequentialEstimator:
         template._frozen_seeds = None
         return template
 
+    def _frozen_template(self, bounds: tuple[float, float]) -> _SequentialEstimator:
+        """:meth:`_refit_template` holding the cumulative bound this fit resolved.
+
+        ``g_bounds`` keeps the user's value, so the repr and ``get_params`` still say
+        ``"auto"``; a refit, a truncation-curve replay or a derived contrast reads the pair.
+        """
+        template = self._refit_template()
+        template._frozen_g_bounds = bounds
+        template._keeps_frozen_g_bounds = False
+        return template
+
+    def _cumulative_bounds(self, data: LongitudinalData) -> tuple[float, float]:
+        """The cumulative ``(lower, upper)`` bound this estimator fits ``data`` with.
+
+        ``"auto"`` resolves at the Kish effective size of ``data``, unless a parent fit froze
+        its resolved pair (:attr:`_frozen_g_bounds`) on a copy that keeps it
+        (:attr:`_keeps_frozen_g_bounds`); an explicit bound is validated as given.  The
+        template a result stores holds the pair without keeping it, so a fresh :meth:`fit` of
+        ``result.estimator`` resolves again while the template itself stays unchanged.
+        """
+        if (
+            self._keeps_frozen_g_bounds
+            and self._frozen_g_bounds is not None
+            and isinstance(self.g_bounds, str)
+        ):
+            return self._frozen_g_bounds
+        return resolve_cumulative_g_bounds(self.g_bounds, data.effective_n)
+
+    def _truncation_mode(self) -> str:
+        """The ``truncation`` mode of :func:`_estimates` for this estimator's fits.
+
+        ``"auto"`` for LTMLE and SDR under ``g_bounds="auto"``, ``"fixed"`` for them under a
+        numeric bound, and ``"off"`` for every other estimator.  ``SurvivalDRTMLE`` and
+        ``SurvivalCTMLE`` keep ``_estimator = "tmle"`` for the hazard machinery but read
+        their own support engine, so they take ``"off"``: no study measured the status there.
+        A fit with ``msm=`` takes ``"off"`` too, because its working-model coefficients are
+        composed without the status, so the truncation warning must not announce it.
+        """
+        engine = getattr(self, "_support_engine", (self._estimator,))[0]
+        if engine not in _TRUNCATION_ESTIMATORS or self.msm is not None:
+            return "off"
+        return "auto" if isinstance(self.g_bounds, str) else "fixed"
+
     @carries_threads
     def refit(
         self,
@@ -10202,9 +10438,13 @@ class _SequentialEstimator:
             estimator._frozen_folds = tuple(frozen_folds)
         if frozen_seeds is not None:
             estimator._frozen_seeds = tuple(frozen_seeds)  # type: ignore[arg-type]
+        # A refit of a result keeps the pair its parent resolved (:meth:`_frozen_template`).
+        estimator._keeps_frozen_g_bounds = True
         return estimator
 
-    def _bootstrap_estimates(self, data: LongitudinalData) -> dict[str, tuple[float, float]]:
+    def _bootstrap_estimates(
+        self, data: LongitudinalData, *, g_bounds: tuple[float, float] | None = None
+    ) -> dict[str, tuple[float, float]]:
         """One bootstrap replicate: a full refit on the resample.
 
         Runs the same path as :meth:`fit`, not :func:`_refit_bound`, which holds the
@@ -10214,6 +10454,9 @@ class _SequentialEstimator:
         ----------
         data : LongitudinalData
             The resampled container.
+        g_bounds : tuple of float, optional
+            The cumulative bound the parent fit resolved. The replicate fits at it, so a
+            resample whose effective size differs does not resolve ``"auto"`` again.
 
         Returns
         -------
@@ -10221,7 +10464,11 @@ class _SequentialEstimator:
             The point estimate and the influence-curve standard error of every reported
             parameter.
         """
-        refit = self._replicate_estimator().fit(data)
+        replicate = self._replicate_estimator()
+        if g_bounds is not None:
+            replicate._frozen_g_bounds = g_bounds
+            replicate._keeps_frozen_g_bounds = True
+        refit = replicate.fit(data)
         # The curve's own standard error: a boundary-node supplement is not part of the
         # influence curve, and the frequency fast path reads the curve alone.
         return {
@@ -10376,13 +10623,18 @@ class _SequentialEstimator:
         return tuple(sorted(wanted))
 
     @staticmethod
-    def _warn_on_truncation(draws: Sequence[Mapping[str, RegimenFit]]) -> None:
+    def _warn_on_truncation(
+        draws: Sequence[Mapping[str, RegimenFit]], *, withholds: bool = False
+    ) -> None:
         """Warn once with every regimen/node whose scored rows are materially clipped.
 
         Of the out-of-fold mechanism, for the reason
         :meth:`LongitudinalResult._max_truncated` gives: this says how much of the mechanism
         the fit divided by the bounds moved.  On a repeated fit the share is the largest
-        over the draws, and the warning names the draws that exceeded it.
+        over the draws, and the warning names the draws that exceeded it.  Under
+        ``withholds`` (LTMLE and SDR) the warning also says that the estimates reading these
+        regimens take :data:`~cleverly._inference_status.TRUNCATED_CUMULATIVE_STATUS`, whose
+        5% threshold is this one.
         """
         found: dict[tuple[str, int], tuple[float, bool]] = {}
         exceeded: dict[tuple[str, int], set[int]] = {}
@@ -10434,7 +10686,14 @@ class _SequentialEstimator:
             f"{details}. The fit divides by the truncated weights; "
             "material truncation can trade reduced weight extremes for truncation bias and "
             "can make plug-in "
-            "influence-curve inference unreliable. Inspect "
+            "influence-curve inference unreliable."
+            + (
+                f" The estimates that read these regimens take the "
+                f"{TRUNCATED_CUMULATIVE_STATUS!r} status and report no interval."
+                if withholds
+                else ""
+            )
+            + " Inspect "
             "res.diagnostics.support().to_frame(), report "
             "the configured bounds, and refit the full backward recursion under "
             "substantively justified alternatives.",
@@ -11162,11 +11421,25 @@ class LTMLE(_SequentialEstimator):
     learner_folds : int
         The inner folds of the default :class:`~cleverly.learners.SuperLearner` that a
         learner slot left at ``None`` builds.
-    g_bounds : float or tuple of float
-        Fixed truncation applied to each cumulative treatment-and-censoring probability,
-        after multiplying the raw node factors.  The default is the explicit pair
-        ``(0.01, 1.0)``, R ``ltmle``'s heuristic convention.  It is not an automatic,
-        sample-size-dependent, or follow-up-depth-dependent selection procedure.
+    g_bounds : "auto", float or tuple of float, default="auto"
+        Truncation applied to each cumulative treatment-and-censoring probability, after
+        multiplying the raw node factors.  ``"auto"`` resolves once per fit to
+        ``(min(0.01, 5 / (sqrt(n) log n)), 1.0)`` with ``n`` the Kish effective sample size
+        (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`).  That is R ``ltmle``'s
+        fixed ``gbounds = c(0.01, 1)`` up to 3,702 effective units, and a lower bound that
+        shrinks with ``n`` above, so the bound stops binding where the data hold the weights.
+        The rate is the point-treatment rule of Gruber et al. (2022, *Am J Epidemiol*
+        191(9):1640-1651, p. 1642), carried to the cumulative product as an extrapolation that
+        no published rule or theorem covers; it depends on neither the follow-up depth nor the
+        fitted probabilities, and no doubly robust property is claimed where it binds.  The
+        paper reads the plain sample size; resolving at the Kish size of the observation
+        weights is this package's extension, and a censored panel resolves at all its units
+        rather than at its observed outcomes.  A bootstrap replicate, a refit,
+        a truncation-curve replay and a derived contrast keep the resolved pair.  A scalar
+        ``b`` means ``(b, 1)``, and a pair is used as given.  A regimen whose bound clips more
+        than 5% of a scored node's rows, or, under ``"auto"``, admits a cumulative probability
+        below 0.01 on a sparse influence curve, gives its estimates the
+        ``"truncated_cumulative_plugin"`` status, with no interval.
     q_bounds : tuple of float or None
         The bounds that map a continuous outcome onto the ``[0, 1]`` scale of the
         recursion.  ``None`` widens the observed range by 10 % on each side.  Above one fold, a
@@ -11470,7 +11743,7 @@ class LTMLE(_SequentialEstimator):
         joint_initial: str = "network",
         n_folds: int = 10,
         learner_folds: int = 5,
-        g_bounds: CumulativeGBounds = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
         alpha: float = 0.9995,
         alpha_sig: float = 0.05,
@@ -11671,10 +11944,11 @@ class SDR(_SequentialEstimator):
         that fold's models, and the estimate pools every row.
     learner_folds : int
         The inner folds of a default :class:`~cleverly.learners.SuperLearner`.
-    g_bounds : float or tuple of float
+    g_bounds : "auto", float or tuple of float, default="auto"
         The bound pair applied to each partial path probability
         :math:`\prod_{k=t}^{s} p_k`.  At :math:`t = 1` it is the cumulative bound of
-        :class:`LTMLE`.  The default is ``(0.01, 1.0)``.
+        :class:`LTMLE`, and ``"auto"`` resolves as there, as does the
+        ``"truncated_cumulative_plugin"`` status.
     q_bounds : tuple of float or None
         The bounds of a continuous outcome, as for :class:`LTMLE`.
     alpha_sig : float
@@ -11810,7 +12084,7 @@ class SDR(_SequentialEstimator):
         competing_learner: Learner | None = None,
         n_folds: int = 10,
         learner_folds: int = 5,
-        g_bounds: CumulativeGBounds = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
         alpha_sig: float = 0.05,
         simultaneous: bool = True,
@@ -12013,9 +12287,10 @@ class IPSI(_SequentialEstimator):
         needs Donsker-type conditions.
     learner_folds : int
         The inner folds of a default :class:`~cleverly.learners.SuperLearner`.
-    g_bounds : float or tuple of float
+    g_bounds : "auto", float or tuple of float, default="auto"
         The bound pair of the cumulative censoring, label, rule and policy factors.  The
-        tilt factor is never bounded.  The default is ``(0.01, 1.0)``.
+        tilt factor is never bounded.  ``"auto"`` resolves at the Kish effective size as on
+        :class:`LTMLE`; the truncation status of LTMLE and SDR does not apply here.
     q_bounds : tuple of float or None
         The bounds of a continuous outcome, as for :class:`LTMLE`.
     alpha_sig : float
@@ -12136,7 +12411,7 @@ class IPSI(_SequentialEstimator):
         competing_learner: Learner | None = None,
         n_folds: int = 10,
         learner_folds: int = 5,
-        g_bounds: CumulativeGBounds = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
         alpha_sig: float = 0.05,
         simultaneous: bool = True,
@@ -12423,7 +12698,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         censoring_learner: Learner | None = None,
         competing_learner: Learner | None = None,
         n_folds: int = 1,
-        g_bounds: CumulativeGBounds = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
         alpha_sig: float = 0.05,
         simultaneous: bool = True,
@@ -12572,8 +12847,9 @@ class SequentialGComputation(_Baseline):  # numpydoc ignore=PR01,PR02
         the rows that passed censoring at the node.  ``None`` uses the censoring learner.
     n_folds : int
         Must be ``1``.  The estimator fits in sample.
-    g_bounds : float or tuple of float
-        The cumulative bound of the diagnostic clever covariate.
+    g_bounds : "auto", float or tuple of float, default="auto"
+        The cumulative bound of the diagnostic clever covariate.  ``"auto"`` resolves at the
+        Kish effective size as on :class:`LTMLE`.
     q_bounds : tuple of float or None
         The known support of a continuous outcome.  A binomial-family GLM on a continuous
         outcome needs it.
@@ -12814,9 +13090,10 @@ class SequentialIPW(_Baseline):  # numpydoc ignore=PR01,PR02
         the rows that passed censoring at the node.  ``None`` uses the censoring learner.
     n_folds : int
         Must be ``1``.  The estimator fits in sample.
-    g_bounds : float or tuple of float
-        The bound pair applied to each cumulative mechanism probability.  The default is
-        ``(0.01, 1.0)``.  A bound that binds changes the estimator, and
+    g_bounds : "auto", float or tuple of float, default="auto"
+        The bound pair applied to each cumulative mechanism probability.  ``"auto"``
+        resolves at the Kish effective size as on :class:`LTMLE`; the truncation status of
+        LTMLE and SDR does not apply here.  A bound that binds changes the estimator, and
         :func:`~cleverly.longitudinal.estimator.longitudinal_truncation_curve` replays it.
     q_bounds : tuple of float or None
         The bounds of a continuous outcome, as for :class:`LTMLE`.
@@ -13658,6 +13935,27 @@ def _mechanism_declared(data: LongitudinalData) -> bool:
     )
 
 
+def _replay_truncation_mode(
+    result: LongitudinalResult, estimator: str, bounds: tuple[float, float]
+) -> str:
+    """The ``truncation`` mode of :func:`_estimates` for a replay at ``bounds``.
+
+    A replay reads the truncation status as the fit did
+    (:meth:`_SequentialEstimator._truncation_mode`).  The sparse-weight condition reads
+    only the pair ``g_bounds="auto"`` resolved to, so a replay of an ``"auto"`` fit takes
+    ``"auto"`` at the fitted bound, where it then equals the fit field for field, and
+    ``"fixed"`` at every other bound of the grid.
+    """
+    template = result.estimator
+    if template is None:
+        mode = "fixed" if estimator in _TRUNCATION_ESTIMATORS else "off"
+    else:
+        mode = template._truncation_mode()
+    if mode == "auto" and tuple(bounds) != tuple(result.config.g_bounds):
+        return "fixed"
+    return mode
+
+
 def _refit_bound(
     result: LongitudinalResult,
     draw: LongitudinalRepeat,
@@ -13790,6 +14088,7 @@ def _refit_bound(
             boundary_reach=recipe.boundary_reach,
             design=panel_design(result.data),
             family=replay_family,
+            truncation=_replay_truncation_mode(result, recipe.estimator, bounds),
             policy=(
                 _policy_matrix(
                     result.data,
@@ -14288,7 +14587,9 @@ def longitudinal_truncation_curve(
         The fit to replay.
     bounds : sequence
         The cumulative bound grid. A scalar ``b`` means ``(b, 1)``, and a pair is kept
-        exactly. Repeated entries are replayed once and reported once.  On a fit that sweeps
+        exactly.  ``"auto"`` is the pair an ``"auto"`` fit ran at, including the parent's pair
+        that a refit kept, and on any other fit resolves at the fitted data's effective size.
+        Repeated entries are replayed once and reported once.  On a fit that sweeps
         ``ratio_trim=``, the quantiles.
     estimands : sequence of str or None
         Reported estimands to include. All of them are the default.
@@ -14350,12 +14651,22 @@ def longitudinal_truncation_curve(
     # because this function is reached through ``run_all(arguments=...)``, which catches a
     # capability refusal per row and lets every other operation report.  A bare exception
     # there aborts the whole battery over one grid typo.  The resolver reports a bad pair, a
-    # bad scalar and the absent ``"auto"`` case with a bare ``ValueError``, and a bare
-    # ``0.2`` written for ``[0.2]`` raises ``TypeError`` from the iteration itself.  The
-    # ``try`` covers the resolution alone, so a defect in the replay below still surfaces as
-    # the defect it is.
+    # bad scalar and an unknown string with a bare ``ValueError``, and a bare ``0.2`` written
+    # for ``[0.2]`` raises ``TypeError`` from the iteration itself.  The ``try`` covers the
+    # resolution alone, so a defect in the replay below still surfaces as the defect it is.
+    # ``"auto"`` on an "auto" fit is the pair that fit ran at.  A refit or a bootstrap-derived
+    # result froze its parent's pair, which its own data's effective size need not resolve
+    # to, so the grid entry reads the fitted pair rather than resolving again.
+    n = result.data.effective_n
+    fitted_auto = result.config.g_bounds if result.config.g_bounds_spec == "auto" else None
+
+    def resolve(bound: Any) -> tuple[float, float]:
+        if fitted_auto is not None and isinstance(bound, str) and bound == "auto":
+            return fitted_auto
+        return resolve_cumulative_g_bounds(bound, n)
+
     try:
-        grid = tuple(dict.fromkeys(resolve_cumulative_g_bounds(bound) for bound in bounds))
+        grid = tuple(dict.fromkeys(resolve(bound) for bound in bounds))
     except (TypeError, ValueError) as error:
         # The resolver's own sentence is reused, because it names the offending value and the
         # condition it failed.
