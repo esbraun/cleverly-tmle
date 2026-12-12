@@ -362,7 +362,7 @@ def _check_fits(namespace: dict[str, Any]) -> None:
     assert dict(summary.header)["Out-of-fold predictions"] == "no"
     assert dict(summary.header)["Probability limits"] == "[0.01, 1]"
     assert settings[0].startswith(
-        "Probability limits auto -> [0.01, 1] on each cumulative probability of the plan's "
+        "Probability limits [0.01, 1] on each cumulative probability of the plan's "
         "treatment and of staying under observation."
     )
     # "The win-back contrast is 0.0754 ... All four intervals contain their true values on this
