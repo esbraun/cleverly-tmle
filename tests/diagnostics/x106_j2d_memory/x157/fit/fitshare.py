@@ -9,9 +9,10 @@ large n (cause 6).
 Rows: every parallel (j >= 2) run of the X157 run 2 records (``records.jsonl``: G is the adjusted
 footprint, P the PSS rise) and the archived cold rows of X106 J2d rev 9 (``archived/``, G only,
 with ``d`` recomputed by the current ``draw_bytes`` in ``archived/draw.json``).  An archived row is
-superseded when run 2 measured its family, fold count and n again: the archived rows ran on
-pre-X137 code, and at the one re-measured shape (IPSI T8, F 10, 100k, j 4) current code uses about
-35% less.
+superseded when run 2 measured its family, fold count and n again, whatever the shape: the archived
+rows ran on pre-X137 code, and at the one re-measured shape (IPSI T8, F 10, 100k, j 4) current code
+uses about 35% less.  That drops four archived IPSI T8 rows (F 10 and 20, 20k, j 2 and 4) whose
+shape run 2 measured only at T5; at the installed points they would read 1.50 to 1.85.
 
 Per family and fold count of the grid {3, 5, 10, 20}, a two-stage linear program:
   safety     M U >= max(FLOOR G, P, G) on every row of that fold count;
@@ -19,7 +20,8 @@ Per family and fold count of the grid {3, 5, 10, 20}, a two-stage linear program
   stage 1    minimise the largest M U / G over the rows (the 200k linearity cell excepted);
   then       at that largest ratio, minimise c (the term that does not grow with n), then m, then w;
 with m >= 1 and w, c >= 0.  w and m are then rounded up to three decimals and c up to a whole MiB,
-which keeps every constraint.  Rows at fold counts off the grid (SDR 7) are checked through
+less a tolerance for solver noise (1e-7 and 10 KiB), and ``main()`` checks the floor again on the
+rounded points.  Rows at fold counts off the grid (SDR 7) are checked through
 ``share()``'s interpolation, not fitted.
 
 Usage: ``python fitshare.py [records.jsonl ...]`` (default: run 2 and run 3's current-code records); prints the fit and every row's ratio, and the JSON

@@ -845,7 +845,7 @@ def share_readings() -> dict[str, Any]:
         },
         "range": (low, max(ratios)),
         "lowest": sorted(
-            {(row["family"], row["folds"], row["n"], row["source"]) for r, row in rated if r == low}
+            (row["family"], row["folds"], row["n"], row["source"]) for r, row in rated if r == low
         ),
         "audit": (min(audit), max(audit)),
         "highest": max(rated, key=lambda rated_row: rated_row[0])[1],
@@ -863,13 +863,15 @@ def share_phrases() -> tuple[str, ...]:
         raise AssertionError(f"the rows at the floor changed: {lowest}")
     archived = sum(source == "J2d-rev9" for *_, source in lowest)
     current = sorted({(family, n) for family, _, n, source in lowest if source == "run2"})
+    if len(current) != 1:
+        raise AssertionError(f"the current-code rows at the floor changed: {current}")
     ((family, n),) = current
     top = r["highest"]
     if (top["family"], top["folds"], top.get("check")) != ("ipsi", 10, True):
         raise AssertionError(f"the highest refit row changed: {top}")
     return (
         f"Over the {r['rows']} parallel `IPSI` and `SDR` rows the refit covers ({sources['run2']} on current code, {sources['J2d-rev9']} archived rev 9 rows and {sources['drift']} drift rows), the prediction reads {_two(low)} to {_two(high)} times the measured resident footprint",
-        f"Every measured fold count of both families has a row at {_two(low)}, where the floor binds: {archived} archived rev 9 rows and {len(lowest) - archived} current-code `{family.upper()}` rows at {n:,} units",
+        f"Every fitted fold count of both families (3, 5, 10 and 20) has a row at {_two(low)}, where the floor binds: {archived} archived rev 9 rows and {len(lowest) - archived} current-code `{family.upper()}` rows at {n:,} units",
         f"The highest, {_two(high)}, is the linearity check at {top['n']:,} units",
         f"the audit cell, `IPSI` at 10 folds and 100,000 units, reads {_two(r['audit'][0])} to {_two(r['audit'][1])}",
     )

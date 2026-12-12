@@ -4353,12 +4353,19 @@ times the measured resident footprint of the parent and every worker. The lowest
 Those readings are of the J2d rev 9 points, which X157-F7 replaced for `SDR` and `IPSI`. Over the 96
 parallel `IPSI` and `SDR` rows the refit covers (67 on current code, 26 archived rev 9 rows and 3
 drift rows), the prediction reads 1.29 to 2.24 times the measured resident footprint, at the shapes
-the refit fitted and checked (`x157/fit/fit.out`). Every measured fold count of both families has a
-row at 1.29, where the floor binds: 6 archived rev 9 rows and 3 current-code `IPSI` rows at 100,000
-units. The highest, 2.24, is the linearity check at 200,000 units, above the fitted range, which is
+the refit fitted and checked (`x157/fit/fit.out`). Every fitted fold count of both families (3, 5,
+10 and 20) has a row at 1.29, where the floor binds: 9 archived rev 9 rows and 4 current-code `IPSI`
+rows at 100,000 units. The highest, 2.24, is the linearity check at 200,000 units, above the fitted range, which is
 held to the floor but not to the sharpness objective; the audit cell, `IPSI` at 10 folds and 100,000
 units, reads 1.80 to 1.97. The archived rows ran on code that used more memory than today's, so
 their ratios understate how far today's fits sit above the floor.
+
+Two limits remain. The fixed term $c$ is identified only where a fold count has rows at two sample
+sizes, which today means 100,000 units on current code: `SDR` at 3, 5 and 20 folds and `IPSI` at 3
+folds rest on rows at 20,000 units or fewer, so their $c$ is zero and their fan-out sits in $m$, and
+at 100,000 units they may still over-predict by more than the audit cell. Above 20 folds each of
+$(w, m, c)$ is extrapolated separately, so the fan-out steps up just past 20 folds (`SDR` from
+$(0.254, 5.303, 0)$ to about $(0.603, 5.733, 359\text{ MiB})$ at 21); the step only adds memory.
 
 A learned regimen at $K$ nodes counts each of its $2^K$ branch plans as a full recursion, with no
 simultaneous band, which it never builds. The count is an upper bound that over-predicts by more
