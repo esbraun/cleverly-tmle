@@ -16,7 +16,7 @@ from .._reruns_pending import pending_limits
 from .._support import Support, combine_support
 from .._typing import FloatArray
 from .._warnings import FitWarning
-from ..exceptions import CapabilityError
+from ..exceptions import CapabilityError, MethodConfigurationError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.results import ratio_contrast, smooth_contrast
@@ -32,8 +32,8 @@ CONTINUOUS_SURVIVAL_STUDY: Final[str] = "continuous-time-survival"
 #: gated times reach.  Its gated times sit at the median and the upper quartile of the observed
 #: event times (shares 0.5 and 0.75).  Its lower quartile (0.25), where the influence-curve
 #: standard error read up to 8% below the sampling spread and coverage fell to 0.88, is published
-#: without a verdict; under the switched default it covers 0.932 to 0.961 on this law, but the
-#: share floor stays at :data:`SHARE_FLOOR_DEFAULT` because 8 of the 30 first-quartile rows of
+#: without a verdict; under the switched default it covers 0.933 to 0.960 on this law, but the
+#: share floor stays at :data:`SHARE_FLOOR_DEFAULT` because 9 of the 30 first-quartile rows of
 #: :data:`VARIANCE_STUDY` fail its calibration rule.  The band leaves at least five sampling
 #: standard deviations at n = 1,000 between each gated time and its edge, and so reaches past the
 #: measured shares (about 0.44 to 0.80 over the study's draws).  It is calibrated on one law: it
@@ -83,8 +83,8 @@ VARIANCE_STUDY: Final[str] = "continuous-survival-variance"
 #: :math:`r^*_{\mathrm{prim}}`, the largest median rung such that every primary row at or below
 #: it passes, over its gated cells and its reported heavy-weight cell (``v2_heavy_weights``),
 #: whose primary rows set the value; read from that study's committed ``floors.csv`` (the design
-#: test checks the value; the run at 0cb80a56 measured it).
-MEASURED_REL_SD: Final[float | None] = 0.24582894675266365
+#: test checks the value; the run at 7f92b9e2 measured it).
+MEASURED_REL_SD: Final[float | None] = 0.24583782403061824
 
 #: The same floor for event shares in ``[0.25, 0.40)``, :math:`r^*_{\mathrm{cal}}`, read from the
 #: first-quartile rows under the calibration rule.  It applies only if the study lowers the
@@ -469,7 +469,7 @@ def continuous_survival_support(
         reasons.append(
             f"Only {event_share:.0%} of the observed events happen by this time. The "
             f"registered study gates times by which {low:.0%} to {high:.0%} have happened, and "
-            f"8 of the 30 rows of the {VARIANCE_STUDY} study at its earliest time (25%) fail its "
+            f"9 of the 30 rows of the {VARIANCE_STUDY} study at its earliest time (25%) fail its "
             "calibration rule, most with a standard error that runs low."
         )
     elif event_share > high:
@@ -1414,6 +1414,17 @@ class _TargetedRisks:
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
+        if isinstance(names, str):
+            raise MethodConfigurationError(
+                f"names is a sequence of reported estimate names, not one string: {names!r}; "
+                f"pass [{names!r}]"
+            )
+        unknown = [key for key in names if key not in self.estimates]
+        if unknown:
+            raise MethodConfigurationError(
+                f"{unknown[0]!r} is not a reported estimate; the reported names are "
+                f"{list(self.estimates)}"
+            )
 
         def run(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
             return smooth_contrast(

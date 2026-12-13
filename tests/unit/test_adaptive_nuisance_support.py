@@ -60,7 +60,7 @@ pytestmark = pytest.mark.usefixtures("without_sparse_arm_label")
 
 
 def _classify(estimator: TMLE, clusters: int | None, **flags: Any) -> Any:
-    frame = support_cases.frame(400 if clusters is None else 20 * clusters, clusters=clusters)
+    frame = support_cases.frame(400 if clusters is None else 10 * clusters, clusters=clusters)
     return classify(*support_cases._build(estimator, frame, ("ate",), **flags))
 
 

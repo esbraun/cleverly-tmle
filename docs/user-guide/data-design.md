@@ -38,8 +38,11 @@ it to a numeric dtype; if it is a true category, group its rare values first. A 
 equals another column's name is refused, so rename one of the two.
 
 A column with one value, numeric or not, is dropped with a warning, as is an exact copy of another
-column. The fit never uses a dropped copy, so a request that names it, as a modifier or in a
-[benchmark](sensitivity.md), is refused and names the column that was kept.
+column. The fit never uses a dropped copy, so a request that names it, as a modifier, in a
+[benchmark](sensitivity.md) or as a measurement-error variable, is refused and names the column
+that was kept. Strata declared by a dropped copy are read through the kept column, so a benchmark
+on a stratum value refuses the kept column and `bootstrap_measurement_error` holds it at its
+recorded values.
 
 ## Point treatment
 
@@ -128,7 +131,9 @@ study = CausalStudy(
   cross-fitted fit, as the opening section says. A declared `"binomial"` checks that the recorded
   outcomes are 0 or 1.
 - `intermediate` and explicit missingness roles activate supported controlled-direct-effect and
-  missing-outcome compositions. The next section gives the two missingness roles.
+  missing-outcome compositions. The intermediate takes two values, in any coding (0/1, 1/2,
+  strings); a controlled direct effect names the value to hold in that coding. The next section
+  gives the two missingness roles.
 
 For a randomized study with no adjustment variables, declare the design:
 
@@ -562,7 +567,8 @@ times](survival.md) introduces.
 `MediatedTreatment` declares a treatment given once whose effect runs partly through mediators:
 it names the mediator columns and, if there is one, a yes/no mediator-outcome confounder that the
 treatment changes. [Direct and indirect effects](mediation.md) declares and fits it, for a set
-treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`).
+treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`). Like
+`PointTreatment`, it needs a non-empty adjustment set unless you declare `randomized=True`.
 
 ## Change one field of a design
 
@@ -607,7 +613,7 @@ $(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information
 `data.weight_report()` prints it. Below a quarter of the rows the data warn with
 `WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
 million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
-defined.
+defined. The sample-size rule of `g_bounds="auto"` reads this effective size, not the row count.
 
 ### Replicate-weight designs
 

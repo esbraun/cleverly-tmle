@@ -87,17 +87,9 @@ long as one fit on a large one.
   On a mediation law with 2,000 rows that ladder rejected, at 70%, a pipeline whose standard
   error was about 11% too small on 50.5% of data sets, and a cross-fitted one on 5.5%, each with
   $\rho > 1$. On a continuous-time survival law with 1,000 rows and five folds it rejected a
-  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, against 8.0% to 9.5% for the subset
+  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5%, against 7.6% to 9.3% for the subset
   rule with ten folds and the default learners
   ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
-
-  **Rerun pending.** The continuous-time survival numbers here come from the [families
-  study](../technical-reference/method-evidence/learner-assessment-families.md) and the [refutation
-  study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md), which
-  ran before a fix to how the models of each event's rate and of leaving follow-up use the data:
-  they are now fitted only up to the last time point you ask about. Each is being rerun on the fixed
-  models ([list of
-  reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
   A fit with survey replicate weights refuses both, because no predicted spread is derived for a
   part of the survey's sampling units. The single share still runs on a sampling design, but its
@@ -208,13 +200,23 @@ between 0.88 and 0.99. Here all three are inside, so the test passed: on outcome
 way, the analysis recovers the effect, its standard error matches the real spread, and its
 intervals cover about 95% of the time.
 
-A sound analysis still fails one of the three numbers by chance in roughly one run of fifteen,
-usually a bias just past its band edge. Before you read a failure as a problem, run the test again
-with another `random_state` and see whether it repeats.
+The test keeps your rows and redraws only the outcome, so its numbers describe your analysis on
+these rows. With a Gaussian outcome and an outcome model that can fit the simulated mean, a sound
+analysis still fails one of the three numbers by chance in roughly one run of fifteen, usually a
+bias just past its band edge. An outcome model that cannot fit the simulated mean can fail the bias
+in most runs, even though the estimate is right on average over new samples. A yes/no or bounded
+outcome that reads the standard-error ratio fails by chance a little more often. In the
+configurations a study measured, a yes/no outcome without cross-fitting failed in one run in
+fifteen to one in thirteen, and cross-fitted yes/no and bounded analyses failed in up to about one
+run in eleven (the rates are under "Verdicts and evidence" in
+[refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
+Before you read a failure as a problem, run the test again with another `random_state` and see
+whether it repeats.
 
-`outcome_bands=` sets other bands (an `EquivalenceBands` object, one band per number). Each test
-makes 400 draws by default; fewer print the numbers with no pass or fail, and fewer than 10 are
-refused. Each row in `draws` records one draw: its seed, the estimate and standard error, the kind
+`outcome_bands=` sets other bands (an `EquivalenceBands` object, one band per number). Only the
+default bands were calibrated, so other bands print the numbers against your bands with no pass or
+fail. Each test makes 400 draws by default; fewer also print the numbers with no pass or fail, and
+fewer than 10 are refused. Each row in `draws` records one draw: its seed, the estimate and standard error, the kind
 of simulated outcome that drew it (`family`), or the refit failure. The result holds only for the
 simulated outcome you declared, which is not your real outcome.
 
@@ -235,7 +237,8 @@ settings record it in `result.method.targeting.q_bounds`, and `None` means you d
 | competing events over time | `MultinomialHazardOutcome` | the same with every effect 0 and `adjustment_scale=0` |
 
 A fit that declares `q_bounds` takes only the bounded outcome, which draws inside those bounds with
-its mean strictly inside them, and a fit without them refuses the bounded outcome. On a yes/no
+its mean strictly inside them. Its mean is a logistic curve in a weighted sum of the covariates, so
+pick an outcome learner that can fit that shape. A fit without them refuses the bounded outcome. On a yes/no
 outcome, `simulated_outcome` with the default `BernoulliAdjustmentOutcome` reports the bias only. A
 nonzero effect then differs from row to row, and because the test keeps your rows and redraws only
 the outcome, the spread of its estimates leaves out the uncertainty from which rows were sampled,
@@ -518,8 +521,10 @@ A 400-draw generated-outcome test refits 400 times, which takes tens of minutes 
 `checkpoint=RefutationCheckpoint("refute-draws")` (from `cleverly.validation`) and each finished
 draw is saved as a file in that folder. If the call stops, run the same call again with the same
 folder: it loads the saved draws, refits only the rest, and returns the report an uninterrupted call
-returns. This covers `dummy_outcome`, `simulated_outcome`, `plasmode`, `bootstrap_stability` and
-`bootstrap_measurement_error`, the tests with long draw counts.
+returns. This covers the default tests (`placebo`, `subset` and `random_common_cause`), whose 20
+refits of a large longitudinal fit can take hours, and `dummy_outcome`, `simulated_outcome`,
+`plasmode`, `reassignment`, `bootstrap_stability` and `bootstrap_measurement_error`, the tests with
+long draw counts.
 
 A call that changes the fit, the data, the seed or the test's settings refuses the folder and names
 what changed. A fit with no seed draws one at the first call, and the refusal of a second call names
@@ -616,9 +621,10 @@ Each default test refits the whole analysis 20 times, so on a long panel a refut
 time. Pass the key of the estimate you test as `estimand=`, such as
 `estimand="ate_regimen[never vs always]"`, because the default `"ate"` is not a longitudinal key.
 `planned_refits(estimand=...)` then counts the refits before you run them, and `sample_limit=` runs
-the tests on a random sample of people. On the tests that run hundreds of draws, such as
-`dummy_outcome`, `plasmode` and `bootstrap_stability`, `checkpoint=RefutationCheckpoint(folder)`
-from `cleverly.validation` saves each draw as it finishes, so a stopped run resumes.
+the tests on a random sample of people. `checkpoint=RefutationCheckpoint(folder)` from
+`cleverly.validation` saves each draw as it finishes, on the default tests and on the tests that
+run hundreds of draws, such as `dummy_outcome`, `plasmode` and `bootstrap_stability`, so a stopped
+run resumes.
 [Count the refits before a long test](#count-the-refits-before-a-long-test),
 [Refute a sample of a large fit](#refute-a-sample-of-a-large-fit) and
 [Save the draws as they finish](#save-the-draws-as-they-finish) show each one.

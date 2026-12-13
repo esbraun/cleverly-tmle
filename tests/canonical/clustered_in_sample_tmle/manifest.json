@@ -1,0 +1,116 @@
+{
+  "schema_version": 2,
+  "study": "clustered in-sample TMLE on the normal reference at 40 to 100 clusters",
+  "slug": "clustered-in-sample-tmle",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-clustered-in-sample-tmle",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "0778311f12feec3526cfbe199d0d744a512052c7",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 400,
+    "seed": 20261821,
+    "resampling_seed": 20261822,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-clustered-in-sample-tmle": 0.01
+    },
+    "scenarios": {
+      "unequal_informative_j40": [
+        "ey0",
+        "ey1",
+        "ate"
+      ]
+    },
+    "clusters_per_draw": 40,
+    "cluster_size": "uniform on 2 to 18, mean 10, drawn per cluster",
+    "realized_rows": "random, mean 400; every row publishes the nominal n = 400",
+    "law": "informative law, delta = 1.0, gamma = -3.0, effect modifier 0.0, latent 0.6",
+    "cross_fit": false,
+    "outcome_learner": "unpenalized logistic regression (C=1e6) in W1 and W2",
+    "treatment_learner": "cleverly GLM(family='binomial') in W1 and W2, correctly specified",
+    "variance_method": "influence curve, summed within clusters",
+    "reference_distribution": "normal: every count is at or above FEW_CLUSTER_THRESHOLD (40)",
+    "simultaneous_intervals": false,
+    "g_bounds": "auto",
+    "property_laws": [
+      "equal10_arms",
+      "unequal_informative",
+      "unequal_crt"
+    ],
+    "property_cluster_counts": [
+      40,
+      60,
+      100
+    ],
+    "property_estimands": [
+      "ate",
+      "ey1",
+      "ey0",
+      "rr",
+      "or"
+    ],
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/clustered_in_sample_tmle.py": "7ca6b20a079c0bf4167e608ee2b0966d954a3efe11b1216620451b3233e455c0",
+    "tests/studies/clustered_in_sample_properties.py": "cd812c5c6b897696496c2a8ac4acbcae197a3ad19749125a0c76bd9b27a9f7f0",
+    "tests/studies/clustered_unequal_laws.py": "77f9cd1715ec793992e35ff65f79ebec5bb43b580008ed516e51d8a429b1e6fd",
+    "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
+    "tests/studies/canonical_tmle.py": "47243f46f3cdbb833897e0d07fcfae4ca75d9f92b8955154f4494a50013f6368",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/conftest.py": "adc49522e1ef002218997a0c50e16bf9bcf7415fa0fdfb484e3feecbb8f428a7",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "47139d2a0d6c34c228e8345f9bf6daf63d6bd292ecf5b85ec16f412aa501802b",
+    "summary.csv": "42175c6e843fee3aff2328d597ceb8e4b7603c7e1a6ec200746c2c65efd4995b",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "81accb625fb8d56c396c3da5fbfac2bf60c8f0c0ca1530e7d93337f7ca5bd261",
+    "property-replicates.parquet": "ce3d28e62e7213d8aed0c64c954b1d4aca43c3590a4936062705ff6b2bdfed53",
+    "properties.csv": "64d94a579b9d0e84bbbe34ee999206f611432526aea475cd738040b1921745e6"
+  }
+}

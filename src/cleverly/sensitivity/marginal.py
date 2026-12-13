@@ -962,6 +962,19 @@ def _fit(learner: Any, x: FloatArray, y: FloatArray, weights: FloatArray | None)
     return fit_learner(learner, x, y, sample_weight=weights)
 
 
+def _predict(model: Any, x: FloatArray) -> Any:
+    """``model.predict(x)`` at the thread setting in force, as :func:`_fit` fits.
+
+    Without the block a predict runs every core's worth of OpenMP threads whatever the setting,
+    and processes side by side then spin against each other: four test workers on four cores
+    ran this side's gradient-boosting predicts about 50 times slower than one worker did.
+    """
+    from ..learners._threads import thread_limit
+
+    with thread_limit():
+        return model.predict(x)
+
+
 def _continuous_side(
     x: FloatArray,
     y: FloatArray,
@@ -1033,8 +1046,8 @@ def _continuous_side(
         for test, first, second in halves:
             train = rows & first
             model = _fit(learner, x[train], y_s[train], train_weights(train))
-            held_out[test] = model.predict(x[test])
-            on_second.append(np.asarray(model.predict(x[rows & second]), dtype=float))
+            held_out[test] = _predict(model, x[test])
+            on_second.append(np.asarray(_predict(model, x[rows & second]), dtype=float))
         risk = _pinball(y_s[rows], held_out[rows], tau, w[rows])
         if risk < best_risk:
             q_name, q_hat, q_second, best_risk = name, held_out, on_second, risk
@@ -1053,7 +1066,7 @@ def _continuous_side(
             train = rows & second
             target = tail(q_on_second, y_s[train])
             model = _fit(learner, x[train], target, train_weights(train))
-            predictions[test] = model.predict(x[test])
+            predictions[test] = _predict(model, x[test])
         # The held-out loss reads each row's pseudo-outcome from the quantile fitted
         # without its fold, as the evaluation does.
         loss = (tail(q_hat[rows], y_s[rows]) - predictions[rows]) ** 2

@@ -22,7 +22,7 @@ import contextlib
 import copy
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -56,6 +56,7 @@ from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
 from . import _chunked, _targeting
+from ._censoring_steps import CensoringSteps, StepRecorder, censoring_pairs
 from ._chunked import (
     _LEARNER_LOCK,
     HazardSource,
@@ -353,6 +354,10 @@ class ContinuousSurvivalRecord:
         before any bound. No estimate reads it; the covariate balance of a unit whose event
         was observed before a target time does
         (:func:`~cleverly.sensitivity.covariate_balance`).
+    retention_at_time_other : ndarray
+        ``(n,)`` the same probability at the arm the row did not receive,
+        :math:`\\hat S_c(\\min(\\tilde T_i, u_M)^- \\mid 1 - A_i, L_i)`, which the
+        balance tests' centre reads where the floor binds at that arm (X132 plan C 2.3).
     survival_before_time : ndarray
         ``(n,)`` each row's estimated probability of no event of any cause before its own
         observed time, at the arm it received, :math:`\\hat S(\\tau_i^- \\mid A_i, L_i) =
@@ -384,6 +389,10 @@ class ContinuousSurvivalRecord:
     grid_end : float
         :math:`u_M`, the grid's last time: the largest observed time at or before the last
         target time, or the last restricted horizon when that is later.
+    censoring_steps : CensoringSteps
+        Each row's censoring steps at the arm it received, streamed per bin of the weight
+        they reach, which the cumulative inverse-weight member reads
+        (:mod:`cleverly.survival._censoring_steps`).
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -410,11 +419,13 @@ class ContinuousSurvivalRecord:
     retention_before: FloatArray
     weight_floor: float
     retention_at_time: FloatArray
+    retention_at_time_other: FloatArray
     survival_before_time: FloatArray
     survival_through_time: FloatArray
     retention_through_time: FloatArray
     risk_at_targets: FloatArray
     grid_end: float
+    censoring_steps: CensoringSteps = field(repr=False, compare=False)
 
 
 #: The inverse L1 penalties of the lasso members of the treatment-model library.
@@ -427,9 +438,10 @@ def _logistic_candidates(random_state: int | None) -> list[tuple[str, Any]]:
     One discrete cross-validated selection over the four, so no member nests its own
     cross-validation inside the selection's folds.
     """
-    from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import StandardScaler
+
+    from ..learners._sklearn_logistic import logistic_regression
 
     members: list[tuple[str, Any]] = [
         (
@@ -437,13 +449,13 @@ def _logistic_candidates(random_state: int | None) -> list[tuple[str, Any]]:
             Pipeline(
                 [
                     ("scale", StandardScaler()),
-                    ("model", LogisticRegression(C=np.inf, max_iter=2000)),
+                    ("model", logistic_regression(C=np.inf, max_iter=2000)),
                 ]
             ),
         )
     ]
     for c in LASSO_C:
-        model = LogisticRegression(
+        model = logistic_regression(
             C=c, l1_ratio=1.0, solver="saga", max_iter=5000, random_state=random_state
         )
         members.append(
@@ -454,16 +466,24 @@ def _logistic_candidates(random_state: int | None) -> list[tuple[str, Any]]:
 
 def _fit_propensity(
     learner: Any,
-    L: FloatArray,
+    L: FloatArray | Callable[[IntArray], FloatArray],
     A: IntArray,
     train: Any,
     predict: Any,
     folds: IntArray,
     random_state: int | None,
 ) -> tuple[FloatArray, PropensitySelection | None]:
-    """``P(A = 1 | L)`` on the prediction rows, from a model fitted on the training rows."""
+    """``P(A = 1 | L)`` on the prediction rows, from a model fitted on the training rows.
+
+    ``L`` is the design, or a callable that builds the design of given row indices.  The
+    callable route builds each fold's design once and never holds the design of all rows, so
+    the selection's peak memory is about one training design rather than several; its fits,
+    losses and predictions are bit-equal to those of the array route on the same design.
+    """
     from sklearn.base import clone
 
+    if callable(L):
+        return _fit_propensity_rows(learner, L, A, train, predict, folds, random_state)
     Lt, At = L[train], A[train]
     if learner is not None:
         # A user learner left unseeded takes the fit's seed, so a seeded fit is a function of
@@ -485,6 +505,142 @@ def _fit_propensity(
     model = clone(candidates[chosen][1]).fit(Lt, At)
     selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
     return model.predict_proba(L[predict])[:, 1], selection
+
+
+def _row_indices(rows: Any) -> IntArray:
+    """The indices a boolean mask or an index array selects."""
+    rows = np.asarray(rows)
+    return np.flatnonzero(rows) if rows.dtype == bool else rows.astype(np.intp, copy=False)
+
+
+def _fit_propensity_rows(
+    learner: Any,
+    build: Callable[[IntArray], FloatArray],
+    A: IntArray,
+    train: Any,
+    predict: Any,
+    folds: IntArray,
+    random_state: int | None,
+) -> tuple[FloatArray, PropensitySelection | None]:
+    """:func:`_fit_propensity` on designs built per row set by ``build``.
+
+    The loops run folds outside and candidates inside, so each fold's design is built once;
+    every loss term is stored and summed afterwards in the array route's fold order, so the
+    losses are the same floats.  Every default candidate standardizes its design with a default
+    :class:`~sklearn.preprocessing.StandardScaler` first; that scaling is fitted once per design
+    by :func:`_standardize` and applied in place, so no design is copied, and a fold's held-out
+    design is built only after its candidates are fitted.  Each candidate's scaler would fit the
+    same numbers and scale by the same operations, so the fits are those of the pipelines.
+    """
+    from sklearn.base import clone
+
+    train_rows, predict_rows = _row_indices(train), _row_indices(predict)
+    At = A[train_rows]
+    if learner is not None:
+        Lt = build(train_rows)
+        model = clone(seed_unset(learner, random_state)).fit(Lt, At)
+        del Lt
+        return model.predict_proba(build(predict_rows))[:, 1], None
+    candidates = _logistic_candidates(random_state)
+    models = [_scaled_model(candidate) for _, candidate in candidates]
+    terms: list[list[float]] = [[] for _ in candidates]
+    for fold in np.unique(folds):
+        fit_rows = folds != fold
+        D_fit = build(train_rows[fit_rows])
+        mean, scale = _standardize(D_fit)
+        fitted = [clone(model_step).fit(D_fit, At[fit_rows]) for model_step in models]
+        del D_fit
+        D_out = build(train_rows[~fit_rows])
+        D_out -= mean
+        D_out /= scale
+        y = At[~fit_rows]
+        for c, model in enumerate(fitted):
+            p = np.clip(model.predict_proba(D_out)[:, 1], 1e-12, 1 - 1e-12)
+            terms[c].append(float(np.sum(y * np.log(p) + (1 - y) * np.log1p(-p))))
+        del D_out
+    losses = []
+    for fold_terms in terms:
+        loss = 0.0
+        for term in fold_terms:
+            loss -= term
+        losses.append(loss)
+    chosen = int(np.argmin(losses))
+    Lt = build(train_rows)
+    mean, scale = _standardize(Lt)
+    model = clone(models[chosen]).fit(Lt, At)
+    del Lt
+    selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
+    D_predict = build(predict_rows)
+    D_predict -= mean
+    D_predict /= scale
+    return model.predict_proba(D_predict)[:, 1], selection
+
+
+_SCALING_BLOCK = 4096
+
+
+def _standardize(D: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Standardize ``D`` in place as a default :class:`~sklearn.preprocessing.StandardScaler`
+    fitted on it would, and return the ``(mean, scale)`` it used.
+
+    The scaler's moments (:func:`sklearn.utils.extmath._incremental_mean_and_var` on a first
+    call: the column sums, then the corrected two-pass variance) are taken a block of rows at a
+    time, so no array of ``D``'s size is made.  NumPy sums a C-contiguous array of two or more
+    columns down its rows one row at a time, so a block's sums carried into the next block's
+    first row give the same floats as one pass; near-constant columns get scale 1 by the
+    scaler's own bound.  The numbers are the scaler's.
+    """
+    n, q = D.shape
+    if n == 0 or q < 2 or not D.flags.c_contiguous:
+        from sklearn.preprocessing import StandardScaler
+
+        scaler = StandardScaler(copy=False).fit(D)
+        D[...] = scaler.transform(D)
+        return scaler.mean_, scaler.scale_
+    total = np.zeros(q)
+    for lo in range(0, n, _SCALING_BLOCK):
+        block = D[lo : lo + _SCALING_BLOCK]
+        if lo:
+            block = block.copy()
+            block[0] += total
+        total = block.sum(axis=0)
+    del block  # a copied block is not held beside the second pass's blocks
+    centre = total / n
+    correction, spread = np.zeros(q), np.zeros(q)
+    for lo in range(0, n, _SCALING_BLOCK):
+        temp = D[lo : lo + _SCALING_BLOCK] - centre
+        first = temp[0].copy()
+        if lo:
+            temp[0] += correction
+        correction = temp.sum(axis=0)
+        temp[0] = first
+        temp **= 2
+        if lo:
+            temp[0] += spread
+        spread = temp.sum(axis=0)
+    spread -= correction**2 / n
+    var = spread / n
+    mean = (np.zeros(q) + total) / n
+    eps = np.finfo(np.float64).eps
+    constant = var <= n * eps * var + (n * mean * eps) ** 2
+    scale = np.sqrt(var)
+    scale[constant] = 1.0
+    D -= mean
+    D /= scale
+    return mean, scale
+
+
+def _scaled_model(candidate: Any) -> Any:
+    """The model step of a default treatment candidate, whose only other step is a default
+    scaler."""
+    from sklearn.base import clone
+    from sklearn.preprocessing import StandardScaler
+
+    (_, scale), (_, model) = candidate.steps
+    default = StandardScaler().get_params()
+    if type(scale) is not StandardScaler or scale.get_params() != default:
+        raise AssertionError("a default treatment candidate scales with a default StandardScaler")
+    return clone(model)
 
 
 def _stratified_folds(event: IntArray, n_folds: int, rng: np.random.Generator) -> IntArray:
@@ -701,6 +857,49 @@ class ContinuousSurvivalTMLE:
         refused = treatment_learner_refusal(treatment_learner, cross_fit=cross_fit)
         if refused is not None:
             raise refused
+        # n_folds splits only a cross-fitted fit; an in-sample fit ignores it.
+        checked = (("n_folds", n_folds),) if cross_fit else ()
+        for name, folds in (*checked, ("learner_folds", learner_folds)):
+            if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
+                raise ValueError(f"{name} is an integer of at least 2; got {folds!r}")
+        for name, library in (
+            ("hazard_library", hazard_library),
+            ("censoring_library", censoring_library),
+        ):
+            if library is not None and len(tuple(library)) == 0:
+                raise ValueError(
+                    f"{name} names at least one learner; pass None for the default library"
+                )
+        if g_bounds != "auto" and (
+            isinstance(g_bounds, (bool, str))
+            or not isinstance(g_bounds, (int, float, np.integer, np.floating))
+            or not 0.0 < float(g_bounds) < 1.0
+        ):
+            raise ValueError(
+                "g_bounds is 'auto' or a lower bound on the probability product "
+                f"pi(a | L) S_c(u- | a, L), strictly between 0 and 1; got {g_bounds!r}"
+            )
+        if tilt not in ("all", "factual"):
+            raise ValueError(f"tilt is 'all' or 'factual'; got {tilt!r}")
+        # max_iter=0 is a supported request: the initial estimate, with no targeting step.
+        if (
+            isinstance(max_iter, bool)
+            or not isinstance(max_iter, (int, np.integer))
+            or max_iter < 0
+        ):
+            raise ValueError(f"max_iter is a non-negative integer; got {max_iter!r}")
+        if (
+            isinstance(step_size, bool)
+            or not isinstance(step_size, (int, float, np.integer, np.floating))
+            or not (np.isfinite(step_size) and step_size > 0)
+        ):
+            raise ValueError(f"step_size is a positive finite number; got {step_size!r}")
+        if tol is not None and (
+            isinstance(tol, bool)
+            or not isinstance(tol, (int, float, np.integer, np.floating))
+            or not (np.isfinite(tol) and tol > 0)
+        ):
+            raise ValueError(f"tol is None or a positive finite number; got {tol!r}")
         self.horizons = times
         self.restricted_horizons = restricted
         self.arms = None if arms is None else dict(arms)
@@ -709,9 +908,9 @@ class ContinuousSurvivalTMLE:
         self.cross_fit = bool(cross_fit)
         self.n_folds = int(n_folds)
         self.learner_folds = int(learner_folds)
-        self.hazard_library = tuple(hazard_library) if hazard_library else default_library()
+        self.hazard_library = default_library() if hazard_library is None else tuple(hazard_library)
         self.censoring_library = (
-            tuple(censoring_library) if censoring_library else default_library()
+            default_library() if censoring_library is None else tuple(censoring_library)
         )
         self.treatment_learner = treatment_learner
         self.norm: Norm = norm
@@ -756,6 +955,11 @@ class ContinuousSurvivalTMLE:
     def _arms(self, treatment: Any) -> tuple[tuple[str, str], IntArray]:
         levels = list(dict.fromkeys(np.unique(treatment).tolist()))
         if self.arms is None:
+            if len(levels) < 2:
+                raise DataError(
+                    f"The treatment column holds one level ({levels[0]!r}) in this sample, so "
+                    "there is no second arm to contrast and no propensity to fit."
+                )
             if len(levels) != 2:
                 raise _gap(
                     f"The continuous-time engine takes a binary baseline treatment; the "
@@ -781,10 +985,21 @@ class ContinuousSurvivalTMLE:
             raise ValueError(f"reference {reference!r} is not one of the arms {names}")
         ordered = (reference, next(name for name in names if name != reference))
         coded = np.where(np.asarray(treatment) == labels[ordered[1]], 1, 0).astype(int)
+        for a in (0, 1):
+            if not np.any(coded == a):
+                raise DataError(
+                    f"No unit in this sample is in arm {ordered[a]!r}, so its risks have no "
+                    "data behind them and the propensity cannot be fitted."
+                )
         return ordered, coded
 
     def _causes(self, event: IntArray, declared: Mapping[int, str] | None = None) -> dict[int, str]:
         codes = sorted(int(c) for c in np.unique(event) if c != 0)
+        if not codes:
+            raise DataError(
+                "The sample has no event: every unit is censored, so every risk is zero by "
+                "construction and has no interval."
+            )
         declared = self.causes if declared is None else declared
         if declared is not None:
             missing = set(codes) - set(declared)
@@ -865,7 +1080,17 @@ class ContinuousSurvivalTMLE:
         from ..utils.frames import as_frame, backend_of
         from .data import ContinuousSurvivalData
 
+        if isinstance(baseline, str):
+            raise ValueError("baseline names at least one covariate column, as a list")
+        baseline = list(baseline)
+        if not baseline:
+            raise ValueError("baseline names at least one covariate column, as a list")
         frame = as_frame(data)
+        named = (("time", time), ("event", event), ("treatment", treatment))
+        names = [*named, *(("baseline", name) for name in baseline)]
+        missing = [f"{role} {name!r}" for role, name in names if name not in frame.columns]
+        if missing:
+            raise DataError(f"the data have no column for {', '.join(missing)}")
         T = frame[time].to_numpy().astype(float)
         D_raw = frame[event].to_numpy().astype(float)
         if not np.all(np.isfinite(T)) or np.any(T <= 0):
@@ -1032,6 +1257,12 @@ class ContinuousSurvivalTMLE:
     def _threads(self) -> int:
         """The threads of the nuisance fits and the walk: ``n_jobs``, ``-1`` the CPUs now."""
         return available_cpus() if self.n_jobs == -1 else self.n_jobs
+
+    def _last_target(self) -> float:
+        """The last time a target reads: the censoring steps of the inverse-weight member lie
+        strictly before it, since no weight divides by a later step."""
+        restricted = self.restricted_horizons
+        return float(max(self.horizons[-1], restricted[-1] if restricted else -np.inf))
 
     def _floor(self, n: int) -> float:
         """The floor on :math:`\\pi(a \\mid L) S_c(u^- \\mid a, L)` that ``g_bounds`` sets."""
@@ -1224,8 +1455,12 @@ class ContinuousSurvivalTMLE:
         target_weights: FloatArray,
         covariates: int,
         folds: IntArray,
+        pairs: int | None = None,
     ) -> dict[str, Any]:
-        """The keyword arguments of :func:`._memory.peak_bytes` for a fit of these sizes."""
+        """The keyword arguments of :func:`._memory.peak_bytes` for a fit of these sizes.
+
+        ``pairs`` is the rows' censoring steps (:func:`._censoring_steps.censoring_pairs`).
+        """
         weights = np.asarray(target_weights)
         return {
             "n": n,
@@ -1251,6 +1486,7 @@ class ContinuousSurvivalTMLE:
             "n_bootstrap": self.n_bootstrap,
             "bootstrap_workers": self._bootstrap_workers() if self.n_bootstrap else 1,
             "estimates": estimate_count(causes, len(self.horizons), len(self.restricted_horizons)),
+            "pairs": pairs,
         }
 
     def _planned_fit_data(
@@ -1535,13 +1771,30 @@ class ContinuousSurvivalTMLE:
                 raise ValueError("an in-sample fit takes one frozen fold label")
             n_folds = int(np.unique(folds).size) if self.cross_fit else 1
         elif self.cross_fit:
+            # A fold label past the largest event-code stratum would hold no unit, so the split
+            # would silently have fewer folds than the record states.
+            largest = int(np.bincount(D).max())
+            if self.n_folds > largest:
+                raise DataError(
+                    f"n_folds={self.n_folds} folds stratified by event code need at least that "
+                    f"many units of one code; the largest code holds {largest}. Choose "
+                    f"n_folds <= {largest}."
+                )
             folds = _stratified_folds(D, self.n_folds, rng)
             n_folds = self.n_folds
         else:
             folds = np.zeros(n, dtype=int)
             n_folds = 1
         # Before any nuisance fit, so a refused request costs no learner time.
-        shape = self._memory_shape(n, J, grid.size, target_weights, L.shape[1], folds)
+        shape = self._memory_shape(
+            n,
+            J,
+            grid.size,
+            target_weights,
+            L.shape[1],
+            folds,
+            censoring_pairs(T, D, grid, self._last_target()),
+        )
         check_memory(peak_bytes(**shape), self.max_memory_bytes)
         return (
             arm_labels,
@@ -1596,7 +1849,15 @@ class ContinuousSurvivalTMLE:
             folds,
             n_folds,
         ) = self._initial_inputs(data, seed, folds=folds, plan=plan)
-        shape = self._memory_shape(n, J, grid.size, target_weights, L.shape[1], folds)
+        shape = self._memory_shape(
+            n,
+            J,
+            grid.size,
+            target_weights,
+            L.shape[1],
+            folds,
+            censoring_pairs(T, D, grid, self._last_target()),
+        )
         gap = np.diff(np.unique(T))
         shift = 0.5 * float(gap.min()) if gap.size else 0.5
         # Every hazard is fitted on the window the targets read, up to the last target time
@@ -1605,7 +1866,7 @@ class ContinuousSurvivalTMLE:
         # by the retention just before each time), so the censoring fit stops short of it.
         # Read through, an administrative end of follow-up would enter the censoring fit as a
         # mass of censorings at one time and bend a proportional hazards fit on the window.
-        last = max((*self.horizons, *self.restricted_horizons))
+        last = self._last_target()
         beyond = last < T
         fit_time = np.minimum(T, last)
         censor_time = np.where(beyond, last, np.where(D > 0, T - shift, T))
@@ -1749,6 +2010,7 @@ class ContinuousSurvivalTMLE:
         through = np.minimum(np.searchsorted(grid, T, side="right") - 1, grid.size - 1)
         retention_at_targets = np.empty((2, n, len(self.horizons)))
         retention_at_time = np.empty(n)
+        retention_at_time_other = np.empty(n)
         retention_through_time = np.empty(n)
         # The all-cause survival and the cause risks at the received arm, which the censored
         # PIT and the time-t risk table read (survival/diagnostics.py).
@@ -1771,6 +2033,17 @@ class ContinuousSurvivalTMLE:
         bounded_at_risk = np.zeros((2, n), dtype=bool)
         bounded_causes = np.zeros((2, len(codes)), dtype=bool)
         bounded_times = 0
+        # The censoring steps of each row's cumulative inverse-weight member (X132 plan C 2.2).
+        steps = StepRecorder(
+            A,
+            T,
+            D,
+            grid,
+            p1,
+            self._floor(n),
+            self._last_target(),
+            fold=folds if n_folds > 1 else None,
+        )
         for k, (lo, hi) in enumerate(blocks(n, block)):
             dlam, scaled = hazards.bounded_jumps(lo, hi)
             if scaled is not None:
@@ -1849,7 +2122,9 @@ class ContinuousSurvivalTMLE:
             at_targets[..., before < 0] = 1.0
             retention_at_targets[:, lo:hi] = at_targets
             retention_at_time[lo:hi] = retention_before[A[lo:hi], rows, own[lo:hi]]
+            retention_at_time_other[lo:hi] = retention_before[1 - A[lo:hi], rows, own[lo:hi]]
             retention_through_time[lo:hi] = retention[A[lo:hi], rows, through[lo:hi]]
+            steps.first(lo, hi, retention)
             del retention, retention_before, product, at_targets
         if combined:
             raise DataError(
@@ -1885,6 +2160,16 @@ class ContinuousSurvivalTMLE:
                 ),
                 PositivityWarning,
             )
+        # The second loop over the blocks: each row's censoring steps in the bins the first
+        # pass's histogram set.
+        steps.set_edges()
+        for lo, hi in blocks(n, block):
+            # In place, so the block holds one (2, b, M) array beside the recorder's chunk.
+            jumps = hazards.censoring_jumps(lo, hi)
+            np.clip(jumps, 0.0, 1.0, out=jumps)
+            np.subtract(1.0, jumps, out=jumps)
+            steps.second(lo, hi, np.cumprod(jumps, axis=-1, out=jumps))
+            del jumps
         observed = T[D > 0]
         kept = walk_grid(grid, jumping, observed, target_index)
         initial = _Initial(
@@ -1901,6 +2186,7 @@ class ContinuousSurvivalTMLE:
             p1=p1,
             retention_at_targets=retention_at_targets,
             retention_at_time=retention_at_time,
+            retention_at_time_other=retention_at_time_other,
             retention_through_time=retention_through_time,
             survival_before_time=survival_before_time,
             survival_through_time=survival_through_time,
@@ -1913,6 +2199,7 @@ class ContinuousSurvivalTMLE:
             hazards=hazards,
             kept=kept,
             block=block,
+            censoring_steps=steps.build(),
             lowest=lowest,
             jump_bounded=bounded_pairs if bounded_pairs.any() else None,
             jump_bound_at_risk=int(bounded_at_risk.sum()),
@@ -2028,11 +2315,13 @@ class ContinuousSurvivalTMLE:
             retention_before=initial.retention_at_targets.copy(),
             weight_floor=float(floor),
             retention_at_time=initial.retention_at_time.copy(),
+            retention_at_time_other=initial.retention_at_time_other.copy(),
             survival_before_time=initial.survival_before_time.copy(),
             survival_through_time=initial.survival_through_time.copy(),
             retention_through_time=initial.retention_through_time.copy(),
             risk_at_targets=initial.risk_at_targets.copy(),
             grid_end=float(grid[-1]),
+            censoring_steps=initial.censoring_steps,
         )
         J = len(initial.causes)
         restricted = self.restricted_horizons
@@ -2119,6 +2408,7 @@ class _Initial:
     p1: FloatArray
     retention_at_targets: FloatArray
     retention_at_time: FloatArray
+    retention_at_time_other: FloatArray
     retention_through_time: FloatArray
     survival_before_time: FloatArray
     survival_through_time: FloatArray
@@ -2137,6 +2427,7 @@ class _Initial:
     shares: tuple[float, ...]
     rng_state: Mapping[str, Any]
     plan: FoldPlan
+    censoring_steps: CensoringSteps
 
 
 class _FitPlan:

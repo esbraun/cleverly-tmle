@@ -886,12 +886,9 @@ def _targeted_tilt(
     # combined tilted estimates take each reported estimate's record at the same step and the
     # tilt at zero reproduces the reported interval. The record keeps the fit's counts: the
     # tilt moves the response probabilities they read, and they are not recomputed.
+    records = {name: result[name].leverage for name in combined}
     return {
-        name: (
-            estimate
-            if result[name].leverage is None
-            else apply_leverage(estimate, result[name].leverage)
-        )
+        name: estimate if (record := records[name]) is None else apply_leverage(estimate, record)
         for name, estimate in combined.items()
     }
 

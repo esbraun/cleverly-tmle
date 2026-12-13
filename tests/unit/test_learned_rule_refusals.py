@@ -93,6 +93,8 @@ METHOD_REMEDY = "CrossFitting(enabled=True)"
 
 #: The clause both remedies end with: the default is the stacked report, which no
 #: registered study covers, so each remedy names the fold-evaluated report.
+#: The bootstrap row keeps the caller's fit and report and drops only the bootstrap (X161-F4).
+BOOTSTRAP_REMEDY = "Keep this fit and set n_bootstrap=0 (Inference(n_bootstrap=0) on the method)"
 REGISTERED_PATH = "gives the fold-evaluated report that the registered studies cover"
 
 #: The route a learned-rule message must not offer: a shift, which X11 (c) holds beside
@@ -248,6 +250,10 @@ class TestEachRowRefusesBeforeAnyLearner:
     def test_the_setting_rows(self, row: str) -> None:
         overrides, item = SCHEME_ROWS[row]
         message = _refused(lambda: _fit(_engine(**overrides)), item)
+        if row == "bootstrap":
+            # X161-F4: the row names the caller's setting and keeps its fit and report.
+            assert "(n_bootstrap=10)" in message and BOOTSTRAP_REMEDY in message, message
+            return
         assert LEARNED_RULE_CONFIGURATION in message and METHOD_REMEDY in message
 
     def test_the_stacked_report_reads_its_row(self) -> None:
@@ -807,7 +813,8 @@ class TestTheStudyRefusesTheSameRows:
             )
         assert NeverFit.calls == 0
         message = str(caught.value)
-        assert item in message and METHOD_REMEDY in message, message
+        remedy = BOOTSTRAP_REMEDY if row == "bootstrap" else METHOD_REMEDY
+        assert item in message and remedy in message, message
 
     def test_the_variants_are_unavailable_and_cite_f27(self) -> None:
         effect = self._study("binary").identify(LearnedRuleValue())

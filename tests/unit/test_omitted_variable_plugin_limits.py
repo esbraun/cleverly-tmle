@@ -69,8 +69,10 @@ STEP = 1e-6
 ROWS = np.arange(0, 200, 20)
 
 #: The treatment learner settings of every fit: a tight root, so that the captured
-#: coefficients solve the score to the precision the witnesses need.
-TIGHT: dict[str, Any] = {"solver": "newton-cg", "tol": 1e-14, "max_iter": 1000}
+#: coefficients solve the score to the precision the witnesses need. ``newton-cholesky``
+#: reaches a score of about 1e-15 on scikit-learn 1.9 and 1.10; 1.10's ``newton-cg`` stops
+#: at about 1e-12 whatever ``tol`` says, which moves the W3 ridge estimate by 3e-9.
+TIGHT: dict[str, Any] = {"solver": "newton-cholesky", "tol": 1e-14, "max_iter": 1000}
 
 #: Bounds that move no cell of any simulated fit.
 NO_CLIP = (1e-6, 1.0 - 1e-6)
@@ -140,7 +142,7 @@ IDENTITY_GAP_FLOOR = 0.014
 
 @contextlib.contextmanager
 def _silenced() -> Iterator[None]:
-    """Ignore warnings inside a fit: ``newton-cg`` at ``tol=1e-14`` notes failed line searches."""
+    """Ignore warnings inside a fit: a Newton solver at ``tol=1e-14`` can note failed line searches."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         yield

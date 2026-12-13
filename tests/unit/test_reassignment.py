@@ -817,7 +817,7 @@ class TestRefusals:
             pass
 
         refusal = _refused(continuous, reassignment=CHEAP, outcome_bands=Bands())
-        assert "exact registered EquivalenceBands" in refusal.condition
+        assert "a subclass of EquivalenceBands is refused" in refusal.condition
 
 
 # --------------------------------------------------------------- T8 summary and verdicts
@@ -860,11 +860,12 @@ def _rows_at_ten(families: tuple[str, ...] = ("gaussian", "binomial")) -> tuple[
 
 @pytest.fixture
 def verdicts(monkeypatch: pytest.MonkeyPatch) -> EquivalenceBands:
-    """Reach the verdict path at ten draws: registry rows at R = 10, bands with that minimum."""
+    """Reach the verdict path at ten draws: registry rows at R = 10, a threshold of ten."""
     from cleverly.validation import _interpretation
 
     monkeypatch.setattr(_interpretation, "VERDICT_EVIDENCE", _rows_at_ten())
-    return EquivalenceBands(minimum_draws=10)
+    monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 10)
+    return EquivalenceBands()
 
 
 def _run(result: Any, bands: EquivalenceBands, law: Any = CHEAP, **options: Any) -> Any:
@@ -931,8 +932,9 @@ class TestVerdicts:
         assert FAIL_ONLY_SENTENCE not in text and "no pass or fail" not in text
 
     def test_a_covered_fit_below_the_bands_minimum_is_withheld(
-        self, continuous: Any, verdicts: EquivalenceBands
+        self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 400)
         test = _run(continuous, EquivalenceBands())["reassignment"]
         assert test.passed is None and not test.fail_only and test.rung == "L1"
         assert test.withheld == "10 draws are below the calibrated minimum of 400"
@@ -968,6 +970,7 @@ class TestVerdicts:
         assert _reading_open(report) == ""
         assert _reading(report) == FAIL_ONLY_SENTENCE
         assert vocabulary.REFUTATION_READINGS["passed"] not in str(report.summary())
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 400)
         withheld = _run(continuous, EquivalenceBands())
         assert _reading_open(withheld) == ""
         assert _reading(withheld) == vocabulary.REFUTATION_READINGS["no_verdict_one"]
@@ -1035,6 +1038,7 @@ class TestVerdicts:
             "fail-only tests ['reassignment'] found no reading confidently outside its band; "
             "they never report a pass"
         )
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 400)
         withheld = _refute_item(_run(continuous, EquivalenceBands()), continuous)
         assert withheld.status is AssessmentStatus.COMPLETED
         assert withheld.detail == (
@@ -1043,6 +1047,7 @@ class TestVerdicts:
         )
         assert "descriptive" not in quiet.detail + withheld.detail
         monkeypatch.setattr(test_module, "band_readings", _outside)
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 10)
         loud = _refute_item(_run(continuous, verdicts), continuous)
         assert loud.status is AssessmentStatus.FAILED
 
@@ -1219,3 +1224,121 @@ class TestPlumbing:
     def test_an_unrecorded_bound_clips_at_the_plasmode_default(self) -> None:
         proxy = SimpleNamespace(config=SimpleNamespace(g_bounds=None))
         assert law_module._g_bounds(proxy) == PLASMODE_G_BOUNDS
+
+
+class TestExpansionBound:
+    """X173-F5: the default pairwise and spline members are skipped when they would not fit."""
+
+    def test_the_release_scale_shape_skips_pairwise_and_spline(self) -> None:
+        # R0: 100,000 rows and 355 encoded columns, ten folds. The bound is 4 x 284 MB = 1.14 GB;
+        # pairwise needs about 68 GB and the splines about 3.6 GB, so both are skipped.
+        skipped = law_module.skipped_members(100_000, 355, 10)
+        assert set(skipped) == {"pairwise", "spline"}
+        assert skipped["pairwise"] == (
+            "skipped: 63,190 interaction columns for 90,000 training rows"
+        )
+        assert skipped["spline"] == "skipped: 2,485 spline columns for 90,000 training rows"
+        names = [name for name, _ in ReassignmentLaw().candidates(0, 100_000, 355)]
+        assert names == ["main", "hgb"]
+
+    def test_the_registered_scope_keeps_every_member(self) -> None:
+        # The X130 A3 rows: at most 4,000 rows and six covariates (numeric, so the mechanism
+        # has no more encoded columns than covariates). Every verdict-bearing fit keeps the
+        # whole default library the study ran.
+        from cleverly.validation._interpretation import VERDICT_EVIDENCE
+
+        rows = [row for row in VERDICT_EVIDENCE if row.instrument == "reassignment"]
+        assert rows
+        for row in rows:
+            n = row.scope.n_max
+            k = round(row.scope.covariates_per_row_max * n)
+            assert k <= 6
+            assert law_module.skipped_members(n, k, ReassignmentLaw().folds) == {}
+
+    def test_a_library_you_pass_is_never_trimmed(self) -> None:
+        assert CHEAP.skipped(100_000, 355) == {}
+        assert [name for name, _ in CHEAP.candidates(0, 100_000, 355)] == ["main"]
+
+    def test_a_forced_skip_is_named_counted_and_printed(
+        self, continuous: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(law_module, "EXPANSION_FLOOR_BYTES", 0)
+        monkeypatch.setattr(law_module, "_EXPANSION_DESIGN_MULTIPLE", 0)
+        law = ReassignmentLaw(folds=3, reference_learner=LinearRegression())
+        frozen = law.fit(continuous, seed=1)
+        assert dict(frozen.selection.skipped).keys() == {"pairwise", "spline"}
+        assert "pairwise" not in frozen.selection.names
+        assert "spline" not in frozen.selection.names
+        members = len(law.members(0)) - 2
+        assert law.preparation_fits(continuous) == 3 * (members + 1 + 2)
+        plan = planned_refits(continuous, tests=("reassignment",), reassignment=law)
+        test = plan.tests[0]
+        assert test.preparation == law.preparation_fits(continuous)
+        assert any("drops its default 'pairwise' member" in note for note in test.notes)
+        report = refute(
+            continuous,
+            tests=("reassignment",),
+            n_replicates=10,
+            reassignment=law,
+            random_state=3,
+        )["reassignment"]
+        assert "The selection skipped its default pairwise member" in report.scope_sentence
+        assert "The selection skipped its default spline member" in report.scope_sentence
+
+    def test_mutation_without_the_bound_the_members_come_back(
+        self, continuous: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The deliberate-mutation control: with the bound disabled, the R0 shape keeps the
+        # pairwise member that ran out of memory there, so the first test above would fail.
+        monkeypatch.setattr(law_module, "skipped_members", lambda *_args: {})
+        names = [name for name, _ in ReassignmentLaw().candidates(0, 100_000, 355)]
+        assert "pairwise" in names and "spline" in names
+
+    def test_a_large_expansion_in_your_library_gets_a_note(self, continuous: Any) -> None:
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import PolynomialFeatures
+
+        law = replace(
+            CHEAP,
+            library=(
+                ("main", LogisticRegression(max_iter=1000)),
+                ("cubic", make_pipeline(PolynomialFeatures(3), LogisticRegression())),
+            ),
+        )
+        assert law.preparation_notes(continuous) == ()
+        note = law_module._user_expansion_note("cubic", law.library[1][1], 100_000, 355, 10)
+        assert note is not None and "'cubic' expands 355 columns" in note
+        assert law_module._user_expansion_note("main", law.library[0][1], 100_000, 355, 10) is None
+
+
+class TestExpansionBoundary:
+    """Witnesses on both sides of each member's threshold, so the peak factors are pinned."""
+
+    @staticmethod
+    def _rows_at(threshold_bytes_per_cell: float, k: int) -> int:
+        # With ten folds a member is skipped when 0.9 n x columns x 8 x peak > 2**30.
+        return int(2**30 / (0.9 * threshold_bytes_per_cell * k))
+
+    def test_spline_is_kept_below_and_skipped_above_its_threshold(self) -> None:
+        k = 50
+        per_cell = law_module._expanded_columns("spline", k) / k * 8 * 2.0
+        n = self._rows_at(per_cell, k)
+        assert "spline" not in law_module.skipped_members(n - 20, k, 10)
+        assert "spline" in law_module.skipped_members(n + 20, k, 10)
+
+    def test_pairwise_is_kept_below_and_skipped_above_its_threshold(self) -> None:
+        k = 20
+        per_cell = law_module._expanded_columns("pairwise", k) / k * 8 * 1.5
+        n = self._rows_at(per_cell, k)
+        assert "pairwise" not in law_module.skipped_members(n - 20, k, 10)
+        assert "pairwise" in law_module.skipped_members(n + 20, k, 10)
+
+    def test_four_designs_raise_the_budget_above_the_floor(self) -> None:
+        # Pairwise on 2 columns has 3 expanded columns: 0.9 n x 3 x 8 x 1.5 = 32.4 n bytes,
+        # against four designs of 64 n bytes, so the design term keeps it at any size.
+        assert law_module.skipped_members(50_000_000, 2, 10) == {"spline": _spline_reason(2)}
+
+
+def _spline_reason(k: int) -> str:
+    rows = 50_000_000 - 50_000_000 // 10
+    return f"skipped: {7 * k:,} spline columns for {rows:,} training rows"

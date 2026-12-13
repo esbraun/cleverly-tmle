@@ -1175,8 +1175,18 @@ def _resolve_plan(
 ) -> Plan:
     """One regimen's plan, with its policy densities evaluated and point masses collapsed."""
     refuse_continuous_assignments(regimen, data, allow_set_dose=allow_set_dose)
-    values = data.encode_assignment(regimen.assignment(data), regimen.label)
+    assignment = regimen.assignment(data)
+    values = data.encode_assignment(assignment, regimen.label)
     if not (isinstance(regimen, DynamicRegimen) and (regimen.has_policy or regimen.has_tilt)):
+        # Read-only from the start, so the fit's recipe keeps these arms rather than a copy
+        # (:func:`~cleverly.longitudinal.estimator._frozen_plans`, X137 part 2b).  Only an
+        # array this resolution made is frozen: a view, or the caller's own array, is copied
+        # first, so no array of the caller's is ever made read-only.
+        if not values.flags.owndata or (
+            isinstance(assignment, np.ndarray) and np.may_share_memory(values, assignment)
+        ):
+            values = np.array(values, copy=True)
+        values.flags.writeable = False
         return Plan(regimen, values)
     values = np.array(values, dtype=float, copy=True)
     policy: list[FloatArray | None] = []

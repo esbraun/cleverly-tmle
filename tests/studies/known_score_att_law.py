@@ -344,7 +344,7 @@ class LawBOutcome(BaseEstimator, ClassifierMixin):
         self.arms = arms
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> LawBOutcome:
-        self.model_ = LogisticRegression(penalty=None, max_iter=10_000, tol=1e-10).fit(
+        self.model_ = LogisticRegression(C=np.inf, max_iter=10_000, tol=1e-10).fit(
             law_b.outcome_features(design, self.kind, self.arms),
             target,
             sample_weight=sample_weight,

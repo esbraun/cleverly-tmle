@@ -147,7 +147,8 @@ class FitConfiguration:
         One :func:`learner_fingerprint` per nuisance learner. A record of the fit, not a
         scope axis: no row pins the learners (X129 PR 4).
     cross_fitting : str
-        ``"off"``, or ``"folds=<k>"``.
+        ``"off"``, ``"folds=<k>"``, or ``"folds=<k>,repeats=<R>"`` for a structural fit that
+        combines ``R`` splits.
     inference : str
         The inference status of the estimate.
     known_mechanism : bool
@@ -1530,13 +1531,13 @@ def _band_rows() -> tuple[VerdictEvidence, ...]:
 #: The registered study that calibrated the continuous-time survival refutation rules (X101).
 _CONTINUOUS_SURVIVAL_STUDY = "refuter-calibration-continuous-survival"
 
-#: Its declared thresholds (X101 plan rev 2, section 5, amended 2026-11-19 to 600 trials: the
-#: largest count under the 99% Clopper-Pearson ceiling of the X82 rule's 17 of 200).
+#: Its declared thresholds (X101 plan rev 2, section 5, amended for the Fix-21 rerun to 1,000
+#: trials: the largest count under the 99% Clopper-Pearson ceiling of the X82 rule's 17 of 200).
 _CONTINUOUS_SURVIVAL_MISCALIBRATION = (
-    "Checked against gross miscalibration only: 600 trials, pass at no more than 68 "
-    "rejections. True size 0.05 passes with probability 1.000, 0.08 with 0.998, 0.10 with "
-    "0.875, and 0.15 with 0.006, a looser tolerance than the X82 rule's 17 of 200. Power: 50 "
-    "trials under {defect}, pass at no fewer than 38 detections."
+    "Checked against gross miscalibration only: 1,000 trials, pass at no more than 122 "
+    "rejections. True size 0.05 or 0.08 passes with probability 1.000, 0.10 with 0.990, "
+    "0.12 with 0.601, and 0.15 with 0.006, a looser tolerance than the X82 rule's 17 of 200. "
+    "Power: 50 trials under {defect}, pass at no fewer than 38 detections."
 )
 
 #: The four calibrated estimands: the risk difference of each cause at the median and upper
@@ -1572,8 +1573,8 @@ _CONTINUOUS_SURVIVAL_READINGS: Final[dict[str, tuple[str, str, tuple[str, ...], 
         "subset",
         ("subset_half_se", "subset_double_se"),
         "a reported standard error halved and doubled",
-        "The study measured its false-alarm rate at 0.080 to 0.095, above the nominal 0.05, "
-        "so about one fit in eleven fails this check with nothing wrong.",
+        "The study measured its false-alarm rate at 0.076 to 0.093, above the nominal 0.05, "
+        "so about one fit in twelve fails this check with nothing wrong.",
     ),
 }
 

@@ -51,7 +51,7 @@ inference.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple
 
@@ -59,10 +59,16 @@ import numpy as np
 from scipy.special import expit, xlogy
 
 from .._inference_status import InferenceStatus, precedent_status
+from .._planned_fits import PlanBuilder, SearchWork
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import CapabilityError, ConvergenceWarning, LongitudinalError
+from ..exceptions import (
+    CapabilityError,
+    ConvergenceWarning,
+    LongitudinalError,
+    MethodConfigurationError,
+)
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -70,12 +76,11 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
 )
 from ..learners.crossfit import Folds, make_folds
-from ..learners.glm import _active_columns
+from ..learners.glm import _active_columns, _active_columns_blocked
 from ..utils.bounds import bound
 from ._fit_cache import frozen
 from .data import LongitudinalData
 from .estimator import (
-    DEFAULT_LTMLE_G_BOUNDS,
     LTMLE,
     LongitudinalResult,
     _fit_key,
@@ -131,6 +136,8 @@ _GLM_MAX_ITER: Final = 100
 _GLM_TOL: Final = 1e-10
 _SEPARATION_ETA: Final = 30.0
 _GLM_HALVINGS: Final = 30
+#: The most rows of one block of the pooled censoring design (:class:`_StackedDesign`).
+_G2_BLOCK_ROWS: Final = 65_536
 #: The treatment column's name in the censoring pool.
 TREATMENT_TERM: Final = "A"
 
@@ -604,17 +611,134 @@ def _logistic(design: FloatArray, target: FloatArray, weights: FloatArray) -> _L
         return _newton(design, target, weights)
 
 
+def _logistic_blocked(design: _StackedDesign, target: FloatArray, weights: FloatArray) -> _Logistic:
+    """:func:`_logistic` of a design held as row blocks (:func:`_newton_blocked`)."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        return _newton_blocked(design, target, weights)
+
+
+class _StackedDesign:
+    """The pooled censoring design of one fit, made one row block at a time.
+
+    The stack has one row per member of each fitted node, node by node in node order: the
+    intercept, one indicator per fitted node after the first, then the terms
+    (:meth:`_Mechanisms._g2_design` at the observed treatment).  It holds only references to
+    the baseline, the observed treatment and each node's member rows, and fills a block of at
+    most ``block_rows`` rows into one reused buffer, so the stack is never built.  A block
+    yielded by :meth:`blocks` is valid only until the next one is made.
+
+    Parameters
+    ----------
+    baseline : FloatArray
+        The ``(n, w)`` baseline covariates.
+    observed : numpy.ndarray
+        Each unit's observed treatment level.
+    members : list of numpy.ndarray
+        Per fitted node, the indices of its member rows.
+    fitted : tuple of int
+        The fitted nodes, in node order.
+    columns : list of int or None
+        Per term, its baseline column, or ``None`` for the treatment term.
+    block_rows : int
+        The most rows of one block.
+    """
+
+    def __init__(
+        self,
+        baseline: FloatArray,
+        observed: Any,
+        members: list[Any],
+        fitted: tuple[int, ...],
+        columns: list[int | None],
+        block_rows: int = _G2_BLOCK_ROWS,
+    ) -> None:
+        self.baseline = baseline
+        self.observed = observed
+        self.members = members
+        self.fitted = fitted
+        self.columns = columns
+        self.block_rows = int(block_rows)
+        self.n_columns = len(fitted) + len(columns)
+        self.n_rows = int(sum(len(rows) for rows in members))
+
+    def blocks(self, active: BoolArray | None) -> Iterator[tuple[slice, FloatArray]]:
+        """``(stack rows, design block)``, of the ``active`` columns (every column if ``None``)."""
+        keep = np.ones(self.n_columns, dtype=bool) if active is None else active
+        width = int(np.count_nonzero(keep))
+        buffer = np.empty((min(self.block_rows, max(self.n_rows, 1)), width))
+        indicators = len(self.fitted) - 1
+        start = 0
+        for position, rows in enumerate(self.members):
+            for low in range(0, len(rows), self.block_rows):
+                chunk = rows[low : low + self.block_rows]
+                size = len(chunk)
+                block = buffer[:size]
+                out = 0
+                for column in range(self.n_columns):
+                    if not keep[column]:
+                        continue
+                    if column == 0:
+                        block[:, out] = 1.0
+                    elif column <= indicators:
+                        block[:, out] = float(position == column)
+                    else:
+                        source = self.columns[column - 1 - indicators]
+                        if source is None:
+                            block[:, out] = self.observed[chunk]
+                        else:
+                            block[:, out] = self.baseline[chunk, source]
+                    out += 1
+                yield slice(start, start + size), block
+                start += size
+
+
 def _newton(design: FloatArray, target: FloatArray, weights: FloatArray) -> _Logistic:
     full = np.column_stack([np.ones(design.shape[0]), design])
     active = _active_columns(full, weights)
     x = full[:, active]
-    coef = np.zeros(x.shape[1])
+
+    def blocks() -> Iterator[tuple[slice, FloatArray]]:
+        yield slice(None), x
+
+    return _newton_passes(blocks, active, target, weights)
+
+
+def _newton_blocked(design: _StackedDesign, target: FloatArray, weights: FloatArray) -> _Logistic:
+    """:func:`_newton` on a design held as row blocks, never stacked.
+
+    The aliasing is :func:`~cleverly.learners.glm._active_columns_blocked` and each Newton
+    pass sums the blocks' information, score and deviance, so the iteration is the one of
+    :func:`_newton` and only the order of its sums differs.
+    """
+    active = _active_columns_blocked(
+        ((xb, weights[at]) for at, xb in design.blocks(None)), design.n_columns
+    )
+    return _newton_passes(lambda: design.blocks(active), active, target, weights)
+
+
+def _newton_passes(
+    blocks: Callable[[], Iterator[tuple[slice, FloatArray]]],
+    active: BoolArray,
+    target: FloatArray,
+    weights: FloatArray,
+) -> _Logistic:
+    """Newton's iteration of :func:`_newton` over a design's row blocks of the active columns.
+
+    ``blocks()`` yields ``(rows, x)``, ``x`` the active columns of the design on ``rows``.  A
+    design passed as one block gives the sums of a dense fit bit for bit.
+    """
+    width = int(np.count_nonzero(active))
+    coef = np.zeros(width)
     converged = False
-    deviance = _deviance(x, coef, target, weights)
+    deviance = _deviance_blocks(blocks, coef, target, weights)
     for _ in range(_GLM_MAX_ITER):
-        mu = expit(x @ coef)
-        score = x.T @ (weights * (target - mu))
-        information = (x * (weights * mu * (1.0 - mu))[:, None]).T @ x
+        score = np.zeros(width)
+        information = np.zeros((width, width))
+        for at, x in blocks():
+            mu = expit(x @ coef)
+            w = weights[at]
+            score += x.T @ (w * (target[at] - mu))
+            information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
         try:
             move = np.linalg.solve(information, score)
         except np.linalg.LinAlgError:
@@ -624,7 +748,7 @@ def _newton(design: FloatArray, target: FloatArray, weights: FloatArray) -> _Log
         # Halve a step whose deviance is not finite; a finite full step is taken as Newton
         # takes it, so a well-posed fit follows the GLM iteration exactly.
         for _ in range(_GLM_HALVINGS):
-            trial = _deviance(x, coef + move, target, weights)
+            trial = _deviance_blocks(blocks, coef + move, target, weights)
             if np.isfinite(trial):
                 break
             move = move / 2.0
@@ -637,18 +761,32 @@ def _newton(design: FloatArray, target: FloatArray, weights: FloatArray) -> _Log
             break
     if not np.isfinite(deviance):
         converged = False
-    eta = x @ coef
-    if np.any(np.abs(eta[weights > 0]) > _SEPARATION_ETA):
-        converged = False
+    for at, x in blocks():
+        eta = x @ coef
+        if np.any(np.abs(eta[weights[at] > 0]) > _SEPARATION_ETA):
+            converged = False
+            break
     return _Logistic(np.asarray(coef, dtype=float), np.asarray(active, dtype=bool), converged)
 
 
 def _deviance(x: FloatArray, coef: FloatArray, target: FloatArray, weights: FloatArray) -> float:
     """The weighted binomial deviance at ``coef``, ``inf`` where any term is not finite."""
+    return _deviance_blocks(lambda: iter([(slice(None), x)]), coef, target, weights)
+
+
+def _deviance_blocks(
+    blocks: Callable[[], Iterator[tuple[slice, FloatArray]]],
+    coef: FloatArray,
+    target: FloatArray,
+    weights: FloatArray,
+) -> float:
+    """The weighted binomial deviance at ``coef``, summed over blocks, ``inf`` if not finite."""
+    total = 0.0
     with np.errstate(all="ignore"):
-        eta = x @ coef
-        terms = weights * (np.logaddexp(0.0, eta) - target * eta)
-        value = float(2.0 * np.sum(terms))
+        for at, x in blocks():
+            eta = x @ coef
+            total += np.sum(weights[at] * (np.logaddexp(0.0, eta) - target[at] * eta))
+        value = float(2.0 * total)
     return value if np.isfinite(value) else np.inf
 
 
@@ -787,6 +925,8 @@ class _Mechanisms:
         #: A mutation hook for the full-set check: evaluate the censoring model at each unit's
         #: observed treatment rather than at every level.  Never set by a fit.
         self.evaluate_at_observed = evaluate_at_observed
+        #: The most rows of one block of the pooled censoring design; a test lowers it.
+        self.block_rows = _G2_BLOCK_ROWS
         self._g1: dict[tuple[str, tuple[str, ...]], _TreatmentFits] = {}
         self._g2: dict[tuple[str, tuple[str, ...]], _RetentionFits] = {}
         self._split_memo: dict[
@@ -905,40 +1045,72 @@ class _Mechanisms:
         self, branch: str, train: BoolArray | None, terms: tuple[str, ...]
     ) -> _RetentionFits:
         data = self.data
-        n_times = data.n_times
         parts: list[tuple[BoolArray, tuple[int, ...], _Logistic | None, tuple[int, ...]]] = []
         converged, dropped = True, 0
         held: list[tuple[int, int, str]] = []
         if data.censoring_names:
             for fold, fit_rows, predict in self._splits(branch, train):
-                fitted: list[int] = []
-                all_censored: list[int] = []
-                for k in range(n_times):
-                    rows = self.eligible[:, k] & fit_rows
-                    if not rows.any() or not self.censored[rows, k].any():
-                        held.append((fold, k + 1, NO_CENSORING))
-                    elif bool(np.all(self.censored[rows, k])):
-                        held.append((fold, k + 1, ALL_CENSORED))
-                        all_censored.append(k)
-                    else:
-                        fitted.append(k)
+                fitted, all_censored, fold_held = self.node_status(fold, fit_rows)
+                held.extend(fold_held)
                 if not fitted:
                     parts.append((predict, tuple(all_censored), None, ()))
                     continue
-                design_rows, target, weights = [], [], []
-                for k in fitted:
-                    members = np.flatnonzero(self.eligible[:, k] & fit_rows)
-                    design_rows.append(self._g2_design(members, k, fitted, terms, None))
-                    target.append(self.censored[members, k].astype(float))
-                    weights.append(data.weights[members])
-                fit = _logistic(
-                    np.vstack(design_rows), np.concatenate(target), np.concatenate(weights)
+                members = [np.flatnonzero(self.eligible[:, k] & fit_rows) for k in fitted]
+                design = _StackedDesign(
+                    data.baseline,
+                    self.observed,
+                    members,
+                    tuple(fitted),
+                    [
+                        None if term == TREATMENT_TERM else self.covariates.index(term)
+                        for term in terms
+                    ],
+                    self.block_rows,
                 )
+                target = np.concatenate(
+                    [self.censored[rows, k] for rows, k in zip(members, fitted, strict=True)]
+                ).astype(float)
+                weights = np.concatenate([data.weights[rows] for rows in members])
+                fit = _logistic_blocked(design, target, weights)
                 converged = converged and fit.converged
                 indicators = len(fitted) - 1
                 dropped = max(dropped, int(np.count_nonzero(~fit.active[1 + indicators :])))
                 parts.append((predict, tuple(all_censored), fit, tuple(fitted)))
         return _RetentionFits(tuple(parts), converged, dropped, tuple(held))
+
+    def node_status(
+        self, fold: int, fit_rows: BoolArray
+    ) -> tuple[list[int], list[int], list[tuple[int, int, str]]]:
+        """The fitted nodes, the all-censored nodes and the held nodes of one split.
+
+        A node is held when no eligible fit row is censored there, or when every one is;
+        the others are fitted.  A split with no fitted node makes no Newton fit.
+        """
+        fitted: list[int] = []
+        all_censored: list[int] = []
+        held: list[tuple[int, int, str]] = []
+        for k in range(self.data.n_times):
+            rows = self.eligible[:, k] & fit_rows
+            if not rows.any() or not self.censored[rows, k].any():
+                held.append((fold, k + 1, NO_CENSORING))
+            elif bool(np.all(self.censored[rows, k])):
+                held.append((fold, k + 1, ALL_CENSORED))
+                all_censored.append(k)
+            else:
+                fitted.append(k)
+        return fitted, all_censored, held
+
+    def fitting_splits(self, train: BoolArray | None) -> tuple[int, int]:
+        """``(g1, g2)``: the splits of a branch that make a Newton fit of each mechanism.
+
+        Every split fits ``g1`` at a non-empty term set; a split fits ``g2`` when the panel
+        is censored and the split has a fitted node.
+        """
+        splits = self._make_splits(train)
+        if not self.data.censoring_names:
+            return len(splits), 0
+        g2 = sum(bool(self.node_status(fold, rows)[0]) for fold, rows, _ in splits)
+        return len(splits), g2
 
     def _g2_design(
         self,
@@ -988,8 +1160,8 @@ class _Mechanisms:
         unbounded, cumulative = [], []
         for level in range(self.n_levels):
             # The product first and the bound on each prefix, in the order of
-            # Mechanism._cumulative_with_unbounded, so the full-set candidate reproduces the
-            # hazard LTMLE fit at rtol=0.
+            # Mechanism._cumulative_with_unbounded, so hazard LTMLE's driver handed this
+            # candidate's factors forms the same cumulative at rtol=0 (check 1).
             running = np.ones(data.n)
             raw_columns, bounded_columns = [], []
             for k in range(data.n_times):
@@ -1624,8 +1796,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     :mod:`cleverly.longitudinal.collaborative` states the search, the loss and the penalty.
     Every estimate is a point: ``std_error``, ``ci`` and ``pvalue`` raise, and
     ``plugin_std_error`` and ``plugin_interval`` keep the hazard influence curve at the
-    selected state as a diagnostic.  The memory guard of :class:`LTMLE` does not check this
-    fit: its memory is outside that guard's calibration.
+    selected state as a diagnostic.  Before any learner, a memory guard of its own predicts the
+    peak of the call from the units, nodes, covariate columns, arms and horizons, and refuses
+    a call above ``max_memory_bytes``.
 
     Parameters
     ----------
@@ -1645,8 +1818,8 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         fitted out of fold.
     learner_folds : int, default=5
         The internal folds of a Super Learner outcome learner.
-    g_bounds : float or tuple of float, default=(0.01, 1.0)
-        The bound of each cumulative mechanism product, as on hazard ``LTMLE``.
+    g_bounds : "auto", float or tuple of float, default="auto"
+        The bound of each cumulative mechanism product, resolved as on hazard ``LTMLE``.
     alpha : float, default=0.9995
         The probability bound of every hazard.
     alpha_sig : float, default=0.05
@@ -1679,6 +1852,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
         Keeping changes no reported number.
+    max_memory_bytes : int or None, default=None
+        The memory budget, in bytes, that the guard reads before any learner.  It predicts the
+        peak of the call from the units, nodes, baseline covariate columns, arms, horizons and
+        stacked censoring rows, and raises ``LongitudinalMemoryError``, a
+        :class:`~cleverly.exceptions.MethodConfigurationError`, naming the largest part when
+        the prediction exceeds the budget.  With ``None`` it reads the memory available when
+        the fit starts (:func:`~cleverly.utils.memory.available_memory`), and checks nothing
+        where the platform does not report it.
 
     See Also
     --------
@@ -1692,6 +1873,17 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     value raises before any learner with the reason the design records: a band, a bootstrap,
     a repeated split, a non-greedy strategy, a learner for the mechanisms, a projection and a
     targeting rule each have no source here.  ``loss="loglik"`` equals the default ``"auto"``.
+
+    The search is serial and its cost grows fast.  With :math:`w` baseline covariates the
+    pools hold :math:`M = 2w + 1` terms, and each path targets :math:`1 + M(M + 1)/2` distinct
+    candidate pairs with between that many and :math:`1 + M(M + 1)` targeting solves.  A fit
+    runs one path per arm, horizon and selection fold plus one, one after another, so the
+    work grows with the square of :math:`w` and linearly in the horizons and
+    ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100,000
+    rows, 100 covariates and 20 horizons that is 4,872,480 pairs, at least about 7.9 days per
+    horizon on one core.  ``CausalStudy(...).planned_fits(...)`` with
+    ``CollaborativeTMLEMethod()`` counts the pairs, solves and Newton fits before any model
+    is fitted.
 
     Examples
     --------
@@ -1729,7 +1921,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: A constant node keeps the constant-node status: the mechanism is selected along the
     #: fit, and no study measures the boundary-node supplement with that selection.
     _boundary_kind: ClassVar[str | None] = "collaborative"
-    #: Not guarded: its memory is its own (X106 J1), outside the J2d calibration.
+    #: Its memory is its own (X106 J1), outside the J2d calibration, so the base class's
+    #: retention check is off; :meth:`_memory_check` checks the selection's model instead
+    #: (X169-F2).
     _retention_guard: ClassVar[bool] = False
 
     def __init__(
@@ -1741,7 +1935,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         outcome_learner: Learner | None = None,
         n_folds: int = 1,
         learner_folds: int = 5,
-        g_bounds: Any = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: Any = "auto",
         alpha: float = 0.9995,
         alpha_sig: float = 0.05,
         max_iter: int = 20,
@@ -1793,6 +1987,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         selection_inner_folds: int = 2,
         selection_estimand: str | None = None,
         loss: str = "auto",
+        max_memory_bytes: int | None = None,
         **refused: Any,
     ) -> None:
         self.selection_folds = selection_folds
@@ -1810,13 +2005,6 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         self.selection_estimand = selection_estimand
         self.loss = loss
         self._pending: dict[tuple[str, int], SurvivalSelection] | None = None
-        if refused.pop("max_memory_bytes", None) is not None:
-            # Its memory is its own, outside the guard's calibration, and it fits static arms
-            # only, so the hazard path limit never runs: the budget would be read by nothing.
-            from ..exceptions import MethodConfigurationError
-            from ..methods import memory_budget_refusal
-
-            raise MethodConfigurationError.from_refusal(memory_budget_refusal("SurvivalCTMLE"))
         super().__init__(
             regimens,
             reference=reference,
@@ -1862,7 +2050,38 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             ratio_trim=ratio_trim,
             hazard_pooling=hazard_pooling,
             node_bounds=node_bounds,
+            max_memory_bytes=max_memory_bytes,
             **refused,
+        )
+
+    def _memory_check(self, prepared: LongitudinalData, **counts: Any) -> Any:
+        """Check the selection's own memory model, in place of the guard of :class:`LTMLE`.
+
+        Parameters
+        ----------
+        prepared : LongitudinalData
+            The prepared panel.
+        **counts : Any
+            The preflight's counts; ``plans``, ``horizons`` and ``folds`` are read.
+
+        Returns
+        -------
+        SelectionPrediction
+            The prediction the call was admitted with.
+
+        Raises
+        ------
+        LongitudinalMemoryError
+            When the predicted peak exceeds ``max_memory_bytes``, or the memory available now.
+        """
+        from . import _memory_guard
+
+        return _memory_guard.check_selection(
+            self,
+            prepared,
+            plans=counts["plans"],
+            horizons=counts["horizons"],
+            folds=counts["folds"],
         )
 
     # -- refusals
@@ -1877,20 +2096,26 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         if isinstance(self.selection_folds, bool) or not (
             isinstance(self.selection_folds, (int, np.integer)) and self.selection_folds >= 2
         ):
-            raise ValueError(
-                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}"
+            raise MethodConfigurationError(
+                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}.",
+                alternative=(
+                    "Pass selection_folds=5 (the default) or another integer of at least 2."
+                ),
             )
         if not isinstance(self.penalty, bool):
-            raise ValueError(f"penalty must be True or False; got {self.penalty!r}")
+            raise MethodConfigurationError(
+                f"penalty must be True or False; got {self.penalty!r}.",
+                alternative="Pass penalty=True (the default) or penalty=False.",
+            )
         if self.selection_split is not None:
             from ..estimators.ctmle import _declared_fold_count
 
             declared = _declared_fold_count(self.selection_split)
             if declared is not None and declared != self.selection_folds:
-                raise ValueError(
+                raise MethodConfigurationError(
                     f"selection_split= declares {declared} folds, and selection_folds= is "
-                    f"{self.selection_folds}. The two must agree. Pass "
-                    f"selection_folds={declared} with this split"
+                    f"{self.selection_folds}. The two must agree.",
+                    alternative=f"Pass selection_folds={declared} with this split.",
                 )
         super()._validate_settings()
 
@@ -2006,7 +2231,8 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         """Fit :math:`\\hat Q_2` once, select each arm's mechanisms at each horizon, and report.
 
         No Super Learner mechanism is fitted.  The reported mechanism is assembled from the
-        selections at the last horizon (:func:`assemble_mechanism`).
+        selections at the last horizon (:func:`assemble_mechanism`).  The at-risk positivity
+        check reads the full-set candidate instead (:func:`full_set_mechanism`).
 
         Parameters
         ----------
@@ -2063,6 +2289,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         fits, selections, positions = run_selection(selector, horizons)
         self._pending = selections
         mechanism = assemble_mechanism(prepared, plans, positions, horizons[-1], selector)
+        at_risk = full_set_mechanism(prepared, plans, selector)
         replay_recipe = replace(
             replay_recipe,
             omissions=(),
@@ -2076,7 +2303,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
                 (),
             ),
         )
-        return _HazardBlock(mechanism, fits, initial, replay_recipe, plans, True)
+        return _HazardBlock(
+            mechanism, fits, initial, replay_recipe, plans, True, at_risk_mechanism=at_risk
+        )
 
     def _plan_hazard_block(
         self,
@@ -2088,11 +2317,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         learners: dict[str, Any],
         counter: Any,
         add: Callable[..., None],
+        builder: PlanBuilder,
     ) -> None:
-        """The fits of :meth:`_hazard_block`: the initial hazards alone.
+        """The fits of :meth:`_hazard_block`: the initial hazards, and the selection's work.
 
         The collaborative selection fits its mechanisms by its own Newton solver, which is no
-        learner, so only :func:`~cleverly.longitudinal.hazard.fit_hazards` is counted.
+        learner, so only :func:`~cleverly.longitudinal.hazard.fit_hazards` is counted as
+        learner fits.  The selection's candidate pairs, targeting solves and Newton fits go
+        to ``builder`` as a search (:func:`plan_selection`).
 
         Parameters
         ----------
@@ -2112,7 +2344,22 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             Counts each fit.
         add : callable
             Adds a count to the record.
+        builder : PlanBuilder
+            Takes the selection's work.
         """
+        prepared = state.prepared
+        work = plan_selection(
+            prepared,
+            plans,
+            state.horizons,
+            folds,
+            self._selection_partition(prepared),
+        )
+        # Every path takes all M = 2w + 1 moves: the rule never stops a path early.
+        moves = 2 * len(prepared.baseline_names) + 1
+        paths = work.pairs // (1 + moves * (moves + 1) // 2)
+        builder.search(SELECTION_SEARCH, paths * moves, False, 0, work=work)
+        builder.note(SELECTION_NOTE)
         add(
             "outcome",
             "initial hazard by node",
@@ -2194,6 +2441,95 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         assert isinstance(template, SurvivalCTMLE)
         template._pending = None
         return template
+
+
+#: The search name :meth:`SurvivalCTMLE._plan_hazard_block` records.
+SELECTION_SEARCH: Final = "collaborative selection"
+
+SELECTION_NOTE: Final = (
+    "The collaborative selection fits no learner: it targets candidate pairs of a treatment "
+    "and a censoring logistic model, fitted by Newton's method. With w baseline covariates "
+    "each path scores 1 + M(M + 1)/2 pairs, M = 2w + 1, and a fit runs one path per arm, "
+    "horizon and selection fold plus one, one after another. The pairs grow with the "
+    "square of w and linearly in the horizons and selection_folds; the Newton fits also grow "
+    "with n_folds. Name fewer horizons= to shorten it."
+)
+
+
+def plan_selection(
+    data: LongitudinalData,
+    plans: Sequence[Plan],
+    horizons: Sequence[int],
+    outer: Folds,
+    selection: Folds,
+) -> SearchWork:
+    """The work of :func:`run_selection`, counted from the design before any fit.
+
+    A path over M = 2w + 1 moves (w treatment terms, w + 1 censoring terms) scores
+    1 + M(M + 1)/2 distinct candidate pairs: the start, then every remaining move at each
+    step.  A step restarts at most once, so the targeting solves lie between the pairs and
+    1 + M(M + 1).  There is one path per distinct arm level and horizon on the full branch
+    and on each selection fold (regimens on one arm share their path).
+
+    Along one path the treatment model reaches exactly 1 + w(w + 1)/2 term sets (the empty
+    one is a weighted share, no Newton fit) and the censoring model 1 + (w + 1)(w + 2)/2.
+    The fitted models are cached per branch and term set, so the paths of one branch share
+    the sets every path reaches (the empty set and the single terms) and may share more: one
+    path's sets is the fewest a branch fits, and every path's own sets, capped at every
+    subset, the most.  Each fitted set costs one Newton fit per split of its branch: the
+    outer folds on the full branch, the training rows on a selection fold, and none on a
+    censoring split with no fitted node.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plans : sequence of Plan
+        The static plans of the regimens.
+    horizons : sequence of int
+        The reported horizons.
+    outer : Folds
+        The realized outer split.
+    selection : Folds
+        The selection split.
+
+    Returns
+    -------
+    SearchWork
+        The exact pair count and the ranges of solves and Newton fits.
+    """
+    w = len(data.baseline_names)
+    v = w + 1
+    m = w + v
+    arms = len({int(np.asarray(plan.values)[0, 0]) for plan in plans})
+    per_branch = arms * len(tuple(horizons))
+    paths = per_branch * (selection.n_folds + 1)
+    pairs = paths * (1 + m * (m + 1) // 2)
+    solves = (pairs, paths * (1 + m * (m + 1)))
+    # Term sets of one path with a Newton fit, and those every path of a branch shares.
+    g1_path, g1_shared = w * (w + 1) // 2, w
+    g2_path, g2_shared = 1 + v * (v + 1) // 2, 1 + v
+    g1_sets = (g1_path, min(g1_shared + per_branch * (g1_path - g1_shared), 2**w - 1))
+    g2_sets = (g2_path, min(g2_shared + per_branch * (g2_path - g2_shared), 2**v))
+    # The splits only, so the cumulative bounds are never read.
+    mechanisms = _Mechanisms(data, outer, (0.0, 1.0))
+    g1_splits = g2_splits = 0
+    for fit_rows, _test in selection:
+        train = np.zeros(data.n, dtype=bool)
+        train[fit_rows] = True
+        one, two = mechanisms.fitting_splits(train)
+        g1_splits, g2_splits = g1_splits + one, g2_splits + two
+    one, two = mechanisms.fitting_splits(None)
+    g1_splits, g2_splits = g1_splits + one, g2_splits + two
+    return SearchWork(
+        SELECTION_SEARCH,
+        pairs,
+        solves,
+        (
+            ("treatment", g1_sets[0] * g1_splits, g1_sets[1] * g1_splits),
+            ("censoring", g2_sets[0] * g2_splits, g2_sets[1] * g2_splits),
+        ),
+    )
 
 
 def run_selection(
@@ -2443,11 +2779,58 @@ def assemble_mechanism(
     Mechanism
         The assembled mechanism.
     """
-    n, n_times = data.n, data.n_times
-    n_levels = selector.mechanisms.n_levels
     chosen: dict[str, Candidate] = {
         plan.label: positions[(plan.label, horizon)].candidate for plan in plans
     }
+    return _assembled(data, plans, chosen, selector)
+
+
+def full_set_mechanism(
+    data: LongitudinalData, plans: Sequence[Plan], selector: _HazardSelector
+) -> Mechanism:
+    """The full-set candidate's mechanism, which the at-risk positivity check reads.
+
+    Positivity is a condition for identifying the risk on the declared adjustment set, not a
+    property of the weights the selection chose: an arm whose selected treatment model drops
+    a covariate the treatment is collinear with leaves the estimate resting on the outcome
+    model's extrapolation, which is exactly what the check reports.  So every level reads the
+    candidate with every covariate in :math:`\\hat g_1` and the treatment and every
+    covariate in :math:`\\hat g_2`, built from the cached fits (out of fold on an outer
+    split).  Those are the selection's own unpenalized main-term logistic fits, so the
+    mechanism equals a hazard LTMLE fit's only when that fit uses the same unpenalized
+    learners; a penalized learner, such as scikit-learn's default ``LogisticRegression``,
+    moves the factors, and the two checks can then disagree near the threshold.  Only
+    :func:`~cleverly.longitudinal.sequential.at_risk_positivity` reads it; every other
+    diagnostic reads :func:`assemble_mechanism`.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plans : sequence of Plan
+        The static plans.
+    selector : _HazardSelector
+        The selector, whose candidate builder holds the cached fits.
+
+    Returns
+    -------
+    Mechanism
+        The full-set mechanism, keyed as :func:`assemble_mechanism` keys it.
+    """
+    covariates = selector.mechanisms.covariates
+    full = selector.mechanisms.candidate("full", None, covariates, (TREATMENT_TERM, *covariates))
+    return _assembled(data, plans, {plan.label: full for plan in plans}, selector)
+
+
+def _assembled(
+    data: LongitudinalData,
+    plans: Sequence[Plan],
+    chosen: Mapping[str, Candidate],
+    selector: _HazardSelector,
+) -> Mechanism:
+    """The mechanism of one candidate per plan, keyed by plan label and level label."""
+    n, n_times = data.n, data.n_times
+    n_levels = selector.mechanisms.n_levels
     by_level: dict[int, Candidate] = {}
     for plan in plans:
         by_level.setdefault(selector.arm(plan), chosen[plan.label])

@@ -341,6 +341,37 @@ class RowDesign:
             blocks.append(np.full((blocks[0].shape[0], 1), float(self.level)))
         return np.hstack(blocks)
 
+    def block(self, start: int, stop: int) -> FloatArray:
+        """The design's rows ``start`` to ``stop``, in the memory order of :meth:`rows` for
+        ``None``.
+
+        A contiguous range is built from views of each block, about as fast per row as the
+        whole design, where a gathered index (:meth:`rows`) reorders the covariates into C
+        order. A plug-in rule's fold workers predict at every row this way, one chunk at a
+        time (X161-F1).
+
+        Parameters
+        ----------
+        start, stop : int
+            The first row and one past the last.
+
+        Returns
+        -------
+        ndarray
+            ``(stop - start, width)`` float matrix, equal to ``rows(None)[start:stop]``.
+        """
+        treatment = self.treatment[start:stop]
+        if treatment.strides[0] == 0:
+            # As in ``rows(None)``: a broadcast block is materialized first, so the stacked
+            # block takes the memory order the whole design has.
+            treatment = np.array(treatment, order="C")
+        blocks = [treatment, self.covariates[start:stop]]
+        if isinstance(self.level, np.ndarray):
+            blocks.append(self.level[start:stop].reshape(-1, 1))
+        elif self.level is not None:
+            blocks.append(np.full((stop - start, 1), float(self.level)))
+        return np.hstack(blocks)
+
     def _gather(self, index: IntArray) -> FloatArray:
         """``rows(index)``, written block by block into one C-ordered array.
 
@@ -411,6 +442,11 @@ class CausalData:
     cluster_name: str | None = None
     intermediate: FloatArray | None = None
     intermediate_name: str | None = None
+    #: The intermediate column's two values in the order of their codes: :attr:`intermediate`
+    #: holds 0.0 where the column takes ``intermediate_levels[0]`` and 1.0 where it takes
+    #: ``intermediate_levels[1]``. A 0/1 column keeps ``(0, 1)``; any other two-level column
+    #: is coded by its sorted values. :meth:`intermediate_code` maps a held level onto its code.
+    intermediate_levels: tuple[Any, Any] = (0, 1)
     weights_name: str | None = None
     weight_spec: WeightSpec = field(default_factory=WeightSpec)
     dropped_covariates: tuple[str, ...] = ()
@@ -1053,8 +1089,9 @@ class CausalData:
             )
             codes = resolved_replicates.groups
         z = None
+        z_levels: tuple[Any, Any] = (0, 1)
         if intermediate is not None:
-            z, _ = encode_binary(intermediate, intermediate_name or "Z")
+            z, z_levels = encode_binary(intermediate, intermediate_name or "Z")
 
         strata_codes: IntArray | None = None
         resolved_strata_levels: tuple[tuple[Any, ...], ...] = tuple(strata_levels)
@@ -1132,6 +1169,7 @@ class CausalData:
             cluster_name=cluster_name,
             intermediate=z,
             intermediate_name=intermediate_name,
+            intermediate_levels=z_levels,
             weights_name=weights_name,
             weight_spec=spec,
             dropped_covariates=tuple(dropped),
@@ -1231,6 +1269,18 @@ class CausalData:
         return tuple(dict.fromkeys(sources.get(name, name) for name in self.dropped_covariates))
 
     @property
+    def strata_covariates(self) -> tuple[str, ...]:
+        """The strata names, then the caller's names of the retained covariates that carry them.
+
+        A stratum column dropped from the adjustment set as an exact duplicate is carried by
+        the retained column it copies: the fit reads the stratum's values through that twin,
+        so the twin's name follows the strata names.
+        """
+        sources = self.covariate_sources
+        carried = (sources.get(name, name) for name in self.columns_carrying(self.strata_names))
+        return tuple(dict.fromkeys((*self.strata_names, *carried)))
+
+    @property
     def indicator_sources(self) -> dict[str, str]:
         """Each generated indicator column, mapped to the covariate it encodes.
 
@@ -1263,6 +1313,51 @@ class CausalData:
     @property
     def has_intermediate(self) -> bool:
         return self.intermediate is not None
+
+    def intermediate_code(self, level: Any) -> float:
+        """Map a held level of the intermediate, in the column's own values, onto its code.
+
+        Parameters
+        ----------
+        level : Any
+            One of the intermediate column's two values, such as ``1`` on a 0/1 column, ``2``
+            on a 1/2 column or ``"yes"`` on a ``"no"``/``"yes"`` column.
+
+        Returns
+        -------
+        float
+            ``0.0`` or ``1.0``, the code :attr:`intermediate` holds for that value.
+
+        Raises
+        ------
+        DataError
+            When ``level`` is not one of the column's two values. A code is never read in
+            place of a value: on a 1/2 column, ``0`` is refused, not read as the code of 1.
+        """
+        for code, value in enumerate(self.intermediate_levels):
+            if _same_level(level, value):
+                return float(code)
+        name = self.intermediate_name or "Z"
+        low, high = (_level_repr(value) for value in self.intermediate_levels)
+        raise DataError(
+            f"the intermediate {name} takes the values {low} and {high}, and the requested "
+            f"level {level!r} is neither. Hold it at one of those two values"
+        )
+
+    def intermediate_label(self, code: float) -> str:
+        """Return the intermediate column's own value for a code, as display text.
+
+        Parameters
+        ----------
+        code : float
+            ``0.0`` or ``1.0``, a code of :attr:`intermediate`.
+
+        Returns
+        -------
+        str
+            The column value that code stands for, such as ``"1"``, ``"2"`` or ``"yes"``.
+        """
+        return _level_text(self.intermediate_levels[round(float(code))])
 
     @property
     def has_strata(self) -> bool:
@@ -3253,3 +3348,33 @@ def _encode_covariates(
 def _allocate_design(rows: int, columns: int, order: Literal["C", "F"]) -> FloatArray:
     """The uninitialised design :func:`_encode_covariates` writes every cell of."""
     return np.empty((rows, columns), dtype=float, order=order)
+
+
+def _same_level(level: Any, value: Any) -> bool:
+    """Whether a requested intermediate level names the column value ``value``.
+
+    Numbers (booleans included) compare by value, so ``1``, ``1.0`` and ``True`` name the
+    same value; anything else compares by equality with the value itself.
+    """
+    numbers = (bool, int, float, np.bool_, np.integer, np.floating)
+    if isinstance(level, numbers) and isinstance(value, numbers):
+        return bool(float(level) == float(value))
+    if isinstance(level, numbers) or isinstance(value, numbers):
+        return False
+    return bool(level == value)
+
+
+def _level_text(value: Any) -> str:
+    """Display text of one intermediate value: numbers in ``g`` format, else ``str``."""
+    if isinstance(value, (bool, np.bool_)):
+        return str(bool(value))
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return f"{float(value):g}"
+    return str(value)
+
+
+def _level_repr(value: Any) -> str:
+    """An intermediate value as a message names it: numbers in ``g`` format, else quoted."""
+    if isinstance(value, (bool, np.bool_, int, float, np.integer, np.floating)):
+        return _level_text(value)
+    return repr(str(value))

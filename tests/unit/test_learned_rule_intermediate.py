@@ -807,7 +807,7 @@ class TestTheMethodLayerSpelling:
         with pytest.raises(CapabilityError, match="needs the level") as caught:
             study.identify(LearnedRuleValue())
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        assert "LearnedRuleValue(intermediate=0.0)" in str(caught.value)
+        assert "LearnedRuleValue(intermediate=0)" in str(caught.value)
         plain = CausalStudy(
             cde_frame(),
             design=PointTreatment(outcome="Y", treatment="A", adjustment=tuple(COVARIATES)),
@@ -815,8 +815,12 @@ class TestTheMethodLayerSpelling:
         with pytest.raises(CapabilityError, match="declares none") as caught:
             plain.identify(LearnedRuleValue(intermediate=0.0))
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        with pytest.raises(DataError, match=r"0\.0 or 1\.0"):
-            LearnedRuleValue(intermediate=0.5)
+        # Any scalar constructs; a value the column does not take is refused at
+        # identification, naming the column's two values.
+        with pytest.raises(DataError, match="takes the values 0 and 1"):
+            study.identify(LearnedRuleValue(intermediate=0.5))
+        with pytest.raises(DataError, match="one of its two values"):
+            LearnedRuleValue(intermediate=(0.0, 1.0))
 
     def test_simulated_confounding_of_a_level_runs(self) -> None:
         """X11 (j4a): the frozen replay at the level; its witnesses are in
@@ -1507,6 +1511,21 @@ class TestTheEmptyLevelCell:
         remedy = _r6(caught, z="1", arm="0", scope="baseline stratum W2=1.0")
         assert "intermediate=0" in remedy and "TMLE.refit(data, intermediate_value=0)" in remedy
         assert "drop or merge the stratum" in remedy
+        assert spy == []
+
+    def test_a_recoded_column_names_its_own_values(self, spy: list[int]) -> None:
+        """The refusal and its remedy name the column's values on a 1/2 column, codes only
+        where the engine takes a code (``intermediate_value=``)."""
+        frame = stratum_cut_frame()
+        frame["Z"] = frame["Z"] + 1.0
+        with pytest.raises(DataError) as caught:
+            fit_cde(frame, STRATA_FIT, **STACKED, **_spied())
+        message = str(caught.value)
+        assert message.startswith("the fit at Z = 2 reads E(Y | A = 0, Z = 2, W)")
+        assert "with A = 0 and Z = 2;" in message
+        remedy = str(caught.value.refusal.alternative)
+        assert "intermediate=1 or" in remedy
+        assert "TMLE.refit(data, intermediate_value=0)" in remedy
         assert spy == []
 
     def test_planned_fits_refuse_the_stratum(self) -> None:

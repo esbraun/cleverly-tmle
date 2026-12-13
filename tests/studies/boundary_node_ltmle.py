@@ -307,8 +307,8 @@ def fit(frame: pd.DataFrame, cell: Cell) -> Any:
         )
         settings: dict[str, Any] = {
             "survival_model": "hazard",
-            "outcome_learner": LogisticRegression(penalty=None, max_iter=1000),
-            "censoring_learner": LogisticRegression(penalty=None, max_iter=1000),
+            "outcome_learner": LogisticRegression(C=np.inf, max_iter=1000),
+            "censoring_learner": LogisticRegression(C=np.inf, max_iter=1000),
         }
     else:
         data = LongitudinalData.from_frame(

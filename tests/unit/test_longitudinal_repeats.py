@@ -1486,8 +1486,13 @@ def test_a_later_draw_truncation_reaches_the_warning_and_assess() -> None:
     for draw, share in zip(result.repeats, shares, strict=True):
         single = _fit("ltmle", g_bounds=LATE_TRUNCATION["g_bounds"], random_state=draw.seed)
         assert share == max(single.diagnostics.support().to_frame()["share_truncated"])
-    truncation = [str(w.message) for w in caught if "truncat" in str(w.message)]
+    messages = [str(w.message) for w in caught]
+    truncation = [text for text in messages if text.startswith("Cumulative mechanism truncation")]
     assert truncation and all("in draw(s) 3 of 3" in text for text in truncation), truncation
+    # The breach in one draw withholds the interval of the estimates that read the regimen.
+    assert any("take the 'truncated_cumulative_plugin' status" in text for text in messages)
+    assert result.estimates["ey_regimen[always]"].inference == "truncated_cumulative_plugin"
+    assert result.estimates["ey_regimen[never]"].inference == "influence_curve"
     item = next(i for i in result.validate().items if i.name == "support")
     assert item.status.value == "warning"
     assert "exceeds 5% at one or more nodes in draw 3 of 3" in item.detail
@@ -1614,6 +1619,7 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "random_state": _witness("test_none_seed_draws_fresh_concrete_seeds"),
     "run_id": _witness(EACH_DRAW, "settings"),
     "n_jobs": _witness(EACH_DRAW, "settings"),
+    "threads_per_fit": _witness(EACH_DRAW, "settings"),
     "joint_learner": (
         "tests.unit.test_joint_seam",
         "test_each_draw_of_a_repeated_fit_trains_its_own_networks",

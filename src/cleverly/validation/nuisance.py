@@ -1406,7 +1406,7 @@ def _with_weight_calibration(
     from ._weight_calibration import members
     from ._weight_refusals import weight_tools_refusal
 
-    refusal = weight_tools_refusal(result)
+    refusal = weight_tools_refusal(result, design_forms=True)
     if refusal is not None:
         return replace(report, weight_calibration_omission=refusal.message())
     reading = members(
@@ -1485,9 +1485,9 @@ _TWO_CLASS_LEARNERS: dict[str, str] = {
 def _unpenalized_logistic(learner: Any) -> bool:
     """Whether ``learner`` is a scikit-learn logistic regression with no penalty and an intercept.
 
-    scikit-learn drops the penalty with ``C=np.inf`` and, in releases that still accept it,
-    with ``penalty=None``. A large finite ``C`` is a penalty, however weak, so it does not
-    count: the slope is then near 1 but not 1 by construction. Class weights change the score
+    scikit-learn drops the penalty with ``C=np.inf`` or ``alpha=0`` and, in releases that still
+    accept it, with ``penalty=None``. A large finite ``C`` is a penalty, however weak, so it does
+    not count: the slope is then near 1 but not 1 by construction. Class weights change the score
     equations, so a learner with ``class_weight`` set does not count either. The slope is 1 up
     to the solver's convergence tolerance.
     """
@@ -1497,8 +1497,11 @@ def _unpenalized_logistic(learner: Any) -> bool:
         return False
     if learner.class_weight is not None:
         return False
+    from ..learners._sklearn_logistic import inverse_penalty
+
     penalty = getattr(learner, "penalty", "l2")
-    return bool(np.isinf(learner.C) or penalty is None or penalty == "none")
+    unpenalized = np.isinf(inverse_penalty(learner.get_params(deep=False)))
+    return bool(unpenalized or penalty is None or penalty == "none")
 
 
 def _slope_one_reports(result: TMLEResult, models: Sequence[NuisanceModelReport]) -> frozenset[str]:

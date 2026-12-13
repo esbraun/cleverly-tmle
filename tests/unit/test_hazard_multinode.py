@@ -33,7 +33,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.exceptions import (
+    CapabilityError,
+    MethodConfigurationError,
+    RefusalReason,
+)
 from cleverly.interventions import Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal import hazard as hazard_module
@@ -1257,7 +1261,9 @@ def test_h17_a_fit_admitted_by_max_memory_bytes_runs_to_the_end(
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "2GiB"])
 def test_h17_max_memory_bytes_must_be_a_positive_integer(value: Any) -> None:
     """Anything but ``None`` or a positive integer is refused when the estimator is built."""
-    with pytest.raises(DataError, match="max_memory_bytes must be a positive integer"):
+    with pytest.raises(
+        MethodConfigurationError, match="max_memory_bytes must be a positive integer"
+    ):
         LTMLE({"always": 1}, survival_model="hazard", max_memory_bytes=value)
 
 

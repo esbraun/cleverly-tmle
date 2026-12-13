@@ -1047,7 +1047,7 @@ _CS_REFUTER_STUDY: Final = "refuter-calibration-continuous-survival"
 #: The registered false-alarm rate of the continuous-survival subset verdict (plan sec. 1.2.2).
 CS_LADDER_LINE: Final = (
     "Inside the scope that refuter-calibration-continuous-survival measured, the scalar "
-    "subset's verdict rejected 0.080 to 0.095 of fits with nothing wrong (nominal 0.05), so "
+    "subset's verdict rejected 0.076 to 0.093 of fits with nothing wrong (nominal 0.05), so "
     "no rung here gives a verdict."
 )
 
@@ -1546,7 +1546,8 @@ def blip_history_check(
     from ._learner_assessment import LearnerCheck
     from ._learner_longitudinal import in_sample, node_models
 
-    if all(in_sample(fit) for fit in result.node_fits):
+    # The fold count is on the record; reading it rebuilds no sub-panel.
+    if all(in_sample(fit) for fit in result.node_fits.slim):
         return LearnerCheck(
             name="history",
             status="refused",

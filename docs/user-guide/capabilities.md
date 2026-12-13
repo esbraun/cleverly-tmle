@@ -99,7 +99,7 @@ times, with covariates measured between them.
 | The outcome is measured at every time, not only at the end | a design with repeated outcomes; the default method | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#repeated-outcomes) |
 | The same, with the sequentially doubly robust estimator | repeated outcomes with `SDRMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#sdr-on-a-repeated-outcome) |
 | The same, under a change in the odds of treatment | repeated outcomes with `IncrementalMean` and `IPSIMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#ipsi-on-a-repeated-outcome) |
-| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times; a fit no study covers is marked experimental | [long horizons](longitudinal.md#long-horizons); [theory](../technical-reference/longitudinal-tmle.md) |
+| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times for a plan that sets the treatment, when you give the chances of treatment and of staying in the data; some other analyses have their own studies at three or more times; a fit no study covers is marked experimental | [long horizons](longitudinal.md#long-horizons); [theory](../technical-reference/longitudinal-tmle.md) |
 
 ### Time to an event
 

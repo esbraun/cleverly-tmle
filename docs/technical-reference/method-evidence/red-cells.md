@@ -20,12 +20,9 @@ The ledger reads each verdict column as a boolean. It refuses a table whose verd
 a blank or any other value, because a blank would otherwise read as a pass. The paired
 `reference_valid` column repeats the comparator's truth row, so the truth kind covers it.
 
-Three red rows of `gated` studies are not on the ledger, each accepted by a named exception
-(`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`). One is the `s6_cv` truth row
-of [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The other two are the
-accounting rows of the calibration rule and the shrunk-SE control of
-[continuous-time longitudinal TMLE](continuous-time-longitudinal.md), which one lost fit of 3,200
-turns red although worst-case imputation of that fit keeps both readings. The test fails if a
+One red row of a `gated` study is not on the ledger, accepted by a named exception
+(`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`): the `s6_cv` truth row of
+[Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The test fails if the
 cell turns green or its study is rerun, and it admits no other row.
 
 The ledger reads verdict rows and accounting rows only. Fourteen study modules also define a `scientific_failures` hook.
@@ -47,7 +44,7 @@ fits and publish no verdict cell, so the ledger does not read them.
 | [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md) | `gated` | the K6 control verdicts | `controls.csv`. The test requires every row to pass |
 | [collaborative TMLE of a risk curve](survival-ctmle.md) | `reporting` | the RMSE ratio gate of the risk of arm 1 at OR 15 against hazard `LTMLE` with the full treatment model, when its upper bound exceeds 1 | the study page and `rmse-comparison.csv` |
 | [policy-weighted variance for heavy density ratios](mtp-policy-variance.md) | `gated` | the coverage-floor controls of the tail-size twins that do not fail the 0.90 floor | `coverage-controls.csv`. The test requires every row to pass |
-| [continuous-time longitudinal TMLE](continuous-time-longitudinal.md) | `gated` | the `mechanism_correct` primary rule, the plug-in control, the calibration rule and the shrunk-SE control. A routed exposed row leaves its gate | `mechanism-correct.csv`, `calibration.csv` and `exposed-rows.csv`. The test requires every row to pass, and `failure-accounting.csv` counts each lost fit against the audits it held |
+| [continuous-time longitudinal TMLE](continuous-time-longitudinal.md) | `gated` | the `mechanism_correct` primary rule, the plug-in control, the calibration rule and the shrunk-SE control. A routed exposed row leaves its gate | `mechanism-correct.csv`, `calibration.csv` and `exposed-rows.csv`. The test requires every other row to pass, and `failure-accounting.csv` counts each lost fit against the audits it held |
 
 `tests/unit/test_red_cell_ledger.py` fails when a study module defines a hook that this table
 does not list.
@@ -157,12 +154,11 @@ The test fails on four states.
 | [`adaptive-iptw-flexible-learner`](../../roadmap.md#red-cell-owners) | 3 | adaptive-propensity IPTW |
 | [`X94-stack-conservative-se`](../../roadmap.md#red-cell-owners) | 2 | stacked Deep LTMLE joint initial |
 | [`X94-stack-learner-remainder`](../../roadmap.md#red-cell-owners) | 4 | stacked Deep LTMLE joint initial |
-| [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) | 3 | continuous-time survival refutation verdict rules |
+| [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) | 4 | continuous-time survival refutation verdict rules |
 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) | 1 | Targeting curves (TOC, cumulative gain, AUTOC, Qini) |
-| [`X93-failure-worst-case`](../../roadmap.md#red-cell-owners) | 1 | kernel-smoothed dose-response CV-TMLE against npcausal ctseff |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X54-training-floor`](../../roadmap.md#red-cell-owners) | 3 | the centred fold cluster variance at few clusters per fold |
-| total | 584 | 48 studies |
+| total | 584 | 47 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -224,7 +220,6 @@ same text as the "measured" column of its study page.
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_logit_msm_a` | positive | its own rule | lower leg 0.9195 to 0.9484, shown 0.9195 to 0.9484 | [`X8-logit-small-stratum`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_logit_msm_w` | positive | its own rule | lower leg 0.8638 to 0.9013, shown 0.8638 to 0.9013 | [`X8-logit-small-stratum`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_sparse_treat_ate` | positive | its own rule | lower leg 0.9124 to 0.9426, shown 0.9124 to 0.9426 | [`F3-normal-reference`](../../roadmap.md#red-cell-owners) |
-| [kernel-smoothed dose-response CV-TMLE against npcausal ctseff](dose-response-npcausal.md) | paired | `linear_gaussian/dose_response[h=2,a=3.5]` | paired | unaccounted: failure accounting: worst case fails | difference -0.000282 to 0.000563 within 0.0045, RMSE ratio bound 1.0487 vs 1.1000, coverage difference bound -0.0038 vs -0.0250, calibration excess bound 0.0447 vs 0.0500, resolution 0.0165, failures 6 of 4800 (worst case fails) | [`X93-failure-worst-case`](../../roadmap.md#red-cell-owners) |
 | [ordinary point modified treatment policies](point-modified-treatment-policies.md) | property | `interval_calibration/halve__correctly_specified` | positive | its own rule | coverage 0.9485 to 0.9713, SE ratio 1.0017 to 1.0886, empirical efficiency ratio 0.9202 to 1.0000, reported efficiency ratio 1.0003 to 1.0033 | [`mtp-point-calibration`](../../roadmap.md#red-cell-owners) |
 | [A point additive shift with a learned density](point-shift-learned-density.md) | truth | `cleverly-point-shift-learned-density/shift_law/in_sample_learned: ate_policy[+1.0 uncapped vs current practice]` | cleverly-point-shift-learned-density | its truth gate | bias -0.0023 to 0.0013, coverage 0.8967, SE ratio 0.8025 | [`X121-learned-density-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [ordinary weighted end-of-study longitudinal TMLE](ordinary-weighted-end-of-study-longitudinal-tmle.md) | property | `interval_calibration/static__correctly_specified` | positive | its own rule | coverage 0.9241 to 0.9499, SE ratio 0.9263 to 0.9985, empirical efficiency ratio 0.9855 to 1.0615, reported efficiency ratio 0.9783 to 0.9899 | [`RM18-ordinary-weighted`](../../roadmap.md#red-cell-owners) |
@@ -749,9 +744,10 @@ same text as the "measured" column of its study page.
 | [outcome-adaptive per-arm C-TMLE with strata and missing data (point estimates)](outcome-adaptive-per-arm-c-tmle-strata-missing.md) | property | `root_n_and_efficiency/n_8000` | positive | its own rule | bias 0.000447, coverage 0.8949 to 0.9449, SE ratio 0.8812 | [`F19`](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) |
 | [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified` | positive | its own rule | coverage 0.9556 to 0.9657, SE ratio 1.0332 to 1.0723, failures 32 of 10000 (complete case fails) | [`X26-plugin-conservative`](../../roadmap.md#red-cell-owners) |
 | [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/multinomial_logistic_crossfit_att_2v0_lower__correctly_specified` | positive | failure accounting: worst case fails | coverage 0.9568 to 0.9667, SE ratio 1.0288 to 1.0683, failures 32 of 10000 (worst case fails) | [`X26-refusal-limited`](../../roadmap.md#red-cell-owners) |
-| [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=2.32]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0068 to 0.0051, coverage 0.9500, SE ratio 1.0506 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
-| [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=1.12]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0018 to 0.0083, coverage 0.9400, SE ratio 1.0131 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
-| [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=2.32]` | cleverly-refute-continuous-survival | its truth gate | bias 0.0014 to 0.0129, coverage 0.9600, SE ratio 1.0350 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
+| [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=1.12]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0042 to 0.0078, coverage 0.9500, SE ratio 0.9862 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
+| [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=2.32]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0068 to 0.0052, coverage 0.9650, SE ratio 1.0487 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
+| [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=1.12]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0020 to 0.0082, coverage 0.9450, SE ratio 1.0111 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
+| [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=2.32]` | cleverly-refute-continuous-survival | its truth gate | bias 0.0013 to 0.0129, coverage 0.9600, SE ratio 1.0301 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
 | [default simultaneous bands across shipped fit shapes](default-simultaneous-bands.md) | property | `simultaneous_coverage/categorical_ltmle__simultaneous_band` | positive | its own rule | joint coverage 0.9191 to 0.9458 | [`band-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [default simultaneous bands across shipped fit shapes](default-simultaneous-bands.md) | property | `simultaneous_coverage/cde_z0__simultaneous_band` | positive | its own rule | joint coverage 0.9119 to 0.9397 | [`band-finite-sample`](../../roadmap.md#red-cell-owners) |
 | [full-refit bootstrap and derived contrasts](full-refit-bootstrap-and-derived-contrasts.md) | property | `interval_calibration/boot_ate_clustered__correctly_specified` | positive | its own rule | coverage 0.9123 to 0.9342, SE ratio 0.9496 to 1.0065 | [`X20-bootstrap`](../../roadmap.md#red-cell-owners) |
@@ -770,6 +766,7 @@ row. A move to `gated` is a separate registry decision.
 | --- | --- | --- |
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | 19 | 0 |
 | [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | 59 | 0 |
+| [clustered in-sample TMLE on the normal reference at 40 to 100 clusters](clustered-in-sample-tmle.md) | 93 | 0 |
 | [clustered cross-fitted end-of-study longitudinal TMLE](clustered-cross-fitted-longitudinal-tmle.md) | 25 | 0 |
 | [cross-fitted clustered longitudinal TMLE on a t reference at few clusters](few-cluster-cross-fitted-longitudinal-tmle.md) | 13 | 0 |
 | [repeated point-treatment cross-fitted TMLE](repeated-cross-fitting.md) | 32 | 0 |
@@ -790,6 +787,7 @@ row. A move to `gated` is a separate registry decision.
 | [Patience on the cross-validated C-TMLE path](option-patience.md) | 7 | 0 |
 | [Binding isotonic projection of a survival curve](isotonic-binding.md) | 6 | 0 |
 | [Asymmetric Wald intervals](asymmetric-wald-intervals.md) | 13 | 0 |
+| [kernel-smoothed dose-response CV-TMLE against npcausal ctseff](dose-response-npcausal.md) | 18 | 0 |
 | [ordinary continuous modified treatment policies](continuous-modified-treatment-policies.md) | 36 | 0 |
 | [ordinary known stochastic categorical longitudinal TMLE](stochastic-categorical-longitudinal-tmle.md) | 45 | 0 |
 | [vector modified treatment policies](vector-modified-treatment-policies.md) | 96 | 0 |

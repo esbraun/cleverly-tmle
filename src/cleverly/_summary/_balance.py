@@ -16,11 +16,12 @@ from ._render import count_text, number_text, pvalue_text
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from collections.abc import Mapping
 
-    from ..sensitivity.balance import CovariateBalance
+    from ..sensitivity.balance import BalanceRow, CovariateBalance
 
 __all__ = [
     "balance_summary",
     "cannot_show_text",
+    "descriptive_bands",
     "descriptive_text",
     "family_text",
     "finding_texts",
@@ -87,6 +88,24 @@ def descriptive_text(balance: CovariateBalance) -> str:
     )
 
 
+def descriptive_bands(balance: CovariateBalance) -> bool:
+    """Whether a table's bands are a survey design's descriptive ones.
+
+    Parameters
+    ----------
+    balance : CovariateBalance
+        The balance.
+
+    Returns
+    -------
+    bool
+        ``True`` when no row of the table can be a finding.
+    """
+    from ..sensitivity._balance_bands import DESIGN_BAND_FORMS
+
+    return DESIGN_BAND_FORMS.get(str(balance.reference)) == "descriptive"
+
+
 def family_text(balance: CovariateBalance) -> str | None:
     """The family rule of a table with bands, or ``None`` without bands.
 
@@ -103,7 +122,12 @@ def family_text(balance: CovariateBalance) -> str | None:
     if balance.reference is None or not balance.family_size:
         return None
     alpha = 0.05 / balance.family_size
-    return vocabulary.NOTE_TEXTS["balance_family"].format(
+    template = (
+        vocabulary.BALANCE_FAMILY_DESCRIPTIVE
+        if descriptive_bands(balance)
+        else vocabulary.NOTE_TEXTS["balance_family"]
+    )
+    return template.format(
         alpha=f"{alpha:.2g}", family=balance.family_size, level=balance.band_level
     )
 
@@ -124,6 +148,8 @@ def reference_text(balance: CovariateBalance) -> str | None:
     if balance.reference is None:
         return None
     texts = vocabulary.BALANCE_REFERENCE_TEXTS
+    if balance.reference == "replicate_t":
+        return texts["replicate_t"].format(df=balance.df)
     if balance.reference != "randomization":
         return texts[balance.reference]
     text = texts["randomization"].format(
@@ -323,7 +349,9 @@ def balance_summary(balance: CovariateBalance, detail: str) -> Summary:
         header.append(
             (
                 vocabulary.BALANCE_FINDINGS,
-                f"{len(balance.findings)} of {count_text(balance.family_size)}",
+                vocabulary.BALANCE_FINDINGS_DESCRIPTIVE
+                if descriptive_bands(balance)
+                else f"{len(balance.findings)} of {count_text(balance.family_size)}",
             )
         )
     columns = vocabulary.BALANCE_BAND_COLUMNS if tested else vocabulary.BALANCE_COLUMNS
@@ -372,7 +400,11 @@ def balance_summary(balance: CovariateBalance, detail: str) -> Summary:
         reading = readings["balanced"].format(
             before=before, after=after, total=len(balance.rows), threshold=f"{threshold:g}"
         )
-    if tested:
+    if tested and descriptive_bands(balance):
+        reading += vocabulary.BALANCE_DESCRIPTIVE_READING.format(
+            outside=sum(_outside(row) for row in balance.rows), family=balance.family_size
+        )
+    elif tested:
         reading += vocabulary.BALANCE_TESTED_READING.format(
             findings=len(balance.findings), family=balance.family_size
         )
@@ -437,3 +469,11 @@ def balance_summary(balance: CovariateBalance, detail: str) -> Summary:
         reading=reading,
         sections=sections,
     )
+
+
+def _outside(row: BalanceRow) -> bool:
+    """Whether a row's finite difference lies strictly outside its finite band."""
+    low, high, value = row.smd_null_low, row.smd_null_high, row.smd_weighted
+    if not (math.isfinite(value) and math.isfinite(low) and math.isfinite(high)):
+        return False
+    return bool(value < low or value > high)

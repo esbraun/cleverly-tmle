@@ -1038,14 +1038,18 @@ class TestTheRefusals:
         assert str(caught.value) == R_F2.format(treatment="A", arm=1, where="training fold 1")
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
-    def test_r_f2_in_sample_names_the_training_sample(self) -> None:
+    def test_an_arm_without_a_respondent_in_sample_is_unidentified(self) -> None:
+        """A whole-sample empty arm meets the identification refusal (X152-F4) before R_F2,
+        whose remedy (fewer folds, or a pooled outcome learner) cannot identify the arm."""
         frame = with_missing_outcome(binary_frame(n=200, seed=3))
         treated = (frame["A"] == 1.0).to_numpy()
         frame.loc[treated, "Delta"] = 0.0
         frame.loc[treated, "Y"] = np.nan
         with pytest.raises(DataError) as caught:
             fit_tmle(frame, delta="Delta")
-        assert str(caught.value) == R_F2.format(treatment="A", arm=1, where="the training sample")
+        message = str(caught.value)
+        assert "the fit reads E(Y | A = 1, W) among respondents" in message
+        assert "none with an observed outcome" in message
 
     @pytest.mark.parametrize(
         "make",

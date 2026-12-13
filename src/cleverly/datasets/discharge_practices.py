@@ -67,6 +67,7 @@ from .._typing import Backend, FloatArray
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = [
     "PRACTICES",
@@ -276,6 +277,7 @@ def make_discharge_practices(
     age
     prior_utilization
     """
+    n = check_size(n)
     rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
     w = rng.normal(size=(n, len(COVARIATES)))
     practices: dict[str, FloatArray] = {}

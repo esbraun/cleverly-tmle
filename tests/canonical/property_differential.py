@@ -158,7 +158,9 @@ KINDS = (*property_failures.PERTURBATIONS, *property_failures.binding_perturbati
 #: of them, and the cases of one ``xdist_group`` run on one worker.  A subject of a million rows
 #: and a thousand kinds held in one group would run for hours on one core, so its kinds are
 #: split into :func:`shards` groups instead, each kind in the group :func:`shard_of` names.
-#: One group of this size takes about two minutes on a CI core.
+#: One group of this size takes about two minutes on a CI core.  A subject whose kinds cost
+#: more per row than that (its summary reads many small cells) declares
+#: ``DIFFERENTIAL_COST_FACTOR``, the measured ratio, and :func:`estimated_cost` scales by it.
 SHARD_COST = 25_000_000
 
 #: The CI job splits the worker groups into parts, one runner each: ``i/N`` runs part ``i`` of
@@ -201,7 +203,8 @@ def kind_count(subject: str) -> int:
 
 @functools.cache
 def estimated_cost(subject: str) -> int:
-    """A subject's estimated work, in committed rows times :func:`kind_count`.
+    """A subject's estimated work, in committed rows times :func:`kind_count`, times the
+    subject module's ``DIFFERENTIAL_COST_FACTOR`` when it declares one.
 
     Parameters
     ----------
@@ -214,7 +217,9 @@ def estimated_cost(subject: str) -> int:
         At least one.
     """
     if _declares_subset(subject):
-        return max(1, len(subject_rows(subject)) * kind_count(subject))
+        module, _ = subject_of(subject)
+        factor = getattr(module, "DIFFERENTIAL_COST_FACTOR", 1)
+        return max(1, len(subject_rows(subject)) * kind_count(subject) * factor)
     if subject in SYNTHETIC_MODULES:
         return len(KINDS)
     path = _STUDIES[subject].artifact("property-replicates.parquet")

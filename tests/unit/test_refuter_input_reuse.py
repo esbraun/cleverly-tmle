@@ -199,7 +199,7 @@ def test_g5b_a_structural_continuous_control_names_its_regression_learner() -> N
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
         regression_learner=LinearRegression(),
-        n_folds=2,
+        n_folds=5,
         random_state=0,
         simultaneous=False,
     )

@@ -662,7 +662,7 @@ def question_text(effect: IdentifiedEffect) -> str:
             A=treatment,
             Y=functional.outcome,
             Z=functional.intermediate_name or "the held variable",
-            z=f"{functional.intermediate:g}",
+            z=functional.intermediate_text,
         )
     phrase = vocabulary.QUESTION_PHRASES.get(functional.target)
     if functional.longitudinal or functional.axis != "arm" or phrase is None:
@@ -1402,6 +1402,13 @@ def _why_lines(plan: PlannedFits) -> tuple[str, ...]:
     return tuple(f"{', '.join(names)}: {why}" for why, names in roles.items())
 
 
+def _count_range(low: int, high: int) -> str:
+    """``low to high``, or the one count when they agree."""
+    if low == high:
+        return count_text(low)
+    return vocabulary.PLANNED_RANGE.format(low=count_text(low), high=count_text(high))
+
+
 def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
     """The summary of the learner fits an ``estimate`` call would make.
 
@@ -1462,6 +1469,39 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
             title=vocabulary.PLANNED_CANDIDATES_TITLE,
         ),
     ]
+    if plan.search_work:
+        search_rows: list[tuple[Cell, Cell]] = []
+        for work in plan.search_work:
+            search = work.name
+            search_rows.append(
+                (
+                    Cell(search, vocabulary.PLANNED_SEARCH_PAIRS.format(search=search)),
+                    Cell(work.pairs, count_text(work.pairs)),
+                )
+            )
+            search_rows.append(
+                (
+                    Cell(search, vocabulary.PLANNED_SEARCH_SOLVES.format(search=search)),
+                    Cell(work.solves, _count_range(*work.solves)),
+                )
+            )
+            search_rows.extend(
+                (
+                    Cell(
+                        name,
+                        vocabulary.PLANNED_SEARCH_FITS.format(search=search, mechanism=name),
+                    ),
+                    Cell((low, high), _count_range(low, high)),
+                )
+                for name, low, high in work.mechanism_fits
+            )
+        tables.append(
+            SummaryTable(
+                vocabulary.PLANNED_SEARCH_COLUMNS,
+                tuple(search_rows),
+                title=vocabulary.PLANNED_SEARCH_TITLE,
+            )
+        )
     sections = []
     if detail == "full":
         sections.append(

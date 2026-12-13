@@ -44,6 +44,7 @@ import numpy as np
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = ["make_population_impact", "population_impact_truth"]
 
@@ -209,6 +210,7 @@ def make_population_impact(
     >>> bool(frame["top_box"].isna().equals(frame["responded"] == 0))
     True
     """
+    n = check_size(n)
     rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
     w = rng.normal(size=(n, len(COVARIATES)))
     a = rng.binomial(1, propensity(w)).astype(float)

@@ -92,7 +92,9 @@ def _draw(n: int = 400, *, classes: int = 2) -> tuple[np.ndarray, np.ndarray]:
 
 def _saga(random_state: Any = None) -> LogisticRegressionCV:
     """A candidate whose fit draws its sample order from ``random_state``."""
-    return LogisticRegressionCV(solver="saga", penalty="l1", max_iter=50, random_state=random_state)
+    return LogisticRegressionCV(
+        solver="saga", l1_ratios=(1.0,), max_iter=50, random_state=random_state
+    )
 
 
 def _probabilities(learner: Any, x: np.ndarray, y: np.ndarray) -> np.ndarray:

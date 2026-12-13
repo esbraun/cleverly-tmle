@@ -27,10 +27,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.linear_model import LinearRegression
 
 from ..data.validate import MIN_OBSERVATIONS
 from ..exceptions import CapabilityError, RefusalReason
+from ..learners._sklearn_logistic import logistic_regression
 from .outcome_processes import GaussianAdjustmentOutcome, standardized_sum
 
 #: The largest number of histories per support point that the truth enumerates. A law with
@@ -94,7 +95,7 @@ class _Logistic:
         rate = float(np.mean(values)) if values.size else 0.0
         if values.size == 0 or rate in (0.0, 1.0):
             return cls(np.zeros(design.shape[1]), 0.0, constant=rate)
-        model = LogisticRegression(C=1e4, max_iter=5000).fit(design, values.astype(int))
+        model = logistic_regression(C=1e4, max_iter=5000).fit(design, values.astype(int))
         return cls(np.asarray(model.coef_[0], dtype=float), float(model.intercept_[0]))
 
     def probability(self, design: np.ndarray) -> np.ndarray:
@@ -225,7 +226,9 @@ class LongitudinalPlasmodeLaw:
             else:
                 censoring.append(None)
         flat = np.column_stack(blocks) if any(b.shape[1] for b in blocks) else np.zeros((data.n, 0))
-        bounds = getattr(result.estimator, "g_bounds", None)
+        # The pair the fit ran at: ``result.config`` records ``g_bounds="auto"`` resolved
+        # at the fit's effective size, where the estimator keeps the unresolved spec.
+        bounds = getattr(getattr(result, "config", None), "g_bounds", None)
         lower = 0.0 if bounds is None else float(bounds[0])
         return cls(
             support=data,

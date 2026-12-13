@@ -905,7 +905,7 @@ class ByBaseline(BaseEstimator):
     """``base`` fitted on the default treatment design's baseline interaction.
 
     The engine's default treatment library fits on ``by_baseline(X, b)``; ``b`` is read here from
-    the visit count, the design's second-to-last column, which stays there when
+    the first-visit indicator, the design's last column, which stays there when
     :class:`OmitColumn` drops :data:`TREATMENT_L` first.
 
     Parameters
@@ -920,7 +920,7 @@ class ByBaseline(BaseEstimator):
     @staticmethod
     def _design(X: Any) -> np.ndarray:
         X = np.asarray(X, dtype=float)
-        return by_baseline(X, X[:, -2] == 0)
+        return by_baseline(X, X[:, -1] == 1)
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> ByBaseline:
         self.model_ = clone(self.base)

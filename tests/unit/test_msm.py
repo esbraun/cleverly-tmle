@@ -194,7 +194,7 @@ class TestEvaluate:
         data = CausalData.from_frame(
             frame, outcome="Y", treatment="A", covariates=["W1"], treatment_kind="continuous"
         )
-        with pytest.raises(DataError, match="integration grid"):
+        with pytest.raises(DataError, match="declared dose range"):
             MSMSet.evaluate(constant_design(), data)
 
     def test_continuous_quadrature_and_observed_design_are_exact(self) -> None:
@@ -207,7 +207,18 @@ class TestEvaluate:
         )
         evaluated = MSMSet.evaluate(MSM.linear(doses=(-1.0, 0.0, 2.0)), data)
         assert evaluated.continuous
-        np.testing.assert_allclose(evaluated.weights[0], (0.5, 1.5, 1.0))
+        # The coarse arms carry a composite Gauss-Legendre rule for Lebesgue measure on
+        # [-1, 2]: it integrates a cubic exactly; the doubled rule rides along with weight 0.
+        doses = np.asarray(evaluated.dose_values)
+        coarse = doses[: evaluated.coarse]
+        mass = evaluated.coarse_weights[0]
+        assert coarse.min() > -1.0 and coarse.max() < 2.0
+        np.testing.assert_allclose(mass.sum(), 3.0, rtol=1e-12)
+        np.testing.assert_allclose(mass @ coarse**3, (2.0**4 - 1.0) / 4, rtol=1e-12)
+        assert evaluated.fine_weights is not None
+        np.testing.assert_array_equal(evaluated.weights[:, evaluated.coarse :], 0.0)
+        fine = doses[evaluated.coarse :]
+        np.testing.assert_allclose(evaluated.fine_weights[0] @ fine**7, (2.0**8 - 1.0) / 8)
         np.testing.assert_allclose(evaluated.clever_weights, 1.0)
         assert evaluated.observed_design is not None
         np.testing.assert_allclose(evaluated.observed_design[:, 1], data.treatment)

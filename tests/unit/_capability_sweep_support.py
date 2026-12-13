@@ -1846,7 +1846,7 @@ def fit_curve_without_fit() -> Any:
 
 
 def fit_snmm() -> Any:
-    """A two-node structural nested mean model of ``make_longitudinal(300, 0)``, two folds."""
+    """A two-node structural nested mean model of ``make_longitudinal(300, 0)``, five folds."""
     from cleverly.learners import GLM
     from cleverly.longitudinal import StructuralNestedMean
 
@@ -1857,7 +1857,7 @@ def fit_snmm() -> Any:
             {"always": 1, "never": 0},
             outcome_learner=GLM(family="binomial"),
             treatment_learner=GLM(family="binomial"),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(
             frame,
@@ -2352,8 +2352,11 @@ def fit_policy_means() -> Any:
 def fit_natural_course_study() -> Any:
     """A study fit of the complete-outcome natural-course mean, which reports ``ey_obs`` alone.
 
-    The fit is arm-indexed, and it reports no arm-indexed mean and no linear contrast, so the
-    ``bound_parameters`` rule is the first omitted-variable rule that refuses it. The
+    The mean reads the observed law alone, so the fit runs no learner (X152-F1): the rows that
+    read a nuisance are not applicable, and ``marginal_bounds`` is unavailable because no
+    treatment mechanism was fitted. The fit is arm-indexed, and it reports no arm-indexed mean
+    and no linear contrast, so the ``bound_parameters`` rule is the first omitted-variable rule
+    that refuses it. The
     ``natural_course`` kind has missing outcomes, so the response rule refuses it first.
     Given the estimand, its ``refute`` row defers on ``tests=`` as that kind's does. The bare
     ``simulated_confounding`` row reads unavailable, because no reported name runs. The
@@ -3394,7 +3397,7 @@ def fit_continuous_longitudinal() -> Any:
         warnings.simplefilter("ignore")
         return ContinuousLongitudinalTMLE(
             [8.0, 16.0],
-            regimes={"always": 1, "never": 0},
+            regimens={"always": 1, "never": 0},
             reference="never",
             cross_fit=False,
             hazard_library=cox,
@@ -3979,7 +3982,10 @@ KINDS: dict[str, Kind] = {
     ),
     # Two policy means of a dose: the g(W) truncation axis is refused (policy_ratio).
     "policy_means": _kind(fit_policy_means, *_READ, "refute"),
-    "natural_course_study": _kind(fit_natural_course_study, "marginal_bounds", *_LIVE),
+    # The learner-free natural-course mean (X152-F1): it fits no nuisance, so the rows that
+    # read a propensity, a regression or a truncation bound are refused; its score and refit
+    # rows run.
+    "natural_course_study": _kind(fit_natural_course_study, "score_equations", "refute"),
     # Each reconfigured estimator keeps its cached nuisances, so every row but a refit runs.
     "reconfigured_stratified": _kind(
         reconfigured_stratified,

@@ -465,6 +465,32 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "(21:10 UTC the same day)",
         reseed={"small-sample-wald": _run("small_sample_wald", "34ed36672fb2")},
     ),
+    2026120901: SharedRoot(
+        _holders(
+            _study("inverse-weight-calibration-families", *SEED),
+            _module(f"{PILOT}snmm_cell_floor", "TUNE_SEED"),
+        ),
+        "legacy: inverse-weight-calibration-families (2026-12-10) declared the SNMM cell-floor "
+        "study's tuning root (2026-12-09) as its seed",
+        reseed={
+            "inverse-weight-calibration-families": _run(
+                "inverse_weight_calibration_families", "7f60fe2863cb"
+            )
+        },
+    ),
+    2026120902: SharedRoot(
+        _holders(
+            _study("inverse-weight-calibration-families", *RESAMPLING),
+            _module(f"{PILOT}snmm_cell_floor", "PILOT_SEED"),
+        ),
+        "legacy: inverse-weight-calibration-families (2026-12-10) declared the SNMM cell-floor "
+        "study's pilot root (2026-12-09) as its resampling seed",
+        reseed={
+            "inverse-weight-calibration-families": _run(
+                "inverse_weight_calibration_families", "7f60fe2863cb"
+            )
+        },
+    ),
 }
 
 

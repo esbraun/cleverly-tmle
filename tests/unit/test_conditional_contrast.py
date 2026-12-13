@@ -1143,7 +1143,9 @@ def spied(learner: Any) -> Any:
         if isinstance(candidate, Pipeline):
             step, final = candidate.steps[-1]
             if hasattr(final, "Cs"):
-                final = clone(final).set_params(Cs=3, cv=2)
+                # scikit-learn 1.10 spells the grid ``alphas`` and refuses both at once.
+                grid = "alphas" if "alphas" in final.get_params() else "Cs"
+                final = clone(final).set_params(**{grid: 3, "cv": 2})
             candidate = Pipeline([*candidate.steps[:-1], (step, WeightSpy(final))])
         else:
             candidate = WeightSpy(clone(candidate).set_params(max_iter=10))

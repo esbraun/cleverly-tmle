@@ -95,11 +95,10 @@ def _cells(instrument: str) -> dict[str, CalibrationCell]:
 
 
 def test_the_committed_learners_are_the_study_estimators() -> None:
-    # cells.csv records each library member in turn; the same estimator, named whole, is what
-    # the registry rows cover, so the committed column and LEARNERS describe the same fits.
+    # cells.csv records the configuration's learner labels, each library named whole, which are
+    # what the registry rows cover, so the committed column and LEARNERS describe the same fits.
     estimator = study.estimator(0)
-    members = [repr(m) for m in (*estimator.hazard_library, *estimator.censoring_library)]
-    assert set(CELLS["learners"]) == {" | ".join([*members, "default"])}
+    assert set(CELLS["learners"]) == {" | ".join(LEARNERS)}
     assert (
         "hazard=[" + ", ".join(repr(m) for m in estimator.hazard_library) + "]",
         "censoring=[" + ", ".join(repr(m) for m in estimator.censoring_library) + "]",
@@ -224,7 +223,7 @@ def test_the_recorded_configuration_is_licensed_and_its_neighbours_are_not(
 
 
 def test_the_subset_row_states_its_measured_size() -> None:
-    assert "0.080 to 0.095" in _row("subset").sentence
+    assert "0.076 to 0.093" in _row("subset").sentence
     assert "0.045 to 0.055" in _row("placebo").sentence
 
 

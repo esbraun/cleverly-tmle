@@ -81,35 +81,38 @@ fails as declared. Cells named C are readings with no verdict; the docs quote th
 | `balance` | `C5__balance4` | diagnostic | L0, the package default learner library, 300 fits: any balance finding on W1, W2, W1*W2 and W1^2, information only | reported with no verdict | 2 of 300, rate 0.0067, two-sided 99% interval 0.000345 to 0.0305 | reported |
 | `inverse_weight` | `C1` | diagnostic | L1, L0 with a 0.8 W1 W2 interaction, a main-terms logistic learner (misspecified, slope near 1), 1,000 fits: the calibration-slope rule's propensity finding | reported with no verdict | 0 of 1,000, rate 0, two-sided 99% interval 0 to 0.0053 | reported |
 | `inverse_weight` | `C2` | diagnostic | L1, L0 with a 0.8 W1 W2 interaction, a main-terms logistic learner (misspecified, slope near 1), 1,000 fits: the unweighted residual D - s on the same groups at 0.05/4 | reported with no verdict | 956 of 1,000, rate 0.9560, two-sided 99% interval 0.9365 to 0.9710 | reported |
-| `inverse_weight` | `C3__member` | diagnostic | LH, L0 with 16 null covariates, a main-terms logistic on all 18, 1,000 fits: `propensity[1]` rejects at 0.05 | reported with no verdict | 34 of 1,000, rate 0.0340, two-sided 99% interval 0.0210 to 0.0516 | reported |
-| `inverse_weight` | `C3__rule` | diagnostic | LH, L0 with 16 null covariates, a main-terms logistic on all 18, 1,000 fits: any inverse-weight finding under the shipped rule | reported with no verdict | 12 of 1,000, rate 0.0120, two-sided 99% interval 0.0050 to 0.0240 | reported |
+| `inverse_weight` | `C3__member` | diagnostic | LH, L0 with 16 null covariates, a main-terms logistic on all 18, 1,000 fits: `propensity[1]` rejects at 0.05 | reported with no verdict | 30 of 1,000, rate 0.0300, two-sided 99% interval 0.0179 to 0.0468 | reported |
+| `inverse_weight` | `C3__rule` | diagnostic | LH, L0 with 16 null covariates, a main-terms logistic on all 18, 1,000 fits: any inverse-weight finding under the shipped rule | reported with no verdict | 14 of 1,000, rate 0.0140, two-sided 99% interval 0.0063 to 0.0267 | reported |
 | `inverse_weight` | `C3__slope` | diagnostic | LH, L0 with 16 null covariates, a main-terms logistic on all 18, 1,000 fits: any calibration-slope finding | reported with no verdict | 19 of 1,000, rate 0.0190, two-sided 99% interval 0.0097 to 0.0331 | reported |
-| `inverse_weight` | `C4` | diagnostic | L0, the oracle treatment learner, 16,000 fits: `propensity[1]` rejects at the member level 0.05/4 | reported with no verdict | 193 of 16,000, rate 0.0121, two-sided 99% interval 0.0100 to 0.0145 | reported |
-| `inverse_weight` | `C4__cluster` | diagnostic | LC, L0 with a cluster intercept of SD 2 in 200 clusters of 10, the oracle learner fitted with clusters, 40,000 fits: `propensity[1]` rejects at 0.05/4 under the clustered chi-square reference | reported with no verdict | 444 of 40,000, rate 0.0111, two-sided 99% interval 0.0098 to 0.0125 | reported |
-| `inverse_weight` | `C4__learned` | diagnostic | L0, a main-terms logistic treatment learner (correct), 2,000 fits: `propensity[1]` rejects at 0.05/4 under the redraw reference on a learned score | reported with no verdict | 2 of 2,000, rate 0.0010, two-sided 99% interval 0.000052 to 0.0046 | reported |
-| `inverse_weight` | `C5__rule` | diagnostic | L0, the package default learner library, 300 fits: any inverse-weight finding under the shipped rule, information only | reported with no verdict | 1 of 300, rate 0.0033, two-sided 99% interval 0.000017 to 0.0245 | reported |
+| `inverse_weight` | `C4` | diagnostic | L0, the oracle treatment learner, 16,000 fits: `propensity[1]` rejects at the member level 0.05/4 | reported with no verdict | 216 of 16,000, rate 0.0135, two-sided 99% interval 0.0113 to 0.0160 | reported |
+| `inverse_weight` | `C4__cluster` | diagnostic | LC, L0 with a cluster intercept of SD 2 in 200 clusters of 10, the oracle learner fitted with clusters, 40,000 fits: `propensity[1]` rejects at 0.05/4 under the clustered chi-square reference | reported with no verdict | 435 of 40,000, rate 0.0109, two-sided 99% interval 0.0096 to 0.0123 | reported |
+| `inverse_weight` | `C4__learned` | diagnostic | L0, a main-terms logistic treatment learner (correct), 2,000 fits: `propensity[1]` rejects at 0.05/4 under the redraw reference on a learned score | reported with no verdict | 3 of 2,000, rate 0.0015, two-sided 99% interval 0.000169 to 0.0055 | reported |
+| `inverse_weight` | `C5__rule` | diagnostic | L0, the package default learner library, 300 fits: any inverse-weight finding under the shipped rule, information only | reported with no verdict | 0 of 300, rate 0, two-sided 99% interval 0 to 0.0175 | reported |
 | `inverse_weight` | `D1` | positive | L1, L0 with a 0.8 W1 W2 interaction, a main-terms logistic learner (misspecified, slope near 1), 1,000 fits: any inverse-weight finding under the shipped rule, four members | rejection lower bound at or above 0.80 | 997 of 1,000, rate 0.9970, 99% lower bound 0.9900 | pass |
-| `inverse_weight` | `F1` | positive | L0, a main-terms logistic treatment learner (correct), 2,000 fits: any inverse-weight finding under the shipped rule, four members | rejection upper bound at or below 0.05 | 5 of 2,000, rate 0.0025, 99% upper bound 0.0065 | pass |
+| `inverse_weight` | `F1` | positive | L0, a main-terms logistic treatment learner (correct), 2,000 fits: any inverse-weight finding under the shipped rule, four members | rejection upper bound at or below 0.05 | 3 of 2,000, rate 0.0015, 99% upper bound 0.0050 | pass |
 | `inverse_weight` | `M1` | positive | L0, a main-terms logistic treatment learner (correct), 2,000 fits: control: the observed statistic weighs arm 1 by 1/(1 - s) while the redraw reference stays shipped; any finding of the mutated statistic | rejection lower bound at or above 0.80 | 2,000 of 2,000, rate 1, 99% lower bound 0.9977 | pass |
-| `inverse_weight` | `S1` | positive | L0, the oracle treatment learner, 16,000 fits: `propensity[1]` rejects at 0.05 under the redraw reference | rejection upper bound at or below 0.075 | 798 of 16,000, rate 0.0499, 99% upper bound 0.0540 | pass |
+| `inverse_weight` | `S1` | positive | L0, the oracle treatment learner, 16,000 fits: `propensity[1]` rejects at 0.05 under the redraw reference | rejection upper bound at or below 0.075 | 829 of 16,000, rate 0.0518, 99% upper bound 0.0560 | pass |
 | `inverse_weight` | `S1N` | positive | L1's oracle score at n = 100,000, the statistic alone, 40,000 draws: `propensity[1]` rejects at the member level 0.0125 under the large-call chi-square fallback | rejection upper bound at or below 0.01875 | 551 of 40,000, rate 0.0138, 99% upper bound 0.0152 | pass |
-| `inverse_weight` | `S2` | positive | L0, the oracle treatment learner, 16,000 fits: any inverse-weight finding under the shipped rule, four members | rejection upper bound at or below 0.05 | 264 of 16,000, rate 0.0165, 99% upper bound 0.0190 | pass |
-| `inverse_weight` | `S3` | positive | LC, L0 with a cluster intercept of SD 2 in 200 clusters of 10, the oracle learner fitted with clusters, 40,000 fits: `propensity[1]` rejects at 0.05 under the clustered chi-square reference | rejection upper bound at or below 0.075 | 1,893 of 40,000, rate 0.0473, 99% upper bound 0.0499 | pass |
+| `inverse_weight` | `S2` | positive | L0, the oracle treatment learner, 16,000 fits: any inverse-weight finding under the shipped rule, four members | rejection upper bound at or below 0.05 | 284 of 16,000, rate 0.0177, 99% upper bound 0.0203 | pass |
+| `inverse_weight` | `S3` | positive | LC, L0 with a cluster intercept of SD 2 in 200 clusters of 10, the oracle learner fitted with clusters, 40,000 fits: `propensity[1]` rejects at 0.05 under the clustered chi-square reference | rejection upper bound at or below 0.075 | 1,846 of 40,000, rate 0.0461, 99% upper bound 0.0486 | pass |
 | `inverse_weight` | `S3c` | positive | LC, L0 with a cluster intercept of SD 2 in 200 clusters of 10, the oracle learner fitted with clusters, 40,000 fits: control: the same statistic with the within-cluster cross term dropped rejects at 0.05 | rejection lower bound above 0.075 | 7,679 of 40,000, rate 0.1920, 99% lower bound 0.1874 | pass |
-| `inverse_weight` | `S4` | positive | LW, L0 with weights 1 + 1{W1 > 0}, the oracle learner, 3,200 fits: `propensity[1]` rejects at 0.05 under the weighted redraw reference | rejection upper bound at or below 0.075 | 168 of 3,200, rate 0.0525, 99% upper bound 0.0624 | pass |
+| `inverse_weight` | `S4` | positive | LW, L0 with weights 1 + 1{W1 > 0}, the oracle learner, 3,200 fits: `propensity[1]` rejects at 0.05 under the weighted redraw reference | rejection upper bound at or below 0.075 | 159 of 3,200, rate 0.0497, 99% upper bound 0.0594 | pass |
 <!-- /generated -->
 
 ## Result
 
-Every gated cell passed, and every control failed as declared.
+Every gated cell passed, and every control failed as declared. The committed run is a rerun on code that cuts
+each member's groups within its cross-fitting folds; every cross-fitted group's rates moved, the
+oracle groups' too, because their oracle learner's score is read as fitted, and none moved across
+a gate.
 
-On oracle scores, `propensity[1]` rejected at 0.05 in 0.0499 of L0 fits, 0.0473 of clustered LC
-fits and 0.0525 of weighted LW fits. The shipped four-member rule gave a finding on 0.0165 of L0
+On oracle scores, `propensity[1]` rejected at 0.05 in 0.0518 of L0 fits, 0.0462 of clustered LC
+fits and 0.0497 of weighted LW fits. The shipped four-member rule gave a finding on 0.0178 of L0
 oracle fits. The large-call fallback rejected at the member level 0.0125 in 0.0138 of 40,000 draws
 at $n = 10^5$, inside its ceiling, so calls above the work cap keep findings. Dropping the cross term
 of the clustered variance raised the rejection rate to 0.1920.
 
-On a correct main-terms logistic, the rule gave a finding on 0.0025 of fits, conservative as
+On a correct main-terms logistic, the rule gave a finding on 0.0015 of fits, conservative as
 expected on a fitted score. It detected L1's miscalibrated low-score weights on
 0.9970 of fits, where the calibration-slope rule gave no finding at all. The M1 mismatch was
 detected on every fit.
@@ -120,9 +123,9 @@ declared functions it rejected on 0.0260 of fits, conservative as expected on a 
 printed scale matched the SMD's spread (SE ratio 1.0141, 99% bootstrap interval 0.9997 to 1.0291). The
 declared $W_1 W_2$ row was a finding on 0.9110 of L2 fits, and the centring control failed on 0.9842.
 
-The default library's 300 fits, information only, gave an inverse-weight finding on 0.0033 and a
+The default library's 300 fits, information only, gave an inverse-weight finding on none and a
 balance finding on 0.0067 with the two functions declared. With 18 covariates the correct logistic
-gave a rule finding on 0.0120 of fits.
+gave a rule finding on 0.0140 of fits.
 
 ## Measured values
 
@@ -137,21 +140,21 @@ from the committed results and checked at the precision printed.
 | `independent_tests_passed` | 1 | of those, passing |
 | `paired_tests_total` | 0 | external comparisons declared |
 | `paired_tests_passed` | 0 | external comparisons passing |
-| `properties[inverse_weight/S1]:rejection_rate` | 0.0499 | `propensity[1]` size on L0 oracle scores |
-| `properties[inverse_weight/S2]:rejection_rate` | 0.0165 | the shipped rule's finding rate on L0 oracle scores |
-| `properties[inverse_weight/S3]:rejection_rate` | 0.0473 | `propensity[1]` size on clustered LC oracle scores |
+| `properties[inverse_weight/S1]:rejection_rate` | 0.0518 | `propensity[1]` size on L0 oracle scores |
+| `properties[inverse_weight/S2]:rejection_rate` | 0.0177 | the shipped rule's finding rate on L0 oracle scores |
+| `properties[inverse_weight/S3]:rejection_rate` | 0.0461 | `propensity[1]` size on clustered LC oracle scores |
 | `properties[inverse_weight/S3c]:rejection_rate` | 0.1920 | the same with the cross term dropped (control) |
-| `properties[inverse_weight/S4]:rejection_rate` | 0.0525 | `propensity[1]` size on weighted LW oracle scores |
+| `properties[inverse_weight/S4]:rejection_rate` | 0.0497 | `propensity[1]` size on weighted LW oracle scores |
 | `properties[inverse_weight/S1N]:rejection_rate` | 0.0138 | the large-call fallback's member-level rate at 0.0125 |
-| `properties[inverse_weight/F1]:rejection_rate` | 0.0025 | the shipped rule's finding rate on a correct logistic |
+| `properties[inverse_weight/F1]:rejection_rate` | 0.0015 | the shipped rule's finding rate on a correct logistic |
 | `properties[inverse_weight/M1]:rejection_rate` | 1 | detection of the M1 mismatch (control) |
 | `properties[inverse_weight/D1]:rejection_rate` | 0.9970 | detection on L1 |
 | `properties[inverse_weight/C1]:rejection_rate` | 0 | the slope rule's propensity finding rate on L1 |
-| `properties[inverse_weight/C3__member]:rejection_rate` | 0.0340 | `propensity[1]` rate at 0.05 with 18 covariates |
-| `properties[inverse_weight/C3__rule]:rejection_rate` | 0.0120 | the rule's finding rate with 18 covariates |
-| `properties[inverse_weight/C4__cluster]:rejection_rate` | 0.0111 | clustered member-level rate at 0.0125 |
-| `properties[inverse_weight/C4__learned]:rejection_rate` | 0.0010 | learned-score member-level rate at 0.0125 |
-| `properties[inverse_weight/C5__rule]:rejection_rate` | 0.0033 | the rule's finding rate under the default library |
+| `properties[inverse_weight/C3__member]:rejection_rate` | 0.0300 | `propensity[1]` rate at 0.05 with 18 covariates |
+| `properties[inverse_weight/C3__rule]:rejection_rate` | 0.0140 | the rule's finding rate with 18 covariates |
+| `properties[inverse_weight/C4__cluster]:rejection_rate` | 0.0109 | clustered member-level rate at 0.0125 |
+| `properties[inverse_weight/C4__learned]:rejection_rate` | 0.0015 | learned-score member-level rate at 0.0125 |
+| `properties[inverse_weight/C5__rule]:rejection_rate` | 0 | the rule's finding rate under the default library |
 | `properties[balance/B1]:se_ratio` | 1.0141 | mean null-form SE of W1's SMD over its SD |
 | `properties[balance/B2]:rejection_rate` | 0.0436 | balance size on L0 oracle scores |
 | `properties[balance/B2C__m2]:rejection_rate` | 0.0477 | clustered balance size on two rows |
@@ -198,11 +201,11 @@ from the committed results and checked at the precision printed.
 | Point binary treatments, a calibrated outcome report and these laws | The measured rates reach point `TMLE` fits of a binary treatment. The categorical, missingness and intermediate members, CV-TMLE, `CTMLE` and `DRTMLE` are covered by the unit witnesses, not by a measured rate |
 | A learned score's size is measured, not guaranteed | The redraw reference is exact for a fixed score. On an out-of-fold learned score it holds the score fixed, and its size is what F1, B2L and C4 measured on these laws |
 | Balance on finitely many functions is a necessary condition only | A calibrated weight can still be the wrong function of $W$, and a reading with no finding is not a pass |
-| Groups pool the folds | Opposite miscalibrations in two folds can cancel, and a coarsened score that is calibrated passes |
+| The moment sums over folds | Groups are cut within each fold, but the statistic sums the folds, so opposite miscalibrations in two folds can cancel, and a coarsened score that is calibrated passes |
 | Many covariates and flexible learners | A correct learner with many covariates relative to $n$ can fail the test, because its out-of-fold predictions are noisier than the law; C3 measured that with 18 covariates. A flexible learner's out-of-fold weights can fail the test and the bands on most fits of a law it could represent; on L0 the default library rarely did (C5), which is information about those weights, not a certified learner |
 | A learned score nearly balances its own terms | On learned scores the balance test is conservative on the functions the learner fits as terms and informative mainly on other functions; declare them with `functions=` |
 | Weighted fits | With weights the null variance is exact when the score is the propensity and approximate when the weights carry information about its error; S4 used oracle scores |
-| The longitudinal and remaining families | Parts B and C of [X132](../../roadmap.md#x132-inverse-weight-calibration-and-tested-balance); those fits refuse or omit the reading |
+| Other families | The [longitudinal study](inverse-weight-calibration-longitudinal.md) and the [families study](inverse-weight-calibration-families.md) measure the other fits; the measured rates here reach point fits only |
 
 ## Reproduction
 

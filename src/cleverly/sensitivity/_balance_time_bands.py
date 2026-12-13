@@ -39,7 +39,6 @@ from ._balance_bands import (
     BalanceLayout,
     Contrast,
     NullForm,
-    Reference,
     _drawn_treatments,
     band,
     band_rank,
@@ -58,7 +57,12 @@ from ._balance_bands import (
 if TYPE_CHECKING:
     from .balance_time import ExposureColumns, TimeBalanceRow, _Exposure
 
-__all__ = ["TimeBands", "exposure_stream", "minimum_expected", "time_bands"]
+__all__ = ["TimeBands", "TimeReference", "exposure_stream", "minimum_expected", "time_bands"]
+
+#: The references of a balance-over-time table: Part A's three, and ``"randomization_ipcw"``
+#: for a continuous-time survival fit, whose confounding rows are redrawn and whose joint and
+#: censoring rows read the normal reference in inverse-probability-of-censoring form.
+TimeReference = Literal["randomization", "normal_clustered", "normal_large", "randomization_ipcw"]
 
 #: The default draws per row of the family, as Part A: about 20 draws in each tail at the
 #: threshold.
@@ -262,7 +266,8 @@ class TimeBands:
     family : int
         ``m``: the score-eligible per-stratum rows of the call.
     reference : str or None
-        ``"randomization"``, ``"normal_clustered"``, ``"normal_large"``, or ``None``.
+        ``"randomization"``, ``"normal_clustered"``, ``"normal_large"``,
+        ``"randomization_ipcw"``, or ``None``.
     draws : int or None
         ``B`` under redraws.
     seed : int or None
@@ -279,7 +284,7 @@ class TimeBands:
     p: dict[int, float] = field(default_factory=dict)
     finding: dict[int, bool] = field(default_factory=dict)
     family: int = 0
-    reference: Reference | None = None
+    reference: TimeReference | None = None
     draws: int | None = None
     seed: int | None = None
     e_min: float | None = None
@@ -442,6 +447,7 @@ def time_bands(
     draws: int | None,
     seed_of: Callable[[], int],
     omitted: dict[int, str],
+    extra: tuple[int, Callable[[float], int]] | None = None,
 ) -> TimeBands:
     """The band columns of every per-stratum row with a null law.
 
@@ -462,6 +468,10 @@ def time_bands(
         Resolves the seed, called only when redraws run.
     omitted : dict of int to str
         Exposures (by position) that carry no band, with the reason.
+    extra : tuple or None
+        Rows banded outside this function that join the family: their candidate count, and a
+        function from ``e_min`` to how many of them are eligible (the continuous-time joint
+        and censoring rows, X132 plan C sec. 2.3).
 
     Returns
     -------
@@ -475,7 +485,9 @@ def time_bands(
     """
     sources, every, candidates = _sources(exposures, rows, base, cluster, omitted)
     notes: list[str] = []
-    e_min = minimum_expected(candidates) if candidates else None
+    more, eligible_more = extra if extra is not None else (0, lambda _: 0)
+    total = candidates + more
+    e_min = minimum_expected(total) if total else None
     small = 0
     layer_law: dict[int, FloatArray] = {}
     for source in sources:
@@ -490,6 +502,8 @@ def time_bands(
         small += int((layer.eligible & ~large).sum())
         layer.eligible = layer.eligible & large
     family = int(sum(int(layer.eligible.sum()) for layer, _ in every))
+    if e_min is not None:
+        family += int(eligible_more(e_min))
     if small:
         notes.append(f"{small} rows: {SMALL_STRATUM}, so left out of the family.")
     if draws is not None and draws > 0 and cluster is not None:
@@ -573,7 +587,7 @@ def _normal(
     sources: list[_Source],
     observed: dict[int, FloatArray],
     family: int,
-    reference: Reference,
+    reference: TimeReference,
 ) -> _Columns:
     out = _empty_columns()
     z = critical_value(family)
@@ -732,7 +746,7 @@ def _finish(
     family: int,
     e_min: float | None,
     notes: list[str],
-    reference: Reference,
+    reference: TimeReference,
 ) -> TimeBands:
     if reference != "randomization" and _NORMAL_FORM == "descriptive":
         # The normal reference over time prints the null-form SE alone (NORMAL_UNCALIBRATED).

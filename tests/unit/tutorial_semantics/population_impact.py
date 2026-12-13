@@ -237,8 +237,8 @@ def _check_estimates(namespace: dict[str, Any]) -> None:
 
 
 def _check_assessment(namespace: dict[str, Any]) -> None:
-    """Nothing needs attention, nothing is capped, and the direct-effect fit is thinner."""
-    assert tuple(namespace["assessment"].attention) == ()
+    """One chance flag on the response weights, nothing capped, the direct-effect fit thinner."""
+    _check_response_weights(namespace)
     assert tuple(namespace["direct_assessment"].attention) == ()
     support = namespace["support"]
     joint = namespace["joint"]
@@ -250,9 +250,57 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
     for name in ("propensity", "missingness", "outcome"):
         assert abs(namespace["models"][name]["calibration_slope"] - 1.0) < 0.1
     assert namespace["scores"].passed
-    assert not namespace["nuisance"].findings
     # The score check prints its largest ratio to the limit, rounded, never a raw residual.
     assert namespace["largest_ratio"] < 0.001 and namespace["shown_ratio"] == "below 0.001"
+
+
+def _check_response_weights(namespace: dict[str, Any]) -> None:
+    """The gain fit's one attention row: the response model's inverse weights.
+
+    "at chances of answering near 0.8", "the same test on the true chances does not flag" and
+    "The check tests six sets of weights at once": the law's response model is the logistic
+    model the fit uses (``population_impact.response_probability``), so the finding is a chance
+    flag of a correct model at the family level, and the oracle member on the true chances, cut
+    in the same folds and redrawn under the same reference, stays above that level.
+    """
+    from cleverly.validation._weight_calibration import member
+
+    assert namespace["attention"] == ("nuisance_models",)
+    gain_fit = namespace["gain_fit"]
+    reading = gain_fit.diagnostics.nuisance_models().weight_calibration
+    assert reading.family_size == 6 and reading.level == pytest.approx(0.05 / 6)
+    found = [test for test in reading.tests if test.finding]
+    assert [test.name for test in found] == ["missingness"]
+    assert found[0].p_value < reading.level and len(namespace["nuisance"].findings) == 1
+    worst = found[0].largest
+    assert worst is not None and 0.75 < worst.lower < worst.upper < 0.85
+
+    frame = namespace["frame"]
+    covariates = frame[["discharge_risk", "age", "prior_utilization"]].to_numpy(dtype=float)
+    offered = np.asarray(gain_fit.data.treatment, dtype=float)
+    true = np.where(
+        offered == 1.0,
+        law.response_probability(covariates, 1.0),
+        law.response_probability(covariates, 0.0),
+    )
+    lower = float(gain_fit.config.missingness_bound)
+    oracle = member(
+        "missingness",
+        "missingness",
+        "recorded",
+        "estimated",
+        np.asarray(gain_fit.data.observed, dtype=float),
+        true,
+        np.asarray(gain_fit.data.weights, dtype=float),
+        None,
+        bound=(lower, 1.0),
+        clipped=true < lower,
+        family=reading.family_size,
+        draws=reading.draws,
+        seed=reading.seed,
+        fold=np.asarray(gain_fit.nuisance.folds.assignment),
+    )
+    assert not oracle.finding and oracle.p_value > reading.level
 
 
 def _check_tilt(namespace: dict[str, Any]) -> None:

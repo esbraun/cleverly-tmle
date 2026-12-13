@@ -78,6 +78,7 @@ categorized API tables.
    cleverly.IncrementalMediation
    cleverly.estimators.MediationTMLE
    cleverly.msm.working_model_means
+   cleverly.msm.continuous_msm_memory
    cleverly.ConditionalContrast
    cleverly.bases.Modifiers
    cleverly.bases.Constant

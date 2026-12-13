@@ -32,7 +32,7 @@ is aliased with the intercept.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from itertools import combinations
 from typing import Literal
 
@@ -616,10 +616,37 @@ def _active_columns(design: FloatArray, weights: FloatArray) -> BoolArray:
     """
     rows = weights > 0
     root = np.sqrt(weights[rows])
-    matrix = design[rows] * root[:, None]
-    keep = np.zeros(design.shape[1], dtype=bool)
+    return _gram_schmidt_keep(design[rows] * root[:, None])
+
+
+def _active_columns_blocked(
+    blocks: Iterable[tuple[FloatArray, FloatArray]], n_columns: int
+) -> BoolArray:
+    """:func:`_active_columns` of a design held as row blocks, without stacking them.
+
+    ``blocks`` yields ``(design rows, weights)``.  Rows of weight at most zero are dropped
+    before the square root, as :func:`_active_columns` drops them.  The ``R`` factor of the
+    weighted design comes from a tall-skinny Householder QR (each block's ``R`` stacked under
+    the running one and re-factored), and the Gram-Schmidt loop of :func:`_active_columns`
+    runs on its columns.  ``R^T R`` is the weighted Gram matrix, so the loop reads the same
+    inner products; the decisions agree except within rounding of the ``1e-11`` relative
+    residual.  Memory is one block and ``O(n_columns^2)``.
+    """
+    running = np.zeros((0, n_columns))
+    for design, weights in blocks:
+        rows = weights > 0
+        if not rows.any():
+            continue
+        matrix = design[rows] * np.sqrt(weights[rows])[:, None]
+        running = np.linalg.qr(np.vstack([running, matrix]), mode="r")
+    return _gram_schmidt_keep(running)
+
+
+def _gram_schmidt_keep(matrix: FloatArray) -> BoolArray:
+    """The kept columns of the weighted Gram-Schmidt loop of :func:`_active_columns`."""
+    keep = np.zeros(matrix.shape[1], dtype=bool)
     basis: list[FloatArray] = []
-    for column in range(design.shape[1]):
+    for column in range(matrix.shape[1]):
         vector = matrix[:, column].copy()
         norm = float(np.linalg.norm(vector))
         if norm == 0.0:

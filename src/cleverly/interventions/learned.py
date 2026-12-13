@@ -91,8 +91,10 @@ __all__ = [
     "ep_rule_condition",
     "fold_rules",
     "freeze_learned_rule",
+    "frozen_data_refusal",
     "frozen_level_refusal",
     "frozen_rule_replay",
+    "frozen_rules_in_place",
     "has_comparator",
     "in_sample_learner_condition",
     "learned_rule_benchmark_refusal",
@@ -672,6 +674,15 @@ class FrozenLearnedRule(LearnedRule):
     folds : tuple of Folds
         The outer folds of each split, the columns of the matching ``fold_rules`` matrix.
         A refit picks the matrix whose folds equal its own.  Empty without ``fold_rules``.
+    source_fingerprint : str or None
+        The data fingerprint (:func:`~cleverly.provenance.data_fingerprint`) of the fit the
+        rules were frozen from, which :func:`freeze_learned_rule` records.  The rules are held
+        by row position, so a replay on data that fingerprint differently, such as the same
+        rows in another order, would give each row another row's rule; it refuses before any
+        learner (:func:`frozen_data_refusal`).  ``None`` binds the rule to no data: the rule of
+        selected rows (:meth:`rows`), and the replays that ``refute``,
+        ``simulated_confounding`` and ``benchmark`` build on the fit's own rows, in place,
+        with perturbed values.
     """
 
     treat: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int8), compare=False)
@@ -679,6 +690,7 @@ class FrozenLearnedRule(LearnedRule):
     intermediate_level: float | None = field(default=None, compare=False)
     fold_rules: tuple[np.ndarray, ...] | None = field(default=None, compare=False)
     folds: tuple[Folds, ...] = field(default=(), compare=False)
+    source_fingerprint: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -731,7 +743,9 @@ class FrozenLearnedRule(LearnedRule):
                 "a FrozenLearnedRule with fold_rules= replays the rows of the original fit in "
                 "place, because each matrix's columns are that fit's folds"
             )
-        return replace(self, treat=self.treat[np.asarray(rows, dtype=int)])
+        # The caller names each refit row's source row, so the positions are explicit and the
+        # rule binds to no data fingerprint.
+        return replace(self, treat=self.treat[np.asarray(rows, dtype=int)], source_fingerprint=None)
 
 
 def learned_rule_splits_refusal(
@@ -783,6 +797,74 @@ def learned_rule_splits_refusal(
 
 def freeze_learned_rule(result: Any, *, fold_rules: bool = False) -> FrozenLearnedRule:
     """Return the realized fold rules of a learned-rule fit, one value per row.
+
+    The rules are held by row position, so the rule records the fit's data fingerprint
+    (:func:`~cleverly.provenance.data_fingerprint`), and a replay
+    (``TMLE(learned_rule=freeze_learned_rule(result))``) on data that fingerprint
+    differently refuses before any learner (:func:`frozen_data_refusal`): the same rows in
+    another order would otherwise give each row another row's rule.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        A learned-rule fit of one split, or of any number of splits with ``fold_rules``.
+    fold_rules : bool
+        Also hold every fold's rule at every row of every split, with the folds of each, so
+        that a refit on those folds evaluates the fit's own report with its rules fixed.
+
+    Returns
+    -------
+    FrozenLearnedRule
+        The rule of :func:`frozen_rules_in_place`, with ``source_fingerprint`` set.
+
+    Raises
+    ------
+    CapabilityError
+        As :func:`frozen_rules_in_place`.
+    """
+    from ..provenance import data_fingerprint
+
+    rule = frozen_rules_in_place(result, fold_rules=fold_rules)
+    return replace(rule, source_fingerprint=data_fingerprint(result.data))
+
+
+def frozen_data_refusal(rule: LearnedRule | None, data: CausalData) -> DataError | None:
+    """Refuse a frozen-rule replay on data other than the fit's, or ``None``.
+
+    Parameters
+    ----------
+    rule : LearnedRule or None
+        The estimator's learned rule.
+    data : CausalData
+        The replay's prepared data.
+
+    Returns
+    -------
+    DataError or None
+        The error to raise when ``rule`` is a frozen rule bound to another data fingerprint.
+    """
+    if not isinstance(rule, FrozenLearnedRule) or rule.source_fingerprint is None:
+        return None
+    from ..provenance import data_fingerprint
+
+    if data_fingerprint(data) == rule.source_fingerprint:
+        return None
+    return DataError(
+        "this FrozenLearnedRule holds the rule of each row of the fit it was frozen from, by "
+        "row position, and the replay's data differ from that fit's (outcome, treatment or "
+        "covariates, or the same rows in another order). Each row would read another row's "
+        "rule. Replay it on the fit's own frame, in the fit's row order, or refit the learned "
+        "rule on these data."
+    )
+
+
+def frozen_rules_in_place(result: Any, *, fold_rules: bool = False) -> FrozenLearnedRule:
+    """Return the realized fold rules of a learned-rule fit, for a replay on its own rows.
+
+    The rule binds to no data fingerprint: ``refute``, ``simulated_confounding`` and
+    :func:`~cleverly.sensitivity.benchmark` replay it on the fit's own rows, in place, with
+    perturbed outcomes, covariates or columns, whose fingerprint differs by design.
+    :func:`freeze_learned_rule` is the same rule bound to the fit's data.
 
     Parameters
     ----------
@@ -1194,6 +1276,9 @@ class LearnedRuleRecord:
         The level ``z`` at which this result holds the intermediate, or ``None``.  Each
         fold's rule is the plug-in rule of the fold's outcome regression at
         :math:`(a, z)`: the best treatment given :math:`Z = z`, one rule per level.
+    intermediate_label : str or None
+        The held level as a value of the intermediate column, for display.
+        ``intermediate_level`` is its 0/1 code; the two differ on a column not coded 0/1.
     weighted : bool
         Whether the fit took observation weights (``weights=``), so that its target is the
         value on the population the weights describe.
@@ -1223,6 +1308,7 @@ class LearnedRuleRecord:
     estimand: str = "ey_learned_rule"
     intermediate_name: str | None = None
     intermediate_level: float | None = None
+    intermediate_label: str | None = None
     weighted: bool = False
     strata: tuple[str, ...] = ()
     known_regimes: tuple[str, ...] = ()
@@ -1284,12 +1370,18 @@ class LearnedRuleRecord:
             return self._describe_in_sample() + self._describe_level()
         return self._describe_scheme() + self._describe_level()
 
+    def _level_text(self) -> str:
+        """The held level as display text: the column value, else its 0/1 code."""
+        if self.intermediate_label is not None:
+            return self.intermediate_label
+        return f"{self.intermediate_level:g}"
+
     def _describe_level(self) -> str:
         """The sentence of a controlled-direct-effect fit's level (X11 (j)), or ``""``."""
         if self.intermediate_level is None:
             return ""
         name = self.intermediate_name or "Z"
-        level = f"{name} = {self.intermediate_level:g}"
+        level = f"{name} = {self._level_text()}"
         if self._frozen():
             return (
                 f" Every rule holds the intermediate at {level}, where the original fit "
@@ -1460,7 +1552,7 @@ class LearnedRuleRecord:
         best = "the arm with the best mean outcome for each unit"
         if self.intermediate_level is not None:
             name = self.intermediate_name or "Z"
-            level = f"{name} = {self.intermediate_level:g}"
+            level = f"{name} = {self._level_text()}"
             best = (
                 f"the arm with the best mean outcome for each unit with the intermediate held "
                 f"at {level}, the best treatment given {level} and not the best pair of "
@@ -2014,6 +2106,7 @@ def learned_rule_record(
     estimand: str = "ey_learned_rule",
     intermediate_name: str | None = None,
     intermediate_level: float | None = None,
+    intermediate_label: str | None = None,
     weighted: bool = False,
     strata: Sequence[str] = (),
     known_regimes: Sequence[str] = (),
@@ -2036,6 +2129,8 @@ def learned_rule_record(
         The intermediate column of a controlled-direct-effect fit, or ``None``.
     intermediate_level : float or None
         The level of the intermediate the result holds, or ``None`` (X11 (j)).
+    intermediate_label : str or None
+        The held level as a value of the intermediate column, for display.
     weighted : bool
         Whether the fit took observation weights.
     strata : sequence of str
@@ -2061,6 +2156,7 @@ def learned_rule_record(
         estimand=estimand,
         intermediate_name=intermediate_name if intermediate_level is not None else None,
         intermediate_level=None if intermediate_level is None else float(intermediate_level),
+        intermediate_label=intermediate_label if intermediate_level is not None else None,
         weighted=bool(weighted),
         strata=tuple(str(name) for name in strata),
         known_regimes=tuple(str(name) for name in known_regimes),
@@ -2140,7 +2236,7 @@ def has_comparator(estimator: Any) -> bool:
 
 
 def natural_course_intermediate_refusal(
-    intermediate_name: str, *, holder: str, level: float | None = None
+    intermediate_name: str, *, holder: str, level: Any = None
 ) -> Refusal:
     """The refusal of a natural course beside a learned rule that holds an intermediate.
 
@@ -2163,7 +2259,13 @@ def natural_course_intermediate_refusal(
     Refusal
         A ``different_estimand`` record.
     """
-    held = "at each level z" if level is None else f"at {level:g}"
+    held = (
+        "at each level z"
+        if level is None
+        else f"at {level:g}"
+        if isinstance(level, (int, float))
+        else f"at {level}"
+    )
     return Refusal(
         RefusalReason.DIFFERENT_ESTIMAND,
         f"{holder} holds {intermediate_name} {held} in the learned rule's value, and "
@@ -2909,7 +3011,6 @@ def learned_rule_scheme_refusal(estimator: Any, data: CausalData | None = None) 
         The refusal, or ``None``. The bootstrap row is an ``INFERENCE_GAP`` record, and
         the others are ``IMPLEMENTATION_GAP`` records.
     """
-    remedy = f"To estimate the learned-rule value, fit it with {LEARNED_RULE_CONFIGURATION}."
     if estimator.repeats != 1 and data is not None and data.cluster is not None:
         return _gap(
             f"the mean over {estimator.repeats} splits (repeats={estimator.repeats}) of a "
@@ -2922,10 +3023,13 @@ def learned_rule_scheme_refusal(estimator: Any, data: CausalData | None = None) 
             "X11",
         )
     if estimator.n_bootstrap:
-        # The remedy keeps the caller's target: a cross-fitted caller is named the
-        # configuration that fits, and an in-sample caller (X11 (a)) keeps its in-sample fit.
+        # The remedy keeps the caller's target and report: a cross-fitted caller keeps its
+        # folds and its report (stacked or fold-evaluated, both registered), and an in-sample
+        # caller (X11 (a)) keeps its in-sample fit. Only the bootstrap goes (X161-F4).
         alternative = (
-            f"{remedy} That fit reports the influence-curve interval."
+            "Keep this fit and set n_bootstrap=0 (Inference(n_bootstrap=0) on the method). "
+            "It reports the influence-curve interval under either report: the default stacked "
+            "report (cv_evaluation=False) or the fold-evaluated one (cv_evaluation=True)."
             if estimator.cross_fit
             else "Fit the value of the full-sample rule with n_bootstrap=0 "
             "(Inference(n_bootstrap=0) on the method), which reports its influence-curve "
@@ -2933,9 +3037,9 @@ def learned_rule_scheme_refusal(estimator: Any, data: CausalData | None = None) 
         )
         return Refusal(
             RefusalReason.INFERENCE_GAP,
-            "the learned-rule value refuses the full-refit bootstrap (n_bootstrap=0). Each "
-            "resample relearns the rules, so each draw has a different target "
-            f"({_F27}).",
+            f"the learned-rule value refuses the full-refit bootstrap "
+            f"(n_bootstrap={estimator.n_bootstrap}). Each resample relearns the rules, so each "
+            f"draw has a different target ({_F27}).",
             alternative=alternative,
             roadmap="F27",
         )
@@ -3136,6 +3240,9 @@ def refuse_learned_rule_composition(
     if estimator is not None:
         rule = estimator.learned_rule
         optimal = optimal_rule_requested(estimator)
+    mismatch = frozen_data_refusal(rule, data)
+    if mismatch is not None:
+        raise mismatch
     if refusal is None:
         natural = estimator is not None and natural_course_of(estimator) is not None
         refusal = _data_refusal(data, rule, optimal=optimal, natural_course=natural)

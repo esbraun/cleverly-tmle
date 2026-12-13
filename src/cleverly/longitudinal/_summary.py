@@ -1066,16 +1066,17 @@ def _bound_target(result: LongitudinalResult) -> str:
 
 
 def _settings(result: LongitudinalResult) -> SummarySection:
-    from .estimator import DEFAULT_LTMLE_G_BOUNDS, NO_ISOTONIC_REPEAT_BANDS
+    from .estimator import NO_ISOTONIC_REPEAT_BANDS
 
     config = result.config
     data = result.data
     lines: list[str] = []
     if config.estimator not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         low, high = config.g_bounds
-        default = " (the default)" if config.g_bounds == DEFAULT_LTMLE_G_BOUNDS else ""
+        # "auto" names the rule, so a reader sees the pair was resolved at this sample size.
+        rule = "auto -> " if config.g_bounds_spec == "auto" else ""
         lines.append(
-            f"Probability limits [{low:.4g}, {high:.4g}]{default} on {_bound_target(result)}."
+            f"Probability limits {rule}[{low:.4g}, {high:.4g}] on {_bound_target(result)}."
         )
     if config.known_factors:
         lines.append(

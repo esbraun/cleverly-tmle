@@ -1204,6 +1204,24 @@ def arm_variance_share(weight: FloatArray, cluster: Any = None) -> float:
     return float(np.sum(squares) ** 2 / fourth)
 
 
+def _fold_centered_terms(curve: FloatArray, folds: Sequence[IntArray]) -> FloatArray:
+    r"""The terms whose uncentred sum of squares is the fold-centred variance times :math:`n^2`.
+
+    The fold-centred variance is :math:`V^{-1}\sum_v n_v^{-1}\sum_{i\in v}
+    (D_i-\bar D_v)^2/n`. Term :math:`i` of fold :math:`v` is
+    :math:`(D_i-\bar D_v)\sqrt{n/(V n_v)}`, so its df and acceleration read the deviations
+    the variance sums (X148-F11). As under the ``"centered"`` rule, the df takes no
+    deduction for the estimated fold means, about :math:`V/n` of the terms.
+    """
+    terms = np.zeros_like(curve)
+    n, n_folds = curve.size, len(folds)
+    for fold in folds:
+        index = np.asarray(fold)
+        piece = curve[index]
+        terms[index] = (piece - piece.mean()) * math.sqrt(n / (n_folds * index.size))
+    return terms
+
+
 def satterthwaite_df(curve: FloatArray, *, rows: Any = None, centered: bool = True) -> float:
     r"""The moment-matched degrees of freedom of the plug-in variance of an influence curve.
 
@@ -1636,6 +1654,12 @@ class ParameterEstimate:
         On a clustered estimate, the ``(n,)`` centring mass its cluster-robust variance reads
         (:func:`~cleverly.inference.influence_variance`): the weights, or the treated weights
         of an ATT. ``None`` reads one per row.
+    score_offset : float
+        The sample mean the curve carries by construction rather than through an unsolved
+        equation; :attr:`score` subtracts it. Zero except for a continuous dose's working-model
+        coefficients, whose curve reads the initial residual while the fluctuation solved its
+        score at the targeted one (:func:`msm_coefficients`). The ``"centered"`` rule, the only
+        one those coefficients use, takes the mean off the variance either way.
 
     Attributes
     ----------
@@ -1752,6 +1776,7 @@ class ParameterEstimate:
     leverage: LeverageCorrection | None = None
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
+    score_offset: float = 0.0
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -1786,10 +1811,10 @@ class ParameterEstimate:
         """The terms the small-sample quantities read, or ``None`` when they do not apply.
 
         ``None`` on a clustered estimate and when :attr:`variance` is not positive and finite.
-        Otherwise the curve, the rows where it is not 0, and whether to centre it there:
-        under the ``"centered"`` covariance rule and the fold-centred form of
-        :attr:`partition`. The ``"second_moment"`` and ``"fold_evaluated"`` rules read it
-        uncentred.
+        Otherwise the terms, the rows where the curve is not 0, and whether to centre the
+        terms there: under the ``"centered"`` covariance rule. The ``"second_moment"`` and
+        ``"fold_evaluated"`` rules read the curve uncentred, except that the fold-centred form
+        of :attr:`partition` reads the terms its variance sums (``_fold_centered_terms``).
         """
         if self.n_clusters < self.n:
             return None
@@ -1802,10 +1827,9 @@ class ParameterEstimate:
         if self.covariance_rule == "fold_evaluated":
             partition = self.partition
             if partition is not None and partition.form == "fold_centered":
-                # The adaptive TMLE's cv form keeps the df and acceleration it shipped with,
-                # centred once over all rows. Its variance centres within each fold, and
-                # reading the df the same way moves registered intervals (X148-F11).
-                return curve, rows, True
+                # The variance sums every row's deviation from its fold mean.
+                terms = _fold_centered_terms(curve, partition.folds)
+                return terms, np.ones(terms.size, dtype=bool), False
             return curve, rows, False
         return curve, rows, True
 
@@ -2611,12 +2635,14 @@ class ParameterEstimate:
 
     @property
     def score(self) -> float:
-        """Mean of the influence curve.
+        """Mean of the influence curve, less :attr:`score_offset`.
 
         Targeting is supposed to drive this to zero; :mod:`cleverly.validation.score`
-        compares it against the standard error to decide whether it did.
+        compares it against the standard error to decide whether it did.  The offset is the
+        part of the mean the curve carries by construction, so what is left is the equation
+        the fluctuation solved.
         """
-        return float(np.mean(self.influence_curve))
+        return float(np.mean(self.influence_curve)) - self.score_offset
 
     def with_bootstrap(self, summary: BootstrapSummary) -> ParameterEstimate:
         """Return a copy with bootstrap inference attached.
@@ -3460,6 +3486,7 @@ def make_estimate(
     refit: tuple[RefitCovariance, FloatArray, Sequence[int]] | None = None,
     partition: FoldPartition | None = None,
     centring: FloatArray | None = None,
+    score_offset: float = 0.0,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -3576,6 +3603,8 @@ def make_estimate(
         ``(n,)`` centring mass of each row, which the clustered variance's leverage reads
         (:func:`~cleverly.inference.influence_variance`): the weights, the treated weights of
         an ATT. ``None`` reads one per row.
+    score_offset : float, default=0.0
+        The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
 
     Returns
     -------
@@ -3751,6 +3780,7 @@ def make_estimate(
         switched=switched,
         partition=partition,
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
+        score_offset=float(score_offset),
     )
 
 
@@ -4033,6 +4063,8 @@ def median_estimates(
             [np.asarray(parts[int(index)].influence_curve, dtype=float) for index in central],
             axis=0,
         )
+        # The curve is the central draws' average, so its mean by construction is too.
+        score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
         variance = _median_adjusted_variance(points, [part.variance for part in parts])
         out[name] = ParameterEstimate(
             name=name,
@@ -4055,6 +4087,7 @@ def median_estimates(
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),
             rule_widened=any(part.rule_widened for part in parts),
+            score_offset=score_offset,
             # Every draw shares one replicate design, so the median carries the record and
             # its contrasts, covariance and band read the replicate operator.
             replicate=parts[0].replicate,
@@ -4072,6 +4105,20 @@ def _expect(submodel: Submodel, group: str) -> None:
     """
     if submodel.group != group:
         raise ValueError(f"expected the {group!r} submodel; got {submodel.group!r}")
+
+
+def _initial_residual(
+    outcome: FloatArray, initial: FloatArray, observed: BoolArray | None
+) -> FloatArray:
+    """``Y - Qbar`` at the observed rows from an initial fit's predictions, zero elsewhere."""
+    y = np.asarray(outcome, dtype=float).reshape(-1)
+    q = np.asarray(initial, dtype=float).reshape(-1)
+    if q.shape != y.shape:
+        raise ValueError(f"the initial predictions have shape {q.shape}; expected {y.shape}")
+    residual = y - q
+    if observed is None:
+        return residual
+    return np.where(np.asarray(observed, dtype=bool), residual, 0.0)
 
 
 def _residual(outcome: FloatArray, targeted: InitialFit, observed: BoolArray | None) -> FloatArray:
@@ -4097,6 +4144,10 @@ class ArmMean(NamedTuple):
 
     psi: float
     influence_curve: FloatArray
+    #: The curve's sample mean by construction, which
+    #: :attr:`ParameterEstimate.score_offset` carries; zero but for a continuous dose's
+    #: working-model coefficients (:func:`msm_coefficients`).
+    offset: float = 0.0
 
 
 def natural_course_mean(
@@ -4910,6 +4961,9 @@ def msm_coefficients(
     scaler: OutcomeScaler,
     observed: BoolArray | None = None,
     link: str = "identity",
+    *,
+    arms: Sequence[float] | None = None,
+    initial: FloatArray | None = None,
 ) -> dict[float, ArmMean]:
     r"""A working model's coefficients and their influence curves, keyed by coefficient.
 
@@ -4974,6 +5028,23 @@ def msm_coefficients(
         The working model's declared link, by name.  A *string* rather than a
         :class:`~cleverly.msm.Link`, for the same reason the arrays are passed plainly:
         this layer is written against what a saved result carries.
+    arms:
+        The targeted arms ``design`` is keyed by, in order, when it covers only some of
+        them: a continuous dose's coarse rule (:attr:`~cleverly.msm.MSMSet.coarse_arms`).
+        ``None`` means every targeted arm.
+    initial : FloatArray or None
+        A continuous dose's initial outcome regression at the observed dose, on the scaled
+        outcome, as the fluctuation started from it: out of fold when cross-fitted, and
+        bounded as the logistic solver bounds it.  Given, the curve's residual is
+        :math:`Y - \bar Q` rather than :math:`Y - \bar Q^*`, with the node term still at
+        :math:`\bar Q^*`.  That term's sample mean is not zero, because the fluctuation solved
+        its score at :math:`\bar Q^*`; the ``"centered"`` variance rule, the only one a working
+        model's coefficients use, takes it off.  The weighted fluctuation moves the observed rows by
+        :math:`\epsilon^\top h\varphi(A)`, which is :math:`O(1)` under a misspecified
+        :math:`\bar Q`, and the targeted residual it leaves runs the standard error short of
+        the replicate spread (``docs/technical-reference/msm-projections.md``).  ``None`` keeps
+        the targeted residual: the arm MSMs, whose clever covariate is bounded by the arm
+        positivity floor.
 
     Both arrays are passed plainly rather than as a
     :class:`~cleverly.msm.MSMSet`, on the same terms as ``regimes`` and ``policies``: the
@@ -4984,7 +5055,7 @@ def msm_coefficients(
     phi = np.asarray(design, dtype=float)
     h = np.asarray(model_weights, dtype=float)
     w = np.asarray(weights, dtype=float).reshape(-1)
-    levels = targeted.levels
+    levels = targeted.levels if arms is None else tuple(float(arm) for arm in arms)
     if phi.ndim != 3 or phi.shape[1] != len(levels):
         raise ValueError(
             f"the working model's design must have shape (n, {len(levels)}, p) for arms "
@@ -5000,7 +5071,10 @@ def msm_coefficients(
             f"the working model's weights must have shape {phi.shape[:2]}; got {h.shape}"
         )
 
-    residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+    if initial is None:
+        residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+    else:
+        residual = scaler.unscale_influence(_initial_residual(outcome, initial, observed))
     predictions = _raw_predictions(targeted, levels, scaler)
 
     spec = link_for(str(link))
@@ -5025,9 +5099,17 @@ def msm_coefficients(
     plugin = np.einsum("ijp,ij->ip", weighted_design, predictions - fitted)
     contribution = w[:, None] * (submodel.observed * residual[:, None] + plugin)
     influence = np.linalg.solve(fit.jacobian, contribution.T).T
+    # The part of the curve's mean that the initial residual puts there: the targeted
+    # residual's curve has mean zero once the fluctuation solved its score, so the score
+    # check reads the curve's mean less this, which is that equation (ParameterEstimate.score).
+    offsets = np.zeros(phi.shape[2], dtype=float)
+    if initial is not None:
+        targeted_residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+        shift = w[:, None] * submodel.observed * (residual - targeted_residual)[:, None]
+        offsets = np.linalg.solve(fit.jacobian, shift.mean(axis=0))
 
     return {
-        float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]))
+        float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]), float(offsets[j]))
         for j in range(phi.shape[2])
     }
 

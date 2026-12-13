@@ -788,7 +788,7 @@ class TestTheRefusals:
         assert caught.value.refusal.roadmap == "F33"
         assert NeverFit.calls == 0
 
-    def test_a_level_outside_zero_and_one_refuses_with_x63(self) -> None:
+    def test_a_level_the_column_does_not_take_refuses(self) -> None:
         study = CausalStudy(law.frame(), design=design())
-        with pytest.raises(DataError, match="fixed at 0 or 1"):
+        with pytest.raises(DataError, match="takes the values 0 and 1"):
             study.identify(ControlledDirectEffect(intermediate=0.5, contrast=contrast()))

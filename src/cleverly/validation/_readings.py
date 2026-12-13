@@ -12,6 +12,7 @@ reports (4.2.1).
 
 from __future__ import annotations
 
+import numbers
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
@@ -23,12 +24,14 @@ from ..inference.delta import two_sided_pvalue
 from ..utils.quantiles import beta_quantile
 
 __all__ = [
+    "BANDS_SUBCLASS_REFUSAL",
     "DEFAULT_BAND_REPLICATES",
     "BandReading",
     "EquivalenceBands",
     "PlaceboReading",
     "SubsetReading",
     "band_readings",
+    "calibrated_bands",
     "paired_shift",
     "placebo_reading",
     "subset_reading",
@@ -37,6 +40,12 @@ __all__ = [
 #: The smallest draw count at which a calibrated estimator passes all three equivalence
 #: readings with probability at least 0.90 (X82 plan 4.2.1; the design test recomputes it).
 DEFAULT_BAND_REPLICATES: Final[int] = 400
+
+#: The refusal of a subclass of :class:`EquivalenceBands`, for every generated-outcome test.
+BANDS_SUBCLASS_REFUSAL: Final[str] = (
+    "a subclass of EquivalenceBands is refused; pass an EquivalenceBands, whose bands other "
+    "than the defaults are read with no verdict"
+)
 
 #: A spread below this multiple of the standard error is zero for the purpose of a
 #: studentized statistic (AGENT-BRIEF "Near-zero comparisons").
@@ -295,7 +304,10 @@ class EquivalenceBands:
 
     An exact reference fixes the sampling law of each reading, and it does not make an exact
     null true: no finite-sample estimator has bias exactly zero or a standard-error ratio
-    exactly one. A reading therefore passes when its 95% interval lies inside its band.
+    exactly one. A reading passes when its 95% interval lies inside its band.
+
+    Only the default bands are calibrated, at :data:`DEFAULT_BAND_REPLICATES` draws or more.
+    Other bands print their readings against the bands given, with no pass or fail.
 
     Parameters
     ----------
@@ -303,26 +315,60 @@ class EquivalenceBands:
         Half-width of the bias band in units of the standard deviation of the draws.
     se_ratio : tuple of float
         Band for the mean reported standard error over the standard deviation of the draws.
+        Both limits are positive.
     coverage : tuple of float
-        Band for the coverage of the nominal 95% interval.
-    minimum_draws : int
-        The fewest draws at which the bands are calibrated. Below it a reading prints at
-        ``L1``.
+        Band for the coverage of the nominal 95% interval, inside ``[0, 1]``.
+
+    Raises
+    ------
+    ValueError
+        If a field is not a finite real number or pair of them, a band's lower limit is not
+        below its upper, the standard-error ratio band is not positive, or the coverage band
+        leaves ``[0, 1]``.
     """
 
     bias: float = 0.20
     se_ratio: tuple[float, float] = (0.85, 1.15)
     coverage: tuple[float, float] = (0.88, 0.99)
-    minimum_draws: int = DEFAULT_BAND_REPLICATES
 
     def __post_init__(self) -> None:
-        if not self.bias > 0.0:
+        bias = _finite_real(self.bias, "bias")
+        if not bias > 0.0:
             raise ValueError("the bias band must have a positive half-width")
-        for name, (low, high) in (("se_ratio", self.se_ratio), ("coverage", self.coverage)):
+        object.__setattr__(self, "bias", bias)
+        for name in ("se_ratio", "coverage"):
+            value = getattr(self, name)
+            pair = isinstance(value, Sequence) and not isinstance(value, (str, bytes))
+            if not pair or len(value) != 2:
+                raise ValueError(f"the {name} band must be a pair of numbers, got {value!r}")
+            low, high = (_finite_real(item, name) for item in value)
             if not low < high:
                 raise ValueError(f"the {name} band must have its lower limit below its upper")
-        if self.minimum_draws < 2:
-            raise ValueError("minimum_draws must be at least two")
+            object.__setattr__(self, name, (low, high))
+        if not self.se_ratio[0] > 0.0:
+            raise ValueError("the se_ratio band must have a positive lower limit")
+        if not (self.coverage[0] >= 0.0 and self.coverage[1] <= 1.0):
+            raise ValueError("the coverage band must lie inside [0, 1]")
+
+
+def _finite_real(value: object, name: str) -> float:
+    """Return ``value`` as a float, refusing booleans, text and non-finite numbers."""
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, numbers.Real):
+        raise ValueError(f"the {name} band takes finite real numbers, got {value!r}")
+    number = float(value)
+    if not np.isfinite(number):
+        raise ValueError(f"the {name} band takes finite real numbers, got {value!r}")
+    return number
+
+
+def calibrated_bands(bands: EquivalenceBands) -> bool:
+    """Whether ``bands`` are the default bands, the only ones a study calibrated."""
+    default = EquivalenceBands()
+    return (bands.bias, bands.se_ratio, bands.coverage) == (
+        default.bias,
+        default.se_ratio,
+        default.coverage,
+    )
 
 
 @dataclass(frozen=True)

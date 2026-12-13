@@ -243,7 +243,7 @@ def test_the_truths_are_the_monte_carlo_risks() -> None:
 
 def test_the_misspecified_learners_drop_l() -> None:
     rng = np.random.default_rng(0)
-    X = rng.normal(size=(400, 7))
+    X = rng.normal(size=(400, 8))
     X[:, 0] = rng.integers(0, 2, 400)
     time = rng.exponential(1.0, 400)
     event = rng.integers(0, 2, 400)
@@ -255,17 +255,18 @@ def test_the_misspecified_learners_drop_l() -> None:
     y = (rng.random(400) < 0.5).astype(int)
     treatment = laws.CONFIGURATIONS["outcome_correct"]()["treatment_learner"]
     TX = X[:, 1:].copy()
-    TX[:, -2] = rng.integers(0, 3, 400)  # the visit count: zero at baseline
+    TX[:, -3] = rng.integers(0, 3, 400)  # the visit count: zero at baseline
+    TX[:, -1] = TX[:, -3] == 0  # the first-visit indicator
     classifier = treatment.fit(TX, y)
     shifted = TX.copy()
     shifted[:, laws.TREATMENT_L] += 3.0
     assert np.array_equal(classifier.predict_proba(TX), classifier.predict_proba(shifted))
     # It is the default's stratified main-terms member without L, not a pooled fit.
     reduced = np.delete(TX, laws.TREATMENT_L, axis=1)
-    by_hand = laws.main_logistic().fit(by_baseline(reduced, reduced[:, -2] == 0), y)
+    by_hand = laws.main_logistic().fit(by_baseline(reduced, reduced[:, -1] == 1), y)
     np.testing.assert_allclose(
         classifier.predict_proba(TX),
-        by_hand.predict_proba(by_baseline(reduced, reduced[:, -2] == 0)),
+        by_hand.predict_proba(by_baseline(reduced, reduced[:, -1] == 1)),
         atol=1e-10,
     )
     sides = laws.CONFIGURATIONS

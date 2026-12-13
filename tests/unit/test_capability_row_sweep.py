@@ -106,13 +106,19 @@ def test_each_build_copies_the_fits_a_facade_reads(kind: str, inner: Any) -> Non
     """A curve's producing fit and a run's candidate fits hold the caches their facades fill.
 
     Each build copies them, so a report one test filled on an inner fit cannot answer for
-    another build: the copies start with empty caches and no memoized facade.
+    another build: the copies start with empty caches and no memoized facade. A kept
+    ranking fit rebuilds its design on each read, so its copies share the data's arrays
+    rather than the data object.
     """
     first, second = KINDS[kind].build(), KINDS[kind].build()
     first.diagnostics.support()
     assert all(fit.assessment_cache for fit in inner(first))
     for old, new in zip(inner(first), inner(second), strict=True):
-        assert old is not new and old.data is new.data
+        assert old is not new
+        if kind == "exposure_ranking":
+            assert old.data.treatment is new.data.treatment
+        else:
+            assert old.data is new.data
         assert new.assessment_cache == {}
         assert "diagnostics" not in vars(new)
 

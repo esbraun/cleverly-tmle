@@ -19,7 +19,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.estimators.dose_response as engine
 from cleverly._support import UNCLASSIFIED
-from cleverly.dose_response import DoseResponse, target_pair
+from cleverly.dose_response import DoseResponse, cap_score_weight, target_pair
 from cleverly.estimators import DoseResponseTMLE
 from cleverly.estimators._nuisance import NodePredictions, fit_nuisances
 from cleverly.exceptions import DataError
@@ -42,13 +42,15 @@ def _frame(n: int, seed: int = 3, v_share: float = 0.4) -> pd.DataFrame:
     return frame
 
 
-def _nuisance(n: int, v_share: float = 0.4) -> tuple[DoseResponseTMLE, Any, Any, list[Any]]:
+def _nuisance(
+    n: int, v_share: float = 0.4, fluctuation: str = "linear"
+) -> tuple[DoseResponseTMLE, Any, Any, list[Any]]:
     estimator = DoseResponseTMLE(
         CURVE,
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(max_iter=1000),
         q_bounds=(-6.0, 7.0),
-        fluctuation="linear",
+        fluctuation=fluctuation,  # type: ignore[arg-type]
         random_state=0,
     )
     engine_ = estimator._engine()
@@ -83,15 +85,25 @@ def _nuisance(n: int, v_share: float = 0.4) -> tuple[DoseResponseTMLE, Any, Any,
     return estimator, data, nuisance, rules
 
 
-def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, offset: int) -> Any:
-    """Every cell by ``target_pair`` on whole ``(n, K)`` matrices: the reference."""
+def _untiled(
+    estimator: DoseResponseTMLE,
+    data: Any,
+    nuisance: Any,
+    rule: Any,
+    offset: int,
+    counts: dict[str, int] | None = None,
+) -> Any:
+    """Every cell by ``target_pair`` on whole ``(n, K)`` matrices: the reference.
+
+    ``counts``, when given, receives each cell's number of capped rows.
+    """
     n = data.n
     q_obs = nuisance.outcome.observed
     q_nodes = nuisance.node_predictions.block(np.arange(n), offset, offset + rule.n_nodes)
     g_obs = nuisance.density.density_at(data.treatment)
-    g_nodes = np.column_stack([nuisance.density.density_at(np.full(n, d)) for d in rule.nodes])
     y = nuisance.scaler.scale(data.outcome)
     out = {}
+    capped = 0
     for code in range(data.n_strata):
         mask = (data.strata == code).astype(float)
         for p, (h, a0) in enumerate(CURVE.pairs):
@@ -101,38 +113,58 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
                 weight_obs, g_obs, out=np.zeros_like(weight_obs), where=weight_obs != 0.0
             )
             node_weight = CURVE.weight(h, a0, rule.nodes)
-            h_nodes = np.divide(
-                np.broadcast_to(node_weight, g_nodes.shape),
-                g_nodes,
-                out=np.zeros_like(g_nodes),
-                where=(node_weight != 0.0)[None, :] & (g_nodes > 0.0),
-            )
+            binding = cap_score_weight(h_obs, data.weights * mask)[1]
+            capped += binding
             fitted = target_pair(
                 y,
                 q_obs,
                 q_nodes,
                 h_obs,
-                h_nodes,
+                weight_obs,
+                node_weight,
                 rule.weights[p],
                 data.weights * mask,
-                fluctuation="linear",
+                fluctuation=estimator.fluctuation,
             )
             name = engine._pair_cell_name(h, a0, data.stratum_label(code))
             out[name] = (fitted.psi, fitted.influence_curve)
+            if counts is not None:
+                counts[name] = binding
+    # At n = 1,001 the score-weight cap binds on two tail cells, so the tiles' cap is compared too.
+    assert capped > 0 or n != 1_001
     return out
 
 
+def test_each_pairs_record_counts_the_rows_its_cap_clipped() -> None:
+    # The support record and its frame carry each cell's capped rows; a record stuck at zero,
+    # or one counting another cell's rows, fails against the reference count.
+    with thread_limit(1):
+        estimator, data, nuisance, rules = _nuisance(1_001)
+        found = estimator._target(data, nuisance, [(rules[0], 0)], UNCLASSIFIED)
+        counts: dict[str, int] = {}
+        _untiled(estimator, data, nuisance, rules[0], 0, counts)
+    _, supports, _ = found[0]
+    assert {s.name: s.capped_rows for s in supports} == counts
+    assert sum(counts.values()) > 0
+    report = engine.DoseResponseSupportReport(tuple(supports), 60.0, 0.0, backend="pandas")
+    frame = report.to_frame()
+    assert dict(zip(frame["name"], frame["capped_rows"], strict=True)) == counts
+    assert report.capped_pairs == sum(1 for c in counts.values() if c > 0)
+    assert f"capped_pairs={report.capped_pairs}" in repr(report)
+
+
+@pytest.mark.parametrize("fluctuation", ["linear", "logistic"])
 @pytest.mark.parametrize("n", [1_001, 1_025])
 @pytest.mark.parametrize("tile_bytes", [1, 10**6, engine.TILE_BYTES])
 def test_tiles_give_the_untiled_numbers_bitwise(
-    monkeypatch: pytest.MonkeyPatch, tile_bytes: int, n: int
+    monkeypatch: pytest.MonkeyPatch, tile_bytes: int, n: int, fluctuation: str
 ) -> None:
     # n is not a multiple of 64, so the kernel's tail rows sit in the last tile (one tail row
     # at n = 1,025, which a one-row tile would hand to a dot product); the smallest budget
     # cuts 64-row tiles, which cross fold boundaries.
     monkeypatch.setattr(engine, "TILE_BYTES", tile_bytes)
     with thread_limit(1):
-        estimator, data, nuisance, rules = _nuisance(n)
+        estimator, data, nuisance, rules = _nuisance(n, fluctuation=fluctuation)
         found = estimator._target(
             data, nuisance, [(rules[0], 0), (rules[1], rules[0].n_nodes)], UNCLASSIFIED
         )
@@ -449,6 +481,14 @@ def test_the_support_minimum_reads_each_stratums_rows(
             want = min(node_min, float(g_obs[loaded].min())) if loaded.any() else node_min
             got = by_name[engine._pair_cell_name(h, a0, label)].min_density
             assert got == want
+            # The node Kish over the stratum's rows, written out from every row's density.
+            weights = rule.weights[p]
+            node_weight = CURVE.weight(h, a0, rule.nodes)
+            inverse = (weights * node_weight)[used] / g_nodes[np.ix_(rows, used)]
+            kish = rows.sum() ** 2 * np.abs(weights).sum() ** 2 / inverse.sum()
+            assert by_name[engine._pair_cell_name(h, a0, label)].kish == pytest.approx(
+                kish, rel=1e-12
+            )
             checked += node_min < float(g_obs[loaded].min()) if loaded.any() else 1
     # Nonzero witness: the node minimum decides the reported minimum somewhere.
     assert checked > 0

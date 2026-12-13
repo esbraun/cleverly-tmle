@@ -173,10 +173,20 @@ def test_the_weighted_analytic_fit_is_ltmle(case: str) -> None:
         other = shipped.estimates[name]
         assert estimate.psi == other.psi, name
         assert np.array_equal(estimate.influence_curve, other.influence_curve), name
-        assert estimate.std_error == other.std_error, name
-        assert estimate.ci == other.ci, name
-        assert estimate.pvalue == other.pvalue, name
         assert estimate.inference == other.inference, name
+        if estimate.inference == "truncated_cumulative_plugin":
+            # The clustered panel clips more than 5% of a node's rows, so both fits
+            # withhold the interval and keep the plug-in one as a diagnostic.
+            assert estimate.plugin_std_error == other.plugin_std_error, name
+            assert estimate.plugin_interval == other.plugin_interval, name
+            # The status withholds what it says: no standard error, not a relabelled one.
+            for withheld in (estimate, other):
+                with pytest.raises(CapabilityError, match="std_error is not defined"):
+                    _ = withheld.std_error
+        else:
+            assert estimate.std_error == other.std_error, name
+            assert estimate.ci == other.ci, name
+            assert estimate.pvalue == other.pvalue, name
         assert estimate.support.label == other.support.label, name
         assert estimate.support.row == other.support.row, name
     for key, fit in riesz.repeats[0].fits.items():

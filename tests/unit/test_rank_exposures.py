@@ -107,6 +107,89 @@ def test_a_candidate_with_missing_values_is_refused_with_its_own_limit() -> None
     assert "treatment_delta" not in str(info.value)
 
 
+def _candidate_frame() -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    n = 200
+    frame = pd.DataFrame(
+        {
+            "W": rng.normal(size=n),
+            "X0": rng.integers(0, 2, n).astype(float),
+            "X1": rng.integers(0, 2, n).astype(float),
+            "X2": rng.integers(0, 2, n).astype(float),
+        }
+    )
+    frame["Y"] = frame["X0"] + frame["W"] + rng.normal(size=n)
+    return frame
+
+
+def _never_fitting_estimator() -> TMLE:
+    from tests.unit._natural_course_support import never_fit_learners
+
+    return TMLE(cross_fit=False, simultaneous=False, **never_fit_learners())
+
+
+@pytest.mark.parametrize("call", [rank_exposures, rank_exposures_plan])
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_a_later_candidates_missing_values_meet_the_candidate_refusal(
+    call: Any, backend: str
+) -> None:
+    """The first candidate's preparation reads the others as covariates; the refusal must
+    still name the candidate role and its remedy, not the covariate indicator."""
+    from cleverly.exceptions import DataError
+    from tests.unit._natural_course_support import NeverFit
+
+    frame = _candidate_frame()
+    frame.loc[:5, "X1"] = np.nan
+    data: Any = pl.from_pandas(frame, nan_to_null=False) if backend == "polars" else frame
+    with pytest.raises(DataError, match="candidate 'X1' has missing values") as info:
+        call(
+            data,
+            outcome="Y",
+            candidates=["X0", "X1", "X2"],
+            covariates=["W"],
+            estimator=_never_fitting_estimator(),
+        )
+    assert "missingness-indicator" not in str(info.value)
+    assert NeverFit.calls == 0
+
+
+@pytest.mark.parametrize("call", [rank_exposures, rank_exposures_plan])
+def test_an_absent_candidate_is_named_as_a_candidate(call: Any) -> None:
+    from cleverly.exceptions import DataError
+
+    with pytest.raises(DataError, match=r"candidate columns not found: \['NOPE'\]"):
+        call(
+            _candidate_frame(),
+            outcome="Y",
+            candidates=["X0", "X1", "NOPE"],
+            covariates=["W"],
+            estimator=_never_fitting_estimator(),
+        )
+
+
+def test_a_bare_string_names_one_candidate_and_one_covariate() -> None:
+    """``tuple("X0")`` would split the name into the absent columns 'X' and '0'."""
+    estimator = TMLE(
+        outcome_learner=sklearn.linear_model.LinearRegression(),
+        treatment_learner=sklearn.linear_model.LogisticRegression(max_iter=1000),
+        cross_fit=False,
+        simultaneous=False,
+        random_state=0,
+    )
+    plan = rank_exposures_plan(
+        _candidate_frame(), outcome="Y", candidates="X0", covariates="W", estimator=estimator
+    )
+    listed = rank_exposures_plan(
+        _candidate_frame(), outcome="Y", candidates=["X0"], covariates=["W"], estimator=estimator
+    )
+    assert plan.total_fits == listed.total_fits > 0
+    result = rank_exposures(
+        _candidate_frame(), outcome="Y", candidates="X0", covariates="W", estimator=estimator
+    )
+    assert result.facts.candidates == ("X0",)
+    assert [entry.adjustment_set for entry in result] == [("W",)]
+
+
 # ------------------------------------------------------------------ assessment (X104)
 
 
@@ -251,10 +334,9 @@ def test_a_candidate_that_refuses_inside_a_call_makes_it_refuse(
 ) -> None:
     """No partial report: a candidate's own refusal raises, named after the candidate."""
     original = DiagnosticsFacade.support
-    target = clean.fits["X2"]
 
     def refusing(self: Any) -> Any:
-        if self._result is target:
+        if self._result.data.treatment_name == "X2":
             raise CapabilityError("no support here", reason=RefusalReason.INVALID_DECLARATION)
         return original(self)
 
@@ -288,11 +370,10 @@ def test_the_composed_refit_preview_names_itself(
 ) -> None:
     """X124 B5: a candidate's preview refusal keeps the preview's name in the composed call."""
     original = DiagnosticsFacade.planned_refits
-    target = clean.fits["X2"]
     preview = "diagnostic 'planned_refits' previews 'refute', which is unavailable: "
 
     def refusing(self: Any, **kwargs: Any) -> Any:
-        if self._result is target:
+        if self._result.data.treatment_name == "X2":
             raise CapabilityError(
                 f"{preview}no refit here", reason=RefusalReason.INVALID_DECLARATION
             )
