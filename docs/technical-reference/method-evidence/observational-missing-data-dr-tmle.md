@@ -203,8 +203,8 @@ targeted rerun of the band fits alone missed the replay rule (tolerance 1e-9): o
 observational pointwise control at replication r855 moved by 1.3e-9, with the baseline run under
 Python 3.13.7 and NumPy 2.5.3 and the rerun under 3.13.16 and 2.5.4. So the band-finite-sample
 rerun ran the whole study again on its own seeds with the new band, and no verdict changed
-(`tests/canonical/drtmle_composite/band_rerun/complete-rerun.json` records the miss, and
-`tests/canonical/band-rerun-decision.json` the readings).
+(`tests/canonical/band-rerun-decision.json` records the readings). The X151 regeneration
+later refit the study in full, so no separate rerun record remains.
 
 ## Measured values and declared margins
 

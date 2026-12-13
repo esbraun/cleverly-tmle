@@ -156,8 +156,8 @@ sequential path) to the band above. A targeted rerun of the band fits missed the
 (tolerance 1e-9): one estimate of the `missing_outcome_drtmle` pointwise control at replication
 r111 moved by 6.3e-8, with the baseline run under Python 3.13.7 and NumPy 2.5.3 and the rerun under
 3.13.18 and 2.5.4. So the study was rerun whole on its own seeds
-(`tests/canonical/default_bands/band_rerun/complete-rerun.json` records the miss, and
-`tests/canonical/band-rerun-decision.json` the readings). No verdict
+(`tests/canonical/band-rerun-decision.json` records the readings). The X151 regeneration
+later refit the study in full, so no separate rerun record remains. No verdict
 outside the band cells changed. The `categorical_ltmle_crossfit` band, red at 0.9317 before, covers
 0.9421 and left the owner.
 

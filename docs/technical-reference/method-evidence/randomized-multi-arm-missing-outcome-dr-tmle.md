@@ -111,8 +111,8 @@ multiplier on the identity scale. A targeted rerun of the band fits alone missed
 (tolerance 1e-9): one estimate of the pointwise control at replication r75 moved by 5.7e-9, with the
 baseline run under Python 3.13.7 and NumPy 2.5.3 and the rerun under 3.13.16 and 2.5.4. So the
 study was rerun whole on its own seeds with the new band
-(`tests/canonical/drtmle_mar_multi_arm/band_rerun/complete-rerun.json` records the miss, and
-`tests/canonical/band-rerun-decision.json` the readings).
+(`tests/canonical/band-rerun-decision.json` records the readings). The X151 regeneration
+later refit the study in full, so no separate rerun record remains.
 
 Under the former band `arms__simultaneous_band` was
 red, with a joint-coverage interval ending at 0.9196 against 0.92. With the new band it covers
