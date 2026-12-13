@@ -1,29 +1,31 @@
 === few-cluster-arm-means declared run
-command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/few_cluster_arm_means/regenerate.py --output /tmp/sk-out-2 --jobs 4
-commit: a1e5fc06d125472b48517ca63aacbe969b317c11; upstream a1e5fc06d125472b48517ca63aacbe969b317c11
+command: /home/user/cleverly-tmle/.venv/bin/python /tmp/claude-0/x151-regen-few_cluster_arm_means/tests/canonical/few_cluster_arm_means/regenerate.py --output /tmp/claude-0/x151-regen-few_cluster_arm_means-out --jobs 4
+commit: 7b31d2e0b3fcff49d2a7bdff9c677687d128a872; upstream 7b31d2e0b3fcff49d2a7bdff9c677687d128a872
 clean tree: True
-cleverly 0.2.8 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 118, sha256 76928f45de3a24565a63a29e1f0cadca0f7dd275bf45d2a13bca6f45bf6b0552
+cleverly 0.2.10 from /tmp/claude-0/x151-regen-few_cluster_arm_means/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 ce76a784be4e4a3761e03e974616343fb33642708726cf963b0cec09c5f56191
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-11-29T03:35:03+00:00
-finished: 2026-11-29T19:32:32+00:00
-wall seconds: 57448.4
+started: 2026-12-13T16:01:06+00:00
+note: resumed from /root/.cache/cleverly/runs/few-cluster-arm-means/de7d54e608bf, reused the Python phase
+finished: 2026-12-13T17:28:29+00:00
+wall seconds: 5243.3
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: df11d4f36018c01be3375dd03b9667c6879dcfe6251b34f6613183bfafb6d4c4
-sha256 performance-tests.csv: ab905bce27414d8e836852ba5c3d9e907a84e745e915c27c898af571e93bfbf2
-sha256 properties.csv: 4c23be92b2dfbdeba2afb2d7111f9b45d8efe272796f28f2442f31ab1a2cc707
-sha256 property-failure-accounting.csv: 56b69b99b3264cba9e65c14765c6b0d5eba98ab9ca74300e8194d6e047ffef0e
+sha256 manifest.json: 98819d3b69bef95d324b37d22d1bd4820c147be979a6ac5d6fb2bb7c3dc142bf
+sha256 performance-tests.csv: 414c16ea6ce77d90df5fd1c2bade494d76028d176006377b3cf8112d06996617
+sha256 properties.csv: 4237877fb4b90f21db57e8f06b9a30f35f283da684046034f2f40a5673717b4a
+sha256 property-failure-accounting.csv: f15bfba57f1897fa5ca157f763d32e6b44292d2547a90f94ad5968db08b41e04
 sha256 property-failure-witnesses.parquet: 1dc323477de721b1f8a53f750fc9d036d74c4acc9901a909570e67bd6a3dd0b5
 sha256 property-failures.csv: 1049dc719ba88f5d02d0d081ea32b056467f043c356a6a80789980ae7f70cb42
-sha256 property-replicates.part-001.parquet: 4e2b08a75d83828390a9b3933b8395916bca8aa9bce2abc27d462ae54cdab598
-sha256 property-replicates.part-002.parquet: 7c09ad1249e0c77fb3daa136a84c18d39dd8d83a79b7c7e5c4c34fc30fc3fa26
-sha256 property-replicates.part-003.parquet: d922f8559b247cc491cda2c1ee2b2482d53c055389f2bbadc37e59bd79c0c4a6
-sha256 property-replicates.part-004.parquet: 1b5b3516be9dfdf13740d4b43c1dc12d40713cc9c38c175a8c4d93f87d4c0a15
-sha256 property-replicates.part-005.parquet: 16399b36586bdb423cb26bef74b1b8c5c027fb6f848e3f789458fa5218ab1e55
-sha256 property-replicates.part-006.parquet: 551f49f6314557f77495bb27f022812cb7d3c12ab32c3c9aecf7aa0044609a76
-sha256 replicates.parquet: 20cbecdfba31e02f42bc496ae098d3d05a9c9b77fb5c1d7741304a10f8d4d9d8
-sha256 summary.csv: 5e62152776046f8780bf9d39bcd91512f5ee2c887cea44c0c28ea28be057bedc
+sha256 property-replicates.part-001.parquet: 1adf7f4317ce57b03a19cdb20224e436b983fd85165f9e4169c80145e5cbdee8
+sha256 property-replicates.part-002.parquet: d0b96c3a02ae255e2ba37e9719e6f983aaee1209582f9ff854a07da1e60418bb
+sha256 property-replicates.part-003.parquet: 38aa2eb125102513237abf16339f89af6555c3e55232da2706ab2570fea8d478
+sha256 property-replicates.part-004.parquet: b23774978dd0e932a7ebfacbdb22d92670ded26e7708b19028b7846ad450c21a
+sha256 property-replicates.part-005.parquet: 22bbcecff10491e36289cc2aba6f608b8b5879cef965bd6e5d484bc4dca5caeb
+sha256 property-replicates.part-006.parquet: fc43cf916ea901acbe34cc7507b383b27158cff32765c5a688098c186d50f848
+sha256 property-replicates.part-007.parquet: bdb72c4f21ae22b6bcc32f03b0c53a271cb57a99c626213a67927eae07f9fddf
+sha256 replicates.parquet: a231a4cec01d19621af62fc3efa2e3475040c73c524324cb39af5923e7851e09
+sha256 summary.csv: 7ed3ca86b32df1683717fe014526e6cba64b9c47355ba9fd33c3a9680145475b
 
