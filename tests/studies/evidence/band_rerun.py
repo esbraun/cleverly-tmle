@@ -216,15 +216,49 @@ REGENERATED = {
         "continuous MSM dose cells, at 58538bf plus the constant-arm band fix 9bb2e74",
     ),
     "adaptive-iptw": (
-        "e4138ae57ff5d91470495a4c131c71896ea6664b",
-        "Fix-7 part E: regenerated in full at the family-wise sizes R_BIAS 1,200, R_LADDER "
-        "1,400 and R_CAL 4,400, which add draws to every stream, from a clean checkout of "
-        "e4138ae; the results were committed at 7d33cb3",
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the pairing-SE harness fix daf64b2",
     ),
     "stochastic-categorical-ltmle": (
         "d54dd2e193d4fcffede2be326b8ef5b64fc3fb07",
         "Fix-7 part A: regenerated in full with the power cell re-declared at n = 10,000 on "
         "fresh seeds, from a clean checkout of d54dd2e; the results were committed at 218292b",
+    ),
+    "canonical-multi-arm-tmle": (
+        "48b65a74d3d1ff1fed1462f187cd9fccb1260963",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the joint-control harness fix 48b65a7",
+    ),
+    "canonical-stratified-tmle": (
+        "ded3efe56d2e78cc7a573c4c71e5e5b6b56a8e1d",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the necessity-control harness fix ded3efe",
+    ),
+    "clustered-cross-fitted-ltmle": (
+        "130aedd9c3362a7ba301019d29a818b250a8c37a",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, from the runner's results commit 130aedd, whose code is the run commit 9029c60",
+    ),
+    "composite-missing-drtmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "ctmle-oat-per-arm": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "default-simultaneous-bands": (
+        "48b65a74d3d1ff1fed1462f187cd9fccb1260963",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the joint-control harness fix 48b65a7",
+    ),
+    "mar-attributable-tmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "multi-arm-mar-drtmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "stacked-mar-arm-indexed-cvtmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
     ),
 }
 #: Each :data:`REGENERATED` study whose run used the plain driver form, and why its record
