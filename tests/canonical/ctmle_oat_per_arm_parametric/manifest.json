@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-ctmle-oat-per-arm-parametric",
-      "cleverly_version": "0.1.3",
-      "cleverly_commit": "d1c76285e1cf015e9efadbf5ae9c865f93bfd671",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "d04af36bac4140cc2da676a21511cebeec2676b0",
       "cleverly_worktree_clean": true,
-      "python": "3.13.16",
-      "numpy": "2.5.4",
+      "python": "3.13.14",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.0.6",
-      "scikit_learn": "1.9.1"
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -99,7 +101,7 @@
     "budget_rule": "predictive rule with tau_80 = 0.0080 pooled over the study's gated rows; each row centred on its own pilot SE ratio with variance s^2 + tau_80^2; each of the 12 gated calibration groups sized to the smallest multiple of 400 with pass probability >= 0.95 ** (1 / 12), so the study passes with probability >= 0.95; sharp_null and power are sized in this module's BUDGETS comment",
     "failure_bounds": {
       "declared": 0.01,
-      "applied": "0.01 in both phases: a cell may lose floor(0.01 R) replicates, and each clause is judged by its worst case over the lost values; one more lost replicate reads bound exceeded. A fit that raises, and an admitted fit whose stack status is not influence_curve, both count as failed replicates"
+      "applied": "0.01 in both phases: a cell may lose floor(0.01 R) replicates, and each clause is judged by its worst case over the lost values; one more lost replicate reads bound exceeded. A fit that raises, and an admitted fit whose stack status is neither influence_curve nor sparse_arm_plugin, both count as failed replicates. A sparse_arm_plugin estimate is kept, recorded as sparse_arm = 1 and gated with the rest; its count and coverage are reported"
     },
     "shrunken_se_factor": 0.7,
     "calibration_efficiency_ratio": "False: the noise control reads the SE-ratio rule, and no cell claims a ratio against an efficiency bound",
@@ -143,25 +145,25 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/canonical_ctmle_oat_per_arm_parametric.py": "9b9a176295e91541e1bcf9b77f02147ad43b43ceeff74257365b3e35450b62b4",
-    "tests/studies/ctmle_oat_per_arm_parametric_properties.py": "7cdbfe68a83e6015f8082ac0aa670ba31fa166c9f7a393f88fc1c19af2e074aa",
-    "tests/studies/oat_parametric_quadrature.py": "df5bc30312d2e257147321c963632bc0c7b1323db3bc4ea2f88a5e3c5e88d7bf",
-    "tests/studies/oat_per_arm_laws.py": "081894d3d80766dbef1ea2ab44b39020ac3006ce604d1a732f0a3a414a197c2c",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
-    "tests/studies/evidence/performance.py": "571183d18985b44bb432488961cde3e586eaf0483a99755e82b9e6fe0306bf00",
-    "tests/studies/evidence/properties.py": "38ed24d900fce298ac6b0356e6bce62b3f255727dfdd4d363d81275467cd5ebb",
-    "tests/studies/evidence/property_verdicts.py": "1083dc4f6773c7293637216170a4f4d5debc7ff4c4327ee1ecc0e35c04f027d6",
-    "tests/studies/evidence/schema.py": "0bd947501cc19c2abbbc78826079faf42043806a283889d6e2abe6e325b09c1e",
+    "tests/studies/canonical_ctmle_oat_per_arm_parametric.py": "c7695ca03442c043290509237ea73a99f0988b5f6c405002033621c898f94c16",
+    "tests/studies/ctmle_oat_per_arm_parametric_properties.py": "a49fed493e25466eb7d53fae6173142a0ed9bc5be830498d2411e7e9a2655d03",
+    "tests/studies/oat_parametric_quadrature.py": "9358f2a257638e339c9a02db127db0bd82e93ae39ac9609226bd7a96830d3ad2",
+    "tests/studies/oat_per_arm_laws.py": "fcfd60b1eb55433fd4ebe0301d606a80a6228d98ab4ed5d426df731721c4acf5",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "6c4f58258d6741b733cbfab29567aeb099d762a75a16ae12624332b617c025cd",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "6872b39b80efd994bb0403d45c30bc497a5a7e5c7c5be5920f7c6bf145872bfa",
-    "summary.csv": "843d3e867cf1b3b842c71c5de16957566851e4f5768d95b1d8762b3ba8b75257",
+    "replicates.parquet": "e288bde09b2d37c9a3ad41f371ebe05b7c756f3b4b68dae2668f980f3d74ce88",
+    "summary.csv": "27046d887116687f54583b85e4a3e42ce18d451244c352853c7250db761f05f0",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "c1382f280d13dd602e256eca6cbb96e0548b17234bc966a53ebbb6eeaaab4435",
-    "property-replicates.parquet": "b358474cd11b76a63d462155f1c70c41d671bf9f3382ba1c5d33eb7c0724364d",
-    "properties.csv": "6d1ad0b44c86de28ff21e48dced6943e4974aa8bd90ab4b5f02378f1cfd882e2"
+    "performance-tests.csv": "48ec3468310ac89e4e045df4102ecfcb582e068ca933459be02e05c8abff21dc",
+    "property-replicates.parquet": "5c378fee38e9df91d2e9ecbf973da636f018c5ee15a0658a566c2c4ba6988785",
+    "properties.csv": "5b051724be37c15819f5c4e44b3004344f482ba5d1a10fee521d7b4b3ab499ab"
   }
 }
