@@ -263,7 +263,10 @@ class TestFewClustersShowALabelledLongitudinalInterval:
     def test_the_estimates_show_the_plug_in_t_interval(
         self, few_result: Any, design: tuple[str, int]
     ) -> None:
-        assert_shows_interval(few_result, FEW, floor(design[1]) - 3)
+        # At the cross-fitted floor less one (4 clusters), a survival risk at the later horizon
+        # rests on fewer effective clusters than J (X151-F1); a count below 3 would withhold the
+        # interval, so its df lies within 1 of J - 2 and is checked on its own df.
+        assert_shows_interval(few_result, FEW, floor(design[1]) - 3, df_tolerance=1.0)
 
     def test_each_report_keeps_its_spread_names_and_the_label(
         self, few_result: Any, kind: str

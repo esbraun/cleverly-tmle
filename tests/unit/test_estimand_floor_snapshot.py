@@ -64,7 +64,9 @@ MEASURED: dict[str, frozenset[str]] = {
 POINT_MEASURED = frozenset({"ate", "ey0", "ey1"})
 
 #: The tables as PR 1 shipped them: the arm-mean entries of part (k), the contrast floors of the
-#: shipped studies, and no magnitude bounds.
+#: shipped studies, and no magnitude bounds. The cross-fitted ``LTMLE`` floors the X151-F1
+#: regeneration re-measured (contrast and arm means both 5) are held to their record by
+#: ``test_few_cluster_floor_design`` and ``test_few_cluster_arm_means_ltmle_design``.
 PR_ONE_TABLES: dict[str, Any] = {
     "CLUSTER_INTERVAL_FLOORS": {
         "tmle_in_sample": 6,
@@ -79,6 +81,20 @@ PR_ONE_TABLES: dict[str, Any] = {
         ("tmle_stacked", "arm_mean"): 10,
         ("tmle_fold_evaluated", "arm_mean"): 8,
         ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,
+    },
+    "LONGITUDINAL_ESTIMAND_FLOORS": {
+        ("ltmle_in_sample", _inference_status.IN_SAMPLE_LTMLE_DESIGN, "contrast_always_never"): 6,
+        ("ltmle_in_sample", _inference_status.IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never"): 12,
+        (
+            "ltmle_cross_fitted",
+            _inference_status.CROSS_FITTED_LTMLE_DESIGN,
+            "contrast_always_never",
+        ): 4,
+        (
+            "ltmle_cross_fitted",
+            _inference_status.CROSS_FITTED_LTMLE_DESIGN,
+            "arm_mean_always_never",
+        ): 9,
     },
     "MEASURED_FOLLOW_SHARES": {},
     "MEASURED_SHIFT_BOUNDS": {},

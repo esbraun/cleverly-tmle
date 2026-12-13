@@ -630,8 +630,9 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     # floor of 20 (``few_cluster_floor.primary_owners``; post-run ruling 2, R3), and the one red
     # no declared reading holds, the five-covariate estimated stacked IID control at 10 clusters,
     # under ``superseded (study defect)``: few-cluster-floor-stacked re-measures the family
-    # (``few_cluster_floor.SUPERSEDED_REDS``). ``few-cluster-floor-cross-fitted-ltmle`` has no
-    # red row. Then the reds of ``few-cluster-floor-stacked`` (X54 part (j)), every one below the
+    # (``few_cluster_floor.SUPERSEDED_REDS``). The one red of ``few-cluster-floor-cross-fitted-ltmle``
+    # is its unequal-size t reference at 4 clusters, below its floor of 5 (X151 F1 withholds the
+    # interval when fewer than 3 effective clusters remain). Then the reds of ``few-cluster-floor-stacked`` (X54 part (j)), every one below the
     # redeclared stacked floor of 6, under the same readings.
     "X54-cluster-floor": _keys(
         "few-cluster-floor-tmle",
@@ -731,6 +732,11 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few_cluster_reference/stacked_estimated_fixed_bounds__unequal_informative__j4__t_reference",
         "few_cluster_reference/stacked_known__equal10__j4__iid_t_control",
         "few_cluster_reference/stacked_known__equal10__j4__t_reference",
+    )
+    + _keys(
+        "few-cluster-floor-cross-fitted-ltmle",
+        "property",
+        "few_cluster_reference/ltmle_cross_fitted__unequal40__j4__t_reference",
     ),
     # The arm-mean floor studies (X54 part (k)): every red of ``few-cluster-arm-means`` and
     # ``few-cluster-arm-means-cross-fitted-ltmle`` below its family's arm-mean floor, every red
@@ -937,13 +943,8 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     + _keys(
         "few-cluster-arm-means-cross-fitted-ltmle",
         "property",
-        "few_cluster_reference/ltmle_cross_fitted-always__unequal40__j4__iid_t_control",
-        "few_cluster_reference/ltmle_cross_fitted-always__unequal40__j5__t_reference",
-        "few_cluster_reference/ltmle_cross_fitted-always__unequal40__j6__t_reference",
-        "few_cluster_reference/ltmle_cross_fitted-always__unequal40__j8__t_reference",
-        "few_cluster_reference/ltmle_cross_fitted-never__unequal40__j5__t_reference",
-        "few_cluster_reference/ltmle_cross_fitted-never__unequal40__j6__t_reference",
-        "few_cluster_reference/ltmle_cross_fitted-never__unequal40__j7__t_reference",
+        "few_cluster_reference/ltmle_cross_fitted-always__unequal40__j4__t_reference",
+        "few_cluster_reference/ltmle_cross_fitted-never__unequal40__j4__t_reference",
     )
     # The other point estimates' floor study (X54 (l) S-l1), a moments record: one ledger row
     # per floor key that holds a red cell, owned by its route (``moment_key_rows``;

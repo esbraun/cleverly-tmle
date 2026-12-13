@@ -286,7 +286,7 @@ CLUSTER_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType(
         "tmle_fold_evaluated": 8,
         "drtmle_cross_fitted_known_mechanism": 9,
         "ltmle_in_sample": 6,
-        "ltmle_cross_fitted": 4,
+        "ltmle_cross_fitted": 5,
     }
 )
 
@@ -642,8 +642,8 @@ LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] 
     {
         ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "contrast_always_never"): 6,
         ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never"): 12,
-        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "contrast_always_never"): 4,
-        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never"): 9,
+        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "contrast_always_never"): 5,
+        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never"): 5,
     }
 )
 
