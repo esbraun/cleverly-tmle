@@ -132,6 +132,44 @@ def test_reference_only_gives_the_rows_of_a_full_run_at_the_same_seeds(
     )
 
 
+def test_a_full_run_whose_fit_writes_no_samples_pairs_the_redrawn_inputs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """X151 regen: ``two_phase_tmle``'s full run looked for samples its fit never wrote.
+
+    A compared study whose ``draw_and_fit`` hands over only rows pairs its reference on the
+    inputs its ``reference_sample`` hook re-draws, the rows a reference-only run gives.
+    """
+    here = tmp_path / "study"
+    _committed(monkeypatch, here)
+    _main(monkeypatch, here, "--reference-only")
+    reference_only = _reference_rows(read_rows(here / "replicates.parquet"))
+
+    full = tmp_path / "full"
+    full.mkdir()
+    for name, payload in PROPERTY_FILES.items():
+        (full / name).write_bytes(payload)
+    monkeypatch.setattr(synthetic, "STUDY", synthetic.compared())
+    monkeypatch.setattr(synthetic, "COMPARATOR_DECLARATION", {})
+    fit = synthetic.draw_and_fit
+
+    def rows_only(**kwargs: Any) -> Any:
+        return dataclasses.replace(fit(**kwargs), samples=None, truths=None, plugins=None)
+
+    monkeypatch.setattr(synthetic, "draw_and_fit", rows_only)
+    _main(monkeypatch, full, "--skip-properties")
+    pd.testing.assert_frame_equal(
+        _reference_rows(read_rows(full / "replicates.parquet")), reference_only
+    )
+
+
+def test_a_smoke_below_the_declared_prefix_pairs_what_it_fits() -> None:
+    record = synthetic.compared()
+    assert regenerate._prefix_at(record, 4) == {"a": 4, "b": 4}
+    assert regenerate._prefix_at(record, record.replicates) == dict(record.reference_replicates)
+    dataclasses.replace(record, replicates=4, reference_replicates=regenerate._prefix_at(record, 4))
+
+
 def test_a_prefix_override_is_a_smoke_run_refused_into_the_committed_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

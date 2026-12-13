@@ -1580,3 +1580,16 @@ unequal cluster sizes, so runner F stopped on `reference_df 1.2144, not J - 2`
 the df lies in `[1, J - 2]` (or `[1, J - V]`), and the normal reference still stops the run. It
 changes no row a completed run wrote; it only lets the runs complete. Records regenerated before
 this change ran harnesses where every checked draw passed the old equality.
+
+## A full run pairs re-drawn reference inputs when its fit hands over no samples (X151 F1+F5 regen, 2026-12-13)
+
+`tests/canonical/regenerate.py`: a declared full run of a compared study whose `draw_and_fit`
+returns only rows (`two_phase_tmle`, whose `txshift` reference was registered by a separate
+reference-only run) took the single-sample reference path and stopped on a missing
+`samples.csv.gz` after its Python phase (local queue, two_phase_tmle-r4 at daf64b25). Such a run now
+re-draws the paired prefix with the study's `reference_sample` hook, exactly as `--reference-only`
+does, and runs the reference per scenario. A study whose fit hands over samples keeps its
+single-sample path. A run below the declared count (a smoke) also cuts each declared paired
+prefix to its replicate count, which the record's validation refused before
+(`a reference prefix must be an integer in [2, 2]`). No committed row changes: both cases
+stopped before writing anything.
