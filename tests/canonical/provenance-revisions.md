@@ -1593,3 +1593,24 @@ single-sample path. A run below the declared count (a smoke) also cuts each decl
 prefix to its replicate count, which the record's validation refused before
 (`a reference prefix must be an integer in [2, 2]`). No committed row changes: both cases
 stopped before writing anything.
+
+## Three property harnesses accept F5-labelled and F1-withheld draws (X151 F1+F5 regen, 2026-12-13)
+
+Runner S3R stopped three property runs at 7b31d2e0b3 on harness checks that predate X151:
+
+- `tests/studies/refuter_sampled_properties.py`: `cell_configurations` required every trial of a
+  cell to report one fit configuration. X151 F5 labels a draw with a sparse treatment arm
+  `sparse_arm_plugin` (2 of 1,000 I1-F trials), so the cell reported two
+  (`I1-F fitted 2 configurations`). A labelled trial is now checked against the unlabelled
+  trials' other axes and set aside from the one-configuration check; a cell whose every trial is
+  labelled still stops the run.
+- `tests/studies/few_cluster_fold_variance.py`: a draw with fewer than three effective clusters is
+  withheld (X151 F1, `no_cluster_variance_plugin`) and reports no df. The df check now applies
+  only when the estimate supplies inference, and the withheld row records `reference_df` 0
+  (`equal10__v2_j4` replicate 4760).
+- `tests/studies/_fold_evaluated_strata_law.py` and `fold_evaluated_strata_properties.py`: the
+  finiteness check, the necessity control and the sparse diagnostic read `std_error`, which raises
+  when a constant stratum arm withholds inference (`binary_sparse` diagnostic replicate 437). They
+  now read `plugin_std_error`, the same number whenever inference is shown.
+
+No committed row changes: all three runs stopped before writing a record.
