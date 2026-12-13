@@ -243,6 +243,7 @@ cross-fitted-categorical-longitudinal-tmle
 cross-fitted-end-of-study-longitudinal-tmle
 cross-fitted-longitudinal-msm-projection
 cross-fitted-weighted-end-of-study-longitudinal-tmle
+cumulative-bound-rate
 known-node-mechanisms-ltmle
 long-horizon-categorical-longitudinal-tmle
 long-horizon-longitudinal-tmle

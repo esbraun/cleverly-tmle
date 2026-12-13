@@ -330,6 +330,12 @@ $n$ = 4,000 against the cross-fitted SE of the same draw, so the study reports t
 without a verdict. Competing risks, repeated outcomes, `eliminate=`, clusters, observation
 weights and other outcome types have exact-law evidence only and read `experimental`.
 
+A coefficient does not read its node fits' inference statuses. A node fit whose cumulative bound
+clips more than 5% of a scored node's rows raises a `PositivityWarning` that names the node, and
+the coefficient keeps its interval. The withheld status `"truncated_cumulative_plugin"` of
+[longitudinal TMLE](longitudinal-tmle.md) applies to `LTMLE` and `SDR` estimates, and no study
+has measured it for a projection's coefficients.
+
 ## Validation
 
 The exact-law tests lay finite laws out as rows weighted by their probabilities and fit them with

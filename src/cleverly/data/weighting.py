@@ -99,11 +99,11 @@ population the parameter is defined in, and it enters the estimating equation as
 multiplier of each row's score, not as a denominator.  Putting :math:`w` inside
 :math:`h_t` would divide the equation by the very tilt it is supposed to apply.
 
-Unlike the point-treatment estimator discussed next, LTMLE has no
-``g_bounds="auto"`` procedure.  Its default is the visible fixed cumulative pair
-``(0.01, 1.0)``; observation weights do not change it.  A cumulative probability can
-naturally fall below that heuristic as follow-up grows even when each factor is moderate,
-so the fit reports the raw-versus-bounded share at every node.
+LTMLE's ``g_bounds="auto"`` bounds the cumulative product at
+``min(0.01, 5 / (sqrt(n) log n))``, with ``n`` the Kish effective sample size of the
+weights, so uneven weights resolve a bound no lower than the unit count would.  A
+cumulative probability can naturally fall below 0.01 as follow-up grows even when each
+factor is moderate, so the fit reports the raw-versus-bounded share at every node.
 
 Under doubly-robust inference
 -----------------------------

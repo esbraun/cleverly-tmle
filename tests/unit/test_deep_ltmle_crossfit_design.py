@@ -451,7 +451,8 @@ class TestAFailedFit:
         def fit_arm(label: str, frame: pd.DataFrame, seed: int, **_: object) -> object:
             if label == "K0":
                 raise RuntimeError("quasibinomial IRLS did not converge")
-            value = SimpleNamespace(psi=0.1, std_error=0.02, ci=(0.06, 0.14))
+            # The pilot reads the plug-in pair, defined also where a fit withholds (X164-F5).
+            value = SimpleNamespace(psi=0.1, plugin_std_error=0.02, plugin_interval=(0.06, 0.14))
             return dict.fromkeys(study.ESTIMANDS, value)
 
         monkeypatch.setattr(study, "fit_arm", fit_arm)

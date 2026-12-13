@@ -30,7 +30,7 @@ canonical-multi-arm-ctmle-selector,declared,17,15,0.025,root_n_and_efficiency/n_
 canonical-multi-arm-drtmle,declared,16,15,0.025,root_n_and_efficiency/n_500,root_n_and_efficiency/n_500,0,"root_n_and_efficiency/n_500 reads ate[medium vs high], a difference, which this screen does not model; asymmetric_audit reads it under MOVER"
 canonical-multi-arm-tmle,neutral,11,10,0.0125,,double_robustness/outcome_correct;power/alternative;root_n_and_efficiency/n_2000;root_n_and_efficiency/n_500;root_n_and_efficiency/n_8000,1,
 canonical-stratified-drtmle,neutral,8,7,0.04875,,,0,
-canonical-stratified-incremental-msm,declared,39,12,0.029375,interval_calibration/logit_v0_w__correctly_specified,double_robustness/dose_logit_marginal_a__treatment_correct;interval_calibration/logit_v0_w__correctly_specified,1,"logit_v0_w is a working-model coefficient of the logit MSM, whose interval is unchanged"
+canonical-stratified-incremental-msm,declared,39,12,0.026875,interval_calibration/logit_v0_w__correctly_specified,double_robustness/dose_logit_marginal_a__treatment_correct;interval_calibration/logit_v0_w__correctly_specified,1,"logit_v0_w is a working-model coefficient of the logit MSM, whose interval is unchanged"
 canonical-stratified-msm-identity,neutral,12,11,0.004,,,0,
 canonical-stratified-tmle,audited,28,28,0.033,stratified_binary/ey[1][V=2];interval_calibration/v2_ey1__correctly_specified,interval_calibration/v2_ey1__correctly_specified,2,interval-audit.parquet
 canonical-tmle,neutral,7,5,0.01,,power/alternative,0,
@@ -60,10 +60,11 @@ ctmle-oat-per-arm-parametric,neutral,27,27,0.008478,,,0,
 ctmle-oat-per-arm-parametric-crossfit,neutral,16,16,0.009,,,0,
 ctmle-oat-per-arm-parametric-extensions,neutral,25,23,0.009837,,,2,
 ctmle-oat-per-arm-strata-missing,declared,39,35,0.02125,root_n_and_efficiency/n_2000;root_n_and_efficiency/n_4000,robustness_contract/ate__strata_missing;robustness_contract/ate__weighted_strata_missing;robustness_contract/ey_obs__missing_outcome_crossfit;robustness_contract/paf__strata_missing;robustness_contract/paf_s0__strata_missing;robustness_contract/par__strata_missing;robustness_contract/par_s0__strata_missing;root_n_and_efficiency/n_2000;root_n_and_efficiency/n_4000,0,"root_n_and_efficiency/n_2000 and n_4000 read the marginal ate, a difference, which this screen does not model; asymmetric_audit reads it under MOVER"
+cumulative-bound-rate,neutral,67,24,0.023667,,cumulative_bound_rate/c4_cf__ltmle__ate5__old;cumulative_bound_rate/c4_cf__sdr__ate5__old;cumulative_bound_rate/c4_is__ltmle__ate5__auto;cumulative_bound_rate/c4_is__ltmle__ate5__old;cumulative_bound_rate/c4_is__ltmle__ate5__ref;cumulative_bound_rate/c4_is__sdr__ate5__auto;cumulative_bound_rate/c4_is__sdr__ate5__old,0,
 deep-ltmle-stack,neutral,20,0,0.0,,,0,
 default-simultaneous-bands,neutral,2,2,0.002,,,25,
 deterministic-regimes,neutral,13,11,0.004167,,,0,
-dose-response,neutral,2,2,0.0,,,1,
+dose-response,neutral,2,2,0.000375,,,1,
 dose-response-npcausal,neutral,0,0,0.0,,,0,
 drtmle-foldwise,neutral,7,7,0.004167,,,0,
 drtmle-foldwise-n1500,neutral,2,2,0.002,,,0,
@@ -208,7 +209,7 @@ stochastic-regimes,neutral,11,9,0.005,,,0,
 stratified-drtmle-foldwise,audited,12,12,0.037333,stratified_both_correct/ey[1][V=2],stratified_contraction/marginal_ate__treatment_correct_n2000,0,interval-audit.parquet
 structural-nested-mean,neutral,34,33,0.020375,,,0,
 survival-calibration-continuous,neutral,0,0,0.0,,,0,"censored_pit rows hold a p-value in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
-survival-ctmle,neutral,7,6,0.003125,,,0,
+survival-ctmle,neutral,7,0,0.0,,,0,
 survival-dr-tmle,neutral,15,15,0.002833,,,0,
 survival-node-bounds,neutral,12,12,0.006528,,,0,
 targeting-curves,declared,28,28,0.959333,simultaneous_coverage/H_band__correctly_specified;type_i_error/N_band__null;type_i_error/U_band__null,simultaneous_coverage/H_band__correctly_specified;type_i_error/N_band__null;type_i_error/U_band__null,0,"the flagged cells are band and type I rows of a targeting curve with truth 0, not package intervals of a mean"

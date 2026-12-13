@@ -67,6 +67,9 @@ __all__ = [
     "LEARNER_RESIDENT_FLOOR",
     "MARGIN",
     "MAX_JOBS",
+    "SELECTION",
+    "SELECTION_FACTOR",
+    "SELECTION_RANGE",
     "TERMS",
     "WORKER_BYTES",
     "WORKER_SHARE",
@@ -74,8 +77,10 @@ __all__ = [
     "JointCounts",
     "LongitudinalMemoryError",
     "Prediction",
+    "SelectionPrediction",
     "band_bytes",
     "check_fit",
+    "check_selection",
     "density_route",
     "draw_bytes",
     "in_range",
@@ -89,6 +94,9 @@ __all__ = [
     "predict",
     "predicted_bytes",
     "preview_note",
+    "selection_note",
+    "selection_prediction",
+    "selection_refusal",
     "training_rows",
 ]
 
@@ -390,8 +398,9 @@ RANGE_FIELDS: dict[str, Callable[[FitCounts], int]] = {
 #     were refitted on the row-blocked separable walk (X137 part 3).
 # WORKER_BYTES: a started loky worker's idle resident set (213 to 238 MiB measured).
 # HELPER_BYTES: loky's two helper processes (14 and 39 MiB measured).
-# WORKER_SHARE: per family, ``(F, w, m)`` at each measured fold count: the share of a draw a
-#     fold worker holds, and the multiple of a draw the parent holds.
+# WORKER_SHARE: per family, ``(F, w, m, c)`` at each measured fold count: the share of a draw a
+#     fold worker holds, the multiple of a draw the parent holds, and a fixed term in bytes that
+#     does not grow with the draw (X157-F7; zero for every family but ``ipsi`` and ``sdr``).
 # FITTED: per family, ``(low, high)`` of every field of :data:`RANGE_FIELDS` over the fitted
 #     cells.
 # EXTENSIONS: per family, one ``(fields that leave the fitted bounds, the largest value of
@@ -538,20 +547,30 @@ CONSTANTS: dict[str, dict[str, float]] = {
 }
 WORKER_BYTES = 251658240
 HELPER_BYTES = 67108864
-WORKER_SHARE: dict[str, tuple[tuple[int, float, float], ...]] = {
-    "hazard_backward": ((10, 0.12, 1.2),),
-    "hazard_one_node": ((10, 0.06, 1.07),),
-    "hazard_paths": ((10, 0.09, 1.2),),
-    "hazard_separable": ((10, 0.02, 1.09),),
-    "ipsi": ((3, 0.81, 1.92), (5, 0.85, 1.47), (10, 1.39, 1.96), (20, 0.94, 2.46)),
-    "ltmle": ((10, 0.39, 1.54),),
-    "ltmle_continuous": ((10, 0.8, 1.0),),
-    "ltmle_continuous_classifier": ((10, 0.01, 1.15),),
-    "ltmle_continuous_index": ((10, 0.49, 1.0),),
-    "sdr": ((3, 0.68, 2.1), (5, 0.85, 1.71), (10, 1.52, 2.22), (20, 1.81, 2.67)),
-    "sdr_continuous": ((10, 0.68, 1.61),),
-    "sdr_continuous_classifier": ((10, 0.75, 3.11),),
-    "sdr_continuous_index": ((10, 0.16, 1.15),),
+WORKER_SHARE: dict[str, tuple[tuple[int, float, float, float], ...]] = {
+    "hazard_backward": ((10, 0.12, 1.2, 0.0),),
+    "hazard_one_node": ((10, 0.06, 1.07, 0.0),),
+    "hazard_paths": ((10, 0.09, 1.2, 0.0),),
+    "hazard_separable": ((10, 0.02, 1.09, 0.0),),
+    "ipsi": (
+        (3, 0.388, 1.497, 0.0),
+        (5, 0.557, 1.0, 106954752.0),
+        (10, 0.7, 1.0, 475004928.0),
+        (20, 1.083, 1.0, 762314752.0),
+    ),
+    "ltmle": ((10, 0.39, 1.54, 0.0),),
+    "ltmle_continuous": ((10, 0.8, 1.0, 0.0),),
+    "ltmle_continuous_classifier": ((10, 0.01, 1.15, 0.0),),
+    "ltmle_continuous_index": ((10, 0.49, 1.0, 0.0),),
+    "sdr": (
+        (3, 0.186, 1.715, 0.0),
+        (5, 0.172, 2.42, 0.0),
+        (10, 0.603, 1.0, 376438784.0),
+        (20, 0.254, 5.303, 0.0),
+    ),
+    "sdr_continuous": ((10, 0.68, 1.61, 0.0),),
+    "sdr_continuous_classifier": ((10, 0.75, 3.11, 0.0),),
+    "sdr_continuous_index": ((10, 0.16, 1.15, 0.0),),
 }
 FITTED: dict[str, dict[str, tuple[int, int]]] = {
     "hazard_backward": {
@@ -1283,8 +1302,8 @@ JOINT_RANGE: dict[str, tuple[int, int]] = {
 }
 
 
-def share(family: str, folds: int) -> tuple[float, float]:
-    """The worker share ``w`` and the parent multiple ``m`` of a family at ``folds`` folds.
+def share(family: str, folds: int) -> tuple[float, float, float]:
+    """The worker share ``w``, the parent multiple ``m`` and the fixed term ``c`` at ``folds``.
 
     Linear between the measured fold counts of :data:`WORKER_SHARE` and flat below the first.
     Above the last, a family measured at several fold counts follows its last segment's slope,
@@ -1300,21 +1319,23 @@ def share(family: str, folds: int) -> tuple[float, float]:
     Returns
     -------
     tuple of float
-        ``(w, m)``.
+        ``(w, m, c)``, ``c`` in bytes.
     """
     points = WORKER_SHARE[family]
     measured = [point[0] for point in points]
     if len(points) > 1 and folds > measured[-1]:
-        (f0, w0, m0), (f1, w1, m1) = points[-2], points[-1]
-        step = (folds - f1) / (f1 - f0)
-        return (
-            max(max(point[1] for point in points), w1 + (w1 - w0) * step),
-            max(max(point[2] for point in points), m1 + (m1 - m0) * step),
+        before, last = points[-2], points[-1]
+        step = (folds - last[0]) / (last[0] - before[0])
+        w, m, c = (
+            max(
+                max(point[i] for point in points),
+                last[i] + (last[i] - before[i]) * step,
+            )
+            for i in (1, 2, 3)
         )
-    return (
-        float(np.interp(folds, measured, [point[1] for point in points])),
-        float(np.interp(folds, measured, [point[2] for point in points])),
-    )
+        return w, m, c
+    w, m, c = (float(np.interp(folds, measured, [point[i] for point in points])) for i in (1, 2, 3))
+    return w, m, c
 
 
 def draw_bytes(counts: FitCounts) -> float:
@@ -1803,12 +1824,14 @@ def predict(counts: FitCounts) -> Prediction:
     ``repeats`` draws are kept.  At one worker a bootstrap replicate lives beside the kept
     result.  At ``j > 1`` workers the larger of two terms runs on top: the fold fan-out, when
     there are several folds, and the parallel replicates, when there is a bootstrap.  loky
-    starts all ``j`` workers on the first parallel submit, whatever the number of tasks, so
-    both count ``j`` worker baselines (:data:`WORKER_BYTES`) and the helper processes
-    (:data:`HELPER_BYTES`).  The simultaneous band (:func:`band_bytes`) adds once.  A pooled
-    fit's stacks (:func:`pooled_bytes`) end before its recursion, so a draw peaks at the larger
-    of the two: the kept draws are ``max(repeats * draw, (repeats - 1) * draw + pooled)``, and
-    a worker or a replicate, which rebuilds the stacks, counts ``max(draw, pooled)``.
+    starts all ``j`` workers on the first parallel submit, whatever the number of tasks, so both
+    count ``j`` worker baselines (:data:`WORKER_BYTES`) and the helper processes
+    (:data:`HELPER_BYTES`).  The fold fan-out is ``(m - 1) * draw + min(j, F) * w * draw + c``
+    on top of those, with :func:`share`'s ``(w, m, c)`` at the fit's fold count ``F``.  The
+    simultaneous band (:func:`band_bytes`) adds once.  A pooled fit's stacks
+    (:func:`pooled_bytes`) end before its recursion, so a draw peaks at the larger of the two:
+    the kept draws are ``max(repeats * draw, (repeats - 1) * draw + pooled)``, and a worker or a
+    replicate, which rebuilds the stacks, counts ``max(draw, pooled)``.
 
     A joint learner (:class:`JointCounts`) fits its networks before the recursion, so the call
     peaks at the larger of two phases: the joint phase, ``(repeats - 1) * draw`` plus
@@ -1834,8 +1857,8 @@ def predict(counts: FitCounts) -> Prediction:
     started = jobs * WORKER_BYTES + HELPER_BYTES
     workers = 0.0
     if jobs > 1 and counts.folds > 1:
-        w, m = share(counts.family, counts.folds)
-        workers = (m - 1.0) * whole + min(jobs, counts.folds) * w * whole + started
+        w, m, c = share(counts.family, counts.folds)
+        workers = (m - 1.0) * whole + min(jobs, counts.folds) * w * whole + c + started
     # Bootstrap replicates and replicate-weight refits are both whole draws refitted in
     # parallel, and a replicate design refuses the bootstrap, so at most one is nonzero.
     replicates = max(counts.bootstrap, counts.refits)
@@ -2611,3 +2634,379 @@ def check_fit(estimator: Any, data: Any, **counts: Any) -> Prediction:
     if budget is not None and prediction.predicted > budget:
         raise refusal(prediction, int(budget), explicit=explicit)
     return prediction
+
+
+# -- SurvivalCTMLE's collaborative selection (X169-F2)
+
+#: The constants of :func:`selection_prediction`, fitted to whole-fit peaks of
+#: :class:`~cleverly.longitudinal.SurvivalCTMLE` with a binomial GLM outcome learner (X169-F2;
+#: ``tests/diagnostics/x169_f2_memory/``, whose ``fit.py`` solves them from the guard test's
+#: records), in doubles of ``n T`` (``n`` units, ``T`` nodes): per fit (``base``), per static
+#: arm (``plan``), per selected position kept for an arm and horizon (``kept``) and per baseline
+#: covariate column (``width``).  ``stack`` is not fitted: it counts the four row vectors each
+#: stacked censoring row holds (target, weights, linear predictor, mean).  The censoring fits'
+#: design block (at most ``_G2_BLOCK_ROWS x (T + w)``), a ``hazard_pooling="pooled"`` initial
+#: fit, two outer folds, ten selection folds and ``penalty=False`` added nothing to a measured
+#: peak, so none has a term, and no peak needed a constant in bytes.  As for the other families,
+#: the draw before :data:`MARGIN` covers each ``tracemalloc`` peak and the margin covers the
+#: resident set over it; a resident-set record is covered by the margined prediction.
+SELECTION: dict[str, float] = {
+    "base": 11.3,
+    "plan": 34.64,
+    "kept": 17.94,
+    "width": 3.59,
+    "stack": 4.0,
+}
+
+#: The bounds the selection constants were measured over; a fit outside them is an
+#: extrapolation, which the refusal states.  ``kept`` reaches 40, two arms at every horizon of
+#: 20 nodes (the default ``horizons=None``).
+SELECTION_RANGE: dict[str, tuple[int, int]] = {
+    "n": (2_000, 30_000),
+    "T": (5, 40),
+    "width": (7, 20),
+    "kept": (1, 40),
+    "folds": (1, 2),
+}
+
+#: How far the margined selection prediction may exceed a measured peak over its cells, which
+#: the refusal states.  The widest reading (1.90) is the 40-node, 20-column cell: the width term
+#: is per ``n T`` cell, which the traced 20-node cells need, and it overstates the resident set
+#: at 40 nodes.
+SELECTION_FACTOR = 1.9
+
+
+@dataclass(frozen=True)
+class SelectionPrediction:
+    """The predicted peak of one ``SurvivalCTMLE`` call and its parts.
+
+    Parameters
+    ----------
+    n : int
+        Units.
+    n_times : int
+        Nodes.
+    width : int
+        Baseline covariate columns the selection reads.
+    plans : int
+        Static arms.
+    kept : int
+        Selected positions kept until the end: one per arm and horizon.
+    folds : int
+        Outer folds.
+    jobs : int
+        Workers the initial hazard fit runs on.
+    pooled : bool
+        Whether the initial hazard fit is ``hazard_pooling="pooled"``.
+    stack_rows : int
+        Rows of the pooled censoring design over every node.
+    hazard : float
+        The initial hazard fit's bytes and the fit's fixed arrays, before :data:`MARGIN`.
+    selection : float
+        The selection state's bytes: the positions a search holds and the kept ones, before
+        :data:`MARGIN`.
+    censoring : float
+        The pooled censoring fits' bytes: the stacked row vectors, before :data:`MARGIN`.
+    workers : float
+        The worker processes' baseline at ``n_jobs > 1`` with outer folds, before
+        :data:`MARGIN`; 0 otherwise.
+    predicted : int
+        :data:`MARGIN` times the sum of the parts, in whole bytes.
+    """
+
+    n: int
+    n_times: int
+    width: int
+    plans: int
+    kept: int
+    folds: int
+    jobs: int
+    pooled: bool
+    stack_rows: int
+    hazard: float
+    selection: float
+    censoring: float
+    workers: float
+    predicted: int
+
+    def largest(self) -> str:
+        """The part that holds the most bytes, as the refusal names it."""
+        parts = {
+            "the selection state (the positions each search holds and one kept per arm and "
+            "horizon)": self.selection,
+            "the initial hazard fit": self.hazard,
+            "the pooled censoring fits": self.censoring,
+            "the parallel workers": self.workers,
+        }
+        return max(parts, key=lambda name: parts[name])
+
+
+def selection_prediction(
+    *,
+    n: int,
+    n_times: int,
+    width: int,
+    plans: int,
+    horizons: int,
+    folds: int,
+    jobs: int,
+    pooled: bool,
+    stack_rows: int,
+) -> SelectionPrediction:
+    """The predicted peak of a ``SurvivalCTMLE`` call, with :data:`MARGIN`.
+
+    The search holds each candidate's targeted position (the candidate's treatment and
+    censoring predictions and cumulative products, the targeted hazard state and the targeting
+    inputs, each ``n x T`` per treatment level) only while it can still read it: the latest
+    accepted position, the best of the pass in progress and the one being scored.  The
+    selected full-data position of each arm and horizon is kept until the end.  The pooled
+    censoring fits read the design one block of rows at a time beside four doubles per stacked
+    row (target, weights, linear predictor, mean), and their cached fits keep only
+    coefficients; the block added nothing to a measured peak, which the selection's
+    positions set, so only the row vectors count.  So the call is
+
+        MARGIN * (8 n T (base + plan * plans + width * w)
+                  + 8 n T kept * plans * horizons
+                  + 8 stack * stack_rows
+                  + workers)
+
+    with the constants of :data:`SELECTION`, ``workers`` the baseline of ``min(jobs, folds)``
+    worker processes (:data:`WORKER_BYTES`, :data:`HELPER_BYTES`) when ``jobs > 1`` and
+    ``folds > 1``, else 0.  The outcome learner's own memory beyond its predictions is not
+    counted.
+
+    Parameters
+    ----------
+    n : int
+        Units.
+    n_times : int
+        Nodes.
+    width : int
+        Baseline covariate columns.
+    plans : int
+        Static arms.
+    horizons : int
+        Reported horizons.
+    folds : int
+        Outer folds.
+    jobs : int
+        Workers.
+    pooled : bool
+        Whether the initial hazard fit is pooled over nodes.
+    stack_rows : int
+        Rows of the pooled censoring design over every node.
+
+    Returns
+    -------
+    SelectionPrediction
+        The prediction and its parts.
+    """
+    c = SELECTION
+    cells = 8.0 * n * n_times
+    hazard = cells * (c["base"] + c["plan"] * plans + c["width"] * width)
+    kept = plans * horizons
+    selection = cells * c["kept"] * kept
+    censoring = 8.0 * c["stack"] * stack_rows
+    workers = 0.0
+    if jobs > 1 and folds > 1:
+        workers = min(jobs, folds) * WORKER_BYTES + HELPER_BYTES
+    predicted = math.ceil(MARGIN * (hazard + selection + censoring + workers))
+    return SelectionPrediction(
+        n=n,
+        n_times=n_times,
+        width=width,
+        plans=plans,
+        kept=kept,
+        folds=folds,
+        jobs=jobs,
+        pooled=pooled,
+        stack_rows=stack_rows,
+        hazard=hazard,
+        selection=selection,
+        censoring=censoring,
+        workers=workers,
+        predicted=int(predicted),
+    )
+
+
+def _selection_outside(prediction: SelectionPrediction) -> str | None:
+    """The counts of a ``SurvivalCTMLE`` call outside :data:`SELECTION_RANGE`, or ``None``."""
+    values = {
+        "n": prediction.n,
+        "T": prediction.n_times,
+        "width": prediction.width,
+        "kept": prediction.kept,
+        "folds": prediction.folds,
+    }
+    names = {
+        "n": "units",
+        "T": "nodes",
+        "width": "covariate columns",
+        "kept": "arm-horizon pairs",
+        "folds": "outer folds",
+    }
+    reasons = [
+        f"{values[name]:,} {names[name]}, measured {low:,} to {high:,}"
+        for name, (low, high) in SELECTION_RANGE.items()
+        if not low <= values[name] <= high
+    ]
+    if prediction.jobs > 1 and prediction.folds > 1:
+        reasons.append(f"n_jobs {prediction.jobs}, measured at 1")
+    return "; ".join(reasons) or None
+
+
+def _selection_described(prediction: SelectionPrediction) -> str:
+    parts = [
+        f"{prediction.n:,} units",
+        _counted(prediction.n_times, "node"),
+        _counted(prediction.width, "covariate column"),
+        _counted(prediction.plans, "arm"),
+        _counted(prediction.kept // max(1, prediction.plans), "horizon"),
+        _counted(prediction.folds, "fold"),
+    ]
+    if prediction.jobs > 1:
+        parts.append(f"n_jobs {prediction.jobs}")
+    if prediction.pooled:
+        parts.append("hazard_pooling='pooled'")
+    return ", ".join(parts)
+
+
+def _selection_tail(prediction: SelectionPrediction) -> str:
+    """The sentences the refusal and the preview share: what is counted, and the range."""
+    outside = _selection_outside(prediction)
+    extrapolated = (
+        ""
+        if outside is None
+        else f" This fit lies outside the calibrated range of the model ({outside}), so the "
+        "prediction is an extrapolation."
+    )
+    return (
+        "The prediction counts the arrays the estimator holds, calibrated with a GLM outcome "
+        "learner; the outcome learner's own working memory is not counted. At one worker it "
+        f"can exceed the measured peak by up to {SELECTION_FACTOR:g} times.{extrapolated}"
+    )
+
+
+def selection_refusal(
+    prediction: SelectionPrediction, budget: int, *, explicit: bool
+) -> LongitudinalMemoryError:
+    """The error of a ``SurvivalCTMLE`` call whose prediction exceeds its budget.
+
+    Parameters
+    ----------
+    prediction : SelectionPrediction
+        The prediction.
+    budget : int
+        The budget in bytes.
+    explicit : bool
+        Whether ``max_memory_bytes`` set the budget, rather than the memory available now.
+
+    Returns
+    -------
+    LongitudinalMemoryError
+        The error, with ``predicted`` and ``budget`` set.
+    """
+    predicted = prediction.predicted
+    source = "which max_memory_bytes sets" if explicit else "the memory available now"
+    condition = (
+        f"SurvivalCTMLE's fit ({_selection_described(prediction)}) is predicted to need about "
+        f"{_size(predicted)} ({predicted:,} bytes) at its peak, most of it in "
+        f"{prediction.largest()}; the budget is {_size(budget)} ({budget:,} bytes), {source}. "
+        f"{_selection_tail(prediction)} No learner was fitted."
+    )
+    remedies = [
+        "Fit fewer horizons per call with horizons= (each arm and horizon keeps one selected "
+        "position of n x T arrays)",
+        "fewer baseline covariates",
+    ]
+    if prediction.jobs > 1 and prediction.folds > 1:
+        remedies.append("n_jobs=1")
+    remedies.append(
+        f"or pass max_memory_bytes= a value above {predicted:,} (an argument of "
+        "SurvivalCTMLE, and a keyword of estimate() or a field of Runtime on a study)."
+    )
+    error = LongitudinalMemoryError(
+        condition, reason=RefusalReason.INVALID_DECLARATION, alternative=", ".join(remedies)
+    )
+    error.predicted, error.budget = predicted, int(budget)
+    return error
+
+
+def check_selection(
+    estimator: Any, data: Any, *, plans: int, horizons: Sequence[int], folds: int
+) -> SelectionPrediction:
+    """Refuse a ``SurvivalCTMLE`` call whose predicted peak exceeds the budget, before any
+    learner.
+
+    The budget is ``estimator.max_memory_bytes``, or the memory available now
+    (:func:`~cleverly.utils.memory.available_memory`) when that is ``None``; nothing is
+    checked where the platform does not report the memory available.
+
+    Parameters
+    ----------
+    estimator : SurvivalCTMLE
+        The estimator.
+    data : LongitudinalData
+        The prepared panel.
+    plans : int
+        Static arms.
+    horizons : sequence of int
+        Reported horizons.
+    folds : int
+        Outer folds.
+
+    Returns
+    -------
+    SelectionPrediction
+        The prediction the call was admitted with.
+
+    Raises
+    ------
+    LongitudinalMemoryError
+        When the prediction exceeds the budget.
+    """
+    from ..utils.memory import available_memory
+    from .collaborative import eligible_censoring
+
+    eligible, censored = eligible_censoring(data)
+    # The full-data censoring fit stacks every node with some, but not all, of its rows at risk
+    # censored; a fold's fit stacks a subset of those rows.
+    at_risk = eligible.sum(axis=0)
+    fitted = (censored.sum(axis=0) > 0) & (censored.sum(axis=0) < at_risk)
+    prediction = selection_prediction(
+        n=int(data.n),
+        n_times=int(data.n_times),
+        width=len(data.baseline_names),
+        plans=int(plans),
+        horizons=len(horizons),
+        folds=int(folds),
+        jobs=effective_jobs(estimator.n_jobs),
+        pooled=getattr(estimator, "hazard_pooling", "node") == "pooled",
+        stack_rows=int(at_risk[fitted].sum()),
+    )
+    explicit = estimator.max_memory_bytes is not None
+    budget = estimator.max_memory_bytes if explicit else available_memory()
+    if budget is not None and prediction.predicted > budget:
+        raise selection_refusal(prediction, int(budget), explicit=explicit)
+    return prediction
+
+
+def selection_note(prediction: SelectionPrediction) -> str:
+    """The planned-fit preview's note on the prediction ``SurvivalCTMLE``'s guard checked.
+
+    Parameters
+    ----------
+    prediction : SelectionPrediction
+        The prediction.
+
+    Returns
+    -------
+    str
+        One note.
+    """
+    return (
+        f"The fit is predicted to need about {_size(prediction.predicted)} "
+        f"({prediction.predicted:,} bytes) at its peak ({_selection_described(prediction)}), "
+        "which the memory guard checks against max_memory_bytes or the memory available when "
+        f"the fit starts. {_selection_tail(prediction)}"
+    )

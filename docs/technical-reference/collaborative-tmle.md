@@ -575,7 +575,8 @@ cross-fits $\hat Q_2$ over 10 folds; set `CrossFitting(enabled=False)` for the p
 resolves to `"hazard"` and `False` here. An explicit `"iterated_mean"` or `True` reaches the
 engine and is refused. A hazard clipped at $10^{-12}$ inside the loss is counted in
 `result.selection[...].clipped`. A held cell already keeps every validation hazard away from zero,
-so the clip is a backstop. The default cumulative bound `g_bounds=(0.01, 1.0)` applies, while the
+so the clip is a backstop. The default cumulative bound `g_bounds="auto"` applies, as in
+[`LTMLE`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm), while the
 paper truncated nothing.
 
 Each selection record also counts the search's work. `target_solves` holds the hazard targeting
@@ -600,6 +601,13 @@ exact, since the search fits no learner. At $n = 100{,}000$, $w = 100$ and 20 no
 on solves; at $n = 10{,}000$, at least 18.8 to 22.8 hours per horizon. These project a time per
 solve measured at $w \le 20$, which grew linearly in $n$, so they are floors. Naming fewer
 `horizons` cuts the cost linearly.
+
+**Memory.** Before it fits any model, the fit predicts the peak of its search and stops with an
+error when that is more than `max_memory_bytes=` or, without it, the memory the machine has free.
+The pooled $\hat g_2$ fits never build the stacked person-time design: they read it one block of
+rows at a time, so the stack costs four doubles per row.
+[The collaborative selection in the guard](longitudinal-tmle.md#the-collaborative-selection-in-the-guard)
+gives the prediction and its calibration.
 
 **Positivity.** The at-risk positivity check of
 [the longitudinal page](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) reads the full-set candidate,

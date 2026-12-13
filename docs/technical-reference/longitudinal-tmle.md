@@ -117,13 +117,56 @@ instead. `preflight_mechanism_support` runs once, over every node, before the fi
 checks the first node at any level count under cross-fitting, and a later node from three levels
 up.
 
-`g_bounds` defaults to the explicit fixed pair `(0.01, 1.0)`, matching R `ltmle`. It is a
-**heuristic convention**. It is not an automatic procedure and not a derived rate. It does not
-depend on the row count, the effective sample size, the fitted probabilities, or the follow-up
-depth. A cumulative path probability shrinks with depth, so falling below `0.01` does not by itself
-prove a node-level positivity failure. Clipping can also replace every scored row and make the
-clever covariate constant. `res.diagnostics.support().to_frame()["share_truncated"]` reports the
-effect per regimen and node.
+`g_bounds` defaults to `"auto"`, which resolves once per fit to the lower-only pair
+$(\min(0.01,\, 5/(\sqrt{n}\log n)),\ 1)$, with $n$ the Kish effective sample size of the whole
+data, before any fold split. The rate is the sample-size-based truncation rule of Gruber et al.
+(2022, *Am J Epidemiol* 191(9):1640-1651, section "A sample-size-based truncation strategy",
+p. 1642), the point-treatment default of R `tmle` 2.1.1. That paper's scope is a marginal
+point-treatment effect, and its $n$ is the plain sample size, or the number of observed outcomes
+when outcomes are missing. Resolving at the Kish effective size of the observation weights is this
+package's extension and is not in the paper. A censored panel resolves at the effective size of all
+its units, not at the count of observed outcomes the paper would use.
+
+Use on a cumulative path probability is an extrapolation with no published rule behind it. The
+paper states that longitudinal use needs the constant tuned separately, and it gives no theorem
+for TMLE, nor for a cumulative $g$. R `ltmle` keeps the fixed `gbounds = c(0.01, 1)` on the
+cumulative probability. The two terms cross at an effective size of 3,702.8, so up to 3,702
+`"auto"` is exactly R `ltmle`'s default, and above it no R comparator exists.
+
+The gated [rate-based cumulative bound study](method-evidence/cumulative-bound-rate.md) checks
+the rule on one five-node law family, for `LTMLE` and `SDR`, with no comparator. At 32,000 rows `"auto"` meets
+the coverage and SE-ratio lines that `(0.01, 1)` fails, at 8,000 it is non-inferior to
+`(0.01, 1)`, and where no scored cumulative probability falls below 0.01 the two agree bit for
+bit. The study does not derive the constant, its intervals under-cover at 2,000 rows, and an
+interval it shows is one the status did not flag, not one the study validated.
+
+The settings line prints the rule and the pair, for example `auto -> [0.008, 1]`, and every later use (`refit`, the bootstrap replicates, the
+truncation curve's fitted entry, derived contrasts) reads that resolved pair, never the rule.
+`result.config.g_bounds` holds the resolved pair and `result.config.g_bounds_spec` holds `"auto"`
+or the pair passed.
+
+The shrinking bound removes the truncation bias and the omitted term
+$(1 - g/g_b)(Q^* - Q_0)$ on the clipped rows only under **strict cumulative positivity**: once the
+bound plus the error of the fitted mechanism falls below the smallest cumulative probability with
+positive mass. A law with no such floor stays in the binding regime at any realistic $n$, and the
+weights the bound admits grow with $n$. The rule makes no interval doubly robust: under a wrong
+outcome regression the plug-in curve is valid only if the mechanism converges fast enough, which
+the rule does not ensure. The constant 5 was tuned by simulation for unstabilized IPW of a marginal
+point-treatment effect (Gruber et al. 2022, Web Appendix 3), and whether it should depend on the
+number of nodes has no theory either way. A cumulative probability falling
+below the bound does not by itself prove a node-level positivity failure, and clipping can replace
+every scored row and make the clever covariate constant.
+`res.diagnostics.support().to_frame()["share_truncated"]` reports the effect per regimen and node.
+
+An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` when the
+resolved bound clips more than 5% of a scored node's rows of a regimen it reads, under any bound,
+or when, under `"auto"`, the regimen admits a cumulative probability below 0.01 and a few rows
+carry the influence curve (relative SD of the variance above 0.125). The estimate then reports no
+interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
+contrast takes the status when either regimen does. [Inference status](inference.md) holds the
+record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
+bound-selection rule that carries interval theory. An MSM fit, `SurvivalDRTMLE` and
+`SurvivalCTMLE` do not read this status.
 
 `share_truncated` reads the followers only, and a node-level positivity failure hides from them:
 a unit follows a plan by taking an arm it was likely to take, so the units whose plan arm is
@@ -134,11 +177,14 @@ every unit at risk at the node instead, as the point family's positivity check r
 That is a unit observed at the node that followed the plan through the node before, and on a
 survival outcome one still free of the event. It reports
 the share of them whose node factor is below a threshold: the probability of the plan's own arm,
-or of staying uncensored after it, whichever share is larger. The threshold is the larger of the
-lower `g_bounds` limit and $5/(\sqrt{n}\log n)$, the automatic bound the point family's warning
-reads, with $n$ the Kish effective sample size, the number of units when the weights are
-constant. Neither factor is divided out of the cumulative product, so an exact zero is counted.
-A depth-driven cumulative below the bound does not raise it.
+or of staying uncensored after it, whichever share is larger. Neither factor is divided out of the
+cumulative product, so an exact zero is counted. A depth-driven cumulative below the bound does not
+raise it.
+
+The threshold is the larger of a lower limit and $5/(\sqrt{n}\log n)$, the automatic bound the
+point family's warning reads, with $n$ the Kish effective sample size, the number of units when the
+weights are constant. The lower limit is 0.01 under `g_bounds="auto"`, so the warning does not
+loosen as the bound shrinks, and the explicit lower limit otherwise.
 
 A hazard fit scores only the followers at each node, so there the check reads the panel's rows at
 risk, `LongitudinalData.at_risk(plan, t)`, and the factors at the plan's label, which multiply to
@@ -173,7 +219,7 @@ and on a fit with neither a backward recursion nor a hazard fit, which the check
 A bound narrower than `(0.01, 1.0)` makes a fit experimental when its cumulative product holds an estimated
 factor that the bound reaches: no longitudinal study ran a narrower bound, and a bound inside the
 range of the true cumulative probability leaves a first-order remainder that the interval does not
-include. A bound at least as wide, such as a lower bound below `0.01`, keeps the label. `SequentialGComputation` and `ParametricGFormula`,
+include. A bound at least as wide, such as a lower bound below `0.01` or any pair `"auto"` resolves to, keeps the label. `SequentialGComputation` and `ParametricGFormula`,
 whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
 known keep it at any bound.
 
@@ -3880,8 +3926,9 @@ because its call counted the replicates.
 `estimate()`, to the estimator it builds, and guards at the default budget without it. The guard covers `LTMLE` with every outcome form and every survival model (the iterated mean, and
 the hazard fit with one treatment node, with a backward pass, with path fits and with separable
 arms), `SDR`, `IPSI`, `SurvivalDRTMLE` ([its drift loop](#the-drift-correction-in-the-guard)),
-and every route that builds them. It does not cover `SurvivalCTMLE`, whose memory is its own, the
-[sequential baselines](sequential-baselines.md),
+and every route that builds them. `SurvivalCTMLE` runs a guard of its own with the same budget
+([the collaborative selection in the guard](#the-collaborative-selection-in-the-guard)). The guard
+does not cover the [sequential baselines](sequential-baselines.md),
 `ParametricGFormula` or `StructuralNestedMean`. `CausalStudy.planned_fits` still counts the learner
 fits of the baselines and `ParametricGFormula` before they run
 (`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
@@ -4037,13 +4084,16 @@ only the cells left out of the fit. The fitted cells ran with GLM, logistic and 
 draw, no bootstrap, no censoring and one worker. Cells the unpenalized GLM refused as singular were
 refitted with a least-squares outcome regression on the same counts.
 
-The worker share and the parent multiple, measured in a fresh process per case on cold workers at
-20,000 units and on warm workers at 100,000, with the larger figure taken:
+The worker share $w$ and the parent multiple $m$ are multiples of the draw; $c$ is a fixed term
+that does not grow with the draw, in MiB here and zero for every family but `sdr` and `ipsi`. The
+other families' points were measured in a fresh process per case on cold workers at 20,000 units
+and on warm workers at 100,000, with the larger figure taken. The `sdr` and `ipsi` points were
+refitted by X157-F7 (below):
 
-| family | $(F, w, m)$ |
+| family | $(F, w, m, c)$ |
 | --- | --- |
-| `sdr` | (3, 0.68, 2.10), (5, 0.85, 1.71), (10, 1.52, 2.22), (20, 1.81, 2.67) |
-| `ipsi` | (3, 0.81, 1.92), (5, 0.85, 1.47), (10, 1.39, 1.96), (20, 0.94, 2.46) |
+| `sdr` | (3, 0.186, 1.715, 0), (5, 0.172, 2.420, 0), (10, 0.603, 1.000, 359), (20, 0.254, 5.303, 0) |
+| `ipsi` | (3, 0.388, 1.497, 0), (5, 0.557, 1.000, 102), (10, 0.700, 1.000, 453), (20, 1.083, 1.000, 727) |
 | `ltmle` | 0.39, 1.54 at every $F$ |
 | `ltmle_continuous` | 0.80, 1.00 at every $F$ |
 | `sdr_continuous` | 0.68, 1.61 at every $F$ (measured at 10) |
@@ -4056,9 +4106,22 @@ The worker share and the parent multiple, measured in a fresh process per case o
 | `hazard_paths` | 0.09, 1.20 at every $F$ |
 | `hazard_separable` | 0.02, 1.09 at every $F$ (measured at 10) |
 
-Between measured fold counts $w$ and $m$ are linear, and below the first they are flat. Above 20
-folds `sdr` and `ipsi` follow their last segment's slope, never below the largest measured value.
-The $w$ and $m$ form, and the two process constants, were chosen after the worker runs were seen.
+Between measured fold counts $w$, $m$ and $c$ are linear, and below the first they are flat. Above
+20 folds `sdr` and `ipsi` follow their last segment's slope, never below the largest measured
+value. The $w$ and $m$ form, and the two process constants, were chosen after the worker runs were
+seen.
+
+A pure per-draw share took up the fixed part of a worker's memory at 20,000 units and then scaled
+it with the draw, so the earlier `ipsi` and `sdr` points over-predicted by about 3.4 times at
+100,000 units and two workers (audit finding X157-F7). The refit
+(`tests/diagnostics/x106_j2d_memory/x157/fit/fitshare.py`, whose last output line the points are)
+solves a linear program per family and fold count over every parallel run of those families: the
+X157 cold runs on current code at 20,000 to 200,000 units, the X106 J2d rev 9 cold runs that ran
+before X137 part 2a cut these families' memory and were not measured again, and drift rows that
+hold the current runs at the archived shapes to the largest environment ratio between November's
+runs and the same pre-X137 code run today. Each row is held to at least 1.29 times its footprint and
+to its proportional-set-size rise, each shape measured at two sizes to the growth it showed, and
+within that the program minimizes the largest ratio, then $c$, then $m$, then $w$.
 
 ### Pooled hazards in the guard
 
@@ -4268,6 +4331,64 @@ own box above. `tests/unit/test_longitudinal_memory_guard_joint.py` replays the 
 parameter count against the network, and holds a traced fit whose token arrays the computed part
 covers.
 
+### The collaborative selection in the guard
+
+`SurvivalCTMLE` fits its initial hazard once and then runs a greedy search over treatment and
+censoring adjustment sets, so its peak comes from the positions the search holds rather than from
+a learner recursion. It runs its own guard with the same budget and the same refusal type
+(audit finding X169-F2). A candidate's targeted position holds its treatment and censoring
+predictions and their cumulative products, the targeted hazard state and the targeting inputs,
+each $n \times T$ per treatment level. The search keeps such a position only while it can still
+read it: the latest accepted one, the best of the pass in progress and the one being scored. The
+selected full-data position of each arm and horizon is kept until the end.
+
+The pooled censoring fits never build the stacked design. They read it one block of rows at a time beside four doubles
+per stacked row (target, weights, linear predictor and mean), and their cached fits keep only
+coefficients. With $n$ units, $T$ nodes, $w$ baseline columns, $a$ static arms, $h$ horizons and
+$s$ stacked censoring rows, the prediction is
+
+$$
+1.35 \left( 8 n T \left( c_{\text{base}} + a\, c_{\text{plan}} + w\, c_{w} \right) + 8 n T\, a h\, c_{\text{kept}} + 8 s\, c_{\text{stack}} + \text{workers} \right),
+$$
+
+where the workers term is the baseline of $\min(j, F)$ worker processes when $j > 1$ workers run
+$F > 1$ outer folds, and 0 otherwise. $c_{\text{stack}}$ is not fitted: it counts the four row
+vectors of a stacked row. The other constants solve a linear program over 25 whole-fit peaks of
+`discrete_survival` from the audit harness, with a binomial GLM outcome learner and one worker.
+Eleven cells at 2,000 and 4,000 units are `tracemalloc` peaks, and fourteen at 2,000 to 30,000
+units are resident-set peaks, including the default of every horizon at 5, 10 and 20 nodes.
+`tests/diagnostics/x169_f2_memory/` holds the probes, their outputs and `fit.py`, which solves the
+constants from the records the guard test replays. As in the other families, the draw before the
+margin covers each traced peak, and the margined prediction covers each resident-set peak.
+
+| constant | value |
+| --- | --- |
+| $c_{\text{base}}$ | 11.3 |
+| $c_{\text{plan}}$ | 34.64 |
+| $c_{\text{kept}}$ | 17.94 |
+| $c_{w}$ | 3.59 |
+| $c_{\text{stack}}$ | 4 |
+
+| range | value |
+| --- | --- |
+| units | 2,000 to 30,000 |
+| nodes | 5 to 40 |
+| baseline columns $w$ | 7 to 20 |
+| arm-horizon pairs $a h$ | 1 to 40 |
+| outer folds | 1 to 2 |
+
+The margined prediction reads 1.35 to 1.54 times each traced peak and 1.10 to 1.90 times each
+resident-set peak, so the refusal states a factor of 1.9. The widest reading is the 40-node,
+20-column cell: the traced 20-node cells need the width term per unit and node, and at 40 nodes
+it overstates the resident set. A pooled initial hazard fit, two outer folds, ten selection folds,
+no penalty and the censoring fits' design block measured the same peak as the cells without them,
+so none has a term, and no peak needed a constant in bytes. A fit outside the range above, or
+with $j > 1$ workers over outer folds, is an extrapolation, and the refusal and the preview's note
+say which count is outside. The outcome learner's own memory beyond its predictions is not
+counted. `tests/unit/test_survival_ctmle_memory_guard.py` replays the records, holds a witness for
+each term, refuses the 100,000-unit, 100-column R0 size at half its prediction through the
+preview before any learner, and holds a traced fit within the factor.
+
 ### The density route
 
 At a continuous node the density step takes one of three routes, and each has its own pair of
@@ -4330,9 +4451,26 @@ fixed buffer dominates: 5.02 and 4.08 at 2,000 units (outside that family's rang
 Because the largest reading without the band is 3.50, the refusal states: "At one worker it can
 exceed the true peak by up to 3.5 times, more on fits under about 20 MiB with the simultaneous band
 on, and more with n_jobs > 1 or a liblinear treatment learner." Over the 92 parallel runs in a fresh process (2,000 to 100,000 units,
-two and four workers, 2 to 20 folds, and parallel bootstraps) the prediction reads 1.29 to 1.94
+two and four workers, 2 to 20 folds, and parallel bootstraps) the J2d rev 9 prediction read 1.29 to 1.94
 times the measured resident footprint of the parent and every worker. The lowest, 1.29 to 1.30, are
 `SDR` and `IPSI` at 5,000 units and 7 to 10 folds (`rev9/coldterm.out`).
+
+Those readings are of the J2d rev 9 points, which X157-F7 replaced for `SDR` and `IPSI`. Over the 96
+parallel `IPSI` and `SDR` rows the refit covers (67 on current code, 26 archived rev 9 rows and 3
+drift rows), the prediction reads 1.29 to 2.24 times the measured resident footprint, at the shapes
+the refit fitted and checked (`x157/fit/fit.out`). Every fitted fold count of both families (3, 5,
+10 and 20) has a row at 1.29, where the floor binds: 9 archived rev 9 rows and 4 current-code `IPSI`
+rows at 100,000 units. The highest, 2.24, is the linearity check at 200,000 units, above the fitted range, which is
+held to the floor but not to the sharpness objective; the audit cell, `IPSI` at 10 folds and 100,000
+units, reads 1.80 to 1.97. The archived rows ran on code that used more memory than today's, so
+their ratios understate how far today's fits sit above the floor.
+
+Two limits remain. The fixed term $c$ is identified only where a fold count has rows at two sample
+sizes, which today means 100,000 units on current code: `SDR` at 3, 5 and 20 folds and `IPSI` at 3
+folds rest on rows at 20,000 units or fewer, so their $c$ is zero and their fan-out sits in $m$, and
+at 100,000 units they may still over-predict by more than the audit cell. Above 20 folds each of
+$(w, m, c)$ is extrapolated separately, so the fan-out steps up just past 20 folds (`SDR` from
+$(0.254, 5.303, 0)$ to about $(0.603, 5.733, 359\text{ MiB})$ at 21); the step only adds memory.
 
 A learned regimen at $K$ nodes counts each of its $2^K$ branch plans as a full recursion, with no
 simultaneous band, which it never builds. The count is an upper bound that over-predicts by more

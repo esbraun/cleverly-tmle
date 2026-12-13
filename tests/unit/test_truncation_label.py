@@ -365,15 +365,15 @@ class TestOtherLabels:
         narrow = mediation_support(**common, arms=2, bound=0.1, n=N)
         assert narrow.label == "experimental" and narrow.evidence == ()
 
-    def test_the_longitudinal_rule_has_no_auto(self) -> None:
+    def test_the_longitudinal_rule_advises_auto(self) -> None:
         assert truncation_reason([((0.01, 1.0), False)], None, longitudinal=True) is None
         assert truncation_reason([((0.005, 1.0), False)], None, longitudinal=True) is None
         # The upper bound counts too.
         assert truncation_reason([((0.01, 0.9), False)], None, longitudinal=True) is not None
         reason = truncation_reason([((0.05, 1.0), False)], None, longitudinal=True)
         assert reason is not None
-        # A cumulative bound refuses "auto", so the advice never names it.
-        assert "auto" not in reason and ",." not in reason
+        # The cumulative default is the sample-size rule, so the advice names it.
+        assert "g_bounds='auto'" in reason and ",." not in reason
         assert reason.endswith(_support.TRUNCATION_LONGITUDINAL_ALTERNATIVE)
 
     def test_a_fitted_mediation_bound_reaches_the_label(self) -> None:

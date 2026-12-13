@@ -1156,9 +1156,9 @@ def test_cross_fitting_covers_the_truth_and_solves_every_node() -> None:
     """Five folds on draws: within four standard errors, and every pooled node walk solved.
 
     ``CellMeans`` predicts zero on a held-out row whose cell its training folds never saw, so
-    the cumulative mechanism is bounded at 0.01 (``g_bounds=(0.01, 1.0)`` is the default
-    ``DEFAULT_LTMLE_G_BOUNDS``, passed here to name it), below the law's smallest true cumulative
-    (about 0.026, ``0.25 * expit(0.3) ** 4``): the bound moves no correct prediction.
+    the cumulative mechanism is bounded at 0.01 (``g_bounds=(0.01, 1.0)``, passed here to fix
+    it), below the law's smallest true cumulative (about 0.026, ``0.25 * expit(0.3) ** 4``): the
+    bound moves no correct prediction.
     """
     law = HeldLaw(causes=1)
     frame = _draw(law, 20_000, 3)

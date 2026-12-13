@@ -69,7 +69,6 @@ from ._kernel import SmoothFit, smooth
 from .collaborative import all_censored_nodes, all_censored_refusal, eligible_censoring
 from .data import LongitudinalData
 from .estimator import (
-    DEFAULT_LTMLE_G_BOUNDS,
     LTMLE,
     LongitudinalResult,
     _fit_key,
@@ -1578,9 +1577,10 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         source, which needs a Donsker condition no fit can check).
     learner_folds : int, default=5
         The internal folds of a Super Learner.
-    g_bounds : float or tuple of float, default=(0.01, 1.0)
+    g_bounds : "auto", float or tuple of float, default="auto"
         The bound of each cumulative mechanism product; its lower end also floors the
-        denominators of the drift covariates.
+        denominators of the drift covariates.  ``"auto"`` resolves at the Kish effective size
+        as on :class:`~cleverly.LTMLE`.
     alpha : float, default=0.9995
         The probability bound of every fluctuated probability.
     alpha_sig : float, default=0.05
@@ -1682,7 +1682,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         censoring_learner: Learner | None = None,
         n_folds: int = 10,
         learner_folds: int = 5,
-        g_bounds: Any = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: Any = "auto",
         alpha: float = 0.9995,
         alpha_sig: float = 0.05,
         guard: Sequence[str] = ("Q", "g"),

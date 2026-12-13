@@ -31,7 +31,12 @@ import numpy as np
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray
 from ..data.weighting import REPORTED_DRAW, effective_sample_size
-from ..longitudinal.sequential import at_risk_positivity, at_risk_threshold, constant_target
+from ..longitudinal.sequential import (
+    at_risk_lower,
+    at_risk_positivity,
+    at_risk_threshold,
+    constant_target,
+)
 from ..utils.frames import emit_frame
 from ..utils.records import sentinel_equality
 from .nuisance import (
@@ -942,7 +947,10 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
         if data.node_kind(time) != "mixed"
     )
     rows = []
-    lower = at_risk_threshold(float(result.config.g_bounds[0]), result.data.effective_n)
+    lower = at_risk_threshold(
+        at_risk_lower(result.config.g_bounds, result.config.g_bounds_spec),
+        result.data.effective_n,
+    )
     repeats = tuple(getattr(result, "repeats", ()))
     at_risk = _at_risk_mechanism(repeats[0] if repeats else result)
     memo: dict[Any, Any] = {}

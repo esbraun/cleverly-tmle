@@ -958,6 +958,7 @@ def _msm(ctx: TargetContext) -> list[ParameterEstimate]:
             coefficient.influence_curve,
             "level",
             reads=(code,),
+            score_offset=coefficient.offset,
         )
         for code, coefficient in sorted(ctx.means.items())
     ]
