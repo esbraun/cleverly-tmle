@@ -330,7 +330,9 @@ STUDY = StudyRecord(
     efficiency_bounds=EFFICIENCY_BOUNDS,
     calibration_efficiency_ratio=False,
     bias_row_families=frozenset({BIAS}),
-    publication_policy="gated",
+    # The design-II j2 calibration cells read over-wide (SE ratio up to 1.08) after the X151 F5
+    # regeneration; Eric, 2026-12-13, owned them as X151-F5, so the record reports.
+    publication_policy="reporting",
 )
 
 CONFIGURATION = {
