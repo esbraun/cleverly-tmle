@@ -22,6 +22,7 @@ __all__ = [
     "CapabilityError",
     "CleverlyError",
     "ConvergenceWarning",
+    "CostWarning",
     "DataError",
     "DataWarning",
     "InSampleLearnerWarning",
@@ -186,6 +187,17 @@ class DataWarning(UserWarning):
 
 class ConvergenceWarning(UserWarning):
     """The targeting step stopped before reaching the requested tolerance."""
+
+
+class CostWarning(UserWarning):
+    """A fit with the default learner library would take over an hour even on every core.
+
+    Before its first learner, a fit that uses the default library prices that library's
+    planned fits (:attr:`cleverly.PlannedFits.default_core_hours`) and raises this warning when
+    the best-case wall time passes an hour.  The message states the cost and names cheaper
+    options.  It changes no number and is not recorded on the result; silence it with
+    :func:`warnings.filterwarnings`.
+    """
 
 
 class VersionMismatchWarning(UserWarning):

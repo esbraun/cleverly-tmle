@@ -27,6 +27,15 @@ from cleverly.longitudinal import (
 from cleverly.longitudinal.sequential import _check_categorical_fold_support
 
 
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off: its plan step repeats the draws and calls these tests count, so the
+    counts below are the fit's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
+
+
 def panel(n: int = 40, *, seed: int = 0) -> pd.DataFrame:
     """A small, valid two-time-point panel with monotone censoring."""
     rng = np.random.default_rng(seed)

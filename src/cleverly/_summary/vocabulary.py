@@ -5735,6 +5735,9 @@ PLANNED_UNPREVIEWED_LEAD: Final = (
 PLANNED_NO_NOTES: Final = (
     "The correction step that follows the model fits fits no learner and is not counted."
 )
+PLANNED_COST: Final = "Default CPU"
+SECTION_PLANNED_COST: Final = "What the time estimate covers"
+PLANNED_SERIAL: Final = "Serial CPU"
 # ----------------------------------------------------------------- planned refits (X106 G2)
 
 PLANNED_REFITS_TITLE: Final = "Planned refutation refits"
@@ -5757,6 +5760,8 @@ HEADER_LABELS = HEADER_LABELS | {
     PLANNED_CANDIDATE_TOTAL,
     PLANNED_BOUND,
     PLANNED_FOLDS,
+    PLANNED_COST,
+    PLANNED_SERIAL,
 }
 
 # ----------------------------------------------------------------- dose-response curve (X123)

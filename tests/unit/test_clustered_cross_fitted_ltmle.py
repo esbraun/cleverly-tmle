@@ -46,6 +46,7 @@ from cleverly.datasets import make_longitudinal_competing
 from cleverly.exceptions import DataError
 from cleverly.inference import cluster as cluster_module
 from cleverly.inference import results as results_module
+from cleverly.learners import _cost
 from cleverly.learners.crossfit import Folds, random_partition
 from cleverly.longitudinal import LTMLE
 from tests.studies import canonical_ltmle_crossfit as subject_study
@@ -759,6 +760,8 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(longitudinal_estimator, "random_partition", spy)
+            # The cost check off: its plan step repeats the draw this spy counts (X138).
+            patch.setattr(_cost, "COSTS", {})
             result = fit_law(
                 FEW_CLUSTER_THRESHOLD, regimens={"always": 1, "never": 0}, n_bootstrap=4
             )

@@ -23,6 +23,14 @@ gives the steps and the published result they follow.
 Each node's fluctuation solves its score over every follower, as on a single-fold fit.
 `res.diagnostics.score_equations()` reports one `solver` row per node.
 
+The default learners are expensive over time. Every node fits an outcome, a treatment and a
+censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
+people, 100 covariates and 5 time points, a fit with the default learners on one thread had not
+finished after 5 hours. With CatBoost it took 22 minutes. `planned_fits` prices such a fit before
+you run it, and the fit warns first when it would take more than an hour even on every core.
+[Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
+says how to read the estimate.
+
 The [cross-fitted end-of-study study](../technical-reference/method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md)
 measured standard-error ratios from 0.9797 to 1.0130 over 1,600 replications at `n=2000`. Those
 results apply only to that study's law and estimator settings. They do not establish calibrated

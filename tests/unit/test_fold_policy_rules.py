@@ -67,6 +67,15 @@ from tests.unit._natural_course_support import (
 BOUNDED_COVARIATES = ["W1", "W2", "W3"]
 
 
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off: its plan step repeats the draws and calls these tests count, so the
+    counts below are the fit's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
+
+
 def bounded_fit(**overrides: Any) -> TMLE:
     """A cross-fitted estimator on a law whose support the fit can declare."""
     settings: dict[str, Any] = {

@@ -55,7 +55,8 @@ from typing import Any, ClassVar, Final, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
-from .._planned_fits import PlanBuilder, PlannedFits, count_learner
+from .._cost_check import cost_checked, fit_threads, nested
+from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
@@ -1110,6 +1111,7 @@ class MediationTMLE:
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(self, data: MediationData) -> MediationResult:
         """Fit the three blocks and their effects.
 
@@ -1288,7 +1290,11 @@ class MediationTMLE:
                     nominal=nominal,
                 )
                 builder.add(role, f"{what}, per fold", learner_name(spec), count.scaled(times))
-        return builder.build("realized" if seed_fixed else "one draw")
+        return builder.build(
+            "realized" if seed_fixed else "one draw",
+            shape=point_shapes(data),
+            threads=fit_threads(self),
+        )
 
     def _static_estimates(
         self,
@@ -1468,6 +1474,7 @@ class MediationTMLE:
         return stored
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: MediationData,
