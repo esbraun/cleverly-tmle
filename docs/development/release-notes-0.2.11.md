@@ -157,6 +157,13 @@ every result family.
 
 These fixes come from the release audit of the shipped methods.
 
+- Omitted-variable sensitivity limits now apply the same arm leverage correction as the
+  estimate. With repeated sample splits, the correction includes variation between splits.
+  At zero sensitivity the limits recover the estimate's interval.
+  ([#1154](https://github.com/esbraun/cleverly-tmle/pull/1154))
+- E-values for stratified point-treatment fits now resolve the stratum when called on
+  the estimator result directly. ([#1154](https://github.com/esbraun/cleverly-tmle/pull/1154))
+
 - Support labels: a fit now reads `experimental` when its targeting left score equations unsolved
   ([#1072](https://github.com/esbraun/cleverly-tmle/pull/1072),
   [#1105](https://github.com/esbraun/cleverly-tmle/pull/1105)), when a fixed `g_bounds` or
@@ -242,6 +249,10 @@ These fixes come from the release audit of the shipped methods.
 
 ## Known limitations
 
+- Some validation results still describe earlier inference rules. The
+  [study ledger](https://github.com/esbraun/cleverly-tmle/blob/v0.2.11/tests/canonical/reruns-pending.md)
+  identifies the affected records. The corresponding support labels and verdicts state
+  which change each study still needs to evaluate.
 - The arm leverage correction ships provisional: estimates below its floors are labelled
   experimental, and its registered validation (X151-F5) follows in 0.2.12. At few clusters
   (about 8 to 30) and in a few unclustered designs, the corrected intervals are conservative
