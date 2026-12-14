@@ -3582,8 +3582,20 @@ def fit_study_ipsi_bca() -> Any:
 
 @functools.cache
 def _fitted(fit: Callable[[], Any]) -> Any:
-    """``fit()``, run once per process. Only :meth:`Kind.build` reads it, and it copies."""
-    return fit()
+    """``fit()``, run once per process. Only :meth:`Kind.build` reads it, and it copies.
+
+    The fit runs without the X151-F5 sparse-arm label (its floors set to zero; the arm leverage
+    stays), whichever test builds it first: the sweep's small fits sit below the arm floors,
+    whose label withholds rows each kind must run, and a cache filled under one test's
+    monkeypatch must not decide another's. tests/unit/test_arm_leverage.py tests the label.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+        return fit()
 
 
 @dataclass(frozen=True)

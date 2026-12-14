@@ -32,6 +32,10 @@ from tests.conftest import (
     uncorrected_variance,
 )
 
+# The subject is the joint stack and its curves, so the module-scoped fits run without the
+# X151-F5 sparse-arm label (tested in tests/unit/test_arm_leverage.py); the arm leverage stays.
+pytestmark = pytest.mark.usefixtures("module_without_sparse_arm_label")
+
 JOINT = ("ey_obs", "ey0", "par", "paf")
 
 
