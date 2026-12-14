@@ -1,10 +1,12 @@
-"""The interval audit of bounded means: committed rows read under the shipped logit interval.
+"""The interval audit of bounded means: committed rows read under the normal-reference logit interval.
 
 The package forms the interval of an unclustered mean of a yes/no outcome on the logit scale,
 and withholds it when an arm the mean reads holds one outcome value (``constant_arm_cell_plugin``)
 or when the mean sits on or outside its range (``out_of_range_plugin``).  A contrast that reads
-such a mean inherits the withholding.  The committed rows of the registered studies were written
-under the identity interval.
+such a mean inherits the withholding.  The original studies used the identity interval. The regenerated
+rows already carry the package interval, including its finite-sample reference. The historical
+column suffix ``_shipped`` denotes the normal-reference logit calculation throughout this audit.
+It isolates the scale change and cannot recover a fit-specific t quantile from a standard error.
 
 The logit interval and its test are deterministic functions of ``estimate``, ``std_error`` and
 the null, so each bounded-mean row is recomputed here with no refit.  The constant-cell trigger
@@ -15,18 +17,13 @@ its rows, in the Parquet row format of its other row files: one record per bound
 ``covered`` and ``rejected``.  ``tests/unit/test_interval_audit.py`` recomputes every shipped
 column from the record and every committed column from the study's row files.
 
-The committed ``properties.csv`` and ``performance-tests.csv`` stay as the record of the
-identity interval.  A study rerun under the shipped interval records it in its own rows and has
-no audit: ``learned-rule-arms`` left this list when its conservative coverage cell went red on
-logit and was rerun under the shipped interval, so the screen reads its rows directly, and
-``mtp-pricing`` left it when it was regenerated under the shipped intervals.  Write
-or refresh an audit file with::
+The committed summaries describe the study's own intervals. Write or refresh an audit file with::
 
     python -m tests.studies.evidence.interval_audit canonical-stratified-tmle
 
 The screen (``tests/canonical/interval-audit-screen.csv``) holds one row per registered study.
 It recomputes, from the committed rows, every group that could be a bounded mean (a superset),
-counts the groups whose coverage moves under the shipped interval, and names the groups whose
+counts the groups whose coverage moves under the normal-reference logit interval, and names the groups whose
 exact coverage interval changes side of a coverage gate.  Each such flip is audited here or
 explained in :data:`SCREEN_REASONS`, and the fast tier recomputes every row, so a new study or
 a new cell cannot pass unscreened.  The screen also counts each study's
@@ -125,7 +122,7 @@ class Audit:
 def logit_interval(
     estimate: Any, std_error: Any, *, alpha: float = 0.05, margin: Any = 0.0
 ) -> tuple[Any, Any]:
-    """The shipped interval of a bounded mean: the logit-scale normal interval mapped back.
+    """The audit interval of a bounded mean: the logit-scale normal interval mapped back.
 
     A fit under a declared stopping rule adds its remaining score ``margin`` to the half-width
     on the level scale, which the logit map carries by the slope that carries the standard
@@ -815,7 +812,7 @@ def screen_row(
 
     A candidate is a package truth-row group whose estimand head is a bounded level
     (:func:`bounded_heads`), or a positive property cell, whose estimates and truths all lie in
-    ``[0, 1]``.  The screen reads each candidate under the shipped logit interval with the
+    ``[0, 1]``.  The screen reads each candidate under the normal-logit interval with the
     committed estimate and standard error, as :func:`shipped` does, and counts the candidates
     whose coverage moves.  Each flip is judged against what its own verdict reads. A truth-row
     group flips when its exact coverage interval, at the study's confidence level, changes side

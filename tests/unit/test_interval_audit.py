@@ -1,7 +1,7 @@
 """The committed interval audits recompute exactly from the committed rows.
 
 ``tests/studies/evidence/interval_audit.py`` reads each audited study's bounded-mean rows under
-the shipped logit interval.  Each audit file stores the keys, the trigger and the shipped
+the normal-reference logit interval.  Each audit file stores the keys, the trigger and the shipped
 verdicts; the committed estimates, standard errors and truths are joined back from the study's
 row files, so an audit record that drifts from its row fails here.  The numbers the roadmap and
 the study pages quote are rebuilt from the same records.  The package's own ``ci`` and
@@ -130,13 +130,13 @@ def _cp_lower(covered: pd.Series) -> float:
 
 
 def test_the_quoted_stratified_numbers() -> None:
-    """`F3-normal-reference`: 0.917 becomes 0.950, and the v2_ey1 cell 0.9208 becomes 0.9496."""
+    """The regenerated package rows and the normal-logit audit both clear the floor."""
     frame = audit.read(audit.record_for("canonical-stratified-tmle"))
     by = audit.coverage(frame, "covered_committed"), audit.coverage(frame, "covered_shipped")
     row, cell = "stratified_binary/ey[1][V=2]", "interval_calibration/v2_ey1__correctly_specified"
-    assert (by[0][row], by[1][row]) == (pytest.approx(0.917), pytest.approx(0.950))
-    assert by[0][cell] == pytest.approx(0.92083, abs=5e-6)
-    assert by[1][cell] == pytest.approx(0.94958, abs=5e-6)
+    assert (by[0][row], by[1][row]) == (pytest.approx(0.956), pytest.approx(0.953))
+    assert by[0][cell] == pytest.approx(0.95333, abs=5e-6)
+    assert by[1][cell] == pytest.approx(0.95042, abs=5e-6)
     shipped = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == row, "covered_shipped"]
     assert _cp_lower(shipped) >= 0.90
     # One sample of the necessity family holds a constant treated cell in stratum 2.
@@ -147,24 +147,25 @@ def test_the_quoted_stratified_numbers() -> None:
 
 
 def test_the_quoted_composite_numbers() -> None:
-    """`composite-high-arm`: 0.9225 becomes 0.926, and its 99% interval still ends below 0.90."""
+    """`composite-high-arm`: both intervals give 0.92625 coverage with a lower limit below 0.90."""
     frame = audit.read(audit.record_for("composite-missing-drtmle"))
     key = "three_arm_mar_outcome_and_treatment/ey[high]"
-    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.9225)
+    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.92625)
     assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(0.92625)
     rows = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == key]
     assert _cp_lower(rows["covered_shipped"]) == pytest.approx(0.8992, abs=5e-5)
 
 
 def test_the_quoted_stratified_drtmle_foldwise_numbers() -> None:
-    """`X8-drtmle-small-stratum`: the fold-wise row's 0.907 becomes 0.919, above its floor."""
+    """`X8-drtmle-small-stratum`: the shipped and normal-logit intervals both pass."""
     frame = audit.read(audit.record_for("stratified-drtmle-foldwise"))
     key = "stratified_both_correct/ey[1][V=2]"
-    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.90725)
-    assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(0.91925)
+    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.93975)
+    assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(0.92775)
     rows = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == key]
-    assert _cp_lower(rows["covered_shipped"]) == pytest.approx(0.9075, abs=5e-5)
-    assert _cp_lower(rows["covered_shipped"]) >= 0.90 > _cp_lower(rows["covered_committed"])
+    assert _cp_lower(rows["covered_shipped"]) == pytest.approx(0.9166, abs=5e-5)
+    assert _cp_lower(rows["covered_committed"]) == pytest.approx(0.9294, abs=5e-5)
+    assert _cp_lower(rows["covered_committed"]) > _cp_lower(rows["covered_shipped"]) >= 0.90
     assert (frame["trigger"] != audit.CONSTANT_ARM_CELL).all()
 
 

@@ -28,11 +28,10 @@ with the composite DR-TMLE. `out$tmle` is one logistic fluctuation along $C_a / 
 a binary outcome is the fit the composite TMLE reaches. It pairs with the composite TMLE under
 `tmle_ate` and `tmle_ate_mid`.
 
-The committed rows record the identity interval. The package now forms the interval of an
-unclustered mean of a yes/no outcome on the logit scale
-([small-sample scale](../inference.md#small-sample-scale)). On the same committed estimates and
-standard errors, the package rows of `ey0`, `ey1` and the three-arm means change no verdict, and
-`ey[high]` covers 0.926, with a 99% interval that ends at 0.8992, still below the floor
+The regenerated package rows already use the [logit interval](../inference.md#small-sample-scale)
+for unclustered binary means. For `ey[high]` the interval covers the truth in 741 of 800 draws
+(0.92625). The lower endpoint of the exact 99% confidence interval for coverage is 0.8992,
+below the 0.90 floor. The normal-reference logit audit gives the same coverage on those draws
 (`tests/canonical/drtmle_composite/interval-audit.parquet`).
 
 ## Accuracy against known truth
