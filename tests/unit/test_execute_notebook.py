@@ -483,7 +483,7 @@ def test_the_wall_clock_mask_hides_only_the_clock() -> None:
 
 def test_the_check_comparison_reads_non_image_outputs() -> None:
     """``--check`` sees every publishable payload and ignores only image bytes."""
-    notebook = {
+    notebook: dict[str, Any] = {
         "cells": [
             {"cell_type": "markdown", "id": "prose", "source": "# Title\n"},
             {
