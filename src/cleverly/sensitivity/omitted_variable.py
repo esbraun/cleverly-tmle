@@ -3869,10 +3869,12 @@ def _clamped_limit(
         points.append(draw.psi + signed_strength * scale)
         learned = "learned_rule" in draw.elements.features
         error = _bound_std_error(draw.curve, signed_strength * psi_bias, result, learned)
-        errors.append(error * float(np.sqrt(inflation)))
+        errors.append(error)
         if draw.widened:
             margins.append(abs(float(np.mean(draw.curve))))
     center, error = _median_rule(np.array(points), np.array(errors))
+    # The fit corrects the combined variance, including displacement between splits.
+    error *= float(np.sqrt(inflation))
     curve = None
     if len(draws) == 1:
         psi_bias = _limit_scale(draws[0].elements, side)[1]

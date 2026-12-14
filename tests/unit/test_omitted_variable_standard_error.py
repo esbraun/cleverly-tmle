@@ -211,14 +211,17 @@ def lower_unit_read(result: Any, name: str) -> Any:
 
 
 def reported_lower_standard_error(result: Any, name: str) -> float:
-    """The standard error of the lower limit, read back off the limit the bound reports.
+    """The unscaled standard error, recovered from the leverage-corrected lower limit.
 
     The limit is the end minus the rule's unit half-width times the standard error, so it is
-    read back with that half-width.  :meth:`TestTheClusteredStandardError.\
+    read back with that half-width before removing the leverage factor.  :meth:`TestTheClusteredStandardError.\
 test_the_clustered_limit_reads_the_leverage_capped_reference` pins it on the clustered fit.
     """
     bounds = ov.omitted_variable_bounds(result, name, cf_y=CF_Y, cf_d=CF_D, rho=1.0)
-    return float((bounds.lower - bounds.ci_lower) / lower_unit_read(result, name).lower_half_width)
+    leverage = result[name].leverage
+    assert leverage is not None and leverage.scales_variance and leverage.multiplier > 1
+    reported = (bounds.lower - bounds.ci_lower) / lower_unit_read(result, name).lower_half_width
+    return float(reported / np.sqrt(leverage.multiplier))
 
 
 class TestTheConditionalCurve:
