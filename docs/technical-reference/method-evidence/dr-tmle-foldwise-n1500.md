@@ -45,9 +45,9 @@ replication is added after a verdict. The roadmap's
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| paper binary law, both nuisances correct | `ate` | average treatment effect | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0018 to 0.0011 | 0.9510 | 1.0129 | pass |
-| paper binary law, both nuisances correct | `ey0` | counterfactual mean under no treatment | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0012 to 0.0011 | 0.9515 | 0.9922 | pass |
-| paper binary law, both nuisances correct | `ey1` | counterfactual mean under treatment | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0015 to 0.000722 | 0.9550 | 1.0175 | pass |
+| paper binary law, both nuisances correct | `ate` | average treatment effect | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0018 to 0.0011 | 0.9555 | 1.0191 | pass |
+| paper binary law, both nuisances correct | `ey0` | counterfactual mean under no treatment | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0012 to 0.0011 | 0.9550 | 0.9979 | pass |
+| paper binary law, both nuisances correct | `ey1` | counterfactual mean under treatment | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0015 to 0.000722 | 0.9565 | 1.0233 | pass |
 <!-- /generated -->
 
 The accuracy table reads the `both_correct` primary rows at n = 1,500.
@@ -57,8 +57,8 @@ The accuracy table reads the `both_correct` primary rows at n = 1,500.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias 0.000311 to 0.0021, margin 0.0066, SE ratio 1.0002 | pass |
-| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias 0.0021 to 0.0039, margin 0.0069, SE ratio 0.9866 | pass |
+| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias 0.000311 to 0.0021, margin 0.0066, SE ratio 1.0016 | pass |
+| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias 0.0021 to 0.0039, margin 0.0069, SE ratio 0.9926 | pass |
 <!-- /generated -->
 
 Each cell fits the ATE under the shared `double_robustness` rule: the 99% interval of the bias
@@ -111,16 +111,16 @@ from the committed results and checked at the precision printed.
 | `property_cells_passed` | 2 | cells whose own and family verdicts pass |
 | `subject_failures` | 0 | primary fits that failed |
 | `max_standardized_bias` | 0.0204 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9510 | lowest primary coverage |
+| `min_coverage` | 0.9550 | lowest primary coverage |
 | `performance[cleverly-drtmle-foldwise/both_correct/ate]:standardized_bias` | -0.0132 | primary ATE bias in SD |
 | `properties[double_robustness/outcome_correct]:standardized_bias` | 0.0463 | `outcome_correct` cell bias in SD |
-| `properties[double_robustness/outcome_correct]:coverage` | 0.9500 | its coverage |
+| `properties[double_robustness/outcome_correct]:coverage` | 0.9505 | its coverage |
 | `properties[double_robustness/outcome_correct]:replicates` | 5600 | its replications |
 | `properties[double_robustness/treatment_correct]:standardized_bias` | 0.1095 | `treatment_correct` cell bias in SD |
 | `properties[double_robustness/treatment_correct]:bias_ci_upper` | 0.0039 | its 99% upper endpoint |
 | `properties[double_robustness/treatment_correct]:bias_margin` | 0.0069 | its margin, 0.25 empirical SD |
-| `properties[double_robustness/treatment_correct]:coverage` | 0.9441 | its coverage |
-| `properties[double_robustness/treatment_correct]:se_ratio` | 0.9866 | its SE ratio |
+| `properties[double_robustness/treatment_correct]:coverage` | 0.9471 | its coverage |
+| `properties[double_robustness/treatment_correct]:se_ratio` | 0.9926 | its SE ratio |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |

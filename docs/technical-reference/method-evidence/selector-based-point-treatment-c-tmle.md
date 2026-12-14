@@ -42,11 +42,11 @@ samples a proportion and declares an outcome support of 0 to 1.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law, discrete selector | `ate` | average treatment effect | `cleverly` selector-based C-TMLE | -0.0021 to 0.0018 | 0.9463 | 0.9437 | pass |
+| binary-outcome law, discrete selector | `ate` | average treatment effect | `cleverly` selector-based C-TMLE | -0.0021 to 0.0018 | 0.9437 | 0.9437 | pass |
 | binary-outcome law, discrete selector | `ate` | average treatment effect | R `ctmle` | -0.0022 to 0.0018 | 0.9437 | 0.9427 | pass |
 | binary-outcome law, greedy selector | `ate` | average treatment effect | `cleverly` selector-based C-TMLE | -0.0018 to 0.0021 | 0.9563 | 0.9571 | pass |
 | binary-outcome law, greedy selector | `ate` | average treatment effect | R `ctmle` | -0.0018 to 0.0021 | 0.9475 | 0.9452 | pass |
-| binary-outcome law, ordered selector | `ate` | average treatment effect | `cleverly` selector-based C-TMLE | -0.0010 to 0.0028 | 0.9400 | 0.9643 | pass |
+| binary-outcome law, ordered selector | `ate` | average treatment effect | `cleverly` selector-based C-TMLE | -0.0010 to 0.0028 | 0.9413 | 0.9643 | pass |
 | binary-outcome law, ordered selector | `ate` | average treatment effect | R `ctmle` | -0.0011 to 0.0028 | 0.9387 | 0.9596 | pass |
 <!-- /generated -->
 
@@ -57,9 +57,9 @@ Comparator-backed: a paired comparison with `r-ctmle` on the same samples. Each 
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law, discrete selector | `ate` | average treatment effect | 0.000055 | 0.0170 | 1.0069 | 0.0025 | matching implementation | 0.0052 vs 0.0500 | equivalent |
+| binary-outcome law, discrete selector | `ate` | average treatment effect | 0.000055 | 0.0170 | 1.0069 | 0 | matching implementation | 0.0052 vs 0.0500 | equivalent |
 | binary-outcome law, greedy selector | `ate` | average treatment effect | 0.000039 | 0.0121 | 1.0059 | 0.0088 | matching implementation | 0.0218 vs 0.0500 | superior |
-| binary-outcome law, ordered selector | `ate` | average treatment effect | 0.000034 | 0.0105 | 1.0034 | 0.0012 | matching implementation | 0.0118 vs 0.0500 | equivalent |
+| binary-outcome law, ordered selector | `ate` | average treatment effect | 0.000034 | 0.0105 | 1.0034 | 0.0025 | matching implementation | 0.0118 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Theory properties
@@ -71,10 +71,10 @@ Comparator-backed: a paired comparison with `r-ctmle` on the same samples. Each 
 | `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias 0.0072 to 0.0091, margin 0.0032, SE ratio 0.9940 | pass |
 | `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000559 to 0.000978, margin 0.0026, SE ratio 0.9937 | pass |
 | `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias 0.000508 to 0.0017, margin 0.0020, SE ratio 0.9670 | pass |
-| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9273 to 0.9526, SE ratio 0.9368 to 1.0070 | pass |
+| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9287 to 0.9537, SE ratio 0.9368 to 1.0070 | pass |
 | `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 1, 0.9868 to 1 | pass |
 | `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000184, coverage 0.9165 to 0.9606, SE ratio 0.9746 | pass |
-| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias 0.000242, coverage 0.9326 to 0.9717, SE ratio 0.9954 | pass |
+| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias 0.000242, coverage 0.9341 to 0.9727, SE ratio 0.9954 | pass |
 | `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000224, coverage 0.9252 to 0.9667, SE ratio 0.9783 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5314 to -0.4616 | pass |
 | `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5043 to -0.5021 | pass |
@@ -105,7 +105,7 @@ the committed results and checked at the precision printed.
 | `max_se_ratio_ci_upper` | 1.0348 | highest bootstrap SE-ratio endpoint |
 | `max_margin_utilization` | 0.0170 | largest share of the paired similarity margin used |
 | `max_rmse_ratio_upper` | 1.0069 | largest paired RMSE-ratio upper bound |
-| `min_coverage_difference_lower` | -0.0063 | smallest paired coverage-difference lower bound |
+| `min_coverage_difference_lower` | -0.0075 | smallest paired coverage-difference lower bound |
 | `max_calibration_excess_upper` | 0.0100 | largest paired SE-calibration-excess upper bound |
 | `properties[double_robustness/both_correct]:standardized_bias` | -0.0301 | both nuisances correct |
 | `properties[double_robustness/outcome_correct]:standardized_bias` | 0.0203 | only the outcome nuisance correct |
@@ -121,7 +121,7 @@ the committed results and checked at the precision printed.
 | `properties[root_n_rate/empirical_sd]:slope_ci_lower` | -0.5314 | its 99% lower endpoint, against a band of -0.625 to -0.375 |
 | `properties[root_n_rate/empirical_sd]:slope_ci_upper` | -0.4616 | its 99% upper endpoint, which must also exclude -0.25 |
 | `properties[root_n_rate/reported_se]:slope` | -0.5032 | fitted reported-SE rate |
-| `properties[interval_calibration/correctly_specified]:coverage` | 0.9408 | calibration-cell coverage |
+| `properties[interval_calibration/correctly_specified]:coverage` | 0.9421 | calibration-cell coverage |
 | `properties[interval_calibration/correctly_specified]:se_ratio` | 0.9711 | calibration-cell SE ratio |
 | `properties[interval_calibration/correctly_specified]:se_ratio_ci_lower` | 0.9368 | its 99% lower endpoint, against a band of 0.93--1.07 |
 | `properties[interval_calibration/correctly_specified]:se_ratio_ci_upper` | 1.0070 | its 99% upper endpoint |

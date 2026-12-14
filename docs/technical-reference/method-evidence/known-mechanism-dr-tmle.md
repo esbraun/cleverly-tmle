@@ -32,39 +32,39 @@ mechanism along $Q_r / g$, so the targeted $g^*$ moves off the declaration.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| known mechanism, outcome regression without W2, guard g | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000825 to 0.0029 | 0.9520 | 1.0249 | pass |
+| known mechanism, outcome regression without W2, guard g | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000825 to 0.0029 | 0.9540 | 1.0272 | pass |
 | known mechanism, outcome regression without W2, guard g | `ate` | average treatment effect | R `drtmle` with the known mechanism as `gn` | -0.000580 to 0.0031 | 0.9520 | 1.0256 | pass |
-| known mechanism, outcome regression without W2, guard g | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0019 to 0.000723 | 0.9460 | 1.0079 | pass |
+| known mechanism, outcome regression without W2, guard g | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0019 to 0.000723 | 0.9450 | 1.0098 | pass |
 | known mechanism, outcome regression without W2, guard g | `ey0` | counterfactual mean under no treatment | R `drtmle` with the known mechanism as `gn` | -0.0020 to 0.000584 | 0.9420 | 1.0072 | pass |
-| known mechanism, outcome regression without W2, guard g | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000947 to 0.0018 | 0.9570 | 1.0295 | pass |
+| known mechanism, outcome regression without W2, guard g | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000947 to 0.0018 | 0.9600 | 1.0318 | pass |
 | known mechanism, outcome regression without W2, guard g | `ey1` | counterfactual mean under treatment | R `drtmle` with the known mechanism as `gn` | -0.000841 to 0.0020 | 0.9550 | 1.0305 | pass |
-| known mechanism, outcome regression without W2, no DR-TMLE guard | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000732 to 0.0030 | 0.9510 | 1.0249 | pass |
+| known mechanism, outcome regression without W2, no DR-TMLE guard | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000732 to 0.0030 | 0.9540 | 1.0272 | pass |
 | known mechanism, outcome regression without W2, no DR-TMLE guard | `ate` | average treatment effect | R `drtmle` with the known mechanism as `gn` | -0.000732 to 0.0030 | 0.9590 | 1.0427 | pass |
-| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0020 to 0.000666 | 0.9400 | 1.0065 | pass |
+| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0020 to 0.000666 | 0.9400 | 1.0084 | pass |
 | known mechanism, outcome regression without W2, no DR-TMLE guard | `ey0` | counterfactual mean under no treatment | R `drtmle` with the known mechanism as `gn` | -0.0020 to 0.000666 | 0.9400 | 1.0114 | pass |
-| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000903 to 0.0019 | 0.9540 | 1.0327 | pass |
+| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000903 to 0.0019 | 0.9600 | 1.0351 | pass |
 | known mechanism, outcome regression without W2, no DR-TMLE guard | `ey1` | counterfactual mean under treatment | R `drtmle` with the known mechanism as `gn` | -0.000903 to 0.0019 | 0.9650 | 1.0593 | pass |
-| known mechanism, outcome regression without W2, guard Q | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000866 to 0.0029 | 0.9600 | 1.0206 | pass |
+| known mechanism, outcome regression without W2, guard Q | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000866 to 0.0029 | 0.9610 | 1.0230 | pass |
 | known mechanism, outcome regression without W2, guard Q | `ate` | average treatment effect | R `drtmle` with the known mechanism as `gn` | -0.000866 to 0.0029 | 0.9600 | 1.0209 | pass |
-| known mechanism, outcome regression without W2, guard Q | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0019 to 0.000733 | 0.9450 | 1.0095 | pass |
+| known mechanism, outcome regression without W2, guard Q | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0019 to 0.000733 | 0.9490 | 1.0113 | pass |
 | known mechanism, outcome regression without W2, guard Q | `ey0` | counterfactual mean under no treatment | R `drtmle` with the known mechanism as `gn` | -0.0019 to 0.000733 | 0.9430 | 1.0092 | pass |
-| known mechanism, outcome regression without W2, guard Q | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000971 to 0.0018 | 0.9530 | 1.0258 | pass |
+| known mechanism, outcome regression without W2, guard Q | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000971 to 0.0018 | 0.9550 | 1.0281 | pass |
 | known mechanism, outcome regression without W2, guard Q | `ey1` | counterfactual mean under treatment | R `drtmle` with the known mechanism as `gn` | -0.000971 to 0.0018 | 0.9560 | 1.0269 | pass |
-| known mechanism, outcome regression without W2, guards Q and g | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000874 to 0.0028 | 0.9580 | 1.0216 | pass |
+| known mechanism, outcome regression without W2, guards Q and g | `ate` | average treatment effect | `cleverly` DR-TMLE on a declared known mechanism | -0.000874 to 0.0028 | 0.9610 | 1.0239 | pass |
 | known mechanism, outcome regression without W2, guards Q and g | `ate` | average treatment effect | R `drtmle` with the known mechanism as `gn` | -0.000944 to 0.0028 | 0.9600 | 1.0211 | pass |
-| known mechanism, outcome regression without W2, guards Q and g | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0019 to 0.000746 | 0.9460 | 1.0104 | pass |
+| known mechanism, outcome regression without W2, guards Q and g | `ey0` | counterfactual mean under no treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.0019 to 0.000746 | 0.9510 | 1.0122 | pass |
 | known mechanism, outcome regression without W2, guards Q and g | `ey0` | counterfactual mean under no treatment | R `drtmle` with the known mechanism as `gn` | -0.0019 to 0.000764 | 0.9460 | 1.0104 | pass |
-| known mechanism, outcome regression without W2, guards Q and g | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000968 to 0.0018 | 0.9510 | 1.0270 | pass |
+| known mechanism, outcome regression without W2, guards Q and g | `ey1` | counterfactual mean under treatment | `cleverly` DR-TMLE on a declared known mechanism | -0.000968 to 0.0018 | 0.9540 | 1.0293 | pass |
 | known mechanism, outcome regression without W2, guards Q and g | `ey1` | counterfactual mean under treatment | R `drtmle` with the known mechanism as `gn` | -0.0010 to 0.0018 | 0.9540 | 1.0250 | pass |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[1.0 vs 0.0]` | difference in counterfactual means, 1.0 versus 0.0 | `cleverly` DR-TMLE on a declared known mechanism | -0.0027 to 0.0017 | 0.9440 | 0.9741 | pass |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[1.0 vs 0.0]` | difference in counterfactual means, 1.0 versus 0.0 | `cleverly` DR-TMLE on a declared known mechanism | -0.0027 to 0.0017 | 0.9430 | 0.9766 | pass |
 | three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[1.0 vs 0.0]` | difference in counterfactual means, 1.0 versus 0.0 | R `drtmle` with the known mechanism as `gn` | -0.0027 to 0.0017 | 0.9450 | 0.9771 | pass |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[2.0 vs 0.0]` | difference in counterfactual means, 2.0 versus 0.0 | `cleverly` DR-TMLE on a declared known mechanism | -0.0015 to 0.0031 | 0.9440 | 0.9836 | pass |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[2.0 vs 0.0]` | difference in counterfactual means, 2.0 versus 0.0 | `cleverly` DR-TMLE on a declared known mechanism | -0.0015 to 0.0031 | 0.9470 | 0.9863 | pass |
 | three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[2.0 vs 0.0]` | difference in counterfactual means, 2.0 versus 0.0 | R `drtmle` with the known mechanism as `gn` | -0.0015 to 0.0031 | 0.9440 | 0.9852 | pass |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[0.0]` | counterfactual mean under treatment arm '0.0' | `cleverly` DR-TMLE on a declared known mechanism | -0.0018 to 0.0016 | 0.9450 | 0.9753 | pass |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[0.0]` | counterfactual mean under treatment arm '0.0' | `cleverly` DR-TMLE on a declared known mechanism | -0.0018 to 0.0016 | 0.9530 | 0.9777 | pass |
 | three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[0.0]` | counterfactual mean under treatment arm '0.0' | R `drtmle` with the known mechanism as `gn` | -0.0018 to 0.0016 | 0.9460 | 0.9779 | pass |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[1.0]` | counterfactual mean under treatment arm '1.0' | `cleverly` DR-TMLE on a declared known mechanism | -0.0020 to 0.000898 | 0.9510 | 1.0058 | pass |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[1.0]` | counterfactual mean under treatment arm '1.0' | `cleverly` DR-TMLE on a declared known mechanism | -0.0020 to 0.000898 | 0.9510 | 1.0073 | pass |
 | three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[1.0]` | counterfactual mean under treatment arm '1.0' | R `drtmle` with the known mechanism as `gn` | -0.0020 to 0.000898 | 0.9510 | 1.0081 | pass |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[2.0]` | counterfactual mean under treatment arm '2.0' | `cleverly` DR-TMLE on a declared known mechanism | -0.000868 to 0.0023 | 0.9510 | 1.0164 | pass |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[2.0]` | counterfactual mean under treatment arm '2.0' | `cleverly` DR-TMLE on a declared known mechanism | -0.000868 to 0.0023 | 0.9550 | 1.0192 | pass |
 | three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[2.0]` | counterfactual mean under treatment arm '2.0' | R `drtmle` with the known mechanism as `gn` | -0.000868 to 0.0023 | 0.9510 | 1.0171 | pass |
 <!-- /generated -->
 
@@ -75,23 +75,23 @@ Comparator-backed: a paired comparison with `drtmle-r-known-g` on the same sampl
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| known mechanism, outcome regression without W2, guard g | `ate` | average treatment effect | -0.000246 | 0.0719 | 1.0017 | 0 | matching implementation | 0.0033 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guard g | `ey0` | counterfactual mean under no treatment | 0.000140 | 0.0579 | 1.0017 | 0.0040 | matching implementation | 0.0026 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guard g | `ey1` | counterfactual mean under treatment | -0.000106 | 0.0415 | 1.0023 | 0.0020 | matching implementation | 0.0033 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, no DR-TMLE guard | `ate` | average treatment effect | 1.390e-10 | 4.034e-08 | 1.0000 | -0.0080 | matching implementation | 0.0349 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey0` | counterfactual mean under no treatment | -1.384e-10 | 5.725e-08 | 1.0000 | 0 | matching implementation | 0.0097 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey1` | counterfactual mean under treatment | 6.802e-13 | 2.647e-10 | 1.0000 | -0.0110 | matching implementation | 0.0340 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guard Q | `ate` | average treatment effect | 4.718e-08 | 0.000014 | 1.0000 | 0 | matching implementation | 0.0011 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guard Q | `ey0` | counterfactual mean under no treatment | -1.976e-07 | 0.000082 | 1.0000 | 0.0020 | matching implementation | 0.0011 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guard Q | `ey1` | counterfactual mean under treatment | -1.504e-07 | 0.000059 | 1.0000 | -0.0030 | matching implementation | 0.0027 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guards Q and g | `ate` | average treatment effect | 0.000065 | 0.0191 | 1.0004 | -0.0020 | matching implementation | 0.0031 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guards Q and g | `ey0` | counterfactual mean under no treatment | -0.000017 | 0.0070 | 1.0010 | 0 | matching implementation | 0.0012 vs 0.0500 | equivalent |
-| known mechanism, outcome regression without W2, guards Q and g | `ey1` | counterfactual mean under treatment | 0.000048 | 0.0189 | 0.9996 | -0.0030 | matching implementation | 0.0041 vs 0.0500 | equivalent |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[1.0 vs 0.0]` | difference in counterfactual means, 1.0 versus 0.0 | 1.256e-09 | 3.053e-07 | 1.0000 | -0.0010 | matching implementation | 0.000135 vs 0.0500 | equivalent |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[2.0 vs 0.0]` | difference in counterfactual means, 2.0 versus 0.0 | 1.575e-10 | 3.690e-08 | 1.0000 | 0 | matching implementation | 0.000090 vs 0.0500 | equivalent |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[0.0]` | counterfactual mean under treatment arm '0.0' | -7.745e-10 | 2.505e-07 | 1.0000 | -0.0010 | matching implementation | 0.000162 vs 0.0500 | equivalent |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[1.0]` | counterfactual mean under treatment arm '1.0' | 4.814e-10 | 1.779e-07 | 1.0000 | 0 | matching implementation | 0.0047 vs 0.0500 | equivalent |
-| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[2.0]` | counterfactual mean under treatment arm '2.0' | -6.170e-10 | 2.111e-07 | 1.0000 | 0 | matching implementation | 0.0014 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, guard g | `ate` | average treatment effect | -0.000246 | 0.0719 | 1.0017 | 0.0020 | matching implementation | 0.0028 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, guard g | `ey0` | counterfactual mean under no treatment | 0.000140 | 0.0579 | 1.0017 | 0.0030 | matching implementation | 0.0026 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, guard g | `ey1` | counterfactual mean under treatment | -0.000106 | 0.0415 | 1.0023 | 0.0050 | matching implementation | 0.0026 vs 0.0500 | superior |
+| known mechanism, outcome regression without W2, no DR-TMLE guard | `ate` | average treatment effect | 1.387e-10 | 4.024e-08 | 1.0000 | -0.0050 | matching implementation | 0.0304 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey0` | counterfactual mean under no treatment | -1.383e-10 | 5.721e-08 | 1.0000 | 0 | matching implementation | 0.0061 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, no DR-TMLE guard | `ey1` | counterfactual mean under treatment | 4.314e-13 | 1.679e-10 | 1.0000 | -0.0050 | matching implementation | 0.0294 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, guard Q | `ate` | average treatment effect | 4.718e-08 | 0.000014 | 1.0000 | 0.0010 | matching implementation | 0.000791 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, guard Q | `ey0` | counterfactual mean under no treatment | -1.976e-07 | 0.000082 | 1.0000 | 0.0060 | matching implementation | 0.0011 vs 0.0500 | superior |
+| known mechanism, outcome regression without W2, guard Q | `ey1` | counterfactual mean under treatment | -1.504e-07 | 0.000059 | 1.0000 | -0.0010 | matching implementation | 0.0013 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, guards Q and g | `ate` | average treatment effect | 0.000065 | 0.0191 | 1.0004 | 0.0010 | matching implementation | 0.0031 vs 0.0500 | equivalent |
+| known mechanism, outcome regression without W2, guards Q and g | `ey0` | counterfactual mean under no treatment | -0.000017 | 0.0070 | 1.0010 | 0.0050 | matching implementation | 0.0012 vs 0.0500 | superior |
+| known mechanism, outcome regression without W2, guards Q and g | `ey1` | counterfactual mean under treatment | 0.000048 | 0.0189 | 0.9996 | 0 | matching implementation | 0.0041 vs 0.0500 | equivalent |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[1.0 vs 0.0]` | difference in counterfactual means, 1.0 versus 0.0 | 1.255e-09 | 3.052e-07 | 1.0000 | -0.0020 | matching implementation | 0.000110 vs 0.0500 | equivalent |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ate[2.0 vs 0.0]` | difference in counterfactual means, 2.0 versus 0.0 | 1.574e-10 | 3.689e-08 | 1.0000 | 0.0030 | matching implementation | 0.0022 vs 0.0500 | equivalent |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[0.0]` | counterfactual mean under treatment arm '0.0' | -7.741e-10 | 2.504e-07 | 1.0000 | 0.0070 | matching implementation | 0.000154 vs 0.0500 | superior |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[1.0]` | counterfactual mean under treatment arm '1.0' | 4.811e-10 | 1.778e-07 | 1.0000 | 0 | matching implementation | 0.0016 vs 0.0500 | equivalent |
+| three-arm law with a known mechanism, outcome regression without W2, no DR-TMLE guard | `ey[2.0]` | counterfactual mean under treatment arm '2.0' | -6.167e-10 | 2.110e-07 | 1.0000 | 0.0040 | matching implementation | 0.000142 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Theory properties
@@ -99,10 +99,10 @@ Comparator-backed: a paired comparison with `drtmle-r-known-g` on the same sampl
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `known_mechanism_accuracy` | `ate__drtmle_known__Q` | positive | average treatment effect: DR-TMLE with guard Q on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0012 to 0.0027, margin 0.0060, coverage 0.9342 to 0.9694, SE ratio 0.9786 | pass |
-| `known_mechanism_accuracy` | `ate__drtmle_known__Qg` | positive | average treatment effect: DR-TMLE with guards Q and g on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0012 to 0.0027, margin 0.0059, coverage 0.9307 to 0.9669, SE ratio 0.9762 | pass |
-| `known_mechanism_accuracy` | `ate__drtmle_known__g` | positive | average treatment effect: DR-TMLE with guard g on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000977 to 0.0030, margin 0.0060, coverage 0.9295 to 0.9661, SE ratio 0.9723 | pass |
-| `known_mechanism_accuracy` | `ate__drtmle_known__none` | positive | average treatment effect: DR-TMLE with no guard on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0010 to 0.0029, margin 0.0060, coverage 0.9272 to 0.9644, SE ratio 0.9754 | pass |
+| `known_mechanism_accuracy` | `ate__drtmle_known__Q` | positive | average treatment effect: DR-TMLE with guard Q on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0012 to 0.0027, margin 0.0060, coverage 0.9365 to 0.9710, SE ratio 0.9808 | pass |
+| `known_mechanism_accuracy` | `ate__drtmle_known__Qg` | positive | average treatment effect: DR-TMLE with guards Q and g on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0012 to 0.0027, margin 0.0059, coverage 0.9318 to 0.9677, SE ratio 0.9784 | pass |
+| `known_mechanism_accuracy` | `ate__drtmle_known__g` | positive | average treatment effect: DR-TMLE with guard g on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000977 to 0.0030, margin 0.0060, coverage 0.9283 to 0.9652, SE ratio 0.9745 | pass |
+| `known_mechanism_accuracy` | `ate__drtmle_known__none` | positive | average treatment effect: DR-TMLE with no guard on the declared mechanism, outcome regression without W2 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.0010 to 0.0029, margin 0.0060, coverage 0.9318 to 0.9677, SE ratio 0.9776 | pass |
 <!-- /generated -->
 
 Each property cell fits the ATE at one guard with the wrong outcome regression. The four cells
@@ -127,7 +127,7 @@ the committed results and checked at the precision printed.
 | `property_cells_passed` | 4 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.0562 | largest absolute primary bias in empirical standard deviations |
 | `min_coverage` | 0.9400 | lowest measured primary-study coverage |
-| `min_se_ratio_ci_lower` | 0.9228 | lowest bootstrap primary SE-ratio endpoint |
+| `min_se_ratio_ci_lower` | 0.9251 | lowest bootstrap primary SE-ratio endpoint |
 | `max_se_ratio_ci_upper` | 1.1237 | highest bootstrap primary SE-ratio endpoint |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the family level of the rule |
 | `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |

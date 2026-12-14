@@ -311,6 +311,15 @@ propensity tails, the cells at the floor itself, and the ATT just above 20, whic
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
 
+The registered studies regenerated for this release measured the correction as conservative in
+two places. At few clusters the factor and the $t$ reference at $K_{\mathrm{eff}} - 2$ degrees of
+freedom both price the same term, so a clustered arm interval is too wide: its standard error
+exceeded the spread of the estimates by a factor of about 1.3 at 8 clusters and 1.09 at 30, and
+coverage read 0.96 to 0.98. A few unclustered cells read the same kind of excess, an SE ratio up
+to 1.2 on the case-control design and in the learner-assessment study. These cells stay published
+red under the `X151-F5` owner of the [red-cell ledger](method-evidence/red-cells.md), and a study of the factor at few clusters is planned for the
+next release. Read an interval there as valid but wider than it needs to be.
+
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
 weighted and two-phase fits, whose weights enter $h$. A missing-outcome fit divides $h$ by the
@@ -897,7 +906,7 @@ study measured it below 40 clusters. A fit outside the families keeps the defaul
 | fold-evaluated `TMLE` (`cv_evaluation=True`) | ATE, 8 | 8 | its kind's entry, 8 to 40 |
 | cross-fitted foldwise `DRTMLE` with a declared treatment mechanism | ATE, 9 | 15 | its kind's entry, 9 to 20 |
 | in-sample `LTMLE`, one binary treatment node, no censoring | always against never, 6 | 12 | 40 |
-| cross-fitted `LTMLE`, two binary treatment nodes, censoring | always against never, 4 | 9 | 40 |
+| cross-fitted `LTMLE`, two binary treatment nodes, censoring | always against never, 5 | 5 | 40 |
 
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) gives each point
 kind's entry by family. The ones at 40 are measured failures, not missing studies: in-sample and

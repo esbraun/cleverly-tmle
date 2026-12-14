@@ -50,9 +50,9 @@ chance is 0.098. Every cell was sized, and none fell back.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| a two-stage survey law, PSUs of 20 rows sampled with probability rising in W1, a continuous outcome and a binary treatment, 31 strata of two PSUs; in-sample TMLE with a linear outcome regression per arm and a logistic propensity, the linearized BRR variance on t with the design df | `ate` | average treatment effect | `cleverly` | -0.0017 to 0.0298 | 0.9400 | 0.9768 | pass |
+| a two-stage survey law, PSUs of 20 rows sampled with probability rising in W1, a continuous outcome and a binary treatment, 31 strata of two PSUs; in-sample TMLE with a linear outcome regression per arm and a logistic propensity, the linearized BRR variance on t with the design df | `ate` | average treatment effect | `cleverly` | -0.0017 to 0.0298 | 0.9530 | 0.9768 | pass |
 | a two-stage survey law, PSUs of 20 rows sampled with probability rising in W1, a continuous outcome and a binary treatment, 31 strata of two PSUs; in-sample TMLE with a linear outcome regression per arm and a logistic propensity, the linearized BRR variance on t with the design df | `ey0` | counterfactual mean under no treatment | `cleverly` | -0.0041 to 0.0260 | 0.9420 | 0.9700 | pass |
-| a two-stage survey law, PSUs of 20 rows sampled with probability rising in W1, a continuous outcome and a binary treatment, 31 strata of two PSUs; in-sample TMLE with a linear outcome regression per arm and a logistic propensity, the linearized BRR variance on t with the design df | `ey1` | counterfactual mean under treatment | `cleverly` | -0.0039 to 0.0539 | 0.9440 | 0.9737 | pass |
+| a two-stage survey law, PSUs of 20 rows sampled with probability rising in W1, a continuous outcome and a binary treatment, 31 strata of two PSUs; in-sample TMLE with a linear outcome regression per arm and a logistic propensity, the linearized BRR variance on t with the design df | `ey1` | counterfactual mean under treatment | `cleverly` | -0.0039 to 0.0539 | 0.9580 | 0.9737 | pass |
 <!-- /generated -->
 
 ## Agreement with the canonical implementation
@@ -119,7 +119,7 @@ pending. [0/0 external comparisons; the row rests on the other two columns]
 | `replicate_variance` | `R0__linearized_jkn` | diagnostic | five-fold cross-fitted with a fixed two-learner ensemble, 31 strata of two PSUs, the replicates declared without strata: (L) on JKn | none. The row is a diagnostic and states no verdict | SE ratio 0.9419 to 1.0065 | reported |
 | `replicate_variance` | `S3__linearized_bootstrap` | positive | five-fold cross-fitted with a fixed two-learner ensemble, 10 strata of three PSUs: (L) on the Rao-Wu bootstrap (200 replicates) | G0: the 99% bootstrap interval of the shown-draw SE ratio inside [0.93, 1.07]; G1: the exact 99% lower end of all-draw coverage on t at least 0.90, a withheld refit a miss; G2: the bias inside 0.25 empirical SD | SE ratio 0.9694 to 1.0101 | pass |
 | `replicate_variance` | `S3__linearized_jkn` | positive | five-fold cross-fitted with a fixed two-learner ensemble, 10 strata of three PSUs: (L) on JKn | G0: the 99% bootstrap interval of the shown-draw SE ratio inside [0.93, 1.07]; G1: the exact 99% lower end of all-draw coverage on t at least 0.90, a withheld refit a miss; G2: the bias inside 0.25 empirical SD | SE ratio 0.9715 to 1.0128 | pass |
-| `replicate_variance` | `UW__unweighted_bias_control` | control | in sample with correctly specified GLMs, 31 strata of two PSUs, no weights: the unweighted fit of the weighted estimand | the 99% interval of the bias wholly beyond twice the bias margin, 0.5 empirical SD | SE ratio 0.5394 to 0.5841 | pass |
+| `replicate_variance` | `UW__unweighted_bias_control` | control | in sample with correctly specified GLMs, 31 strata of two PSUs, no weights: the unweighted fit of the weighted estimand | the 99% interval of the bias wholly beyond twice the bias margin, 0.5 empirical SD | SE ratio 0.5465 to 0.5916 | pass |
 | `replicate_variance` | `U__linearized_bootstrap` | positive | five-fold cross-fitted with a fixed two-learner ensemble, 31 PSUs without strata: (L) on the Rao-Wu bootstrap (200 replicates) | G0: the 99% bootstrap interval of the shown-draw SE ratio inside [0.93, 1.07]; G1: the exact 99% lower end of all-draw coverage on t at least 0.90, a withheld refit a miss; G2: the bias inside 0.25 empirical SD | SE ratio 0.9581 to 1.0081 | pass |
 | `replicate_variance` | `U__linearized_jk1` | positive | five-fold cross-fitted with a fixed two-learner ensemble, 31 PSUs without strata: (L) on JK1 | G0: the 99% bootstrap interval of the shown-draw SE ratio inside [0.93, 1.07]; G1: the exact 99% lower end of all-draw coverage on t at least 0.90, a withheld refit a miss; G2: the bias inside 0.25 empirical SD | SE ratio 0.9587 to 1.0089 | pass |
 <!-- /generated -->
@@ -183,7 +183,7 @@ from the committed results and checked at the precision printed.
 | `property_cells_passed` | 54 | gated property cells passing |
 | `property_cells_total` | 54 | gated property cells reported |
 | `max_standardized_bias` | 0.0728 | largest primary standardized bias |
-| `min_coverage` | 0.9400 | lowest primary coverage |
+| `min_coverage` | 0.9420 | lowest primary coverage |
 | `properties[replicate_variance/A15__linearized_brr]:se_ratio` | 0.9679 | SE ratio of (L) BRR at 15 strata, in sample |
 | `properties[replicate_variance/A15__refit_brr]:se_ratio` | 0.9819 | SE ratio of (R) BRR at 15 strata |
 | `properties[replicate_variance/A31m__refit_fay]:se_ratio` | 0.9556 | SE ratio of (R) Fay under the misspecified outcome regression |

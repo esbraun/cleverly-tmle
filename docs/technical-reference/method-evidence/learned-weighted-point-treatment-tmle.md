@@ -34,11 +34,11 @@ regression.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| continuous-outcome law selected by a covariate-dependent density | `ate` | average treatment effect | `cleverly` weighted point-treatment TMLE with learned nuisances | -0.0036 to 0.0075 | 0.9413 | 0.9894 | pass |
+| continuous-outcome law selected by a covariate-dependent density | `ate` | average treatment effect | `cleverly` weighted point-treatment TMLE with learned nuisances | -0.0036 to 0.0075 | 0.9487 | 0.9927 | pass |
 | continuous-outcome law selected by a covariate-dependent density | `ate` | average treatment effect | R `tmle` with learned weighted nuisances | -0.0036 to 0.0075 | 0.9413 | 0.9894 | pass |
-| continuous-outcome law selected by a covariate-dependent density | `ey0` | counterfactual mean under no treatment | `cleverly` weighted point-treatment TMLE with learned nuisances | -0.0029 to 0.0037 | 0.9712 | 1.1152 | pass |
+| continuous-outcome law selected by a covariate-dependent density | `ey0` | counterfactual mean under no treatment | `cleverly` weighted point-treatment TMLE with learned nuisances | -0.0029 to 0.0037 | 0.9712 | 1.1187 | pass |
 | continuous-outcome law selected by a covariate-dependent density | `ey0` | counterfactual mean under no treatment | R `tmle` with learned weighted nuisances | -0.0029 to 0.0037 | 0.9712 | 1.1153 | pass |
-| continuous-outcome law selected by a covariate-dependent density | `ey1` | counterfactual mean under treatment | `cleverly` weighted point-treatment TMLE with learned nuisances | -0.0026 to 0.0072 | 0.9563 | 1.0606 | pass |
+| continuous-outcome law selected by a covariate-dependent density | `ey1` | counterfactual mean under treatment | `cleverly` weighted point-treatment TMLE with learned nuisances | -0.0026 to 0.0072 | 0.9650 | 1.0639 | pass |
 | continuous-outcome law selected by a covariate-dependent density | `ey1` | counterfactual mean under treatment | R `tmle` with learned weighted nuisances | -0.0026 to 0.0072 | 0.9563 | 1.0607 | pass |
 <!-- /generated -->
 
@@ -54,9 +54,9 @@ Comparator-backed: a paired comparison with `tmle-r-learned-weighted` on the sam
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| continuous-outcome law selected by a covariate-dependent density | `ate` | average treatment effect | 2.830e-07 | 0.000031 | 1.0000 | 0 | matching implementation | 0.000008 vs 0.0500 | equivalent |
-| continuous-outcome law selected by a covariate-dependent density | `ey0` | counterfactual mean under no treatment | 0.000002 | 0.000325 | 1.0002 | 0 | matching implementation | 0.000146 vs 0.0500 | equivalent |
-| continuous-outcome law selected by a covariate-dependent density | `ey1` | counterfactual mean under treatment | 0.000002 | 0.000257 | 1.0002 | 0 | matching implementation | 0.000111 vs 0.0500 | equivalent |
+| continuous-outcome law selected by a covariate-dependent density | `ate` | average treatment effect | 2.830e-07 | 0.000031 | 1.0000 | 0.0075 | matching implementation | 0.0069 vs 0.0500 | superior |
+| continuous-outcome law selected by a covariate-dependent density | `ey0` | counterfactual mean under no treatment | 0.000002 | 0.000325 | 1.0002 | 0 | matching implementation | 0.000242 vs 0.0500 | equivalent |
+| continuous-outcome law selected by a covariate-dependent density | `ey1` | counterfactual mean under treatment | 0.000002 | 0.000257 | 1.0002 | 0.0087 | matching implementation | 0.000229 vs 0.0500 | superior |
 <!-- /generated -->
 
 The comparator-backed comparison shows that the implementations agree on all three parameters. This comparison is independent because R
@@ -67,20 +67,20 @@ The comparator-backed comparison shows that the implementations agree on all thr
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `interval_calibration` | `ate__noise_control` | control | average treatment effect: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8238 to 0.8623, SE ratio 0.6964 to 0.7493 | pass |
-| `interval_calibration` | `ate__shrunken_se_control` | control | average treatment effect: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8203 to 0.8592, SE ratio 0.6804 to 0.7328 | pass |
-| `interval_calibration` | `ate__treatment_correct` | positive | average treatment effect: the randomized treatment mechanism is correct while the outcome regression omits effect modification | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9420 to 0.9645, SE ratio 0.9715 to 1.0471 | pass |
+| `interval_calibration` | `ate__noise_control` | control | average treatment effect: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8251 to 0.8635, SE ratio 0.6987 to 0.7518 | pass |
+| `interval_calibration` | `ate__shrunken_se_control` | control | average treatment effect: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8207 to 0.8596, SE ratio 0.6827 to 0.7352 | pass |
+| `interval_calibration` | `ate__treatment_correct` | positive | average treatment effect: the randomized treatment mechanism is correct while the outcome regression omits effect modification | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9457 to 0.9674, SE ratio 0.9747 to 1.0506 | pass |
 | `learner_weight_necessity` | `ate__unweighted_plugin_control` | control | average treatment effect: the untargeted plug-in from nuisance fits that omit weights | target bias outside its margin, selected-population bias inside its margin, and paired displacement above its threshold | bias 0.4962 to 0.5038, margin 0.0128, selected-target bias -0.0038 to 0.0038, margin 0.0128 | pass |
 | `learner_weight_necessity` | `ate__unweighted_targeted` | positive | average treatment effect: nuisance fits omit weights, while targeting and averaging retain them | target-population bias interval inside the equivalence margin | bias -0.0047 to 0.0047, margin 0.0157 | pass |
 | `learner_weight_necessity` | `ate__weighted_plugin` | positive | average treatment effect: the untargeted plug-in from both weighted nuisance fits | target-population bias interval inside the equivalence margin | bias -0.0038 to 0.0056, margin 0.0157 | pass |
 | `learner_weight_necessity` | `ate__weighted_targeted` | positive | average treatment effect: the weighted nuisance fits followed by weighted targeting and averaging | target-population bias interval inside the equivalence margin | bias -0.0045 to 0.0048, margin 0.0157 | pass |
 | `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 1, 0.9934 to 1 | pass |
-| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.0032, coverage 0.9356 to 0.9737, SE ratio 0.9941 | pass |
-| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.0031, coverage 0.9282 to 0.9688, SE ratio 0.9982 | pass |
-| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000978, coverage 0.9179 to 0.9616, SE ratio 0.9805 | pass |
+| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.0032, coverage 0.9431 to 0.9786, SE ratio 0.9974 | pass |
+| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.0031, coverage 0.9386 to 0.9757, SE ratio 1.0124 | pass |
+| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000978, coverage 0.9208 to 0.9637, SE ratio 0.9813 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5278 to -0.4580 | pass |
-| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5009 to -0.4969 | pass |
-| `type_i_error` | `target_null` | positive | a selected law whose weighted target contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0400, 0.0243 to 0.0614 | pass |
+| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5057 to -0.5017 | pass |
+| `type_i_error` | `target_null` | positive | a selected law whose weighted target contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0362, 0.0214 to 0.0569 | pass |
 <!-- /generated -->
 
 The learner-weight control changes only nuisance fitting. Both arms retain weights in targeting,

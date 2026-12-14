@@ -231,7 +231,8 @@ group's mean, or for an effect that reads it, is widened for the leverage of tho
 from a t distribution. Below a floor of effective rows the estimate is labelled `experimental`
 (`sparse_arm_plugin`), and the note under the table says so. The widening and its floors are
 provisional: they were chosen on development simulations, and no registered study has validated
-them yet, so read an interval close to the floor with care.
+them yet, so read an interval close to the floor with care. With few clusters the widening is
+conservative: the registered studies measured such intervals about 10% to 30% wider than needed.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
 factor, the floors and what the development runs measured.
 

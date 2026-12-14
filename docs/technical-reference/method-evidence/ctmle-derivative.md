@@ -60,11 +60,11 @@ penalty is 0.0010 for the declared pair and 0.0019 for the package pipeline.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law, one declared pair of penalties, a constant outcome regression | `ate` | average treatment effect | `cleverly` C-TMLE0 derivative covariate | -0.0012 to 0.0030 | 0.9712 | 1.0783 | pass |
+| binary-outcome law, one declared pair of penalties, a constant outcome regression | `ate` | average treatment effect | `cleverly` C-TMLE0 derivative covariate | -0.0012 to 0.0030 | 0.9775 | 1.0832 | pass |
 | binary-outcome law, one declared pair of penalties, a constant outcome regression | `ate` | average treatment effect | R `ctmle` | -0.0012 to 0.0030 | 0.9688 | 1.0782 | pass |
-| binary-outcome law, both sides at one declared pair of penalties | `ate` | average treatment effect | `cleverly` C-TMLE0 derivative covariate | -0.0030 to 0.0013 | 0.9263 | 0.9318 | **fail** |
+| binary-outcome law, both sides at one declared pair of penalties | `ate` | average treatment effect | `cleverly` C-TMLE0 derivative covariate | -0.0030 to 0.0013 | 0.9287 | 0.9365 | pass |
 | binary-outcome law, both sides at one declared pair of penalties | `ate` | average treatment effect | R `ctmle` | -0.0030 to 0.0013 | 0.9275 | 0.9318 | pass |
-| binary-outcome law, each side's own penalty cross-validation | `ate` | average treatment effect | `cleverly` C-TMLE0 derivative covariate | -0.0024 to 0.0017 | 0.9513 | 0.9813 | pass |
+| binary-outcome law, each side's own penalty cross-validation | `ate` | average treatment effect | `cleverly` C-TMLE0 derivative covariate | -0.0024 to 0.0017 | 0.9550 | 0.9860 | pass |
 | binary-outcome law, each side's own penalty cross-validation | `ate` | average treatment effect | R `ctmle` | -0.0024 to 0.0017 | 0.9537 | 0.9808 | pass |
 <!-- /generated -->
 
@@ -86,9 +86,9 @@ Comparator-backed: a paired comparison with `r-ctmle` on the same samples. Each 
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law, one declared pair of penalties, a constant outcome regression | `ate` | average treatment effect | 0.000001 | 0.000394 | 1.0000 | 0.0025 | matching implementation | 0.000064 vs 0.0500 | equivalent |
-| binary-outcome law, both sides at one declared pair of penalties | `ate` | average treatment effect | 4.366e-07 | 0.000123 | 1.0000 | -0.0012 | matching implementation | 0.000020 vs 0.0500 | equivalent |
-| binary-outcome law, each side's own penalty cross-validation | `ate` | average treatment effect | -0.000002 | 0.000614 | 1.0003 | -0.0025 | matching implementation | 0.0017 vs 0.0500 | equivalent |
+| binary-outcome law, one declared pair of penalties, a constant outcome regression | `ate` | average treatment effect | 0.000001 | 0.000394 | 1.0000 | 0.0088 | matching implementation | 0.000444 vs 0.0500 | superior |
+| binary-outcome law, both sides at one declared pair of penalties | `ate` | average treatment effect | 4.366e-07 | 0.000123 | 1.0000 | 0.0012 | matching implementation | 0.000511 vs 0.0500 | equivalent |
+| binary-outcome law, each side's own penalty cross-validation | `ate` | average treatment effect | -0.000002 | 0.000614 | 1.0003 | 0.0012 | matching implementation | 0.0112 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Theory properties
@@ -115,27 +115,27 @@ model with a correct treatment law.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `clustered_inference` | `cluster_robust` | positive | five-fold point-treatment TMLE with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9250 to 0.9507, SE ratio 0.9390 to 1.0117, paired coverage gain 0.1517 to 0.1913 | pass |
-| `clustered_inference` | `iid_control` | control | the identical rows, point estimates, and influence curves treated as independent | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7441 to 0.7890, SE ratio 0.5890 to 0.6341, paired coverage gain 0.1517 to 0.1913 | pass |
-| `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias 0.0142 to 0.0190, margin 0.0081, SE ratio 0.8636 | pass |
-| `double_robustness` | `cross_fitted_treatment_correct` | positive | five cross-fitting folds, a consistent lasso mechanism, and an outcome GLM that omits a confounder | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0013 to 0.0021, margin 0.0057, SE ratio 1.0004 | pass |
-| `double_robustness` | `missing_outcome_treatment_correct` | positive | outcomes missing at random with a correct response learner, and an outcome GLM that omits a confounder | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0029 to 0.0011, margin 0.0067, SE ratio 0.9963 | pass |
-| `double_robustness` | `multi_arm_treatment_correct` | positive | three arms with a multinomial lasso and a constant outcome regression, on the contrast of arm 1.0 against arm 0.0 | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0017 to 0.0017, margin 0.0069, SE ratio 1.0783 | pass |
-| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0021 to 0.0021, margin 0.0070, SE ratio 0.8746 | pass |
-| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000689 to 0.0027, margin 0.0056, SE ratio 1.0898 | pass |
-| `interval_calibration` | `cross_fitted` | positive | the same law and nuisances, cross-fitted over five folds | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9379 to 0.9611, SE ratio 0.9548 to 1.0255 | pass |
-| `interval_calibration` | `in_sample` | positive | the internal lasso is consistent for the main-terms treatment law, and the outcome regression is a correct GLM | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9365 to 0.9600, SE ratio 0.9509 to 1.0251 | pass |
-| `interval_calibration` | `missing_outcome` | positive | outcomes are missing at random, with a correct response learner | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9416 to 0.9641, SE ratio 0.9607 to 1.0330 | pass |
-| `interval_calibration` | `multi_arm` | positive | three arms with a multinomial lasso, on the contrast of arm 1.0 against arm 0.0 | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9333 to 0.9574, SE ratio 0.9547 to 1.0289 | pass |
-| `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 0.9200, 0.8977 to 0.9389 | pass |
-| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000100, coverage 0.9267 to 0.9613, SE ratio 0.9667 | pass |
-| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.000431, coverage 0.9201 to 0.9563, SE ratio 0.9553 | pass |
-| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000051, coverage 0.9182 to 0.9549, SE ratio 0.9270 | pass |
+| `clustered_inference` | `cluster_robust` | positive | five-fold point-treatment TMLE with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9360 to 0.9597, SE ratio 0.9810 to 1.0567, paired coverage gain 0.1608 to 0.2021 | pass |
+| `clustered_inference` | `iid_control` | control | the identical rows, point estimates, and influence curves treated as independent | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7441 to 0.7890, SE ratio 0.5890 to 0.6341, paired coverage gain 0.1608 to 0.2021 | pass |
+| `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias 0.0142 to 0.0190, margin 0.0081, SE ratio 0.8822 | pass |
+| `double_robustness` | `cross_fitted_treatment_correct` | positive | five cross-fitting folds, a consistent lasso mechanism, and an outcome GLM that omits a confounder | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0013 to 0.0021, margin 0.0057, SE ratio 1.0058 | pass |
+| `double_robustness` | `missing_outcome_treatment_correct` | positive | outcomes missing at random with a correct response learner, and an outcome GLM that omits a confounder | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0029 to 0.0011, margin 0.0067, SE ratio 1.0057 | pass |
+| `double_robustness` | `multi_arm_treatment_correct` | positive | three arms with a multinomial lasso and a constant outcome regression, on the contrast of arm 1.0 against arm 0.0 | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0017 to 0.0017, margin 0.0069, SE ratio 1.0878 | pass |
+| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0021 to 0.0021, margin 0.0070, SE ratio 0.8932 | pass |
+| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000689 to 0.0027, margin 0.0056, SE ratio 1.0951 | pass |
+| `interval_calibration` | `cross_fitted` | positive | the same law and nuisances, cross-fitted over five folds | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9420 to 0.9645, SE ratio 0.9596 to 1.0306 | pass |
+| `interval_calibration` | `in_sample` | positive | the internal lasso is consistent for the main-terms treatment law, and the outcome regression is a correct GLM | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9388 to 0.9619, SE ratio 0.9552 to 1.0298 | pass |
+| `interval_calibration` | `missing_outcome` | positive | outcomes are missing at random, with a correct response learner | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9448 to 0.9667, SE ratio 0.9692 to 1.0423 | pass |
+| `interval_calibration` | `multi_arm` | positive | three arms with a multinomial lasso, on the contrast of arm 1.0 against arm 0.0 | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9369 to 0.9604, SE ratio 0.9631 to 1.0382 | pass |
+| `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 0.9167, 0.8940 to 0.9359 | pass |
+| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000100, coverage 0.9267 to 0.9613, SE ratio 0.9712 | pass |
+| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.000431, coverage 0.9315 to 0.9648, SE ratio 0.9714 | pass |
+| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000051, coverage 0.9182 to 0.9549, SE ratio 0.9281 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5023 to -0.4510 | pass |
-| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.4883 to -0.4859 | pass |
+| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.4941 to -0.4914 | pass |
 | `targeting_necessity` | `ate__targeted` | positive | average treatment effect: the estimator fluctuates a misspecified outcome model, so targeting does all the adjusting | bias interval inside the equivalence margin | bias -0.0029 to 0.000440, margin 0.0057 | pass |
 | `targeting_necessity` | `ate__untargeted` | control | average treatment effect: the identical fit with every fluctuation step removed | bias interval must fall entirely outside the margin | bias 0.0549 to 0.0581, margin 0.0053 | pass |
-| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0458, 0.0355 to 0.0580 | pass |
+| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0442, 0.0341 to 0.0561 | pass |
 <!-- /generated -->
 
 ## The ordinary TMLE on the same fit
@@ -169,19 +169,19 @@ the committed results and checked at the precision printed.
 | `replicates` | 800 | replications per scenario |
 | `n` | 2000 | observations per replication |
 | `independent_tests_total` | 6 | implementation-scenario tests against truth |
-| `independent_tests_passed` | 5 | of those, passing |
+| `independent_tests_passed` | 6 | of those, passing |
 | `property_cells_total` | 21 | independent property cells |
 | `property_cells_passed` | 21 | of those, passing |
 | `max_standardized_bias` | 0.0401 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9263 | lowest primary coverage |
-| `min_coverage_ci_lower` | 0.8992 | lowest exact 99% coverage endpoint |
-| `min_se_ratio_ci_lower` | 0.8783 | lowest bootstrap SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.1511 | highest bootstrap SE-ratio endpoint |
+| `min_coverage` | 0.9275 | lowest primary coverage |
+| `min_coverage_ci_lower` | 0.9006 | lowest exact 99% coverage endpoint |
+| `min_se_ratio_ci_lower` | 0.8784 | lowest bootstrap SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.1563 | highest bootstrap SE-ratio endpoint |
 | `equivalence[binary_declared_pair/ate]:mean_difference` | 4.366e-07 | mean `cleverly` minus R difference at the declared pair |
 | `equivalence[binary_constant_q/ate]:mean_difference` | 0.000001 | the same difference with the constant outcome regression |
 | `equivalence[binary_pipeline/ate]:rmse_ratio_upper` | 1.0003 | the 99% upper bound of the package's RMSE over R's, two pipelines |
-| `properties[clustered_inference/cluster_robust]:coverage` | 0.9387 | cluster-robust coverage |
-| `properties[clustered_inference/cluster_robust]:se_ratio` | 0.9742 | cluster-robust SE ratio |
+| `properties[clustered_inference/cluster_robust]:coverage` | 0.9487 | cluster-robust coverage |
+| `properties[clustered_inference/cluster_robust]:se_ratio` | 1.0179 | cluster-robust SE ratio |
 | `properties[clustered_inference/iid_control]:coverage` | 0.7671 | coverage of the IID variance on the same fits |
 | `properties[clustered_inference/iid_control]:se_ratio` | 0.6107 | SE ratio of the IID variance on the same fits |
 | `properties[double_robustness/both_wrong]:bias` | 0.0166 | both-wrong control bias |
@@ -190,12 +190,12 @@ the committed results and checked at the precision printed.
 | `properties[double_robustness/both_wrong]:standardized_bias` | 0.5093 | its bias in empirical standard deviations |
 | `properties[double_robustness/outcome_correct]:bias` | -0.000006 | bias with only the outcome regression correct |
 | `properties[double_robustness/treatment_correct]:bias` | 0.000990 | bias with only the treatment mechanism correct |
-| `properties[interval_calibration/in_sample]:coverage` | 0.9492 | in-sample calibration coverage |
-| `properties[interval_calibration/in_sample]:se_ratio` | 0.9865 | in-sample calibration SE ratio |
-| `properties[type_i_error/sharp_null]:rejection_rate` | 0.0458 | rejection under the confounded sharp null |
-| `properties[power/alternative]:rejection_rate` | 0.9200 | rejection under the alternative |
+| `properties[interval_calibration/in_sample]:coverage` | 0.9513 | in-sample calibration coverage |
+| `properties[interval_calibration/in_sample]:se_ratio` | 0.9910 | in-sample calibration SE ratio |
+| `properties[type_i_error/sharp_null]:rejection_rate` | 0.0442 | rejection under the confounded sharp null |
+| `properties[power/alternative]:rejection_rate` | 0.9167 | rejection under the alternative |
 | `properties[root_n_rate/empirical_sd]:slope` | -0.4763 | fitted empirical-spread rate |
-| `properties[root_n_rate/reported_se]:slope` | -0.4871 | fitted reported-SE rate |
+| `properties[root_n_rate/reported_se]:slope` | -0.4927 | fitted reported-SE rate |
 | `properties[targeting_necessity/ate__untargeted]:bias` | 0.0565 | bias of the initial plug-in estimate |
 | `margin:confidence_level` | 0.9900 | confidence level of Monte Carlo intervals |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell of `cleverly` may lose to a recordable fitting failure |
