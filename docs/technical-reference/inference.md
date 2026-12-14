@@ -39,18 +39,20 @@ sources and the choice between the two.
 ## Small-sample scale
 
 An unclustered estimate of a mean of a yes/no outcome, with `bounds` $(0, 1)$, the `"level"`
-scale and no `transform`, forms its interval and test on the logit scale with the normal
-reference. With $f = \operatorname{logit}$ and $\widehat{se}$ the influence-curve standard error,
-the interval is
+scale and no `transform`, forms its interval and test on the logit scale. Let $q$ be the
+$1-\alpha/2$ quantile of the reference distribution. The default is normal. An
+[arm leverage correction](#arm-leverage-correction) or a curve-based $t$ reference
+uses a Student $t$ quantile instead. With $f = \operatorname{logit}$ and $\widehat{se}$
+the reported standard error, the interval is
 
 $$
-\left[f^{-1}\!\left(f(\hat\psi) - z_{1-\alpha/2}\,\widehat{se}\,f'(\hat\psi)\right),\;
-f^{-1}\!\left(f(\hat\psi) + z_{1-\alpha/2}\,\widehat{se}\,f'(\hat\psi)\right)\right],
+\left[f^{-1}\!\left(f(\hat\psi) - q\,\widehat{se}\,f'(\hat\psi)\right),\;
+f^{-1}\!\left(f(\hat\psi) + q\,\widehat{se}\,f'(\hat\psi)\right)\right],
 $$
 
 which lies inside $(0, 1)$ and is not symmetric about $\hat\psi$. It is the map of the default
 simultaneous band, `band_scale="logit"` ([The band scale](#the-band-scale)), so that band's slice
-contains the pointwise interval whenever its critical value is at least $z_{1-\alpha/2}$. A band
+contains the pointwise interval whenever its critical value is at least $q$. A band
 with `band_scale="identity"` is symmetric and need not contain it. The test of a null $h$
 maps $h$ through $f$, and a null on or outside $(0, 1)$ has p-value 0; the default null 0 of a
 level is such a null. `interval_scale` is `"range_logit"` on these estimates, the frame carries it,
@@ -1269,8 +1271,9 @@ the 81 per-cell 99% tests.
 A red cell also binds a row whose band another cell licenses: the
 `categorical_ltmle` cell of `default-simultaneous-bands` measures the default band of row
 `G08.in_sample` at joint coverage 0.9191 to 0.9458, so that row's default band reads
-`experimental` with the reading as its reason. Rows `T30` and `T13` carry their red default
-readings, from the `cde_z0` and `strata` cells, as band shortfalls the same way. The reading binds the default band only:
+`experimental` with the reading as its reason. The same applies to `T30` for the `cde_z0` cell.
+The regenerated `strata` cell for `T13` passes, but the default band remains experimental
+pending reassessment. These limits apply only to the default band because
 [the t reference](#the-t-reference) has cells of its own on those rows.
 
 Row `D09` licenses its band at 1,000 draws, the count `multi-arm-mar-drtmle` pins by design, and
@@ -1451,25 +1454,22 @@ passing `*__t_band` cell whose controls passed. A licence covers the whole key o
 | `G08.in_sample` | in-sample categorical LTMLE | 0.9461 ($n = 2000$), 0.9496 ($n = 8000$) | `experimental`: its cell is red |
 | `G08.cross_fitted` | cross-fitted categorical LTMLE | 0.9502 | `experimental`: unlisted |
 | `G23.cross_fitted` | cross-fitted sequentially doubly robust fit | 0.9482 | `supported` |
-| `T01.binary` | ordinary in-sample TMLE, binary outcome | 0.9496 | `experimental`: unlisted |
-| `T13` | in-sample TMLE with baseline strata | 0.9545 ($n = 2000$), 0.9516 ($n = 8000$) | `experimental`: its cell is red |
-| `T14` | cross-fitted TMLE with baseline strata | 0.9620 | `supported` |
+| `T01.binary` | ordinary in-sample TMLE, binary outcome | 0.9505 | `experimental`: unlisted |
+| `T13` | in-sample TMLE with baseline strata | 0.9555 ($n = 2000$), 0.9516 ($n = 8000$) | `experimental` pending reassessment |
+| `T14` | cross-fitted TMLE with baseline strata | 0.9643 | `supported` |
 | `T18` | in-sample point-treatment MSM | 0.9509 | `experimental`: unlisted |
 | `T30` | controlled direct effect with missing outcomes | 0.9543 ($n = 2000$), 0.9441 ($n = 8000$) | `experimental`: its cell is red |
 
 The paired gain of each $t$ band over the default band of the same fits is reported on the
-study page with its 99% interval and gates nothing. On the three rows whose default band is
-red, the default band of the same fits covers 0.9371 (`G08.in_sample`), 0.9382 (`T30`) and
-0.9450 (`T13`), with 99% intervals at 5,600 replications of 0.9283 to 0.9452, 0.9295 to 0.9462
-and 0.9367 to 0.9526: all inside $[0.92, 0.98]$, and the `T13` interval includes 0.95. Those
-controls are not the default band's registered cells and license nothing; by owner decision the
-red verdicts stand on the registered 2,400-replication cells.
+study page with its 99% interval and gates nothing. The default band of the same fits covers
+0.9371 (`G08.in_sample`), 0.9382 (`T30`) and 0.9470 (`T13`). These 5,600-replication
+controls measure the paired gain. The separate 2,400-replication studies determine the
+default-band licences. The registered `T13` band now covers 0.9350 (99% interval 0.9209 to
+0.9473), within the declared range but below nominal coverage.
 
-The default band stays the default. A row's red default-band reading binds only the default
-band, so on those three rows `band_reference="t"` gives a `supported` band and the
-default band reads `experimental` with the reading as its reason. The held-out
+On these three rows `band_reference="t"` gives a `supported` band. The held-out
 [`band-t-reference-held-out` study](method-evidence/band-t-reference-held-out.md) reads the
-strata law at $n = 1000$, where the floor binds on most fits, at joint coverage 0.9543. It
+strata law at $n = 1000$, where the floor binds on most fits, at joint coverage 0.9566. It
 licenses no row.
 
 A band is built over every estimate that supplies inference, with two status rules. An estimate

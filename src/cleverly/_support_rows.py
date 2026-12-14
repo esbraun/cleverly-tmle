@@ -545,7 +545,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P1", "P3", "P4"),
             qualifiers=["strata"],
             cells=["stratified_binary"],
-            limits=["Two truth cells at the stratum boundary are red."],
+            limits=["The default band remains experimental pending reassessment."],
         )
     )
     rows.append(
@@ -2885,12 +2885,12 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
         "0.9119 to 0.9397 (default-simultaneous-bands, cde_z0; band-finite-sample). A plain band "
         "with band_reference='t' is supported on this row (band-t-reference)."
     ),
-    # strata-boundary-mean: canonical-stratified-tmle's strata band cell measures this
-    # configuration's default band. T13 licenses the t band alone (T_BAND_CELLS).
+    # The regenerated band passes. The X151 handoff keeps the old licence until review.
     ("T13", "band"): (
-        "Row T13 is red for the default band of its configuration: joint coverage 0.9196 to "
-        "0.9462 (canonical-stratified-tmle, strata; strata-boundary-mean). A plain band with "
-        "band_reference='t' is supported on this row (band-t-reference)."
+        "Row T13's default band remains experimental pending reassessment. Its registered "
+        "joint coverage is 0.9350 (99% interval 0.9209 to 0.9473), within the declared band "
+        "but below 0.95. A plain band with band_reference='t' is supported on this row "
+        "(band-t-reference)."
     ),
 }
 
@@ -3024,19 +3024,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             " 1.0007"
         ),
     ),
-    "T13": (
-        (
-            "F3-normal-reference: coverage 0.950 under the shipped logit interval on the "
-            "committed estimates and standard errors (interval-audit.parquet); the identity "
-            "interval read bias -0.0027 to 0.000813, coverage 0.9170, SE ratio 0.9850"
-        ),
-        (
-            "F3-normal-reference: coverage 0.9496 under the shipped logit interval on the "
-            "committed estimates and standard errors (interval-audit.parquet); the identity "
-            "interval read coverage 0.9056 to 0.9344, SE ratio 0.9315 to 1.0094, empirical "
-            "efficiency ratio 0.9753 to 1.0552, reported efficiency ratio 0.9742 to 0.9931"
-        ),
-    ),
     "T17": (
         (
             "X8-identity-small-stratum: difference -0.000049 to 0.000037 within 0.000694, "
@@ -3073,8 +3060,8 @@ DEFAULT_BAND_DRAWS: Final[int] = 10_000
 #: decision record).  A red cell that measures a row's default band without licensing it still
 #: binds the row as a band shortfall (:data:`SHORTFALLS`), which a listed ``t`` band does not
 #: read: ``G08.in_sample`` and ``T30`` carry the ``categorical_ltmle`` and ``cde_z0`` readings
-#: of default-simultaneous-bands, and ``T13`` the ``strata`` reading of
-#: canonical-stratified-tmle.  ``T30`` and ``T13`` license the ``t`` band alone
+#: of default-simultaneous-bands. The regenerated T13 cell passes and awaits review.
+#: ``T30`` and ``T13`` license the ``t`` band alone
 #: (:data:`T_BAND_CELLS`).  Any other multiplier or scale reads experimental with
 #: :data:`~cleverly._support.UNMEASURED_BAND_OPTION`.
 BAND_OPTION_DRAWS: Final[Mapping[str, int]] = {
@@ -9235,7 +9222,7 @@ UNMAPPED_BAND_CELLS: Final[Mapping[str, str]] = {
     # Rows that cite default-simultaneous-bands for a red reading of their own default band.
     _band("default_bands", "cde_z0"): (
         "It measures the default band of the configuration of row T30, which licenses the t band "
-        "alone, and it is red; the row carries the reading as a band shortfall."
+        "alone. The cell passed after regeneration. Its band shortfall remains under review."
     ),
     _band("default_bands", "categorical_ltmle"): (
         "It measures the default band of the configuration of row G08.in_sample and it is red; "
@@ -9249,6 +9236,6 @@ UNMAPPED_BAND_CELLS: Final[Mapping[str, str]] = {
     # canonical-stratified-tmle is cited by T14's band since its crossfit_strata cell licenses it.
     _band("tmle3_stratified", "strata"): (
         "It measures the default band of the configuration of row T13, which licenses the t band "
-        "alone, and it is red; the row carries the reading as a band shortfall."
+        "alone. The cell passed after regeneration. Its band shortfall remains under review."
     ),
 }

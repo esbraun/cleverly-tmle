@@ -713,7 +713,12 @@ class TestTheSupport:
         assert "band-t-reference" in row.evidence
         default = band_support(classification, "influence_curve", [estimate], draws=10_000)
         assert default.label == ("experimental" if shortfall else "supported"), default.reason
-        assert ("red for the default band" in default.reason) is shortfall
+        if row_id == "T13":
+            assert "pending reassessment" in default.reason
+            assert "0.9209 to 0.9473" in default.reason
+            assert "red for the default band" not in default.reason
+        else:
+            assert ("red for the default band" in default.reason) is shortfall
         assert "red for the default band" not in t_band.reason
         few = band_support(
             classification, "influence_curve", [estimate], options=T_OPTION, draws=1_000

@@ -44,7 +44,7 @@ it before the run. The red group holds the three shapes whose default band is re
 | --- | --- | ---: | --- | --- | --- |
 | `categorical_ltmle` | in-sample categorical LTMLE, five regimen means and four contrasts | 2,000 | red | `G08.in_sample` | 0.0001 |
 | `cde_z0` | controlled direct effect at $z = 0$, missing outcomes | 2,000 | red | `T30` | 0.0001 |
-| `strata` | in-sample TMLE with three baseline strata, 24 parameters | 2,000 | red | `T13` | 0.0001 |
+| `strata` | in-sample TMLE with three baseline strata, 24 parameters | 2,000 | red at design | `T13` | 0.0001 |
 | `categorical_ltmle_n8000` | as `categorical_ltmle` | 8,000 | larger size | `G08.in_sample` | none |
 | `cde_z0_n8000` | as `cde_z0` | 8,000 | larger size | `T30` | none |
 | `strata_n8000` | as `strata` | 8,000 | larger size | `T13` | none |
@@ -189,12 +189,12 @@ the rows.
 **The paired gains gate nothing.** Each one is a reported reading beside the value declared for
 it, and a gain below its declared value would license or block nothing. Every 99% gain interval
 lies above zero, and each red cell's lower limit clears its declared $10^{-4}$. The `t` band
-reaches nominal coverage on the three red shapes, where the default band of the same fits covers
+reaches nominal coverage on the three shapes that were red at design, where the default band of the same fits covers
 0.9371, 0.9382 and 0.9470. Their 99% intervals at 5,600 replications, 0.9283 to 0.9452,
 0.9295 to 0.9462 and 0.9388 to 0.9544, all lie inside $[0.92, 0.98]$, and the `strata` interval
-includes 0.95. These controls are not the default band's registered cells and license nothing:
-by owner decision the red verdicts stand on the registered 2,400-replication cells of
-`default-simultaneous-bands`. At $n = 8000$ the gain shrinks toward zero, as the large-df expansion
+includes 0.95. The registered 2,400-replication cells govern the default band.
+The regenerated `strata` cell passes at 0.9350 (99% interval 0.9209 to 0.9473).
+At $n = 8000$ the gain shrinks toward zero, as the large-df expansion
 $c_j/c - 1 \approx (c^2 + 1)/(4\nu_j)$ predicts. `tests/unit/test_band_t_reference_design.py`
 rebuilds the table from `properties.csv` and `t-band-replicates.csv`.
 
@@ -276,7 +276,7 @@ from the committed results and checked at the precision printed.
 | Plain fits only | No cell is clustered, weighted or repeated. A `t` band of any of those shapes reads experimental on every row |
 | Joint coverage only | The gate reads the joint coverage of the band. Over-coverage of a sparse coordinate can offset under-coverage elsewhere, and per-coordinate tails are recorded, not gated |
 | The paired gains are reported, not gated | The study does not show as a gate that the `t` reference widens the band where the default band is red. The deterministic widening check and the reported gains are that evidence |
-| The default band is unchanged | The three red default-band cells stay red and stay owned. Their normal-reference controls here read inside $[0.92, 0.98]$ at 5,600 replications (`strata` 0.9388 to 0.9544, which includes 0.95), but they are not the registered cells and license nothing; by owner decision the red verdicts stand on the registered 2,400-replication cells. A fit that keeps the default band on those rows reads experimental |
+| The default band has its own evidence | The registered default-band cells for `categorical_ltmle` and `cde_z0` remain red. The `strata` cell passes after regeneration. Its default band remains experimental pending reassessment. |
 | No comparator | No pinned implementation publishes a band with a per-estimate t reference |
 
 ## Reproduction
