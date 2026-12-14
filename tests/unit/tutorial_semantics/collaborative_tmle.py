@@ -318,9 +318,14 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
         # The nearest registry row is a TMLE row this fit differs from.
         compared = report.summary(detail="full").section(vocabulary.SECTION_COMPARED).lines
         summary = " ".join(compared)
-        assert "no out-of-fold predictions and 1,500 rows (fewer than 2,000)" in summary
+        assert "no out-of-fold predictions" in summary
+        assert "1,500 rows (fewer than 2,000)" in summary
         differs_on_method = "another method (CTMLE[oat:per_arm])" in summary
         assert differs_on_method == (fit is namespace["collaborative"])
+        # The regenerated registry (X151) records the nearest row's interval: the in-sample TMLE's
+        # plug-in standard error differs from it, the collaborative fit's interval does not.
+        plug_in = "no out-of-fold predictions, an interval from a plug-in standard error and"
+        assert (plug_in in summary) == (not differs_on_method)
         # A nonzero witness: a placebo that kept the observed offers would return the original
         # estimate, so the null reading would sit near 0.15 and not near zero.
         values = np.asarray(tests["placebo"].values)
