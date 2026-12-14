@@ -2,39 +2,49 @@
 
 This release corrects clustered and sparse-arm intervals after the release audit, ships the
 Deep LTMLE joint learner, the nested Riesz TMLE, blip projections of history-dependent effects
-and incremental mediation effects, and extends the learner checks and inverse-weight calibration to
-every result family.
+and incremental mediation effects, and extends learner checks and inverse-weight calibration
+to more designs.
 
 ## Upgrade notes
 
 - Results saved by an earlier release load with a `VersionMismatchWarning`, and the load does not
   migrate them. Fit each analysis again with this release.
-- A clustered estimate now reads the effective number of clusters $K$, a Kish count of the
-  cluster masses, in place of the raw count. Below 40 effective clusters the interval takes a
-  Student t reference on $\max(K_{df}-2, 1)$ degrees of freedom, and below 3 it is withheld with
-  the status `no_cluster_variance_plugin`. Fits with clusters of equal mass keep their status,
-  interval and reference. Fits with a few dominant clusters get wider intervals and may read
-  `experimental`. ([#1152](https://github.com/esbraun/cleverly-tmle/pull/1152))
-- A point-treatment `TMLE` arm mean, arm contrast, ATT or ATC that divides by a propensity widens
-  its variance by the arm leverage factor $1 + 2/c$, where $c$ is the arm-variance count of the
-  inverse-propensity weights, and reads a Student t on $\max(c-1, 1)$ degrees of freedom. An
-  estimate whose count falls below 20 (cross-fitted), 160 (in-sample) or 40 (ATT and ATC arms)
-  reads `experimental` with the new status `sparse_arm_plugin`. At $c = 200$ the half-width grows
-  by about 1.4%. `to_frame()` gains `leverage_multiplier`, `leverage_df` and `arm_count`.
+- Clustered fits use [effective cluster counts](../technical-reference/inference.md#clusters)
+  for support and inference. A rounded effective count below three triggers
+  `no_cluster_variance_plugin` and withholds the interval. Below 40, the marginal cluster
+  reference uses Student $t$ with $\max(K_{df}-2,1)$ degrees of freedom before any leverage
+  cap. Even with equal cluster sizes, a treatment concentrated in a few clusters can lower
+  the effective count.
   ([#1152](https://github.com/esbraun/cleverly-tmle/pull/1152))
-- The cross-fitted `LTMLE` interval floors move to 5 clusters for contrasts (from 4) and for arm
-  means (from 9). ([#1152](https://github.com/esbraun/cleverly-tmle/pull/1152))
+- Point-treatment `TMLE` corrects the influence-curve variance of arm means, contrasts, ATT
+  and ATC for [arm leverage](../technical-reference/inference.md#arm-leverage-correction).
+  For an unclustered arm mean with arm-variance count $c$, the factor is
+  $1+2/\max(c,1.01)$. The correction also caps the degrees of freedom. Clustered fits use
+  cluster-level weights for the variance factor, with an extra allowance when treatment
+  varies within clusters. A cluster jackknife or a replicate variance takes only the cap.
+  ([#1152](https://github.com/esbraun/cleverly-tmle/pull/1152))
+- Below an effective arm count of 160 in sample or 20 with cross-fitting, the interval
+  reads `experimental` with status `sparse_arm_plugin`. For cross-fitted ATT and ATC the
+  floor is 40 on the pooled count. `to_frame()` gains `leverage_multiplier`, `leverage_df`
+  and `arm_count` on corrected estimates.
+  ([#1152](https://github.com/esbraun/cleverly-tmle/pull/1152))
+- The cross-fitted `LTMLE` floor moves to 5 effective clusters for the always-treat versus
+  never-treat contrast (from 4) and its two arm means (from 9). ([#1152](https://github.com/esbraun/cleverly-tmle/pull/1152))
 - `LTMLE`, `SDR` and the other longitudinal fits default to `g_bounds="auto"`, which resolves to
   `(min(0.01, 5/(sqrt(n) log n)), 1)` with `n` the Kish effective size of the panel. Up to an
-  effective size of 3,702 this equals the old default `(0.01, 1)`; above it the lower bound
-  shrinks. Pass `g_bounds=(0.01, 1)` to keep the old bound. An `LTMLE` or `SDR` estimate whose
-  bound clips more than 5% of a scored node's rows, or whose `"auto"` bound admits a cumulative
-  probability below 0.01 while a few rows carry the influence curve, withholds its interval with
-  the new status `truncated_cumulative_plugin`.
+  effective size of 3,702 this equals the old default `(0.01, 1)`. At larger integer sizes
+  the lower bound shrinks. Pass `g_bounds=(0.01, 1)` to keep the old bound.
   ([#1148](https://github.com/esbraun/cleverly-tmle/pull/1148))
-- `StructuralNestedMean` refuses a cross-fitted fit or refit that realizes two to four outer folds,
-  with `MethodConfigurationError`. One split with that few folds gives intervals that under-cover:
-  at n = 500 a 2-fold fit covered 0.942 (GLM) and 0.931 (spline), where a 10-fold fit covered 0.951
+- Outside an MSM, `LTMLE` and `SDR` withhold the interval with status
+  `truncated_cumulative_plugin` if the bound clips more than 5% of a scored node's rows.
+  Under `"auto"` they also withhold it when the cumulative probability falls below 0.01
+  and a few rows carry the influence curve. `SurvivalDRTMLE` and `SurvivalCTMLE` do not
+  use this status.
+  ([#1148](https://github.com/esbraun/cleverly-tmle/pull/1148))
+- With fewer than 11 splits, `StructuralNestedMean` raises `MethodConfigurationError` if a
+  cross-fitted split realizes two to four folds. This also applies to frozen-fold refits,
+  except for subset and clustered-resample refutations. The pilot found undercoverage on one split.
+  At n = 500 a 2-fold fit covered 0.942 (GLM) and 0.931 (spline), where a 10-fold fit covered 0.951
   and 0.948. Pass `n_folds >= 5` with at least five clusters, `repeats >= 11`, or `n_folds=1`.
   ([#1142](https://github.com/esbraun/cleverly-tmle/pull/1142))
 - `StructuralNestedMeanResult.folds` and `.fitted_learners` are properties now, read from
@@ -44,6 +54,13 @@ every result family.
 - `StructuralNestedMean` refuses a discrete node whose least-informed cell contrast holds fewer than
   5 rows' worth of information (`CELL_INFORMATION_FLOOR`). Such a cell used to report an interval
   that covered far less often than stated. ([#1138](https://github.com/esbraun/cleverly-tmle/pull/1138))
+- If you select results by support row, use `G47.three_node` for a three-node
+  learned regimen. The old key `G66` now names the blip projection family.
+  ([#1106](https://github.com/esbraun/cleverly-tmle/pull/1106))
+- Building a request now rejects one-item contrasts, empty requests and repeated
+  policy names. A categorical treatment policy must map levels to levels before
+  any learner is fit.
+  ([#1034](https://github.com/esbraun/cleverly-tmle/pull/1034))
 - `ranking.fits[candidate]` returns a new fit object on each read, equal to the last. Hold it in a
   variable to use one fit more than once. ([#1114](https://github.com/esbraun/cleverly-tmle/pull/1114))
 - Many malformed inputs that earlier releases accepted are now refused by name: a missing cluster
@@ -68,9 +85,12 @@ every result family.
   extra and reads `experimental`. ([#969](https://github.com/esbraun/cleverly-tmle/pull/969))
 - `TDTransformer(td_lambda=)` gives full-path TD(λ) targets, `n_networks=` seed ensembles, and
   `full_path_ensemble()` combines both. `LTMLE(joint_initial="stack")` stacks the network's
-  sequential means with the recursion's by held-out risk. A stacked five-node censored survival fit
-  reads `supported` on row `G68`, with a conservative SE on always-treat risks of about 5 to 6%.
-  ([#1016](https://github.com/esbraun/cleverly-tmle/pull/1016))
+  sequential means with the recursion's by held-out risk. Row `G68` supports a cross-fitted
+  stack with Wald intervals on censored survival data with five binary treatment nodes
+  and a static plan or known rule. The study measured always and never treat at n = 2,000.
+  For always-treat risks, standard errors were about 5 to 6% above the empirical SD.
+  ([#1016](https://github.com/esbraun/cleverly-tmle/pull/1016),
+  [#1145](https://github.com/esbraun/cleverly-tmle/pull/1145))
 - `method="riesz_tmle"` targets each stage with its Riesz representer, for a point arm mean, ATE,
   risk ratio, odds ratio, arm mean with the outcome missing at random, modified treatment policy,
   and regimen mean or contrast. The representer is analytic (`AnalyticRepresenter()`) or learned
@@ -78,16 +98,22 @@ every result family.
   ([#973](https://github.com/esbraun/cleverly-tmle/pull/973))
 - `BlipProjection` estimates the weighted least-squares projection of each declared node's blip on
   declared features of its history by a two-stage TMLE, with censoring before the node and survival,
-  competing-risk and repeated outcomes. The registered `blip-projection` study supports rows
-  `G66.end_of_study`, `G66.pre_node_censoring` and `G66.survival`.
+  competing-risk and repeated outcomes. The registered `blip-projection` study supports the
+  `G66.end_of_study.*` and `G66.pre_node_censoring.*` rows and `G66.survival`.
   ([#974](https://github.com/esbraun/cleverly-tmle/pull/974))
 - `MediationTMLE(functional="incremental")`, reached through `IncrementalMediation`, estimates the
   incremental (IPSI) direct and indirect effects of Hejazi, Rudolph, van der Laan and Díaz (2023)
   for a binary treatment. A cross-fitted two-arm fit of a binary outcome reads `supported`.
   ([#983](https://github.com/esbraun/cleverly-tmle/pull/983))
-- Survey replicate weights (`replicates=`) work for `LTMLE`, `SDR`, `IPSI` and survival fits, on
-  wide panels, long panels and binned time-to-event designs.
+- [Survey replicate weights](../technical-reference/replicate-weights.md#longitudinal-and-survival-fits)
+  (`replicates=`) estimate the variance for the same weighted target $\Psi(P_w)$. Row `G67`
+  supports in-sample `LTMLE` with fixed weights, two binary treatment nodes, static regimens,
+  no censoring and a binary end-of-study outcome. Linearized and refitted BRR and JKn start
+  at 15 design degrees of freedom. The Python study measured 31, and the R comparison is
+  pending. `SDR`, `IPSI` and survival fits with replicates read `experimental`.
   ([#979](https://github.com/esbraun/cleverly-tmle/pull/979))
+- Longitudinal data containers now encode text and categorical covariates.
+  ([#1014](https://github.com/esbraun/cleverly-tmle/pull/1014))
 - `StructuralNestedMean(repeats=R)` draws R independent splits into folds and combines them by the
   median rule of Chernozhukov et al. (2018). A repeated fit reads `experimental`.
   ([#1142](https://github.com/esbraun/cleverly-tmle/pull/1142))
@@ -102,50 +128,79 @@ every result family.
   `LTMLE`, `SDR`, `IPSI`, `RieszLTMLE` and survival fits, with the new `history` check
   ([#997](https://github.com/esbraun/cleverly-tmle/pull/997)); and on mediation, continuous-time,
   blip, effect-curve and `ATMLE` fits ([#999](https://github.com/esbraun/cleverly-tmle/pull/999)).
+- With `keep_learners=True`, two-phase fits retain both passes, including the sampling
+  model. The first pass's nuisances carry the scope `"first-pass"`.
+  ([#1024](https://github.com/esbraun/cleverly-tmle/pull/1024))
 - `cleverly.validation.inverse_weight_calibration()` and the `weight_calibration` reading of
   `nuisance_models()` test whether inverse weights are calibrated within groups of the fitted
-  score, and `covariate_balance` gives each weighted SMD a null band and p-value. They cover point
+  score. `covariate_balance` gives weighted standardized mean differences a null band
+  and p-value where a reference is available. These diagnostics cover point
   fits ([#998](https://github.com/esbraun/cleverly-tmle/pull/998)), fits over time
   ([#1003](https://github.com/esbraun/cleverly-tmle/pull/1003)), the remaining families
   ([#1118](https://github.com/esbraun/cleverly-tmle/pull/1118)) and replicate-weight,
   case-control and two-phase designs ([#1128](https://github.com/esbraun/cleverly-tmle/pull/1128)).
+- Longitudinal support diagnostics report `share_at_risk_below_bound`. A warning
+  flags low probabilities among units still at risk.
+  ([#1009](https://github.com/esbraun/cleverly-tmle/pull/1009))
 - `nuisance_models()` on a `ContinuousSurvivalTMLE` fit reports a censored probability integral
   transform of the survival and censoring curves, and `cleverly.plotting.calibration()` draws it.
   ([#991](https://github.com/esbraun/cleverly-tmle/pull/991))
-- Each point estimate a clustered point fit reports has its own measured few-cluster floor
-  (`POINT_ESTIMAND_FLOORS`). The in-sample, stacked and `DRTMLE` ATE floors rise to 9 clusters,
-  and the in-sample and stacked arm-mean floor to 15.
+- Clustered point-treatment fits now use estimand-specific floors (`POINT_ESTIMAND_FLOORS`).
+  The ATE floor rises to 9 effective clusters for in-sample and stacked TMLE and cross-fitted
+  `DRTMLE` with a known mechanism. The in-sample and stacked TMLE arm-mean floor rises to 15.
   ([#1001](https://github.com/esbraun/cleverly-tmle/pull/1001))
 
 ### Runtime and cost
 
 - `threads_per_fit=` on `Runtime` and every estimator with `n_jobs` caps each fit's BLAS, OpenMP
-  and torch threads. The default `None` adds no limit of the library's own.
+  and torch threads. Under the default `None`, `ContinuousSurvivalTMLE` divides available
+  CPUs by `n_jobs` for concurrent nuisance fits.
   ([#1057](https://github.com/esbraun/cleverly-tmle/pull/1057))
+- `covariate_balance` counts the work in each redraw when choosing the default number of
+  draws. Balance checks over time use less memory when processing many strata.
+  ([#1046](https://github.com/esbraun/cleverly-tmle/pull/1046),
+  [#1068](https://github.com/esbraun/cleverly-tmle/pull/1068))
 - `planned_fits` lists unpriced default learners in `unpriced_members`. The cost model failed
   its holdout check. `default_core_hours` returns `None`, and learner time cannot trigger
   the one-hour `CostWarning`. Audit finding X163-F10 remains open.
   ([#1098](https://github.com/esbraun/cleverly-tmle/pull/1098))
 
+### Documentation
+
+- The method and capability tables group choices by data shape and link each row to its guide.
+  ([#970](https://github.com/esbraun/cleverly-tmle/pull/970))
+
 ## Changed
 
+- Direct Riesz fits warn about extreme learned weights. Custom tuning or a declared
+  sieve reads `experimental`. A dictionary wider than 4,096 columns is refused before
+  fitting any learner. `planned_fits` checks the dictionary size too.
+  ([#1035](https://github.com/esbraun/cleverly-tmle/pull/1035),
+  [#1050](https://github.com/esbraun/cleverly-tmle/pull/1050),
+  [#1054](https://github.com/esbraun/cleverly-tmle/pull/1054),
+  [#1055](https://github.com/esbraun/cleverly-tmle/pull/1055))
 - Exact-time survival fits run at about a million rows: the Cox information is formed by blocks
   (one Newton step at 20,000 x 101 goes from 16 s to 0.3 s), nuisance fits run on threads with
-  `n_jobs > 1`, and the continuous-time longitudinal walk streams row blocks. Results are bitwise
-  identical across `n_jobs`. ([#992](https://github.com/esbraun/cleverly-tmle/pull/992),
+  `n_jobs > 1`, and the continuous-time longitudinal walk streams row blocks. With an integer
+  `threads_per_fit`, `ContinuousSurvivalTMLE` results are bitwise identical across `n_jobs`.
+  ([#992](https://github.com/esbraun/cleverly-tmle/pull/992),
   [#994](https://github.com/esbraun/cleverly-tmle/pull/994))
 - Memory at scale: covariates are built and digested without whole copies, longitudinal nodes share
   one observed design, history designs are bounded at 1M rows, and the memory guards count
   pooled stacks, Deep LTMLE tokens, SurvivalDRTMLE and SurvivalCTMLE.
-  ([#1022](https://github.com/esbraun/cleverly-tmle/pull/1022),
+  ([#1021](https://github.com/esbraun/cleverly-tmle/pull/1021),
+  [#1022](https://github.com/esbraun/cleverly-tmle/pull/1022),
   [#1026](https://github.com/esbraun/cleverly-tmle/pull/1026),
+  [#1085](https://github.com/esbraun/cleverly-tmle/pull/1085),
   [#1086](https://github.com/esbraun/cleverly-tmle/pull/1086),
+  [#1094](https://github.com/esbraun/cleverly-tmle/pull/1094),
   [#1097](https://github.com/esbraun/cleverly-tmle/pull/1097),
   [#1130](https://github.com/esbraun/cleverly-tmle/pull/1130),
   [#1140](https://github.com/esbraun/cleverly-tmle/pull/1140),
   [#1141](https://github.com/esbraun/cleverly-tmle/pull/1141),
   [#1143](https://github.com/esbraun/cleverly-tmle/pull/1143),
   [#1144](https://github.com/esbraun/cleverly-tmle/pull/1144),
+  [#1149](https://github.com/esbraun/cleverly-tmle/pull/1149),
   [#1150](https://github.com/esbraun/cleverly-tmle/pull/1150))
 - `rank_exposures` keeps one shared copy of the covariates and rebuilds a candidate's fit on each
   read of `ranking.fits`. The estimates are unchanged to the bit.
@@ -158,28 +213,60 @@ These fixes come from the release audit of the shipped methods.
 
 - Omitted-variable sensitivity limits now apply the same arm leverage correction as the
   estimate. With repeated sample splits, the correction includes variation between splits.
-  At zero sensitivity the limits recover the estimate's interval.
+  At zero strength, the limits use the estimate's one-sided interval rule. For example,
+  two 97.5% one-sided limits recover the usual two-sided 95% interval on a single split.
   ([#1154](https://github.com/esbraun/cleverly-tmle/pull/1154))
 - E-values for stratified point-treatment fits now resolve the stratum when called on
   the estimator result directly. ([#1154](https://github.com/esbraun/cleverly-tmle/pull/1154))
-
-- Support labels: a fit now reads `experimental` when its targeting left score equations unsolved
+- A direct Riesz stage now uses the same inner folds for every member, so changing
+  the order of the policies leaves the split unchanged.
+  ([#1052](https://github.com/esbraun/cleverly-tmle/pull/1052))
+- `ATMLE` uses a fallback solver when its lasso stalls on nearly duplicate columns.
+  It checks the optimality conditions before accepting the fit.
+  ([#980](https://github.com/esbraun/cleverly-tmle/pull/980))
+- Exact binomial limits now check beta quantiles against the cumulative distribution
+  and try a bracketed solution when the probabilities disagree.
+  ([#995](https://github.com/esbraun/cleverly-tmle/pull/995))
+- Longitudinal bootstrap fits preserve the step rules. Fits with `ratio_trim` use
+  the full refit.
+  ([#1093](https://github.com/esbraun/cleverly-tmle/pull/1093))
+- `Stochastic` reads treatment probabilities in a labelled data frame by column
+  name, so reordering columns preserves the intervention.
+  ([#1056](https://github.com/esbraun/cleverly-tmle/pull/1056))
+- Replaying a frozen learned rule on different data now raises an error.
+  ([#1091](https://github.com/esbraun/cleverly-tmle/pull/1091))
+- The short refit for an omitted-variable benchmark retains the target stratum.
+  A stratum-specific benchmark refuses the covariate that defines that stratum.
+  ([#1028](https://github.com/esbraun/cleverly-tmle/pull/1028))
+- A fit now reads `experimental` when targeting leaves score equations unsolved
   ([#1072](https://github.com/esbraun/cleverly-tmle/pull/1072),
-  [#1105](https://github.com/esbraun/cleverly-tmle/pull/1105)), when a fixed `g_bounds` or
+  [#1105](https://github.com/esbraun/cleverly-tmle/pull/1105)) or when a fixed `g_bounds` or
   `nuisance_bound` lies outside the studied range
   ([#1010](https://github.com/esbraun/cleverly-tmle/pull/1010),
-  [#1060](https://github.com/esbraun/cleverly-tmle/pull/1060)), for two-phase fits with
-  non-constant user weights ([#1102](https://github.com/esbraun/cleverly-tmle/pull/1102)), for the
-  EP curve on an outcome type its study did not draw
-  ([#1092](https://github.com/esbraun/cleverly-tmle/pull/1092)), for non-shift policies on
-  shift-only rows ([#1044](https://github.com/esbraun/cleverly-tmle/pull/1044)), and for
-  incremental tilts outside the measured range
-  ([#1053](https://github.com/esbraun/cleverly-tmle/pull/1053)). Clustered in-sample `TMLE` keeps
-  `supported` at 40 or more clusters ([#1099](https://github.com/esbraun/cleverly-tmle/pull/1099)).
-- Continuous-dose fits: the dose-response fluctuation is weighted and the score-weight cap vanishes
-  with n ([#1151](https://github.com/esbraun/cleverly-tmle/pull/1151)); continuous-dose MSM
-  coefficients license no interval ([#1030](https://github.com/esbraun/cleverly-tmle/pull/1030));
-  the stratified dose MSM Wald interval is licensed at n = 8,000
+  [#1060](https://github.com/esbraun/cleverly-tmle/pull/1060)).
+- Two-phase fits with non-constant user weights now read `experimental`
+  ([#1023](https://github.com/esbraun/cleverly-tmle/pull/1023),
+  [#1102](https://github.com/esbraun/cleverly-tmle/pull/1102))
+- EP curves read `experimental` on an outcome type their study did not draw or
+  with a sieve schedule outside the measured rule (`measured_schedule`).
+  ([#1027](https://github.com/esbraun/cleverly-tmle/pull/1027),
+  [#1040](https://github.com/esbraun/cleverly-tmle/pull/1040),
+  [#1092](https://github.com/esbraun/cleverly-tmle/pull/1092))
+- Non-shift policies on shift-only rows and incremental tilts outside the measured
+  range now read `experimental`.
+  ([#1044](https://github.com/esbraun/cleverly-tmle/pull/1044),
+  [#1053](https://github.com/esbraun/cleverly-tmle/pull/1053))
+- Row `T12` extends support for clustered in-sample `TMLE` to 40 or more effective clusters.
+  The study used unweighted data, binary outcomes, an estimated parametric propensity and
+  clusters of at most 18 rows. It predates the new cluster rule.
+  ([#1099](https://github.com/esbraun/cleverly-tmle/pull/1099)).
+- Continuous-dose fits use a weighted dose-response fluctuation and a score-weight cap
+  that vanishes with sample size. The default support floor is 60 on both the node Kish
+  count and the number of rows in the dose window
+  ([#1151](https://github.com/esbraun/cleverly-tmle/pull/1151)).
+  After the initial restriction on continuous-dose MSM intervals
+  ([#1030](https://github.com/esbraun/cleverly-tmle/pull/1030)), the stratified dose MSM
+  study calibrated Wald intervals at n = 8,000 for the identity and logit links
   ([#1122](https://github.com/esbraun/cleverly-tmle/pull/1122)).
 - Mediation and controlled direct effects hold the intermediate at the named column value, and
   derived labels and the positivity warning are corrected.
@@ -189,6 +276,9 @@ These fixes come from the release audit of the shipped methods.
 - Structural nested means refuse unidentified or screened categorical blip features, and few-cluster
   blip bands no longer raise. ([#1090](https://github.com/esbraun/cleverly-tmle/pull/1090),
   [#1096](https://github.com/esbraun/cleverly-tmle/pull/1096))
+- A retry in the continuous-time survival walk keeps an already accepted pair
+  at its fitted values.
+  ([#996](https://github.com/esbraun/cleverly-tmle/pull/996))
 - Survival: continuous-time hazards are fitted only up to the last target time; underflowed
   survivals are computed; a Cox fit at its maximum is flagged converged; SurvivalCTMLE counts its
   selection work in `planned_fits`; invalid continuous-time settings are refused.
@@ -218,8 +308,13 @@ These fixes come from the release audit of the shipped methods.
   ([#1011](https://github.com/esbraun/cleverly-tmle/pull/1011),
   [#1058](https://github.com/esbraun/cleverly-tmle/pull/1058),
   [#1121](https://github.com/esbraun/cleverly-tmle/pull/1121),
-  [#1129](https://github.com/esbraun/cleverly-tmle/pull/1129),
-  [#1136](https://github.com/esbraun/cleverly-tmle/pull/1136))
+  [#1129](https://github.com/esbraun/cleverly-tmle/pull/1129)))
+- `RefutationCheckpoint` can now resume the default tests draw by draw. The report
+  identifies the z statistic obtained by inverting an interval.
+  ([#1136](https://github.com/esbraun/cleverly-tmle/pull/1136))
+- The g-formula gives `SuperLearner` the classification task for class models
+  when no task was set explicitly.
+  ([#1084](https://github.com/esbraun/cleverly-tmle/pull/1084))
 - Two-class probabilities are read by label, and `SuperLearner` takes any two numeric labels; a
   dropped duplicate covariate is read through its twin.
   ([#1006](https://github.com/esbraun/cleverly-tmle/pull/1006),
@@ -235,12 +330,14 @@ These fixes come from the release audit of the shipped methods.
   [#1018](https://github.com/esbraun/cleverly-tmle/pull/1018),
   [#1019](https://github.com/esbraun/cleverly-tmle/pull/1019),
   [#1031](https://github.com/esbraun/cleverly-tmle/pull/1031),
+  [#1032](https://github.com/esbraun/cleverly-tmle/pull/1032),
   [#1033](https://github.com/esbraun/cleverly-tmle/pull/1033),
   [#1036](https://github.com/esbraun/cleverly-tmle/pull/1036),
   [#1037](https://github.com/esbraun/cleverly-tmle/pull/1037),
   [#1041](https://github.com/esbraun/cleverly-tmle/pull/1041),
   [#1043](https://github.com/esbraun/cleverly-tmle/pull/1043),
   [#1047](https://github.com/esbraun/cleverly-tmle/pull/1047),
+  [#1048](https://github.com/esbraun/cleverly-tmle/pull/1048),
   [#1073](https://github.com/esbraun/cleverly-tmle/pull/1073),
   [#1101](https://github.com/esbraun/cleverly-tmle/pull/1101),
   [#1123](https://github.com/esbraun/cleverly-tmle/pull/1123),
@@ -252,6 +349,7 @@ These fixes come from the release audit of the shipped methods.
   [study ledger](https://github.com/esbraun/cleverly-tmle/blob/v0.2.11/tests/canonical/reruns-pending.md)
   identifies the affected records. The corresponding support labels and verdicts state
   which change each study still needs to evaluate.
+  ([#1154](https://github.com/esbraun/cleverly-tmle/pull/1154))
 - The arm leverage correction ships provisional: estimates below its floors are labelled
   experimental, and its registered validation (X151-F5) follows in 0.2.12. At few clusters
   (about 8 to 30) and in a few unclustered designs, the corrected intervals are conservative
@@ -260,6 +358,9 @@ These fixes come from the release audit of the shipped methods.
 
 ## Packaging and compatibility
 
+- The `study` extra installs CatBoost for the blip projection study. Fitting
+  `BlipProjection` does not require that extra.
+  ([#974](https://github.com/esbraun/cleverly-tmle/pull/974))
 - Supports scikit-learn 1.10: logistic fits use `alpha`/`alphas` where the installed release has
   them. ([#1120](https://github.com/esbraun/cleverly-tmle/pull/1120),
   [#1124](https://github.com/esbraun/cleverly-tmle/pull/1124))

@@ -245,19 +245,25 @@ is $(n + S)^2/(n + Q)$. Their factor reads the reweighted arm alone, the count o
 development pilot measured the factor. The variance takes the factor
 
 $$
-m = 1 + \frac{2 + b}{c},
+m = 1 + \frac{2 + b}{\max(c,1.01)},
 $$
 
-the HC3 factor $1 + 2/c$ widened by the allowance $b$ (`ARM_LEVERAGE_ALLOWANCE`), for what the
-first-order derivation leaves out, such as learner shrinkage of the propensity in the sparse
-stratum. The selected allowance is 0, so the factor is the HC3 factor. The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
+a first-order HC3 correction with a denominator floor of 1.01. The allowance $b$ accounts for
+what the derivation leaves out, such as learner shrinkage of the propensity in the sparse
+stratum. The unclustered allowance (`ARM_LEVERAGE_ALLOWANCE`) is 0.
+
+The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
 on an unclustered estimate. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
 difference take the difference's factor, unless a component already carries its own correction,
 as the corrected means of a user contrast do. As $c$ grows, $m$ tends to 1 and the $t$ to the normal,
-so the plain influence-curve interval is the limit. At $c = 200$ the half-width grows by about
-1.4%, at 50 by about 6% and at 25 by about 11%. `to_frame()` carries `leverage_multiplier`,
+so the plain influence-curve interval is the limit.
+
+For a symmetric 95% interval with the same count $c$ for variance and reference, no other
+degrees-of-freedom constraint and $b=0$, the half-width relative to the uncorrected normal
+interval is $\sqrt{m}\,t_{c-1,0.975}/z_{0.975}$ for $c\ge 6$. It increases by about
+1.1% at $c=200$, 4.6% at 50 and 9.4% at 25. `to_frame()` carries `leverage_multiplier`,
 `leverage_df` and `arm_count`, and the point estimate does not change.
 
 On a clustered fit the factor reads the cluster-level count
@@ -711,8 +717,9 @@ The label compares $\lfloor K+0.5\rfloor$ with the floors of [Few clusters](#few
 the fit is `"supported"` only when $I\le1.07$ too. Below 3 effective clusters the fit takes
 `"no_cluster_variance_plugin"` and withholds its interval. The reference is $t$ with
 $\max(K_{df}-2,1)$ degrees of freedom, and the normal reference only when $\lfloor K+0.5\rfloor$ and
-$\lfloor K_{df}+0.5\rfloor$ are both at least 40. At equal masses $K=K_\rho=J$ for any ICC, so
-every equal-size fit keeps its status, interval and reference. The rule is the lead of the
+$\lfloor K_{df}+0.5\rfloor$ are both at least 40. With equal cluster sizes and constant weights,
+$K_0=K_\rho=J$ for any ICC. An arm concentrated in few clusters can still reduce $K$, and
+[arm leverage](#arm-leverage-correction) can widen the interval. The rule is the lead of the
 development study of roadmap item X151-F1.
 
 | design | what moves |
