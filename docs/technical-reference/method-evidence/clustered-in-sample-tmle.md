@@ -1,9 +1,12 @@
 # Clustered in-sample TMLE on the normal reference at 40 to 100 clusters
 
-The registered study measured the normal-reference interval at 40 to 100 clusters. It predates
-the use of effective cluster counts and the arm leverage correction. The current fit can use a
+**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
+The registered study measured the normal-reference interval at 40 to 100 clusters.
+The current fit can use a
 Student $t$ reference even with 40 or more clusters, and the standard error can change.
-The rerun for row `T12` is pending. The results here describe the earlier interval.
 See [reading the support label](../../user-guide/reading-output.md#read-the-support-label)
 for the scope of the evidence.
 

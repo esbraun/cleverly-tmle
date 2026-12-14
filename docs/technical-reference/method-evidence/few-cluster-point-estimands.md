@@ -1,5 +1,9 @@
 # The clustered interval floors of the other point estimates
 
+**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of every other estimate a point-treatment fit
 reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
 attributable risk and fraction, working-model and projection coefficients, regime, shift, tilt

@@ -23,7 +23,22 @@ WINDOW_FIT: Final[str] = (
 )
 
 #: Each registered study whose rerun is pending, and the change its committed run predates.
-RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType({})
+RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "adaptive-iptw-pairing": "the comparison of standard errors before arm leverage scaling",
+        "clustered-few-cluster-tmle": "the cluster and arm leverage adjustments",
+        "clustered-in-sample-tmle": "the cluster and arm leverage adjustments",
+        "ctmle-oat-per-arm-parametric": "the arm leverage correction",
+        "ctmle-oat-per-arm-parametric-crossfit": "the arm leverage correction",
+        "ctmle-oat-per-arm-parametric-extensions": "the arm leverage correction",
+        "few-cluster-adaptive-learners": "the cluster and arm leverage adjustments",
+        "few-cluster-floor-tmle": "the cluster and arm leverage adjustments",
+        "few-cluster-point-estimands": "the cluster and arm leverage adjustments",
+        "inverse-weight-calibration": "the arm leverage correction",
+        "learner-assessment-point": "the arm leverage correction",
+        "two-phase-tmle": "the arm leverage correction",
+    }
+)
 
 
 def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:
@@ -47,7 +62,7 @@ def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:
     """
     return tuple(
         f"The committed run of the registered {study} study predates {RERUNS_PENDING[study]}, "
-        "so it measured the earlier fit; its rerun on the current fit is pending."
+        "and its rerun is pending."
         for study in dict.fromkeys(studies)
         if study in RERUNS_PENDING
     )

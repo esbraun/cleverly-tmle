@@ -267,7 +267,7 @@ main-terms logistic with $W_1 W_2$ and $W_1^2$ declared, the redraw reference re
 fits; the large-call normal reference serves learned scores above the cap with no measured
 learned-score rate. The declared $W_1 W_2$ row of an omitted interaction was a finding on 0.9110
 of fits. The package default library, as information only, gave a finding on 0.0067 of its fits
-on a law it could represent.
+on a law it could represent. **Rerun pending** for inverse-weight calibration.
 
 A normal reference with the empirical influence-curve variance was rejected: it under-covers where
 the weights are heavy, because the variance estimate is small when few heavy-weight rows land in a

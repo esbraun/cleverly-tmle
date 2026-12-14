@@ -767,7 +767,7 @@ from 40 clusters no cluster of
 [the in-sample study](method-evidence/clustered-in-sample-tmle.md) held more than 6.5% of the
 rows. An in-sample clustered fit whose largest cluster holds more than 18 rows, or from 40
 clusters more than 7% of the rows, carries the qualifier `large_clusters`. It reads experimental
-unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters.
+unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters. **Rerun pending** for clustered in-sample TMLE.
 
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with
 this package at unequal sizes.
@@ -877,7 +877,7 @@ outcomes. Those readings license no row and no label. The study's in-sample cell
 [what the checks do not establish](nuisance-learners.md#what-the-checks-do-not-establish) describes: each learner predicts
 from its fit to the full sample, so the residuals the interval reads shrink at any cluster count.
 On the $t$ tier an in-sample fit names that remedy first. The support key records the case as
-the soft qualifier `adaptive_nuisance` (`cleverly._support.adaptive_nuisance_shortfall`).
+the soft qualifier `adaptive_nuisance` (`cleverly._support.adaptive_nuisance_shortfall`). **Rerun pending** for adaptive learners with few clusters.
 
 The `"few_cluster_plugin"` range counts clusters with positive weight mass in the fit or in one
 reported baseline stratum. Its upper bound is one below the fit's interval floor.
@@ -889,7 +889,7 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone.
+the measured contrast alone. **Rerun pending** for the clustered interval floors and the point-estimand floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), and

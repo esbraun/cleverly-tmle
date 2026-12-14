@@ -1,5 +1,9 @@
 # The clustered interval floor of point TMLE and in-sample LTMLE
 
+**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study sets the clustered interval floor of each point-treatment fit family and of in-sample
 `LTMLE`: the smallest positive-mass cluster count from which the interval on $t_{J-2}$ carries no
 experimental label ([few clusters](../inference.md#few-clusters)). It measures every count of a

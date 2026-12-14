@@ -105,7 +105,7 @@ the stratified variance in expectation, and the prevalence term against a Monte 
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
 [two-phase study](method-evidence/two-phase-tmle.md) and
 [case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row and
-property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`.
+property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
@@ -149,11 +149,11 @@ The per-arm design with `ParametricOutcome` and `ParametricMechanism` has a thir
 [per-arm C-TMLE with a parametric outcome](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md),
 which measures its interval in sample. The cross-fitted and repeated forms of that interval have a
 fourth record,
-[per-arm C-TMLE with a parametric outcome, cross-fitted](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md).
+[per-arm C-TMLE with a parametric outcome, cross-fitted](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md). **Rerun pending** for in-sample parametric C-TMLE and cross-fitted parametric C-TMLE.
 
 Three arms, known observation weights, the targets `ey_obs`, `par` and `paf`, and the simultaneous
 band of that fit have a fifth record,
-[per-arm C-TMLE with a parametric outcome, extensions](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-extensions.md).
+[per-arm C-TMLE with a parametric outcome, extensions](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-extensions.md). **Rerun pending** for parametric C-TMLE extensions.
 
 The C-TMLE0 strategy has its own record,
 [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md), with R `ctmle` type 3 as its
@@ -736,7 +736,7 @@ misspecified one.
 | instrument | what it checks | what it cannot see |
 | --- | --- | --- |
 | `tests/unit/test_weight_calibration.py` and `tests/unit/test_covariate_balance_bands.py`, exact computations | the moments, the null variance with and without clusters, the statistic and the redraw p-value against hand computations and the enumerated null law of six rows; each arm's own column, the realised-arm read, the cluster cross term, the recorded-treatment mask, the unclipped score and the plug-in centre, each with a mutation that fails; the seed rules, the family counts and every omission and refusal | the level and power on a learned score, which no exact law fixes |
-| the [registered study](method-evidence/inverse-weight-calibration.md) (`tests/studies/inverse_weight_calibration.py`, its gates recomputed by `tests/unit/test_inverse_weight_calibration_design.py`) | size of the test and the bands on oracle scores with independent rows, clusters, weights and calls above the work cap; the shipped rule's false-finding rate on oracle scores and on a correct logistic; detection of miscalibrated low-score weights on a law where the calibration slope is near 1, and of an omitted interaction; the printed SE scale; three controls that must fail. All 19 gated cells pass | a comparator, which no maintained package offers; point binary treatments outside these laws; the categorical, missingness and intermediate members and the CV-TMLE, `CTMLE` and `DRTMLE` paths, which the unit witnesses cover without a measured rate; and whether a reading with no finding means the weights are right, which no test of finitely many groups or functions can show |
+| the [registered study](method-evidence/inverse-weight-calibration.md) (`tests/studies/inverse_weight_calibration.py`, its gates recomputed by `tests/unit/test_inverse_weight_calibration_design.py`) | size of the test and the bands on oracle scores with independent rows, clusters, weights and calls above the work cap; the shipped rule's false-finding rate on oracle scores and on a correct logistic; detection of miscalibrated low-score weights on a law where the calibration slope is near 1, and of an omitted interaction; the printed SE scale; three controls that must fail. All 19 gated cells pass | a comparator, which no maintained package offers; point binary treatments outside these laws; the categorical, missingness and intermediate members and the CV-TMLE, `CTMLE` and `DRTMLE` paths, which the unit witnesses cover without a measured rate; and whether a reading with no finding means the weights are right, which no test of finitely many groups or functions can show **Rerun pending** for inverse-weight calibration. |
 | the [longitudinal registered study](method-evidence/inverse-weight-calibration-longitudinal.md) (`tests/studies/inverse_weight_calibration_longitudinal.py`, its gates recomputed by `tests/unit/test_inverse_weight_calibration_longitudinal_design.py`) | size of each member and family over time on the true factors, with heavy weights, a censoring law that reads treatment, a stochastic policy, an eliminated competing cause, clusters and an incremental tilt; the cumulative members' tail at the learned family's level; the shipped rule's false-finding rate on correct learned `LTMLE`, competing and IPSI fits; detection of a misspecified treatment, lagged, censoring and incremental learner, where the cumulative member finds what the per-node members miss; the over-time bands' size and detection; two controls that must fail. All 106 gated cells pass | a comparator, which no maintained package offers; laws with more nodes or other shapes; SDR, the blip projection and the survival and Riesz fits, which the unit witnesses cover without a measured rate; the clustered and large-call bands, which print an error and no finding because the clustered normal reference over-rejected; and whether a reading with no finding means the weights are right |
 | the [families registered study](method-evidence/inverse-weight-calibration-families.md) (`tests/studies/inverse_weight_calibration_families.py`, its gates recomputed by `tests/unit/test_inverse_weight_calibration_families_declared_design.py`) | size of each member and family at the true mechanisms of static and incremental mediation and continuous-time survival; the shipped rule's false-finding rate on mediation, survival, continuous-time longitudinal, adaptive TMLE and EP fits whose learners are correct on the law's terms; detection of overconfident treatment, mediator, censoring and missingness learners and of an $h$ that omits a confounder; the survival confounding bands' size and detection; two controls that must fail. All 47 gated cells pass | a comparator, which no maintained package offers; an oracle for the continuous-time longitudinal family, whose engine takes no declared mechanisms; the designs of the plan's section 2.6 and the survival variants with heavy weights or a binding floor, which the unit witnesses cover without a measured rate; an omitted covariate that leaves a learner calibrated on its own score; and whether a reading with no finding means the weights are right |
 
@@ -792,7 +792,7 @@ for the two arm means, and
 point-treatment estimate kind, which also raised three point ATE floors to 9. The
 [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
-both ratios.
+both ratios. **Rerun pending** for few-cluster TMLE, the clustered interval floors, the point-estimand floors, and clustered in-sample TMLE.
 
 ## What this table says is missing
 

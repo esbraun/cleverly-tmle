@@ -376,7 +376,7 @@ its own; the continuous-time survival engine; a mediation fit; and `rank_exposur
 | the binned density | exact arithmetic invariants; the grid and the reading against closed forms with deliberate-mutation controls; a tail error that falls with $n$ under the default bin count | `tests/unit/test_density.py`, `tests/unit/test_density_reconstruction.py`, `tests/unit/test_density_bins_consistency.py` |
 | the classifier ratio | the folds split units on a vector treatment block | `tests/unit/test_density_ratio_vector.py` |
 | the covariate screen | each component of the screen (partialling on the treatment, the interactions, the spline basis, the floor), each with a mutation control that fails | `tests/unit/test_outcome_screen.py` |
-| an adaptive learner at few clusters | interval calibration of stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20, with the default library on every nuisance | the reporting [few-cluster default library](method-evidence/few-cluster-adaptive-learners.md) study |
+| an adaptive learner at few clusters | interval calibration of stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20, with the default library on every nuisance | the reporting [few-cluster default library](method-evidence/few-cluster-adaptive-learners.md) study **Rerun pending** for adaptive learners with few clusters. |
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch training core | one seed gives bitwise-equal fits and two seeds differ, with the caller's random state and thread count untouched; each access hook acts (a nonzero witness) and has a control; live objects, caching factories and batch-reading modules are refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed, with a mutation that removes the generator fork failing; a load without PyTorch names the learner and its hooks. The tests drive the core through a test-only regressor | `tests/unit/test_torch_core.py`, run by the CI torch job |
@@ -427,7 +427,7 @@ confirms, at $n = 1000$, that the history test, the per-node coverage test and t
 hold their level on the true mechanisms, densities and ratios, that each detects a nuisance
 fitted without a variable it depends on and the regression slopes an overfitted regression, and
 that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
-pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
+pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung). **Rerun pending** for learner assessment.
 
 The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
 measures the history test at three laws: static mediation at $n = 2000$ with three covariates

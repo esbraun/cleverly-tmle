@@ -1,5 +1,9 @@
 # The augmented two-phase TMLE
 
+**Rerun pending.** The reported standard errors and coverage predate the arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study measures the interval of `TMLE` on a two-phase cohort: every unit records the phase-one
 variables $V$, and only a subsample, drawn with a probability $\pi(V)$ that depends on the outcome,
 records the rest. The point estimate is the augmented two-phase TMLE of Hejazi, van der Laan,

@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Final
 
+from ._reruns_pending import pending_limits
 from ._support import (
     DEFAULT_BAND_OPTION,
     KEY_AXES,
@@ -3388,6 +3389,7 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             if "band" in row.kinds
             else ()
         )
+        limits = (*limits, *pending_limits(row.evidence))
         out.append(replace(row, shortfalls=pairs, limits=limits, band_option_draws=draws))
     return tuple(out)
 

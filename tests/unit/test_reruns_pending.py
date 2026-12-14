@@ -278,6 +278,15 @@ def test_the_runtime_list_is_the_ledger() -> None:
     assert set(RERUNS_PENDING) == slugs
 
 
+def test_registered_rows_disclose_pending_runs_in_their_evidence() -> None:
+    from cleverly._support import registered_rows
+
+    for row in registered_rows():
+        expected = pending_limits(row.evidence)
+        assert set(expected) <= set(row.limits), row.id
+        assert tuple(text for text in row.limits if "its rerun is pending" in text) == expected
+
+
 def test_a_supported_label_from_a_listed_study_states_the_pending_rerun() -> None:
     support = continuous_survival_support(
         scale="difference",
