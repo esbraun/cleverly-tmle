@@ -533,7 +533,7 @@ class TestTheRefusals:
         assert NeverFit.calls == 0
 
     def test_fewer_than_forty_clusters(self, call: Any) -> None:
-        with pytest.raises(CapabilityError, match="39 clusters, fewer than 40") as raised:
+        with pytest.raises(CapabilityError, match="39.0 effective clusters of 39, fewer than 40") as raised:
             call(
                 _frame(clusters=39),
                 outcome="Y",

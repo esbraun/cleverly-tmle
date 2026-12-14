@@ -140,6 +140,7 @@ import numpy as np
 from scipy import stats
 
 from cleverly.exceptions import DataError
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import cluster_mass_concentration_laws as laws
 from tests.studies import cluster_mass_concentration_rule as rule
 
@@ -718,8 +719,8 @@ def key_of(head: str, smoke: bool) -> str:
 def cp(k: int, n: int) -> tuple[float, float]:
     """Exact (Clopper-Pearson) :data:`CONFIDENCE` interval of ``k`` of ``n``."""
     a = 1 - CONFIDENCE
-    lo = stats.beta.ppf(a / 2, k, n - k + 1) if k > 0 else 0.0
-    hi = stats.beta.ppf(1 - a / 2, k + 1, n - k) if k < n else 1.0
+    lo = beta_quantile(a / 2, k, n - k + 1) if k > 0 else 0.0
+    hi = beta_quantile(1 - a / 2, k + 1, n - k) if k < n else 1.0
     return float(lo), float(hi)
 
 
@@ -956,8 +957,8 @@ def _sizes(d2: dict[str, Any], R_d2: int, R_run: int, kind: str) -> Sizes:
 
 def _cp_bounds(k: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
     a = 1 - CONFIDENCE
-    clo = np.where(k > 0, stats.beta.ppf(a / 2, k, n - k + 1), 0.0)
-    chi = np.where(k < n, stats.beta.ppf(1 - a / 2, k + 1, n - k), 1.0)
+    clo = np.where(k > 0, beta_quantile(a / 2, k, n - k + 1), 0.0)
+    chi = np.where(k < n, beta_quantile(1 - a / 2, k + 1, n - k), 1.0)
     return clo, chi
 
 
