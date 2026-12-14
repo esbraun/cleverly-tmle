@@ -20,8 +20,8 @@ the claim by `m` and `m/n`, i.i.d. and in whole clusters, against the full-data 
 
 The study adds no verdict row. A sampled call reads the existing verdict rows at its sampled
 baseline's configuration, so a sample of 2,000 units from the T1 configuration of the
-[point-treatment refutation study](refuter-calibration-point.md) prints a verdict, and a sample of
-1,000 units, below that row's `n_min`, prints its numbers and no verdict. No verdict row has a
+[point-treatment refutation study](refuter-calibration-point.md) prints placebo and negative-control
+verdicts. A sample of 1,000 units, below that row's `n_min`, prints its numbers and no verdict. No verdict row has a
 clustered scope, so a clustered sample prints no verdict either.
 
 **No canonical implementation is compared.** No maintained implementation refutes a sample of a
@@ -236,7 +236,9 @@ control in 29. The full fit at $n = 20000$ (P-20k) detects both in 50 of 50, and
 $n = 2000$ (I2-F) in 29 and 30. The SE rescaling defects read the same at every $n$, because the
 subset `rho` is free of $n$.
 
-Every I2 trial printed a verdict for each rule, and no I1 or clustered trial printed one.
+Every I2 trial printed placebo and negative-control verdicts. No I1 or clustered trial
+printed a verdict. The point-treatment subset statistic is a reading only. The study
+counts its rejections from the p-values even though the package withholds that verdict.
 `tests/unit/test_refuter_sampled_registry.py` recomputes every gated verdict and that scope from
 the committed trials.
 

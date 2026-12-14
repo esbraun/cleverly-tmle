@@ -73,7 +73,7 @@ BAND = (0.93, 1.07)
 #: The readings that make a row a defect suspect.
 SUSPECTS = frozenset({"anti-conservative", "disjoint", "conservative-beyond-band"})
 #: The sampled row's independent evidence: the I2-F trials' declared 99% SE-ratio interval.
-I2F_INTERVAL = (0.95787, 1.08172)
+I2F_INTERVAL = (0.95953, 1.08360)
 #: The rows read against independent evidence: ``(slug, scenario, estimand)``.
 EVIDENCE_ROWS = {("refuter-sampled", "gaussian", "ate"): I2F_INTERVAL}
 #: The size each phase had before the re-declaration, the mutation the rule must reject.
