@@ -872,12 +872,15 @@ The reason states what one study measured, for information only.
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) fits the
 default learner library for every nuisance at 10, 20 and 40 clusters. Stacked `TMLE` covered 0.937
 to 0.953 and cross-fitted `LTMLE` 0.941 at 20 clusters, on equal clusters with binary
-outcomes. Those readings license no row and no label. The study's in-sample cells read coverage
+outcomes. Those readings license no row and no label. **Rerun pending** for adaptive learners
+with few clusters.
+
+The study's in-sample cells read coverage
 0.906 to 0.919 and a variance ratio of 0.72 to 0.88, which is the Donsker failure that
 [what the checks do not establish](nuisance-learners.md#what-the-checks-do-not-establish) describes: each learner predicts
 from its fit to the full sample, so the residuals the interval reads shrink at any cluster count.
 On the $t$ tier an in-sample fit names that remedy first. The support key records the case as
-the soft qualifier `adaptive_nuisance` (`cleverly._support.adaptive_nuisance_shortfall`). **Rerun pending** for adaptive learners with few clusters.
+the soft qualifier `adaptive_nuisance` (`cleverly._support.adaptive_nuisance_shortfall`).
 
 The `"few_cluster_plugin"` range counts clusters with positive weight mass in the fit or in one
 reported baseline stratum. Its upper bound is one below the fit's interval floor.

@@ -2563,13 +2563,13 @@ The cells carry no verdict, so F27 gains no red cell from them.
 
 ### F28. Finite-sample limits of clustered intervals
 
-A clustered `TMLE` or `DRTMLE` fit reports a Student $t$ interval with $J-2$ degrees of freedom
-from its interval floor to 39 clusters with positive weight mass, and an `LTMLE` fit, in sample or
-cross-fitted, does too ([clusters](technical-reference/inference.md#clusters)). From 3 clusters up
-to that floor, in the fit or in one reported baseline stratum, the fit takes the
-`"few_cluster_plugin"` status and shows its interval under the experimental label. Below 3
-clusters it takes `"no_cluster_variance_plugin"` and withholds the interval. A measured family's
-floor is the smallest count from which every count of
+Clustered `TMLE`, `DRTMLE` and `LTMLE` fits use the [effective cluster
+counts](technical-reference/inference.md#clusters) to set the interval reference and support
+label. Below 3 effective clusters in the fit or a reported baseline stratum, the fit takes
+`"no_cluster_variance_plugin"` and withholds the interval. From 3 up to the interval floor,
+`"few_cluster_plugin"` shows the Student $t$ interval with the experimental label.
+
+A measured family's floor is the smallest count from which every count of
 [`few-cluster-floor-tmle`](technical-reference/method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](technical-reference/method-evidence/few-cluster-floor-stacked.md) or
 [`few-cluster-floor-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)

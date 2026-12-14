@@ -140,8 +140,9 @@ do not add target-registry rows. Their multi-arm estimator constructions now hav
 registered repeated-sampling records for [ordinary TMLE](method-evidence/ordinary-multi-arm-tmle.md),
 [DR-TMLE](method-evidence/multi-arm-dr-tmle.md),
 [outcome-adaptive C-TMLE](method-evidence/outcome-adaptive-multi-arm-c-tmle.md), and
-[selector C-TMLE](method-evidence/selector-based-multi-arm-c-tmle.md). The per-arm
-outcome-adaptive design has its own record,
+[selector C-TMLE](method-evidence/selector-based-multi-arm-c-tmle.md).
+
+The per-arm outcome-adaptive design has its own record,
 [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md), for the
 point estimate only. Its fits with strata and missing data have a second record,
 [per-arm C-TMLE with strata and missing data](method-evidence/outcome-adaptive-per-arm-c-tmle-strata-missing.md).
@@ -779,7 +780,9 @@ Two reporting-policy studies extend the clustered evidence. The
 [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md) draws 200 clusters of size
 uniform on 2 to 18, with the size in the outcome. It measures the row-weighted and the
 cluster-average estimands, the stacked and DR-TMLE pairs, a fold-evaluated pair at 40 equal
-clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`. The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
+clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`.
+
+The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
 $t$ reference at 10, 20 and 30 clusters on five fits (in-sample `LTMLE` from 20), and pairs in-sample `LTMLE` with R `ltmle`
 1.3-0 at 20 clusters. Below those counts the six floor studies set each family's interval floor
 ([few clusters](inference.md#few-clusters)): [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),

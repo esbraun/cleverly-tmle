@@ -192,7 +192,9 @@ lies above zero, and each red cell's lower limit clears its declared $10^{-4}$. 
 reaches nominal coverage on the three shapes that were red at design, where the default band of the same fits covers
 0.9371, 0.9382 and 0.9470. Their 99% intervals at 5,600 replications, 0.9283 to 0.9452,
 0.9295 to 0.9462 and 0.9388 to 0.9544, all lie inside $[0.92, 0.98]$, and the `strata` interval
-includes 0.95. The registered 2,400-replication cells govern the default band.
+includes 0.95.
+
+The registered 2,400-replication cells govern the default band.
 The regenerated `strata` cell passes at 0.9350 (99% interval 0.9209 to 0.9473).
 At $n = 8000$ the gain shrinks toward zero, as the large-df expansion
 $c_j/c - 1 \approx (c^2 + 1)/(4\nu_j)$ predicts. `tests/unit/test_band_t_reference_design.py`
