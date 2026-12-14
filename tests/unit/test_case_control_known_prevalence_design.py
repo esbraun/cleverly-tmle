@@ -215,6 +215,7 @@ def test_the_own_weights_are_the_library_weights() -> None:
         assert weight == pytest.approx(law.matched_control_weight(m), rel=1e-8)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")  # 300 cases: arms under the X151-F5 floor
 def test_an_estimated_prevalence_reads_experimental_and_a_declared_one_supported() -> None:
     """No cell measured ``prevalence_se > 0``, so the key keeps such a fit off the rows."""
     frame = law.draw("design_i_j1", 300, 14)
@@ -262,7 +263,9 @@ def test_the_registered_rows_are_the_declared_rows() -> None:
 def test_the_support_rows_match_the_primary_arms_alone() -> None:
     rows = dict(zip(("I", "II"), study.support_rows(), strict=True))
     for design, (kind, _) in law.DESIGNS.items():
-        frame = law.draw(design, 300, 14)
+        # 600 cases: at 300 the matched sets of design II weigh to fewer than 40 effective
+        # clusters (X151-F1), which keys the fit on the few-cluster t tier, not ``clustered``.
+        frame = law.draw(design, 600, 14)
         for arm in law.ARMS[kind]:
             result = law.fit(arm, design, frame, 7)
             key = point_key(result.estimator, result.data, tuple(result.estimates))

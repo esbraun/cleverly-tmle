@@ -50,8 +50,8 @@ READINGS = {
         lambda: _exact("canonical-stratified-tmle/strata", 2400),
         2.846,
         2.834,
-        0.9337,
         0.9350,
+        0.9375,
     ),
     "categorical_ltmle": (
         "default_bands",
@@ -104,10 +104,12 @@ def test_the_smallest_stratum_reading() -> None:
 def test_the_multi_arm_missing_outcome_calibration_draws() -> None:
     """The ``F4-calibration-draws`` reading: one draw set, within chance of its siblings.
 
-    The calibration cell and the band read the same 2,400 fits. Their empirical spread is 1.037
-    times the mean standard error, while two independent cells of the same configuration and
-    size sit at 0.997 and 0.989, with the same mean standard error. Pooled over all 4,400 fits
-    the ratio is 1.020, and a Bartlett test across the three cells gives p = 0.20.
+    The calibration cell and the band read the same 2,400 fits. On the X151 F1+F5 regeneration
+    their empirical spread is 1.033 times the mean standard error, while two independent cells of
+    the same configuration and size sit at 0.993 and 0.985, with the same mean standard error.
+    Pooled over all 4,400 fits the ratio is 1.016, and a Bartlett test across the three cells
+    gives p = 0.20.  The calibration cell itself passes on those rows (SE-ratio interval from
+    0.933), so the reading is now the standing record of the earlier red cell.
     """
     rows = read_rows(
         ROOT / "tests" / "canonical" / "drtmle_mar_multi_arm" / "property-replicates.parquet"
@@ -118,16 +120,16 @@ def test_the_multi_arm_missing_outcome_calibration_draws() -> None:
         ratios[cell] = round(
             float(selected["estimate"].std(ddof=1) / selected["std_error"].mean()), 3
         )
-        assert abs(float(selected["std_error"].mean()) - 0.0377) < 1e-4
+        assert abs(float(selected["std_error"].mean()) - 0.0379) < 1e-4
     assert ratios == {
-        "ate__correctly_specified": 1.037,
-        "n_2000": 0.997,
-        "l3_ate_low__both_correct": 0.989,
+        "ate__correctly_specified": 1.033,
+        "n_2000": 0.993,
+        "l3_ate_low__both_correct": 0.985,
     }
     pooled = rows.loc[rows["cell"].isin(list(ratios))]
     z = (pooled["estimate"] - pooled["truth"]) / pooled["std_error"]
     assert len(z) == 4_400
-    assert round(float(z.std(ddof=1)), 3) == 1.020
+    assert round(float(z.std(ddof=1)), 3) == 1.016
     # Bartlett on the standardized errors, so the three cells are compared on one scale.
     groups = [z.loc[pooled["cell"] == cell].to_numpy() for cell in ratios]
     assert round(float(stats.bartlett(*groups).pvalue), 2) == 0.20
@@ -242,20 +244,30 @@ def test_the_stratified_drtmle_treatment_correct_bias() -> None:
 
 
 def test_the_stratified_drtmle_smallest_stratum() -> None:
-    """The ``X8-drtmle-small-stratum`` reading: R drtmle shares each shortfall on the same draws."""
+    """The ``X8-drtmle-small-stratum`` reading on the X151 F1+F5 regeneration.
+
+    The package's ``ey[1][V=2]`` row now covers 0.94, while R ``drtmle`` on the same draws, with
+    estimates 4e-5 apart on average, still reads 0.8925: the package's F1/F5 variance terms
+    widen its interval and R's do not.  The calibration cell's SE ratio is now calibrated
+    (interval from 0.959); it stays red on its efficiency leg.
+    """
     here = ROOT / "tests" / "canonical" / "drtmle_stratified"
     summary = pd.read_csv(here / "summary.csv", float_precision="round_trip").set_index(
         ["estimand", "implementation"]
     )
     coverage = summary["coverage"].round(4)
-    assert coverage[("ey[1][V=2]", "cleverly-stratified-drtmle")] == 0.9
+    assert coverage[("ey[1][V=2]", "cleverly-stratified-drtmle")] == 0.94
     assert coverage[("ey[1][V=2]", "drtmle-r-stratified")] == 0.8925
     ratio = summary["se_ratio"].round(3)
-    assert ratio[("ate[V=2]", "cleverly-stratified-drtmle")] == 0.985
+    assert ratio[("ate[V=2]", "cleverly-stratified-drtmle")] == 1.017
     assert ratio[("ate[V=2]", "drtmle-r-stratified")] == 0.973
     paired = pd.read_csv(here / "equivalence.csv", float_precision="round_trip").set_index(
         "estimand"
     )
     assert abs(float(paired.loc["ey[1][V=2]", "mean_difference"])) < 1e-4
     cells = pd.read_csv(here / "properties.csv", float_precision="round_trip").set_index("cell")
-    assert round(float(cells.loc["v2_ate__correctly_specified", "se_ratio_ci_lower"]), 4) == 0.9294
+    assert round(float(cells.loc["v2_ate__correctly_specified", "se_ratio_ci_lower"]), 4) == 0.9592
+    assert (
+        round(float(cells.loc["v2_ate__correctly_specified", "efficiency_empirical_ci_upper"]), 3)
+        == 1.124
+    )

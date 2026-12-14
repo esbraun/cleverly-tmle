@@ -2902,6 +2902,22 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 #: (``tests/studies/evidence/support_dispositions.py`` holds the decision of each cell). The
 #: row note prints each sentence after the limits of the row itself.
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
+    # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
+    "T-case-control.design-ii": (
+        "X151-F5: design II's interval is conservative after the sparse-arm leverage "
+        "correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 "
+        "and the risk ratio, past the 1.07 bound",
+    ),
+    "T26.three_arm": (
+        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-"
+        "arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for "
+        "the ATE and the risk ratio, past the 1.07 bound",
+    ),
+    "T10.fold_evaluated": (
+        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative "
+        "after the sparse-arm leverage correction: coverage 0.9593 to 0.9741, SE ratio "
+        "1.0486 to 1.1106",
+    ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
         "failures 1 of 2000 (worst case fails)",
@@ -2922,6 +2938,9 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "RM18-boundary: bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 0.9888",
     ),
     "D03": (
+        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess "
+        "bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
+        "difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "X8-drtmle-small-stratum: bias 0.0023 to 0.0112, coverage 0.9000, SE ratio 0.9388",
         "X8-drtmle-one-sided-bias: bias 0.0136 to 0.0185, margin 0.0067, SE ratio 0.9902",
         "X8-drtmle-one-sided-bias: bias 0.0094 to 0.0162, margin 0.0093, SE ratio 0.9505",
