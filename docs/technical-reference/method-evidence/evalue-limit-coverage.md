@@ -64,7 +64,10 @@ Every primary test and every property cell passed. The registry gains two `evalu
 | `time_to_event` | the ratio of two static regimen risks of an in-sample hazard LTMLE with five nodes, unpenalized logistic hazards, two arms, a smallest event count of 100 |
 
 Both rows also require influence-curve inference, no declared mechanism, $n \ge 2000$, and at most
-0.001 adjustment columns per row.
+0.001 adjustment columns per row. On the E3 draw recorded in `cells.csv`, the weights in
+`rr[V=2]` concentrate on too few effective rows in one arm. Its inference status is
+`sparse_arm_plugin`, so its E-value limit stays descriptive. Coverage across the full set
+of draws does not establish coverage conditional on sparse arms.
 
 ## Measured values
 
