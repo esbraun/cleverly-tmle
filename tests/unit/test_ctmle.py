@@ -1187,7 +1187,8 @@ class TestTheAdmittedFitOnOtherSurfaces:
     """The surfaces that read the fitted method, or the status, on the admitted fit."""
 
     @pytest.fixture(scope="class")
-    def admitted(self) -> Any:
+    def admitted(self, class_without_sparse_arm_label: None) -> Any:
+        # n=300: the sparse-arm label (X151-F5) would mask the admitted status these read.
         frame, _ = make_linear_ate(n=300, seed=21)
         return (
             CTMLE(**{**CTMLE_KWARGS, "strategy": "discrete", "candidates": [_W4]})

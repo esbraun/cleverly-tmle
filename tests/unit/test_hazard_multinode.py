@@ -41,6 +41,7 @@ from cleverly.exceptions import (
 from cleverly.interventions import Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal import hazard as hazard_module
+from tests.conftest import uncorrected_variance
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities
 
 #: The first one-step step and the relative-score tolerance of the exact witnesses.
@@ -777,10 +778,20 @@ def test_clusters_sum_the_curve_within_a_cluster() -> None:
     name = "risk_regimen[policy @ t=3]"
     assert clustered.estimates[name].psi == pytest.approx(plain.estimates[name].psi, abs=1e-12)
     curve = plain.influence_curves[name]
-    sums = np.bincount(frame["cl"].to_numpy(), weights=curve)
-    n = len(frame)
-    expected = np.sqrt(np.sum(sums**2) / n**2 * (len(sums) / (len(sums) - 1)))
-    assert np.sqrt(clustered.estimates[name].variance) == pytest.approx(expected, rel=1e-6)
+    codes = frame["cl"].to_numpy()
+    sums = np.bincount(codes, weights=curve)
+    n, j = len(frame), len(sums)
+    # The law's rows carry unequal weights, so the delete-one-cluster jackknife re-centres each
+    # sum on its cluster's share of the weight mass (CV3, ``influence_variance``).
+    shares = np.bincount(codes, weights=frame["wt"].to_numpy()) / frame["wt"].sum()
+    leveraged = (sums - shares * sums.sum()) / (1.0 - shares)
+    expected = np.sqrt((j - 1) / j * np.sum(leveraged**2) / n**2)
+    # The rule that builds the variance, before the arm leverage multiplier (X151-F5).
+    variance = uncorrected_variance(clustered.estimates[name])
+    assert np.sqrt(variance) == pytest.approx(expected, rel=1e-6)
+    # Mutation control: the equal-share form the unweighted mean takes is another number.
+    equal = np.sqrt(j * np.var(sums, ddof=1) / n**2)
+    assert np.sqrt(variance) != pytest.approx(equal, rel=1e-3)
 
 
 def test_the_path_hazards_are_cross_fitted() -> None:

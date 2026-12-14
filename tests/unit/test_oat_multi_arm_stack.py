@@ -22,7 +22,11 @@ from cleverly.estimators._oat_stack import (
     fitted_stack,
 )
 from cleverly.exceptions import CapabilityError, DataWarning
-from cleverly.inference.multiplier import multiplier_critical_value, simultaneous_bands
+from cleverly.inference.multiplier import (
+    _critical_std_error,
+    multiplier_critical_value,
+    simultaneous_bands,
+)
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from cleverly.targets import TargetContext
 from tests.studies import oat_multi_arm_quadrature as mq
@@ -406,6 +410,7 @@ def _expected_statuses(reference: str, failed: int) -> dict[str, str]:
     }
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")  # its subject is the failure status
 class TestKW6FailureIsolation:
     """KW6: a failed arm withholds exactly the estimates whose target reads it."""
 
@@ -492,7 +497,9 @@ class TestBW1TheBandReadsTheStack:
     def test_the_critical_value_and_the_half_widths(self, banded: Any) -> None:
         bands = banded.simultaneous
         names = list(bands.bands)
-        se = np.array([banded[name].std_error for name in names])
+        # The max-t statistic standardizes each curve by its own standard error, the reported
+        # one over the square root of the arm leverage multiplier (X151-F5).
+        se = np.array([_critical_std_error(banded[name]) for name in names])
         critical = multiplier_critical_value(
             _stacked_matrix(banded, names),
             se,
