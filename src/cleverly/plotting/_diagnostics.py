@@ -1821,7 +1821,7 @@ def _variance_gap(
 
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
         data = getattr(result, "data", None)
-        weights = data.weights if getattr(data, "is_weighted", False) else None
+        weights = data.weights if data is not None and getattr(data, "is_weighted", False) else None
         for centring in (None, weights) if weights is not None else (None,):
             try:
                 leveraged = influence_variance(curve, np.asarray(cluster), centring=centring)
