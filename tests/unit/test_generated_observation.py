@@ -433,6 +433,9 @@ class TestMutations:
         )["simulated_outcome"]
         assert test.passed is False and not test.readings[0].inside
 
+    # The mutation's subject is the cluster accounting. The arm leverage term (X151-F5) widens
+    # the blind refit's interval too and would hide the undercoverage, so it is off here.
+    @pytest.mark.usefixtures("without_arm_leverage")
     def test_a_refit_blind_to_the_clusters_undercovers(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

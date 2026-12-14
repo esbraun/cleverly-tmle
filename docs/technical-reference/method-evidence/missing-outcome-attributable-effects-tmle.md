@@ -268,6 +268,10 @@ the stacked binary cell measures its construction, so the gate maps it to those 
 | `margin:efficiency_ratio_upper` | 1.1000 | efficiency-ratio upper bound |
 | `margin:targeting_displacement` | 0.2500 | minimum targeting displacement |
 | `margin:missingness_displacement` | 0.2500 | minimum complete-case displacement |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 | `bound:par_standard_error` | 0.0151 | exact L1 EIF standard error of PAR at primary n |
 | `bound:paf_standard_error` | 0.0321 | exact L1 EIF standard error of PAF at primary n |
 

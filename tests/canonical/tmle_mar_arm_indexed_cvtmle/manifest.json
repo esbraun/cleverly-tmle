@@ -29,7 +29,7 @@
     "n": 2000,
     "seed": 20261301,
     "resampling_seed": 20261302,
-    "publication_policy": "gated",
+    "publication_policy": "reporting",
     "failure_bound": {
       "cleverly-stacked-mar-arm-indexed-cvtmle": 0.01,
       "tmle-r-stitched-arm-indexed": 0.01

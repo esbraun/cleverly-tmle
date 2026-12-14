@@ -33,7 +33,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.estimators.targeting as targeting
 from cleverly import ATE, CausalStudy, DRTMLEMethod, PointTreatment, load
-from cleverly.estimators import DRTMLE, TMLE
+from cleverly.estimators import DRTMLE, TMLE, _arm_leverage
 from cleverly.estimators._nuisance import Propensity
 from cleverly.estimators.reduced import MissingOutcomeReducedSet
 from cleverly.estimators.tmle import correction_parts
@@ -731,7 +731,11 @@ def test_w6_a_sign_mutation_in_the_curve_is_caught_by_the_reference(
 
 @pytest.fixture(scope="module")
 def banded_fit() -> Any:
-    return _live_fit(simultaneous=True)
+    # W10 reads the ordinary status; the sparse-arm label (X151-F5) is test_arm_leverage's.
+    with pytest.MonkeyPatch.context() as patch:
+        for floor in ("ARM_SUPPORT_FLOOR", "ARM_SUPPORT_FLOOR_IN_SAMPLE", "ATT_ARM_FLOOR"):
+            patch.setattr(_arm_leverage, floor, 0.0)
+        return _live_fit(simultaneous=True)
 
 
 def _multiplier(estimate) -> float:

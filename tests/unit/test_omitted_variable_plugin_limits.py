@@ -787,7 +787,9 @@ class TestTheClusteredLimit:
         reported = (bounds.lower - bounds.ci_lower) / _lower_unit_read(
             result, name
         ).lower_half_width
-        assert reported == pytest.approx(clustered, rel=1e-10)
+        leverage = result[name].leverage
+        assert leverage is not None and leverage.scales_variance and leverage.multiplier > 1
+        assert reported == pytest.approx(clustered * np.sqrt(leverage.multiplier), rel=1e-10)
         row_level = float(np.sqrt(influence_variance(rows, None)))
         assert abs(clustered - row_level) > 1e-3 * row_level
 
@@ -824,7 +826,9 @@ class TestTheClusteredLimit:
         reported = (bounds.lower - bounds.ci_lower) / _lower_unit_read(
             result, "ate"
         ).lower_half_width
-        assert abs(reported / clustered - 1.0) > 4e-3
+        corrected = clustered * np.sqrt(result["ate"].leverage.multiplier)
+        assert abs(reported / corrected - 1.0) > 4e-3
+        assert reported / corrected == pytest.approx(np.sqrt(0.99), rel=1e-10)
 
 
 class TestTheInfinitesimalJackknife:

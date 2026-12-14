@@ -870,6 +870,7 @@ def test_the_attributable_dr_condition_names_the_design_columns() -> None:
     [{}, {"weights": "weight"}, {"cluster": "cluster"}],
     ids=["plain", "weighted", "clustered"],
 )
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_missing_population_interventions_estimate_the_exact_law(design: dict[str, Any]) -> None:
     """The study reaches the engine's joint route; the unweighted fit is the exact law."""
     law = discrete_law_mar.DiscreteLaw()

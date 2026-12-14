@@ -835,7 +835,7 @@ gated
 [case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
 and 52 gated property cells in both designs at 2,000 cases. Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
-[500 cases](method-evidence/case-control-known-prevalence-small.md).
+[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
 
 ## Variations
 

@@ -70,6 +70,14 @@ def mean_and_se(summand: np.ndarray, mass: np.ndarray) -> tuple[float, float]:
 # Multi-arm treatment
 
 
+def _leveraged(se: float, result: Any, name: str = "ate") -> float:
+    """``se`` under the reported estimate's arm leverage multiplier, as the bounds take it (X151-F5)."""
+    leverage = result.estimates[name].leverage
+    if leverage is None or not leverage.scales_variance:
+        return se
+    return float(se * np.sqrt(leverage.multiplier))
+
+
 @pytest.fixture(scope="module")
 def three_arm() -> Any:
     frame = binary_frame()
@@ -156,7 +164,7 @@ def test_weights_enter_every_mean(weighted: Any) -> None:
     value, se = mean_and_se(summand, w)
     row = marginal_sensitivity_bounds(weighted, 1.0).rows[0]
     assert row.lower == pytest.approx(value, rel=1e-10)
-    assert row.lower_std_error == pytest.approx(se, rel=1e-10)
+    assert row.lower_std_error == pytest.approx(_leveraged(se, weighted), rel=1e-10)
     assert abs(value - float(np.mean(summand))) > 1e-2
 
 
@@ -202,7 +210,7 @@ def test_a_stratum_parameter_reads_its_rows_over_its_share(stratified: Any) -> N
     name = next(name for name in stratified.estimates if name.startswith("ate[") and "1" in name)
     row = marginal_sensitivity_bounds(stratified, 1.0, estimand=name).rows[0]
     assert row.lower == pytest.approx(value, rel=1e-10)
-    assert row.lower_std_error == pytest.approx(se, rel=1e-10)
+    assert row.lower_std_error == pytest.approx(_leveraged(se, stratified, name), rel=1e-10)
     marginal = marginal_sensitivity_bounds(stratified, 1.0).rows[0]
     assert abs(marginal.lower - value) > 1e-2
 
@@ -300,7 +308,7 @@ def test_the_effect_on_the_treated_conditions_on_the_treated_share(binary: Any) 
     row = marginal_sensitivity_bounds(binary, 1.0, estimand="att").rows[0]
     assert row.lower == pytest.approx(value, rel=1e-10)
     assert row.upper == pytest.approx(value, rel=1e-10)
-    assert row.lower_std_error == pytest.approx(se, rel=1e-10)
+    assert row.lower_std_error == pytest.approx(_leveraged(se, binary, "att"), rel=1e-10)
     ate = marginal_sensitivity_bounds(binary, 1.0).rows[0]
     assert abs(ate.lower - value) > 1e-3
     wide = marginal_sensitivity_bounds(binary, 2.0, estimand="att").rows[0]
@@ -338,9 +346,10 @@ def test_a_ratio_divides_the_arm_bounds_on_the_log_scale(binary: Any, stem: str)
     row = bounds.rows[1]
     assert np.log(row.upper) == pytest.approx(log(up1.value) - log(low0.value), rel=1e-10)
     curve = up1.curve / slope(up1.value) - low0.curve / slope(low0.value)
-    assert row.upper_std_error == pytest.approx(np.sqrt(influence_variance(curve)), rel=1e-10)
-    # The bound reads the curves without the arm leverage multiplier, and its limit the
-    # reported estimate's interval rule: the t at its leverage df (X151-F5).
+    se = float(np.sqrt(influence_variance(curve)))
+    assert row.upper_std_error == pytest.approx(_leveraged(se, binary, stem), rel=1e-10)
+    # The bound reads the curves under the reported estimate's arm leverage multiplier, and
+    # its limit the reported estimate's interval rule: the t at its leverage df (X151-F5).
     df = binary[stem].effective_df
     quantile = stats.norm.ppf(0.975) if df is None else stats.t.ppf(0.975, df)
     assert row.upper_limit == pytest.approx(

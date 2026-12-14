@@ -143,7 +143,6 @@ EXTRA_COLUMNS = (
 )
 #: The summary columns no verdict reads.
 SUMMARY_COLUMNS = (
-    *LABELLED_COLUMNS,
     "se_ratio_deficit_lower",
     "se_ratio_deficit_upper",
     "covariance_mc",
@@ -527,8 +526,10 @@ def _report_covariance(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The shared verdicts, the generated-design pairs, the bands and the reported quantities."""
+    # Only draws that record the sparse-arm flag can report its coverage split.
+    labels = LABELLED_COLUMNS if "sparse_arm" in rows else ()
     summary, rates = apply_shared_verdicts(
-        rows, STUDY, extra_columns=SUMMARY_COLUMNS, rate_labels=()
+        rows, STUDY, extra_columns=(*labels, *SUMMARY_COLUMNS), rate_labels=()
     )
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix="corrected")
     _generated_design_verdicts(summary, rows)

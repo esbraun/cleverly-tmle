@@ -75,7 +75,9 @@ CASES: dict[str, tuple[Callable[[], pd.DataFrame], Callable[[], dict[str, Any]]]
         },
     ),
     "clustered and weighted": (
-        _frame,
+        # 200 clusters of two leave more than 40 effective clusters under the weights (X151-F1),
+        # which the default max_t adjustment needs; 50 clusters of four read 25.5.
+        lambda: _frame(n=400).assign(cid=np.arange(400) // 2),
         lambda: {
             "estimator": _tmle(cross_fit=True, n_folds=3, q_bounds=BOUNDS),
             "id": "cid",

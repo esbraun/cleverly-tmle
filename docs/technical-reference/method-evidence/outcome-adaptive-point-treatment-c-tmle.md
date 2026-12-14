@@ -183,6 +183,10 @@ the committed results and checked at the precision printed.
 | `margin:overfit_se_floor` | 0.8500 | cross-fit SE-ratio lower limit |
 | `margin:overfit_control_ceiling` | 0.7500 | in-sample SE-ratio upper limit |
 | `margin:overfit_coverage_gain` | 0.1500 | cross-fit coverage-gain lower limit |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 The final generated-design law and replication budget followed an earlier branch run.
 That earlier declaration used the positive oracle cell's SE-ratio verdict to choose both.

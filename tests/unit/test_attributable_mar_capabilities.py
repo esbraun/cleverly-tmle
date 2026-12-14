@@ -290,6 +290,9 @@ def test_the_ratio_of_the_two_means_is_one_minus_the_paf(joint: Any) -> None:
     reference = np.asarray(joint["ey0"].influence_curve)
     log_curve = reference / joint.psi("ey0") - observed / joint.psi("ey_obs")
     n = observed.size
-    assert ratio.std_error == pytest.approx(np.sqrt(np.var(log_curve, ddof=1) / n), rel=1e-10)
+    # The ratio carries the reference arm's leverage multiplier (X151-F5).
+    assert ratio.leverage is not None and ratio.leverage.scales_variance
+    se = np.sqrt(np.var(log_curve, ddof=1) / n * ratio.leverage.multiplier)
+    assert ratio.std_error == pytest.approx(se, rel=1e-10)
     low, high = ratio.ci
     assert low < ratio.psi < high

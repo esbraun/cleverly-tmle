@@ -114,7 +114,12 @@ class TestTheMedianRule:
         edges = np.array([getattr(bound, end) for bound in single_bounds])
         limits = np.array([getattr(bound, f"ci_{end}") for bound in single_bounds])
         multiples = np.array([multiple(draw["ate"]) for draw in single_draws])
-        center, error = median_rule(edges, np.abs(edges - limits) / multiples)
+        # Each independent fit has its own leverage. Recover the unscaled errors
+        # before combining them, then apply the repeated fit's correction once.
+        factors = np.array([draw["ate"].leverage.multiplier for draw in single_draws])
+        assert np.all(factors > 1.0) and np.ptp(factors) > 0.0
+        center, error = median_rule(edges, np.abs(edges - limits) / multiples / np.sqrt(factors))
+        error *= np.sqrt(repeated["ate"].leverage.multiplier)
         side = -1.0 if end == "lower" else 1.0
         assert getattr(combined, f"ci_{end}") == pytest.approx(
             center + side * multiple(repeated["ate"]) * error, rel=1e-10
@@ -151,15 +156,13 @@ def test_at_zero_strength_the_limits_are_the_reported_interval(repeated: Any) ->
     """Consistency witness: the combined bound degenerates to the reported estimate.
 
     At ``cf_y = cf_d = 0`` each edge is the draw's estimate, so the median rule of the
-    limits is the median rule of the estimate, which the fit reports. The bound reads the
-    curves without the arm leverage correction (X151-F5), so its standard error is the
-    reported variance divided by the leverage multiplier, and its limits keep the reported
-    estimate's interval rule (the t reference at the leverage count).
+    limits is the median rule of the estimate, including the correction to the
+    combined variance and the t reference at the leverage count.
     """
     bound = omitted_variable_bounds(repeated, "ate", cf_y=0.0, cf_d=0.0)
     estimate = repeated["ate"]
     assert estimate.leverage is not None
-    error = float(np.sqrt(estimate.variance / estimate.leverage.multiplier))
+    error = float(np.sqrt(estimate.variance))
     unit = interval_reference(estimate, level=bound.level, sided="one", std_error=1.0)
     assert bound.lower == pytest.approx(estimate.psi, rel=1e-12)
     assert bound.ci_lower == pytest.approx(estimate.psi - unit.lower_half_width * error, rel=1e-12)

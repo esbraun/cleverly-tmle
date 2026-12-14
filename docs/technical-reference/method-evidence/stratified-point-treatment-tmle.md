@@ -208,38 +208,27 @@ the truth. `tests/unit/test_stratified_influence_exact.py` checks the score bloc
 
 ## Result
 
-The study publishes under the `reporting` policy. Four verdicts are red. The
-[red-cell ledger](red-cells.md) names `strata-boundary-mean` as the owner of the band cell and
-`F3-normal-reference` as the owner of the three pointwise verdicts. Every other primary
-test, paired comparison and property cell passed. The band rows are those of the band-finite-sample
-rerun, which re-measured both bands on the committed fits with the new default band (Mammen
-multiplier, 10,000 draws, each probability on its logit scale and each difference on its
-$\operatorname{atanh}$ scale). Under the former band (Rademacher, identity scale) both bands were
-red, at joint coverage 0.9046 and 0.9192 (`tests/canonical/band-rerun-decision.json`).
+The regenerated package rows pass every primary test and property check. All nine paired
+comparisons with `tmle3` show equivalence. Only the R comparator's primary truth test for
+`ey[1][V=2]` fails under the `reporting` policy. The [red-cell ledger](red-cells.md)
+records it under [`F3-normal-reference`](../../roadmap.md#red-cell-owners).
 
-| verdict | result | reading |
+The treated mean in stratum 2 is 0.9358. At n = 2,000, the stratum has about 157 treated
+observations and nine expected non-events. The choice of interval matters near that boundary.
+
+| interval | coverage of `ey[1][V=2]` | lower endpoint of the exact 99% coverage interval |
 | --- | --- | --- |
-| paired comparison with `tmle3` | 9 of 9 equivalent | the stratum arm means and ATEs agree with `tmle_stratified` |
-| primary truth test of `ey[1][V=2]`, both implementations | red. Coverage 0.9170 for each, with the lower 99% endpoint below the 0.90 floor | the bias is inside its margin and the SE ratio is 0.985. The treated mean of stratum 2 is 0.9358. At n = 2,000 the stratum holds about 157 treated rows and about 9 expected non-events, so its Wald interval under-covers, and `tmle3` shows the same coverage on the same draws |
-| `v2_ey1` calibration cell | red. Coverage 0.9208 | the same mean, in the property sample |
-| `strata` band | red. Joint coverage 0.9337, with a 99% interval from 0.9196 to 0.9462 | the declared diagnostic read the same rows at the design critical value, 2.846. That oracle band covers 0.9350, so it also under-covers, and the multiplier is not the main cause. The package critical value averages 2.834, which accounts for the 0.0013 between the two coverages. The band inherits the shortfall of the pointwise interval above |
-| `crossfit_strata` band | pass. Joint coverage 0.9500 | the band over the 12 cross-fitted parameters |
-| the other 17 calibration cells, three cross-fitted cells, and their controls | pass | every stratum parameter, ATT, ATC and PAR included, is calibrated at its efficiency bound |
-| double robustness and stratum targeting | pass | the marginal-fluctuation control moves at least 1.1515 empirical SDs in each outer stratum, and the stratified fit stays inside its margin |
+| `cleverly` [logit interval](../inference.md#small-sample-scale) | 0.9560 | 0.9365 |
+| R `tmle3` identity interval | 0.9170 | 0.8920 |
 
-The route is the finite-sample one. The default band stays on, because nothing in the band's
-construction failed. The study module records the diagnostic, and
-[`tests/unit/test_band_shortfall_reading.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_band_shortfall_reading.py) rebuilds
-every number of it from the committed rows. [`strata-boundary-mean`](../../roadmap.md#red-cell-owners) owns the band verdict.
+The coverage floor is 0.90. In the independent calibration sample the package interval covers
+0.9533 of draws. The normal-reference logit audit on the same package estimates and standard
+errors gives 0.9530 for the primary row and 0.9504 for the calibration cell
+(`tests/canonical/tmle3_stratified/interval-audit.parquet`).
 
-The three pointwise verdicts record the identity interval of a mean near its bound. The package now
-forms the interval of an unclustered mean of a yes/no outcome on the logit scale
-([small-sample scale](../inference.md#small-sample-scale)). On the same committed estimates and
-standard errors that interval covers 0.950 for the `cleverly` row of `ey[1][V=2]` and 0.9496 for
-the `v2_ey1` cell (`tests/canonical/tmle3_stratified/interval-audit.parquet`). The committed rows stay
-as the record of the identity interval under
-[`F3-normal-reference`](../../roadmap.md#red-cell-owners), and `tmle3` still reports the identity
-interval.
+Both simultaneous bands pass. Joint coverage is 0.9350 for the 24 in-sample parameters
+(99% interval 0.9209 to 0.9473) and 0.9521 for the 12 cross-fitted parameters
+(0.9397 to 0.9626).
 
 ## Refusals
 
@@ -306,6 +295,10 @@ from the committed results and checked at the precision printed.
 | `margin:efficiency_ratio_lower` | 0.9000 | efficiency-ratio band, lower limit |
 | `margin:efficiency_ratio_upper` | 1.1000 | efficiency-ratio band, upper limit |
 | `margin:targeting_displacement` | 0.2500 | smallest displacement of the marginal-fluctuation control, in empirical SDs |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 10 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 10 | failed `cleverly` primary fits per cell that bound allows |
 | `bound:ate[V=0]_standard_error` | 0.0308 | exact efficiency bound on the standard error of `ate[V=0]` at this n |
 | `bound:ate[V=1]_standard_error` | 0.0347 | exact efficiency bound on the standard error of `ate[V=1]` at this n |
 | `bound:ate[V=2]_standard_error` | 0.0309 | exact efficiency bound on the standard error of `ate[V=2]` at this n |

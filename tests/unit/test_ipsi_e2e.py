@@ -408,7 +408,9 @@ def _clustered(panel: Any, k: int | None, n_folds: int) -> Any:
 def test_nineteen_clusters_show_a_labelled_t_interval(panel: Any, n_folds: int) -> None:
     result = _clustered(panel, 19, n_folds)
     assert result.config.estimator == "ipsi"
-    assert_shows_interval(result, "few_cluster_plugin", 17)
+    # 400 rows in 19 clusters are of unequal size, so the effective count sits a little
+    # below 19 and the t reference a little below 17 (X151-F1, 16.998 here).
+    assert_shows_interval(result, "few_cluster_plugin", 17, df_tolerance=0.01)
 
 
 @pytest.mark.parametrize("n_folds", [1, 5])

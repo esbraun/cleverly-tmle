@@ -264,6 +264,7 @@ def _without_rows(monkeypatch: pytest.MonkeyPatch, prefix: str) -> None:
     )
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestTheSupportRow:
     @pytest.mark.parametrize(
         ("setting", "row"),

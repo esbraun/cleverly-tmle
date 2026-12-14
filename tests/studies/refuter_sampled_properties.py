@@ -426,7 +426,8 @@ def trials_table(rows: pd.DataFrame) -> pd.DataFrame:
 def scope_problems(record: dict[str, Any]) -> list[str]:
     """How one cell's printed verdicts break the declared scope, from its reported row.
 
-    Every I2 trial prints a verdict for each rule; every I1 and clustered trial prints none.
+    I2 trials print placebo and negative-control verdicts. The point-treatment subset
+    statistic is a reading only (X130). I1 and clustered trials print no verdicts.
     The run records a break in ``reported.csv`` rather than stopping, and the registry test
     reads it from ``trials.csv``.
     """
@@ -434,7 +435,7 @@ def scope_problems(record: dict[str, Any]) -> list[str]:
     problems = []
     for reading in study.READINGS:
         share = record[f"{reading}_verdict_share"]
-        if name.startswith("I2") and share != 1.0:
+        if name.startswith("I2") and share != float(reading != "subset"):
             problems.append(f"{reading} printed a verdict on {share:.3f} of trials")
         if name.startswith(("I1", "C-")) and share != 0.0:
             problems.append(f"{reading} printed a verdict on {share:.3f} of trials")

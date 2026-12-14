@@ -116,6 +116,7 @@ class TestIntervalLimitsOnTheRecords:
         assert wide.upper - wide.lower == pytest.approx(2 * half)
         assert wide.upper - wide.lower > normal.upper - normal.lower
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_real_study_with_a_bootstrap_fit_records_the_wald_limits(self) -> None:
         # CoverageStudy measures the interval the estimate reports through plugin_interval,
         # the Wald body, also on a fit that ran a bootstrap: a bootstrap percentile interval

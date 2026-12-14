@@ -41,11 +41,10 @@ Its pooled SE ratio already sat below 1, so a red row was expected to fail the f
 rule. In that case it is a defect suspect, held by `X8-drtmle-small-stratum` until that owner's
 small-stratum correction re-reads it.
 
-The run predates the logit interval of a bounded mean, so its rows hold the identity interval.
-On the same committed estimates and standard errors, the logit interval covers `ey[1][V=2]` at
-0.919, with a 99% interval from 0.9075, above the floor
-(`tests/canonical/stratified_drtmle_foldwise/interval-audit.parquet`). The SE ratio is unchanged,
-so the row stays published red with its owner as the record of the identity interval.
+The regenerated record uses the shipped logit interval for the bounded mean. Its coverage
+is 0.93975. On the same estimates and standard errors the normal-reference logit interval
+covers 0.92775, with a 99% lower endpoint of 0.9166
+(`tests/canonical/stratified_drtmle_foldwise/interval-audit.parquet`).
 
 The ladder reads each rung's SE ratio only; its bias and coverage are published. A rung's
 under-coverage is mostly the bias the slope already reads, so each rung's coverage is published
@@ -120,16 +119,15 @@ acceptance holds.
 
 | claim | measured | verdict |
 | --- | --- | --- |
-| the default recovers the truth for every row except `ey[1][V=2]` | largest absolute standardized bias 0.0665; every row but one covers with a lower endpoint above 0.90 | 9/10 pass |
-| the smallest stratum's treated mean covers | `ey[1][V=2]` coverage 0.9073 (99% lower endpoint 0.8948), SE ratio 0.8820 (99% interval 0.8584 to 0.9079), bias inside the margin | **fail** |
+| the default recovers the truth for every row | largest absolute standardized bias 0.0665, every coverage lower endpoint above 0.90 | 10/10 pass |
+| the smallest stratum's treated mean covers | `ey[1][V=2]` coverage 0.93975 (99% lower endpoint 0.9294), SE ratio 0.9106 (99% interval 0.8862 to 0.9373), bias inside the margin | pass |
 | the marginal `treatment_correct` bias contracts faster than n^-1/2, consistent with second order | slope -1.0666, 99% interval -1.2198 to -0.9314 | pass |
 | the `v1` `treatment_correct` bias contracts faster than n^-1/2, consistent with second order | slope -1.0693, 99% interval -1.2873 to -0.8833 | pass |
 | the `both_wrong` controls fail to contract | marginal slope 0.0062 (99% interval -0.0041 to 0.0169) | pass |
 
-The red row's SE-ratio interval excludes 1, so it does not meet the finite-sample rule. It is a
-defect suspect under the declared reading, and the [red-cell ledger](red-cells.md) lists it
-under `X8-drtmle-small-stratum`. Stratum 2 holds about 400 rows, and the pooled fit reads the
-same row at coverage 0.900 with SE ratio 0.939.
+The smallest stratum holds about 400 rows. Its treated mean passes the declared rule and
+has left the red-cell ledger. Its SE ratio still lies below 1. The pooled fit covers 0.940
+with an SE ratio of 0.969 on that stratum.
 
 ### The ladder
 
@@ -163,7 +161,7 @@ from the committed results and checked at the precision printed.
 | `min_coverage_ci_lower` | 0.9294 | its 99% lower endpoint |
 | `min_se_ratio_ci_lower` | 0.8862 | lowest primary SE-ratio 99% lower endpoint, `ey[1][V=2]` |
 | `performance[cleverly-drtmle-foldwise/stratified_both_correct/ate]:standardized_bias` | 0.0465 | primary marginal ATE bias in SD |
-| `performance[cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]]:se_ratio` | 0.9106 | SE ratio of the red row |
+| `performance[cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]]:se_ratio` | 0.9106 | SE ratio for the smallest stratum's treated mean |
 | `performance[cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]]:se_ratio_ci_upper` | 0.9373 | its 99% upper endpoint |
 | `properties[stratified_contraction/marginal_ate__rate_treatment_correct]:slope` | -1.0666 | marginal `treatment_correct` contraction slope |
 | `properties[stratified_contraction/marginal_ate__rate_treatment_correct]:slope_ci_lower` | -1.2198 | its 99% lower endpoint |
@@ -205,7 +203,7 @@ from the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| the smallest stratum's treated-mean interval is a defect suspect | in a stratum of about 400 rows, `ey[1][V=2]` under-reports its SE by about 12% (SE ratio 0.882, 99% interval 0.858 to 0.908) and covers 0.907, pending the `X8-drtmle-small-stratum` correction (Fix-3). Support row `D13` marks every interval of a default stratified fit experimental until then |
+| the smallest stratum's treated-mean SE is low | the mean SE for `ey[1][V=2]` falls about 9% below the empirical SD despite passing the coverage check. Support row `D13` keeps the default stratified fit's Wald intervals experimental pending reassessment |
 | the `treatment_correct` bias is a finite-sample term | the marginal ATE carries 0.40 SD of bias at n = 2,000 and 0.20 SD at 8,000; it contracts faster than n^-1/2, consistent with second order, but is not negligible at these sizes |
 | one stratified binary law with GLM nuisance learners | other stratum counts, outcome types, covariate laws and flexible learners have no witness here |
 | complete, unweighted, independent data at ten folds | the study measures no missing data, weights, clusters, fold repeats or bands |

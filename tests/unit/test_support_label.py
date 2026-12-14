@@ -44,6 +44,7 @@ from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered, make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import CapabilityError
+from cleverly.inference import cluster as cluster_module
 from cleverly.inference import results as results_module
 from cleverly.inference.delta import skew_widened_ci, wald_ci
 from cleverly.longitudinal import SDR, SequentialGComputation
@@ -336,8 +337,17 @@ class TestAGoldenCopy:
         assert_repr_reads_the_golden(result["ate"], GOLDEN["canonical"]["repr"])
 
     @pytest.mark.parametrize("clusters", [10, 20, 39, 40])
-    def test_cluster_counts_from_ten_move_no_number(self, clusters: int) -> None:
-        """The few-cluster change touches no fit with 10 or more clusters, to the digit."""
+    def test_cluster_counts_from_ten_move_no_number(
+        self, clusters: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The few-cluster change touches no fit with 10 or more clusters, to the digit.
+
+        The golden copies also predate the delete-one-cluster jackknife (X151-F1), which moves
+        the ATT and ATC variances, whose centring masses differ by cluster. The patch restores
+        the de-meaned cluster sums those copies recorded; ``tests/unit/
+        test_cluster_ratio_variance.py`` tests the jackknife.
+        """
+        monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)
         result = golden_fit(f"clusters_{clusters}")
         golden = GOLDEN[f"clusters_{clusters}"]
         estimate = result["ate"]

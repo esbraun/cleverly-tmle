@@ -168,6 +168,8 @@ CURRENT: dict[str, str] = {
     "skew-widened t",
     "small-sample-wald": "its rows hold the rule it measured, the record under "
     "F3-normal-reference, not a shipped interval",
+    "canonical-stratified-tmle": "regenerated under the shipped intervals (X151 F1 and F5, "
+    "ded3efe56d). The earlier refits assume identity-normal coverage.",
     # Regenerated under the shipped intervals (Fix-3 step 7d, run branch fix3-refit-audit).
     "ctmle-derivative": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",
     "weighted-ltmle": "regenerated under the shipped intervals (Fix-3 PR 3, step 7d)",

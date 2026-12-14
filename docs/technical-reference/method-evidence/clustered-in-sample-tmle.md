@@ -1,11 +1,14 @@
 # Clustered in-sample TMLE on the normal reference at 40 to 100 clusters
 
-This study measures the interval of an in-sample clustered point TMLE at 40 or more clusters,
-where the fit reports a cluster-robust standard error on the normal reference. Below 40 clusters
-the same fit reads Student $t$ with $J-2$ degrees of freedom, and the
-[few-cluster study](clustered-few-cluster-tmle.md) measures it at 10, 20 and 30 clusters. Row
-`T12` covers it, so the fit keeps a `supported` label across the 40-cluster threshold
-([reading the support label](../../user-guide/reading-output.md#read-the-support-label)).
+**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
+The registered study measured the normal-reference interval at 40 to 100 clusters.
+The current fit can use a
+Student $t$ reference even with 40 or more clusters, and the standard error can change.
+See [reading the support label](../../user-guide/reading-output.md#read-the-support-label)
+for the scope of the evidence.
 
 The publication policy is `reporting`. The policy, the laws, the learners, the gated rule, the
 red-cell readings and every budget were declared before the run, and no cell reads red. A pilot

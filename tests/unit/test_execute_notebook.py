@@ -483,7 +483,7 @@ def test_the_wall_clock_mask_hides_only_the_clock() -> None:
 
 def test_the_check_comparison_reads_non_image_outputs() -> None:
     """``--check`` sees every publishable payload and ignores only image bytes."""
-    notebook = {
+    notebook: dict[str, Any] = {
         "cells": [
             {"cell_type": "markdown", "id": "prose", "source": "# Title\n"},
             {
@@ -627,6 +627,44 @@ def test_the_check_comparison_ignores_how_the_kernel_chunked_a_stream() -> None:
         {"output_type": "display_data", "data": {"text/plain": "figure"}}
     )
     assert comparable_outputs(displayed) != comparable_outputs(separated)
+
+
+@pytest.mark.parametrize("checkout", ["/work/release.1", r"C:\work\release.1"])
+def test_only_package_warning_locations_become_relative(checkout: str, monkeypatch: Any) -> None:
+    """The executor keeps warnings and only strips a local source path at the line start."""
+    root = Path(checkout)
+    separator = "\\" if checkout.startswith("C:") else "/"
+    source = "src/cleverly/estimators/tmle.py"
+    path = str(root) + separator + source.replace("/", separator)
+    warning = ":2625: PositivityWarning: 12.9% outside [0.025, 0.975]\n  return fit()\n"
+    original = path + warning
+    other = (
+        f"input {original}"
+        f"{path}:2625: ValueError: invalid input\n"
+        f"{root}/tests/check.py{warning}"
+        f"{root}.other/{source}{warning}"
+    )
+    notebook = _stream_notebook(
+        ("stderr", original[:7]),
+        ("stderr", original[7:] + other + original),
+        ("stdout", original),
+    )
+
+    class Client:
+        def __init__(self, payload: Any, **kwargs: Any) -> None:
+            self.payload = payload
+
+        def execute(self, **kwargs: Any) -> None:
+            self.payload["cells"][0]["outputs"].append(
+                {"output_type": "stream", "name": "stderr", "text": original}
+            )
+
+    monkeypatch.setitem(execute_notebook.__globals__, "NotebookClient", Client)
+    execute_notebook(notebook, timeout=30, repository_root=root)
+    relative = source + warning
+    assert notebook == _stream_notebook(
+        ("stderr", relative + other + relative), ("stdout", original), ("stderr", relative)
+    )
 
 
 def test_the_executor_does_not_honor_skip_execution(tmp_path: Path, monkeypatch: Any) -> None:

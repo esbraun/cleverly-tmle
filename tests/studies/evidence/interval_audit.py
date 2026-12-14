@@ -1,10 +1,12 @@
-"""The interval audit of bounded means: committed rows read under the shipped logit interval.
+"""The interval audit of bounded means: committed rows read under the normal-reference logit interval.
 
 The package forms the interval of an unclustered mean of a yes/no outcome on the logit scale,
 and withholds it when an arm the mean reads holds one outcome value (``constant_arm_cell_plugin``)
 or when the mean sits on or outside its range (``out_of_range_plugin``).  A contrast that reads
-such a mean inherits the withholding.  The committed rows of the registered studies were written
-under the identity interval.
+such a mean inherits the withholding.  The original studies used the identity interval. The regenerated
+rows already carry the package interval, including its finite-sample reference. The historical
+column suffix ``_shipped`` denotes the normal-reference logit calculation throughout this audit.
+It isolates the scale change and cannot recover a fit-specific t quantile from a standard error.
 
 The logit interval and its test are deterministic functions of ``estimate``, ``std_error`` and
 the null, so each bounded-mean row is recomputed here with no refit.  The constant-cell trigger
@@ -15,18 +17,13 @@ its rows, in the Parquet row format of its other row files: one record per bound
 ``covered`` and ``rejected``.  ``tests/unit/test_interval_audit.py`` recomputes every shipped
 column from the record and every committed column from the study's row files.
 
-The committed ``properties.csv`` and ``performance-tests.csv`` stay as the record of the
-identity interval.  A study rerun under the shipped interval records it in its own rows and has
-no audit: ``learned-rule-arms`` left this list when its conservative coverage cell went red on
-logit and was rerun under the shipped interval, so the screen reads its rows directly, and
-``mtp-pricing`` left it when it was regenerated under the shipped intervals.  Write
-or refresh an audit file with::
+The committed summaries describe the study's own intervals. Write or refresh an audit file with::
 
     python -m tests.studies.evidence.interval_audit canonical-stratified-tmle
 
 The screen (``tests/canonical/interval-audit-screen.csv``) holds one row per registered study.
 It recomputes, from the committed rows, every group that could be a bounded mean (a superset),
-counts the groups whose coverage moves under the shipped interval, and names the groups whose
+counts the groups whose coverage moves under the normal-reference logit interval, and names the groups whose
 exact coverage interval changes side of a coverage gate.  Each such flip is audited here or
 explained in :data:`SCREEN_REASONS`, and the fast tier recomputes every row, so a new study or
 a new cell cannot pass unscreened.  The screen also counts each study's
@@ -125,7 +122,7 @@ class Audit:
 def logit_interval(
     estimate: Any, std_error: Any, *, alpha: float = 0.05, margin: Any = 0.0
 ) -> tuple[Any, Any]:
-    """The shipped interval of a bounded mean: the logit-scale normal interval mapped back.
+    """The audit interval of a bounded mean: the logit-scale normal interval mapped back.
 
     A fit under a declared stopping rule adds its remaining score ``margin`` to the half-width
     on the level scale, which the logit map carries by the slope that carries the standard
@@ -154,7 +151,7 @@ def logit_interval(
 
 
 def logit_rejects(estimate: Any, std_error: Any, null: float, *, alpha: float = 0.05) -> Any:
-    """Whether the shipped test of a bounded mean rejects ``null``; a null on a bound always does."""
+    """Whether the normal-logit test rejects ``null``; a null on a bound always does."""
     p = np.asarray(estimate, dtype=float)
     if null <= 0.0 or null >= 1.0:
         return np.ones(len(p), dtype=bool)
@@ -262,7 +259,7 @@ def _property_records(record: StudyRecord, audit: Audit, withheld: set[Withheld]
 
 
 def build(record: StudyRecord, audit: Audit) -> pd.DataFrame:
-    """The audit records of one study, shipped columns included, in file order."""
+    """The audit records of one study, normal-logit columns included, in file order."""
     withheld = set(audit.scan()) if audit.scan is not None else set()
     parts = [
         frame
@@ -472,10 +469,6 @@ RERUN: dict[str, str] = {}
 #: estimates and truths in ``[0, 1]`` as a bounded mean, a superset, so a flip names a group to
 #: explain rather than a moved verdict.
 SCREEN_REASONS: dict[str, str] = {
-    "canonical-multi-arm-ctmle-selector": (
-        "the flagged cells read ate[medium vs high], a difference, which this screen does not "
-        "model; asymmetric_audit reads it under MOVER"
-    ),
     "canonical-multi-arm-drtmle": (
         "root_n_and_efficiency/n_500 reads ate[medium vs high], a difference, which this screen "
         "does not model; asymmetric_audit reads it under MOVER"
@@ -689,7 +682,7 @@ def _moved_verdicts(
     The study's ``summarize_properties`` judges each cell against what its own rule reads: the
     coverage floor, the calibration band or its lower end, a floor the study declares, or a
     comparison with another cell. It runs on the committed rows and on the rows with the
-    shipped interval's ``covered``, and a cell whose ``passed`` differs is a flip. It reads the
+    normal-logit interval's ``covered``, and a cell whose ``passed`` differs is a flip. It reads the
     rows of ``families`` alone, or every row when a family's rule needs another family.
     """
     summarize = record.properties().summarize_properties
@@ -747,13 +740,14 @@ def _stopping_rule_study(record: StudyRecord) -> bool:
 
 
 def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -> Any:
-    """The remaining-score margin each committed row's interval carried, on the level scale.
+    """Extra half-width beyond the normal reference, in level units.
 
-    A stopping-rule study's property row carries the residual in standard errors, and its
-    widened cell reads ``|residual| * se``. Its truth row carries the identity-scale interval,
-    whose half-width beyond ``z * se`` is the margin; it is set to zero below ``1e-9 * se``,
-    where it is roundoff. Every other row carried none: an identity half-width beyond
-    ``z * se`` there is a t or cluster reference, which the screen does not model.
+    Widened property rows record the residual in standard errors. Truth rows record only
+    the endpoints. For the point study's binary mean, recover the width on the logit scale
+    before converting to level units. It includes both the t quantile increment and the
+    stopping margin. Other truth candidates use the average of the two level half-widths,
+    which recovers the stopping margin for an identity-normal interval. Ignore roundoff
+    below ``1e-9 * se``. Studies without a stopping rule use no margin in this screen.
     """
     se = group["std_error"].to_numpy(dtype=float)
     if not stopping_rule:
@@ -765,9 +759,14 @@ def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -
     if {"ci_lower", "ci_upper", "inference_scale"} <= set(group.columns) and (
         group["inference_scale"] == "identity"
     ).all():
-        half = (
-            group["ci_upper"].to_numpy(dtype=float) - group["ci_lower"].to_numpy(dtype=float)
-        ) / 2
+        lower = group["ci_lower"].to_numpy(dtype=float)
+        upper = group["ci_upper"].to_numpy(dtype=float)
+        half = (upper - lower) / 2
+        if ((lower > 0) & (upper < 1)).all():
+            # inference_scale names the estimate's reporting scale, not the interval map.
+            p = group["estimate"].to_numpy(dtype=float)
+            if np.allclose((logit(lower) + logit(upper)) / 2, logit(p), atol=1e-12, rtol=0):
+                half = (logit(upper) - logit(lower)) / 2 * p * (1 - p)
         extra = half - stats.norm.ppf(1.0 - alpha / 2.0) * se
         return np.where(extra > 1e-9 * se, extra, 0.0)
     return np.zeros_like(se)
@@ -815,7 +814,7 @@ def screen_row(
 
     A candidate is a package truth-row group whose estimand head is a bounded level
     (:func:`bounded_heads`), or a positive property cell, whose estimates and truths all lie in
-    ``[0, 1]``.  The screen reads each candidate under the shipped logit interval with the
+    ``[0, 1]``.  The screen reads each candidate under the normal-logit interval with the
     committed estimate and standard error, as :func:`shipped` does, and counts the candidates
     whose coverage moves.  Each flip is judged against what its own verdict reads. A truth-row
     group flips when its exact coverage interval, at the study's confidence level, changes side
@@ -823,7 +822,7 @@ def screen_row(
     is a crossing when its exact interval crosses the coverage floor or the calibration band's
     lower end, or enters or leaves the band (:func:`_crosses`). The families with a crossing are
     then judged by the study's own ``summarize_properties`` with every moved group carrying the
-    shipped ``covered``, and each cell whose ``passed`` changes is a flip
+    normal-logit ``covered``, and each cell whose ``passed`` changes is a flip
     (:func:`_moved_verdicts`). A crossing that is not a flip is a cell whose verdict does not
     move. Every audited flip is audited, and every other flip needs a reason in
     :data:`SCREEN_REASONS`.

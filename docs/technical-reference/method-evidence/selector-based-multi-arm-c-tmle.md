@@ -120,6 +120,8 @@ therefore intentionally empty.
 | `margin:root_n_slope_upper` | -0.3750 | upper contraction band |
 | `margin:excluded_slope` | -0.2500 | slower rate the interval must exclude |
 | `margin:selector_rmse_ratio` | 0.8000 | required collaborative-to-control RMSE ratio |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

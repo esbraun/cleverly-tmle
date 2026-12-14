@@ -153,7 +153,7 @@ def pilot_seed(curvature: float, cell: str, replicate: int) -> int:
     return stream_seed(STUDY, "dr_pilot", f"{curvature:.2f}", cell, replicate)
 
 
-def _pilot_fit(payload: tuple[float, str, int]) -> dict[str, Any]:
+def _pilot_fit(payload: tuple[float, str, int], *, pre_leverage: bool = False) -> dict[str, Any]:
     curvature, cell, replicate = payload
     law = law_for(curvature)
     frame = law.sample(PRIMARY_N, pilot_seed(curvature, cell, replicate))
@@ -165,12 +165,14 @@ def _pilot_fit(payload: tuple[float, str, int]) -> dict[str, Any]:
     )
     estimate = result.estimates["ate"]
     plain = paired_tmle(result)["ate"]
+    # The frozen design pilot predates arm leverage scaling (X151).
+    scale = np.sqrt(estimate.leverage.multiplier) if pre_leverage else 1.0
     return {
         "curvature": curvature,
         "cell": cell,
         "replicate": replicate,
         "estimate": float(estimate.psi),
-        "std_error": float(estimate.std_error),
+        "std_error": float(estimate.std_error) / scale,
         "tmle_estimate": float(plain.psi),
     }
 

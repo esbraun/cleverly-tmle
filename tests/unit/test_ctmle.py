@@ -1060,6 +1060,7 @@ class TestOnlyTheDeclaredFullCandidateIsAdmitted:
         assert not key("learners", None, [object()], _W4)
         assert not key("learners", None, None, _W4)
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_status_reads_no_fitted_state(self) -> None:
         """The status an unfitted estimator gives is the status the fit stamps."""
         frame, _ = make_linear_ate(n=300, seed=21)
@@ -1069,6 +1070,7 @@ class TestOnlyTheDeclaredFullCandidateIsAdmitted:
             fitted = estimator.fit(frame, outcome="Y", treatment="A").single()
             assert before == fitted.inference_status
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_key_on_the_fitted_path_would_admit_the_stopping_control(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1120,7 +1122,7 @@ class TestTheFullCandidateRefit:
     """A refit of the admitted fit stays the ordinary TMLE refit, and keeps its status."""
 
     @pytest.fixture(scope="class")
-    def pair(self) -> tuple[Any, Any]:
+    def pair(self, class_without_sparse_arm_label: None) -> tuple[Any, Any]:
         frame, _ = make_linear_ate(n=300, seed=21)
         settings = {**TMLE_KWARGS, "random_state": 11}
         collaborative = (
@@ -1185,7 +1187,8 @@ class TestTheAdmittedFitOnOtherSurfaces:
     """The surfaces that read the fitted method, or the status, on the admitted fit."""
 
     @pytest.fixture(scope="class")
-    def admitted(self) -> Any:
+    def admitted(self, class_without_sparse_arm_label: None) -> Any:
+        # n=300: the sparse-arm label (X151-F5) would mask the admitted status these read.
         frame, _ = make_linear_ate(n=300, seed=21)
         return (
             CTMLE(**{**CTMLE_KWARGS, "strategy": "discrete", "candidates": [_W4]})

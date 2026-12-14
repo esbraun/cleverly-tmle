@@ -114,7 +114,7 @@ def test_the_committed_pilot_rows_reproduce(cell: str) -> None:
     committed = rows.loc[
         (rows["curvature"] == curvature) & (rows["cell"] == cell) & (rows["replicate"] == 0)
     ].iloc[0]
-    refit = pilot._pilot_fit((curvature, cell, 0))
+    refit = pilot._pilot_fit((curvature, cell, 0), pre_leverage=True)
     for column in ("estimate", "std_error", "tmle_estimate"):
         assert refit[column] == pytest.approx(committed[column], rel=1e-9, abs=1e-12)
 

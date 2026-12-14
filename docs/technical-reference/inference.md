@@ -39,18 +39,20 @@ sources and the choice between the two.
 ## Small-sample scale
 
 An unclustered estimate of a mean of a yes/no outcome, with `bounds` $(0, 1)$, the `"level"`
-scale and no `transform`, forms its interval and test on the logit scale with the normal
-reference. With $f = \operatorname{logit}$ and $\widehat{se}$ the influence-curve standard error,
-the interval is
+scale and no `transform`, forms its interval and test on the logit scale. Let $q$ be the
+$1-\alpha/2$ quantile of the reference distribution. The default is normal. An
+[arm leverage correction](#arm-leverage-correction) or a curve-based $t$ reference
+uses a Student $t$ quantile instead. With $f = \operatorname{logit}$ and $\widehat{se}$
+the reported standard error, the interval is
 
 $$
-\left[f^{-1}\!\left(f(\hat\psi) - z_{1-\alpha/2}\,\widehat{se}\,f'(\hat\psi)\right),\;
-f^{-1}\!\left(f(\hat\psi) + z_{1-\alpha/2}\,\widehat{se}\,f'(\hat\psi)\right)\right],
+\left[f^{-1}\!\left(f(\hat\psi) - q\,\widehat{se}\,f'(\hat\psi)\right),\;
+f^{-1}\!\left(f(\hat\psi) + q\,\widehat{se}\,f'(\hat\psi)\right)\right],
 $$
 
 which lies inside $(0, 1)$ and is not symmetric about $\hat\psi$. It is the map of the default
 simultaneous band, `band_scale="logit"` ([The band scale](#the-band-scale)), so that band's slice
-contains the pointwise interval whenever its critical value is at least $z_{1-\alpha/2}$. A band
+contains the pointwise interval whenever its critical value is at least $q$. A band
 with `band_scale="identity"` is symmetric and need not contain it. The test of a null $h$
 maps $h$ through $f$, and a null on or outside $(0, 1)$ has p-value 0; the default null 0 of a
 level is such a null. `interval_scale` is `"range_logit"` on these estimates, the frame carries it,
@@ -243,19 +245,25 @@ is $(n + S)^2/(n + Q)$. Their factor reads the reweighted arm alone, the count o
 development pilot measured the factor. The variance takes the factor
 
 $$
-m = 1 + \frac{2 + b}{c},
+m = 1 + \frac{2 + b}{\max(c,1.01)},
 $$
 
-the HC3 factor $1 + 2/c$ widened by the allowance $b$ (`ARM_LEVERAGE_ALLOWANCE`), for what the
-first-order derivation leaves out, such as learner shrinkage of the propensity in the sparse
-stratum. The selected allowance is 0, so the factor is the HC3 factor. The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
+a first-order HC3 correction with a denominator floor of 1.01. The allowance $b$ accounts for
+what the derivation leaves out, such as learner shrinkage of the propensity in the sparse
+stratum. The unclustered allowance (`ARM_LEVERAGE_ALLOWANCE`) is 0.
+
+The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
 on an unclustered estimate. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
 difference take the difference's factor, unless a component already carries its own correction,
 as the corrected means of a user contrast do. As $c$ grows, $m$ tends to 1 and the $t$ to the normal,
-so the plain influence-curve interval is the limit. At $c = 200$ the half-width grows by about
-1.4%, at 50 by about 6% and at 25 by about 11%. `to_frame()` carries `leverage_multiplier`,
+so the plain influence-curve interval is the limit.
+
+For a symmetric 95% interval with the same count $c$ for variance and reference, no other
+degrees-of-freedom constraint and $b=0$, the half-width relative to the uncorrected normal
+interval is $\sqrt{m}\,t_{c-1,0.975}/z_{0.975}$ for $c\ge 6$. It increases by about
+1.1% at $c=200$, 4.6% at 50 and 9.4% at 25. `to_frame()` carries `leverage_multiplier`,
 `leverage_df` and `arm_count`, and the point estimate does not change.
 
 On a clustered fit the factor reads the cluster-level count
@@ -709,8 +717,9 @@ The label compares $\lfloor K+0.5\rfloor$ with the floors of [Few clusters](#few
 the fit is `"supported"` only when $I\le1.07$ too. Below 3 effective clusters the fit takes
 `"no_cluster_variance_plugin"` and withholds its interval. The reference is $t$ with
 $\max(K_{df}-2,1)$ degrees of freedom, and the normal reference only when $\lfloor K+0.5\rfloor$ and
-$\lfloor K_{df}+0.5\rfloor$ are both at least 40. At equal masses $K=K_\rho=J$ for any ICC, so
-every equal-size fit keeps its status, interval and reference. The rule is the lead of the
+$\lfloor K_{df}+0.5\rfloor$ are both at least 40. With equal cluster sizes and constant weights,
+$K_0=K_\rho=J$ for any ICC. An arm concentrated in few clusters can still reduce $K$, and
+[arm leverage](#arm-leverage-correction) can widen the interval. The rule is the lead of the
 development study of roadmap item X151-F1.
 
 | design | what moves |
@@ -765,7 +774,7 @@ from 40 clusters no cluster of
 [the in-sample study](method-evidence/clustered-in-sample-tmle.md) held more than 6.5% of the
 rows. An in-sample clustered fit whose largest cluster holds more than 18 rows, or from 40
 clusters more than 7% of the rows, carries the qualifier `large_clusters`. It reads experimental
-unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters.
+unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters. **Rerun pending** for clustered in-sample TMLE.
 
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with
 this package at unequal sizes.
@@ -870,7 +879,10 @@ The reason states what one study measured, for information only.
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) fits the
 default learner library for every nuisance at 10, 20 and 40 clusters. Stacked `TMLE` covered 0.937
 to 0.953 and cross-fitted `LTMLE` 0.941 at 20 clusters, on equal clusters with binary
-outcomes. Those readings license no row and no label. The study's in-sample cells read coverage
+outcomes. Those readings license no row and no label. **Rerun pending** for adaptive learners
+with few clusters.
+
+The study's in-sample cells read coverage
 0.906 to 0.919 and a variance ratio of 0.72 to 0.88, which is the Donsker failure that
 [what the checks do not establish](nuisance-learners.md#what-the-checks-do-not-establish) describes: each learner predicts
 from its fit to the full sample, so the residuals the interval reads shrink at any cluster count.
@@ -887,7 +899,7 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone.
+the measured contrast alone. **Rerun pending** for the clustered interval floors and the point-estimand floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), and
@@ -1269,8 +1281,9 @@ the 81 per-cell 99% tests.
 A red cell also binds a row whose band another cell licenses: the
 `categorical_ltmle` cell of `default-simultaneous-bands` measures the default band of row
 `G08.in_sample` at joint coverage 0.9191 to 0.9458, so that row's default band reads
-`experimental` with the reading as its reason. Rows `T30` and `T13` carry their red default
-readings, from the `cde_z0` and `strata` cells, as band shortfalls the same way. The reading binds the default band only:
+`experimental` with the reading as its reason. The same applies to `T30` for the `cde_z0` cell.
+The regenerated `strata` cell for `T13` passes, but the default band remains experimental
+pending reassessment. These limits apply only to the default band because
 [the t reference](#the-t-reference) has cells of its own on those rows.
 
 Row `D09` licenses its band at 1,000 draws, the count `multi-arm-mar-drtmle` pins by design, and
@@ -1451,25 +1464,22 @@ passing `*__t_band` cell whose controls passed. A licence covers the whole key o
 | `G08.in_sample` | in-sample categorical LTMLE | 0.9461 ($n = 2000$), 0.9496 ($n = 8000$) | `experimental`: its cell is red |
 | `G08.cross_fitted` | cross-fitted categorical LTMLE | 0.9502 | `experimental`: unlisted |
 | `G23.cross_fitted` | cross-fitted sequentially doubly robust fit | 0.9482 | `supported` |
-| `T01.binary` | ordinary in-sample TMLE, binary outcome | 0.9496 | `experimental`: unlisted |
-| `T13` | in-sample TMLE with baseline strata | 0.9545 ($n = 2000$), 0.9516 ($n = 8000$) | `experimental`: its cell is red |
-| `T14` | cross-fitted TMLE with baseline strata | 0.9620 | `supported` |
+| `T01.binary` | ordinary in-sample TMLE, binary outcome | 0.9505 | `experimental`: unlisted |
+| `T13` | in-sample TMLE with baseline strata | 0.9555 ($n = 2000$), 0.9516 ($n = 8000$) | `experimental` pending reassessment |
+| `T14` | cross-fitted TMLE with baseline strata | 0.9643 | `supported` |
 | `T18` | in-sample point-treatment MSM | 0.9509 | `experimental`: unlisted |
 | `T30` | controlled direct effect with missing outcomes | 0.9543 ($n = 2000$), 0.9441 ($n = 8000$) | `experimental`: its cell is red |
 
 The paired gain of each $t$ band over the default band of the same fits is reported on the
-study page with its 99% interval and gates nothing. On the three rows whose default band is
-red, the default band of the same fits covers 0.9371 (`G08.in_sample`), 0.9382 (`T30`) and
-0.9450 (`T13`), with 99% intervals at 5,600 replications of 0.9283 to 0.9452, 0.9295 to 0.9462
-and 0.9367 to 0.9526: all inside $[0.92, 0.98]$, and the `T13` interval includes 0.95. Those
-controls are not the default band's registered cells and license nothing; by owner decision the
-red verdicts stand on the registered 2,400-replication cells.
+study page with its 99% interval and gates nothing. The default band of the same fits covers
+0.9371 (`G08.in_sample`), 0.9382 (`T30`) and 0.9470 (`T13`). These 5,600-replication
+controls measure the paired gain. The separate 2,400-replication studies determine the
+default-band licences. The registered `T13` band now covers 0.9350 (99% interval 0.9209 to
+0.9473), within the declared range but below nominal coverage.
 
-The default band stays the default. A row's red default-band reading binds only the default
-band, so on those three rows `band_reference="t"` gives a `supported` band and the
-default band reads `experimental` with the reading as its reason. The held-out
+On these three rows `band_reference="t"` gives a `supported` band. The held-out
 [`band-t-reference-held-out` study](method-evidence/band-t-reference-held-out.md) reads the
-strata law at $n = 1000$, where the floor binds on most fits, at joint coverage 0.9543. It
+strata law at $n = 1000$, where the floor binds on most fits, at joint coverage 0.9566. It
 licenses no row.
 
 A band is built over every estimate that supplies inference, with two status rules. An estimate

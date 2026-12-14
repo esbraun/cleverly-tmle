@@ -68,15 +68,15 @@ the `t` band over it.
 ## Result
 
 All three counted property cells pass, and the six diagnostic arms state no verdict. The cell is
-green: the `t` band covers 0.9543, with its 99% interval inside $[0.92, 0.98]$, so the rule holds
-out of sample and the study needs no owner. The pointwise control covers 0.5732.
-The default band of the same fits covers 0.9380, and the paired gain of the `t` band over it is
-0.0121 to 0.0209. That gain is reported and gates nothing.
+green: the `t` band covers 0.9566, with its 99% interval inside $[0.92, 0.98]$, so the rule holds
+out of sample and the study needs no owner. The pointwise control covers 0.6448.
+The default band of the same fits covers 0.9418, and the paired gain of the `t` band over it is
+0.0109 to 0.0191. That gain is reported and gates nothing.
 
 54 of the 5,600 replications (0.96%) held a constant arm cell and count as not covered. The df
-floor of 5 bound the smallest df on 56.9% of replications, and the median smallest df is 5.
-The floor-2 and floor-10 arms cover 0.9543, the same as the declared floor, so this cell does
-not separate the three floors. `tests/unit/test_band_t_reference_design.py` rebuilds these
+floor of 5 bound the smallest df on 57.5% of replications, and the median smallest df is 5.
+The floor-2 arm matches the declared floor at 0.9566. The floor-10 arm covers 0.9564,
+one fewer replication. `tests/unit/test_band_t_reference_design.py` rebuilds these
 counts from `t-band-replicates.csv`.
 
 ## Measured values

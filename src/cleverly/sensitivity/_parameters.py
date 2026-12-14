@@ -16,11 +16,11 @@ would file it under a contrast that does not exist instead of failing.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from .._refusal import Refusal, RefusalReason
-from ..targets.base import arm_alias, parameter_name
+from ..targets.base import arm_alias, parameter_name, stratum_alias
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators.base import TMLEResult
@@ -318,4 +318,14 @@ def arm_parameter_keys(result: TMLEResult) -> dict[str, Any]:
                 keys[alias] = ParameterKey(
                     alias, target, value=data.arm_label(arm), reference=data.arm_label(reference)
                 )
+    # A direct estimator fit lacks CausalStudy's structured keys. Reconstruct the
+    # reported conditional aliases in the same direction as _point_parameter_keys.
+    if data.has_strata:
+        marginal = dict(keys)
+        for code, level in enumerate(data.strata_levels):
+            label = data.stratum_label(code)
+            for alias, key in marginal.items():
+                conditional = stratum_alias(alias, label)
+                if conditional in result.estimates:
+                    keys[conditional] = replace(key, alias=conditional, stratum=level)
     return keys

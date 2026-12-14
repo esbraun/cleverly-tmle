@@ -9,6 +9,7 @@ are the ones its interval uses.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from scipy import stats
 
 from cleverly.datasets import make_clustered
@@ -39,6 +40,7 @@ def test_a_few_cluster_control_reads_the_t_reference() -> None:
     assert reading.statistic_pvalue > 2.0 * stats.norm.sf(abs(z)) + 1e-4
 
 
+@pytest.mark.usefixtures("without_arm_leverage")  # its df cap (X151-F5) is another subject
 def test_the_normal_reference_holds_at_the_threshold() -> None:
     reading = _reading(400, 10)  # 40 clusters
     z = reading.statistic

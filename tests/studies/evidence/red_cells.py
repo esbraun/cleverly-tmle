@@ -525,9 +525,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "truth",
             "drtmle-r-stratified/stratified_both_correct/ey[1][V=2]",
         ),
-        # Fix-6 S1, declared before the run: the fold-wise default's row is red too, with an
-        # SE ratio whose interval excludes 1, so it is a defect suspect held here until Fix-3's
-        # small-stratum correction re-reads it.
         *_keys(
             "canonical-stratified-drtmle",
             "property",

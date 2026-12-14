@@ -136,6 +136,10 @@ The two targeted passes therefore do not replace the untargeted learner-weight w
 | `margin:excluded_slope` | -0.2500 | slower rate the interval must exclude |
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:learner_weight_displacement` | 0.5000 | minimum learner-weight displacement |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limits
 

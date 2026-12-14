@@ -84,8 +84,16 @@ def test_every_rule_the_study_reads_has_a_row(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize("scenario", list(study.SCENARIOS))
-def test_each_study_fit_reads_licensed(scenario: str) -> None:
+def test_each_study_fit_reads_its_interval_scope(scenario: str) -> None:
     result = _fits()[scenario]
+    if scenario == study.WEIGHTED:
+        # The registered 1,000-row draw now falls below the arm floor. Check
+        # withholding there and licensing with the same design at larger n.
+        targets = ("ate", "att", "ey0", "rr")
+        assert missingness_tilt(result, [1.0]).descriptive == targets
+        for target in targets:
+            assert fit_configuration(result, target).inference == "sparse_arm_plugin"
+        result = study.fit(study.draw_scenario(scenario, 4000, 0)[0], scenario)
     assert missingness_tilt(result, [1.0]).descriptive == ()
 
 

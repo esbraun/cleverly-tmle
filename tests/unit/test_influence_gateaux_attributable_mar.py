@@ -32,6 +32,10 @@ from tests.conftest import (
     uncorrected_variance,
 )
 
+# The subject is the joint stack and its curves, so the module-scoped fits run without the
+# X151-F5 sparse-arm label (tested in tests/unit/test_arm_leverage.py); the arm leverage stays.
+pytestmark = pytest.mark.usefixtures("module_without_sparse_arm_label")
+
 JOINT = ("ey_obs", "ey0", "par", "paf")
 
 
@@ -227,9 +231,21 @@ class TestClustersAreTheUnit:
     @pytest.mark.parametrize(
         ("clusters", "status"),
         # The attributable risk's floor is S-l1's measured `par` floor (X54 (l)), below 20.
-        [(50, "influence_curve"), (20, "influence_curve"), (3, "few_cluster_plugin")],
+        # Three clusters of unequal rows (n is not a multiple of 3) read fewer than three
+        # effective clusters, so X151-F1 withholds the interval there.
+        [
+            (50, "influence_curve"),
+            (20, "influence_curve"),
+            (6, "few_cluster_plugin"),
+            (3, "no_cluster_variance_plugin"),
+        ],
     )
-    def test_the_variance_sums_the_curve_within_clusters(self, clusters: int, status: str) -> None:
+    def test_the_variance_sums_the_curve_within_clusters(
+        self, clusters: int, status: str, request: pytest.FixtureRequest
+    ) -> None:
+        # The subject is the cluster sum and status, so the sparse-arm label (X151-F5, tested
+        # in tests/unit/test_arm_leverage.py) is set aside: it would mask the status.
+        request.getfixturevalue("without_sparse_arm_label")
         frame = law.frame()
         codes = np.arange(len(frame)) % clusters
         result = _fit(frame=frame.assign(cluster=codes), id="cluster")

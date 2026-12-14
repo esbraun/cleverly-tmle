@@ -28,11 +28,10 @@ with the composite DR-TMLE. `out$tmle` is one logistic fluctuation along $C_a / 
 a binary outcome is the fit the composite TMLE reaches. It pairs with the composite TMLE under
 `tmle_ate` and `tmle_ate_mid`.
 
-The committed rows record the identity interval. The package now forms the interval of an
-unclustered mean of a yes/no outcome on the logit scale
-([small-sample scale](../inference.md#small-sample-scale)). On the same committed estimates and
-standard errors, the package rows of `ey0`, `ey1` and the three-arm means change no verdict, and
-`ey[high]` covers 0.926, with a 99% interval that ends at 0.8992, still below the floor
+The regenerated package rows already use the [logit interval](../inference.md#small-sample-scale)
+for unclustered binary means. For `ey[high]` the interval covers the truth in 741 of 800 draws
+(0.92625). The lower endpoint of the exact 99% confidence interval for coverage is 0.8992,
+below the 0.90 floor. The normal-reference logit audit gives the same coverage on those draws
 (`tests/canonical/drtmle_composite/interval-audit.parquet`).
 
 ## Accuracy against known truth
@@ -85,7 +84,7 @@ standard errors, the package rows of `ey0`, `ey1` and the three-arm means change
 <!-- /generated -->
 
 One arm mean is red in both implementations: `ey[high]` of the three-arm scenario. Its coverage
-is 0.9225 in the package and 0.9237 in R `drtmle`, and each 99% interval ends below the 0.90
+is 0.9263 in the package and 0.9237 in R `drtmle`, and each 99% interval ends below the 0.90
 floor. The two implementations differ by 4e-6 on average. `high` has the smallest composite
 mechanism of the law, 0.070 where `W = 0`. The mean standard error, 0.0342, is on the efficiency
 bound, 0.0344. The capped fits cover at 0.957.
@@ -196,7 +195,9 @@ three-arm scenario. `tests/unit/test_composite_high_arm_reading.py` recomputes t
 The power cell runs at n = 1,000, not at the plan's n = 500. At n = 500 the planned power of the
 two-sided test is 0.738, and at n = 1,000 it is 0.957. The design of the band cells is in
 `tests/unit/test_simultaneous_cell_design.py`: pointwise joint coverage 0.8832, 0.8835 and 0.8220,
-and control power 1.0 at 2,400 replications. The study fixes `n_multiplier=1_000` by design, so
+and control power 1.0 at 2,400 replications.
+
+The study fixes `n_multiplier=1_000` by design, so
 its bands measure the Mammen multiplier on the logit scale at 1,000 draws rather than the default
 10,000. When the default band moved from the Rademacher multiplier on the identity scale, a
 targeted rerun of the band fits alone missed the replay rule (tolerance 1e-9): one estimate of the

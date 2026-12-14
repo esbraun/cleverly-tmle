@@ -185,10 +185,8 @@ mean. Every reported row keeps its `passed` reading in `properties.csv`, and the
 n = 500, the DR-TMLE stratum, the lognormal law of skewness 11.2 and `rare_ate` read as the
 declaration expected.
 
-**Cells this study does not close.** The owner `strata-boundary-mean` keeps the band cell of
-`canonical-stratified-tmle`. Its two primary truth rows and its pointwise cell moved to
-`F3-normal-reference` when the shipped default took the rule for bounded means. They stay as the
-record of the identity interval, beside an audit file that recomputes them under the shipped rule.
+**Earlier interval rules.** The regenerated `canonical-stratified-tmle` band and the package's
+pointwise rows pass. The R comparator's identity interval stays under `F3-normal-reference`.
 This study's three refuted cells moved to `F3-normal-reference` in the same way when the shipped
 default took correlated MOVER for bounded differences and the skew-widened t for continuous
 targets, which [asymmetric-wald](asymmetric-wald-intervals.md) measured on fresh seeds of the

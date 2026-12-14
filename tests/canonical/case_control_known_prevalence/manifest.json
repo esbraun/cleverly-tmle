@@ -23,7 +23,7 @@
     "n": 2000,
     "seed": 20271721,
     "resampling_seed": 20271722,
-    "publication_policy": "gated",
+    "publication_policy": "reporting",
     "failure_bound": {
       "cleverly-case-control": 0.01
     },

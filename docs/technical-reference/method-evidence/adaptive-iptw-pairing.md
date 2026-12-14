@@ -1,5 +1,12 @@
 # Adaptive-propensity IPTW against drtmle
 
+**Rerun pending.** The agreement check passes for 77 of 82 keys. All five keys of
+`pd_known_arms_one_step` fail the standard error comparison. Only `cleverly` applied
+the leverage adjustment, giving relative gaps around 0.0043 against a bound of 0.0001.
+The next run will compare standard errors before that adjustment.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study pairs `AdaptiveIPTW` with R [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at
 commit `538a3a2`, function `adaptive_iptw`, replicate by replicate. Both sides see the same rows,
 the same folds and the same initial mechanism at each key. Both fit the reduced regression $Q_r$
@@ -350,9 +357,8 @@ keys were made descriptive after that pilot and before the declared run. Their o
 run the same arithmetic on both sides and carry the verdict at $10^{-4}$.
 
 A key whose mean targeting movement is under ten times its bound is labelled "targeting not
-witnessed", because agreement there could not see a missing step. One key carries the label:
-`ey_regime[s]` of `pd_known_regimes`, whose stochastic regime moves the estimate by 0.43 SE on
-average against a threshold of 0.5.
+witnessed", because agreement there could not see a missing step. Two keys carry the label. The mean movement is 0.428 SE for
+`ey_regime[s]` of `pd_known_regimes` and 0.499 SE for `ey1` of `pd_known_arms`, both below 0.5.
 
 drtmle lost one replicate: on replicate 271 of `pd_regimes_insample` a mechanism reached its trim
 $[\text{tolg}, 1 - \text{tolg}]$, which the runner records as a failure. The study allows 10 per

@@ -136,10 +136,18 @@ def test_the_truths_are_the_law_s_arm_means() -> None:
 # ------------------------------------------------------------------------------ the subject
 
 
-def test_the_subject_reads_the_normal_reference_and_the_clustered_key_at_40() -> None:
-    frame = study.draw("unequal_informative", FEW_CLUSTER_THRESHOLD, 11)
+@pytest.mark.parametrize(
+    ("law", "dependence"), [("unequal_informative", "t"), ("equal10_arms", "clustered")]
+)
+def test_the_subject_reads_the_effective_reference_and_key_at_40(law: str, dependence: str) -> None:
+    frame = study.draw(law, FEW_CLUSTER_THRESHOLD, 11)
     result = study.fit_result(frame)
-    assert all(result[name].reference_df is None for name in study.ESTIMANDS)
+    # Unequal sizes bring the effective count below 40. Equal clusters retain
+    # the nominal count for the design reference, before the leverage cap.
+    if dependence == "t":
+        assert all(1 <= result[name].reference_df < 38 for name in study.ESTIMANDS)
+    else:
+        assert all(result[name].reference_df is None for name in study.ESTIMANDS)
     estimator = TMLE(**study.tmle_settings())
     data = CausalData.from_frame(
         frame, outcome="Y", treatment="A", covariates=["W1", "W2"], id="cluster"
@@ -147,7 +155,7 @@ def test_the_subject_reads_the_normal_reference_and_the_clustered_key_at_40() ->
     classification = classify_point_fit(estimator, data, study.ESTIMANDS, source="test")
     assert classification is not None
     key = classification.key
-    assert key.dependence == "clustered"
+    assert key.dependence == dependence
     assert key.splitting == ("in_sample",)
     assert key.family == frozenset({"P1", "P2"})
     assert key.qualifiers == frozenset()
@@ -574,5 +582,5 @@ def test_the_primary_passes_with_probability_near_one() -> None:
     assert round(primary_pass(1_000), 3) == PRIMARY_AT_1000
 
 
-#: The primary's plug-in pass probability at 1,000 replications, which ``plan.md`` quotes.
-PRIMARY_AT_1000 = 0.912
+#: The primary's plug-in pass probability on the regenerated J=39 rows (0.912 at design).
+PRIMARY_AT_1000 = 0.949

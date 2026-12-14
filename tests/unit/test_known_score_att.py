@@ -548,6 +548,9 @@ class TestReaders:
         with pytest.raises(CapabilityError, match="the omitted-variable bound recomputes"):
             omitted_variable_bounds(result, "att")
 
+    # The subject is the ATT refusal, so the fit drops the sparse-arm label (X151-F5), whose
+    # refusal would otherwise come first.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_marginal_bound_refuses_the_att(self) -> None:
         from cleverly.sensitivity import marginal_sensitivity_bounds
 

@@ -28,6 +28,11 @@ def _counts(result: Any) -> set[int]:
     return {estimate.support.reason.count(SCORE_OPENING) for estimate in result.estimates.values()}
 
 
+#: The subject is the score label, which the sparse-arm label (X151-F5, tested in
+#: tests/unit/test_arm_leverage.py) would mask on these small in-sample fits.
+pytestmark = pytest.mark.usefixtures("without_sparse_arm_label")
+
+
 class TestTheVerdict:
     def test_an_untargeted_fit_reads_experimental_and_keeps_its_row(self) -> None:
         targeted = _fit()

@@ -1,7 +1,7 @@
 """The registry rows that the part G limit coverage studies license (X82 SG).
 
-Each ``ovb_limit`` and ``evalue_limit`` row must cover the configuration that ``cells.csv``
-recorded for each cell it names, and each named cell must have passed in ``properties.csv``.
+Each named cell must have passed in ``properties.csv``. Its configuration in ``cells.csv``
+must match the row, except that sparse-arm inference keeps an E-value limit descriptive.
 The mutation controls show that a smaller fit or an in-sample adaptive learner stays
 descriptive.
 
@@ -27,6 +27,7 @@ from cleverly.validation._interpretation import (
     FitConfiguration,
     VerdictEvidence,
     fit_configuration,
+    resolve,
 )
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import ovb_limit_coverage as ovb_study
@@ -127,13 +128,23 @@ def _floored(row: VerdictEvidence) -> bool:
     return row.study[0] == ovb_study.STUDY.slug and row.scope.min_event_count_min is not None
 
 
+def _check_scope(row: VerdictEvidence, configuration: FitConfiguration) -> None:
+    """E3's third stratum fell below the arm floor on the configuration draw (X151-F5)."""
+    if row.instrument == "evalue_limit" and configuration.estimand_kind == "rr[V=2]":
+        assert row.scope.mismatches(configuration) == ["inference status 'sparse_arm_plugin'"]
+        assert not resolve(row.instrument, row.rule, configuration).licensed
+        configuration = replace(configuration, inference="influence_curve")
+        assert resolve(row.instrument, row.rule, configuration).licensed
+    assert row.scope.mismatches(configuration) == []
+
+
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.rule}")
 def test_each_row_covers_every_cell_it_names(row: VerdictEvidence) -> None:
-    for cell, configuration in _named(row):
+    for _, configuration in _named(row):
         if _floored(row):
             # The floor is read against every primary draw below; one draw does not decide it.
             configuration = replace(configuration, min_event_count=row.scope.min_event_count_min)
-        assert row.scope.mismatch(configuration) is None, cell
+        _check_scope(row, configuration)
 
 
 @pytest.mark.parametrize("row", [row for row in _rows() if _floored(row)], ids=lambda row: row.rule)
@@ -253,6 +264,10 @@ def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
     for parameter in evalue_study.SCENARIOS[scenario]:
         name = parameter if scenario == "E3" else evalue_study.NUMERATOR
         configuration = fit_configuration(result, name)
-        assert row.scope.mismatches(configuration) == [], (name, configuration)
+        _check_scope(row, configuration)
+        if scenario == "E3":
+            report = result.sensitivity.evalue(name)
+            assert report.risk_ratio == result[name].psi
+            assert report.limit_descriptive == (name == "rr[V=2]")
         assert configuration.coarsened == (scenario == "E4")
         assert not configuration.in_sample_adaptive

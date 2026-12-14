@@ -140,6 +140,8 @@ def test_mutation_controls_have_power() -> None:
     assert set(krho) == {("ltmle_re+_ltmle5", cmc.CONTRAST)}
 
 
+# The floor cell's labels are the cluster floors' (F1); the sparse-arm label (X151-F5) is off.
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_smoke_cells_run_and_checkpoints_load(tmp_path: Path) -> None:
     cells = "iid_floor9,ltmle_re+_ltmle5,jk1_iid_lnorm1_J60"
     cmc.main(["run", "--smoke", "--cells", cells, "--reps", "1", "--output", str(tmp_path)])

@@ -157,6 +157,7 @@ import numpy as np
 from scipy import stats
 
 from cleverly.exceptions import DataError
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import sparse_arm_support_laws as laws
 
 STUDY: Final[str] = "sparse-arm-support"
@@ -998,7 +999,7 @@ def xstar(N: int, bar: float = COVERAGE_BAR) -> int:
     a = (1 - CONFIDENCE) / 2
     while lo < hi:
         m = (lo + hi) // 2
-        if m > 0 and stats.beta.ppf(a, m, N - m + 1) >= bar:
+        if m > 0 and beta_quantile(a, m, N - m + 1) >= bar:
             hi = m
         else:
             lo = m + 1
@@ -1128,8 +1129,8 @@ def mutation_power(name: str) -> float:
 def cp(k: int, n: int) -> tuple[float, float]:
     """Exact (Clopper-Pearson) :data:`CONFIDENCE` interval of ``k`` of ``n``."""
     a = 1 - CONFIDENCE
-    lo = stats.beta.ppf(a / 2, k, n - k + 1) if k > 0 else 0.0
-    hi = stats.beta.ppf(1 - a / 2, k + 1, n - k) if k < n else 1.0
+    lo = beta_quantile(a / 2, k, n - k + 1) if k > 0 else 0.0
+    hi = beta_quantile(1 - a / 2, k + 1, n - k) if k < n else 1.0
     return float(lo), float(hi)
 
 

@@ -55,18 +55,16 @@ Comparator-backed: a paired comparison with `tmle-r-weighted` on the same sample
 | binary-outcome law sampled with unequal selection probabilities | `rr` | marginal risk ratio, reported on the log scale | -6.396e-12 | 1.986e-10 | 1.0000 | 0.0050 | matching implementation | 0.000437 vs 0.0500 | equivalent |
 <!-- /generated -->
 
-The comparator-backed comparison shows the same point estimate for every parameter. The standard
-errors also agree for `ate`, `ey0`, `ey1` and `rr`, as the calibration-resolution column
-shows. They differ on `or`. The paired verdict stays `equivalent`, because that difference
-is inside the shared calibration margin.
+The two implementations agree on all five point estimates. The paired coverage comparison
+favors `cleverly` for `ate` and `or`. For the log odds ratio, coverage rises by 0.00875 and
+the lower confidence bound on the difference is 0.0025.
 
-A paired comparison asks whether two implementations are similar. It cannot say which one
-is right. The exact efficient influence curve of the tilted law can, and the measured-values
-table gives that bound for `ate`, `rr` and `or` at n = 2,000. `cleverly` reports each bound.
-R `tmle` 2.1.1 reports less than the bound for the marginal log odds ratio, so this row
-rests on `cleverly` alone for `or` inference.
-`tests/unit/test_weighted_tmle_method_study.py` derives each bound from the finite law and
-gates both statements.
+The exact efficiency bound measures the spread of the influence curve. Before the arm leverage
+correction, the mean standard errors from `cleverly` match the bounds for `ate`, `rr` and `or`
+to within 0.5%. The published intervals include the correction. R `tmle` 2.1.1 reports about
+1.8% less than the bound for the marginal log odds ratio, so this study relies on `cleverly`
+alone for `or` inference. `tests/unit/test_weighted_tmle_method_study.py` reconstructs each
+draw's correction from its observation weights and known treatment probabilities.
 
 ## Theory properties
 
@@ -154,6 +152,10 @@ a valid estimator of another population from an arbitrary failure.
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:targeting_displacement` | 0.2500 | minimum targeting displacement |
 | `margin:weight_displacement` | 0.5000 | minimum weight-necessity displacement |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limits
 

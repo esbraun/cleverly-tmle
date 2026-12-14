@@ -3858,16 +3858,23 @@ def _clamped_limit(
 ) -> tuple[float, bool]:
     """The limit of :func:`_limit`, and whether the clamp at the point end moved it."""
     signed_strength = side * strength
+    # The estimate's arm leverage correction (X151-F5) multiplies its variance, so the limits
+    # take the same multiplier: at zero strength they are the estimate's own interval.
+    leverage = estimate.leverage
+    inflation = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     points, errors, margins = [], [], [0.0]
     for draw in draws:
         scale, psi_bias = _limit_scale(draw.elements, side)
         assert psi_bias is not None and draw.curve is not None
         points.append(draw.psi + signed_strength * scale)
         learned = "learned_rule" in draw.elements.features
-        errors.append(_bound_std_error(draw.curve, signed_strength * psi_bias, result, learned))
+        error = _bound_std_error(draw.curve, signed_strength * psi_bias, result, learned)
+        errors.append(error)
         if draw.widened:
             margins.append(abs(float(np.mean(draw.curve))))
     center, error = _median_rule(np.array(points), np.array(errors))
+    # The fit corrects the combined variance, including displacement between splits.
+    error *= float(np.sqrt(inflation))
     curve = None
     if len(draws) == 1:
         psi_bias = _limit_scale(draws[0].elements, side)[1]

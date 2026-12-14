@@ -442,7 +442,10 @@ def test_the_implied_correlation_is_the_curve_covariance() -> None:
 
 
 @pytest.fixture(scope="module")
-def l1_fit() -> Any:
+def l1_fit(module_without_arm_leverage: None) -> Any:
+    # The MOVER algebra these tests restate predates the arm leverage correction (X151-F5),
+    # under which a difference's raw arm curves take its own multiplier and t df, not the
+    # published arms'. ``tests/unit/test_arm_leverage.py`` tests the corrected MOVER.
     return stratified_tmle.fit_cleverly(l1.sample(1_500, 20261113))
 
 

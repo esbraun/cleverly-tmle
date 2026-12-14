@@ -593,7 +593,7 @@ clusters, the count from which
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
-or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`.
+or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`. **Rerun pending** for the clustered interval floors.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -615,7 +615,7 @@ fold-evaluated, the counts from which
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
 stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
-wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10.
+wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. **Rerun pending** for the clustered interval floors and the point-estimand floors.
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
@@ -630,7 +630,7 @@ with a data-adaptive learner below 40 clusters is not measured and reads experim
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-studies.
+studies. **Rerun pending** for the point-estimand floors and adaptive learners with few clusters.
 
 ### Clusters of unequal mass
 

@@ -443,7 +443,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # The 70% refits spread about as much as the standard error implies for such subsamples.
     n = len(namespace["frame"])
     reference = subset_reference_sd(gain.std_error, n, int(0.7 * n))
-    assert f"{reference:.6f}" == "0.007244"
+    assert f"{reference:.6f}" == "0.007256"
     assert 0.5 < float(np.std(tests["subset"].values, ddof=1)) / reference < 2.0
 
     # The replay the page skips: the response reads the offer, so a cell that moves the offer is

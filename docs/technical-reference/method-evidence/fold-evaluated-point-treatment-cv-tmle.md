@@ -162,6 +162,8 @@ the committed results and checked at the precision printed.
 | `margin:overfit_se_floor` | 0.8500 | SE ratio the cross-fit arm must restore |
 | `margin:overfit_control_ceiling` | 0.7500 | ceiling the in-sample control's upper bound must stay below |
 | `margin:overfit_coverage_gain` | 0.1500 | coverage cross-fitting must buy over the in-sample control |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 16 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

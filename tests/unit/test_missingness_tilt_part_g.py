@@ -21,6 +21,7 @@ from typing import Any
 import narwhals as nw
 import numpy as np
 import pytest
+from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.sensitivity.missingness as missingness_module
@@ -353,9 +354,14 @@ class TestTheTargetedRowsAgree:
     def test_a_ratio_interval_is_centred_on_the_log_of_the_tilted_point(self, ratios: Any) -> None:
         frame = _rows(ratios, (GAMMA,), estimands=["rr"])
         psi, se = float(frame["psi"][0]), float(frame["std_err"][0])
-        z = 1.959963984540054
-        assert float(frame["ci_lower"][0]) == pytest.approx(psi * np.exp(-z * se), rel=1e-6)
-        assert float(frame["ci_upper"][0]) == pytest.approx(psi * np.exp(z * se), rel=1e-6)
+        # The tilted ratio keeps the fit's arm leverage record (X151-F5), so its interval reads
+        # the Student t at the record's capped degrees of freedom, as the fit's own does.
+        df = ratios["rr"].effective_df
+        assert df is not None and np.isfinite(df)
+        q = float(stats.t.ppf(0.975, df))
+        assert q > 1.959963984540054  # nonzero witness: the cap moves the quantile off z
+        assert float(frame["ci_lower"][0]) == pytest.approx(psi * np.exp(-q * se), rel=1e-6)
+        assert float(frame["ci_upper"][0]) == pytest.approx(psi * np.exp(q * se), rel=1e-6)
 
     def test_a_regime_frame_keeps_the_diagnostic_off_mar(self, regime: Any) -> None:
         frame = _rows(regime)
