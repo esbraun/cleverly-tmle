@@ -176,6 +176,10 @@ of `ey[1][V=2]` cover 0.900 and 0.8925 in the two implementations on the same dr
 | `margin:efficiency_ratio_lower` | 0.9000 | efficiency-ratio lower bound |
 | `margin:efficiency_ratio_upper` | 1.1000 | efficiency-ratio upper bound |
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 | `bound:marginal_ate_standard_error` | 0.0233 | efficiency-bound standard error by quadrature at primary n |
 | `bound:v0_ate_standard_error` | 0.0330 | efficiency-bound standard error by quadrature at primary n |
 | `bound:v1_ate_standard_error` | 0.0417 | efficiency-bound standard error by quadrature at primary n |

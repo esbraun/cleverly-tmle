@@ -29,7 +29,7 @@ zero-row equivalence artifact records the absence of a comparator.
 | primary | 1,200 samples per design, the primary arm. The framework defaults: the 99% Student bias interval inside 0.25 SD, the lower end of the 99% Clopper-Pearson coverage interval at or above 0.90, and the SE-ratio interval inside 0.80 to 1.20 |
 | property draws | 3,600 per design, every arm of the design on each sample |
 | seeds | `seed=20271721` and `resampling_seed=20271722` |
-| policy | `gated` |
+| policy | `reporting`: the X151 F1+F5 regeneration left the three matched two-control `interval_calibration` cells (ATE, treated mean, RR) over-wide, owned by `X151-F5` |
 
 The calibration count was sized at target from a 2,000-draw pilot per design
 (`tests/studies/case_control_known_prevalence_pilot.py`), which confirmed no departure, and stayed

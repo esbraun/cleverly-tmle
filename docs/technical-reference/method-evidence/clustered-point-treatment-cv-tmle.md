@@ -165,6 +165,10 @@ the committed artifacts. The documentation gate checks every printed value.
 | `margin:excluded_slope` | -0.2500 | the slower rate the interval must exclude |
 | `margin:iid_control_se_ceiling` | 0.8000 | IID-control SE-ratio ceiling |
 | `margin:clustered_coverage_gain` | 0.0300 | paired coverage-gain floor |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

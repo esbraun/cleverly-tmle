@@ -303,6 +303,10 @@ the committed results and checked at the precision printed.
 | `margin:standardized_bias` | 0.2500 | bias equivalence margin, in empirical standard deviations |
 | `margin:union_model_se_lower` | 0.1000 | robustness-contract SE-ratio screen, lower limit |
 | `margin:union_model_se_upper` | 10 | robustness-contract SE-ratio screen, upper limit |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## The reading rule and the red rows
 

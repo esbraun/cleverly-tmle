@@ -107,6 +107,10 @@ and the five-reduction cycle's empirical score reduction against the same scores
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:correction_score_ratio` | 0.0100 | maximum closed-to-initial score-endpoint ratio |
 | `margin:uncorrected_score_floor` | 0.0010 | unresolved initial-score floor |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limits
 

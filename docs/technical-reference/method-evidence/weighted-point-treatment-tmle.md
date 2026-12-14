@@ -154,6 +154,10 @@ a valid estimator of another population from an arbitrary failure.
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:targeting_displacement` | 0.2500 | minimum targeting displacement |
 | `margin:weight_displacement` | 0.5000 | minimum weight-necessity displacement |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limits
 

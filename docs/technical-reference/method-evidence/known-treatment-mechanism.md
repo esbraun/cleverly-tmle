@@ -169,6 +169,10 @@ the committed results and checked at the precision printed.
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:standardized_bias` | 0.2500 | bias equivalence margin, in empirical standard deviations |
 | `margin:type_i_ceiling` | 0.1000 | the rate a positive cell must bound and a control must exceed. No cell of this study reads it |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 10 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 10 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

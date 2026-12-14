@@ -119,6 +119,8 @@ from the committed results and checked at the precision printed.
 | `margin:root_n_slope_lower` | -0.6250 | accepted root-n slope band, lower limit |
 | `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
 | `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 100 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

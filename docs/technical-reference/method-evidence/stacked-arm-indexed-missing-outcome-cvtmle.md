@@ -359,6 +359,10 @@ bootstrap draws are therefore correlated across the pairs.
 | `margin:union_model_se_lower` | 0.1000 | union-model SE-ratio screen, lower limit |
 | `margin:union_model_se_upper` | 10 | union-model SE-ratio screen, upper limit |
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 | `bound:l1_ey0_standard_error` | 0.0238 | exact EIF standard error at primary n |
 | `bound:l1_ey1_standard_error` | 0.0233 | exact EIF standard error at primary n |
 | `bound:l1_ate_standard_error` | 0.0335 | exact EIF standard error at primary n |

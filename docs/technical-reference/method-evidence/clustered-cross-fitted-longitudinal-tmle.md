@@ -137,6 +137,10 @@ over the five reported names with cluster multipliers, at 2,400 replications.
 | `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude. No cell of this study reads it |
 | `margin:type_i_ceiling` | 0.1000 | largest supported type-I rate. No cell of this study reads it |
 | `margin:minimum_power` | 0.8000 | rejection lower bound a power cell must clear. No cell of this study reads it |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 16 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 16 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limits
 

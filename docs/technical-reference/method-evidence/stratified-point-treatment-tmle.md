@@ -306,6 +306,10 @@ from the committed results and checked at the precision printed.
 | `margin:efficiency_ratio_lower` | 0.9000 | efficiency-ratio band, lower limit |
 | `margin:efficiency_ratio_upper` | 1.1000 | efficiency-ratio band, upper limit |
 | `margin:targeting_displacement` | 0.2500 | smallest displacement of the marginal-fluctuation control, in empirical SDs |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 10 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 10 | failed `cleverly` primary fits per cell that bound allows |
 | `bound:ate[V=0]_standard_error` | 0.0308 | exact efficiency bound on the standard error of `ate[V=0]` at this n |
 | `bound:ate[V=1]_standard_error` | 0.0347 | exact efficiency bound on the standard error of `ate[V=1]` at this n |
 | `bound:ate[V=2]_standard_error` | 0.0309 | exact efficiency bound on the standard error of `ate[V=2]` at this n |
