@@ -350,6 +350,7 @@ class TestAStudyWhoseReplicatesMixStatuses:
     when none withholds, and names the mix.
     """
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_mix_of_a_shown_status_and_the_ordinary_one_reads_each_reported_interval(
         self,
     ) -> None:

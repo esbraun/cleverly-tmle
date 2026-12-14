@@ -59,6 +59,7 @@ def _support(frame: pd.DataFrame, **design: Any) -> Any:
     return result["ate"].support
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_non_constant_user_weights_match_no_row(frame: pd.DataFrame) -> None:
     unweighted = _support(frame)
     assert unweighted.label == "supported" and unweighted.row == ROW
@@ -67,6 +68,7 @@ def test_non_constant_user_weights_match_no_row(frame: pd.DataFrame) -> None:
     assert ROW in weighted.reason and "user_weights" in weighted.reason
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_constant_user_weights_keep_the_row(frame: pd.DataFrame) -> None:
     constant = _support(frame, weights="constant")
     assert constant.label == "supported" and constant.row == ROW

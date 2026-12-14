@@ -9,15 +9,12 @@ interval, and the check whose cap binds are built from real checks with
 
 from __future__ import annotations
 
-import contextlib
 import functools
-from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
 import pandas as pd
-import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.datasets import make_linear_ate
@@ -25,7 +22,7 @@ from cleverly.estimators import DRTMLE, TMLE
 from cleverly.validation.drtmle import CorrectionCheck
 from cleverly.validation.score import ScoreCheck
 
-from . import Case
+from . import Case, no_sparse_arm_label
 from ._check_fidelity import read_corrections, read_equations
 
 __all__ = ["FIXTURES"]
@@ -57,25 +54,9 @@ def tmle() -> ScoreCheck:
     )
 
 
-@contextlib.contextmanager
-def _no_sparse_arm_label() -> Iterator[None]:
-    """Fit with the arm support floors at zero (X151-F5), as ``without_sparse_arm_label`` does.
-
-    At n=300 in-sample each arm sits below the in-sample floor, and the sparse-arm label would
-    replace the notes these fixtures exist to fire (the curve's, the rule's) with its own.
-    """
-    from cleverly.estimators import _arm_leverage
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
-        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
-        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
-        yield
-
-
 @functools.cache
 def _drtmle() -> Any:
-    with _no_sparse_arm_label():
+    with no_sparse_arm_label():
         fit = DRTMLE(**_learners(estimands=["ate"])).fit(_frame(), outcome="Y", treatment="A")
     return fit.single()
 
@@ -172,7 +153,7 @@ def missing_outcome() -> ScoreCheck:
 def declared_drtmle_fit() -> Any:
     """A doubly robust fit under a declared rule."""
     learners = _learners(estimands=["ate"], stopping="scaled_var")
-    with _no_sparse_arm_label():  # the rule's note, not the sparse-arm one, is the subject
+    with no_sparse_arm_label():  # the rule's note, not the sparse-arm one, is the subject
         return DRTMLE(**learners).fit(_frame(), outcome="Y", treatment="A").single()
 
 

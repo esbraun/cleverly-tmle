@@ -25,7 +25,7 @@ from cleverly.assessment import (
 )
 from cleverly.datasets import make_linear_ate
 
-from . import Case, point_methods
+from . import Case, no_sparse_arm_label, point_methods
 from . import longitudinal as longitudinal_fits
 from ._battery_reader import read_battery
 
@@ -38,7 +38,8 @@ _COVARIATES = ("W1", "W2", "W3", "W4")
 def _fit() -> Any:
     frame = make_linear_ate(n=300, seed=2)[0]
     design = PointTreatment(outcome="Y", treatment="A", adjustment=_COVARIATES)
-    with warnings.catch_warnings():
+    # The point fit's ordinary interval, which adds no status note, is the subject.
+    with warnings.catch_warnings(), no_sparse_arm_label():
         warnings.simplefilter("ignore")
         return (
             CausalStudy(frame, design=design)

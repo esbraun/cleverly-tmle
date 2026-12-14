@@ -1202,6 +1202,18 @@ def module_without_sparse_arm_label() -> Iterator[None]:
         yield
 
 
+@pytest.fixture(scope="class")
+def class_without_sparse_arm_label() -> Iterator[None]:
+    """:func:`without_sparse_arm_label` for one class, its class-scoped fits included."""
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+        yield
+
+
 @pytest.fixture
 def without_arm_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fit without the arm leverage correction and the sparse-arm label (X151-F5).
