@@ -521,6 +521,9 @@ class TestScopeContainment:
             assert "missing or censored data" in row.scope.mismatches(configurations["missing"])
             assert "missing or censored data" not in row.scope.mismatches(configurations["full"])
 
+    # The subject is the gate's verdict; the in-sample n=400 fit would otherwise carry the
+    # sparse-arm label (X151-F5), which withholds it.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_row_at_one_replicate_count_covers_no_other(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -550,6 +553,9 @@ class TestScopeContainment:
 
 
 class TestNegativeControlConfiguration:
+    # The subject is the gate's verdict; the in-sample n=400 fit would otherwise carry the
+    # sparse-arm label (X151-F5), which withholds it.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_control_outcome_family_is_the_scope_axis(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -611,6 +617,9 @@ class TestEmptyRegistry:
 
 
 class TestVerdictThroughACoveringRow:
+    # The subject is the gate's verdict; the in-sample n=400 fit would otherwise carry the
+    # sparse-arm label (X151-F5), which withholds it.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_placebo_rule_fails_a_leaky_estimator_and_passes_a_sound_one(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -723,6 +732,9 @@ class TestVerdictThroughACoveringRow:
             == "the subset test is a reading on this fit and gives no verdict (pilots on other laws)"
         )
 
+    # The subject is the gate's verdict; the in-sample n=400 fit would otherwise carry the
+    # sparse-arm label (X151-F5), which withholds it.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_negative_control_rule_uses_z(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
             interpretation,
