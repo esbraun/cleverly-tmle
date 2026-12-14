@@ -90,6 +90,11 @@ def _fit(frame: pd.DataFrame, **options: Any) -> Any:
         return CausalStudy(frame, design=design).identify(ATE()).estimate(**options)
 
 
+#: The verdict path reads the fit's support; the sparse-arm label (X151-F5, tested in
+#: tests/unit/test_arm_leverage.py) would take these small fits out of the pilot's scope.
+pytestmark = pytest.mark.usefixtures("module_without_sparse_arm_label")
+
+
 @pytest.fixture(scope="module")
 def continuous() -> Any:
     return _fit(_frame())

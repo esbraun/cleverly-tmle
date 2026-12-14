@@ -1352,6 +1352,7 @@ def test_the_study_route_refuses_an_unidentified_target() -> None:
         "drtmle+missing_treatment+id",
     ],
 )
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_each_composite_kind_supplies_an_influence_curve_interval(kind: str) -> None:
     from tests.unit._capability_sweep_support import KINDS
 

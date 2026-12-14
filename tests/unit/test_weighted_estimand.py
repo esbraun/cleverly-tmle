@@ -47,7 +47,13 @@ from cleverly.estimators import TMLE
 from cleverly.exceptions import DataError, WeightingWarning
 from tests import discrete_law as law
 from tests import discrete_law_mar as mar
-from tests.conftest import OracleMissingness, OracleOutcome, OracleTreatment, fast_tmle
+from tests.conftest import (
+    OracleMissingness,
+    OracleOutcome,
+    OracleTreatment,
+    fast_tmle,
+    uncorrected_variance,
+)
 from tests.unit._exact_sensitivity_support import binary_oracle_fit
 
 ESTIMANDS = ("ey1", "ey0", "ate", "att", "atc", "rr", "or")
@@ -267,9 +273,9 @@ class TestFrequencyWeightsAreRefused:
             .single()
         )
         assert weighted.psi("ate") == pytest.approx(repeated.psi("ate"), rel=1e-9)
-        assert weighted["ate"].std_error / repeated["ate"].std_error == pytest.approx(
-            np.sqrt(3.0), rel=1e-3
-        )
+        # Before the arm leverage multiplier (X151-F5), whose arm counts differ between the two.
+        ratio = uncorrected_variance(weighted["ate"]) / uncorrected_variance(repeated["ate"])
+        assert np.sqrt(ratio) == pytest.approx(np.sqrt(3.0), rel=1e-3)
 
 
 class TestTheReport:

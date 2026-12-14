@@ -1060,6 +1060,7 @@ class TestOnlyTheDeclaredFullCandidateIsAdmitted:
         assert not key("learners", None, [object()], _W4)
         assert not key("learners", None, None, _W4)
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_status_reads_no_fitted_state(self) -> None:
         """The status an unfitted estimator gives is the status the fit stamps."""
         frame, _ = make_linear_ate(n=300, seed=21)
@@ -1069,6 +1070,7 @@ class TestOnlyTheDeclaredFullCandidateIsAdmitted:
             fitted = estimator.fit(frame, outcome="Y", treatment="A").single()
             assert before == fitted.inference_status
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_key_on_the_fitted_path_would_admit_the_stopping_control(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -1186,6 +1186,22 @@ def without_sparse_arm_label(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
 
 
+@pytest.fixture(scope="module")
+def module_without_sparse_arm_label() -> Iterator[None]:
+    """:func:`without_sparse_arm_label` for a whole module, its module-scoped fits included.
+
+    Use it as ``pytestmark = pytest.mark.usefixtures("module_without_sparse_arm_label")`` in a
+    module whose shared fits are small and whose subject is another label or status.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+        yield
+
+
 @pytest.fixture
 def without_arm_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fit without the arm leverage correction and the sparse-arm label (X151-F5).
@@ -1201,6 +1217,16 @@ def without_arm_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         TMLE, "_leveraged", lambda self, estimates, *args, **kwargs: dict(estimates)
     )
+
+
+@pytest.fixture(scope="module")
+def module_without_arm_leverage() -> Iterator[None]:
+    """:func:`without_arm_leverage` for a whole module, its module-scoped fits included."""
+    from cleverly.estimators.tmle import TMLE
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TMLE, "_leveraged", lambda self, estimates, *args, **kwargs: dict(estimates))
+        yield
 
 
 @pytest.fixture
