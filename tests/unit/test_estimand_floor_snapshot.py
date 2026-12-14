@@ -44,6 +44,25 @@ from tests.unit import _estimand_floor_snapshot as snapshot
 
 pytestmark = pytest.mark.xdist_group("estimand_floor_snapshot")
 
+
+@pytest.fixture(scope="module", autouse=True)
+def _without_sparse_arm_label() -> Iterator[None]:
+    """Set the arm support floors to zero for the whole module, module-scoped fits included.
+
+    The subject here is the cluster floors; the sparse-arm label (X151-F5) would otherwise mask
+    the cluster status of a small test fit. ``tests/unit/test_arm_leverage.py`` tests the
+    sparse-arm floors, and the ``without_sparse_arm_label`` fixture in ``tests/conftest.py`` does
+    the same for one test.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+        yield
+
+
 RECORDED: dict[str, dict[str, dict[str, str]]] = json.loads(
     snapshot.SNAPSHOT.read_text(encoding="utf-8")
 )

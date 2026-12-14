@@ -30,6 +30,7 @@ passes.
 from __future__ import annotations
 
 import importlib
+from collections.abc import Iterator
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
@@ -81,6 +82,25 @@ from tests.unit._inference_status_support import (
 from tests.unit._natural_course_support import never_fit_learners
 
 pytestmark = pytest.mark.xdist_group("cluster_status")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _without_sparse_arm_label() -> Iterator[None]:
+    """Set the arm support floors to zero for the whole module, module-scoped fits included.
+
+    The subject here is the cluster floors; the sparse-arm label (X151-F5) would otherwise mask
+    the cluster status of a small test fit. ``tests/unit/test_arm_leverage.py`` tests the
+    sparse-arm floors, and the ``without_sparse_arm_label`` fixture in ``tests/conftest.py`` does
+    the same for one test.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+        yield
+
 
 #: The estimator module, whose ``cluster_inference_status`` the hook calls. The package
 #: re-exports a function named ``tmle``, so the module is imported by its path.
