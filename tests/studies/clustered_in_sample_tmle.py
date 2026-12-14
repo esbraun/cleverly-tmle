@@ -1,14 +1,9 @@
 r"""Declared evidence for in-sample clustered TMLE on the normal reference, at 40 to 100 clusters.
 
-At :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` (40) clusters with positive weight
-mass and above, a clustered estimate reports its interval on the normal reference, and its
-support key reads ``dependence="clustered"``. Below 40 it reads Student t with ``J - 2``
-degrees of freedom, ``dependence="t"``, and row ``T11.in_sample`` covers an in-sample fit there
-from ``clustered-few-cluster-tmle`` (10, 20 and 30 clusters). No registered cell measures an
-in-sample clustered point TMLE of the ``P1`` and ``P2`` families on the normal reference, so
-the same fit reads ``supported`` at 39 clusters and ``experimental`` at 40 (audit finding
-X182-F8). This study measures that fit, so a support row can cover it. It is a study of its own:
-``clustered-few-cluster-tmle`` keeps its registered artifacts.
+The registered T12 record predates X151. It measured the normal reference at 40 or more
+clusters, extending the in-sample evidence of T11 at 10, 20 and 30 clusters. The current
+fit reads effective cluster counts and the arm leverage correction. A fit with 40 clusters
+can therefore use a t reference. The registered values describe the original rule.
 
 **Subject** (:func:`fit_result`). In-sample ``TMLE`` with ``id=``: the unpenalized main-terms
 logistic outcome regression in ``W1`` and ``W2``, the package ``GLM(family="binomial")``
@@ -181,10 +176,9 @@ SIZING_KURTOSIS: Final[float] = 3.5
 FAMILY: Final[str] = "few_cluster_reference"
 #: The fit every cell reads.
 FIT: Final[str] = "tmle_in_sample"
-#: Each arm of one estimand of one fit, and its role. ``normal_reference`` is the interval the
-#: fit reports at 40 clusters and above; ``iid_normal_control`` keeps its point and quantile and
-#: takes the IID row standard error; ``t_reference`` is the same point and SE on t with
-#: ``J - 2`` degrees of freedom, the reference below 40, reported only.
+#: The positive keeps its registered name, ``normal_reference``, and reads the reported
+#: interval. The control uses the IID row SE and normal quantile. The diagnostic reads
+#: the reported SE with a t quantile at J - 2 degrees of freedom.
 ARMS: Final[tuple[tuple[str, str], ...]] = (
     ("normal_reference", "positive"),
     ("iid_normal_control", "control"),
