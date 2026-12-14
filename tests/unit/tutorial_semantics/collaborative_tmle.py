@@ -62,7 +62,7 @@ UNPRINTED_DECIMALS = {
     "0.0134": f"median |OAT - TMLE| (0.0134), 2,000 draws: {_PROBE}",
     "0.038": f"95th percentile of |OAT - TMLE| (0.0381), 2,000 draws: {_PROBE}",
     "0.013": "the size of the printed noise-column shift, -0.0132 standard errors (refutation cell)",
-    "1.3": "the printed tipping weight-side strength over readiness's printed cf_d, 0.0570 / 0.0451",
+    "1.2": "the printed tipping weight-side strength over readiness's printed cf_d, 0.0549 / 0.0451",
     "0.0016": f"twice the Monte Carlo SE of the mean error (2 x 0.0358 / sqrt(2000)): {_PROBE}",
     "10.14": f"population nu2 of the full set (10.136): {_TRUTH}",
     "9.14": f"population nu2 of the full set, g clipped at the page bounds (9.142): {_TRUTH}",
@@ -159,10 +159,13 @@ def check(namespace: dict[str, Any]) -> None:
     tmle, collaborative = namespace["tmle"], namespace["collaborative"]
     assert_protocol_recorded(NOTEBOOK, "protocol", protocol, tmle, collaborative)
 
-    # Both fits read one design, so one estimand; both report an influence-curve interval.
+    # Both fits read one design, so one estimand.  The standard fit's weights sit below the
+    # X151-F5 arm floor, so its interval is leverage-corrected and experimental ("an interval it
+    # labels experimental"); the collaborative fit keeps its influence-curve interval.
     assert tmle.identified_effect is collaborative.identified_effect
     ordinary, oat = tmle["ate"], collaborative["ate"]
-    assert ordinary.inference == "influence_curve"
+    assert ordinary.inference == "sparse_arm_plugin"
+    assert ordinary.support.label == "experimental"
     assert oat.inference == "influence_curve"
     stacked = collaborative.summary().note("stacked_interval").text
     assert "one stacked estimating equation" in stacked
@@ -275,8 +278,9 @@ def _check_other_strategies(namespace: dict[str, Any]) -> None:
 
     derivative = namespace["derivative"]
     point = derivative["ate"]
-    assert point.inference == "influence_curve"
-    assert point.support.label == "supported" and point.support.row == "C10.in_sample"
+    # "reads `experimental`: its weights, like standard TMLE's, rest on few patients" (X151-F5).
+    assert point.inference == "sparse_arm_plugin"
+    assert point.support.label == "experimental"
     assert covers(point, namespace["truth"]["ate"])
     # "between the standard 0.1629 and the collaborative 0.1483 on this draw".
     low, high = sorted((namespace["tmle"]["ate"].psi, namespace["collaborative"]["ate"].psi))
@@ -460,16 +464,16 @@ def _check_bound(namespace: dict[str, Any]) -> None:
     assert need.cf_d == 0.0 and sensitivity.omitted_confounding(benchmark=need).bias == 0.0
     assert staffing.cf_d > 0.9 and staffing.cf_y < 0.01
     assert sensitivity.omitted_confounding(benchmark=staffing).ci_lower < 0.0
-    # "A weight-side strength of 0.057, about 1.3 times readiness's 0.045, pulls it to zero".
+    # "A weight-side strength of 0.055, about 1.2 times readiness's 0.045, pulls it to zero".
     tipping_cf_d, tipping_cf_y = namespace["tipping_cf_d"], namespace["tipping_cf_y"]
-    assert round(tipping_cf_d / readiness.cf_d, 1) == 1.3
+    assert round(tipping_cf_d / readiness.cf_d, 1) == 1.2
     # The benchmark's weight-side value is a gain; staffing's share of the weights' mean square is
-    # gain / (1 + gain), about one half ("At its actual share, 0.48, the limit is 0.027").
+    # gain / (1 + gain), about one half ("At its actual share, 0.48, the limit is 0.025").
     share = namespace["staffing_share"]
     assert share == pytest.approx(staffing.cf_d / (1 + staffing.cf_d)) and round(share, 2) == 0.48
     at_share = namespace["at_share"]
-    assert at_share.ci_lower > 0.0 and round(at_share.ci_lower, 3) == 0.027
-    # "would need a success-side strength of only 0.0073 to reach zero".
+    assert at_share.ci_lower > 0.0 and round(at_share.ci_lower, 3) == 0.025
+    # "would need a success-side strength of only 0.0070 to reach zero".
     assert staffing.cf_y < tipping_cf_y < 0.01
     for cf_y, cf_d in ((readiness.cf_y, tipping_cf_d), (tipping_cf_y, share)):
         assert abs(sensitivity.omitted_confounding(cf_y=cf_y, cf_d=cf_d).ci_lower) < 1e-6

@@ -506,8 +506,8 @@ def _check_evalue_and_bounds(namespace: dict[str, Any]) -> None:
     # The benchmarks: the table of the reading, recomputed from the fit.
     expected = {
         "discharge_risk": (1.0, 0.361, (-0.0759, 0.3716), (-0.0964, 0.3922)),
-        "age": (0.872, 0.032, (0.0974, 0.1982), (0.0880, 0.2077)),
-        "prior_utilization": (0.128, 0.0, (0.1478, 0.1478), (0.1392, 0.1564)),
+        "age": (0.872, 0.032, (0.0974, 0.1982), (0.0879, 0.2079)),
+        "prior_utilization": (0.128, 0.0, (0.1478, 0.1478), (0.1390, 0.1566)),
     }
     for covariate, (cf_y, cf_d, bound_limits, ci_limits) in expected.items():
         record = fitted.sensitivity.benchmark(covariates=(covariate,))
