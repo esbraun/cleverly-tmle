@@ -197,10 +197,10 @@ def _sample(frame: pd.DataFrame, size: int = 150) -> pd.DataFrame:
 
 
 def test_the_audit_rule_is_the_package_interval(committed: tuple[str, pd.DataFrame]) -> None:
-    """``ci``, coverage and ``wald_test`` of the package agree with the audit on its records.
+    """The package agrees with the audit when using the normal reference.
 
     The audit recomputes its verdicts with :func:`~interval_audit.logit_interval`.  If the
-    package's interval of a bounded mean changed, this is where the two would part.
+    normal-reference interval of a bounded mean changed, this is where the two would part.
     """
     slug, frame = committed
     alpha = audit.record_for(slug).margins.alpha
@@ -416,14 +416,16 @@ def test_the_screen_finds_the_flip_that_forced_the_learned_rule_arms_rerun(
     assert mutated["flips"] == mutated["crossings"] == ""
 
 
+# At 7d33cb3871 the point study used identity-normal intervals. Keep only the historical
+# SE, coverage and truth endpoints for ey1 and the positive widened cells. Estimates,
+# truths and the absolute score are unchanged by the X151 variance correction.
+POINT_IDENTITY = IDENTITY_RUN_ROWS.with_name("option-stopping-point-identity.parquet")
+
+
 @pytest.mark.parametrize("slug", ["option-stopping-point", "option-stopping-ltmle"])
 def test_the_screen_margin_reproduces_the_committed_widened_coverage(slug: str) -> None:
-    """On a stopping-rule study the screen's margin is the one each committed interval carried.
-
-    Read on the identity scale, ``estimate +/- (z se + margin)`` reproduces every committed
-    ``covered`` of the bounded groups the screen reads. With the margin dropped, at least one
-    group's coverage moves, so the margin is not zero at the truth.
-    """
+    """Recover every identity-normal coverage flag and show the residual changes coverage."""
+    original = pd.read_parquet(POINT_IDENTITY) if slug == "option-stopping-point" else None
     record = audit.record_for(slug)
     assert audit._stopping_rule_study(record)
     z = float(stats.norm.ppf(1.0 - record.margins.alpha / 2.0))
@@ -432,11 +434,26 @@ def test_the_screen_margin_reproduces_the_committed_widened_coverage(slug: str) 
     for key, group, _ in audit._screen_groups(record, audit.bounded_heads()):
         if key.endswith(audit.WITNESS_SUFFIX):
             continue
+        if original is not None:
+            old = original.loc[original["key"] == key].set_index("replicate")
+            assert old.index.is_unique and len(old) == len(group)
+            old = old.loc[group["replicate"]]
+            if "residual" not in group:
+                group = group.assign(
+                    ci_lower=old["ci_lower"].to_numpy(),
+                    ci_upper=old["ci_upper"].to_numpy(),
+                    std_error=old["std_error"].to_numpy(),
+                )
+            # The residual is in units of the current SE. Recover its level value before
+            # combining it with the original normal half-width.
+            reference = old
+        else:
+            reference = group
         margin = audit._screen_margin(key, group, record.margins.alpha, stopping_rule=True)
         estimate = group["estimate"].to_numpy(dtype=float)
         truth = group["truth"].to_numpy(dtype=float)
-        half = z * group["std_error"].to_numpy(dtype=float)
-        committed = group["covered"].to_numpy(dtype=int)
+        half = z * reference["std_error"].to_numpy(dtype=float)
+        committed = reference["covered"].to_numpy(dtype=int)
         covered = (estimate - half - margin <= truth) & (truth <= estimate + half + margin)
         assert (covered.astype(int) == committed).all(), key
         if (margin > 0).any():
@@ -445,6 +462,45 @@ def test_the_screen_margin_reproduces_the_committed_widened_coverage(slug: str) 
             moved_without |= bool((plain.astype(int) != committed).any())
     assert widened_groups > 0
     assert moved_without
+
+
+def test_regenerated_point_stopping_intervals() -> None:
+    """Check current truth limits and the paired widening on each positive property cell."""
+    record = audit.record_for("option-stopping-point")
+    alpha = record.margins.alpha
+    properties = pd.read_parquet(record.artifacts / "property-replicates.parquet")
+    gains = {}
+    for key, group, kind in audit._screen_groups(record, audit.bounded_heads(), properties):
+        if key.endswith(audit.WITNESS_SUFFIX):
+            continue
+        margin = audit._screen_margin(key, group, alpha, stopping_rule=True)
+        if kind == "truth":
+            covered = group["truth"].between(group["ci_lower"], group["ci_upper"])
+            np.testing.assert_array_equal(covered, group["covered"])
+            if key == "binary/ey1":
+                low, high = audit.logit_interval(
+                    group["estimate"], group["std_error"], alpha=alpha, margin=margin
+                )
+                np.testing.assert_allclose(low, group["ci_lower"], atol=1e-12, rtol=0)
+                np.testing.assert_allclose(high, group["ci_upper"], atol=1e-12, rtol=0)
+            continue
+        # The property rows store neither the MOVER arm intervals nor the skew-t
+        # quantiles. Match the plain read of each fit instead of imposing a normal law.
+        plain_name = key.split("/")[1].removesuffix(audit.WIDENED_SUFFIX) + "__plain"
+        plain = properties.loc[properties["cell"] == plain_name].set_index("replicate")
+        assert plain.index.is_unique and len(plain) == len(group)
+        plain = plain.loc[group["replicate"]]
+        for column in ("truth", "estimate", "std_error", "residual"):
+            np.testing.assert_array_equal(group[column], plain[column])
+        expected_margin = (plain["residual"] * plain["std_error"]).abs()
+        np.testing.assert_array_equal(margin, expected_margin)
+        change = group["covered"].to_numpy() - plain["covered"].to_numpy()
+        assert (change >= 0).all()
+        assert (margin[change > 0] > 0).all()
+        gains[key] = int(change.sum())
+    assert len(gains) == 9
+    assert gains["residual_necessity/ln_ey1__widened"] == 2256
+    assert sum(gains.values()) == 2481
 
 
 def test_the_screen_margin_is_the_package_margin_on_the_logit_scale() -> None:

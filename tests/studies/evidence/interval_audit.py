@@ -151,7 +151,7 @@ def logit_interval(
 
 
 def logit_rejects(estimate: Any, std_error: Any, null: float, *, alpha: float = 0.05) -> Any:
-    """Whether the shipped test of a bounded mean rejects ``null``; a null on a bound always does."""
+    """Whether the normal-logit test rejects ``null``; a null on a bound always does."""
     p = np.asarray(estimate, dtype=float)
     if null <= 0.0 or null >= 1.0:
         return np.ones(len(p), dtype=bool)
@@ -259,7 +259,7 @@ def _property_records(record: StudyRecord, audit: Audit, withheld: set[Withheld]
 
 
 def build(record: StudyRecord, audit: Audit) -> pd.DataFrame:
-    """The audit records of one study, shipped columns included, in file order."""
+    """The audit records of one study, normal-logit columns included, in file order."""
     withheld = set(audit.scan()) if audit.scan is not None else set()
     parts = [
         frame
@@ -682,7 +682,7 @@ def _moved_verdicts(
     The study's ``summarize_properties`` judges each cell against what its own rule reads: the
     coverage floor, the calibration band or its lower end, a floor the study declares, or a
     comparison with another cell. It runs on the committed rows and on the rows with the
-    shipped interval's ``covered``, and a cell whose ``passed`` differs is a flip. It reads the
+    normal-logit interval's ``covered``, and a cell whose ``passed`` differs is a flip. It reads the
     rows of ``families`` alone, or every row when a family's rule needs another family.
     """
     summarize = record.properties().summarize_properties
@@ -740,13 +740,14 @@ def _stopping_rule_study(record: StudyRecord) -> bool:
 
 
 def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -> Any:
-    """The remaining-score margin each committed row's interval carried, on the level scale.
+    """Extra half-width beyond the normal reference, in level units.
 
-    A stopping-rule study's property row carries the residual in standard errors, and its
-    widened cell reads ``|residual| * se``. Its truth row carries the identity-scale interval,
-    whose half-width beyond ``z * se`` is the margin; it is set to zero below ``1e-9 * se``,
-    where it is roundoff. Every other row carried none: an identity half-width beyond
-    ``z * se`` there is a t or cluster reference, which the screen does not model.
+    Widened property rows record the residual in standard errors. Truth rows record only
+    the endpoints. For the point study's binary mean, recover the width on the logit scale
+    before converting to level units. It includes both the t quantile increment and the
+    stopping margin. Other truth candidates use the average of the two level half-widths,
+    which recovers the stopping margin for an identity-normal interval. Ignore roundoff
+    below ``1e-9 * se``. Studies without a stopping rule use no margin in this screen.
     """
     se = group["std_error"].to_numpy(dtype=float)
     if not stopping_rule:
@@ -758,9 +759,14 @@ def _screen_margin(key: str, group: Any, alpha: float, *, stopping_rule: bool) -
     if {"ci_lower", "ci_upper", "inference_scale"} <= set(group.columns) and (
         group["inference_scale"] == "identity"
     ).all():
-        half = (
-            group["ci_upper"].to_numpy(dtype=float) - group["ci_lower"].to_numpy(dtype=float)
-        ) / 2
+        lower = group["ci_lower"].to_numpy(dtype=float)
+        upper = group["ci_upper"].to_numpy(dtype=float)
+        half = (upper - lower) / 2
+        if ((lower > 0) & (upper < 1)).all():
+            # inference_scale names the estimate's reporting scale, not the interval map.
+            p = group["estimate"].to_numpy(dtype=float)
+            if np.allclose((logit(lower) + logit(upper)) / 2, logit(p), atol=1e-12, rtol=0):
+                half = (logit(upper) - logit(lower)) / 2 * p * (1 - p)
         extra = half - stats.norm.ppf(1.0 - alpha / 2.0) * se
         return np.where(extra > 1e-9 * se, extra, 0.0)
     return np.zeros_like(se)
@@ -816,7 +822,7 @@ def screen_row(
     is a crossing when its exact interval crosses the coverage floor or the calibration band's
     lower end, or enters or leaves the band (:func:`_crosses`). The families with a crossing are
     then judged by the study's own ``summarize_properties`` with every moved group carrying the
-    shipped ``covered``, and each cell whose ``passed`` changes is a flip
+    normal-logit ``covered``, and each cell whose ``passed`` changes is a flip
     (:func:`_moved_verdicts`). A crossing that is not a flip is a cell whose verdict does not
     move. Every audited flip is audited, and every other flip needs a reason in
     :data:`SCREEN_REASONS`.
