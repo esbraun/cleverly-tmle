@@ -12,7 +12,7 @@ under 0.01, so the input of cell :math:`j` is its single-draw reading :math:`y_j
 the paired repeated-minus-single shift :math:`d_j` where that shift is resolved.
 
 - *Gate frames.*  The first :data:`GATE_PILOT` replicates of the gate's ``pd_known`` scene
-  (``tests/canonical/adaptive_iptw/property-replicates.parquet``).  The design was fixed on
+  (archived from ``7d33cb3871`` before X151 changed the standard errors).  The design was fixed on
   those 2,000 replicates, so the procedure reads exactly them.
 - *Fresh frames.*  Frame ``r`` is ``draw_frame("pd", 2000, stream_seed(STUDY, "pilot",
   "pd_repeats", r))`` with this study's record, so no frame repeats a gate frame or a study
@@ -98,7 +98,10 @@ DUPLICATE_TARGET: Final[float] = 0.95
 #: The tau grid of the duplicate check: the 80% upper bound under the correlated noise.
 TAU_GRID: Final[np.ndarray] = np.arange(0.0, 0.1, 0.0025)
 
-GATE_REPLICATES = gate.STUDY.artifacts / "property-replicates.parquet"
+# interval_calibration and simultaneous_coverage from
+# tests/canonical/adaptive_iptw/property-replicates.parquet
+# at 7d33cb3871, positive roles and replicate < 2000, before X151 changed inference.
+GATE_REPLICATES = Path(__file__).with_name("adaptive_iptw_gate_pilot.parquet")
 SIZING_REPLICATES = STUDY.artifacts / "sizing-replicates.parquet"
 #: The estimate columns of a sizing row; the gate's convergence columns follow them.
 ESTIMATE_COLUMNS: Final[tuple[str, ...]] = ("estimate", "std_error", "covered")
