@@ -18,8 +18,10 @@ and the outcome logit with :math:`0.5V + 0.8aV`. The fit reads :math:`(W_1, W_2,
 ``ey0``, ``ey1`` and the ATT from one fit per draw; 6, 8, 10, 12, 15 and 20 clusters;
 :data:`REPLICATES` disjoint draws per cell. The gating cells are the ATE at or above its family
 floor (6) and ``ey0``, ``ey1`` at or above the arm-mean floor (10) (:data:`GATED_FLOORS`):
-48 plus 64, 112 cells. A draw covers when the shown interval, the estimate's own standard error
-on its own ``reference_df``, contains the exact truth; a withheld interval misses.
+48 plus 64, 112 cells. A draw covers when the shown interval contains the exact truth.
+A withheld interval misses. The original record used the design reference. The current fit
+can cap its degrees of freedom for arm leverage, so the harness reads the reported interval
+and records both the design and effective degrees of freedom.
 
 **Readings** (:func:`readings`). Per gating cell the exact one-sided p-value of coverage at least
 0.90, :math:`P\{\mathrm{Bin}(R, 0.90) \le \text{hits}\}`, the 99% Clopper-Pearson upper-end
@@ -348,7 +350,8 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
             centring = treated if name == "att" else None
             sandwich = cluster_sandwich_se(np.asarray(estimate.influence_curve), cluster, centring)
             oracle_se = cluster_sandwich_se(oracle[name], cluster, centring)
-            reduced_df = df - CLUSTER_TERMS
+            # Diagnostic (v) keeps its declared nominal J - 2 - p_c reference.
+            reduced_df = clusters - 2 - CLUSTER_TERMS
             rows.append(
                 {
                     **base,
@@ -361,9 +364,10 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
                     "truth": truth[name],
                     "std_error": se,
                     "reference_df": df,
+                    "effective_df": estimate.effective_df,
                     "trigger": trigger,
                     "status": str(estimate.inference),
-                    "covered": bool(shown and abs(psi - truth[name]) <= t_critical(df) * se),
+                    "covered": bool(shown and estimate.ci[0] <= truth[name] <= estimate.ci[1]),
                     "covered_reduced_df": bool(
                         shown
                         and reduced_df >= 1

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit
+from scipy.stats import t
 
 from tests.studies import clustered_unequal_laws as laws
 from tests.studies import few_cluster_confirm as confirm
@@ -283,6 +284,19 @@ def test_the_recomputed_sandwich_equals_the_package_se_before_arm_leverage(
     raw_se = kept["std_error"] / np.sqrt(kept["variance_multiplier"])
     np.testing.assert_allclose(kept["sandwich_se"], raw_se, rtol=1e-10, atol=0)
     assert confirm.defect(smoke_rows).empty
+
+
+def test_coverage_reads_the_effective_reference_and_keeps_the_nominal_diagnostic(
+    smoke_rows: pd.DataFrame,
+) -> None:
+    rows = smoke_rows.loc[~smoke_rows["lost"]]
+    shown = rows["trigger"] == ""
+    assert (shown & (rows["effective_df"] < rows["reference_df"])).any()
+    gap = (rows["psi"] - rows["truth"]).abs()
+    critical = t.ppf(0.975, rows["effective_df"])
+    diagnostic = t.ppf(0.975, rows["clusters"] - 2 - confirm.CLUSTER_TERMS)
+    assert (rows["covered"] == (shown & (gap <= critical * rows["std_error"]))).all()
+    assert (rows["covered_reduced_df"] == (shown & (gap <= diagnostic * rows["std_error"]))).all()
 
 
 def test_a_sandwich_that_drops_one_cluster_s_sum_fails() -> None:
