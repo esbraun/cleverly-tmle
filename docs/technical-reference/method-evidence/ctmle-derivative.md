@@ -74,7 +74,9 @@ moved. On `binary_declared_pair` the `cleverly` row covered 741 of 800 fits, one
 the identity interval, and the lower end of its 99% coverage interval fell from 0.9006 to 0.8992,
 under the 0.90 floor. R `ctmle` read the same estimates under its identity interval and covered
 742, which passed. One fit at the boundary of both intervals decided the cell, at an SE ratio of
-0.93, so that red was chance on one draw set, not a defect of MOVER. The X151 regeneration re-ran
+0.93, so that red was chance on one draw set, not a defect of MOVER.
+
+The X151 regeneration re-ran
 the study under the effective-cluster and arm-leverage interval changes. The `cleverly` row now
 covers 743 of 800 fits at an SE ratio of 0.9365 and passes.
 

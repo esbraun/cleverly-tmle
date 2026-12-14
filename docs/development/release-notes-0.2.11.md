@@ -155,7 +155,7 @@ every result family.
 
 ## Fixed
 
-These fixes come from the release audit (roadmap X145-X183).
+These fixes come from the release audit of the shipped methods.
 
 - Support labels: a fit now reads `experimental` when its targeting left score equations unsolved
   ([#1072](https://github.com/esbraun/cleverly-tmle/pull/1072),

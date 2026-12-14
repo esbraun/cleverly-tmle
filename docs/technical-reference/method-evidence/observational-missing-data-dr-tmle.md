@@ -196,7 +196,9 @@ three-arm scenario. `tests/unit/test_composite_high_arm_reading.py` recomputes t
 The power cell runs at n = 1,000, not at the plan's n = 500. At n = 500 the planned power of the
 two-sided test is 0.738, and at n = 1,000 it is 0.957. The design of the band cells is in
 `tests/unit/test_simultaneous_cell_design.py`: pointwise joint coverage 0.8832, 0.8835 and 0.8220,
-and control power 1.0 at 2,400 replications. The study fixes `n_multiplier=1_000` by design, so
+and control power 1.0 at 2,400 replications.
+
+The study fixes `n_multiplier=1_000` by design, so
 its bands measure the Mammen multiplier on the logit scale at 1,000 draws rather than the default
 10,000. When the default band moved from the Rademacher multiplier on the identity scale, a
 targeted rerun of the band fits alone missed the replay rule (tolerance 1e-9): one estimate of the
