@@ -308,7 +308,7 @@ These fixes come from the release audit of the shipped methods.
   ([#1011](https://github.com/esbraun/cleverly-tmle/pull/1011),
   [#1058](https://github.com/esbraun/cleverly-tmle/pull/1058),
   [#1121](https://github.com/esbraun/cleverly-tmle/pull/1121),
-  [#1129](https://github.com/esbraun/cleverly-tmle/pull/1129)))
+  [#1129](https://github.com/esbraun/cleverly-tmle/pull/1129))
 - `RefutationCheckpoint` can now resume the default tests draw by draw. The report
   identifies the z statistic obtained by inverting an interval.
   ([#1136](https://github.com/esbraun/cleverly-tmle/pull/1136))
