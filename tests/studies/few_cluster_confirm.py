@@ -37,7 +37,7 @@ against the oracle SE and the empirical SD; (iii) stacked against in-sample on t
 
 **Defect** (:func:`defect`). The cluster sandwich recomputed from the stored influence curve
 (:func:`cluster_sandwich_se`, independent of :mod:`cleverly.inference.cluster`) differing from
-the package SE beyond :data:`DEFECT_RTOL` relative on any row. The plan's second criterion, a
+the package SE before arm leverage scaling beyond :data:`DEFECT_RTOL` relative on any row. The plan's second criterion, a
 refit with the true nuisances reproducing the oracle estimate and SE to ``1e-8``, is not computed:
 at the true nuisances the targeting step still solves its score equation with a nonzero
 fluctuation, so the refit's estimate differs from the oracle one-step by :math:`O_p(1/n)` and the
@@ -335,6 +335,13 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
             estimate = result[name]
             psi = float(estimate.psi)
             se = float(estimate.plugin_std_error)
+            # X151-F5 scales variance. Compare the raw sandwich independently of that
+            # finite-sample correction, retaining the shipped SE and df for coverage.
+            leverage = estimate.leverage
+            multiplier = (
+                1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+            )
+            raw_se = se / math.sqrt(multiplier)
             df = float(estimate.reference_df) if estimate.reference_df is not None else math.inf
             trigger = floor.trigger_of(estimate)
             shown = trigger == ""
@@ -367,7 +374,8 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
                         abs(psi - truth[name]) <= t_critical(clusters - 2) * oracle_se
                     ),
                     "sandwich_se": sandwich,
-                    "sandwich_gap": abs(sandwich - se) / se if se > 0 else math.nan,
+                    "variance_multiplier": multiplier,
+                    "sandwich_gap": abs(sandwich - raw_se) / raw_se if raw_se > 0 else math.nan,
                     "fit_seconds": seconds,
                 }
             )
@@ -487,7 +495,7 @@ def verdict(table: pd.DataFrame) -> str:
 
 
 def defect(rows: pd.DataFrame) -> pd.DataFrame:
-    """The rows whose recomputed cluster sandwich differs from the package SE beyond tolerance."""
+    """The rows whose recomputed cluster sandwich differs from the package SE before arm leverage scaling beyond tolerance."""
     kept = rows[~rows["lost"].astype(bool)]
     return kept[kept["sandwich_gap"] > DEFECT_RTOL]
 

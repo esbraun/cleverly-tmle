@@ -273,11 +273,15 @@ def smoke_rows() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def test_the_recomputed_sandwich_equals_the_package_se(smoke_rows: pd.DataFrame) -> None:
+def test_the_recomputed_sandwich_equals_the_package_se_before_arm_leverage(
+    smoke_rows: pd.DataFrame,
+) -> None:
     kept = smoke_rows[~smoke_rows["lost"]]
     assert set(kept["fit"]) == set(confirm.FITS)
     assert (kept.groupby("fit").size() == 20 * len(confirm.ESTIMANDS)).all()
-    np.testing.assert_allclose(kept["sandwich_se"], kept["std_error"], rtol=1e-10, atol=0)
+    assert (kept["variance_multiplier"] > 1).any()
+    raw_se = kept["std_error"] / np.sqrt(kept["variance_multiplier"])
+    np.testing.assert_allclose(kept["sandwich_se"], raw_se, rtol=1e-10, atol=0)
     assert confirm.defect(smoke_rows).empty
 
 
@@ -287,7 +291,8 @@ def test_a_sandwich_that_drops_one_cluster_s_sum_fails() -> None:
     estimate = result["ate"]
     curve = np.asarray(estimate.influence_curve)
     cluster = frame["cluster"].to_numpy()
-    se = float(estimate.plugin_std_error)
+    assert estimate.leverage is not None and estimate.leverage.scales_variance
+    se = float(estimate.plugin_std_error) / np.sqrt(estimate.leverage.multiplier)
     assert confirm.cluster_sandwich_se(curve, cluster) == pytest.approx(se, rel=1e-10)
     dropped = np.where(cluster == 0, 0.0, curve)
     mutated = confirm.cluster_sandwich_se(dropped, cluster)
