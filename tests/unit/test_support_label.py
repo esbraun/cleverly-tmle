@@ -289,7 +289,10 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
             assert value == golden[key], key
 
 
+@pytest.mark.usefixtures("without_arm_leverage")
 class TestAGoldenCopy:
+    """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
+
     def test_a_supported_fit_is_unmarked(self) -> None:
         result = golden_fit("canonical")
         golden = GOLDEN["canonical"]
@@ -718,6 +721,7 @@ class TestRepeats:
 class TestADerivedEstimate:
     """M5: a ratio takes the combination of its parents' labels."""
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_ratio_of_a_supported_fit_is_supported(self) -> None:
         frame = make_binary_outcome(n=300, seed=2)[0]
         result = (

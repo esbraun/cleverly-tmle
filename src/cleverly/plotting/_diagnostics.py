@@ -1703,7 +1703,9 @@ def _concentration(
     influence values are summed within each cluster first (the unit that carries the
     variance on a clustered fit). The values are centred at their mean, as
     :func:`~cleverly.inference.influence_variance` centres them, so the shares partition
-    the numerator of the reported variance.
+    the numerator of the reported variance on rows or on clusters of equal centring mass. At
+    unequal masses that function reads leveraged cluster sums, and the shares here are those
+    of the de-meaned sums.
 
     Returns the fraction of units taken (``0, 1/m, ..., 1``, largest squared value first),
     the share of the sum of squares those units carry, ``"rows"`` or ``"clusters"``, the
@@ -1768,17 +1770,43 @@ def _line_points(
     return np.unique(np.concatenate([spread, [0, top, count]]))
 
 
-def _variance_gap(estimate: Any, result: Any, total: float, units: int, rows: int) -> str | None:
+def _leverage_multiplier(estimate: Any) -> float:
+    """The arm leverage multiplier ``estimate``'s variance takes, or 1 when it takes none."""
+    record = getattr(estimate, "leverage", None)
+    if record is None or not record.scales_variance:
+        return 1.0
+    return float(record.multiplier)
+
+
+def _leverage_line(estimate: Any) -> str | None:
+    """The note that the reported variance is the curve's times the arm leverage multiplier."""
+    multiplier = _leverage_multiplier(estimate)
+    if multiplier == 1.0:
+        return None
+    return (
+        f"The reported variance is this curve's times {multiplier:.3g}, the arm leverage "
+        "multiplier, which allows for the leverage of the rows that carry an arm's "
+        "inverse-propensity weight."
+    )
+
+
+def _variance_gap(
+    estimate: Any, result: Any, total: float, units: int, rows: int, cluster: Any = None
+) -> str | None:
     """The note that the reported variance is not this curve's, or ``None`` when it is.
 
     The curve implies ``total / ((m - 1) n)`` on ``m = n`` rows, or ``m total / ((m - 1) n^2)``
-    on ``m`` clusters, as :func:`~cleverly.inference.influence_variance` computes it. Under
+    on ``m`` clusters of equal centring mass, as :func:`~cleverly.inference.influence_variance`
+    computes it. At unequal masses that function reads the leveraged cluster sums instead, so
+    the clustered curve is also compared with its value there, on unit centring and on the
+    fit's row weights. Under
     the ``second_moment`` rule it implies ``mean(IC**2) / n`` instead, so a centred curve
-    gets no note for that divisor alone. A fit whose reported variance differs from the
-    curve's, beyond rounding, gets a note naming the rule the estimate records, or a plain
-    one when it records none.
+    gets no note for that divisor alone. An estimate under the arm leverage correction is
+    compared on its variance before the multiplier, which :func:`_leverage_line` names. A fit
+    whose reported variance differs from the curve's, beyond rounding, gets a note naming the
+    rule the estimate records, or a plain one when it records none.
     """
-    reported = float(getattr(estimate, "variance", float("nan")))
+    reported = float(getattr(estimate, "variance", float("nan"))) / _leverage_multiplier(estimate)
     if not math.isfinite(reported) or units < 2:
         return None
     rule = str(getattr(estimate, "covariance_rule", "centered"))
@@ -1788,6 +1816,19 @@ def _variance_gap(estimate: Any, result: Any, total: float, units: int, rows: in
         implied = units * total / ((units - 1) * float(rows) ** 2)
     if math.isclose(implied, reported, rel_tol=1e-6, abs_tol=0.0):
         return None
+    if cluster is not None and units != rows:
+        from ..inference import influence_variance
+
+        curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+        data = getattr(result, "data", None)
+        weights = data.weights if getattr(data, "is_weighted", False) else None
+        for centring in (None, weights) if weights is not None else (None,):
+            try:
+                leveraged = influence_variance(curve, np.asarray(cluster), centring=centring)
+            except ValueError:
+                continue
+            if math.isclose(leveraged, reported, rel_tol=1e-6, abs_tol=0.0):
+                return None
     if rule == "second_moment" and units == rows:
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
         raw = float(np.mean(np.square(curve)) / rows)
@@ -2077,8 +2118,13 @@ def influence(
             "(cluster_variance='jackknife'), which refits every model once per cluster, so "
             "this curve is not the reported variance."
         )
+    leverage = _leverage_line(estimate)
+    if leverage is not None:
+        found.append(leverage)
     if not any("not the reported variance" in line for line in found):
-        reason = _variance_gap(estimate, result, total, count, np.size(estimate.influence_curve))
+        reason = _variance_gap(
+            estimate, result, total, count, np.size(estimate.influence_curve), cluster
+        )
         if reason is not None:
             found.append(reason)
     if str(estimate.scale) == "ratio":

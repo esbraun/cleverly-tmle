@@ -41,23 +41,23 @@ full-method comparator.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law | `atc` | average effect on the untreated | `cleverly` repeated stacked CV-TMLE | -0.0017 to 0.0039 | 0.9487 | 1.0148 | pass |
-| binary-outcome law | `ate` | average treatment effect | `cleverly` repeated stacked CV-TMLE | -0.0015 to 0.0040 | 0.9563 | 1.0114 | pass |
-| binary-outcome law | `att` | average effect on the treated | `cleverly` repeated stacked CV-TMLE | -0.0014 to 0.0043 | 0.9587 | 1.0146 | pass |
-| binary-outcome law | `ey0` | counterfactual mean under no treatment | `cleverly` repeated stacked CV-TMLE | -0.0027 to 0.0014 | 0.9487 | 0.9929 | pass |
-| binary-outcome law | `ey1` | counterfactual mean under treatment | `cleverly` repeated stacked CV-TMLE | -0.0013 to 0.0026 | 0.9500 | 1.0239 | pass |
+| binary-outcome law | `atc` | average effect on the untreated | `cleverly` repeated stacked CV-TMLE | -0.0017 to 0.0039 | 0.9525 | 1.0230 | pass |
+| binary-outcome law | `ate` | average treatment effect | `cleverly` repeated stacked CV-TMLE | -0.0015 to 0.0040 | 0.9563 | 1.0151 | pass |
+| binary-outcome law | `att` | average effect on the treated | `cleverly` repeated stacked CV-TMLE | -0.0014 to 0.0043 | 0.9600 | 1.0224 | pass |
+| binary-outcome law | `ey0` | counterfactual mean under no treatment | `cleverly` repeated stacked CV-TMLE | -0.0027 to 0.0014 | 0.9537 | 0.9962 | pass |
+| binary-outcome law | `ey1` | counterfactual mean under treatment | `cleverly` repeated stacked CV-TMLE | -0.0013 to 0.0026 | 0.9525 | 1.0273 | pass |
 | binary-outcome law | `ey_obs` | observed outcome mean under the natural course | `cleverly` repeated stacked CV-TMLE | -0.0014 to 0.0016 | 0.9387 | 0.9705 | pass |
-| binary-outcome law | `or` | marginal odds ratio, reported on the log scale | `cleverly` repeated stacked CV-TMLE | -0.0045 to 0.0183 | 0.9550 | 1.0113 | pass |
-| binary-outcome law | `paf` | population attributable fraction | `cleverly` repeated stacked CV-TMLE | -0.0014 to 0.0048 | 0.9513 | 1.0104 | pass |
-| binary-outcome law | `par` | population attributable risk | `cleverly` repeated stacked CV-TMLE | -0.000726 to 0.0022 | 0.9563 | 1.0122 | pass |
-| binary-outcome law | `rr` | marginal risk ratio, reported on the log scale | `cleverly` repeated stacked CV-TMLE | -0.0024 to 0.0101 | 0.9537 | 1.0042 | pass |
-| bounded continuous-outcome law with effect modification | `atc` | average effect on the untreated | `cleverly` repeated stacked CV-TMLE | -0.000375 to 0.000887 | 0.9563 | 1.0197 | pass |
-| bounded continuous-outcome law with effect modification | `ate` | average treatment effect | `cleverly` repeated stacked CV-TMLE | -0.000364 to 0.000816 | 0.9650 | 1.0336 | pass |
-| bounded continuous-outcome law with effect modification | `att` | average effect on the treated | `cleverly` repeated stacked CV-TMLE | -0.000340 to 0.000925 | 0.9487 | 1.0099 | pass |
-| bounded continuous-outcome law with effect modification | `ey0` | counterfactual mean under no treatment | `cleverly` repeated stacked CV-TMLE | -0.000855 to 0.000482 | 0.9375 | 0.9590 | pass |
-| bounded continuous-outcome law with effect modification | `ey1` | counterfactual mean under treatment | `cleverly` repeated stacked CV-TMLE | -0.000701 to 0.000783 | 0.9550 | 1.0164 | pass |
-| bounded continuous-outcome law with effect modification | `ey_obs` | observed outcome mean under the natural course | `cleverly` repeated stacked CV-TMLE | -0.000874 to 0.000607 | 0.9337 | 0.9607 | pass |
-| bounded continuous-outcome law with effect modification | `par` | population attributable risk | `cleverly` repeated stacked CV-TMLE | -0.000356 to 0.000462 | 0.9550 | 0.9985 | pass |
+| binary-outcome law | `or` | marginal odds ratio, reported on the log scale | `cleverly` repeated stacked CV-TMLE | -0.0045 to 0.0183 | 0.9563 | 1.0150 | pass |
+| binary-outcome law | `paf` | population attributable fraction | `cleverly` repeated stacked CV-TMLE | -0.0014 to 0.0048 | 0.9537 | 1.0138 | pass |
+| binary-outcome law | `par` | population attributable risk | `cleverly` repeated stacked CV-TMLE | -0.000726 to 0.0022 | 0.9587 | 1.0156 | pass |
+| binary-outcome law | `rr` | marginal risk ratio, reported on the log scale | `cleverly` repeated stacked CV-TMLE | -0.0024 to 0.0101 | 0.9563 | 1.0079 | pass |
+| bounded continuous-outcome law with effect modification | `atc` | average effect on the untreated | `cleverly` repeated stacked CV-TMLE | -0.000375 to 0.000887 | 0.9613 | 1.0337 | pass |
+| bounded continuous-outcome law with effect modification | `ate` | average treatment effect | `cleverly` repeated stacked CV-TMLE | -0.000364 to 0.000816 | 0.9663 | 1.0397 | pass |
+| bounded continuous-outcome law with effect modification | `att` | average effect on the treated | `cleverly` repeated stacked CV-TMLE | -0.000340 to 0.000925 | 0.9550 | 1.0242 | pass |
+| bounded continuous-outcome law with effect modification | `ey0` | counterfactual mean under no treatment | `cleverly` repeated stacked CV-TMLE | -0.000855 to 0.000482 | 0.9375 | 0.9637 | pass |
+| bounded continuous-outcome law with effect modification | `ey1` | counterfactual mean under treatment | `cleverly` repeated stacked CV-TMLE | -0.000701 to 0.000783 | 0.9600 | 1.0214 | pass |
+| bounded continuous-outcome law with effect modification | `ey_obs` | observed outcome mean under the natural course | `cleverly` repeated stacked CV-TMLE | -0.000874 to 0.000607 | 0.9350 | 0.9607 | pass |
+| bounded continuous-outcome law with effect modification | `par` | population attributable risk | `cleverly` repeated stacked CV-TMLE | -0.000356 to 0.000462 | 0.9563 | 1.0034 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -97,20 +97,20 @@ The control resamples with a stream of its own. The three rows share one verdict
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `double_robustness` | `both_correct` | positive | both the outcome regression and the treatment mechanism are correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000589 to 0.0011, margin 0.0029, SE ratio 0.9687 | pass |
-| `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias -0.0359 to -0.0335, margin 0.0040, SE ratio 1.0162 | pass |
-| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000840 to 0.000728, margin 0.0026, SE ratio 1.0531 | pass |
-| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000818 to 0.000668, margin 0.0025, SE ratio 0.9704 | pass |
-| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9351 to 0.9589, SE ratio 0.9678 to 1.0431 | pass |
+| `double_robustness` | `both_correct` | positive | both the outcome regression and the treatment mechanism are correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000589 to 0.0011, margin 0.0029, SE ratio 0.9787 | pass |
+| `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias -0.0359 to -0.0335, margin 0.0040, SE ratio 1.0224 | pass |
+| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000840 to 0.000728, margin 0.0026, SE ratio 1.0596 | pass |
+| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000818 to 0.000668, margin 0.0025, SE ratio 0.9740 | pass |
+| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9360 to 0.9597, SE ratio 0.9690 to 1.0444 | pass |
 | `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 1, 0.9868 to 1 | pass |
 | `repeat_stability` | `one_repeat` | positive | the ATE from each repeated fit's first actual fold draw, alone on the same fixed sample; the base of both spread ratios | the pair's verdict: the spread of the median over this spread stays under the declared boundary | spread ratio 0.6349, 0.5643 to 0.7150, boundary 1 | pass |
 | `repeat_stability` | `second_draw_control` | control | the ATE from each repeated fit's second actual fold draw, alone | the spread of an independent single draw over the first draw's spread must not fall below the declared boundary (no reduction exists to read) | spread ratio 0.9910, 0.8605 to 1.1366, boundary 1, reached by the upper endpoint | pass |
 | `repeat_stability` | `three_repeats` | positive | the median ATE over three fold draws across labelled base seeds | the paired spread-ratio upper endpoint must fall below the declared boundary | spread ratio 0.6349, 0.5643 to 0.7150, boundary 1 | pass |
-| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000054, coverage 0.9107 to 0.9565, SE ratio 0.9692 | pass |
-| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.000305, coverage 0.9401 to 0.9767, SE ratio 1.0212 | pass |
-| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000055, coverage 0.9223 to 0.9647, SE ratio 1.0001 | pass |
+| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000054, coverage 0.9136 to 0.9585, SE ratio 0.9704 | pass |
+| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.000305, coverage 0.9447 to 0.9796, SE ratio 1.0273 | pass |
+| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000055, coverage 0.9223 to 0.9647, SE ratio 1.0004 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5356 to -0.4707 | pass |
-| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5113 to -0.5089 | pass |
+| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5134 to -0.5109 | pass |
 | `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0425, 0.0208 to 0.0757 | pass |
 <!-- /generated -->
 
@@ -138,10 +138,10 @@ from the committed results and checked at the precision printed.
 | `property_cells_total` | 15 | repeated-sampling property cells |
 | `property_cells_passed` | 15 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.0557 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9337 | lowest measured primary-study coverage |
-| `min_coverage_ci_lower` | 0.9078 | lowest exact 99% primary coverage endpoint |
-| `min_se_ratio_ci_lower` | 0.8960 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.1009 | highest bootstrap primary SE-ratio endpoint |
+| `min_coverage` | 0.9350 | lowest measured primary-study coverage |
+| `min_coverage_ci_lower` | 0.9092 | lowest exact 99% primary coverage endpoint |
+| `min_se_ratio_ci_lower` | 0.9003 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.1090 | highest bootstrap primary SE-ratio endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the estimator's own intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |

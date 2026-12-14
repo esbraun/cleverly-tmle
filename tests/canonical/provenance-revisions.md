@@ -1518,6 +1518,103 @@ the rows keeps the study's verdict on what the differential perturbs, as its rul
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
 
+## The joint-coverage control statistic and the CV-variance preflight (X151 F1+F5 regen, 2026-12-11)
+
+Two study-harness edits followed the arm leverage correction (X151 F5), which gives a sparse
+arm's pointwise interval a Student t reference at the capped df and scales its variance.
+
+- `tests/studies/evidence/simultaneous.py`: a `<label>__pointwise_joint_control` row recorded
+  the raw standardized deviation against the normal critical value, while `covered` reads the
+  interval, which now reads `t_df`. A statistic between `z` and `t_df` tripped the row's
+  consistency assertion. The statistic of a symmetric t-reference interval is now mapped through
+  its own t tail to the normal scale (`_normal_equivalent`), as the `mover` and `skew_t` rows
+  already were. `covered`, and with it every control verdict, is unchanged. The recorded
+  statistic (the row's `estimate` column) moves on t-reference estimates only: records written
+  at cleverly-tmle 9029c60e carry the raw value, later ones the mapped value.
+- `tests/studies/cvtmle_properties.py`: the fold-evaluated preflight compared the reported
+  variance with the bare cross-validated variance. Under a leverage correction that scales the
+  variance, the expected value is now that variance times the correction's multiplier. The check
+  runs before any replicate and writes nothing.
+- `tests/studies/stratified_tmle_properties.py`: the `stratum_targeting_necessity` control read
+  `result[name].std_error`, which raises on a replicate whose stratum holds a constant arm
+  (`constant_arm_cell_plugin`; replicate 829 in stratum 2). It now takes the paired positive row's
+  reported standard error (`reported_inference`), which is the same number whenever inference is
+  shown and the plug-in diagnostic on the withheld row. The family gates on targeting displacement
+  alone, so no verdict reads the value it changes.
+
+## The t-band reading of a band skipped over a constant arm cell (X151 F1+F5 regen, 2026-12-12)
+
+`tests/studies/evidence/simultaneous.py`, `t_band_rows`: the band-t-reference study already gives
+every band row the not-covered sentinel when the row module finds a constant arm cell in the
+replicate (plan 2.5), whatever band the fit shows. When the package instead skips its band over
+that cell (an estimate with status `constant_arm_cell_plugin`, `skipped_band_members`), the
+function raised "reported no simultaneous band" (crossfit_strata replicates 1395 and 5506,
+`V=2|A=1`, runner S2R at cleverly-tmle aba633e7cc). It now writes the same sentinel rows, as
+`joint_coverage_rows` already did, and still raises when the package skips a band the row
+module's copy does not find. No row's `covered` changes from what the study's rule assigns; no
+cell, seed or fit moved.
+
+## The pointwise control's statistic when an interval is not reported (X151 F1+F5 regen, 2026-12-12)
+
+`tests/studies/evidence/simultaneous.py`, `_pointwise_reading`: when an estimate in the family
+reports no plug-in interval (a constant arm cell under F5's `constant_arm_cell_plugin`, or an
+estimate on its bound), the pointwise joint control was already a miss, but its statistic was
+`inf`. The replication harness drops a row with a non-finite estimate as a lost replicate, so
+runner S2R2 (cleverly-tmle 2198ab0f6d) lost crossfit_strata replicates 1395 and 5506 instead of
+counting them as the misses the study's rule (plan 2.5) assigns. The statistic is now the
+refused-band sentinel `pointwise critical + REFUSED_MARGIN`, finite and above the critical value,
+in all three readers (`joint_coverage_rows`, `scale_coverage_rows`, `t_band_rows`). No row's
+`covered` changes; only a replicate that was lost becomes a counted miss. Records committed
+before this change that lost a replicate this way (npcausal_stratified_incremental replicate 398,
+within its failure bound) keep their recorded accounting until their next regeneration.
+
+## The few-cluster harnesses' reference_df check reads the effective-cluster rule (X151 F1+F5 regen, 2026-12-12)
+
+Seven study harnesses (`few_cluster_floor_ltmle`, `few_cluster_arm_means_ltmle`,
+`few_cluster_floor_tmle`, `few_cluster_fold_variance`, `few_cluster_crossfit_properties`,
+`clustered_unequal_properties`, `clustered_few_cluster_properties`) asserted that every clustered
+estimate reports exactly `J - 2` (or `J - V`) degrees of freedom. X151 F1 made the reference read
+`max(K_df - 2, 1)` from the estimate's own effective cluster count, which lies below `J - 2` at
+unequal cluster sizes, so runner F stopped on `reference_df 1.2144, not J - 2`
+(few_cluster_floor_ltmle, unequal40, J = 4). The check is now `tests.studies.evidence.properties.within_cluster_df`:
+the df lies in `[1, J - 2]` (or `[1, J - V]`), and the normal reference still stops the run. It
+changes no row a completed run wrote; it only lets the runs complete. Records regenerated before
+this change ran harnesses where every checked draw passed the old equality.
+
+## A full run pairs re-drawn reference inputs when its fit hands over no samples (X151 F1+F5 regen, 2026-12-13)
+
+`tests/canonical/regenerate.py`: a declared full run of a compared study whose `draw_and_fit`
+returns only rows (`two_phase_tmle`, whose `txshift` reference was registered by a separate
+reference-only run) took the single-sample reference path and stopped on a missing
+`samples.csv.gz` after its Python phase (local queue, two_phase_tmle-r4 at daf64b25). Such a run now
+re-draws the paired prefix with the study's `reference_sample` hook, exactly as `--reference-only`
+does, and runs the reference per scenario. A study whose fit hands over samples keeps its
+single-sample path. A run below the declared count (a smoke) also cuts each declared paired
+prefix to its replicate count, which the record's validation refused before
+(`a reference prefix must be an integer in [2, 2]`). No committed row changes: both cases
+stopped before writing anything.
+
+## Three property harnesses accept F5-labelled and F1-withheld draws (X151 F1+F5 regen, 2026-12-13)
+
+Runner S3R stopped three property runs at 7b31d2e0b3 on harness checks that predate X151:
+
+- `tests/studies/refuter_sampled_properties.py`: `cell_configurations` required every trial of a
+  cell to report one fit configuration. X151 F5 labels a draw with a sparse treatment arm
+  `sparse_arm_plugin` (2 of 1,000 I1-F trials), so the cell reported two
+  (`I1-F fitted 2 configurations`). A labelled trial is now checked against the unlabelled
+  trials' other axes and set aside from the one-configuration check; a cell whose every trial is
+  labelled still stops the run.
+- `tests/studies/few_cluster_fold_variance.py`: a draw with fewer than three effective clusters is
+  withheld (X151 F1, `no_cluster_variance_plugin`) and reports no df. The df check now applies
+  only when the estimate supplies inference, and the withheld row records `reference_df` 0
+  (`equal10__v2_j4` replicate 4760).
+- `tests/studies/_fold_evaluated_strata_law.py` and `fold_evaluated_strata_properties.py`: the
+  finiteness check, the necessity control and the sparse diagnostic read `std_error`, which raises
+  when a constant stratum arm withholds inference (`binary_sparse` diagnostic replicate 437). They
+  now read `plugin_std_error`, the same number whenever inference is shown.
+
+No committed row changes: all three runs stopped before writing a record.
+
 ## The continuous-time-longitudinal carried calibration row (Fix-21 L registration, 2026-12-09)
 
 The Fix-21 rerun ran at 7f92b9e2 and its merge exited 1 on one red gated row, the `cont_cf`

@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -332,8 +333,10 @@ def test_a_package_c_j_off_the_study_c_j_is_refused(monkeypatch: pytest.MonkeyPa
     result, truth, _ = _between("strata_n1000")
     original = multiplier.t_critical_values
 
-    def one_replaced(critical: float, curves: Any, cluster: Any = None) -> Any:
-        nus, values = original(critical, curves, cluster)
+    def one_replaced(
+        critical: float, curves: Any, cluster: Any = None, centring: Any = None
+    ) -> Any:
+        nus, values = original(critical, curves, cluster, centring)
         values = np.array(values, dtype=float)
         values[0] = critical
         return nus, values
@@ -351,8 +354,8 @@ def test_a_t_band_that_widens_nothing_fails_the_deterministic_witness(
     result, truth, _ = _between("strata_n1000")
     original = multiplier.t_critical_values
 
-    def collapsed(critical: float, curves: Any, cluster: Any = None) -> Any:
-        nus, values = original(critical, curves, cluster)
+    def collapsed(critical: float, curves: Any, cluster: Any = None, centring: Any = None) -> Any:
+        nus, values = original(critical, curves, cluster, centring)
         return nus, np.full(len(values), critical)
 
     monkeypatch.setattr(multiplier, "t_critical_values", collapsed)
@@ -669,3 +672,65 @@ def test_the_main_page_says_the_gains_gate_nothing() -> None:
 
     text = (ROOT / study.STUDY.document).read_text(encoding="utf-8")
     assert "**The paired gains gate nothing.**" in text
+
+
+class _Skipped:
+    """A fit stub that skipped its band: the package's own skip over a constant arm cell."""
+
+    def __init__(self, result: Any) -> None:
+        self._result = result
+        self.simultaneous = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._result, name)
+
+    def __getitem__(self, name: str) -> Any:
+        return self._result[name]
+
+
+def test_a_band_the_package_skips_over_a_constant_arm_cell_is_the_sentinel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X151 regen witness (crossfit_strata replicate 1395, V=2|A=1 constant): the package skips
+    its band over a constant arm cell, and the row module's copy finds the same cell.  Every band
+    row is the not-covered sentinel, as for a band built over it.  Control: a skip the study's
+    copy does not find, or no band with neither a refusal nor a skip, still raises."""
+    result, _, _ = _one("strata_n1000")
+    truth = {name: float(result[name].psi) for name in result.estimates}
+    stub = _Skipped(result)
+    monkeypatch.setattr(joint, "skipped_band_members", lambda *_: ("ey[1][V=2]",))
+    rows = _rows(stub, truth, ("V=2|A=1",))
+    for suffix in (joint.T_BAND, joint.REFERENCE_CONTROL):
+        assert rows[suffix]["covered"] == 0
+        assert rows[suffix]["estimate"] == pytest.approx(
+            rows[suffix]["std_error"] + joint.REFUSED_MARGIN
+        )
+    assert rows[joint.CONTROL]["covered"] == 1
+    with pytest.raises(AssertionError, match="does not find"):
+        _rows(stub, truth)
+    monkeypatch.setattr(joint, "skipped_band_members", lambda *_: ())
+    with pytest.raises(AssertionError, match="reported no simultaneous band"):
+        _rows(stub, truth, ("V=2|A=1",))
+
+
+def test_a_pointwise_interval_that_is_not_reported_is_a_finite_miss() -> None:
+    """X151 regen witness (crossfit_strata replicates 1395 and 5506): a constant arm cell's
+    estimate reports no plug-in interval, so the pointwise joint control is a miss.  Its
+    statistic is the finite sentinel ``critical + REFUSED_MARGIN``, not ``inf``, which the
+    replication harness would drop as a lost replicate.  Control: a reported interval that
+    holds the truth stays covered, at a statistic inside the critical value."""
+    missing = SimpleNamespace(plugin_interval=(math.nan, math.nan))
+    statistic, covered = joint._pointwise_reading(
+        {"ey[1][V=2]": missing}, {"ey[1][V=2]": 0.5}, 1.96
+    )
+    assert not covered
+    assert math.isfinite(statistic)
+    assert statistic == pytest.approx(1.96 + joint.REFUSED_MARGIN)
+    result, _, _ = _one("strata_n1000")
+    name = next(iter(result.estimates))
+    estimate = result[name]
+    statistic, covered = joint._pointwise_reading(
+        {name: estimate}, {name: float(estimate.psi)}, properties.CRITICAL
+    )
+    assert covered
+    assert statistic <= properties.CRITICAL

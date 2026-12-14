@@ -991,19 +991,24 @@ class TestTheClusteredInSampleRowAtTheThreshold:
             assert support.row is None, name
             assert "dependence" in support.reason, name
 
-    #: One cluster of 200 rows beside 39 of 10: past both the 18-row and the 7% bound.
-    LARGE: tuple[int, ...] = (200,) + (10,) * 39
-    #: One cluster of 18 rows beside 39 of 2: within 18 rows, but 19% of the rows.
-    DOMINANT: tuple[int, ...] = (18,) + (2,) * 39
+    # Each design keeps at least 40 effective clusters in each arm (X151-F1 reads the effective
+    # count, not the raw one), so the fit stays on the normal reference where ``T12`` sits and
+    # the share bound is read; the sparse-arm label (X151-F5) is set aside as another subject.
+    #: One cluster of 30 rows beside 199 of 10: past the 18-row bound, 1.5% of the rows.
+    LARGE: tuple[int, ...] = (30,) + (10,) * 199
+    #: One cluster of 18 rows beside 110 of 2: within 18 rows, but 7.6% of the rows.
+    DOMINANT: tuple[int, ...] = (18,) + (2,) * 110
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("sizes", [LARGE, DOMINANT], ids=["large", "dominant"])
     def test_large_or_dominant_cluster_reads_experimental(self, sizes: tuple[int, ...]) -> None:
-        result = self.fit(40, self.ESTIMANDS, sizes)
+        result = self.fit(len(sizes), self.ESTIMANDS, sizes)
         for name in self.ESTIMANDS:
             support = result[name].support
             assert (support.label, support.row) == ("experimental", None), name
             assert "large_clusters" in support.reason, name
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("sizes", [LARGE, DOMINANT], ids=["large", "dominant"])
     def test_mutation_without_the_qualifier_reads_t12(
         self, sizes: tuple[int, ...], monkeypatch: pytest.MonkeyPatch
@@ -1011,7 +1016,7 @@ class TestTheClusteredInSampleRowAtTheThreshold:
         from cleverly import _support
 
         monkeypatch.setattr(_support, "_large_clusters", lambda data: False)
-        result = self.fit(40, self.ESTIMANDS, sizes)
+        result = self.fit(len(sizes), self.ESTIMANDS, sizes)
         for name in self.ESTIMANDS:
             support = result[name].support
             assert (support.label, support.row) == ("supported", "T12"), name

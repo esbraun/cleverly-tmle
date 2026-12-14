@@ -1806,3 +1806,17 @@ def rate_draws(
             out[filled:stop] = np.log(resampled.mean(axis=1))
         filled = stop
     return out
+
+
+def within_cluster_df(reported: float | None, structural: int) -> bool:
+    r"""Whether a clustered estimate's ``reported`` t df is one the few-cluster rule can give.
+
+    Since X151 F1 the rule (:func:`cleverly.inference.cluster.cluster_reference_df`) reads
+    :math:`\max(K_{df} - 2, 1)` from the estimate's own effective cluster counts, with
+    :math:`K_{df} \le J`, so on unequal cluster masses the df lies below ``structural``
+    (:math:`J - 2`, or :math:`J - V` when fold-evaluated); the F5 leverage cap can only lower it
+    further. The df must lie in ``[1, structural]``; ``None``, the normal reference, fails. The
+    exact value is the library's to compute, and the study's own unit tests pin it on
+    designed draws.
+    """
+    return reported is not None and 1.0 <= float(reported) <= float(structural)

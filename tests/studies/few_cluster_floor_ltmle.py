@@ -71,6 +71,7 @@ from tests.studies.clustered_crossfit_ltmle import (
     RANDOM_STATE,
 )
 from tests.studies.evidence import replication
+from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate, stream_seed
 
@@ -292,9 +293,10 @@ def fit_estimate(frame: pd.DataFrame, clusters: int, **overrides: Any) -> Any:
         warnings.simplefilter("ignore")
         result = subject(clusters, **overrides).fit(frame, outcome="Y", id=ID, **NODES)
     estimate = result[TARGET]
-    if estimate.supplies_inference and estimate.reference_df != clusters - 2:
+    if estimate.supplies_inference and not within_cluster_df(estimate.reference_df, clusters - 2):
         raise AssertionError(
-            f"J = {clusters}: the fit reports reference_df {estimate.reference_df}, not J - 2"
+            f"J = {clusters}: the fit reports reference_df {estimate.reference_df}, "
+            "not in [1, J - 2]"
         )
     return estimate
 

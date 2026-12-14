@@ -51,6 +51,13 @@ relative $J^{-1}$ for the delete-one-PSU types and $J^{-1/2}$ for the half-sampl
 the number of PSUs. This is the one-step expansion of the
 [cluster jackknife](inference.md#cluster-jackknife) with replicate weights in place of deletion.
 
+On an inverse-propensity estimate, both routes take only the cap on the degrees of freedom of
+the [arm leverage](inference.md#arm-leverage-correction) correction, not its factor, and an
+estimate below the arm floor keeps its interval under the `sparse_arm_plugin` label. The refit
+already reads the leverage. The linearized variance reads a Student $t$ at the design's degrees of
+freedom, and in the replicate-weight study it was calibrated without the factor, which widened its
+intervals by 12% to 29%.
+
 ### When to choose the refit
 
 When every nuisance is consistent, the stack's curve and the efficient curve agree in their
@@ -207,7 +214,16 @@ outcomes read experimental. An R comparison is pending.
 ## Conditions
 
 - PSUs independent, with bounded size, and a number of PSUs that grows. Within a PSU, rows may
-  depend on each other in any way.
+  depend on each other in any way. The bounded-size condition is checked through the effective
+  number of PSUs among the rows an estimate's curve reads, the Kish count of their squared-weight
+  masses ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). When the PSUs
+  differ in weight mass and that count rounds below the default interval floor of the fit's kind
+  (10 point, 20 longitudinal), the estimate takes `"concentrated_psu_plugin"`: it keeps the
+  replicate variance and the design df under the experimental label; the design df is not
+  replaced by the effective count, because the replicate variance is R survey's and its df the
+  design's. Any difference in PSU weight mass counts, including the scatter of random weights
+  around equal masses: uniform random weights over 6, 7, 9 or 16 PSUs already take the status
+  at those floors. The check reads the count alone, with no tolerance for small differences.
 - A first stage treated as with replacement (see [the estimand](#the-estimand)).
 - Karim's (C4): the learners do not memorize the finite population. No fit can check it.
 - Replicate columns built by the declared type's construction. The package reads the PSU groups

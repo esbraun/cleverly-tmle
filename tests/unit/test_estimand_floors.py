@@ -47,6 +47,7 @@ from tests.studies import few_cluster_floor
 from tests.studies import few_cluster_floor_ltmle as xl
 from tests.studies import few_cluster_floor_tmle as source
 from tests.studies.clustered_crossfit_ltmle import ID, NODES
+from tests.studies.evidence.properties import within_cluster_df
 
 pytestmark = pytest.mark.xdist_group("estimand_floors")
 
@@ -417,6 +418,7 @@ class TestNoSilentFallback:
 
     CLUSTERS = 8
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("offset", [0, 1])
     def test_a_point_entry_is_read(self, offset: int, monkeypatch: pytest.MonkeyPatch) -> None:
         entries = {("tmle_in_sample", kind): self.CLUSTERS + offset for kind in ("att", "rr")}
@@ -444,6 +446,7 @@ class TestNoSilentFallback:
             assert read[name] == floors[kind], name
         assert read["ate"] == _inference_status.CLUSTER_INTERVAL_FLOORS[family]
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("clusters", [FEW_CLUSTER_THRESHOLD - 1, FEW_CLUSTER_THRESHOLD])
     def test_a_key_without_an_entry_reads_forty(self, clusters: int) -> None:
         result = point_fit("tmle_in_sample_known", clusters, estimands=BINARY, n_bootstrap=20)
@@ -656,7 +659,7 @@ class TestTheDerivedEstimates:
                 FEW_CLUSTER_THRESHOLD,
                 DERIVED,
             )
-            assert derived.floor_count == 8
+            assert derived.effective_clusters == 8
 
     def test_at_forty_the_derived_estimate_is_ordinary(self) -> None:
         result = point_fit(
@@ -734,7 +737,7 @@ class TestTheDerivedEstimates:
             result = source.point_result(
                 "tmle_in_sample_known", frame, 41, estimands=("ate", "ey0", "ey1")
             )
-        assert result["ey1"].floor_count == FEW_CLUSTER_THRESHOLD - 1
+        assert result["ey1"].effective_clusters == FEW_CLUSTER_THRESHOLD - 1
         derived = result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"])
         assert derived.inference == UNMEASURED_ESTIMAND_STATUS
 
@@ -771,3 +774,27 @@ class TestTheStatusReaders:
         with pytest.raises(AttributeError):
             design.nodes = 2  # type: ignore[misc]
         assert replace(design, nodes=2) != design
+
+
+class TestFewClusterHarnessReadsTheEffectiveClusterDf:
+    """The few-cluster study harnesses accept the X151 F1 df, which reads effective clusters.
+
+    Runner F of the X151 F1+F5 regeneration stopped on ``reference_df 1.2144, not J - 2``: at
+    unequal cluster sizes the rule reads :math:`\\max(K_{df} - 2, 1)` below :math:`J - 2`.
+    """
+
+    def test_the_bound_takes_the_rule_and_refuses_the_normal_reference(self) -> None:
+        assert within_cluster_df(2, 2)
+        assert within_cluster_df(1.2144, 2)
+        assert within_cluster_df(1.0, 2)
+        assert not within_cluster_df(None, 2)
+        assert not within_cluster_df(0.9, 2)
+        assert not within_cluster_df(2.5, 2)
+
+    def test_an_unequal_draw_reads_below_j_minus_2_and_an_equal_one_at_it(self) -> None:
+        unequal, _ = xl.draw("unequal40", 4, 540883251)
+        estimate = xl.fit_estimate(unequal, 4)
+        assert estimate.supplies_inference
+        assert 1.0 <= estimate.reference_df < 2  # the value the old J - 2 equality refused
+        equal, _ = xl.draw("equal40", 4, 2932284868)
+        assert xl.fit_estimate(equal, 4).reference_df == 2

@@ -61,7 +61,14 @@ def _derived_risk_ratio(
                 intermediate_value=result.intermediate_value,
             )
             reports.append(estimates)
-        combined = median_estimates(reports)
+        # The fit's arm leverage correction, at the fit's bounds (X151-F5).
+        combined = result.estimator._retarget_leverage(
+            result,
+            median_estimates(reports),
+            g_bounds=result.config.g_bounds,
+            g_bounds_conditional=result.config.g_bounds_conditional,
+            nuisance_bound=result.config.missingness_bound,
+        )
         if alias not in combined:
             raise CapabilityError(
                 f"retargeting did not produce the matching risk ratio {alias!r}; "

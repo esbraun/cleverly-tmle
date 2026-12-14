@@ -250,8 +250,14 @@ class TestDefaults:
         assert {entry.row for entry in lines.values()} == {"D03"}
         assert {entry.disposition for entry in lines.values()} == {"supported with a stated limit"}
 
-    def test_the_foldwise_small_stratum_row_marks_d13_wald_experimental(self) -> None:
-        """S1: a defect suspect, so a Wald shortfall on D13 rather than a stated limit."""
+    def test_the_foldwise_small_stratum_row_keeps_d13_wald_experimental(self) -> None:
+        """S1: a defect suspect, so a Wald shortfall on D13 rather than a stated limit.
+
+        The X151 F1+F5 regeneration (2026-12-12) turned the cell green, so it holds no
+        disposition. The shortfall stays until the X151 0.2.12 follow-up re-reads the row:
+        the label stays experimental, the conservative reading, and this test fails once the
+        cell is red again without a decision.
+        """
         from cleverly._support_rows import SHORTFALLS
 
         key = RedKey(
@@ -259,10 +265,8 @@ class TestDefaults:
             "truth",
             "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
         )
-        entry = sd.DISPOSITIONS[key]
-        assert (entry.row, entry.kinds) == ("D13", ("wald",))
-        assert (entry.disposition, entry.limit) == ("experimental", "")
-        assert key not in sd.NO_SHORTFALL
+        assert key not in sd.DISPOSITIONS
+        assert key not in {positive.red.key for positive in sd.positive_red_rows()}
         assert "defect suspect" in SHORTFALLS["D13", "wald"]
 
     def test_the_x20_crossfit_cell_is_experimental_and_the_clustered_cell_is_flagged(self) -> None:
@@ -463,7 +467,7 @@ class TestCommittedDecisions:
 
     def test_dropping_an_entry_fails_the_check(self, keys: set[RedKey]) -> None:
         table = dict(sd.DISPOSITIONS)
-        table.pop(next(iter(table)))
+        table.pop(next(key for key, entry in table.items() if not entry.flag))
         assert any("no decision for" in text for text in problems(table, sd.DECISIONS, keys))
 
     def test_a_control_role_row_fails_the_check(self, keys: set[RedKey]) -> None:

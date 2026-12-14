@@ -37,13 +37,13 @@ probability against the committed pilot.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `atc` | average effect on the untreated | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0011 to 0.0039 | 0.9530 | 1.0031 | pass |
-| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `ate` | average treatment effect | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.000959 to 0.0040 | 0.9550 | 0.9978 | pass |
-| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `att` | average effect on the treated | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.000929 to 0.0042 | 0.9560 | 0.9970 | pass |
-| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `ey0` | counterfactual mean under no treatment | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0020 to 0.0015 | 0.9570 | 1.0292 | pass |
-| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `ey1` | counterfactual mean under treatment | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.000618 to 0.0031 | 0.9400 | 0.9818 | pass |
-| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `or` | marginal odds ratio, reported on the log scale | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0025 to 0.0181 | 0.9570 | 0.9991 | pass |
-| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `rr` | marginal risk ratio, reported on the log scale | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0018 to 0.0093 | 0.9570 | 1.0095 | pass |
+| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `atc` | average effect on the untreated | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0011 to 0.0039 | 0.9570 | 1.0099 | pass |
+| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `ate` | average treatment effect | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.000959 to 0.0040 | 0.9590 | 1.0011 | pass |
+| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `att` | average effect on the treated | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.000929 to 0.0042 | 0.9590 | 1.0038 | pass |
+| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `ey0` | counterfactual mean under no treatment | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0020 to 0.0015 | 0.9620 | 1.0324 | pass |
+| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `ey1` | counterfactual mean under treatment | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.000618 to 0.0031 | 0.9460 | 0.9849 | pass |
+| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `or` | marginal odds ratio, reported on the log scale | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0025 to 0.0181 | 0.9590 | 1.0024 | pass |
+| binary-outcome law, fitted with the shipped TMLE() defaults and band_reference='t' | `rr` | marginal risk ratio, reported on the log scale | `cleverly` shipped TMLE() default fit with band_reference='t' | -0.0018 to 0.0093 | 0.9610 | 1.0129 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -54,15 +54,15 @@ the `t` band over it.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `simultaneous_coverage` | `strata_n1000__common_df_copula_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with one df, the floored smallest Kish count, for every estimate | none. The row is a diagnostic and states no verdict | joint coverage 0.9829 to 0.9908 | reported |
-| `simultaneous_coverage` | `strata_n1000__common_df_mvt_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the band from the multivariate t with one shared df, the floored smallest Kish count | none. The row is a diagnostic and states no verdict | joint coverage 0.9823 to 0.9904 | reported |
-| `simultaneous_coverage` | `strata_n1000__floor_10_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the df floor 10 in place of 5 | none. The row is a diagnostic and states no verdict | joint coverage 0.9466 to 0.9612 | reported |
-| `simultaneous_coverage` | `strata_n1000__floor_2_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the df floor 2 in place of 5 | none. The row is a diagnostic and states no verdict | joint coverage 0.9466 to 0.9612 | reported |
-| `simultaneous_coverage` | `strata_n1000__model_df_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the Kish count of the covariate-cell means of the squared curve | none. The row is a diagnostic and states no verdict | joint coverage 0.9369 to 0.9527 | reported |
-| `simultaneous_coverage` | `strata_n1000__moment_df_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the moment-matched df 2K / (1 - K/m) in place of the Kish count | none. The row is a diagnostic and states no verdict | joint coverage 0.9380 to 0.9537 | reported |
-| `simultaneous_coverage` | `strata_n1000__normal_reference_control` | reference_control | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the default band, on the normal reference, from the same fits, draws and critical value | none. The paired gain of the t band over it is reported and gates nothing | joint coverage 0.9293 to 0.9460, paired gain of the t band 0.0121 to 0.0209 | pass |
-| `simultaneous_coverage` | `strata_n1000__pointwise_joint_control` | control | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the pointwise 95% intervals of the same fits, read jointly | joint coverage upper endpoint must fall below the nominal rate | joint coverage 0.5560 to 0.5903 | pass |
-| `simultaneous_coverage` | `strata_n1000__t_band` | positive | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the default multiplier band with band_reference='t', which reads each estimate's critical value on a Student t reference with max(Kish, 5) degrees of freedom | joint coverage interval inside the calibration coverage band | joint coverage 0.9466 to 0.9612 | pass |
+| `simultaneous_coverage` | `strata_n1000__common_df_copula_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with one df, the floored smallest Kish count, for every estimate | none. The row is a diagnostic and states no verdict | joint coverage 0.9836 to 0.9913 | reported |
+| `simultaneous_coverage` | `strata_n1000__common_df_mvt_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the band from the multivariate t with one shared df, the floored smallest Kish count | none. The row is a diagnostic and states no verdict | joint coverage 0.9825 to 0.9905 | reported |
+| `simultaneous_coverage` | `strata_n1000__floor_10_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the df floor 10 in place of 5 | none. The row is a diagnostic and states no verdict | joint coverage 0.9489 to 0.9632 | reported |
+| `simultaneous_coverage` | `strata_n1000__floor_2_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the df floor 2 in place of 5 | none. The row is a diagnostic and states no verdict | joint coverage 0.9491 to 0.9633 | reported |
+| `simultaneous_coverage` | `strata_n1000__model_df_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the Kish count of the covariate-cell means of the squared curve | none. The row is a diagnostic and states no verdict | joint coverage 0.9407 to 0.9560 | reported |
+| `simultaneous_coverage` | `strata_n1000__moment_df_diagnostic` | diagnostic | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the t band with the moment-matched df 2K / (1 - K/m) in place of the Kish count | none. The row is a diagnostic and states no verdict | joint coverage 0.9414 to 0.9567 | reported |
+| `simultaneous_coverage` | `strata_n1000__normal_reference_control` | reference_control | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the default band, on the normal reference, from the same fits, draws and critical value | none. The paired gain of the t band over it is reported and gates nothing | joint coverage 0.9333 to 0.9496, paired gain of the t band 0.0109 to 0.0191 | pass |
+| `simultaneous_coverage` | `strata_n1000__pointwise_joint_control` | control | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the pointwise 95% intervals of the same fits, read jointly | joint coverage upper endpoint must fall below the nominal rate | joint coverage 0.6281 to 0.6613 | pass |
+| `simultaneous_coverage` | `strata_n1000__t_band` | positive | the six marginal and eighteen stratum parameters of the in-sample fit, at n = 1,000: the default multiplier band with band_reference='t', which reads each estimate's critical value on a Student t reference with max(Kish, 5) degrees of freedom | joint coverage interval inside the calibration coverage band | joint coverage 0.9491 to 0.9633 | pass |
 <!-- /generated -->
 
 ## Result
@@ -95,15 +95,15 @@ from the committed results and checked at the precision printed.
 | `property_cells_total` | 3 | repeated-sampling property cells |
 | `property_cells_passed` | 3 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.0617 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9400 | lowest measured primary-study coverage |
-| `min_se_ratio_ci_lower` | 0.9280 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.0906 | highest bootstrap primary SE-ratio endpoint |
-| `properties[simultaneous_coverage/strata_n1000__t_band]:coverage` | 0.9543 | joint coverage of the held-out `t` band |
-| `properties[simultaneous_coverage/strata_n1000__t_band]:coverage_ci_lower` | 0.9466 | its 99% lower endpoint |
-| `properties[simultaneous_coverage/strata_n1000__pointwise_joint_control]:coverage` | 0.5732 | joint coverage of the pointwise intervals |
-| `properties[simultaneous_coverage/strata_n1000__normal_reference_control]:coverage` | 0.9380 | joint coverage of the default band of the same fits |
-| `properties[simultaneous_coverage/strata_n1000__normal_reference_control]:coverage_gain_ci_lower` | 0.0121 | 99% lower endpoint of the paired gain, reported only |
-| `properties[simultaneous_coverage/strata_n1000__normal_reference_control]:coverage_gain_ci_upper` | 0.0209 | its 99% upper endpoint |
+| `min_coverage` | 0.9460 | lowest measured primary-study coverage |
+| `min_se_ratio_ci_lower` | 0.9309 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0940 | highest bootstrap primary SE-ratio endpoint |
+| `properties[simultaneous_coverage/strata_n1000__t_band]:coverage` | 0.9566 | joint coverage of the held-out `t` band |
+| `properties[simultaneous_coverage/strata_n1000__t_band]:coverage_ci_lower` | 0.9491 | its 99% lower endpoint |
+| `properties[simultaneous_coverage/strata_n1000__pointwise_joint_control]:coverage` | 0.6448 | joint coverage of the pointwise intervals |
+| `properties[simultaneous_coverage/strata_n1000__normal_reference_control]:coverage` | 0.9418 | joint coverage of the default band of the same fits |
+| `properties[simultaneous_coverage/strata_n1000__normal_reference_control]:coverage_gain_ci_lower` | 0.0109 | 99% lower endpoint of the paired gain, reported only |
+| `properties[simultaneous_coverage/strata_n1000__normal_reference_control]:coverage_gain_ci_upper` | 0.0191 | its 99% upper endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |

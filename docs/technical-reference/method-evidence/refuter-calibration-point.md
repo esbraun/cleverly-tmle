@@ -58,8 +58,8 @@ The primary phase checks the fits that the rules read. It does not calibrate a r
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| the point law with 20 covariates and a binary outcome of prevalence 0.100; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0014 to 0.000755 | 0.9680 | 1.0358 | pass |
-| the point law with 20 covariates and a Gaussian outcome; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0022 to 0.0057 | 0.9520 | 0.9886 | pass |
+| the point law with 20 covariates and a binary outcome of prevalence 0.100; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0014 to 0.000755 | 0.9690 | 1.0376 | pass |
+| the point law with 20 covariates and a Gaussian outcome; TMLE at five folds | `ate` | average treatment effect | `cleverly` fit that the point-treatment refutation rules read | -0.0022 to 0.0057 | 0.9520 | 0.9903 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -94,7 +94,7 @@ The cell name gives the configuration, then the reading.
 | `refuter_size` | `T1__negative_control` | positive | TMLE with GLM nuisances, Gaussian outcome: the negative-control z rule on a valid control | no more than 17 rejections in 200 trials | rejections 10 of 200 | pass |
 | `refuter_size` | `T1__placebo` | positive | TMLE with GLM nuisances, Gaussian outcome: the placebo t rule against the exact permutation null | no more than 17 rejections in 200 trials | rejections 8 of 200 | pass |
 | `refuter_size` | `T1__subset` | positive | TMLE with GLM nuisances, Gaussian outcome: the subset rho rule, both tails | no more than 17 rejections in 200 trials | rejections 9 of 200 | pass |
-| `refuter_size` | `T2__negative_control` | positive | TMLE with GLM nuisances, binary outcome: the negative-control z rule on a valid control | no more than 17 rejections in 200 trials | rejections 11 of 200 | pass |
+| `refuter_size` | `T2__negative_control` | positive | TMLE with GLM nuisances, binary outcome: the negative-control z rule on a valid control | no more than 17 rejections in 200 trials | rejections 10 of 200 | pass |
 | `refuter_size` | `T2__placebo` | positive | TMLE with GLM nuisances, binary outcome: the placebo t rule against the exact permutation null | no more than 17 rejections in 200 trials | rejections 14 of 200 | pass |
 | `refuter_size` | `T2__subset` | positive | TMLE with GLM nuisances, binary outcome: the subset rho rule, both tails | no more than 17 rejections in 200 trials | rejections 7 of 200 | pass |
 | `refuter_size` | `T3__placebo` | positive | TMLE with a depth-2 booster, binary outcome: the placebo t rule against the exact permutation null | no more than 17 rejections in 200 trials | rejections 9 of 200 | pass |
@@ -144,8 +144,8 @@ from the committed results and checked at the precision printed.
 | `property_cells_passed` | 27 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.0364 | largest absolute primary bias in empirical standard deviations |
 | `min_coverage` | 0.9520 | lowest measured primary-study coverage |
-| `min_se_ratio_ci_lower` | 0.9345 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.0995 | highest bootstrap primary SE-ratio endpoint |
+| `min_se_ratio_ci_lower` | 0.9361 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.1014 | highest bootstrap primary SE-ratio endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the level of each rule |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |

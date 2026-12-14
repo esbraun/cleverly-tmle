@@ -41,7 +41,7 @@ from cleverly._inference_status import STATUS_RECORDS
 from cleverly._summary import vocabulary
 from cleverly.assessment import AssessmentStatus
 from cleverly.datasets import make_binary_outcome, make_instrument, make_missing_outcome
-from cleverly.estimators import CTMLE, TMLE
+from cleverly.estimators import CTMLE, TMLE, _arm_leverage
 from cleverly.exceptions import (
     CapabilityError,
 )
@@ -98,12 +98,20 @@ def selector_fit(missing_frame: Any) -> Any:
 
 @pytest.fixture(scope="module")
 def ordinary_fit(missing_frame: Any) -> Any:
-    """The same frame under ordinary TMLE, which must keep the inferential columns."""
-    return (
-        TMLE(**linear_in_sample(estimands=("ate",)))
-        .fit(missing_frame, outcome="Y", treatment="A", delta="Delta")
-        .single()
-    )
+    """The same frame under ordinary TMLE, which must keep the inferential columns.
+
+    An arm of it sits under the in-sample arm support floor, so the fit switches the
+    sparse-arm label off (X151-F5): the label would replace the ordinary status these
+    controls read.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        return (
+            TMLE(**linear_in_sample(estimands=("ate",)))
+            .fit(missing_frame, outcome="Y", treatment="A", delta="Delta")
+            .single()
+        )
 
 
 class TestRankExposuresRefusesBeforeItFits:

@@ -214,14 +214,17 @@ class TestTheStoredVariance:
         assert estimate.variance != pytest.approx(plan, rel=1e-4)
 
     def test_clusters_store_the_cluster_total_rule(self) -> None:
-        """``J var(T_j; ddof=1) / n^2`` of the cluster totals, normal reference at J = 200."""
+        """The delete-one-cluster variance of the cluster totals on their row shares,
+        ``(J - 1) / J sum_j ((T_j - s_j T) / (1 - s_j))^2 / n^2``, normal reference at J = 200."""
         result = _fit("clustered", 2_000)
         estimate = result.estimates[law.ESTIMAND]
         frame = law.draw("clustered", 2_000, 7)
-        totals = pd.Series(estimate.influence_curve).groupby(frame["cluster"].to_numpy()).sum()
+        grouped = pd.Series(estimate.influence_curve).groupby(frame["cluster"].to_numpy())
+        totals, shares = grouped.sum().to_numpy(), grouped.size().to_numpy() / len(frame)
         clusters, n = totals.size, result.data.n
         assert clusters == 200
-        by_hand = clusters * float(np.var(totals.to_numpy(), ddof=1)) / n**2
+        deleted = (totals - shares * totals.sum()) / (1.0 - shares)
+        by_hand = (clusters - 1) / clusters * float(np.sum(deleted**2)) / n**2
         assert estimate.variance == pytest.approx(by_hand, rel=1e-12)
         assert estimate.reference_df is None
         assert law.row_variance_se(result) ** 2 != pytest.approx(by_hand, rel=0.05)

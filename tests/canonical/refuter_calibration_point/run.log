@@ -1,22 +1,23 @@
 === refuter-calibration-point declared run
-command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/refuter_calibration_point/regenerate.py --output /root/fix7-d-refuter_calibration_point-run-1 --jobs 4
-commit: 8090f1bf8a2c88402a3ea92f64fed8373f65a480; upstream 8090f1bf8a2c88402a3ea92f64fed8373f65a480
+command: /home/user/cleverly-tmle/.venv/bin/python /tmp/claude-0/x151-regen-refuter_calibration_point/tests/canonical/refuter_calibration_point/regenerate.py --output /tmp/claude-0/x151-regen-refuter_calibration_point-out --jobs 4
+commit: 9029c60edcc18b29f7da62a8c22462064330eaaa; upstream 9029c60edcc18b29f7da62a8c22462064330eaaa
 clean tree: True
-cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+cleverly 0.2.10 from /tmp/claude-0/x151-regen-refuter_calibration_point/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 21016288350f01c44e54c032f3888eca41e150412cb1ad59ffa2c48a086574dc
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-11-29T05:27:19+00:00
-finished: 2026-11-29T15:03:09+00:00
-wall seconds: 34550.6
+started: 2026-12-11T14:54:30+00:00
+note: resumed from /root/.cache/cleverly/runs/refuter-calibration-point/e36aba64b0e8, reused the Python phase
+finished: 2026-12-11T15:28:23+00:00
+wall seconds: 2033.2
 exit code: 0
-sha256 cells.csv: 1ab60a54c0dc3c38045afd852e6104b70a5a13c7fcd10555384bda97e379dc8e
+sha256 cells.csv: 5a4fff943ed2e30d54f993ad6b7cdfd29aec94c048bcd354408dd0b6f351500a
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: dd0b846eb639210cdbd07f9493c73675beee4f8fee382ab934e137ec3d6d2f3b
-sha256 performance-tests.csv: a8573eb04fa43cf898dd348f85a447e8c78d04101f447f706bbe10c3ff5bd3f6
-sha256 properties.csv: c9a3471dcc53d18fea8b75a117a5abddf6efcb3202ee4d84e3c6a23c4f4055ce
-sha256 property-replicates.parquet: 20537d3ed2f1cba1b9c4ceff9184e2aaf9cc09967cf48dae0939548b4793883f
-sha256 replicates.parquet: 28230e77f67033cd078cb5f617a89d7bc7a26fa80a587db7df0f849f0a824cfd
-sha256 summary.csv: 64027253e6575ee7703290fa3c7f911ff7e4056b987ccfa4a6f3c593dcfcf567
+sha256 manifest.json: d17e733e6d13c328d6c5e020d09da5ed3025ff0fecd828e3e05f87286579c155
+sha256 performance-tests.csv: 487cec38a5f7355e96af851f3214a61791eda8cfe3c61a132267b44dcba88833
+sha256 properties.csv: b8ea2635002bfdebfcf126647d3577fa670735fe2fe49f0718f8f6b0a7a351a9
+sha256 property-replicates.parquet: 31d7e31359b59cf6c5a65b9515acddb67b28baa33d49a0060093ef54c2412698
+sha256 replicates.parquet: 910ae23159f2c3089045aac654e5ae15ee7c21774e9017ec950dc84a22374a79
+sha256 summary.csv: 1d9c15a78999ee798a81da9db504da0484665601ad104ae61753968245873d34
 

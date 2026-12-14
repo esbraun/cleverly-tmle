@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -98,12 +99,46 @@ def test_the_ledger_has_no_findings(rows: list[RedRow]) -> None:
     assert findings(rows, OWNERS, POLICIES, owner_ids(), ACCEPTED_BY_EXCEPTION) == []
 
 
+#: The owner Eric gave the over-wide reds of the X151 F5 regeneration (2026-12-13: ship as is,
+#: fix the leverage multiplier in 0.2.12).  Undercoverage is not part of that decision.
+OVER_WIDTH_OWNER = "X151-F5"
+
+
+def _readings(measured: str, name: str) -> list[tuple[float, float]]:
+    pattern = rf"\b{name} (-?\d+\.\d+)(?: to (-?\d+\.\d+))?"
+    return [(float(low), float(high or low)) for low, high in re.findall(pattern, measured)]
+
+
+def test_the_over_width_owner_holds_no_undercovering_row(rows: list[RedRow]) -> None:
+    """X151-F5 owns over-wide intervals and the controls they stop separating, nothing else.
+
+    Each non-control row it owns must reach nominal coverage within its interval (upper end at
+    least 0.945) and an SE ratio whose upper end is at least 1, so the owner cannot absorb an
+    undercovering cell.  Controls are exempt: their red reading is that the positive arm is now
+    too wide for them to separate.
+    """
+    owned = [row for row in rows if OWNERS.get(row.key) == OVER_WIDTH_OWNER]
+    assert owned, "the owner holds no row; remove it and its roadmap line"
+    short = [
+        (row.key, row.measured)
+        for row in owned
+        if row.role != "control"
+        and (
+            any(high < 0.945 for _, high in _readings(row.measured, "coverage"))
+            or any(high < 1.0 for _, high in _readings(row.measured, "SE ratio"))
+        )
+    ]
+    assert short == []
+
+
 # --- the named exceptions: gated studies' admitted red rows --------------------------------------
 
 ACCEPTED_KEY = RedKey(
     "adaptive-tmle-selective", "truth", "cleverly-adaptive-tmle-selective/s6_cv/psi"
 )
-#: Admitted by exception but not accepted as valid: owned until Fix-3 re-reads it.
+#: Admitted by exception 2026-11-13 but not accepted as valid, owned by X8-drtmle-small-stratum.
+#: The X151 F1+F5 regeneration turned the cell green and ratchet 1 removed the exception; the
+#: key still drives the synthetic owned-exception check below.
 OWNED_EXCEPTION_KEY = RedKey(
     "stratified-drtmle-foldwise",
     "truth",
@@ -112,7 +147,6 @@ OWNED_EXCEPTION_KEY = RedKey(
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
-    OWNED_EXCEPTION_KEY: "2026-11-13",
 }
 
 
@@ -123,9 +157,9 @@ def test_the_exceptions_admit_exactly_the_decided_rows() -> None:
         assert date in entry.reason and "Eric" in entry.reason
 
 
-def test_the_selective_row_is_unowned_and_the_stratified_row_keeps_its_owner() -> None:
+def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released() -> None:
     assert ACCEPTED_KEY not in OWNERS
-    assert OWNERS[OWNED_EXCEPTION_KEY] == "X8-drtmle-small-stratum"
+    assert OWNED_EXCEPTION_KEY not in OWNERS
 
 
 def _exception_id(key: RedKey) -> str:
@@ -153,7 +187,9 @@ def test_the_exception_covers_only_the_accepted_run(key: RedKey) -> None:
 
 def test_an_owned_exception_is_still_held_to_its_owner(rows: list[RedRow]) -> None:
     """The owned exception lifts the policy only: without its owner it is an unowned red row."""
-    row = next(r for r in rows if r.key == OWNED_EXCEPTION_KEY)
+    row = dataclasses.replace(
+        next(r for r in rows if r.key == ACCEPTED_KEY), key=OWNED_EXCEPTION_KEY
+    )
     owned = {OWNED_EXCEPTION_KEY: "X8-drtmle-small-stratum"}
     ids = ["X8-drtmle-small-stratum"]
     accepted = [OWNED_EXCEPTION_KEY]

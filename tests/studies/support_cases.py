@@ -1424,7 +1424,7 @@ def _c_cases() -> tuple[RowCase, ...]:
     ):
         add(_case(row, "ctmle-derivative", cell, where, derived(**options), data, names))
     parametric = "canonical_ctmle_oat_per_arm_parametric"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:681"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:689"
     for row, cell, data in (
         ("C11.binary", "binary_active__ate__corrected", {}),
         ("C11.bounded", "bounded_outcome__ate__corrected", {"y": "bounded"}),
@@ -1444,7 +1444,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     crossfit = "canonical_ctmle_oat_per_arm_parametric_crossfit"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:625"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:634"
     for row, cell, repeats, names in (
         ("C11.stacked", "crossfit_1500__ate__corrected", 1, ("ey0", "ey1", "ate", "rr", "or")),
         ("C11.repeated", "repeats__ate__corrected", 3, ATE),
@@ -1463,7 +1463,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     extensions = "canonical_ctmle_oat_per_arm_parametric_extensions"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:895"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:906"
     # The configurations of X58b2. A case needs no reference arm: the key reads structure only,
     # and the generator labels the arms by number.
     for row, cell, fit, data, names in (
@@ -3894,7 +3894,9 @@ def _case_control_cases() -> tuple[RowCase, ...]:
             f"case_control_{design}_ate",
             f"{module}.py:290",
             module,
-            lambda law: law.draw(design, 300, 0),
+            # 600 cases: at 300 design II's matched sets weigh to fewer than 40 effective
+            # clusters (X151-F1), and the fit keys on the few-cluster t tier.
+            lambda law: law.draw(design, 600, 0),
             lambda law, frame: law.fit("case_control", design, frame, 0),
         )
 
@@ -4108,8 +4110,12 @@ def _deep_ltmle_stack_cases() -> tuple[RowCase, ...]:
 def _clustered_in_sample_cases() -> tuple[RowCase, ...]:
     """The case of ``clustered-in-sample-tmle`` (X182-F8): ``T12``.
 
-    It runs the study's own fit, all five estimands, on a draw of 40 clusters of the primary
-    law: the threshold count, where the interval takes the normal reference.
+    It runs the study's own fit, all five estimands, on a draw of 56 clusters of the primary
+    law. Since X151-F1 the key reads the effective cluster count, the fewest in an arm, and the
+    study's 40 drawn clusters weigh to about 32 there, the few-cluster t tier. 56 clusters
+    weigh to 44, past the 40-cluster threshold where the interval takes the normal reference.
+    The record measured that reference at 40 drawn clusters, fewer effective ones than any fit
+    the row covers. Its rerun at the F1 count is an X151 post-release item.
     """
     module = "clustered_in_sample_tmle"
     return (
@@ -4119,7 +4125,7 @@ def _clustered_in_sample_cases() -> tuple[RowCase, ...]:
             "few_cluster_reference",
             f"{module}.py:324",
             module,
-            lambda study: study.draw(study.PRIMARY_LAW, study.PRIMARY_CLUSTERS, 0),
+            lambda study: study.draw(study.PRIMARY_LAW, 56, 0),
             lambda study, frame: study.fit_result(frame),
         ),
     )

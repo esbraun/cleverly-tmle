@@ -215,7 +215,7 @@ def reported_lower_standard_error(result: Any, name: str) -> float:
 
     The limit is the end minus the rule's unit half-width times the standard error, so it is
     read back with that half-width.  :meth:`TestTheClusteredStandardError.\
-test_the_clustered_limit_keeps_the_normal_reference` pins it to ``z_0.95`` on the clustered fit.
+test_the_clustered_limit_reads_the_leverage_capped_reference` pins it on the clustered fit.
     """
     bounds = ov.omitted_variable_bounds(result, name, cf_y=CF_Y, cf_d=CF_D, rho=1.0)
     return float((bounds.lower - bounds.ci_lower) / lower_unit_read(result, name).lower_half_width)
@@ -316,15 +316,19 @@ class TestTheClusteredStandardError:
         assert clustered_fit.inference_status == "influence_curve"
 
     @pytest.mark.parametrize("name", ["att", "atc", "ate"])
-    def test_the_clustered_limit_keeps_the_normal_reference(
+    def test_the_clustered_limit_reads_the_leverage_capped_reference(
         self, clustered_fit: Any, name: str
     ) -> None:
-        """A clustered estimate keeps its symmetric normal reference under the shipped rule, so
-        the limit is the end minus ``z_0.95`` standard errors and the read-back is the classic
-        one."""
+        """A clustered estimate takes the t reference the arm leverage correction caps
+        (X151-F5), so the limit is the end minus ``t_0.95`` standard errors at the estimate's
+        degrees of freedom."""
+        estimate = clustered_fit[name]
+        assert estimate.leverage is not None
         read = lower_unit_read(clustered_fit, name)
-        assert (read.interval_scale, read.reference) == ("identity", "normal")
-        assert read.lower_half_width == pytest.approx(stats.norm.ppf(0.95), rel=1e-15)
+        assert (read.interval_scale, read.reference) == ("identity", "t")
+        assert read.lower_half_width == pytest.approx(
+            stats.t.ppf(0.95, estimate.effective_df), rel=1e-12
+        )
 
     @pytest.mark.parametrize("name", ["att", "atc", "ate"])
     def test_the_standard_error_sums_the_exact_curve(self, clustered_fit: Any, name: str) -> None:

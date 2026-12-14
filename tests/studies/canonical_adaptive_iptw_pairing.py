@@ -29,6 +29,11 @@ package's own, and both sides fit the reduced regression ``Qr`` on the same basi
 Both sides' ``std_error`` on an estimated-mechanism key is the Theorem 1 curve, which the
 package withholds as inference under ``estimated_mechanism_plugin``; its rows carry the plug-in
 diagnostic (:func:`~tests.studies.evidence.schema.reported_inference`).
+The package's variance carries the small-sample leverage correction of an inverse-propensity
+arm (:class:`~cleverly.inference.influence.LeverageCorrection`, X151-F5) and ``drtmle``'s does
+not, so each subject row also carries :data:`VARIANCE_MULTIPLIER`, and :func:`agreement`
+compares the curve each side computes: the package's standard error over the multiplier's
+square root.
 
 **Folds.**  ``adaptive_iptw`` draws its folds inline as ``split(sample(seq_len(n)), rep(1:K,
 length = n))``.  For each cross-fitted draw this module draws a uniform permutation and deals
@@ -75,6 +80,12 @@ from tests.studies.point_study_helpers import primary_rows
 
 IMPLEMENTATION = "adaptive_iptw"
 REFERENCE = "drtmle"
+
+#: The subject rows' variance multiplier: the leverage correction's
+#: :attr:`~cleverly.inference.influence.LeverageCorrection.multiplier` where it scales the
+#: variance, else 1.  Carried beside the published columns for :func:`agreement` only; the
+#: driver keeps :data:`~tests.studies.evidence.schema.REPLICATE_COLUMNS` in the record.
+VARIANCE_MULTIPLIER = "variance_multiplier"
 DRTMLE_COMMIT = "538a3a264c1ca984b6d88978ca7f96165f43152c"
 R_BASE_IMAGE = (
     "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c"
@@ -962,7 +973,7 @@ def cleverly_rows(
     extra: Mapping[str, float] | None = None,
 ) -> list[dict[str, Any]]:
     keys = STUDY.scenarios[scenario]
-    return primary_rows(
+    rows = primary_rows(
         result=result,
         truth=truth,
         implementation=IMPLEMENTATION,
@@ -971,6 +982,17 @@ def cleverly_rows(
         estimands=keys,
         initials={key: initial_value(result, key, extra) for key in keys},
     )
+    for row in rows:
+        row[VARIANCE_MULTIPLIER] = variance_multiplier(result[row["estimand"]])
+    return rows
+
+
+def variance_multiplier(estimate: Any) -> float:
+    """The factor the leverage correction put on ``estimate``'s variance (1 without one)."""
+    leverage = getattr(estimate, "leverage", None)
+    if leverage is None or not leverage.scales_variance:
+        return 1.0
+    return float(leverage.multiplier)
 
 
 def _draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:
@@ -1033,8 +1055,13 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
     samples = replication.assembled_samples(outcomes)
     truths = pd.DataFrame([row for _, rows, _ in outcomes.kept for row in rows])
     estimates = pd.DataFrame([row for _, _, rows in outcomes.kept for row in rows])
+    # The multiplier rides beside the published columns; :func:`agreement` reads it and the
+    # driver writes REPLICATE_COLUMNS alone.
     return replication.result(
-        outcomes, estimates.loc[:, list(REPLICATE_COLUMNS)], samples=samples, truths=truths
+        outcomes,
+        estimates.loc[:, [*REPLICATE_COLUMNS, VARIANCE_MULTIPLIER]],
+        samples=samples,
+        truths=truths,
     )
 
 
@@ -1048,7 +1075,10 @@ def agreement(rows: pd.DataFrame) -> pd.DataFrame:
     """The per-replicate agreement of the two implementations, one row per scenario and key.
 
     ``gap`` is ``|cleverly - drtmle| / SE`` on the inference scale (the log for a ratio), with
-    the package's standard error; ``se_gap`` is the relative difference of the standard errors.
+    the package's curve standard error; ``se_gap`` is the relative difference of the curve
+    standard errors.  The package's curve standard error is its reported one over the square
+    root of :data:`VARIANCE_MULTIPLIER`, the leverage correction ``drtmle`` does not apply;
+    ``multiplier_max`` publishes the largest one undone.
     ``passed`` needs the :data:`AGREEMENT_QUANTILE` quantile of both under the scenario's bound
     and initial estimates within :data:`INITIAL_AGREEMENT`, over the replicates both sides
     returned; a lost replicate is a recorded failure, counted by :func:`account_failures`.  A :data:`DESCRIPTIVE` scenario (``verdict`` false) reports its
@@ -1058,7 +1088,11 @@ def agreement(rows: pd.DataFrame) -> pd.DataFrame:
     """
     key = ["scenario", "replicate", "estimand"]
     subject = rows.loc[rows["implementation"] == IMPLEMENTATION].set_index(key)
-    reference = rows.loc[rows["implementation"] == REFERENCE].set_index(key)
+    reference = (
+        rows.loc[rows["implementation"] == REFERENCE]
+        .drop(columns=[VARIANCE_MULTIPLIER], errors="ignore")
+        .set_index(key)
+    )
     # A replicate either side lost is a recorded failure, which the failure accounting counts
     # against ``failure_bound``; the quantiles read the replicates both sides returned.
     paired = subject.join(reference, how="inner", lsuffix="_c", rsuffix="_d")
@@ -1066,9 +1100,12 @@ def agreement(rows: pd.DataFrame) -> pd.DataFrame:
     for (scenario, estimand), group in paired.groupby(level=["scenario", "estimand"], sort=False):
         bound = agreement_bound(str(scenario))
         descriptive = scenario in DESCRIPTIVE
-        se = group["std_error_c"]
+        multiplier = group[VARIANCE_MULTIPLIER].astype(float)
+        if multiplier.isna().any() or bool((multiplier < 1.0).any()):
+            raise ValueError(f"{scenario}/{estimand}: a subject row has no variance multiplier")
+        se = group["std_error_c"] / np.sqrt(multiplier)
         gap = (group["inference_estimate_c"] - group["inference_estimate_d"]).abs() / se
-        se_gap = (group["std_error_c"] / group["std_error_d"] - 1.0).abs()
+        se_gap = (se / group["std_error_d"] - 1.0).abs()
         initial = (group["initial_estimate_c"] - group["initial_estimate_d"]).abs()
         initial_scale = group["initial_estimate_c"]
         if estimand.split("[")[0] in ("rr", "or"):
@@ -1088,6 +1125,7 @@ def agreement(rows: pd.DataFrame) -> pd.DataFrame:
                 "gap_q99": gap_q,
                 "gap_max": float(gap.max()),
                 "se_gap_q99": se_q,
+                "multiplier_max": float(multiplier.max()),
                 "initial_gap_max": initial_max,
                 "movement_mean": float(moved.mean()),
                 "verdict": not descriptive,

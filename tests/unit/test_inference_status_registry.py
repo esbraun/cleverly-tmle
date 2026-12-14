@@ -54,11 +54,13 @@ PRECEDENCE = (
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
+    "sparse_arm_plugin",
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
     "replicate_refit_plugin",
     "replicate_refit_floor_plugin",
+    "concentrated_psu_plugin",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
     "riesz_fixed_dictionary_plugin",
@@ -71,13 +73,17 @@ PRECEDENCE = (
 #: with external data (X90) shows its working-model projection interval. An estimate of a
 #: measured few-cluster family other than its measured contrast shows its interval as the
 #: few-cluster status does (X54 post-run ruling 2, R1), and so does an estimate no study
-#: measured below 40 clusters (X54 (l)).
+#: measured below 40 clusters (X54 (l)). A replicate estimate on concentrated PSU mass keeps
+#: its replicate interval (X151-F1, plan section 6). An inverse-propensity arm below the
+#: support floor shows its leverage-corrected interval (X151-F5).
 SHOWN = (
     "estimated_weight_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
+    "sparse_arm_plugin",
+    "concentrated_psu_plugin",
     "working_model_projection",
 )
 WITHHELD = tuple(status for status in PRECEDENCE if status not in SHOWN)
@@ -331,8 +337,7 @@ class TestTheFewClusterThreshold:
         reason = STATUS_RECORDS["few_cluster_plugin"].reason
         t_floor = _inference_status.MINIMUM_T_REFERENCE_CLUSTERS
         assert (
-            f"from {t_floor} clusters with positive weight mass up to one below its interval floor"
-            in reason
+            f"rounds, as floor(K + 0.5), to {t_floor} up to one below its interval floor" in reason
         )
         table = _inference_status.floor_table()
         assert f"The floors by fit are: {table}." in reason
@@ -352,7 +357,8 @@ class TestTheFewClusterThreshold:
         assert "the floor holds for that contrast alone" in reason
         assert "below it a measured count fails or no study measures it" in reason
         assert (
-            f"fewer than {t_floor} clusters" in STATUS_RECORDS["no_cluster_variance_plugin"].reason
+            f"fewer than {t_floor} effective clusters"
+            in STATUS_RECORDS["no_cluster_variance_plugin"].reason
         )
         assert f"fewer than {threshold}" in _inference_status.T_REFERENCE_NOTE
         assert f"fewer than {threshold}" in _inference_status.NO_T_REFERENCE_BANDS

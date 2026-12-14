@@ -91,6 +91,7 @@ from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
     CONSTANT_NODE_STATUS,
+    DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     KIND_RANGES,
     PARAMETER_STATUSES,
     TRIMMED_RATIO_STATUS,
@@ -192,9 +193,10 @@ from ..inference.bootstrap import (
     run_index_bootstrap,
 )
 from ..inference.cluster import (
+    EffectiveClusters,
     cluster_inference_status,
     cluster_reference_df,
-    fewest_clusters,
+    effective_clusters,
     influence_covariance,
     influence_variance,
     unmeasured_estimand_status,
@@ -216,6 +218,7 @@ from ..inference.cluster_jackknife import (
 )
 from ..inference.delta import Transform
 from ..inference.influence import (
+    ClusterReference,
     ParameterEstimate,
     Scale,
     bounded_status,
@@ -224,6 +227,7 @@ from ..inference.influence import (
     make_estimate,
     median_estimates,
     parameter_bounds,
+    restamp_cluster_reference,
     spread_name,
     with_components,
     with_precedent_status,
@@ -3575,7 +3579,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 curve = np.sum(
                     np.column_stack([self[name].influence_curve for name in names]), axis=1
                 )
-                variance = influence_covariance(curve.reshape(-1, 1), cluster=self.data.cluster)
+                variance = influence_covariance(
+                    curve.reshape(-1, 1),
+                    cluster=self.data.cluster,
+                    centring=self.data.weights if self.data.is_weighted else None,
+                )
                 totals.append(
                     (
                         regimen.label,
@@ -5201,8 +5209,7 @@ def _inference_status(
         estimator, cross_fitted=not folds.is_single, repeated=repeated
     )
     cluster = cluster_inference_status(
-        data.cluster,
-        weights=data.weights if data.is_weighted else None,
+        _effective(data),
         minimum=cluster_interval_floor(family, longitudinal=True),
     )
     if estimator not in _BASELINES:
@@ -5241,12 +5248,72 @@ def _trimmed_status(inference: InferenceStatus, mechanism: Mechanism) -> Inferen
     return inference
 
 
-def _reference_df(data: LongitudinalData, inference: InferenceStatus) -> int | None:
-    """The Student t degrees of freedom of every estimate of a longitudinal fit.
+def _follow_arms(data: LongitudinalData, fits: Sequence[RegimenFit]) -> tuple[BoolArray, ...]:
+    """The follow indicator of each regimen of ``fits`` at each node through its horizon.
+
+    The indicator at node ``t`` is the rows uncensored through node ``t - 1`` whose treatment
+    matched the regimen's assignment at every node through ``t``. These are the arms the
+    effective count reads for a longitudinal estimate
+    (:func:`~cleverly.inference.cluster.effective_clusters`). A plan with a stochastic policy
+    node or a modified treatment policy has no follow indicator, so it reads none: the count of
+    the subject weights alone, as a continuous exposure does.
+    """
+    if data.cluster is None:
+        return ()
+    arms: list[BoolArray] = []
+    for fit in fits:
+        if any(node is not None for node in fit.policy) or fit.node_ratio is not None:
+            return ()
+        arms.extend(
+            np.asarray(
+                data.uncensored_through(time - 1) & data.followed_through(fit.assignment, time),
+                dtype=bool,
+            )
+            for time in range(1, fit.horizon + 1)
+        )
+    return tuple(arms)
+
+
+def _effective(
+    data: LongitudinalData, arms: tuple[BoolArray, ...] = ()
+) -> EffectiveClusters | None:
+    """The effective cluster count of a longitudinal fit, ``None`` unclustered.
+
+    Subject weights are the centring mass. ``arms`` are the follow indicators of the regimens
+    an estimate reads (:func:`_follow_arms`); the fit's own status reads none, the count of
+    the design alone.
+    """
+    if data.cluster is None:
+        return None
+    return effective_clusters(
+        data.cluster, weights=data.weights if data.is_weighted else None, arms=arms or None
+    )
+
+
+def _cluster_reference(
+    data: LongitudinalData, arms_of: Mapping[str, tuple[BoolArray, ...]] | None = None
+) -> ClusterReference | None:
+    """The clustered reference every estimate of a longitudinal fit reads, ``None`` unclustered.
+
+    ``arms_of`` holds each estimate's follow indicators (:func:`_follow_arms`), keyed by name.
+    """
+    if data.cluster is None:
+        return None
+    return ClusterReference(
+        data.cluster,
+        weights=data.weights if data.is_weighted else None,
+        arms_of=MappingProxyType(dict(arms_of or {})),
+    )
+
+
+def _reference_df(data: LongitudinalData, inference: InferenceStatus) -> float | None:
+    """The design-only Student t degrees of freedom of the estimates of a longitudinal fit.
 
     ``LongitudinalData`` carries no baseline strata, so every estimate reads every unit.
     ``None`` on an unclustered fit, on a fit whose status supplies no inference, and at
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more.
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` effective clusters or more.
+    :func:`~cleverly.inference.influence.restamp_cluster_reference` then lowers each
+    estimate's df where its curve is correlated within clusters.
 
     Parameters
     ----------
@@ -5257,12 +5324,13 @@ def _reference_df(data: LongitudinalData, inference: InferenceStatus) -> int | N
 
     Returns
     -------
-    int or None
+    float or None
         :func:`~cleverly.inference.cluster.cluster_reference_df` of the fit, or ``None``.
     """
-    if data.cluster is None or not supplies_inference(inference):
+    effective = _effective(data)
+    if effective is None or not supplies_inference(inference):
         return None
-    return cluster_reference_df(data.cluster, data.weights if data.is_weighted else None)
+    return cluster_reference_df(effective)
 
 
 def _cumulative_truncation(fit: RegimenFit) -> tuple[bool, bool]:
@@ -5421,19 +5489,24 @@ def _estimates(
     # contrast of the measured design; every other estimate reads its kind's floor on the
     # fit's design, or 40 when no study measured it (estimand_interval_floor, X54 (l)).
     cluster = data.cluster
-    unit_weights = data.weights if data.is_weighted else None
+    effective = _effective(data)
     floor_records: dict[str, tuple[int | None, str | None]] = {}
+    # Each estimate's effective count reads the follow indicators of the regimens it reads.
+    arms_of: dict[str, tuple[BoolArray, ...]] = {}
+    effective_of: dict[str, EffectiveClusters | None] = {}
 
     def floor_status(
-        kind: str | None, reason: str | None, follow: float | None
+        kind: str | None,
+        reason: str | None,
+        follow: float | None,
+        own_effective: EffectiveClusters | None,
     ) -> tuple[InferenceStatus, int, str | None]:
         floor, below, why = estimand_interval_floor(
             family, kind, longitudinal=True, design=design, follow=follow, reason=reason
         )
         own = unmeasured_estimand_status(
             inference,
-            cluster,
-            weights=unit_weights,
+            own_effective,
             longitudinal=True,
             floor=floor,
             below=below,
@@ -5441,9 +5514,7 @@ def _estimates(
         return own, floor, why
 
     if policy is not None:
-        general = unmeasured_estimand_status(
-            inference, cluster, weights=unit_weights, longitudinal=True
-        )
+        general = unmeasured_estimand_status(inference, effective, longitudinal=True)
         return _policy_estimates(
             data,
             fits,
@@ -5518,7 +5589,11 @@ def _estimates(
         contributors[name] = (fit,)
         level = scaler.unscale_level(fit.psi_scaled)
         bounds = parameter_bounds("mean", data.family)
-        own_level, floor, why = floor_status(*level_kind(fit.regimen, design, data, fit))
+        arms_of[name] = _follow_arms(data, (fit,))
+        effective_of[name] = _effective(data, arms_of[name])
+        own_level, floor, why = floor_status(
+            *level_kind(fit.regimen, design, data, fit), effective_of[name]
+        )
         floor_records[name] = (floor, why)
         level_curve = scaler.unscale_influence(fit.influence_curve_scaled)
         status = _truncation_status(
@@ -5566,7 +5641,9 @@ def _estimates(
         # reads its levels at its own floor, which can lie below theirs where a cluster effect
         # cancels in the difference; one without a kind is unmeasured.
         kind, reason, follow = contrast_kind(fit.regimen, base.regimen, design, data, (fit, base))
-        own, floor, why = floor_status(kind, reason, follow)
+        arms_of[name] = _follow_arms(data, (fit, base))
+        effective_of[name] = _effective(data, arms_of[name])
+        own, floor, why = floor_status(kind, reason, follow, effective_of[name])
         floor_records[name] = (floor, why)
         mean_bounds = parameter_bounds("mean", data.family)
         # A level that takes the truncation status passes it to the contrast through
@@ -5620,8 +5697,17 @@ def _estimates(
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
+    # Each estimate reads its own arms, so its count can fall below the design count the fit's
+    # status read: below three it is withheld, below its floor labelled.
+    estimates = restamp_cluster_reference(
+        estimates,
+        _cluster_reference(data, arms_of),
+        lambda status, df: _support_of(classification, status, df),
+        minimum=cluster_interval_floor(family, longitudinal=True),
+        floors={name: floor for name, (floor, _) in floor_records.items()},
+    )
     return _Reported(
-        estimates=_with_floors(estimates, family, data, floor_records),
+        estimates=_with_floors(estimates, family, data, floor_records, effective_of),
         index=index,
         contributors=contributors,
     )
@@ -5632,18 +5718,24 @@ def _with_floors(
     family: str | None,
     data: LongitudinalData,
     floors: Mapping[str, tuple[int | None, str | None]],
+    effective_of: Mapping[str, EffectiveClusters | None] | None = None,
 ) -> dict[str, ParameterEstimate]:
-    """Each estimate with its floor family, the count its status compared, its floor and reason."""
-    if data.cluster is None:
+    """Each estimate with its floor family, the count its status compared, its floor and reason.
+
+    ``effective_of`` holds the count an estimate's status compared where it is its own (its
+    regimens' follow indicators, :func:`_follow_arms`); every other estimate records the fit's.
+    """
+    effective = _effective(data)
+    if effective is None:
         return dict(estimates)
-    count = fewest_clusters(data.cluster, weights=data.weights if data.is_weighted else None)
     out = {}
     for name, estimate in estimates.items():
         floor, reason = floors.get(name, (None, None))
+        own = (effective_of or {}).get(name) or effective
         out[name] = replace(
             estimate,
             floor_family=family,
-            floor_count=count,
+            effective_clusters=own.effective,
             estimand_floor=floor if family is not None else None,
             floor_reason=reason,
         )
@@ -5808,6 +5900,12 @@ def _policy_estimates(
         # As in _estimates: the contrast's interval reads its two levels by MOVER, on their
         # influence-curve spreads, joined with the normal interval at its policy-weighted SE.
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
+    estimates = restamp_cluster_reference(
+        estimates,
+        _cluster_reference(data),
+        lambda status, df: _support_of(classification, status, df, policy=True),
+        minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+    )
     return _Reported(estimates=estimates, index=index, contributors=contributors)
 
 
@@ -6302,8 +6400,7 @@ def _msm_estimates(
         )
         inference = unmeasured_estimand_status(
             fit_status,
-            data.cluster,
-            weights=data.weights if data.is_weighted else None,
+            _effective(data),
             longitudinal=True,
             floor=floor,
             below=below,
@@ -6331,6 +6428,13 @@ def _msm_estimates(
                 outcome_family=family_of(data),
                 rule_widened=any(_rule_widened(fit) for fit in msm_fit.fits),
             )
+    estimates = restamp_cluster_reference(
+        estimates,
+        _cluster_reference(data),
+        lambda status, df: _support_of(classification, status, df),
+        minimum=cluster_interval_floor(family, longitudinal=True),
+        floors={name: floor for name, (floor, _) in floor_records.items()},
+    )
     return _Reported(
         estimates=_with_floors(estimates, family, data, floor_records),
         index=None,
@@ -6864,6 +6968,8 @@ class _SequentialEstimator:
                 classification, cast(InferenceStatus, status), df
             ),
             floor=None,
+            weights=np.asarray(data.weights, dtype=float),
+            psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
         )
         failed = sorted(
             {
@@ -7953,6 +8059,8 @@ class _SequentialEstimator:
                     support_of=lambda status, df: _support_of(
                         classification, cast(InferenceStatus, status), df
                     ),
+                    weights=np.asarray(prepared.weights, dtype=float),
+                    psu_floor=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
                 )
 
             repeats = tuple(

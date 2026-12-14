@@ -1075,7 +1075,8 @@ def assert_estimate_coherent(
 
     What it pins, in the order the mistakes actually happen:
 
-    * **the variance is the variance of the curve that was returned.**  Everything
+    * **the variance is the variance of the curve that was returned**, times the arm
+      leverage multiplier of an estimate that carries one.  Everything
       downstream -- the delta method, the cluster-robust variance, the simultaneous bands,
       the score diagnostic -- reads the curve rather than the variance, so a curve that has
       drifted from its variance makes those four disagree with the reported interval while
@@ -1132,6 +1133,11 @@ def assert_estimate_coherent(
         from cleverly.inference.cluster import influence_variance
 
         recomputed = influence_variance(ic)
+        # The arm leverage correction (X151-F5) multiplies the curve's variance; a refit
+        # route's variance already reads the leverage and takes no multiplier.
+        leverage = estimate.leverage
+        if leverage is not None and leverage.scales_variance:
+            recomputed *= leverage.multiplier
         assert estimate.variance == pytest.approx(recomputed, rel=1e-12), (
             f"{name}: reported variance {estimate.variance!r} is not the variance of the "
             f"curve it returned ({recomputed!r}); everything downstream reads the curve"
@@ -1150,6 +1156,51 @@ def assert_estimate_coherent(
         f"different branches, and this is where a scale confusion in either surfaces"
     )
     assert 0.0 <= pvalue <= 1.0, f"{name}: p={pvalue}"
+
+
+def uncorrected_variance(estimate: Any) -> float:
+    """``estimate``'s variance before its arm leverage multiplier (X151-F5).
+
+    The variance its influence curve gives, for a test whose subject is the rule that builds
+    that variance. A refit variance (``scales_variance`` false) takes no multiplier and is
+    returned as it is.
+    """
+    leverage = estimate.leverage
+    factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+    return float(estimate.variance) / float(factor)
+
+
+@pytest.fixture
+def without_sparse_arm_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set both arm support floors to zero, for a test whose subject is another label.
+
+    A small test fit often has an arm whose inverse-propensity weights sit on few effective
+    rows, and the sparse-arm label (X151-F5) would then mask the label the test reads. The
+    leverage correction itself still applies. ``tests/unit/test_arm_leverage.py`` tests the
+    floors. A fixture of module scope fits before this one runs, so it does not see the patch.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+    monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+
+
+@pytest.fixture
+def without_arm_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fit without the arm leverage correction and the sparse-arm label (X151-F5).
+
+    For a test that pins numbers recorded before X151-F5 to check that another change moves
+    none of them. ``TMLE._leveraged`` returns the estimates it is given, so neither the
+    multiplier, the degrees-of-freedom cap nor the label applies. ``tests/unit/
+    test_arm_leverage.py`` tests the correction. A fixture of module scope fits before this
+    one runs, so it does not see the patch.
+    """
+    from cleverly.estimators.tmle import TMLE
+
+    monkeypatch.setattr(
+        TMLE, "_leveraged", lambda self, estimates, *args, **kwargs: dict(estimates)
+    )
 
 
 @pytest.fixture

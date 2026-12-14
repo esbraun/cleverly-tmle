@@ -51,6 +51,9 @@ from tests.studies.evidence.registry import registered
 
 N = 1000
 
+# The fixtures' arms are sparse under the floor, and this module reads the truncation label.
+pytestmark = pytest.mark.usefixtures("without_sparse_arm_label")
+
 
 def _frame(n: int = N, seed: int = 0, continuous: bool = False) -> pd.DataFrame:
     rng = np.random.default_rng(seed)

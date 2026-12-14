@@ -64,6 +64,11 @@ def _fixed() -> Any:
     return _estimator().fit(frame, **ROLES, weights="w").single()
 
 
+def _uncorrected(estimate: Any) -> float:
+    """The variance before the arm leverage correction (X151-F5), which the curve gives."""
+    return float(estimate.variance / estimate.leverage.multiplier)
+
+
 def _stratified_variance(curve: np.ndarray, case: np.ndarray) -> float:
     """``V-hat`` of the plan's Section 2.2, from the stratum sums."""
     n = curve.size
@@ -118,7 +123,9 @@ class TestStratifiedVariance:
         case = _sample()["Y"].to_numpy() == 1.0
         curve = np.asarray(fixed[name].influence_curve, dtype=float)
         assert result[name].psi == pytest.approx(fixed[name].psi, abs=1e-12)
-        assert result[name].variance == pytest.approx(_stratified_variance(curve, case), rel=1e-12)
+        assert _uncorrected(result[name]) == pytest.approx(
+            _stratified_variance(curve, case), rel=1e-12
+        )
         assert result[name].score == pytest.approx(float(curve.mean()), abs=1e-12)
         # The decomposition with matching denominators: total = within + between.
         n = curve.size
@@ -133,7 +140,7 @@ class TestStratifiedVariance:
             s.sum() / (s.sum() - 1) * float(np.sum((curve[s] - curve[s].mean()) ** 2))
             for s in (case, ~case)
         ) / (n * (n - 1))
-        assert abs(dropped - result[name].variance) > 1e-6 * result[name].variance
+        assert abs(dropped - _uncorrected(result[name])) > 1e-6 * result[name].variance
 
     @pytest.mark.parametrize("shift", [0.3, -0.2])
     def test_a_nonzero_score_is_kept(self, shift: float) -> None:
@@ -223,8 +230,8 @@ class TestPrevalence:
         for name in ("ey1", "ey0", "ate"):
             full = np.asarray(fixed[name].influence_curve, dtype=float) / weights
             a0[name] = float(full[case].mean() - full[~case].mean())
-            assert result[name].variance == pytest.approx(
-                plain[name].variance + self.SE**2 * a0[name] ** 2, rel=1e-12
+            assert _uncorrected(result[name]) == pytest.approx(
+                _uncorrected(plain[name]) + self.SE**2 * a0[name] ** 2, rel=1e-12
             )
             assert result[name].score == pytest.approx(plain[name].score, abs=1e-12)
         # The contrast reads the difference of its arms' a0.

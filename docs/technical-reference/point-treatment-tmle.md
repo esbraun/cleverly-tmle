@@ -421,7 +421,7 @@ lists each refusal and its order.
 | folds | package-generated, `stratify_by="none"`, `n_folds` of at least 2, `repeats=1`, and `split_plan=None` |
 | targeting | `Targeting(fluctuation="logistic", algorithm="iterative", target_weights=False)`, with `targeting_scheme="pooled"` and `fold_evaluation=False` |
 | rows | unweighted iid rows, with no clusters and no baseline strata |
-| inference | pointwise influence-curve Wald intervals, and `n_bootstrap=0`. The simultaneous band is on by default. It admits every `multiplier_kind`, both band scales, both band references and a custom `n_multiplier`. The registered study measures only the default band (Mammen multiplier, logit scale, normal reference, 10,000 draws), so a band with another kind, scale or reference, or fewer draws, reads `experimental` while the pointwise intervals keep their label |
+| inference | pointwise influence-curve Wald intervals with the [arm leverage correction](inference.md#arm-leverage-correction), and `n_bootstrap=0`. The simultaneous band is on by default. It admits every `multiplier_kind`, both band scales, both band references and a custom `n_multiplier`. The registered study measures only the default band (Mammen multiplier, logit scale, normal reference, 10,000 draws), so a band with another kind, scale or reference, or fewer draws, reads `experimental` while the pointwise intervals keep their label |
 
 `CrossFitting` defaults to `stratify_by="none"`, so this contract's fold policy needs no setting.
 The default estimand list of a two-arm fit includes `att` and `atc`, so a two-arm fit must name its
@@ -460,7 +460,11 @@ on the whole vector. The joint fit therefore equals separate per-arm fits to sol
 variance is $\operatorname{var}(D_a)/n$ with the $n-1$ denominator. `covariance()` and
 `contrast()` use the sample covariance of the same-row curves. See
 [covariance rules](inference.md#covariance-rules). The stacked natural-course mean keeps the
-`"second_moment"` rule. The two rules agree to first order.
+`"second_moment"` rule. The two rules agree to first order. The reported standard error and the
+interval then take the [arm leverage correction](inference.md#arm-leverage-correction), which
+widens the variance by a multiplier set by the smallest arm and reads the interval from a $t$ at
+the correction's degrees of freedom. `covariance()` scales each estimate's row and column by the
+square root of its multiplier.
 
 A band is built by default: `Inference(simultaneous=None)` asks for one wherever the fit defines
 one. A repeated fit with `repeats` above 1 defines none and reports pointwise intervals. The
@@ -638,8 +642,9 @@ These requests with `strata=` refuse before any learner:
 `cluster=` changes the independent unit for covariance and fold construction, and it does not
 change the estimand. The estimand is the row-weighted mean $\mu_I$ of Wang, Park, Small and Li
 (2024), Section 2, at equal or unequal cluster sizes. Pass `weights` equal to one over the
-cluster size to estimate the cluster-average mean $\mu_C$. Below 40 clusters with positive weight
-mass the interval uses a Student $t$ reference, a fold-evaluated estimate uses $t_{J-V}$ at every
+cluster size to estimate the cluster-average mean $\mu_C$. Below 40 effective clusters
+([the effective number of clusters](inference.md#the-effective-number-of-clusters)) the interval
+uses a Student $t$ reference, a fold-evaluated estimate uses $t_{J-V}$ at every
 cluster count, and below 3 clusters the fit withholds the interval ([clusters](inference.md#clusters)).
 `cv_evaluation=True` refuses a clustered fit without a learned rule, before any learner, when the
 clusters differ in a requested estimand's denominator mass: the total weight, or the row count

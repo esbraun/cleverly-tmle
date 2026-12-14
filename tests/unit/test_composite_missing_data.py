@@ -21,6 +21,7 @@ Every mutation is a monkeypatch; no source file is edited.
 from __future__ import annotations
 
 import importlib
+import math
 from dataclasses import replace
 from typing import Any
 
@@ -1216,10 +1217,11 @@ def test_the_shipped_missing_outcome_routes_did_not_move(
     for name, (psi, std_error) in PINNED[route].items():
         estimate = result.estimates[name]
         assert estimate.psi == pytest.approx(float.fromhex(psi), rel=1e-12, abs=0.0), (label, name)
-        assert estimate.std_error == pytest.approx(float.fromhex(std_error), rel=1e-12, abs=0.0), (
-            label,
-            name,
-        )
+        # The pins predate the arm leverage correction (X151-F5), which scales the variance.
+        leverage = estimate.leverage
+        factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+        pinned = float.fromhex(std_error) * math.sqrt(factor)
+        assert estimate.std_error == pytest.approx(pinned, rel=1e-12, abs=0.0), (label, name)
 
 
 def test_the_observational_guarded_fit_is_composite_and_moves() -> None:

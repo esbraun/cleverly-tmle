@@ -28,9 +28,9 @@ The study fixed the cells, the budget, the seeds and the red-cell route before a
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `stratified_law`, three strata, as `canonical-stratified-tmle` fits | `rr[V=0]` | marginal risk ratio, reported on the log scale, in stratum V=0 | `cleverly` risk-ratio interval behind the E-value limit | -0.0036 to 0.0043 | 0.9575 | 1.0381 | pass |
-| `stratified_law`, three strata, as `canonical-stratified-tmle` fits | `rr[V=1]` | marginal risk ratio, reported on the log scale, in stratum V=1 | `cleverly` risk-ratio interval behind the E-value limit | -0.0028 to 0.0035 | 0.9487 | 0.9863 | pass |
-| `stratified_law`, three strata, as `canonical-stratified-tmle` fits | `rr[V=2]` | marginal risk ratio, reported on the log scale, in stratum V=2 | `cleverly` risk-ratio interval behind the E-value limit | -0.000099 to 0.0044 | 0.9469 | 1.0074 | pass |
+| `stratified_law`, three strata, as `canonical-stratified-tmle` fits | `rr[V=0]` | marginal risk ratio, reported on the log scale, in stratum V=0 | `cleverly` risk-ratio interval behind the E-value limit | -0.0036 to 0.0043 | 0.9581 | 1.0407 | pass |
+| `stratified_law`, three strata, as `canonical-stratified-tmle` fits | `rr[V=1]` | marginal risk ratio, reported on the log scale, in stratum V=1 | `cleverly` risk-ratio interval behind the E-value limit | -0.0028 to 0.0035 | 0.9544 | 0.9907 | pass |
+| `stratified_law`, three strata, as `canonical-stratified-tmle` fits | `rr[V=2]` | marginal risk ratio, reported on the log scale, in stratum V=2 | `cleverly` risk-ratio interval behind the E-value limit | -0.000099 to 0.0044 | 0.9531 | 1.0158 | pass |
 | the `survival` law of `point-treatment-survival`, hazard LTMLE | `rr_t5` | ratio of the arm-1 and arm-0 risks at t = 5, on the log scale | `cleverly` risk-ratio interval behind the E-value limit | -0.000826 to 0.0057 | 0.9619 | 1.0247 | pass |
 <!-- /generated -->
 
@@ -44,12 +44,12 @@ interval must rise above the band.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `interval_calibration` | `E3_rr[V=0]__correctly_specified` | positive | risk ratio in stratum V=0, on the log scale: every nuisance is correctly specified, and the row reads its reported limit | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9442 to 0.9617, SE ratio 0.9762 to 1.0349 | pass |
-| `interval_calibration` | `E3_rr[V=0]__inflated_se_control` | control | risk ratio in stratum V=0, on the log scale: the reported standard error is multiplied by 1.5 | the SE-ratio interval must fall above the calibration band | coverage 0.9923 to 0.9979, SE ratio 1.4624 to 1.5538 | pass |
-| `interval_calibration` | `E3_rr[V=1]__correctly_specified` | positive | risk ratio in stratum V=1, on the log scale: every nuisance is correctly specified, and the row reads its reported limit | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9456 to 0.9628, SE ratio 0.9871 to 1.0428 | pass |
-| `interval_calibration` | `E3_rr[V=1]__inflated_se_control` | control | risk ratio in stratum V=1, on the log scale: the reported standard error is multiplied by 1.5 | the SE-ratio interval must fall above the calibration band | coverage 0.9950 to 0.9992, SE ratio 1.4796 to 1.5658 | pass |
-| `interval_calibration` | `E3_rr[V=2]__correctly_specified` | positive | risk ratio in stratum V=2, on the log scale: every nuisance is correctly specified, and the row reads its reported limit | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9511 to 0.9673, SE ratio 0.9872 to 1.0451 | pass |
-| `interval_calibration` | `E3_rr[V=2]__inflated_se_control` | control | risk ratio in stratum V=2, on the log scale: the reported standard error is multiplied by 1.5 | the SE-ratio interval must fall above the calibration band | coverage 0.9943 to 0.9989, SE ratio 1.4795 to 1.5670 | pass |
+| `interval_calibration` | `E3_rr[V=0]__correctly_specified` | positive | risk ratio in stratum V=0, on the log scale: every nuisance is correctly specified, and the row reads its reported limit | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9442 to 0.9617, SE ratio 0.9786 to 1.0375 | pass |
+| `interval_calibration` | `E3_rr[V=0]__inflated_se_control` | control | risk ratio in stratum V=0, on the log scale: the reported standard error is multiplied by 1.5 | the SE-ratio interval must fall above the calibration band | coverage 0.9923 to 0.9979, SE ratio 1.4661 to 1.5577 | pass |
+| `interval_calibration` | `E3_rr[V=1]__correctly_specified` | positive | risk ratio in stratum V=1, on the log scale: every nuisance is correctly specified, and the row reads its reported limit | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9464 to 0.9635, SE ratio 0.9915 to 1.0474 | pass |
+| `interval_calibration` | `E3_rr[V=1]__inflated_se_control` | control | risk ratio in stratum V=1, on the log scale: the reported standard error is multiplied by 1.5 | the SE-ratio interval must fall above the calibration band | coverage 0.9950 to 0.9992, SE ratio 1.4862 to 1.5727 | pass |
+| `interval_calibration` | `E3_rr[V=2]__correctly_specified` | positive | risk ratio in stratum V=2, on the log scale: every nuisance is correctly specified, and the row reads its reported limit | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9535 to 0.9694, SE ratio 0.9955 to 1.0539 | pass |
+| `interval_calibration` | `E3_rr[V=2]__inflated_se_control` | control | risk ratio in stratum V=2, on the log scale: the reported standard error is multiplied by 1.5 | the SE-ratio interval must fall above the calibration band | coverage 0.9950 to 0.9992, SE ratio 1.4920 to 1.5801 | pass |
 | `interval_calibration` | `E4_rr_t5__correctly_specified` | positive | ratio of the arm-1 and arm-0 risks at t = 5, on the log scale: every nuisance is correctly specified, and the row reads its reported limit | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9367 to 0.9553, SE ratio 0.9703 to 1.0286 | pass |
 | `interval_calibration` | `E4_rr_t5__inflated_se_control` | control | ratio of the arm-1 and arm-0 risks at t = 5, on the log scale: the reported standard error is multiplied by 1.5 | the SE-ratio interval must fall above the calibration band | coverage 0.9933 to 0.9984, SE ratio 1.4551 to 1.5435 | pass |
 <!-- /generated -->
@@ -82,10 +82,10 @@ from the committed results and checked at the precision printed.
 | `property_cells_total` | 8 | repeated-sampling property cells |
 | `property_cells_passed` | 8 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.0616 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9469 | lowest measured primary-study coverage |
-| `min_coverage_ci_lower` | 0.9307 | lowest exact 99% primary coverage endpoint |
-| `min_se_ratio_ci_lower` | 0.9443 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.0899 | highest bootstrap primary SE-ratio endpoint |
+| `min_coverage` | 0.9531 | lowest measured primary-study coverage |
+| `min_coverage_ci_lower` | 0.9378 | lowest exact 99% primary coverage endpoint |
+| `min_se_ratio_ci_lower` | 0.9485 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0927 | highest bootstrap primary SE-ratio endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |

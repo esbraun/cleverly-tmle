@@ -68,8 +68,12 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 
 
 @pytest.fixture
-def always_supported(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The mutation: every estimate and bootstrap summary reads as supported."""
+def always_supported(monkeypatch: pytest.MonkeyPatch, without_sparse_arm_label: None) -> None:
+    """The mutation: every estimate and bootstrap summary reads as supported.
+
+    The sparse-arm label (X151-F5) would keep these small clustered fits experimental through
+    their inference status, so the mutation also sets the arm support floors to zero.
+    """
     for module in (influence_module, results_module):
         monkeypatch.setattr(module, "support_for", lambda *args, **kwargs: SUPPORTED)
 
@@ -138,6 +142,7 @@ class TestAssessmentItem:
         reason = clustered["ate"].support.reason
         assert f"experimental: {reason}" in item.detail
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_supported_fit_adds_no_clause(self) -> None:
         frame = make_binary_outcome(n=300, seed=2)[0]
         result = (
@@ -148,12 +153,16 @@ class TestAssessmentItem:
         item = nuisance_item(result)
         assert "experimental" not in item.detail
 
-    def test_a_label_dropped_at_the_estimate_fails(self, clustered: Any) -> None:
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    def test_a_label_dropped_at_the_estimate_fails(self) -> None:
+        # A fit of its own: under the sparse-arm label (X151-F5) the inference status would
+        # still name the experimental reason after the support is stripped.
+        fit = clustered_fit()
         stripped = replace(
-            clustered,
+            fit,
             estimates={
                 name: replace(estimate, support=SUPPORTED)
-                for name, estimate in clustered.estimates.items()
+                for name, estimate in fit.estimates.items()
             },
         )
         item = nuisance_item(stripped)
@@ -230,6 +239,7 @@ class TestBootstrapAndBand:
         with pytest.raises(AssertionError):
             self.check(self.weighted())
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_band_inherits_its_estimates_support(self) -> None:
         result = self.weighted()
         assert result.simultaneous.support == combine_support(
@@ -260,6 +270,7 @@ class TestPositivitySweep:
             self.check(clustered)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestCTMLEOutcomeAdaptive:
     @staticmethod
     def fit() -> Any:

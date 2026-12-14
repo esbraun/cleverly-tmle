@@ -279,6 +279,29 @@ def test_the_stratified_scan_reproduces_the_committed_triggers() -> None:
     assert audit.stratified_truth_withheld("stratified_binary", 0) == []
 
 
+def test_the_necessity_control_survives_a_constant_arm_cell() -> None:
+    """Replicate 829 holds a constant arm in stratum 2; the control reads the reported SE.
+
+    ``std_error`` raises there (``constant_arm_cell_plugin``), so a control that read it
+    stopped the property run.  The control now takes the positive row's reported standard
+    error, which is the plug-in diagnostic on that row and ``std_error`` on every other.
+    """
+    from tests.studies import stratified_tmle_properties as properties
+
+    (key,) = [
+        key
+        for key in properties._payloads()
+        if key[0][0] == "stratum_targeting_necessity" and key[0][2] == 829
+    ]
+    rows = properties._fit_replication(key, properties._draw(key))
+    by_cell = {row["cell"]: row for row in rows}
+    for label in properties.NECESSITY_LABELS:
+        positive = by_cell[f"{label}__stratified"]
+        control = by_cell[f"{label}__marginal_fluctuation"]
+        assert math.isfinite(control["std_error"])
+        assert control["std_error"] == positive["std_error"]
+
+
 # ------------------------------------------------------------------ the screen
 
 

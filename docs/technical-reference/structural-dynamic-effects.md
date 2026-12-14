@@ -207,7 +207,7 @@ laws and the mutation controls that keep a nonzero witness for each.
 | `n_folds=1` and every learner a `GLM` | `influence_curve` | the curve and the intervals |
 | `n_folds=1` and another learner | `adaptive_baseline_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
 | `weights_estimated=True` | `estimated_weight_plugin` | the plug-in interval with the weights held fixed, under the experimental label |
-| 3 to 19 clusters | `few_cluster_plugin` | the plug-in interval on a Student t reference with $J - 2$ degrees of freedom, under the experimental label, as for `LTMLE` |
+| 3 to 19 clusters | `few_cluster_plugin` | the plug-in interval on a Student t reference with $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal cluster masses), under the experimental label, as for `LTMLE` |
 | fewer than 3 clusters | `no_cluster_variance_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
 
 The `influence_curve` status for a cross-fitted fit rests on Lewis and Syrgkanis (2021),
@@ -259,7 +259,7 @@ recorded splits and refits no structural estimator, so it refuses an `n_splits` 
 $R$. A repeated fit reads `experimental` on its
 splitting ([support label](#support-label)).
 
-With `id=`, the default longitudinal floor of 20 positive-mass clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
+With `id=`, the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
 ### Support label
 

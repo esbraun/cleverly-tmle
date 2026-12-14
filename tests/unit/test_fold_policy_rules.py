@@ -1911,5 +1911,5 @@ class TestRankExposuresRefusesBeforeItsFirstFit:
                 estimator=estimator, id="cluster",
             )  # fmt: skip
         assert str(raised.value).startswith("rank_exposures() is not defined here.")
-        assert "fewer than 3 clusters" in str(raised.value)
+        assert "fewer than 3 effective clusters" in str(raised.value)
         assert NeverFit.calls == 0

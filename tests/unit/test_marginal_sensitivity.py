@@ -37,7 +37,7 @@ from cleverly.validation._interpretation import (
     CalibrationScope,
     VerdictEvidence,
 )
-from tests.conftest import linear_drtmle
+from tests.conftest import linear_drtmle, uncorrected_variance
 
 pytestmark = pytest.mark.xdist_group("marginal_sensitivity")
 
@@ -559,7 +559,9 @@ def test_the_interval_reads_each_side_curve(binary: Any) -> None:
     up1 = _binary_side(y, a, g[:, 1], nuisance.outcome.arms[1.0], 2.0, True)
     low0 = _binary_side(y, 1 - a, g[:, 0], nuisance.outcome.arms[0.0], 2.0, False)
     assert row.upper == pytest.approx(up1.value - low0.value, rel=1e-12)
-    se = np.sqrt(influence_variance(up1.curve - low0.curve))
+    # The side variance takes the bounded estimate's arm leverage multiplier (X151-F5).
+    multiplier = estimate.variance / uncorrected_variance(estimate)
+    se = np.sqrt(influence_variance(up1.curve - low0.curve) * multiplier)
     assert row.upper_std_error == pytest.approx(se, rel=1e-12)
 
 
@@ -616,8 +618,10 @@ def test_repeats_take_the_median_rule() -> None:
         variances.append(influence_variance(side.curve))
     centre = float(np.median(values))
     spread = float(np.median(np.asarray(variances) + (np.asarray(values) - centre) ** 2))
+    # The median rule's variance takes the bounded estimate's arm leverage multiplier (X151-F5).
+    multiplier = fit["ey1"].variance / uncorrected_variance(fit["ey1"])
     assert bounds.rows[0].upper == pytest.approx(centre, rel=1e-12)
-    assert bounds.rows[0].upper_std_error == pytest.approx(np.sqrt(spread), rel=1e-12)
+    assert bounds.rows[0].upper_std_error == pytest.approx(np.sqrt(spread * multiplier), rel=1e-12)
     assert len(set(np.round(values, 12))) > 1
 
 

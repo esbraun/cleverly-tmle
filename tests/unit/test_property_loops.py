@@ -87,7 +87,7 @@ class TestFewClusterCrossfit:
     def test_the_reference_df_assertion_stops_the_run(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _stub_crossfit(monkeypatch, lambda replicate: _Estimate(0.1, 0.05, 17))
+        _stub_crossfit(monkeypatch, lambda replicate: _Estimate(0.1, 0.05, 19))
         monkeypatch.setattr(crossfit, "CLUSTER_COUNTS", (20,))
         with replication.recording("subject"), pytest.raises(AssertionError, match="reference_df"):
             crossfit.generate_property_rows(n_jobs=1, budget=3)

@@ -39,9 +39,20 @@ from .data.known_mechanism import divides_by_declaration
 from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
-from .inference.cluster import cluster_inference_status, cluster_reference_df, fewest_clusters
+from .inference.cluster import (
+    cluster_inference_status,
+    cluster_reference_df,
+    effective_clusters,
+    fewest_clusters,
+)
 from .inference.delta import reference_quantile
-from .inference.influence import ParameterEstimate, family_of, make_estimate
+from .inference.influence import (
+    ClusterReference,
+    ParameterEstimate,
+    family_of,
+    make_estimate,
+    restamp_cluster_reference,
+)
 from .inference.multiplier import (
     MultiplierKind,
     _t_quantile,
@@ -181,7 +192,7 @@ def heterogeneity_test(
     ------
     CapabilityError
         If the basis has no intercept column, or no non-constant term, or a clustered fit has
-        more tested terms than the J - 2 degrees of freedom of its Hotelling reference.
+        more tested terms than the degrees of freedom of its Hotelling reference.
     DataError
         If the joint covariance of the tested coefficients is singular or not finite, as when
         the outcome is constant within each arm.
@@ -207,8 +218,9 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
-    # The coefficients' own t reference, J - 2 below the few-cluster threshold or a replicate
-    # design's df, which the fit stamped on each estimate; None reads the asymptotic reference.
+    # The coefficients' own t reference, max(Kdf - 2, 1) below the few-cluster threshold or a
+    # replicate design's df, which the fit stamped on each estimate; None reads the asymptotic
+    # reference.
     stamped = [estimates[name].reference_df for name in selected]
     reference_df = min((d for d in stamped if d is not None), default=None)
     replicate = any(estimates[name].replicate is not None for name in selected)
@@ -216,7 +228,7 @@ def heterogeneity_test(
         source = (
             f"a replicate design with {reference_df:g} degrees of freedom"
             if replicate
-            else f"{reference_df + 2} clusters"
+            else f"{reference_df + 2:.1f} effective clusters"
         )
         raise CapabilityError(
             f"the test reads the joint covariance of {df} coefficients from {source}; the "
@@ -225,7 +237,8 @@ def heterogeneity_test(
             reason=RefusalReason.INFERENCE_GAP,
             alternative=(
                 "Declare a basis with at most as many non-constant terms as the design's "
-                "degrees of freedom (J - 2 for J clusters), or read each coefficient's own "
+                "degrees of freedom (K - 2 for K effective clusters), or read each coefficient's "
+                "own "
                 "interval."
             ),
         )
@@ -1928,17 +1941,20 @@ def _one_step_estimates(
     return out
 
 
-def _cluster_inference(cluster: Any, weights: FloatArray) -> tuple[str, int | None]:
-    """The inference status and the t reference's degrees of freedom of a clustered fit.
+def _cluster_inference(cluster: Any, weights: FloatArray) -> tuple[str, float | None]:
+    """The inference status and the design t reference's degrees of freedom of a clustered fit.
 
-    Below three clusters with positive weight mass there is no interval, and no reference.
+    Below three effective clusters there is no interval, and no reference. Each estimate's
+    df is then lowered where its curve is correlated within clusters
+    (:func:`~cleverly.inference.influence.restamp_cluster_reference`).
     """
     if cluster is None:
         return "influence_curve", None
-    status = cluster_inference_status(cluster, weights=weights)
+    effective = effective_clusters(cluster, weights=weights)
+    status = cluster_inference_status(effective)
     if status == "no_cluster_variance_plugin":
         return status, None
-    return status, cluster_reference_df(cluster, weights)
+    return status, cluster_reference_df(effective)
 
 
 def score_assessment(
@@ -2127,6 +2143,10 @@ def score_assessment(
         }
         if extra is not None:
             estimates[extra[0]] = estimate(*extra, paired_support)
+        if data.cluster is not None and data.replicates is None:
+            estimates = restamp_cluster_reference(
+                estimates, ClusterReference(np.asarray(data.cluster), weights=raw)
+            )
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)

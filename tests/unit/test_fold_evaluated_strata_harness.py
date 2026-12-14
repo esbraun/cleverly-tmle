@@ -12,6 +12,7 @@ tenth of a second. No test asserts a bias, a coverage or an SE ratio of the stud
 
 from __future__ import annotations
 
+import math
 from functools import cache
 from typing import Any
 
@@ -69,14 +70,16 @@ class TestTheFit:
     @SETTINGS
     def test_the_fit_reports_every_parameter_with_its_stored_curve(self, setting: str) -> None:
         """Each reported SE is ``sqrt(sum phi^2) / n`` of its stored curve, the rule the controls
-        reuse, and the weighted fit reads the weight column."""
+        reuse, times the square root of the arm leverage multiplier the shipped variance carries
+        (X151-F5), and the weighted fit reads the weight column."""
         _, fitted = _measured(setting)
         result = fitted.result
         assert set(law.PARAMETERS) <= set(result.estimates)
         for name in law.PARAMETERS:
             estimate = result.estimates[name]
+            multiplier = 1.0 if estimate.leverage is None else estimate.leverage.multiplier
             assert estimate.std_error == pytest.approx(
-                law.curve_se(estimate.influence_curve), rel=1e-10
+                law.curve_se(estimate.influence_curve) * np.sqrt(multiplier), rel=1e-10
             )
         weights = np.asarray(result.data.weights, dtype=float)
         assert bool(np.ptp(weights) > 0) is law.LAWS[setting].weighted
@@ -498,3 +501,20 @@ class TestThePropertyPath:
         assert len(hit) == cost
         assert {cell for cell, count in stamped.items() if count} == hit
         assert (rows.loc[rows["cell"].isin(hit)].groupby("cell").size() == CAP - 1).all()
+
+
+def test_a_constant_stratum_arm_draw_is_kept_with_its_reported_se() -> None:
+    """``binary_sparse`` diagnostic replicate 437 holds no events in a stratum-arm of ``s0``.
+
+    ``std_error`` raises there (a single observed outcome value withholds inference), so a
+    harness that read it stopped the property run. The harness reads the reported standard
+    error, the plug-in diagnostic on that row and ``std_error`` bit for bit on every other.
+    """
+    (key,) = [
+        key
+        for key in properties._payloads(properties.STUDY, None)
+        if key[0][0] == properties.SPARSE_FAMILY and key[0][2] == 437
+    ]
+    rows = properties._replication(key, properties._draw(key))
+    assert min(row["stratum_arm_events"] for row in rows) == 0
+    assert all(math.isfinite(row["stacked_std_error"]) for row in rows)

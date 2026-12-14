@@ -38,7 +38,7 @@ from cleverly.inference import (
 from cleverly.inference.cluster import fold_evaluated_variance
 from cleverly.inference.results import estimate_covariance
 from cleverly.learners.crossfit import Folds, make_folds
-from tests.conftest import FAST_KWARGS, mean_one_weights
+from tests.conftest import FAST_KWARGS, mean_one_weights, uncorrected_variance
 
 #: Every estimand the binary-outcome fixture supports: the three that are linear in
 #: the targeted predictions and the four that are not.
@@ -339,7 +339,7 @@ class TestCrossValidatedVariance:
         # so a gap of more than a percent would mean something is wrong with one of them.
         cv = cv_fit.cv_targeting
         for name, estimate in cv_fit.estimates.items():
-            assert cv.variance[name] == pytest.approx(estimate.variance, rel=0.01)
+            assert cv.variance[name] == pytest.approx(uncorrected_variance(estimate), rel=0.01)
 
     def test_it_rejects_folds_that_do_not_partition_the_sample(self) -> None:
         ic = np.arange(10, dtype=float)
@@ -515,9 +515,12 @@ class TestCanonicalEvaluation:
     def test_the_canonical_standard_error_is_the_cross_validated_one(
         self, canonical_report
     ) -> None:
+        # The headline is the cross-validated variance times the arm leverage multiplier
+        # (X151-F5), which every estimate here carries.
         cv = canonical_report.cv_targeting
         for name, estimate in canonical_report.estimates.items():
-            assert estimate.variance == cv.variance[name]
+            assert estimate.leverage is not None, name
+            assert uncorrected_variance(estimate) == pytest.approx(cv.variance[name], rel=1e-12)
 
     def test_both_reports_are_kept_whichever_one_is_headline(
         self, pooled_report, canonical_report
@@ -599,7 +602,7 @@ class TestWhichVarianceIsTheInferentialOne:
     def test_the_pooled_report_uses_the_stitched_influence_curve(self, pooled_report) -> None:
         for name, estimate in pooled_report.estimates.items():
             expected = influence_variance(estimate.influence_curve, pooled_report.data.cluster)
-            assert estimate.variance == pytest.approx(expected, rel=1e-12), name
+            assert uncorrected_variance(estimate) == pytest.approx(expected, rel=1e-12), name
 
     def test_the_canonical_report_uses_the_cross_validated_variance(self, canonical_report) -> None:
         folds = [test for _, test in canonical_report.nuisance.folds]
@@ -608,7 +611,7 @@ class TestWhichVarianceIsTheInferentialOne:
             expected = cross_validated_variance(
                 estimate.influence_curve, folds, canonical_report.data.cluster
             )
-            assert estimate.variance == pytest.approx(expected, rel=1e-12), name
+            assert uncorrected_variance(estimate) == pytest.approx(expected, rel=1e-12), name
 
     def test_the_two_variances_are_not_interchangeable(
         self, pooled_report, canonical_report
@@ -635,7 +638,7 @@ class TestWhichVarianceIsTheInferentialOne:
         cv = canonical_report.cv_targeting
         for name in CANONICAL:
             estimate = pooled_report[name]
-            assert estimate.variance == pytest.approx(
+            assert uncorrected_variance(estimate) == pytest.approx(
                 influence_variance(estimate.influence_curve, pooled_report.data.cluster),
                 rel=1e-12,
             )
@@ -692,7 +695,9 @@ class TestRepeatedDraws:
     def test_the_cross_validated_variance_is_reported_for_every_estimand(self, repeated) -> None:
         assert set(repeated.cv_targeting.variance) == set(repeated.estimates)
         for name, estimate in repeated.estimates.items():
-            assert repeated.cv_targeting.variance[name] == estimate.variance
+            assert repeated.cv_targeting.variance[name] == pytest.approx(
+                uncorrected_variance(estimate), rel=1e-12
+            )
 
 
 class TestCVTargetingReport:
@@ -938,7 +943,7 @@ class TestTheClusteredFoldEvaluatedCovariance:
         # The log-ratio curve's variance under the fit's partition: the fold-wise cluster sums.
         partition = clustered_report["ate"].partition
         expected = fold_evaluated_variance(ratio.influence_curve, partition)
-        assert ratio.variance == pytest.approx(expected, rel=1e-12)
+        assert uncorrected_variance(ratio) == pytest.approx(expected, rel=1e-12)
 
     def test_an_estimate_without_its_partition_is_refused(self, clustered_report) -> None:
         stripped = {

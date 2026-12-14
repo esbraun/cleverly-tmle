@@ -23,8 +23,14 @@ import pytest
 
 from cleverly.estimators import TMLE
 from cleverly.inference.cluster import influence_variance
+from cleverly.inference.results import leverage_scaled
 from tests import discrete_law_mar as law
-from tests.conftest import OracleMissingness, OracleOutcome, OracleTreatment
+from tests.conftest import (
+    OracleMissingness,
+    OracleOutcome,
+    OracleTreatment,
+    uncorrected_variance,
+)
 
 JOINT = ("ey_obs", "ey0", "par", "paf")
 
@@ -158,7 +164,7 @@ class TestTheVarianceReadsTheCrossCovariance:
         reference = np.asarray(exact_fit["ey0"].influence_curve)
         n = observed.size
         expected = float(np.var(observed - reference, ddof=1) / n)
-        assert exact_fit["par"].variance == pytest.approx(expected, rel=1e-12)
+        assert uncorrected_variance(exact_fit["par"]) == pytest.approx(expected, rel=1e-12)
 
     @pytest.mark.parametrize(("name", "ratio"), [("par", 1.951), ("paf", 1.715)])
     def test_dropping_the_cross_covariance_moves_the_standard_error(
@@ -175,17 +181,21 @@ class TestTheVarianceReadsTheCrossCovariance:
             independent = (np.var(reference, ddof=1) / psi_obs**2) / n + (
                 np.var(observed, ddof=1) * psi_0**2 / psi_obs**4
             ) / n
-        assert np.sqrt(independent / exact_fit[name].variance) == pytest.approx(ratio, abs=1e-3)
+        variance = uncorrected_variance(exact_fit[name])
+        assert np.sqrt(independent / variance) == pytest.approx(ratio, abs=1e-3)
 
     def test_the_covariance_reads_the_same_row_curves(self, exact_fit: Any) -> None:
         observed = np.asarray(exact_fit["ey_obs"].influence_curve)
         reference = np.asarray(exact_fit["ey0"].influence_curve)
         n = observed.size
-        matrix = np.asarray(exact_fit.covariance(["ey_obs", "ey0"]))
+        names = ["ey_obs", "ey0"]
+        # The arm leverage multipliers (X151-F5) scale the off-diagonal by their square roots.
+        scale = leverage_scaled(np.ones((2, 2)), exact_fit.estimates, names)[0, 1]
+        covariance = float(np.asarray(exact_fit.covariance(names))[0, 1]) / scale
         expected = float(np.cov(observed, reference, ddof=1)[0, 1] / n)
-        assert matrix[0, 1] == pytest.approx(expected, rel=1e-12)
+        assert covariance == pytest.approx(expected, rel=1e-12)
         # The sample is the law, so the population moment is the same number up to n-1.
-        assert matrix[0, 1] * (n - 1) == pytest.approx(_exact_moment("ey_obs", "ey0"), rel=1e-12)
+        assert covariance * (n - 1) == pytest.approx(_exact_moment("ey_obs", "ey0"), rel=1e-12)
 
 
 #: Weight functions of the observed row, by label.  The first depends on ``W`` only, as
@@ -224,9 +234,8 @@ class TestClustersAreTheUnit:
         codes = np.arange(len(frame)) % clusters
         result = _fit(frame=frame.assign(cluster=codes), id="cluster")
         curve = np.asarray(result["par"].influence_curve)
-        assert result["par"].variance == pytest.approx(
-            influence_variance(curve, cluster=codes), rel=1e-12
-        )
-        assert result["par"].variance != pytest.approx(influence_variance(curve), rel=1e-3)
+        variance = uncorrected_variance(result["par"])
+        assert variance == pytest.approx(influence_variance(curve, cluster=codes), rel=1e-12)
+        assert variance != pytest.approx(influence_variance(curve), rel=1e-3)
         assert result.psi("par") == pytest.approx(law.TRUTH["par"], abs=1e-12)
         assert result["par"].inference == status

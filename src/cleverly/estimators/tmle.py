@@ -214,6 +214,7 @@ from ..fluctuation.submodel import (
 )
 from ..inference.bootstrap import Resampling, run_bootstrap
 from ..inference.cluster import (
+    EffectiveClusters,
     FoldPartition,
     cluster_inference_status,
     cross_validated_variance,
@@ -409,6 +410,7 @@ from ..utils.bounds import (
 from ..utils.frames import as_frame, is_dataframe
 from ..utils.memory import check_max_memory_bytes
 from ..utils.parallel import map_parallel, resolve_n_jobs
+from ._arm_leverage import arm_counts, with_arm_leverage
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
@@ -453,7 +455,9 @@ from .base import (
     TMLEConfig,
     TMLEResult,
     TMLEResultSet,
+    fit_effective_clusters,
     resolve_estimands,
+    treatment_arms,
 )
 from .composite import (
     composite_state,
@@ -1610,17 +1614,15 @@ class TMLE:
         -------
         str
             One of :data:`~cleverly.inference.influence.InferenceStatus`.
-            :func:`~cleverly.inference.cluster.cluster_inference_status` reads the cluster
-            labels. It gives ``"influence_curve"`` on an unclustered fit, and
-            ``"few_cluster_plugin"`` on a fit with fewer clusters with positive weight mass,
-            in total or in one baseline stratum, than the fit's interval floor
-            (:meth:`_cluster_interval_floor`). The cluster sizes do not enter, in sample or
-            cross-fitted.
+            :func:`~cleverly.inference.cluster.cluster_inference_status` reads the effective
+            cluster count (:func:`~cleverly.estimators.base.fit_effective_clusters`). It gives
+            ``"influence_curve"`` on an unclustered fit, and ``"few_cluster_plugin"`` on a fit
+            whose effective count, in total or in one baseline stratum, rounds below the
+            fit's interval floor (:meth:`_cluster_interval_floor`), or where one cluster holds
+            so much of the mass that the dominance condition fails.
         """
         return cluster_inference_status(
-            data.cluster,
-            strata=data.strata,
-            weights=data.weights if data.is_weighted else None,
+            None if data.cluster is None else fit_effective_clusters(data),
             minimum=self._cluster_interval_floor(data),
         )
 
@@ -4614,6 +4616,7 @@ class TMLE:
                     estimates,
                     data.replicates,
                     support_of=lambda status, df: support_for(classification, status, df),
+                    weights=np.asarray(data.weights, dtype=float),
                 )
             per_repeat.append(estimates)
             repeats.append(
@@ -4749,6 +4752,9 @@ class TMLE:
             _warn(centring, UserWarning, stacklevel=3)
         # Before the band and the bootstrap, which read the classification (X150-F6).
         result, classification = score_verdict_support(result, classification)
+        # After the support verdict, which restamps every support, and before the band, whose
+        # members read the corrected variances (X151-F5).
+        result = self._with_leverage(result, nuisances, classification, intermediate_value)
 
         result = self._with_simultaneous(result, result.repeats, classification)
 
@@ -4786,6 +4792,120 @@ class TMLE:
             )
         record_fit(classification, result, source="TMLE._fit_single")
         return result
+
+    def _with_leverage(
+        self,
+        result: TMLEResult,
+        nuisances: Sequence[NuisanceEstimates],
+        classification: Classification | None,
+        intermediate_value: float | None,
+    ) -> TMLEResult:
+        """``result`` with the arm leverage correction and the sparse-arm label (X151-F5).
+
+        Each built-in arm estimand (an arm mean, a difference, ratio or odds ratio of arm means,
+        an ATT, an ATC, a population attributable risk or fraction) takes the correction at the
+        smallest count over its arms and the draws (:mod:`cleverly.estimators._arm_leverage`). A
+        fit over regimes, shifts, tilts, a working model, an effect modifier, a learned rule,
+        an intermediate level or a missing treatment is left unchanged: its estimands are not
+        arm means of one treatment mechanism, and no count is defined for them yet.
+        """
+        estimates = self._leveraged(
+            result.estimates,
+            result.data,
+            result.config,
+            nuisances,
+            classification,
+            intermediate_value,
+        )
+        return replace(result, estimates=estimates)
+
+    def _leveraged(
+        self,
+        estimates: Mapping[str, ParameterEstimate],
+        data: CausalData,
+        config: TMLEConfig,
+        nuisances: Sequence[NuisanceEstimates],
+        classification: Classification | None,
+        intermediate_value: float | None,
+    ) -> dict[str, ParameterEstimate]:
+        """``estimates`` under the correction at the bounds of ``config``.
+
+        See :meth:`_with_leverage`.
+        """
+        first = nuisances[0]
+        if (
+            data.treatment_kind != "discrete"
+            or self.learned_rule is not None
+            or intermediate_value is not None
+            or any(
+                part is not None
+                for part in (
+                    first.regimes,
+                    first.policies,
+                    first.incremental,
+                    first.msm,
+                    first.effect_modification,
+                    first.treatment_observation,
+                )
+            )
+        ):
+            return dict(estimates)
+        reference = self._reference_arm(data)
+        counts = [arm_counts(nuisance, data, config, reference) for nuisance in nuisances]
+        return with_arm_leverage(
+            estimates,
+            counts,
+            cross_fit=config.cross_fit,
+            classification=classification,
+        )
+
+    def _retarget_leverage(
+        self,
+        result: TMLEResult,
+        estimates: Mapping[str, ParameterEstimate],
+        *,
+        g_bounds: tuple[float, float] | None = None,
+        g_bounds_conditional: tuple[float, float] | None = None,
+        nuisance_bound: float | None = None,
+    ) -> dict[str, ParameterEstimate]:
+        """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
+
+        A sweep retargets every draw of ``result`` (:meth:`retarget`) and combines the draws
+        as the fit does. This applies the correction and the sparse-arm label the fit applies
+        (X151-F5) to the combined estimates, at the counts of every draw read at the bounds of
+        the sweep, so a retarget at the fit's own bounds reproduces the reported estimate. An
+        unset bound is the fit's.
+        """
+        config = replace(
+            result.config,
+            g_bounds=result.config.g_bounds if g_bounds is None else g_bounds,
+            g_bounds_conditional=(
+                result.config.g_bounds_conditional
+                if g_bounds_conditional is None
+                else g_bounds_conditional
+            ),
+            missingness_bound=(
+                result.config.missingness_bound if nuisance_bound is None else nuisance_bound
+            ),
+        )
+        nuisances = [repeat.nuisance for repeat in result.repeats]
+        classification = self._retarget_classification(
+            result.data,
+            nuisances[0],
+            tuple(estimates),
+            conditions=result.config.support_conditions,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
+        )
+        return self._leveraged(
+            estimates,
+            result.data,
+            config,
+            nuisances,
+            classification,
+            result.intermediate_value,
+        )
 
     def _msm_quadrature_check(
         self,
@@ -5134,6 +5254,7 @@ class TMLE:
             rw,
             support_of=lambda status, df: support_for(classification, status, df),
             floor=REPLICATE_DF_FLOOR if self._assessment_method == "tmle" else None,
+            weights=np.asarray(data.weights, dtype=float),
         )
         failed = sorted(
             {
@@ -7964,22 +8085,19 @@ class TMLE:
         of the fit. The default, no condition, gives the plain classification.
 
         On data with ``replicates`` every estimate reads its linearized replicate variance.
+        The estimates come before the arm leverage correction and the sparse-arm label
+        (X151-F5), which the fit applies once it has combined its draws; a sweep applies them
+        to its combined estimates at the bounds it sweeps.
         """
-        # The bounds this call targets decide the truncation condition, so a sweep labels each
-        # bound it retargets at by that bound, not by the estimator's own.
-        classification = classify_point_fit(
-            self,
+        classification = self._retarget_classification(
             data,
+            nuisance,
             tuple(estimands),
-            source="TMLE.retarget",
             conditions=conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
             nuisance_bound=nuisance_bound,
         )
-        if _reads_no_bounded_probability(nuisance):
-            classification = without_truncation(classification)
-        classification = resolved_policy_maps(classification, self, (nuisance,))
         estimates, fluctuations, _ = self._retarget_detailed(
             data,
             nuisance,
@@ -7999,9 +8117,38 @@ class TMLE:
                 estimates,
                 data.replicates,
                 support_of=lambda status, df: support_for(classification, status, df),
+                weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
         return estimates, fluctuations
+
+    def _retarget_classification(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        estimands: tuple[str, ...],
+        *,
+        conditions: Sequence[Refusal],
+        g_bounds: tuple[float, float] | None,
+        g_bounds_conditional: tuple[float, float] | None,
+        nuisance_bound: float | None,
+    ) -> Classification | None:
+        """The classification of a retarget at the given bounds (:meth:`retarget`)."""
+        # The bounds this call targets decide the truncation condition, so a sweep labels each
+        # bound it retargets at by that bound, not by the estimator's own.
+        classification = classify_point_fit(
+            self,
+            data,
+            estimands,
+            source="TMLE.retarget",
+            conditions=conditions,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
+        )
+        if _reads_no_bounded_probability(nuisance):
+            classification = without_truncation(classification)
+        return resolved_policy_maps(classification, self, (nuisance,))
 
     def _retarget_detailed(
         self,
@@ -8444,6 +8591,8 @@ class TMLE:
                 weights=prepared.weights if prepared.is_weighted else None,
                 strata=prepared.strata,
                 stratum_of=stratum_of,
+                arms=treatment_arms(prepared),
+                centring_of=_conditional_centring(self, prepared, estimates),
             )
         )
         headline_reference: ClusterReference | None = cluster_reference
@@ -8466,6 +8615,19 @@ class TMLE:
             )
         )
         floor_records: dict[str, tuple[int, str | None]] = {}
+        effective_records: dict[str, EffectiveClusters] = {}
+
+        def effective_of(name: str) -> EffectiveClusters | None:
+            # The design-only count of one estimate: the fit's, with the estimate's own
+            # centring mass for an ATT or ATC (its dominance condition reads that mass).
+            if prepared.cluster is None:
+                return None
+            if name not in effective_records:
+                centring = (
+                    None if cluster_reference is None else cluster_reference.centring_of.get(name)
+                )
+                effective_records[name] = fit_effective_clusters(prepared, centring=centring)
+            return effective_records[name]
 
         def estimand_status(name: str) -> InferenceStatus:
             if name == MEASURED_POINT_ESTIMAND:
@@ -8487,9 +8649,7 @@ class TMLE:
             floor_records[name] = (floor, why)
             return unmeasured_estimand_status(
                 status,
-                prepared.cluster,
-                strata=prepared.strata,
-                weights=prepared.weights if prepared.is_weighted else None,
+                effective_of(name),
                 floor=floor,
                 below=below,
             )
@@ -8505,6 +8665,7 @@ class TMLE:
             family,
             prepared,
             floor_records,
+            effective_of,
         )
         detail = (
             CVTargeting(
@@ -10098,27 +10259,53 @@ def _with_floors(
     family: str | None,
     data: CausalData,
     floors: Mapping[str, tuple[int, str | None]],
+    effective_of: Callable[[str], EffectiveClusters | None],
 ) -> dict[str, ParameterEstimate]:
     """Each estimate with its floor family, the count its status compared, its floor and reason.
 
     A clustered fit records them on every estimate it reports (X54 (l)): the result's
-    ``estimand_floors`` and every derived estimate read them there.
+    ``estimand_floors`` and every derived estimate read them there. The count is the
+    estimate's effective number of clusters, the conservative reading over its strata.
     """
     if data.cluster is None:
         return dict(estimates)
-    count = fewest_clusters(
-        data.cluster, strata=data.strata, weights=data.weights if data.is_weighted else None
-    )
     out = {}
     for name, estimate in estimates.items():
         floor, reason = floors.get(name, (None, None))
+        effective = effective_of(name)
         out[name] = replace(
             estimate,
             floor_family=family,
-            floor_count=count,
+            effective_clusters=None if effective is None else effective.effective,
             estimand_floor=floor if family is not None else None,
             floor_reason=reason,
         )
+    return out
+
+
+def _conditional_centring(
+    estimator: Any, data: CausalData, estimates: Mapping[str, ParameterEstimate]
+) -> dict[str, FloatArray]:
+    """The centring mass of each ATT and ATC of a clustered point fit, keyed by name.
+
+    An ATT's curve is centred on the treated weights and an ATC's on the reference arm's, so
+    the variance's leverage and the dominance condition read that mass. On more than two arms
+    the treated mass is every non-reference arm's, a convention: such an estimate is
+    experimental on a clustered fit.
+    """
+    if data.is_vector_treatment or data.is_continuous_treatment:
+        return {}
+    reference = getattr(estimator, "reference", None)
+    treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
+    weights = np.asarray(data.weights, dtype=float).reshape(-1)
+    code = 0.0 if reference is None else float(reference)
+    out: dict[str, FloatArray] = {}
+    for name in estimates:
+        stem = parameter_stem(name)
+        if stem == "att":
+            out[name] = weights * (treatment != code)
+        elif stem == "atc":
+            out[name] = weights * (treatment == code)
     return out
 
 

@@ -87,6 +87,7 @@ from ..inference.influence import (
     has_t_reference,
     make_estimate,
     median_estimates,
+    restamp_cluster_reference,
     satterthwaite_df,
     with_precedent_status,
 )
@@ -151,7 +152,13 @@ from ._blip_features import (
 )
 from ._fit_cache import fit_cache
 from .data import HistoryRows, LongitudinalData, Repeated
-from .estimator import LTMLE, _reference_df, refuse_unsupported
+from .estimator import (
+    LTMLE,
+    _cluster_reference,
+    _effective,
+    _reference_df,
+    refuse_unsupported,
+)
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -1158,6 +1165,9 @@ def _satterthwaite_df(
     Bell and McCaffrey (2002) and Imbens and Kolesar (2016) do for a robust variance with
     high-leverage rows.  The joint test takes the smallest value over the contrasts.  One
     split reads :func:`~cleverly.inference.satterthwaite_df` of each contrast's unit sums.
+    On unequal clusters the diagonal is the leverage-corrected (V3) covariance of
+    :func:`~cleverly.inference.cluster.influence_covariance` while the term variances are on
+    the de-meaned (V0) scale, a mix the value accepts.
     """
     count = len(curves)
     units = [
@@ -1170,7 +1180,10 @@ def _satterthwaite_df(
     centered = [unit - unit.mean(axis=0) for unit in units]
     m = centered[0].shape[0]
     n = curves[0].shape[0]
-    # influence_covariance scales the centered sum of squares by m / ((m - 1) n**2).
+    # The per-unit terms read the de-meaned (V0) scale m / ((m - 1) n**2). influence_covariance
+    # gives that scale at equal cluster shares and unclustered, and the leverage-corrected V3
+    # otherwise, so on unequal clusters the ratio below sets a V3 diagonal against V0 term
+    # variances. V3 is at least V0 to first order there, so the df errs high by that ratio.
     scale = m / ((m - 1) * n**2)
     diagonal = np.diag(covariance)
     total = np.sum(centered, axis=0)
@@ -2414,6 +2427,12 @@ class StructuralNestedMean:
                 name = f"ate_regimen[{regimen.label} vs {reference.label}]"
                 estimates[name] = build(name, value - base_value, curve - base_curve, "difference")
                 kinds[name] = "contrast"
+        estimates = restamp_cluster_reference(
+            estimates,
+            _cluster_reference(data),
+            lambda own, own_df: support_for(classification, own, own_df),
+            minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
+        )
         return estimates, kinds
 
     def _bands(
@@ -2528,8 +2547,7 @@ def _status(data: LongitudinalData, folds: Folds, *, parametric: bool) -> Infere
     ``estimated_weight_plugin``, and few clusters take ``few_cluster_plugin``.
     """
     cluster = cluster_inference_status(
-        data.cluster,
-        weights=data.weights if data.is_weighted else None,
+        _effective(data),
         minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     )
     adaptive = (

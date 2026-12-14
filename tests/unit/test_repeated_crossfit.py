@@ -38,7 +38,7 @@ from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError
 from cleverly.inference.cluster import cross_validated_variance, influence_variance
 from cleverly.inference.influence import ParameterEstimate, make_estimate, median_estimates
-from cleverly.inference.results import estimate_covariance
+from cleverly.inference.results import estimate_covariance, leverage_scaled
 from cleverly.provenance import fingerprint_array
 from cleverly.sensitivity import positivity_report, truncation_curve
 from cleverly.targets import parameter_stem
@@ -50,7 +50,7 @@ from cleverly.validation.nuisance import (
     SPREAD_SINGLE_DRAW,
     SPREAD_UNAVAILABLE_DRAWS,
 )
-from tests.conftest import FAST_KWARGS, fast_tmle
+from tests.conftest import FAST_KWARGS, fast_tmle, uncorrected_variance
 
 COLUMNS: dict[str, Any] = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2", "W3"]}
 
@@ -440,7 +440,8 @@ class TestTheMedianReportStaysCoherent:
         expected = float(
             np.median([report.variance + (report.psi - centre) ** 2 for report in reports])
         )
-        assert repeated["ate"].variance == pytest.approx(expected)
+        # The median rule runs before the arm leverage multiplier (X151-F5).
+        assert uncorrected_variance(repeated["ate"]) == pytest.approx(expected)
 
     def test_the_score_equation_is_still_solved(self, repeated: Any) -> None:
         check = score_check(repeated)
@@ -524,7 +525,7 @@ class TestRepeatedCanonicalCVTMLE:
                     ]
                 )
             )
-            assert estimate.variance == pytest.approx(expected)
+            assert uncorrected_variance(estimate) == pytest.approx(expected)
 
     def test_it_is_not_the_variance_of_the_median_draw_curve(self, canonical: Any) -> None:
         for name, estimate in canonical.estimates.items():
@@ -536,7 +537,10 @@ class TestRepeatedCanonicalCVTMLE:
         assert detail.repeats == REPEATS
         for name, estimate in canonical.estimates.items():
             assert detail.fold_evaluated[name].psi == estimate.psi
-            assert detail.fold_evaluated[name].variance == estimate.variance
+            # The headline takes the arm leverage multiplier (X151-F5); the detail does not.
+            assert detail.fold_evaluated[name].variance == pytest.approx(
+                uncorrected_variance(estimate), rel=1e-12
+            )
 
     def test_the_pooled_report_stitches_the_same_fold_weighted_update(
         self, binary_frame: Any, canonical: Any
@@ -1263,14 +1267,23 @@ class TestJointOperationsReadTheDraws:
             for draw, offset in zip(draws, offsets, strict=True)
         ]
         norms = [float(np.linalg.eigvalsh(candidate)[-1]) for candidate in candidates]
-        expected = candidates[int(np.argsort(norms, kind="stable")[1])]
+        # The matrix rule runs before the arm leverage scaling (X151-F5).
+        expected = leverage_scaled(
+            candidates[int(np.argsort(norms, kind="stable")[1])], repeated.estimates, names
+        )
         np.testing.assert_allclose(matrix, expected, rtol=1e-12)
         for name in names:
-            assert repeated.covariance([name])[0, 0] == repeated[name].variance
+            # Equal up to rounding: the scaling multiplies by the square root of the
+            # multiplier twice, where the variance takes the multiplier once.
+            assert repeated.covariance([name])[0, 0] == pytest.approx(
+                repeated[name].variance, rel=1e-14
+            )
         # Mutation control: the rule without the displacement is another matrix.
         bare = [estimate_covariance(draw, names) for draw in draws]
         bare_norms = [float(np.linalg.eigvalsh(candidate)[-1]) for candidate in bare]
-        without = bare[int(np.argsort(bare_norms, kind="stable")[1])]
+        without = leverage_scaled(
+            bare[int(np.argsort(bare_norms, kind="stable")[1])], repeated.estimates, names
+        )
         assert np.max(np.abs(without - matrix)) > 1e-10
 
     def test_a_contrast_is_the_median_of_the_draws_contrasts(self, repeated: Any) -> None:

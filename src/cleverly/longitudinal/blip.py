@@ -73,7 +73,11 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache
 from .._cost_check import cost_checked, fit_threads, nested
-from .._inference_status import InferenceStatus, precedent_status
+from .._inference_status import (
+    MINIMUM_T_REFERENCE_CLUSTERS,
+    InferenceStatus,
+    precedent_status,
+)
 from .._summary import Detail, Summary, check_detail
 from .._support import (
     Classification,
@@ -96,6 +100,7 @@ from ..inference.influence import (
     family_of,
     has_t_reference,
     make_estimate,
+    restamp_cluster_reference,
 )
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
@@ -129,6 +134,7 @@ from .data import LongitudinalData, Repeated
 from .estimator import (
     LTMLE,
     LongitudinalResult,
+    _cluster_reference,
     _fit_key,
     _index,
     _reference_df,
@@ -1515,7 +1521,15 @@ class BlipProjection:
                         outcome_family=family_of(data),
                         rule_widened=False,
                     )
-        return estimates
+        # The status is the strictest of the node fits', each at its own floor on its
+        # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
+        # three effective clusters and labels one whose dominance condition fails.
+        return restamp_cluster_reference(
+            estimates,
+            _cluster_reference(data),
+            lambda own, own_df: support_for(classification, own, own_df),
+            minimum=MINIMUM_T_REFERENCE_CLUSTERS,
+        )
 
     def _bands(
         self,

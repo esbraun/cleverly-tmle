@@ -499,7 +499,10 @@ def measured(
 ) -> Measured:
     """Fit one sample and count its solver warnings.
 
-    A non-finite estimate or standard error stops the run with a ``RuntimeError``. A recordable
+    A non-finite estimate or standard error stops the run with a ``RuntimeError``; the standard
+    error is the reported one (``plugin_std_error``), which is ``std_error`` bit for bit when
+    inference is shown and the plug-in diagnostic when a constant stratum arm withholds it, where
+    ``std_error`` raises. A recordable
     fitting error from ``cleverly`` or a numerical library, the empty stratum-fold
     ``DataError`` among them, is one lost replication, which the failure bound counts.
     """
@@ -507,7 +510,7 @@ def measured(
         result = fit(frame, setting, fold_seed, learner=learner, cv_evaluation=cv_evaluation)
     for name in PARAMETERS:
         estimate = result.estimates[name]
-        if not (np.isfinite(estimate.psi) and np.isfinite(estimate.std_error)):
+        if not (np.isfinite(estimate.psi) and np.isfinite(estimate.plugin_std_error)):
             raise RuntimeError(f"a non-finite estimate or standard error of {name}: {estimate}")
     return Measured(result, count[0])
 

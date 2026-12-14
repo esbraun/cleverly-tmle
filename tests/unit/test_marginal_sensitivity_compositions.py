@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.assessment import AssessmentStatus
@@ -338,8 +339,12 @@ def test_a_ratio_divides_the_arm_bounds_on_the_log_scale(binary: Any, stem: str)
     assert np.log(row.upper) == pytest.approx(log(up1.value) - log(low0.value), rel=1e-10)
     curve = up1.curve / slope(up1.value) - low0.curve / slope(low0.value)
     assert row.upper_std_error == pytest.approx(np.sqrt(influence_variance(curve)), rel=1e-10)
+    # The bound reads the curves without the arm leverage multiplier, and its limit the
+    # reported estimate's interval rule: the t at its leverage df (X151-F5).
+    df = binary[stem].effective_df
+    quantile = stats.norm.ppf(0.975) if df is None else stats.t.ppf(0.975, df)
     assert row.upper_limit == pytest.approx(
-        row.upper * np.exp(1.959963984540054 * row.upper_std_error), rel=1e-10
+        row.upper * np.exp(quantile * row.upper_std_error), rel=1e-10
     )
     assert bounds.null == 1.0 and bounds.scale == "log"
     assert bounds.rows[0].lower == pytest.approx(bounds.rows[0].upper, rel=1e-12)
