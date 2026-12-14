@@ -31,10 +31,10 @@ with paired fresh-seed arms before the owner closes, whatever the truth gate rea
 
 Two rows carry a signal at 200 draws. The longitudinal ``end_of_study/ate`` (SDR) row read 0.9271.
 The sampled ``gaussian/ate`` row read 1.197 (1.066 to 1.373); its independent evidence is the same
-study's 1,000 I2-F trials of the configuration on other seeds (SE ratio 1.015, coverage 0.950), and
+study's 1,000 I2-F trials of the configuration on other seeds, and
 it is read against their 99% SE-ratio interval, in any direction.  That interval is computed from
 the ``cell == "I2-F"`` rows of ``tests/canonical/refuter_sampled/trials.csv`` as committed at
-``305c37c``; the regenerated file must reproduce it, which
+``7634036224``. The regenerated file must reproduce it, which
 :func:`test_the_sampled_row_evidence_is_the_declared_interval` checks.  The other five rows have none.
 The registered draws are read again inside the 1,000; at the floor a two-look test at most about
 doubles the per-look false-pass rate of 0.005.
