@@ -48,7 +48,7 @@ its reduced regressions on every round of its correction loop ([DR-TMLE](#dr-tml
 cross-fitting folds and the size of the learner library multiply each of those fits. With the
 default library the same data can take hours instead of seconds, so choose the learners for these
 two methods yourself. [Know what the default learners
-cost](run-time-and-memory.md#know-what-the-default-learners-cost) says how to price a fit first.
+cost](run-time-and-memory.md#know-what-the-default-learners-cost) explains how to budget learner time.
 
 ### Collaborative TMLE
 

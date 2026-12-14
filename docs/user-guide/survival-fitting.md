@@ -10,7 +10,7 @@ That fit trains an ensemble at every check time and fold, so the default learner
 large data. At 100,000 people, 100 covariates and 20 check times, a fit with them on one thread
 had not finished after 5 hours; with CatBoost it took about an hour.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
-says how to price a fit before it runs.
+explains how to budget learner time.
 
 The examples use the simulated data of that page, with one treatment at baseline and four check
 times:

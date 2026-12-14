@@ -73,47 +73,12 @@ There, an LTMLE fit over 5 time points at 100,000 rows and 100 covariates had no
 Incremental treatment-policy (IPSI) and discrete-time survival fits of the same size behaved
 the same way: no result after 5 hours with the default learners, about an hour with CatBoost.
 
-`planned_fits` prices the default library's own candidate fits. `plan.default_core_hours` holds
-an estimate of their CPU time in single-thread hours, with a low and a high end, and
-`print(plan.summary())` prints it. `plan.priced_fits` and `plan.unpriced_fits` count the candidate
-fits the estimate covers and leaves out, and `plan.member_hours` splits it by candidate: the
-point, low and high CPU hours and the wall time of each (`plan.member_core_hours` keeps only the
-points).
-
-Each candidate fit is priced from its training rows, its covariates by kind (binary; coded, with
-at most 32 distinct values; mid, with at most 255; or dense, with more), the prevalence of a
-binary target, whether treatment screening may drop covariates first, and the threads it runs on.
-A column with more than 1,024 values is counted as dense as soon as its first 1,024 values hold
-more than 255 distinct ones. When a fit falls outside what the candidates were timed on (fewer
-than 500 rows, very wide designs, or more threads than were measured), or when only the number
-of covariates is known, the summary and the warning say so. `plan.extrapolated`,
-`plan.beyond_threads` and `plan.shape_unknown` record the same cases. On k busy cores the wall
-time is at best that CPU time divided by k, and at worst the CPU time itself. The warning states
-the wall time over the whole range: from the low end with every usable core busy to the high end
-on one thread.
-
-Some fits are not priced at all, and the summary and the warning name each candidate and the
-reason. A fit on more than 90,000 training rows is beyond the timed rows, so no candidate prices
-it. A candidate whose cost model did not pass its calibration check is not priced anywhere. A
-lasso fit with too few rows, or too few events of the rarer class, per covariate is outside the
-range its cost model covers, and the summary gives the most its solver can take when that bound
-is known. `plan.unpriced_members` lists these cases. When the gradient-boosting candidate is not
-priced, no total is stated, since it takes most of the default library's time:
-`plan.total_suppressed` is then true and `plan.default_core_hours` covers the other candidates
-only.
-
-The estimate comes from a cost model fitted to timed fits of each candidate, so it is a guide for
-planning, not a measurement. Its range allows for that model's error. It also allows, as an
-assumption, for a machine different from the one the candidates were timed on. A learner you
-pass yourself is not priced, unless it is a `SuperLearner` left on the default library.
-
-Before it trains its first model, a fit that uses the default library makes the same estimate.
-It raises a `CostWarning` when the estimate's point would take more than an hour even with every
-core the fit's settings let each learner use busy. With `threads_per_fit=None` that counts the
-forest and the lasso on one thread each, as they run, and gradient boosting on its OpenMP
-threads (`OMP_NUM_THREADS` caps them). The warning states the cost and names cheaper options. It changes no number and is
-not stored on the result, and
-`warnings.filterwarnings("ignore", category=cleverly.CostWarning)` silences it.
+In 0.2.11, `planned_fits` counts the candidate fits but cannot estimate the default
+library's CPU time. The cost model failed its holdout check. Read `plan.unpriced_members`
+for the learners without a price and `plan.unpriced_fits` for their fit count.
+`plan.default_core_hours` returns `None`. A fit can take hours without triggering a
+`CostWarning` for learner time. To budget a run, time a representative fit on your
+machine with the same thread settings.
 
 A method can also price serial work of its own, outside any learner fit, such as a search whose
 steps each wait on the last. `plan.serial_work` lists it, `plan.serial_core_hours` gives its CPU
@@ -123,7 +88,7 @@ methods `plan.serial_work` is empty.
 
 A refit of a fitted result, such as a refutation's, does not check again. The continuous-time
 survival estimators do not check at all, because their defaults are hazard and logistic models
-rather than the default library. The cheaper options, in the order the warning gives them:
+rather than the default library. To reduce learner time, consider these options.
 
 - **More cores.** With `threads_per_fit=None` the forest and the lasso train on one thread, so a
   default fit leaves most cores idle. `threads_per_fit=` and `n_jobs=`

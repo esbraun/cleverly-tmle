@@ -196,16 +196,12 @@ Both boosting models use 200 iterations, learning rate 0.05, 15 leaves, at least
 and no early stopping. Both forests use 300 trees with at least 10 rows per leaf. Every candidate
 that takes a `random_state` receives the ensemble's seed.
 
-A cost model prices one fit of each candidate per (candidate, task) from single-thread timings
-(`src/cleverly/learners/_cost.py`). It reads a design's columns as four counts: binary; coded, at
-most 32 distinct values; mid, at most 255, the histogram's bin limit; and dense, beyond. Gradient
-boosting's form is linear in the rows per column class, and the forest's is a power or n log n
-law per class. The lasso's form is a law in rows per column, and for classification in events
-of the rarer class per column, and it includes the lasso's internal cross-validation. A lasso fit below the ratio its law was measured at, a fit on more
-than 90,000 rows, and a candidate whose model failed calibration are not priced; with gradient
-boosting not priced, no total is stated. `planned_fits` sums the prices over the planned fits,
-and a fit over the line raises `CostWarning` before its first learner
-([run time and memory](../user-guide/run-time-and-memory.md#know-what-the-default-learners-cost)).
+The cost model in `src/cleverly/learners/_cost.py` was designed to estimate CPU time from
+training rows, covariate types and the learner's task. Its holdout check failed. In 0.2.11
+the table of accepted models is empty, so `planned_fits` counts candidate fits and lists
+unpriced learners. No estimate of default learner time is available to trigger a
+`CostWarning`. See [run time and memory](../user-guide/run-time-and-memory.md#know-what-the-default-learners-cost)
+for timing guidance.
 
 ## Parametric learners with a stacked score
 

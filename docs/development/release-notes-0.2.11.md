@@ -122,10 +122,9 @@ every result family.
 - `threads_per_fit=` on `Runtime` and every estimator with `n_jobs` caps each fit's BLAS, OpenMP
   and torch threads. The default `None` adds no limit of the library's own.
   ([#1057](https://github.com/esbraun/cleverly-tmle/pull/1057))
-- `planned_fits` prices the default learner library (`PlannedFits.default_core_hours`), and a fit
-  whose default library would take more than an hour of best-case wall time raises
-  `cleverly.CostWarning` before its first learner fit. The cost model's holdout check did not pass,
-  so the stated cost is a rough guide (audit finding X163-F10 stays open).
+- `planned_fits` lists unpriced default learners in `unpriced_members`. The cost model failed
+  its holdout check. `default_core_hours` returns `None`, and learner time cannot trigger
+  the one-hour `CostWarning`. Audit finding X163-F10 remains open.
   ([#1098](https://github.com/esbraun/cleverly-tmle/pull/1098))
 
 ## Changed
@@ -258,8 +257,6 @@ These fixes come from the release audit of the shipped methods.
   (about 8 to 30) and in a few unclustered designs, the corrected intervals are conservative
   (wider than needed, SE up to 1.3x at 8 clusters).
   ([#1152](https://github.com/esbraun/cleverly-tmle/pull/1152))
-- Some validation reruns for this release's interval changes are still running and will be
-  registered after the release; their method-evidence pages read the records committed here.
 
 ## Packaging and compatibility
 
