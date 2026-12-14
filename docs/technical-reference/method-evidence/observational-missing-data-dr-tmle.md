@@ -85,7 +85,7 @@ standard errors, the package rows of `ey0`, `ey1` and the three-arm means change
 <!-- /generated -->
 
 One arm mean is red in both implementations: `ey[high]` of the three-arm scenario. Its coverage
-is 0.9225 in the package and 0.9237 in R `drtmle`, and each 99% interval ends below the 0.90
+is 0.9263 in the package and 0.9237 in R `drtmle`, and each 99% interval ends below the 0.90
 floor. The two implementations differ by 4e-6 on average. `high` has the smallest composite
 mechanism of the law, 0.070 where `W = 0`. The mean standard error, 0.0342, is on the efficiency
 bound, 0.0344. The capped fits cover at 0.957.

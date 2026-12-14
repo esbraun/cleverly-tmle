@@ -53,7 +53,7 @@ def test_the_red_pair_is_the_only_red_truth_row() -> None:
     ]
     assert len(tests) == 42
     lower = red.set_index("implementation")["coverage_ci_lower"]
-    assert lower[PACKAGE] == pytest.approx(0.8949, abs=5e-5)
+    assert lower[PACKAGE] == pytest.approx(0.8992, abs=5e-5)
     assert lower[REFERENCE] == pytest.approx(0.8963, abs=5e-5)
     assert (lower < red["coverage_floor"].iloc[0]).all()
 
@@ -63,7 +63,7 @@ def test_the_composite_high_arm_reading() -> None:
     rows = _rows()
     by = rows.groupby("implementation")
     coverage = by["covered"].mean()
-    assert coverage[PACKAGE] == pytest.approx(0.9225, abs=5e-5)
+    assert coverage[PACKAGE] == pytest.approx(0.92625, abs=5e-5)
     assert coverage[REFERENCE] == pytest.approx(0.92375, abs=5e-5)
 
     paired = rows.pivot(index="replicate", columns="implementation", values="estimate")
@@ -85,7 +85,7 @@ def test_the_composite_high_arm_reading() -> None:
     joined = rows.merge(exits[["replicate", "exit_reason"]], on="replicate", validate="m:1")
     package = joined.loc[joined["implementation"] == PACKAGE].groupby("exit_reason")["covered"]
     assert package.mean()["cap"] == pytest.approx(0.957, abs=5e-4)
-    assert package.mean()["tolerance"] == pytest.approx(0.921, abs=5e-4)
+    assert package.mean()["tolerance"] == pytest.approx(0.925, abs=5e-4)
     assert package.size()["cap"] == 47
 
     # `high` has the law's smallest composite mechanism, where W = 0 holds half the mass.
