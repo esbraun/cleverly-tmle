@@ -469,10 +469,6 @@ RERUN: dict[str, str] = {}
 #: estimates and truths in ``[0, 1]`` as a bounded mean, a superset, so a flip names a group to
 #: explain rather than a moved verdict.
 SCREEN_REASONS: dict[str, str] = {
-    "canonical-multi-arm-ctmle-selector": (
-        "the flagged cells read ate[medium vs high], a difference, which this screen does not "
-        "model; asymmetric_audit reads it under MOVER"
-    ),
     "canonical-multi-arm-drtmle": (
         "root_n_and_efficiency/n_500 reads ate[medium vs high], a difference, which this screen "
         "does not model; asymmetric_audit reads it under MOVER"
