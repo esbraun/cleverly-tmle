@@ -12,10 +12,10 @@ The study is comparator-backed. The Python primary phase, the property study and
 runs all ran. Each of the three scenarios has a paired row against R, and all three rows read
 `equivalent`.
 
-The study publishes under the `reporting` policy, which was declared before the run. Five of the
-six implementation-scenario accuracy tests pass. The `cleverly` row of `binary_declared_pair` is
-red under [`ctmle-derivative-coverage-draws`](../../roadmap.md#red-cell-owners), on one draw set,
-as the paragraph after the accuracy table explains. All 21 property rows pass. The
+The study publishes under the `reporting` policy, which was declared before the run. All six
+implementation-scenario accuracy tests pass. The `cleverly` row of `binary_declared_pair` was red
+on one draw set before the X151 regeneration, as the paragraph after the accuracy table explains.
+All 21 property rows pass. The
 ordinary TMLE on the same initial fit sits next to every result as a descriptive control.
 
 ## What was compared
@@ -70,11 +70,13 @@ penalty is 0.0010 for the declared pair and 0.0019 for the package pipeline.
 
 The study was regenerated on its own seeds when correlated MOVER became the interval of a bounded
 difference (Fix-3). Every estimate and standard error stayed the same, and only the intervals
-moved. On `binary_declared_pair` the `cleverly` row covers 741 of 800 fits, one fewer than under
-the identity interval. The lower end of its 99% coverage interval falls from 0.9006 to 0.8992,
-under the 0.90 floor. R `ctmle` reads the same estimates under its identity interval and covers
-742, which passes. One fit at the boundary of both intervals decides the cell, at an SE ratio of
-0.93, so this is chance on one draw set at an SE ratio below one, not a defect of MOVER.
+moved. On `binary_declared_pair` the `cleverly` row covered 741 of 800 fits, one fewer than under
+the identity interval, and the lower end of its 99% coverage interval fell from 0.9006 to 0.8992,
+under the 0.90 floor. R `ctmle` read the same estimates under its identity interval and covered
+742, which passed. One fit at the boundary of both intervals decided the cell, at an SE ratio of
+0.93, so that red was chance on one draw set, not a defect of MOVER. The X151 regeneration re-ran
+the study under the effective-cluster and arm-leverage interval changes. The `cleverly` row now
+covers 743 of 800 fits at an SE ratio of 0.9365 and passes.
 
 The support row `C10.in_sample`, which covers this fit, stays supported for Wald intervals and
 prints the row's bias, coverage and SE ratio as a stated limit.

@@ -6,6 +6,7 @@ those numbers, and each honesty rule has a mutation control that the check must 
 
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
 import warnings
@@ -1121,6 +1122,27 @@ def test_v19_a_clustered_curve_is_compared_on_its_clusters() -> None:
     # mutation control: the row rule on the same values is not the reported variance
     rows = _hand_estimate(curve, variance=exact)
     assert _NOT_THE_VARIANCE in _core.note_text(influence(rows))
+
+
+def test_v19_unequal_clusters_are_compared_on_the_leveraged_sums() -> None:
+    """At unequal cluster sizes the fit reports the leveraged CV3 jackknife, not the de-meaned
+    form, so a curve whose variance is that jackknife gets no note.
+
+    Mutation control: the de-meaned value differs here, and a variance 1.5 times the jackknife
+    still gets the note.
+    """
+    from cleverly.inference.cluster import influence_variance
+
+    codes = np.repeat(np.arange(6), [2, 3, 4, 5, 6, 10])
+    curve = np.random.default_rng(7).normal(size=codes.size)
+    exact = influence_variance(curve, codes)
+    sums = np.bincount(codes, weights=curve)
+    demeaned = 6 * np.var(sums, ddof=1) / codes.size**2
+    assert not math.isclose(exact, demeaned, rel_tol=1e-6)
+    same = _hand_estimate(curve, n_clusters=6, variance=exact)
+    assert _NOT_THE_VARIANCE not in _core.note_text(influence(same, cluster=codes))
+    moved = _hand_estimate(curve, n_clusters=6, variance=1.5 * exact)
+    assert _NOT_THE_VARIANCE in _core.note_text(influence(moved, cluster=codes))
 
 
 def test_v19_uses_the_fits_own_clusters(single: Any) -> None:

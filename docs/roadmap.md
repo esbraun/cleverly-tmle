@@ -2599,8 +2599,8 @@ cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds.
 | fold-evaluated `TMLE`, arm means | every count from 8 passes; arm-mean floor 8 | `few-cluster-arm-means` |
 | cross-fitted `DRTMLE` with a declared mechanism, arm means | the IID control of `ey1` at 10 clusters of `equal10_arms` cannot be read: its positive's SE-ratio upper end is 1.82, above 1.20; arm-mean floor 15 | `few-cluster-arm-means` |
 | in-sample `LTMLE`, arm means | `ey_regimen[never]` on `unequal_arms` covers 0.908 at 11 clusters; arm-mean floor 12 | `few-cluster-arm-means` |
-| cross-fitted `LTMLE`, always against never | every count from 4 passes; floor 4 | `few-cluster-floor-cross-fitted-ltmle` |
-| cross-fitted `LTMLE`, regimen means | on `unequal40` five positives at 5 to 8 clusters cover 0.902 to 0.910; arm-mean floor 9 | `few-cluster-arm-means-cross-fitted-ltmle` |
+| cross-fitted `LTMLE`, always against never | every count from 5 passes; at 4 clusters the `unequal40` cell withholds 377 of 4,000 draws and its all-draw coverage is 0.879; floor 5 | `few-cluster-floor-cross-fitted-ltmle` |
+| cross-fitted `LTMLE`, regimen means | on `unequal40` two positives at 4 clusters are red; every count from 5 passes; arm-mean floor 5 | `few-cluster-arm-means-cross-fitted-ltmle` |
 
 `TMLE` refuses `cluster_variance="jackknife"` in sample, where the floor study found it not
 non-inferior to the shipped interval, and on a stacked fit below 10 positive-mass clusters

@@ -428,14 +428,16 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     "learned-rule-arms-coverage-draws": _keys(
         "learned-rule-arms", "property", "conservative_coverage/missing_quadratic__declared"
     ),
-    # The binary declared-pair ATE, red on one draw set under correlated MOVER, which the
-    # regeneration under the shipped intervals reads (Fix-3 PR 3).
-    # Green after the X151 F1+F5 regeneration (2026-12-12): the sparse-arm interval now covers.
-    # The ask stays in the roadmap until its support row is re-read in 0.2.12.
+    # The binary declared-pair ATE, which was red on one draw set under correlated MOVER
+    # (Fix-3 PR 3). No cell is red under this owner after the X151 F1+F5 regeneration
+    # (2026-12-12). The key stays, empty, because the support rows, the support dispositions
+    # and the roadmap cite it; 0.2.12 re-reads that support row and then drops the key (X151
+    # handoff).
     "ctmle-derivative-coverage-draws": (),
-    # The in-sample band over the arm mean near 0.94 in the smallest stratum.
-    # Green after the X151 F1+F5 regeneration (2026-12-12): the sparse-arm interval now covers.
-    # The ask stays in the roadmap until its support row is re-read in 0.2.12.
+    # The in-sample band over the arm mean, which covered near 0.94 in the smallest stratum.
+    # No cell is red under this owner after the X151 F1+F5 regeneration (2026-12-12). The key
+    # stays, empty, because the support rows, the support dispositions and the roadmap cite it;
+    # 0.2.12 re-reads that support row and then drops the key (X151 handoff).
     "strata-boundary-mean": (),
     # Committed rows under an interval the shipped default replaced, kept as the standing
     # record of the replaced interval: that arm mean under the identity normal interval, which
@@ -465,8 +467,10 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     ),
     # The calibration draws of the multi-arm missing-outcome DR-TMLE study.
     # ``tests/unit/test_band_shortfall_reading.py`` rebuilds the reading.
-    # Green after the X151 F1+F5 regeneration (2026-12-12): the sparse-arm interval now covers.
-    # The ask stays in the roadmap until its support row is re-read in 0.2.12.
+    # No cell is red under this owner after the X151 F1+F5 regeneration (2026-12-12). The key
+    # stays, empty, because the support rows, the support dispositions and the band-shortfall
+    # reading test cite it; 0.2.12 re-reads that support row and then drops the key (X151
+    # handoff).
     "F4-calibration-draws": (),
     # The logit-MSM slope in the smallest stratum of the stratified incremental and MSM
     # study.  ``tests/unit/test_band_shortfall_reading.py`` rebuilds the reading.

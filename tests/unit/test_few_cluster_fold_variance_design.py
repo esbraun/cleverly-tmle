@@ -744,9 +744,9 @@ def test_the_pilot_file_is_committed() -> None:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: the F1 effective-cluster t and the F5 sparse-arm variance term (with the arm "
-        "floor at 5) moved these X54 design readings; the over-width is owned by X151-F5 and "
-        "re-declared in 0.2.12 (docs/roadmap.md, red-cell owner X151-F5)"
+        "X151-F5: the regenerated fold-variance record reads route ('unlicensed', 6, None) "
+        "instead of the registered training floor of 4 after the F1+F5 regeneration; its reds "
+        "are owned by X151-F5 and the route is re-declared with the 0.2.12 few-cluster F5 study"
     ),
 )
 def test_the_committed_run_takes_the_declared_routes() -> None:
@@ -771,9 +771,9 @@ def test_the_committed_run_takes_the_declared_routes() -> None:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: the F1 effective-cluster t and the F5 sparse-arm variance term (with the arm "
-        "floor at 5) moved these X54 design readings; the over-width is owned by X151-F5 and "
-        "re-declared in 0.2.12 (docs/roadmap.md, red-cell owner X151-F5)"
+        "X151-F5: in the regenerated fold-variance record the predicted-red t-reference cell "
+        "cluster_covariate__v2_j4 now passes after the F1+F5 regeneration, so the pilot's "
+        "missed set changed; re-read with the 0.2.12 few-cluster F5 study (owner X151-F5)"
     ),
 )
 def test_the_predicted_reds_that_passed_are_the_known_floor_s_two() -> None:

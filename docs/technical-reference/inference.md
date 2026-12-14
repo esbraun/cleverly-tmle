@@ -317,8 +317,8 @@ freedom both price the same term, so a clustered arm interval is too wide: its s
 exceeded the spread of the estimates by a factor of about 1.3 at 8 clusters and 1.09 at 30, and
 coverage read 0.96 to 0.98. A few unclustered cells read the same kind of excess, an SE ratio up
 to 1.2 on the case-control design and in the learner-assessment study. These cells stay published
-red under the `X151-F5` owner of the [red-cell ledger](method-evidence/red-cells.md), and a study of the factor at few clusters is planned for the
-next release. Read an interval there as valid but wider than it needs to be.
+red under the `X151-F5` owner of the [red-cell ledger](method-evidence/red-cells.md), and a
+study of the factor at few clusters is planned for release 0.2.12. Read an interval there as valid but wider than it needs to be.
 
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,

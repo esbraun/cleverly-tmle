@@ -629,9 +629,10 @@ def _se_over_sd(**overrides) -> float:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: the F1 effective-cluster t and the F5 sparse-arm variance term (with the arm "
-        "floor at 5) moved these X54 design readings; the over-width is owned by X151-F5 and "
-        "re-declared in 0.2.12 (docs/roadmap.md, red-cell owner X151-F5)"
+        "X151-F5: on the near-separated witness draw the F5 arm leverage multiplier, chosen on "
+        "~100-cluster laws, widens the declared-auto-bounds SE to 3.63 SD, over this test's 3 "
+        "SD bound (the exact-bounds side still reads above 10 SD); few-cluster over-width owned"
+        " by X151-F5, re-declared with the 0.2.12 few-cluster F5 study (Eric 12-13 15:53Z)"
     ),
 )
 def test_the_declared_bounds_of_an_estimated_mechanism_tame_the_witness(monkeypatch):
