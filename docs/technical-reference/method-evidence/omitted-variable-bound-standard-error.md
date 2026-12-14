@@ -27,7 +27,7 @@ equivalence artifact records the absence of a comparator.
 | estimator of $\nu^2$ | the default, which resolves to the doubly robust estimator |
 | strength | $c_Y = 0.5$, $c_D = 0.3$, $\rho = 1$ |
 | primary estimands | the lower and the upper bound of the ATT, the ATC and the ATE |
-| primary standard error | the influence standard error of the end's own curve: the estimate's curve plus the signed strength times the curve of the maximal bias. The harness checks that the estimate's interval rule reproduces the reported limit at this standard error |
+| primary standard error | the influence standard error of the end's own curve: the estimate's curve plus the signed strength times the curve of the maximal bias. The harness applies the estimate's arm leverage correction, when present, to check the reported limit. The study records the unscaled standard error |
 | primary interval | the bound plus or minus 1.959964 standard errors |
 | truth | closed form. $\nu^2$ is $4 e^{0.07}$ for the ATT and the ATC and $2 + 2 e^{0.07}$ for the ATE, and $\sigma^2 = 1$ |
 | control | the same fits, with the standard error from the curve of $\nu^2$ without the share term. That is the curve before RM22 |

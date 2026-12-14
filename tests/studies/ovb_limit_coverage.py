@@ -329,12 +329,16 @@ def end_standard_errors(result: Any, name: str, bounds: Any) -> dict[str, float]
     maximal bias.  The limit reads the estimate's interval rule about the end at this standard
     error (:func:`~cleverly.inference.interval_reference`), which is not always the normal
     rule, so a standard error read back off the limit with a normal quantile is not the end's.
-    The read here must reproduce the reported limit, or the harness stops: that ties the
+    The read after any arm leverage correction must reproduce the reported limit. That ties the
     standard error to the package's own and fails if the end's curve or rule moves.
     """
     if len(result.repeats) != 1:
         raise RuntimeError(f"{name}: the bound reads {len(result.repeats)} draws, not one")
     estimate = result[name]
+    # The study records the unscaled influence SE. The package applies arm leverage
+    # to the variance when it constructs a limit (X151-F5).
+    leverage = estimate.leverage
+    factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     elements = omitted_variable_module.sensitivity_elements(result, name)
     assert elements.psi_max_bias is not None
     curve = np.asarray(estimate.influence_curve, dtype=float)
@@ -351,7 +355,7 @@ def end_standard_errors(result: Any, name: str, bounds: Any) -> dict[str, float]
             level=bounds.level,
             sided="one",
             psi=point,
-            std_error=se,
+            std_error=se * np.sqrt(factor),
             influence_curve=end_curve,
         )
         limit = read.lower if sign < 0 else read.upper

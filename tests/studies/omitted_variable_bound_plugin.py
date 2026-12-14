@@ -1131,13 +1131,18 @@ def parameter_rows(result: Any, scenario: str, token: str) -> ParameterValues:
     assert elements.psi_max_bias is not None
     bias_curve = np.asarray(elements.psi_max_bias, dtype=float)
 
+    # The study records the unscaled influence SE. The package applies arm leverage
+    # to the variance when it constructs a limit (X151-F5).
+    leverage = estimate.leverage
+    factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+
     def unit(end: float, sign: float) -> Any:
         return interval_reference(
             estimate,
             level=bounds.level,
             sided="one",
             psi=end,
-            std_error=1.0,
+            std_error=math.sqrt(factor),
             influence_curve=curve + sign * bounds.confounding_strength * bias_curve,
         )
 
