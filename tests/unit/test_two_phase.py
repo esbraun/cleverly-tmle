@@ -1128,6 +1128,10 @@ class TestFolds:
     """T-A9: one fold partition of the cohort, stratified by C, read by every nuisance."""
 
     def test_one_partition(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The cost check's plan step repeats these draws; count the fit's own (X138).
+        from cleverly.learners import _cost
+
+        monkeypatch.setattr(_cost, "COSTS", {})
         seen: list[np.ndarray] = []
         original = two_phase._design_engine
 

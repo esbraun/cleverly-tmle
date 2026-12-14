@@ -50,6 +50,14 @@ from cleverly.utils import memory as memory_module
 pytestmark = pytest.mark.xdist_group("rank-exposures-retention")
 
 
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off, so the counted designs below are the ranking's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
+
+
 def _estimator(**overrides: Any) -> TMLE:
     settings: dict[str, Any] = {
         "outcome_learner": LinearRegression(),

@@ -46,9 +46,15 @@ if TYPE_CHECKING:
     from .learners._fitting import Task
     from .learners.crossfit import Folds
 
-__all__ = ["PlannedFitRow", "PlannedFits", "SearchWork"]
+__all__ = ["PlannedFitRow", "PlannedFits", "SearchWork", "UnpricedFits"]
 
 Bound = Literal["exact", "upper"]
+
+#: A default-library fit size: ``(member, task, training rows, prevalence, screened)``.
+SizeKey = tuple[str, str, int, float, bool]
+
+#: A role's design columns by class over its fits: ``(narrowest, widest)`` shapes.
+ShapeRange = tuple[tuple[float, float, float, float], tuple[float, float, float, float]]
 FoldState = Literal["realized", "outer realized", "one draw"]
 
 #: scikit-learn's default fold count of an estimator whose ``cv`` is ``None``.
@@ -59,6 +65,97 @@ META_NOTE = (
     "{name} is counted as one candidate fit per fit; the fits it makes inside "
     "(a search grid, the members of an ensemble) are not counted."
 )
+
+
+@dataclass(frozen=True)
+class MemberPrice:
+    """The estimated seconds of one default-library member's fits in a row.
+
+    Parameters
+    ----------
+    point, low, high : float
+        Single-machine CPU seconds: the estimate and its range
+        (:data:`~cleverly.learners._cost.SPREAD`).
+    wall, wall_low : float
+        The wall seconds of the same fits run one after another, each on its priced
+        threads: at the estimate and at the range's low end.
+    """
+
+    point: float = 0.0
+    low: float = 0.0
+    high: float = 0.0
+    wall: float = 0.0
+    wall_low: float = 0.0
+
+    def __add__(self, other: MemberPrice) -> MemberPrice:
+        return MemberPrice(
+            self.point + other.point,
+            self.low + other.low,
+            self.high + other.high,
+            self.wall + other.wall,
+            self.wall_low + other.wall_low,
+        )
+
+    def times(self, factor: float) -> MemberPrice:
+        """This price for ``factor`` copies of the fits."""
+        return MemberPrice(
+            self.point * factor,
+            self.low * factor,
+            self.high * factor,
+            self.wall * factor,
+            self.wall_low * factor,
+        )
+
+
+@dataclass(frozen=True)
+class UnpricedFits:
+    """Default-library fits of one member and task that the cost model refuses to price.
+
+    Parameters
+    ----------
+    member : str
+        The default-library member.
+    task : {"classification", "regression"}
+        The fits' task.
+    reason : str
+        Why they are not priced, as a clause after "not priced"
+        (:class:`~cleverly.learners._cost.NotPriced`).
+    fits : int
+        The candidate fits.
+    ceiling : float or None
+        The most CPU seconds they can take together, or ``None`` when any of them is
+        unbounded.
+    """
+
+    member: str
+    task: str
+    reason: str
+    fits: int
+    ceiling: float | None = None
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """``(member, task, reason)``, which fits are grouped by."""
+        return self.member, self.task, self.reason
+
+    def __add__(self, other: UnpricedFits) -> UnpricedFits:
+        ceiling = (
+            None if self.ceiling is None or other.ceiling is None else self.ceiling + other.ceiling
+        )
+        return UnpricedFits(self.member, self.task, self.reason, self.fits + other.fits, ceiling)
+
+    def times(self, factor: int) -> UnpricedFits:
+        """These fits ``factor`` times over."""
+        ceiling = None if self.ceiling is None else self.ceiling * factor
+        return UnpricedFits(self.member, self.task, self.reason, self.fits * factor, ceiling)
+
+
+def _merge_unpriced(
+    into: dict[tuple[str, str, str], UnpricedFits], items: Any, times: int = 1
+) -> None:
+    for item in items:
+        scaled = item.times(times)
+        into[item.key] = into[item.key] + scaled if item.key in into else scaled
 
 
 @dataclass(frozen=True)
@@ -89,6 +186,29 @@ class PlannedFitRow:
         dropped.  ``None`` for an exact row.
     by_candidate : tuple of tuple
         ``(name, candidate_fits)`` per base estimator, in first-seen order.
+    core_seconds : tuple of float or None
+        ``(point, low, high)``: the single-thread CPU seconds the row's default-library
+        candidate fits are estimated to take (:mod:`cleverly.learners._cost`), or ``None``
+        when none of them is priced.  An estimate for planning, not a count.
+    unpriced_fits : int
+        Default-library candidate fits the estimate leaves out: a member or task with no
+        cost model, a candidate added to the default library (the density-ratio route's), or
+        a role whose design width the engine does not report.
+    extrapolated : bool
+        Whether a priced fit is beyond the calibrated rows or width.
+    priced_fits : int
+        The default-library candidate fits :attr:`core_seconds` prices.
+    member_prices : tuple of tuple
+        ``(member, MemberPrice)``: the row's price by default-library member, largest point
+        first.
+    beyond_threads : bool
+        Whether a priced fit runs on more threads than the cost model was measured at.
+    shape_unknown : bool
+        Whether a priced fit's design columns were given without their classes, so it is
+        priced with every column dense.
+    unpriced_members : tuple of UnpricedFits
+        The default-library fits among :attr:`unpriced_fits` that the cost model refuses,
+        by member, task and reason.
     """
 
     role: str
@@ -100,6 +220,14 @@ class PlannedFitRow:
     why: str | None = None
     min_fits: int | None = None
     by_candidate: tuple[tuple[str, int], ...] = ()
+    core_seconds: tuple[float, float, float] | None = None
+    unpriced_fits: int = 0
+    extrapolated: bool = False
+    priced_fits: int = 0
+    member_prices: tuple[tuple[str, MemberPrice], ...] = ()
+    beyond_threads: bool = False
+    shape_unknown: bool = False
+    unpriced_members: tuple[UnpricedFits, ...] = ()
 
     def __repr__(self) -> str:
         from ._summary import short_repr
@@ -112,6 +240,30 @@ class PlannedFitRow:
                 ("candidate fits", self.candidate_fits),
             ),
         )
+
+
+@dataclass(frozen=True)
+class SerialWork:
+    """Priced work of a method's own that runs on one core, outside any learner fit.
+
+    A serial search inside the method, such as a greedy candidate selection whose steps each
+    wait on the last, takes its CPU time as wall time whatever cores the fit has.  The method's
+    ``_planned_fits`` prices it; :mod:`cleverly._cost_check` adds it to the best-case wall time
+    undivided.
+
+    Parameters
+    ----------
+    name : str
+        What the work is, in plain words, such as ``"the greedy candidate selection"``.
+    core_seconds : tuple of float
+        ``(point, low, high)`` single-thread CPU seconds.
+    why : str
+        One sentence on what the price counts.
+    """
+
+    name: str
+    core_seconds: tuple[float, float, float]
+    why: str
 
 
 @dataclass(frozen=True)
@@ -195,6 +347,12 @@ class PlannedFits:
     backend : str or None
         The dataframe backend of the study counted, which :meth:`to_frame` returns by
         default; ``None`` for pandas when installed.
+    threads : tuple of tuple
+        ``(member, threads)``: the native threads each priced default-library member's fits
+        were priced on.
+    serial_work : tuple of SerialWork
+        Priced work of the method's own that runs on one core, such as a serial search.
+        Empty for most methods.
 
     Attributes
     ----------
@@ -202,6 +360,17 @@ class PlannedFits:
     total_candidate_fits : int
     exact : bool
     min_fits : int
+    default_core_hours : tuple of float or None
+    priced_fits : int
+    unpriced_fits : int
+    unpriced_members : tuple of UnpricedFits
+    total_suppressed : bool
+    extrapolated : bool
+    beyond_threads : bool
+    shape_unknown : bool
+    member_hours : tuple of tuple
+    member_core_hours : tuple of tuple
+    serial_core_hours : tuple of float or None
 
     See Also
     --------
@@ -240,6 +409,8 @@ class PlannedFits:
     unpreviewed: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
     backend: str | None = None
+    threads: tuple[tuple[str, int], ...] = ()
+    serial_work: tuple[SerialWork, ...] = ()
 
     @property
     def total_fits(self) -> int:
@@ -260,6 +431,93 @@ class PlannedFits:
     def min_fits(self) -> int:
         """The fewest top-level fits: an exact row's count plus an upper row's minimum."""
         return sum(row.fits if row.min_fits is None else row.min_fits for row in self.rows)
+
+    @property
+    def default_core_hours(self) -> tuple[float, float, float] | None:
+        """``(point, low, high)`` single-thread CPU hours of the default library's fits.
+
+        The sum of the rows' :attr:`PlannedFitRow.core_seconds`, or ``None`` when no row is
+        priced.  The default learner library's own candidates only: a learner you pass is left
+        out, unless it is a ``SuperLearner`` on the default library.  On ``k`` busy cores the
+        wall time is at best this divided by ``k``.
+        """
+        costs = [row.core_seconds for row in self.rows if row.core_seconds is not None]
+        if not costs:
+            return None
+        return (
+            sum(item[0] for item in costs) / 3600.0,
+            sum(item[1] for item in costs) / 3600.0,
+            sum(item[2] for item in costs) / 3600.0,
+        )
+
+    @property
+    def serial_core_hours(self) -> tuple[float, float, float] | None:
+        """``(point, low, high)`` CPU hours of :attr:`serial_work`, or ``None`` when empty.
+
+        The work runs on one core, so these hours are also its wall time.
+        """
+        if not self.serial_work:
+            return None
+        return (
+            sum(item.core_seconds[0] for item in self.serial_work) / 3600.0,
+            sum(item.core_seconds[1] for item in self.serial_work) / 3600.0,
+            sum(item.core_seconds[2] for item in self.serial_work) / 3600.0,
+        )
+
+    @property
+    def unpriced_fits(self) -> int:
+        """Default-library candidate fits that :attr:`default_core_hours` leaves out."""
+        return sum(row.unpriced_fits for row in self.rows)
+
+    @property
+    def unpriced_members(self) -> tuple[UnpricedFits, ...]:
+        """The default-library fits the cost model refuses, by member, task and reason."""
+        total: dict[tuple[str, str, str], UnpricedFits] = {}
+        for row in self.rows:
+            _merge_unpriced(total, row.unpriced_members)
+        return tuple(total.values())
+
+    @property
+    def total_suppressed(self) -> bool:
+        """Whether no total is stated because gradient boosting, which dominates, is not priced.
+
+        :attr:`default_core_hours` then holds the other members' share alone.
+        """
+        return any(item.member == "hist_gradient_boosting" for item in self.unpriced_members)
+
+    @property
+    def priced_fits(self) -> int:
+        """The default-library candidate fits :attr:`default_core_hours` prices."""
+        return sum(row.priced_fits for row in self.rows)
+
+    @property
+    def extrapolated(self) -> bool:
+        """Whether a priced fit is beyond the rows or width the cost model was checked at."""
+        return any(row.extrapolated for row in self.rows)
+
+    @property
+    def beyond_threads(self) -> bool:
+        """Whether a priced fit runs on more threads than the cost model was measured at."""
+        return any(row.beyond_threads for row in self.rows)
+
+    @property
+    def shape_unknown(self) -> bool:
+        """Whether a priced fit was priced with its design columns' classes unknown."""
+        return any(row.shape_unknown for row in self.rows)
+
+    @property
+    def member_hours(self) -> tuple[tuple[str, MemberPrice], ...]:
+        """``(member, MemberPrice)`` in hours over every row, largest point first."""
+        total: dict[str, MemberPrice] = {}
+        for row in self.rows:
+            for member, price in row.member_prices:
+                total[member] = total.get(member, MemberPrice()) + price.times(1 / 3600.0)
+        return tuple(sorted(total.items(), key=lambda item: -item[1].point))
+
+    @property
+    def member_core_hours(self) -> tuple[tuple[str, float], ...]:
+        """``(member, hours)``: the point of :attr:`default_core_hours` by member, largest first."""
+        return tuple((member, price.point) for member, price in self.member_hours)
 
     def summary(self, *, detail: Literal["short", "full"] = "short") -> Summary:
         """Return the printed table of the planned fits.
@@ -291,7 +549,9 @@ class PlannedFits:
         -------
         dataframe
             Columns ``role``, ``scope``, ``learner``, ``fits``, ``candidate_fits``,
-            ``bound``, ``min_fits`` and ``why``.
+            ``bound``, ``min_fits``, ``why``, and ``core_seconds``, ``core_seconds_low`` and
+            ``core_seconds_high``: the row's priced default-library CPU seconds
+            (:attr:`PlannedFitRow.core_seconds`), missing where nothing is priced.
         """
         from .utils.frames import frame_from_dict
 
@@ -305,6 +565,15 @@ class PlannedFits:
                 "bound": [row.bound for row in self.rows],
                 "min_fits": [row.min_fits for row in self.rows],
                 "why": [row.why for row in self.rows],
+                **{
+                    name: [
+                        None if row.core_seconds is None else row.core_seconds[i]
+                        for row in self.rows
+                    ]
+                    for i, name in enumerate(
+                        ("core_seconds", "core_seconds_low", "core_seconds_high")
+                    )
+                },
             },
             backend=backend if backend is not None else self.backend,
         )
@@ -346,6 +615,25 @@ class Count:
         Sentences the record carries.
     upper : list of str
         Why a count is an upper bound; empty for an exact count.
+    sizes : Counter
+        Default-library candidate fits by ``(member, task, training rows, prevalence,
+        screened)``, which :meth:`PlanBuilder.build` prices at the role's design shape.
+    unpriced : int
+        Default-library candidate fits left out of the price.
+    extrapolated : bool
+        Whether an already-priced fit was beyond the calibrated sizes.
+    priced_fits : int
+        Default-library candidate fits already priced.
+    member_prices : dict
+        Already-priced seconds by default-library member, carried by a row absorbed from
+        another preview.
+    beyond_threads : bool
+        Whether an already-priced fit ran beyond the measured thread counts.
+    shape_unknown : bool
+        Whether an already-priced fit was priced without its columns' classes.
+    refused : dict
+        Already-refused default-library fits by ``(member, task, reason)``, carried by a row
+        absorbed from another preview.
     """
 
     fits: int = 0
@@ -353,6 +641,14 @@ class Count:
     internal_cv: dict[str, int | None] = field(default_factory=dict)
     notes: set[str] = field(default_factory=set)
     upper: list[str] = field(default_factory=list)
+    sizes: Counter[SizeKey] = field(default_factory=Counter)
+    unpriced: int = 0
+    extrapolated: bool = False
+    priced_fits: int = 0
+    member_prices: dict[str, MemberPrice] = field(default_factory=dict)
+    beyond_threads: bool = False
+    shape_unknown: bool = False
+    refused: dict[tuple[str, str, str], UnpricedFits] = field(default_factory=dict)
 
     def add(self, other: Count, times: int = 1) -> None:
         """Add ``times`` copies of ``other``'s counts to this one.
@@ -373,6 +669,19 @@ class Count:
         for reason in other.upper:
             if reason not in self.upper:
                 self.upper.append(reason)
+        # Fits multiply; rows never add, because a fit's cost is not linear in its rows.
+        for key, value in other.sizes.items():
+            self.sizes[key] += value * times
+        self.unpriced += other.unpriced * times
+        _merge_unpriced(self.refused, other.refused.values(), times)
+        self.extrapolated = self.extrapolated or other.extrapolated
+        self.beyond_threads = self.beyond_threads or other.beyond_threads
+        self.shape_unknown = self.shape_unknown or other.shape_unknown
+        for member, price in other.member_prices.items():
+            self.member_prices[member] = self.member_prices.get(
+                member, MemberPrice()
+            ) + price.times(times)
+        self.priced_fits += other.priced_fits * times
 
     def scaled(self, times: int) -> Count:
         """A copy with every count multiplied by ``times``.
@@ -412,6 +721,24 @@ def _final_step(learner: Learner) -> Learner:
     return learner
 
 
+_TAKES_CV: dict[type, bool] = {}
+
+
+def _takes_cv(kind: type) -> bool:
+    """Whether an estimator class has a ``cv`` parameter (read once per class: a long panel's
+    plan step reads it thousands of times, and ``get_params`` dominated it)."""
+    known = _TAKES_CV.get(kind)
+    if known is not None:
+        return known
+    names = getattr(kind, "_get_param_names", None)
+    try:
+        takes = names is not None and "cv" in names()
+    except (AttributeError, TypeError, RuntimeError):  # pragma: no cover - not an estimator
+        takes = False
+    _TAKES_CV[kind] = takes
+    return takes
+
+
 def internal_cv(learner: Learner) -> int | None:
     """The internal fold count of a candidate's final step, or ``None`` if it has none.
 
@@ -427,13 +754,9 @@ def internal_cv(learner: Learner) -> int | None:
         or ``None`` for an estimator with no ``cv`` parameter or an iterable of splits.
     """
     final = _final_step(learner)
-    try:
-        params = final.get_params(deep=False)
-    except (AttributeError, TypeError):  # pragma: no cover - not an estimator
+    if not _takes_cv(type(final)):
         return None
-    if "cv" not in params:
-        return None
-    cv = params["cv"]
+    cv = getattr(final, "cv", None)
     if cv is None:
         return SKLEARN_DEFAULT_CV
     if isinstance(cv, (int, np.integer)):
@@ -508,6 +831,7 @@ def count_learner(
     seed_fixed: bool = True,
     nominal: bool = False,
     attempts: int = 1,
+    screened: bool = False,
 ) -> Count:
     """The candidate fits of one fit of ``learner`` on a training target.
 
@@ -530,6 +854,10 @@ def count_learner(
         replicate.
     attempts : int
         Attempted fits of this one learner, 2 for a fit retried without weights.
+    screened : bool
+        Whether a covariate screen selects the learner's columns per training set, so its
+        default-library fits are priced at the costliest design the screen can keep.  A
+        pipeline whose earlier step selects columns counts as screened without it.
 
     Returns
     -------
@@ -538,7 +866,18 @@ def count_learner(
     """
     count = Count(fits=1)
     y = None if target is None else np.asarray(target, dtype=float).reshape(-1)
-    _count_into(count, learner, y, groups, None, seed_fixed, nominal, name=None, seed=None)
+    _count_into(
+        count,
+        learner,
+        y,
+        groups,
+        None,
+        seed_fixed,
+        nominal,
+        name=None,
+        seed=None,
+        screened=screened,
+    )
     return count.scaled(attempts) if attempts != 1 else count
 
 
@@ -553,12 +892,23 @@ def _count_into(
     *,
     name: str | None,
     seed: Any,
+    screened: bool = False,
 ) -> None:
     from .learners.super_learner import SuperLearner
 
     final = _final_step(learner)
     if isinstance(final, SuperLearner):
-        _count_super_learner(count, final, y, groups, prefix, seed_fixed, nominal, seed=seed)
+        _count_super_learner(
+            count,
+            final,
+            y,
+            groups,
+            prefix,
+            seed_fixed,
+            nominal,
+            seed=seed,
+            screened=screened or _selects_columns(learner),
+        )
         return
     label = name or type(final).__name__
     if prefix:
@@ -579,6 +929,7 @@ def _count_super_learner(
     nominal: bool,
     *,
     seed: Any,
+    screened: bool = False,
 ) -> None:
     """One :meth:`SuperLearner.fit`, as ``super_learner.py`` runs it."""
     from .learners._fitting import infer_task
@@ -602,6 +953,7 @@ def _count_super_learner(
                 seed_fixed,
                 nominal,
                 seed=own_seed,
+                screened=screened,
             )
         return
     library = _resolve_library(ensemble.library, task, random_state=ensemble.random_state)
@@ -631,11 +983,23 @@ def _count_super_learner(
                 "a Super Learner inside a library draws its inner folds from a seed that is "
                 "drawn afresh on every fit, so it is counted at its declared fold count"
             )
+    default = bool(ensemble._follows_threads())
     for entry_name, estimator in library:
         if not needs_target(estimator):
             label = entry_name if not prefix else f"{prefix}/{entry_name}"
             count.candidates[label] += n_inner + 1
-            count.internal_cv.setdefault(label, internal_cv(estimator))
+            if default:
+                _size_into(
+                    count,
+                    entry_name,
+                    task,
+                    y.size,
+                    n_inner,
+                    prevalence=_prevalence(y),
+                    screened=screened or _selects_columns(estimator),
+                )
+            if label not in count.internal_cv:
+                count.internal_cv[label] = internal_cv(estimator)
             if _is_meta(_final_step(estimator)):
                 count.notes.add(META_NOTE.format(name=type(_final_step(estimator)).__name__))
             continue
@@ -652,6 +1016,7 @@ def _count_super_learner(
                     False,
                     name=None,
                     seed=own_seed,
+                    screened=screened,
                 )
         else:
             for _ in range(n_inner):
@@ -665,6 +1030,7 @@ def _count_super_learner(
                     nested_nominal,
                     name=None,
                     seed=own_seed,
+                    screened=screened,
                 )
         # The refit on every row of the ensemble's training set.
         _count_into(
@@ -677,7 +1043,237 @@ def _count_super_learner(
             nested_nominal,
             name=None,
             seed=own_seed,
+            screened=screened,
         )
+
+
+def _selects_columns(learner: Learner) -> bool:
+    """Whether a pipeline step before the final one selects columns (a screen)."""
+    from sklearn.feature_selection import SelectorMixin
+    from sklearn.pipeline import Pipeline
+
+    while isinstance(learner, Pipeline):
+        if any(isinstance(step, SelectorMixin) for _, step in learner.steps[:-1]):
+            return True
+        learner = learner.steps[-1][1]
+    return False
+
+
+def _prevalence(y: FloatArray) -> float:
+    """The share of ones in a binary target, to 0.0001; 0.5 for any other target.
+
+    The lasso classifier's priced domain reads the rarer class's share, so a rare target
+    keeps four decimals.
+    """
+    values = np.unique(y)
+    if values.size == 0 or not np.isin(values, (0.0, 1.0)).all():
+        return 0.5
+    return round(float(np.mean(y)), 4)
+
+
+def _size_into(
+    count: Count,
+    member: str,
+    task: Task,
+    rows: int,
+    n_inner: int,
+    *,
+    prevalence: float = 0.5,
+    screened: bool = False,
+) -> None:
+    """Record one default-library member's ``n_inner + 1`` fits by their training rows.
+
+    Each inner fit trains on about ``(V - 1) / V`` of the ensemble's rows, and the refit on
+    all of them.  A candidate the default library does not hold (the density-ratio route adds
+    some) is counted as unpriced.
+    """
+    from .learners._cost import DEFAULT_MEMBERS
+
+    if member not in DEFAULT_MEMBERS:
+        count.unpriced += n_inner + 1
+        return
+    inner_rows = max(1, round(rows * (n_inner - 1) / n_inner))
+    count.sizes[(member, task, inner_rows, prevalence, screened)] += n_inner
+    count.sizes[(member, task, int(rows), prevalence, screened)] += 1
+
+
+@dataclass
+class Priced:
+    """What :func:`_price` returns for one role's fit sizes."""
+
+    members: dict[str, MemberPrice] = field(default_factory=dict)
+    unpriced: int = 0
+    refused: dict[tuple[str, str, str], UnpricedFits] = field(default_factory=dict)
+    beyond: bool = False
+    beyond_threads: bool = False
+
+
+def _price(
+    sizes: Counter[SizeKey],
+    shapes: ShapeRange,
+    threads: dict[str, int],
+    *,
+    shape_unknown: bool = False,
+) -> Priced:
+    """Price fit sizes over a role's design shapes.
+
+    The point prices each fit at the mean of the narrowest and widest shape, on the member's
+    priced threads.  The low end prices it at the narrowest shape divided by
+    :data:`~cleverly.learners._cost.SPREAD`, the high end at the widest times it on one
+    thread.  With the shape unknown (a width with no column classes), the point and high end
+    read every column as dense and the low end every column as binary.  A fit the cost model
+    refuses at the widest shape (:class:`~cleverly.learners._cost.NotPriced`) is counted
+    unpriced, by member, task and reason.
+    """
+    from .learners._cost import (
+        CALIBRATED_MIN_ROWS,
+        CALIBRATED_WIDTH,
+        SPREAD,
+        NotPriced,
+        fit_seconds,
+    )
+
+    narrow, wide = shapes
+    if shape_unknown:
+        narrow_width, wide_width = sum(narrow), sum(wide)
+        middle: tuple[float, float, float, float] = (
+            0.0,
+            0.0,
+            0.0,
+            (narrow_width + wide_width) / 2.0,
+        )
+        narrow = (narrow_width, 0.0, 0.0, 0.0)
+        wide = (0.0, 0.0, 0.0, wide_width)
+    else:
+        middle = cast(
+            "tuple[float, float, float, float]",
+            tuple((a + b) / 2.0 for a, b in zip(narrow, wide, strict=True)),
+        )
+    out = Priced()
+    for (member, task, rows, prevalence, screened), fits in sizes.items():
+        k = threads.get(member, 1)
+        most = fit_seconds(
+            member, task, rows, wide, threads=1, prevalence=prevalence, screened=screened
+        )
+        mid = fit_seconds(
+            member, task, rows, middle, threads=k, prevalence=prevalence, screened=screened
+        )
+        least = fit_seconds(
+            member, task, rows, narrow, threads=k, prevalence=prevalence, screened=screened
+        )
+        if (
+            isinstance(most, NotPriced)
+            or isinstance(mid, NotPriced)
+            or isinstance(least, NotPriced)
+        ):
+            refused = next(item for item in (most, mid, least) if isinstance(item, NotPriced))
+            out.unpriced += fits
+            _merge_unpriced(
+                out.refused,
+                (UnpricedFits(member, task, refused.reason, 1, refused.ceiling),),
+                fits,
+            )
+            continue
+        price = MemberPrice(
+            point=mid[0],
+            low=least[0] / SPREAD,
+            high=most[0] * SPREAD,
+            wall=mid[1],
+            wall_low=least[1] / SPREAD,
+        ).times(fits)
+        out.members[member] = out.members.get(member, MemberPrice()) + price
+        out.beyond_threads = out.beyond_threads or mid[2]
+        out.beyond = out.beyond or rows < CALIBRATED_MIN_ROWS or sum(wide) > CALIBRATED_WIDTH
+    return out
+
+
+def width_range(width: tuple[int, int]) -> ShapeRange:
+    """A ``(narrowest, widest)`` width as shapes whose classes are unknown.
+
+    :meth:`PlanBuilder.build` reads such a range as every column dense (the point and high
+    end) or binary (the low end).
+    """
+    return (0.0, 0.0, 0.0, float(width[0])), (0.0, 0.0, 0.0, float(width[1]))
+
+
+def point_shapes(data: Any) -> ShapeRange:
+    """``(narrowest, widest)`` design shapes of a point-treatment fit's learners.
+
+    The treatment model reads the mechanism covariates; the outcome model reads every
+    covariate, the treatment columns and, for mediation, the mediators.  Columns are
+    classed by :func:`~cleverly.learners._cost.column_class`.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    ShapeRange
+        The shapes :meth:`PlanBuilder.build` prices every role at.
+    """
+    from .learners._cost import add_shapes, column_class
+
+    covariates = np.asarray(data.covariates)
+    classes = [column_class(covariates[:, j]) for j in range(covariates.shape[1])]
+
+    def shape_of(kinds: list[int]) -> tuple[float, float, float, float]:
+        return (
+            float(kinds.count(0)),
+            float(kinds.count(1)),
+            float(kinds.count(2)),
+            float(kinds.count(3)),
+        )
+
+    blocks = [shape_of(classes)]
+    treatment = np.asarray(data.treatment)
+    columns = treatment[:, None] if treatment.ndim < 2 else treatment
+    blocks.append(shape_of([column_class(columns[:, j]) for j in range(columns.shape[1])]))
+    mediators = getattr(data, "mediators", None)
+    if mediators is not None and np.ndim(mediators) == 2:
+        values = np.asarray(mediators)
+        blocks.append(shape_of([column_class(values[:, j]) for j in range(values.shape[1])]))
+    wide = add_shapes(*blocks)
+    names = getattr(data, "mechanism_covariate_names", None)
+    if names is None:
+        narrow = blocks[0]
+    else:
+        index = {name: j for j, name in enumerate(data.covariate_names)}
+        kept = [classes[index[name]] for name in names if name in index]
+        # A declared empty subset fits on one constant column.
+        narrow = shape_of(kept) if kept else (1.0, 0.0, 0.0, 0.0)
+    if sum(narrow) > sum(wide):
+        narrow = wide
+    return narrow, wide
+
+
+def history_shapes(data: Any) -> ShapeRange:
+    """``(narrowest, widest)`` history design shapes over a longitudinal fit's nodes.
+
+    The narrowest is the shape of the node history with the fewest columns, the widest that
+    of the node design with the most, its own decision included.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+
+    Returns
+    -------
+    ShapeRange
+        The shapes :meth:`PlanBuilder.build` prices every role at.
+    """
+    columns = data.column_shapes()
+    times = range(1, int(data.n_times) + 1)
+    narrow = min((data.history_shape(t, column_shapes=columns) for t in times), key=sum)
+    wide = max(
+        (data.history_shape(t, include_current=True, column_shapes=columns) for t in times),
+        key=sum,
+    )
+    if sum(narrow) == 0:
+        narrow = (1.0, 0.0, 0.0, 0.0)
+    return narrow, wide
 
 
 def _with_task(ensemble: Any, task: Task) -> Any:
@@ -724,6 +1320,7 @@ def count_cross_fit(
     groups: IntArray | None = None,
     constant_skip: bool = False,
     seed_fixed: bool = True,
+    screened: bool = False,
 ) -> Count:
     """The fits of one nuisance cross-fitted as ``cross_fit_companion`` fits it.
 
@@ -746,7 +1343,7 @@ def count_cross_fit(
     constant_skip : bool
         Whether a training fold whose positive-weight rows hold one target value takes a
         ``ConstantFit`` and fits no learner, as ``constant_folds`` does.
-    seed_fixed : bool
+    seed_fixed, screened : bool
         As :func:`count_learner`.
 
     Returns
@@ -774,12 +1371,15 @@ def count_cross_fit(
                 y,
                 groups=None if routed is None else routed[rows],
                 seed_fixed=seed_fixed,
+                screened=screened,
             )
         )
     return out
 
 
-def count_nominal(learner: Learner, target: FloatArray, n_fits: int, *, task: Task) -> Count:
+def count_nominal(
+    learner: Learner, target: FloatArray, n_fits: int, *, task: Task, screened: bool = False
+) -> Count:
     """``n_fits`` fits of ``learner`` at its nominal counts, with no constant-fold skip.
 
     A bootstrap replicate's resample and folds are not drawn ahead, so each fit's inner
@@ -796,6 +1396,8 @@ def count_nominal(learner: Learner, target: FloatArray, n_fits: int, *, task: Ta
         The fits to count.
     task : {"regression", "classification"}
         The nuisance task.
+    screened : bool
+        As :func:`count_learner`.
 
     Returns
     -------
@@ -807,7 +1409,7 @@ def count_nominal(learner: Learner, target: FloatArray, n_fits: int, *, task: Ta
     if n_fits <= 0:
         return Count()
     y = as_target(np.asarray(target), task) if needs_target(learner) else None
-    return count_learner(learner, y, nominal=True).scaled(n_fits)
+    return count_learner(learner, y, nominal=True, screened=screened).scaled(n_fits)
 
 
 @dataclass
@@ -1114,6 +1716,13 @@ class PlanBuilder:
         for row in plan.rows:
             count = Count(fits=row.fits, candidates=Counter(dict(row.by_candidate)))
             count.internal_cv = {name: cv.get(name) for name in count.candidates}
+            count.unpriced = row.unpriced_fits
+            _merge_unpriced(count.refused, row.unpriced_members)
+            count.extrapolated = row.extrapolated
+            count.beyond_threads = row.beyond_threads
+            count.shape_unknown = row.shape_unknown
+            count.member_prices = dict(row.member_prices)
+            count.priced_fits = row.priced_fits
             if row.why:
                 count.upper.append(row.why)
             low = row.fits if row.min_fits is None else row.min_fits
@@ -1139,13 +1748,36 @@ class PlanBuilder:
             if name not in self._unpreviewed:
                 self._unpreviewed.append(name)
 
-    def build(self, folds: FoldState) -> PlannedFits:
+    def build(
+        self,
+        folds: FoldState,
+        shapes: dict[str, ShapeRange] | None = None,
+        *,
+        shape: ShapeRange | None = None,
+        width: tuple[int, int] | None = None,
+        threads: dict[str, int] | None = None,
+    ) -> PlannedFits:
         """The record.
 
         Parameters
         ----------
         folds : {"realized", "outer realized", "one draw"}
             What the fold-dependent counts describe.
+        shapes : dict or None
+            ``role -> (narrowest, widest)`` column shapes of the designs that role's learner
+            reads (:func:`point_shapes`, :func:`history_shapes`), which price its
+            default-library fits.
+        shape : tuple or None
+            The shapes of every role ``shapes`` does not name.
+        width : tuple of int or None
+            ``(narrowest, widest)`` columns, for a fit that knows its width but not its
+            columns' classes: priced as :func:`width_range` says, and the record says the
+            design shape is unknown.  A role with no shape and no width is counted with no
+            price.
+        threads : dict or None
+            ``member -> native threads`` of each default-library member's fits
+            (:func:`~cleverly._cost_check.fit_threads`); a member it does not name is priced
+            on one thread.
 
         Returns
         -------
@@ -1156,6 +1788,7 @@ class PlanBuilder:
         totals: Counter[str] = Counter()
         cv: dict[str, int | None] = {}
         notes = list(self._notes)
+        member_threads = dict(threads or {})
         for entry in self._entries.values():
             count = entry.count
             for text in sorted(count.notes):
@@ -1166,6 +1799,32 @@ class PlanBuilder:
             for name, inner in count.internal_cv.items():
                 cv.setdefault(name, inner)
             upper = bool(entry.upper)
+            members = dict(count.member_prices)
+            unpriced, beyond = count.unpriced, count.extrapolated
+            beyond_threads, unknown = count.beyond_threads, count.shape_unknown
+            priced_fits = count.priced_fits
+            refused = dict(count.refused)
+            if count.sizes:
+                role_shape = shape if shapes is None else shapes.get(entry.role, shape)
+                role_unknown = role_shape is None and width is not None
+                if role_unknown:
+                    role_shape = width_range(cast("tuple[int, int]", width))
+                if role_shape is None:
+                    unpriced += sum(count.sizes.values())
+                else:
+                    priced = _price(
+                        count.sizes, role_shape, member_threads, shape_unknown=role_unknown
+                    )
+                    for member, price in priced.members.items():
+                        members[member] = members.get(member, MemberPrice()) + price
+                    unpriced += priced.unpriced
+                    _merge_unpriced(refused, priced.refused.values())
+                    priced_fits += sum(count.sizes.values()) - priced.unpriced
+                    beyond = beyond or priced.beyond
+                    beyond_threads = beyond_threads or priced.beyond_threads
+                    unknown = unknown or (role_unknown and bool(priced.members))
+            total = sum(members.values(), MemberPrice())
+            core = (total.point, total.low, total.high)
             rows.append(
                 PlannedFitRow(
                     role=entry.role,
@@ -1179,8 +1838,17 @@ class PlanBuilder:
                     by_candidate=tuple(
                         (name, int(value)) for name, value in count.candidates.items()
                     ),
+                    core_seconds=core if core[0] > 0.0 else None,
+                    unpriced_fits=int(unpriced),
+                    extrapolated=bool(beyond and core[0] > 0.0),
+                    priced_fits=int(priced_fits),
+                    member_prices=tuple(sorted(members.items(), key=lambda item: -item[1].point)),
+                    beyond_threads=bool(beyond_threads and core[0] > 0.0),
+                    shape_unknown=bool(unknown and core[0] > 0.0),
+                    unpriced_members=tuple(refused.values()),
                 )
             )
+        priced_members = {m for row in rows for m, _ in row.member_prices}
         return PlannedFits(
             rows=tuple(rows),
             candidates=tuple((name, int(value), cv.get(name)) for name, value in totals.items()),
@@ -1192,6 +1860,7 @@ class PlanBuilder:
             folds=folds,
             unpreviewed=tuple(self._unpreviewed),
             notes=tuple(notes),
+            threads=tuple(sorted((m, member_threads.get(m, 1)) for m in priced_members)),
         )
 
 

@@ -66,6 +66,15 @@ REF = "ey_regimen[never]"
 PAIRED = "ate_regimen[treat_if_l2 vs never]"
 
 
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off: its plan step repeats the draws and calls these tests count, so the
+    counts below are the fit's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
+
+
 def _close(left: Any, right: Any) -> None:
     np.testing.assert_allclose(left, right, rtol=RTOL, atol=ATOL)
 
