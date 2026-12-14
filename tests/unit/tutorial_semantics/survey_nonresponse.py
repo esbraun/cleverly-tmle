@@ -404,28 +404,32 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     assert "Where this fit differs, it has missing or censored data" in report
     # "The verdict column reads descriptive".
     assert set(refutation.to_frame()["verdict"]) == {"descriptive"}
-    # The placebo reading: "+0.0009203 ... spread 0.006121 ... t +0.6724 (p = 0.509) ... 0.9123".
+    # The placebo reading: "+0.0009203 ... spread 0.006121 ... t +0.6724 (p = 0.509) ... 0.9151".
     placebo = tests["placebo"]
     values = np.asarray(placebo.values)
     assert round(float(values.mean()), 7) == 0.0009203
     assert round(float(values.std(ddof=1)), 6) == 0.006121
     assert round(float(placebo.statistic), 4) == 0.6724
     assert round(float(placebo.statistic_pvalue), 3) == 0.509
-    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9123
+    # X151-F5: the placebo fits carry the arm leverage correction, so their standard errors read
+    # about 0.3% wider than before the correction (0.9123).
+    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9151
     # A placebo that kept the offers would return the original estimate, far from the null.
     assert abs(values.mean()) < 0.1 * original
-    # The subset reading: "0.0034151 against 0.0034171 ... ratio 0.99941 (p = 0.917)".
+    # The subset reading: "0.0034151 against 0.003491 ... ratio 0.97828 (p = 0.98)".  X151-F5: the
+    # reference reads the fit's leverage-corrected standard error, so it is about 2% wider than the
+    # 0.0034171 it was before the correction.
     subset = tests["subset"]
     scatter = float(np.std(subset.values, ddof=1))
     n = len(namespace["frame"])
     reference = float(fitted["ate"].std_error * np.sqrt((n / 2800 - 1) * n / (n - 1)))
-    assert round(scatter, 7) == 0.0034151 and round(reference, 7) == 0.0034171
-    assert round(scatter / reference, 5) == 0.99941
-    assert round(float(subset.statistic_pvalue), 3) == 0.917
-    # The random-common-cause reading: "+0.04526 standard errors, spread 0.08908".
+    assert round(scatter, 7) == 0.0034151 and round(reference, 7) == 0.003491
+    assert round(scatter / reference, 5) == 0.97828
+    assert round(float(subset.statistic_pvalue), 3) == 0.98
+    # The random-common-cause reading: "+0.0443 standard errors, spread 0.08719".
     shift = (np.asarray(tests["random_common_cause"].values) - original) / fitted["ate"].std_error
-    assert round(float(shift.mean()), 5) == 0.04526
-    assert round(float(shift.std(ddof=1)), 5) == 0.08908
+    assert round(float(shift.mean()), 5) == 0.0443
+    assert round(float(shift.std(ddof=1)), 5) == 0.08719
     assert 0.0 < abs(shift.mean()) < 1.0
 
     # The negative control the page skips: no recorded pre-offer score, and a control equal to an
@@ -490,8 +494,9 @@ def _check_evalue_and_bounds(namespace: dict[str, Any]) -> None:
     evalue = namespace["evalue"]
     assert evalue.approximate and evalue.limit_descriptive
     assert round(evalue.risk_ratio, 3) == 1.706
-    assert tuple(round(x, 3) for x in evalue.risk_ratio_ci) == (1.644, 1.771)
-    assert (round(evalue.point, 4), round(evalue.limit, 4)) == (2.8039, 2.6722)
+    # X151-F5: the limit reads the leverage-corrected interval (1.644 to 1.771 before it).
+    assert tuple(round(x, 3) for x in evalue.risk_ratio_ci) == (1.641, 1.774)
+    assert (round(evalue.point, 4), round(evalue.limit, 4)) == (2.8039, 2.6659)
     # The E-value is the closed form of VanderWeele and Ding at the risk ratio.
     rr = evalue.risk_ratio
     assert evalue.point == pytest.approx(rr + np.sqrt(rr * (rr - 1.0)))
