@@ -176,29 +176,29 @@ the rows.
 | --- | ---: | ---: | --- | ---: | ---: | ---: |
 | `categorical_ltmle` | 0.9461 | 0.9371 | 0.0059 to 0.0123 | 0.0001 | 63.5 | 0.0% |
 | `cde_z0` | 0.9543 | 0.9382 | 0.0120 to 0.0204 | 0.0001 | 19.2 | 0.1% |
-| `strata` | 0.9545 | 0.9450 | 0.0063 to 0.0130 | 0.0001 | 8.7 | 11.5% |
+| `strata` | 0.9555 | 0.9470 | 0.0055 to 0.0120 | 0.0001 | 8.7 | 11.5% |
 | `categorical_ltmle_n8000` | 0.9496 | 0.9479 | 0.0005 to 0.0034 | none | 257.6 | 0.0% |
 | `cde_z0_n8000` | 0.9441 | 0.9411 | 0.0013 to 0.0050 | none | 76.5 | 0.0% |
-| `strata_n8000` | 0.9516 | 0.9480 | 0.0018 to 0.0057 | none | 34.6 | 0.0% |
+| `strata_n8000` | 0.9516 | 0.9491 | 0.0009 to 0.0043 | none | 34.6 | 0.0% |
 | `categorical_ltmle_crossfit` | 0.9502 | 0.9416 | 0.0055 to 0.0120 | none | 62.7 | 0.0% |
-| `crossfit_strata` | 0.9620 | 0.9536 | 0.0054 to 0.0118 | none | 8.5 | 12.9% |
+| `crossfit_strata` | 0.9643 | 0.9550 | 0.0063 to 0.0127 | none | 8.5 | 12.9% |
 | `six_regimens` | 0.9482 | 0.9400 | 0.0054 to 0.0116 | none | 45.7 | 0.0% |
-| `ordinary_binary` | 0.9496 | 0.9486 | 0.0002 to 0.0023 | none | 239.7 | 0.0% |
+| `ordinary_binary` | 0.9505 | 0.9491 | 0.0004 to 0.0029 | none | 239.7 | 0.0% |
 | `point_msm` | 0.9509 | 0.9480 | 0.0013 to 0.0048 | none | 106.1 | 0.0% |
 
 **The paired gains gate nothing.** Each one is a reported reading beside the value declared for
 it, and a gain below its declared value would license or block nothing. Every 99% gain interval
 lies above zero, and each red cell's lower limit clears its declared $10^{-4}$. The `t` band
 reaches nominal coverage on the three red shapes, where the default band of the same fits covers
-0.9371, 0.9382 and 0.9450. Their 99% intervals at 5,600 replications, 0.9283 to 0.9452,
-0.9295 to 0.9462 and 0.9367 to 0.9526, all lie inside $[0.92, 0.98]$, and the `strata` interval
+0.9371, 0.9382 and 0.9470. Their 99% intervals at 5,600 replications, 0.9283 to 0.9452,
+0.9295 to 0.9462 and 0.9388 to 0.9544, all lie inside $[0.92, 0.98]$, and the `strata` interval
 includes 0.95. These controls are not the default band's registered cells and license nothing:
 by owner decision the red verdicts stand on the registered 2,400-replication cells of
 `default-simultaneous-bands`. At $n = 8000$ the gain shrinks toward zero, as the large-df expansion
 $c_j/c - 1 \approx (c^2 + 1)/(4\nu_j)$ predicts. `tests/unit/test_band_t_reference_design.py`
 rebuilds the table from `properties.csv` and `t-band-replicates.csv`.
 
-The highest `t` band coverage is `crossfit_strata` at 0.9620, whose 99% upper limit stays below
+The highest `t` band coverage is `crossfit_strata` at 0.9643, whose 99% upper limit stays below
 the 0.98 ceiling. No replication of a licensing cell held a constant arm cell except two of
 `crossfit_strata`, which count as not covered.
 
@@ -276,7 +276,7 @@ from the committed results and checked at the precision printed.
 | Plain fits only | No cell is clustered, weighted or repeated. A `t` band of any of those shapes reads experimental on every row |
 | Joint coverage only | The gate reads the joint coverage of the band. Over-coverage of a sparse coordinate can offset under-coverage elsewhere, and per-coordinate tails are recorded, not gated |
 | The paired gains are reported, not gated | The study does not show as a gate that the `t` reference widens the band where the default band is red. The deterministic widening check and the reported gains are that evidence |
-| The default band is unchanged | The three red default-band cells stay red and stay owned. Their normal-reference controls here read inside $[0.92, 0.98]$ at 5,600 replications (`strata` 0.9367 to 0.9526, which includes 0.95), but they are not the registered cells and license nothing; by owner decision the red verdicts stand on the registered 2,400-replication cells. A fit that keeps the default band on those rows reads experimental |
+| The default band is unchanged | The three red default-band cells stay red and stay owned. Their normal-reference controls here read inside $[0.92, 0.98]$ at 5,600 replications (`strata` 0.9388 to 0.9544, which includes 0.95), but they are not the registered cells and license nothing; by owner decision the red verdicts stand on the registered 2,400-replication cells. A fit that keeps the default band on those rows reads experimental |
 | No comparator | No pinned implementation publishes a band with a per-estimate t reference |
 
 ## Reproduction

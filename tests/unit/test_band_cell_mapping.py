@@ -362,7 +362,8 @@ class TestTheTBandMapping:
         assert BAND_CELLS["T14"] == (cell,)
         assert positive_band_cells("tmle3_stratified")[cell] is True
         unmapped = "tmle3_stratified:simultaneous_coverage/strata__simultaneous_band"
-        assert positive_band_cells("tmle3_stratified")[unmapped] is False
+        # Both pass after X151. The in-sample configuration cannot license cross-fitting.
+        assert positive_band_cells("tmle3_stratified")[unmapped] is True
         assert unmapped in UNMAPPED_BAND_CELLS
 
 

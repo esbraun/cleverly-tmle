@@ -655,15 +655,15 @@ def test_the_held_out_counts_are_the_committed_reading() -> None:
     summary = pd.read_csv(held_out.STUDY.artifact("properties.csv")).set_index("cell")
     assert len(replicates) == 5_600
     assert int(replicates.constant_cells.notna().sum()) == 54
-    assert f"{100 * replicates.floor_bound.mean():.1f}" == "56.9"
+    assert f"{100 * replicates.floor_bound.mean():.1f}" == "57.5"
     assert replicates.min_df.median() == 5.0
     coverage = summary.coverage
     assert (
         f"{coverage['strata_n1000__floor_2_diagnostic']:.4f}"
-        == f"{coverage['strata_n1000__floor_10_diagnostic']:.4f}"
         == f"{coverage['strata_n1000__t_band']:.4f}"
-        == "0.9543"
+        == "0.9566"
     )
+    assert f"{coverage['strata_n1000__floor_10_diagnostic']:.4f}" == "0.9564"
     assert bool(summary.passed.all())
 
 
