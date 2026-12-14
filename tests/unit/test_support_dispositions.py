@@ -251,7 +251,7 @@ class TestDefaults:
         assert {entry.disposition for entry in lines.values()} == {"supported with a stated limit"}
 
     def test_the_foldwise_small_stratum_row_keeps_d13_wald_experimental(self) -> None:
-        """S1: a defect suspect, so a Wald shortfall on D13 rather than a stated limit.
+        """S1 passes, with a remaining Wald SE shortfall on D13.
 
         The X151 F1+F5 regeneration (2026-12-12) turned the cell green, so it holds no
         disposition. The shortfall stays until the X151 0.2.12 follow-up re-reads the row:
@@ -267,7 +267,7 @@ class TestDefaults:
         )
         assert key not in sd.DISPOSITIONS
         assert key not in {positive.red.key for positive in sd.positive_red_rows()}
-        assert "defect suspect" in SHORTFALLS["D13", "wald"]
+        assert "SE ratio of 0.9106" in SHORTFALLS["D13", "wald"]
 
     def test_the_x20_crossfit_cell_is_experimental_and_the_clustered_cell_is_flagged(self) -> None:
         crossfit, clustered = self.draft(

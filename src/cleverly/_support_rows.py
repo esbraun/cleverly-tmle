@@ -2312,10 +2312,8 @@ def _d_rows() -> tuple[SupportRow, ...]:
                 "double_robustness/v2_ate__stratified",
             ],
             limits=[
-                "The smallest-stratum truth cell ey[1][V=2] is red and a defect suspect "
-                "(X8-drtmle-small-stratum): its SE is under-reported by about 12% (SE ratio "
-                "0.882, 99% interval 0.858 to 0.908) and its coverage is 0.907, pending Fix-3's "
-                "small-stratum correction.",
+                "The smallest-stratum treated mean ey[1][V=2] passes the coverage gate "
+                "(0.93975), but its mean SE is about 9% below the empirical SD.",
                 "The treatment_correct bias is a finite-sample limit: the marginal ATE reads "
                 "0.40, 0.27 and 0.20 SD at n = 2,000, 4,000 and 8,000, and the marginal and v1 "
                 "biases contract faster than n^-1/2, consistent with second order "
@@ -2857,10 +2855,9 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
     # under the same row id, and change the four dispositions of ``mtp-pricing`` in
     # ``tests/studies/evidence/support_dispositions.py`` (see ``_X40_PRICE_DOWN`` there).
     ("D13", "wald"): (
-        "Row D13 is red for the smallest-stratum treated mean, a defect suspect pending Fix-3's "
-        # Roadmap: X8-drtmle-small-stratum.
-        "small-stratum correction: coverage 0.9073 and SE ratio 0.8820 (99% interval 0.8584 to "
-        "0.9079)."
+        "Row D13 passes the coverage gate, but the smallest-stratum treated mean has an "
+        "SE ratio of 0.9106 (99% interval 0.8862 to 0.9373). Wald intervals remain "
+        "experimental pending reassessment."
     ),
     ("G39.ltmle.tau5", "wald"): (
         "Row G39.ltmle.tau5 is red for the price_down contrast at five nodes and n = 5,000: "

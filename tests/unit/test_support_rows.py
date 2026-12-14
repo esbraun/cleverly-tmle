@@ -398,7 +398,7 @@ class TestDefaultStratifiedDRTMLE:
         )
 
     def test_a_default_cross_fitted_stratified_fit_reads_d13(self) -> None:
-        """Its Wald intervals are experimental (the small-stratum defect suspect), its points not."""
+        """Its Wald intervals are experimental (the small-stratum SE shortfall), its points not."""
         from cleverly._support import support_for
 
         data = frame(600, strata=True, seed=1)
@@ -410,7 +410,7 @@ class TestDefaultStratifiedDRTMLE:
         supports = {estimate.support for estimate in result.estimates.values()}
         assert {support.row for support in supports} == {"D13"}
         assert {support.label for support in supports} == {"experimental"}
-        assert all("defect suspect" in support.reason for support in supports)
+        assert all("SE ratio of 0.9106" in support.reason for support in supports)
         estimator, prepared, estimands = _build(self.estimator(), data, ("ey", "ate"))
         classification = classify(estimator, prepared, estimands)
         point = support_for(classification, "influence_curve", kind="point")
