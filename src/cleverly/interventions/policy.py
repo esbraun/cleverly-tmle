@@ -2469,7 +2469,7 @@ def check_continuous_policy(
     atoms : sequence of float
         The declared atoms of the dose: the doses with a recorded point mass.
     regimen : str or None
-        The label the support refusal names; ``None`` names the policy.
+        The regimen the support refusal names; ``None`` words it for a point treatment.
     node : str or None
         The node the support refusal names; ``None`` reads ``where``.
 
@@ -2522,7 +2522,7 @@ def check_continuous_policy(
             frame,
             rows,
             support,
-            regimen=name if regimen is None else regimen,
+            regimen=regimen,
             node=where if node is None else node,
         )
 
@@ -2680,7 +2680,7 @@ def _check_declared_support(
     rows: BoolArray,
     support: Support,
     *,
-    regimen: str,
+    regimen: str | None,
     node: str,
 ) -> None:
     """R-a1: the policy assigns every row at risk a dose inside the declared support."""
@@ -2698,19 +2698,36 @@ def _support_refusal(
     lower: FloatArray,
     upper: FloatArray,
     *,
-    regimen: str,
+    regimen: str | None,
     node: str,
 ) -> DataError:
-    """The R-a1 text: ``outside`` rows are assigned ``first``, outside ``[lower, upper]``."""
+    """The R-a1 text: ``outside`` rows are assigned ``first``, outside ``[lower, upper]``.
+
+    A ``regimen`` names a longitudinal regimen and its node.  Without one the treatment is a
+    point treatment, and the text names only the policy and the treatment.
+    """
     row = int(np.flatnonzero(outside)[0])
+    count = int(outside.sum())
+    witness = (
+        f"(first: dose {float(first[row]):g} against [{float(lower[row]):g}, "
+        f"{float(upper[row]):g}])"
+    )
+    remedy = (
+        "Cap the policy at the support boundary, for example Shift(delta, cap=...) or a Piece "
+        "bound that reads the frame, or remove the "
+    )
+    if regimen is None:
+        return DataError(
+            f"policy {policy!r} is not identified under the declared support: it assigns "
+            f"{count} row(s) a dose outside the declared support of {node!r} {witness}. "
+            "Díaz et al. (2023), Assumption 1, needs the assigned dose inside the support of "
+            f"A given the covariates. {remedy}policy"
+        )
     return DataError(
         f"regimen {regimen!r} is not identified under the declared support: at node {node!r} "
-        f"the policy {policy!r} assigns {int(outside.sum())} row(s) at risk a dose outside the "
-        f"declared support (first: dose {float(first[row]):g} against [{float(lower[row]):g}, "
-        f"{float(upper[row]):g}]). Díaz et al. (2023), Assumption 1, needs the assigned dose "
-        "inside the support of A_t given the history. Cap the policy at the support boundary, "
-        "for example Shift(delta, cap=...) or a Piece bound that reads the frame, or remove "
-        "the regimen"
+        f"the policy {policy!r} assigns {count} row(s) at risk a dose outside the declared "
+        f"support {witness}. Díaz et al. (2023), Assumption 1, needs the assigned dose inside "
+        f"the support of A_t given the history. {remedy}regimen"
     )
 
 
@@ -2748,7 +2765,7 @@ def check_component_supports(
     rows: BoolArray,
     supports: Mapping[str, Support],
     *,
-    regimen: str,
+    regimen: str | None,
 ) -> None:
     """R-a2 and R-a1 for the declared support of each continuous component of a vector.
 
@@ -2780,8 +2797,8 @@ def check_component_supports(
         ``(n,)`` the rows that hold the node.
     supports : mapping of str to Support
         The declared support of each continuous component that declares one.
-    regimen : str
-        The label the R-a1 refusal names.
+    regimen : str or None
+        The regimen the R-a1 refusal names; ``None`` words it for a point treatment.
 
     Raises
     ------
@@ -3629,7 +3646,7 @@ def joint_assignments(
         The declared support of each continuous component that declares one, checked by
         :func:`check_component_supports`.
     regimen : str or None
-        The label the support refusal names; ``None`` names the policy.
+        The regimen the support refusal names; ``None`` words it for a point treatment.
     atoms : mapping of str to sequence of float or None
         The declared atoms of each continuous component that declares them.  Each dose map
         is then checked for the existence condition of the mixed law on the observed
@@ -3675,7 +3692,7 @@ def joint_assignments(
             frame_with,
             rows,
             supports,
-            regimen=policy.name if regimen is None else regimen,
+            regimen=regimen,
         )
     return tuple(out)
 
