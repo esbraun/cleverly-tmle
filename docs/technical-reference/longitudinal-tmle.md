@@ -964,7 +964,8 @@ count, which the fit computes before it counts. At the default count it grows as
 
 A fit counts the design before it allocates it. When the design exceeds the available memory, the
 fit raises `MethodConfigurationError`. The message gives the size and the largest core count whose
-refined design fits in half of the memory. `cleverly.learners.density.hazard_design_bytes` gives the
+refined design fits in half of the memory, and states that the check reads the memory available
+now, not `max_memory_bytes=`. `cleverly.learners.density.hazard_design_bytes` gives the
 estimate. A learner copies its design, so the peak can be a multiple of the table.
 
 Two consequences follow. When the outcome regression is wrong, the density's error enters the bias
