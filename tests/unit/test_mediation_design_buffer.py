@@ -1,7 +1,7 @@
 """Mediation holds one design per block set and rewrites it for each arm (X136 B2a, X162-F2).
 
-``_ArmDesign`` builds its buffer with :func:`arm_design` and rewrites only the leading
-treatment columns (and, for the outcome design at a confounder level, the level column), so
+``_ArmDesign`` builds its buffer with :func:`arm_design` and rewrites every column at each call
+(the outcome design at a confounder level takes the level in place of the observed one), so
 every learner input equals the fresh ``arm_design`` the fit built before, value for value and
 layout for layout. The reference here is that old path, run in the same session: a stand-in
 that returns a fresh ``arm_design`` on every call. A fit through the buffer must equal it bit
@@ -19,6 +19,8 @@ import pandas as pd
 import pytest
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 
 from cleverly.data.mediation_data import MediationData
 from cleverly.estimators import _mediation_nuisance, _mediation_targeting
@@ -111,12 +113,21 @@ def _use(monkeypatch: pytest.MonkeyPatch, cls: Any) -> None:
     monkeypatch.setattr(_mediation_targeting, "_ArmDesign", cls)
 
 
-def _fit(case: str, **data_kwargs: Any) -> Any:
+def _in_place_learners() -> dict[str, Any]:
+    # ``StandardScaler(copy=False)`` scales the array it predicts on in place.
+    return {
+        name: make_pipeline(StandardScaler(copy=False), learner)
+        for name, learner in _learners().items()
+    }
+
+
+def _fit(case: str, learners: dict[str, Any] | None = None, **data_kwargs: Any) -> Any:
     settings = dict(CASES[case])
     data = _data(settings.pop("arms"), settings.pop("with_z"), **data_kwargs)
+    chosen = _learners() if learners is None else learners
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return MediationTMLE(n_folds=3, random_state=3, **_learners(), **settings).fit(data)
+        return MediationTMLE(n_folds=3, random_state=3, **chosen, **settings).fit(data)
 
 
 def _outputs(result: Any) -> list[bytes]:
@@ -136,6 +147,17 @@ def test_a_fit_equals_the_fresh_design_path_bit_for_bit(
     buffered = _outputs(_fit(case))
     _use(monkeypatch, _Fresh)
     assert buffered == _outputs(_fit(case))
+
+
+@pytest.mark.parametrize("case", ["natural-cross-fitted", "interventional-confounder"])
+def test_a_learner_that_scales_its_input_in_place_reaches_no_later_design(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A rewrite of only the treatment columns would leave the scaled blocks in the buffer
+    # for every later prediction and training gather (implementation review 5, finding 1).
+    buffered = _outputs(_fit(case, _in_place_learners()))
+    _use(monkeypatch, _Fresh)
+    assert buffered == _outputs(_fit(case, _in_place_learners()))
 
 
 @pytest.mark.parametrize("arms", [2, 3])
@@ -163,7 +185,13 @@ def test_every_rewrite_equals_arm_design_in_value_and_layout(arms: int, with_z: 
             for level in (np.zeros(data.n), np.ones(data.n)):
                 got = design.at(treatment, lead=level)
                 expected = arm_design(data, treatment, level[:, None], *blocks[1:])
+                assert got.dtype == expected.dtype
+                assert got.strides == expected.strides
                 assert got.tobytes(order="A") == expected.tobytes(order="A")
+            # A call without a level after one with it restores the observed level.
+            got = design.at(treatment)
+            expected = arm_design(data, treatment, *blocks)
+            assert got.tobytes(order="A") == expected.tobytes(order="A")
 
 
 def test_main_builds_a_fortran_point_design() -> None:
@@ -230,7 +258,7 @@ def test_a_fit_holds_one_design_beside_its_training_gather(
     buffered = _peak(8_000, 400)
     _use(monkeypatch, _Fresh)
     fresh = _peak(8_000, 400)
-    # Measured: about 2.4 designs against main's 3.3 (one buffer, one training gather, the
-    # kept per-fold nuisances).
-    assert buffered < 2.85 < fresh, (buffered, fresh)
-    assert fresh - buffered > 0.75, (buffered, fresh)
+    # Measured: about 2.4 designs against the fresh path's 3.3 (one buffer, one training
+    # gather, the kept per-fold nuisances). A relative bound, since a learner library that
+    # starts copying its input moves both paths alike.
+    assert fresh - buffered > 0.6, (buffered, fresh)

@@ -187,38 +187,42 @@ class _ArmDesign:
 
     Every design a mediation nuisance reads over the same blocks differs from the others
     only in its leading treatment-indicator columns. This holds one buffer, built once by
-    :func:`arm_design` (so with its dtype and memory order), and :meth:`at` writes the
-    indicators of ``codes`` into it, so it equals ``arm_design(data, codes, *blocks)``
-    value for value and layout for layout while one design is held instead of one per arm
-    (X136 B2a, X162-F2). The returned array is the buffer
-    itself: a caller reads it, or trains on a gather of its rows (a copy), before the
-    next :meth:`at` call rewrites it. No library learner keeps or writes its prediction
-    input, and nothing caches by array identity. The buffer is not safe to share across
-    threads; a mediation fit runs its folds serially (it refuses ``n_jobs``).
+    :func:`arm_design` (so with its dtype and memory order), and :meth:`at` writes every
+    column of the design at ``codes`` into it, so it equals ``arm_design(data, codes,
+    *blocks)`` value for value and layout for layout while one design is held instead of one
+    per arm (X136 B2a, X162-F2). Rewriting the blocks too, not only the indicators, means a
+    learner that scales its prediction input in place (``StandardScaler(copy=False)``)
+    cannot leak into the next design.
+
+    The returned array is the buffer itself: a caller reads it, or trains on a gather of its
+    rows (a copy), and copies out what it keeps before the next :meth:`at` call. The buffer
+    is not safe to share across threads; a mediation fit runs its folds serially (it refuses
+    ``n_jobs``).
     """
 
     def __init__(self, data: MediationData, *blocks: FloatArray) -> None:
         self._data = data
-        parts = [np.asarray(block) for block in blocks]
+        self._blocks = [np.asarray(block).reshape(data.n, -1) for block in blocks]
         # Built by the same ``np.column_stack`` as :func:`arm_design`, so the buffer has its
         # dtype and its memory order too: Fortran-ordered covariates give a Fortran-ordered
         # design, and a learner's last bits can depend on the order.
-        self._buffer = arm_design(data, np.zeros(data.n), *parts)
+        self._buffer = arm_design(data, np.zeros(data.n), *blocks)
         self._width = data.treatment_block(np.zeros(1)).shape[1]
-        self._lead = (parts[0].reshape(data.n, -1).shape[1]) if parts else 0
 
     def at(self, codes: FloatArray, lead: FloatArray | None = None) -> FloatArray:
         """The design at treatment ``codes``: the shared buffer, rewritten.
 
-        ``lead``, when given, also replaces the first block (the confounder level of an
+        ``lead``, when given, takes the place of the first block (the confounder level of an
         outcome design evaluated at ``Z = z``).
         """
-        self._buffer[:, : self._width] = self._data.treatment_block(codes).reshape(
-            self._data.n, self._width
-        )
-        if lead is not None:
-            stop = self._width + self._lead
-            self._buffer[:, self._width : stop] = np.asarray(lead).reshape(self._data.n, -1)
+        n = self._data.n
+        self._buffer[:, : self._width] = self._data.treatment_block(codes).reshape(n, self._width)
+        start = self._width
+        for position, block in enumerate(self._blocks):
+            stop = start + block.shape[1]
+            source = block if lead is None or position else np.asarray(lead).reshape(n, -1)
+            self._buffer[:, start:stop] = source
+            start = stop
         return self._buffer
 
 

@@ -577,6 +577,8 @@ def target_static(
                 np.clip(predict_mean(model, design.at(control_codes), "regression"), 0.0, 1.0)
             )
             targets.append(target)
+            # A copy: a learner may return a view of its input, and the next ``at`` call
+            # rewrites the buffer (``np.clip`` above already copies).
             observed_predictions.append(
                 np.array(predict_mean(model, design.at(treatment), "regression"), copy=True)
             )
