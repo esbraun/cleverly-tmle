@@ -210,7 +210,7 @@ def _d04() -> Realised:
 
 @cache
 def _few_cluster_draws(sizes: str, clusters: int) -> Realised:
-    """The largest imbalance over one ``(sizes, J)`` cell of ``clustered-few-cluster-tmle``."""
+    """What was drawn over one ``(sizes, J)`` cell of ``clustered-few-cluster-tmle``."""
     from tests.studies import clustered_few_cluster_properties as properties
     from tests.studies.clustered_few_cluster_tmle import PROPERTY_REPLICATES
 
@@ -231,7 +231,7 @@ def _few_cluster_draws(sizes: str, clusters: int) -> Realised:
 
 
 def _few_cluster(fit: str) -> Realised:
-    """The largest imbalance over every grid cell of ``clustered-few-cluster-tmle`` that fits ``fit``."""
+    """What was drawn over every grid cell of ``clustered-few-cluster-tmle`` that fits ``fit``."""
     from tests.studies import clustered_few_cluster_tmle as study
 
     return _largest(
@@ -531,7 +531,7 @@ def _t_case_control_design_ii() -> Realised:
 
 
 def _unequal40(clusters: int, seeds: Sequence[int], full_draw: Callable[[int], Any]) -> Realised:
-    """The largest imbalance of ``unequal40`` draws of the clustered longitudinal laws.
+    """What was drawn in ``unequal40`` draws of the clustered longitudinal laws.
 
     Their sizes come from the child stream ``[seed, 7, 0]`` (:func:`cluster_sizes`).
     """
