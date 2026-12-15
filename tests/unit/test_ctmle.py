@@ -1041,8 +1041,11 @@ class TestOnlyTheDeclaredFullCandidateIsAdmitted:
         assert stops_at_full.extra["ctmle"].selected_covariates == _W4
         self._refuses(stops_at_full)
 
-    def test_a_repeated_full_candidate_counts_as_two(self) -> None:
-        self._refuses(self._fit([_W4, _W4]))
+    def test_a_repeated_full_candidate_is_refused(self) -> None:
+        # A repeated set is refused before any fit (X153-F4), so it can never read as the
+        # one declared full candidate that is admitted.
+        with pytest.raises(MethodConfigurationError, match="are the same covariate set"):
+            self._fit([_W4, _W4])
 
     def test_a_repeated_name_is_not_the_full_set(self) -> None:
         key = ctmle_module.declares_no_selection

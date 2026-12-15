@@ -333,6 +333,7 @@ from __future__ import annotations
 import copy
 import inspect
 import numbers
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -543,6 +544,69 @@ def _refuse_dropped_copies(data: CausalData, argument: str, names: Sequence[str]
             f"{argument} names {copies}, dropped at ingestion as exact copies ({pairs}); "
             "name the retained column instead"
         )
+
+
+def _refuse_bad_names(
+    data: CausalData,
+    candidates: Sequence[Sequence[str]] | None,
+    ordering: Sequence[str] | None,
+) -> None:
+    """Refuse an unknown or repeated name in ``ordering=`` or ``candidates=`` (X153-F3, F4).
+
+    Runs before any learner. An unknown name would otherwise reach the first mechanism fit as
+    a raw lookup error; a repeated ordering name adds a step that adds nothing, and a repeated
+    candidate set is scored twice.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    candidates : sequence of sequence of str or None
+        The declared candidate sets.
+    ordering : sequence of str or None
+        The declared order.
+
+    Raises
+    ------
+    MethodConfigurationError
+        For a name that is no covariate of the design, or a repeat.
+    """
+    available = list(data.covariate_names)
+    candidate_names = [name for entry in candidates or () for name in entry]
+    for argument, declared in (
+        ("candidates", candidate_names),
+        ("ordering", list(ordering or ())),
+    ):
+        unknown = list(dict.fromkeys(name for name in declared if name not in set(available)))
+        if unknown:
+            raise MethodConfigurationError(
+                f"{argument} names unknown covariate(s) {unknown}; available: {available}",
+                alternative=f"Name covariates of the design in {argument}=.",
+            )
+    if ordering is not None:
+        repeated = [name for name, count in Counter(ordering).items() if count > 1]
+        if repeated:
+            raise MethodConfigurationError(
+                f"ordering names {repeated} more than once; each covariate takes one place "
+                "in the order.",
+                alternative="Name each covariate once in ordering=.",
+            )
+    if candidates is not None:
+        seen: dict[frozenset[str], int] = {}
+        for index, names in enumerate(candidates):
+            if len(set(names)) < len(names):
+                raise MethodConfigurationError(
+                    f"candidates entry {index} names a covariate more than once: {list(names)}.",
+                    alternative="Name each covariate once in a candidate set.",
+                )
+            key = frozenset(names)
+            if key in seen:
+                raise MethodConfigurationError(
+                    f"candidates entries {seen[key]} and {index} are the same covariate set "
+                    f"{sorted(key)}; each set would be fitted and scored again.",
+                    alternative="Declare each candidate set once.",
+                )
+            seen[key] = index
 
 
 def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[str]) -> None:
@@ -2837,6 +2901,17 @@ default="greedy"
                 alternative="Use n_bootstrap=0 with a declared split.",
             )
         declared = _declared_fold_count(self.selection_split)
+        if declared is not None:
+            found = sorted({int(v) for v in np.asarray(self.selection_split, dtype=float).ravel()})
+            if found != list(range(declared)):
+                # Labels from 1, or with a gap, would read as one fold more than they hold
+                # (X153-F5); name the labels rather than the count.
+                shown = ", ".join(str(v) for v in found[:12]) + (", ..." if len(found) > 12 else "")
+                raise MethodConfigurationError(
+                    f"selection_split= labels must run 0 to V-1 with every label used; got "
+                    f"labels [{shown}].",
+                    alternative="Relabel the folds 0, 1, ..., V-1.",
+                )
         if declared is not None and declared != self.selection_folds:
             raise MethodConfigurationError(
                 f"selection_split= declares {declared} folds, and selection_folds= is "
@@ -4357,6 +4432,7 @@ default="greedy"
             )
         if self.ordering is not None:
             _refuse_dropped_copies(data, "ordering", self.ordering)
+        _refuse_bad_names(data, self.candidates, self.ordering)
         if data.treatment_covariate_names is None:
             return
         if self.strategy == "oat":
