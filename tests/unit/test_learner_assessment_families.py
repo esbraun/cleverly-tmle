@@ -149,7 +149,7 @@ def test_t1_point_history_joins_the_defaults_and_names_its_remainder() -> None:
     report = learner_assessment(fit, plan_only=True)
     assert "history" in [check.name for check in report.checks]
     ran = learner_assessment(fit, checks=("history",))["history"]
-    assert ran.status == "ran" and ran.flagged in (True, False)
+    assert ran.status == "ran" and ran.flagged in (True, None)
     assert families.POINT_HISTORY_REMAINDER in ran.reading
     for word in ("pass", "adequate", "valid"):
         assert word not in ran.reading.lower()
@@ -661,7 +661,7 @@ def test_t5_pseudo_slopes_read_the_stored_target_and_join_the_family(mediation_f
     # inverse-weight members, in one family.
     assert "pseudo v[" in check.reading and "18 tested model(s)" in check.reading
     assert check.values["family_size"] == 18.0
-    assert check.flagged in (True, False)
+    assert check.flagged in (True, None)
 
 
 def test_r_d12_in_sample_mediation_omits_history_and_tested_pseudo_slopes() -> None:
@@ -1100,7 +1100,7 @@ def test_t1_blip_reads_every_node_in_one_family(blip_fit: Any) -> None:
     assert "node 1: " in by["calibration"].reading and "node 2: " in by["calibration"].reading
     assert by["history"].status == "ran"
     assert "node 1: treatment[t=1]" in by["history"].reading
-    assert by["history"].flagged in (True, False)
+    assert by["history"].flagged in (True, None)
     assert report.estimand == next(iter(blip_fit))
     # X132 Part B: each node fit's inverse-weight members join the slopes in one family.
     from cleverly.validation import inverse_weight_calibration
