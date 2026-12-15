@@ -29,6 +29,7 @@ from ._balance_bands import (
     BandDesign,
     Bands,
     Contrast,
+    check_clipped,
     check_draws,
     compute_bands,
     layout,
@@ -399,7 +400,72 @@ def _weighted_moments(values: FloatArray, weights: FloatArray) -> tuple[float, f
     return mean, float(np.sum(weights * (values - mean) ** 2) / spread)
 
 
+#: Values per gathered block in :func:`_group_moments`: 2 MB, so the reductions stay in cache.
+_GROUP_ELEMENTS = 2**18
+
+
+def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """:func:`_weighted_moments` of every column of an F-ordered block, bit for bit.
+
+    Each column of an F-ordered array is contiguous, so numpy's ``axis=0`` sum adds it in the
+    same pairwise order as the one-column sum, and every product is the same elementwise
+    product. The arrays summed are allocated F-ordered so that holds.
+    """
+    if not values.flags.f_contiguous:
+        raise ValueError("the block moments need an F-ordered block")
+    total = float(weights.sum())
+    product = np.empty(values.shape, order="F")
+    np.multiply(weights[:, None], values, out=product)
+    mean = np.sum(product, axis=0) / total
+    spread = total - float(np.sum(weights**2)) / total
+    if spread <= 0.0:
+        return mean, np.full(values.shape[1], np.nan)
+    np.subtract(values, mean, out=product)
+    np.square(product, out=product)
+    np.multiply(weights[:, None], product, out=product)
+    return mean, np.sum(product, axis=0) / spread
+
+
+def _group_moments(
+    matrix: FloatArray, rows: np.ndarray, weights: FloatArray, *, means_only: bool = False
+) -> tuple[FloatArray, FloatArray]:
+    """Every column's :func:`_weighted_moments` on ``rows``, weighted by ``weights[rows]``.
+
+    With ``means_only`` the variances are not formed (they come back NaN); the means are the
+    same, and a zero weight total warns on the means and then raises, as
+    :func:`_weighted_moments` does.
+    """
+    count = matrix.shape[1]
+    means, variances = np.empty(count), np.full(count, np.nan)
+    picked = np.asarray(weights[rows], dtype=float)
+    total = float(picked.sum())
+    width = max(1, _GROUP_ELEMENTS // max(rows.size, 1))
+    block = np.empty((rows.size, min(width, count)), order="F")
+    product = np.empty((rows.size, min(width, count)), order="F") if means_only else None
+    for start in range(0, count, width):
+        stop = min(count, start + width)
+        part = block[:, : stop - start]
+        np.take(matrix[:, start:stop], rows, axis=0, out=part)
+        if product is None:
+            means[start:stop], variances[start:stop] = _block_moments(part, picked)
+        else:
+            # The mean step of _block_moments alone.
+            weighted = product[:, : stop - start]
+            np.multiply(picked[:, None], part, out=weighted)
+            means[start:stop] = np.sum(weighted, axis=0) / total
+    if product is not None and count:
+        # The per-column call's spread division, after the means as there: a zero total warns
+        # on the mean (once per block, not per column) and then raises here.
+        _ = total - float(np.sum(picked**2)) / total
+    return means, variances
+
+
 def _covariate_columns(data: Any) -> tuple[list[str], FloatArray]:
+    names, columns = _covariate_column_list(data)
+    return names, np.column_stack(columns) if columns else np.empty((data.n, 0))
+
+
+def _covariate_column_list(data: Any) -> tuple[list[str], list[FloatArray]]:
     """The covariates by column, with every level of a categorical covariate in its own.
 
     The data holds a categorical covariate as indicators with one level left out as the
@@ -422,7 +488,7 @@ def _covariate_columns(data: Any) -> tuple[list[str], FloatArray]:
             continue  # a screened-out indicator, or a mirror image of the one kept
         names.append(f"{encoding.column} = {encoding.dropped_level}")
         columns.append(1.0 - np.sum([columns[index] for index in kept], axis=0))
-    return names, np.column_stack(columns) if columns else np.empty((data.n, 0))
+    return names, columns
 
 
 def _representer_balance(
@@ -462,8 +528,7 @@ def _representer_balance(
         reference = arms[0]
     if declared is None:
         declared = ([], np.empty((data.n, 0)))
-    names, matrix = _table_columns(data, declared)
-    matrix = matrix[recorded]
+    names, matrix = _table_columns(data, declared, recorded)
     name = str(data.treatment_name)
 
     def words(code: float) -> str:
@@ -478,23 +543,17 @@ def _representer_balance(
     else:
         comparisons = [(f"{words(arm)} vs the rest", held == arm, held != arm) for arm in arms]
     variance = np.mean(
-        [
-            [
-                _weighted_moments(matrix[held == arm, index], base[held == arm])[1]
-                for index in range(len(names))
-            ]
-            for arm in arms
-        ],
-        axis=0,
+        [_group_moments(matrix, np.flatnonzero(held == arm), base)[1] for arm in arms], axis=0
     )
     rows: list[BalanceRow] = []
     for contrast, inside, outside in comparisons:
+        # Every column's moments on each group in F-ordered blocks: the per-column values.
+        group_rows = (np.flatnonzero(inside), np.flatnonzero(outside))
+        plain = [_group_moments(matrix, at, base, means_only=True) for at in group_rows]
+        reweighted = [_group_moments(matrix, at, weighted_by, means_only=True) for at in group_rows]
         for index, covariate in enumerate(names):
-            column = matrix[:, index]
-            raw = [_weighted_moments(column[mask], base[mask]) for mask in (inside, outside)]
-            weighted = [
-                _weighted_moments(column[mask], weighted_by[mask]) for mask in (inside, outside)
-            ]
+            raw = [(float(mean[index]), float(var[index])) for mean, var in plain]
+            weighted = [(float(mean[index]), float(var[index])) for mean, var in reweighted]
             value = float(variance[index])
             spread = float(np.sqrt(value)) if np.isfinite(value) and value > 0 else float("nan")
             rows.append(
@@ -860,8 +919,9 @@ def covariate_balance(
         reference = arms[0]
     column = {arm: propensity.column_for(arm) for arm in arms}
     base = np.asarray(data.weights, dtype=float)[recorded]
-    names, matrix = _table_columns(data, declared)
-    matrix = matrix[recorded]
+    names, source = _table_source(data, declared)
+    matrix = np.empty((int(recorded.sum()), len(source)))
+    _fill_table(source, recorded, matrix)
     name = str(data.treatment_name)
 
     def words(code: float) -> str:
@@ -900,49 +960,65 @@ def covariate_balance(
                 )
             )
     observed_arm = propensity.columns_for(held).astype(np.int8 if len(arms) < 127 else np.int16)
-    lay = layout(raw[recorded], probabilities, base, matrix, tuple(c for _, c in comparisons))
-    weighted_smd = smd(lay, observed_arm)[0]
+    # smd's refusal of a zero or unbounded probability, before the moment pass, as before.
+    check_clipped(probabilities)
     own = probabilities[np.arange(held.shape[0]), observed_arm]
-    variances = {
-        j: np.asarray(
-            [
-                _weighted_moments(matrix[observed_arm == j, index], base[observed_arm == j])[1]
-                for index in range(len(names))
-            ]
-        )
-        for j in every
-    }
-    rows: list[BalanceRow] = []
-    for position, (contrast, spec) in enumerate(comparisons):
-        inside = observed_arm == spec.group
-        outside = np.isin(observed_arm, spec.rest)
+    # Every column's moments on each group, read in cache-sized F-ordered blocks: the same
+    # sums as the per-column pass, bit for bit, read before the layout centres the matrix.
+    arm_rows = {j: np.flatnonzero(observed_arm == j) for j in every}
+    by_arm = {j: _group_moments(matrix, arm_rows[j], base) for j in every}
+    variances = {j: by_arm[j][1] for j in every}
+    moments: list[tuple[tuple[FloatArray, FloatArray], ...]] = []
+    for _, spec in comparisons:
+        inside = arm_rows[spec.group]
+        outside = np.flatnonzero(np.isin(observed_arm, spec.rest))
         if spec.focal is None:
             weighted_by = base / own
         else:
             weighted_by = np.where(
                 observed_arm == spec.focal, base, base * probabilities[:, spec.focal] / own
             )
+        moments.append(
+            (
+                # The plain moments of one arm's rows are that arm's own, already read.
+                by_arm[spec.group],
+                by_arm[spec.rest[0]]
+                if len(spec.rest) == 1
+                else _group_moments(matrix, outside, base, means_only=True),
+                _group_moments(matrix, inside, weighted_by, means_only=True),
+                _group_moments(matrix, outside, weighted_by, means_only=True),
+            )
+        )
+    lay = layout(
+        raw[recorded], probabilities, base, matrix, tuple(c for _, c in comparisons), owned=True
+    )
+    # The spread pass squares deviations in the layout's table and then writes it again from
+    # the data's columns, so no second copy of the table is held.
+    centre = lay.centre
+    if centre is None:  # pragma: no cover - layout() always records its centre
+        raise RuntimeError("the balance layout recorded no centre")
+    lay = replace(lay, refill=_refill(source, recorded, centre))
+    del matrix
+    weighted_smd = smd(lay, observed_arm)[0]
+    rows: list[BalanceRow] = []
+    for position, (contrast, spec) in enumerate(comparisons):
+        plain_in, plain_out, weighted_in, weighted_out = moments[position]
         variance = np.mean([variances[j] for j in spec.spread], axis=0)
         for index, covariate in enumerate(names):
-            values_of = matrix[:, index]
-            unweighted = [
-                _weighted_moments(values_of[mask], base[mask]) for mask in (inside, outside)
-            ]
-            weighted = [
-                _weighted_moments(values_of[mask], weighted_by[mask]) for mask in (inside, outside)
-            ]
             value = float(variance[index])
             spread = float(np.sqrt(value)) if np.isfinite(value) and value > 0 else float("nan")
+            group_mean = float(plain_in[0][index])
+            rest_mean = float(plain_out[0][index])
             rows.append(
                 BalanceRow(
                     contrast=contrast,
                     covariate=covariate,
-                    mean_group=unweighted[0][0],
-                    mean_rest=unweighted[1][0],
-                    mean_group_weighted=weighted[0][0],
-                    mean_rest_weighted=weighted[1][0],
+                    mean_group=group_mean,
+                    mean_rest=rest_mean,
+                    mean_group_weighted=float(weighted_in[0][index]),
+                    mean_rest_weighted=float(weighted_out[0][index]),
                     spread=spread,
-                    smd_unweighted=(unweighted[0][0] - unweighted[1][0]) / spread,
+                    smd_unweighted=(group_mean - rest_mean) / spread,
                     smd_weighted=float(weighted_smd[position * len(names) + index]),
                 )
             )
@@ -1259,12 +1335,47 @@ def _missing_text(name: str, error: Exception, data: Any, unbuildable: frozenset
     )
 
 
-def _table_columns(
+def _table_source(
     data: Any, declared: tuple[list[str], FloatArray]
+) -> tuple[list[str], list[FloatArray]]:
+    """The table's columns, the covariates then the declared functions, read in place."""
+    names, columns = _covariate_column_list(data)
+    extra = np.asarray(declared[1], dtype=float).reshape(data.n, -1)
+    columns.extend(extra[:, index] for index in range(extra.shape[1]))
+    return [*names, *declared[0]], columns
+
+
+def _fill_table(columns: list[FloatArray], rows: np.ndarray, out: FloatArray) -> None:
+    """Write ``columns`` on ``rows`` into ``out``, one column at a time."""
+    every = bool(rows.all())
+    for index, column in enumerate(columns):
+        out[:, index] = column if every else column[rows]
+
+
+def _table_columns(
+    data: Any, declared: tuple[list[str], FloatArray], rows: np.ndarray
 ) -> tuple[list[str], FloatArray]:
-    """The table's rows by column: the covariates, then the declared functions."""
-    names, matrix = _covariate_columns(data)
-    return [*names, *declared[0]], np.column_stack([matrix, declared[1]])
+    """The table's columns on ``rows``: one C-ordered ``(rows, columns)`` array.
+
+    It is filled a column at a time from the data's columns in place, so the table holds one
+    copy of the covariates.
+    """
+    names, columns = _table_source(data, declared)
+    matrix = np.empty((int(rows.sum()), len(columns)))
+    _fill_table(columns, rows, matrix)
+    return names, matrix
+
+
+def _refill(
+    columns: list[FloatArray], rows: np.ndarray, centre: FloatArray
+) -> Callable[[FloatArray], None]:
+    """A layout's ``refill``: the table again, centred as the layout centred it."""
+
+    def refill(out: FloatArray) -> None:
+        _fill_table(columns, rows, out)
+        out -= centre
+
+    return refill
 
 
 def _refuse_sequential(result: Any) -> None:

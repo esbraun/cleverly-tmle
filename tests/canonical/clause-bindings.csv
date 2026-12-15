@@ -1900,6 +1900,9 @@ stochastic-regimes,type_i_error,coverage floor,coverage/0.5
 stochastic-regimes,type_i_error,rejection ceiling,rejection/0.1
 survival-calibration-continuous,censored_pit,power: Wilson lower at least its floor,se_low
 survival-calibration-continuous,censored_pit,size: Wilson upper at most 0.075,rejection/0.1
+survival-calibration-local,censored_pit_local,control: Wilson upper at most 0.20,rejection/0.5
+survival-calibration-local,censored_pit_local,power: Wilson lower at least its floor,se_low
+survival-calibration-local,censored_pit_local,size: Wilson upper at most 0.075,rejection/0.1
 survival-dr-tmle,double_robustness,bias discriminated,pair_collapse
 survival-dr-tmle,double_robustness,bias equivalent,bias
 survival-dr-tmle,double_robustness,se ratio in union band,se/0.05

@@ -922,10 +922,10 @@ class TestTheClusteredInSampleRowAtTheThreshold:
     mutation control removes ``T12`` and requires the 40-cluster fit to read experimental, so the
     label at 40 is ``T12``'s alone.
 
-    ``T12`` measured clusters of at most 18 rows, none holding more than 6.5% of the rows. A fit
-    with a larger or a dominant cluster carries ``large_clusters``, which no ``P1`` or ``P2``
-    in-sample row declares, and reads experimental; the mutation control that turns the
-    qualifier off requires the same fit to read ``T12``.
+    ``T12`` measured clusters up to about 2.6 times the mean cluster size (X182-F13,
+    ``CLUSTER_LIMITS``). A fit with a larger or a dominant cluster holds a larger
+    ``cluster_size`` and reads experimental; the mutation control that reads every fit's
+    clusters as equal requires the same fit to read ``T12``.
     """
 
     ESTIMANDS = ("ate", "ey1", "ey0", "rr", "or")
@@ -993,10 +993,10 @@ class TestTheClusteredInSampleRowAtTheThreshold:
 
     # Each design keeps at least 40 effective clusters in each arm (X151-F1 reads the effective
     # count, not the raw one), so the fit stays on the normal reference where ``T12`` sits and
-    # the share bound is read; the sparse-arm label (X151-F5) is set aside as another subject.
-    #: One cluster of 30 rows beside 199 of 10: past the 18-row bound, 1.5% of the rows.
+    # the sparse-arm label (X151-F5) is set aside as another subject.
+    #: One cluster of 30 rows beside 199 of 10: 2.97 times the mean size.
     LARGE: tuple[int, ...] = (30,) + (10,) * 199
-    #: One cluster of 18 rows beside 110 of 2: within 18 rows, but 7.6% of the rows.
+    #: One cluster of 18 rows beside 110 of 2: 8.39 times the mean size.
     DOMINANT: tuple[int, ...] = (18,) + (2,) * 110
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
@@ -1006,16 +1006,17 @@ class TestTheClusteredInSampleRowAtTheThreshold:
         for name in self.ESTIMANDS:
             support = result[name].support
             assert (support.label, support.row) == ("experimental", None), name
-            assert "large_clusters" in support.reason, name
+            assert "cluster_size" in support.reason, name
+            assert "times the mean cluster size" in support.reason, name
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("sizes", [LARGE, DOMINANT], ids=["large", "dominant"])
-    def test_mutation_without_the_qualifier_reads_t12(
+    def test_mutation_with_equal_clusters_reads_t12(
         self, sizes: tuple[int, ...], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from cleverly import _support
 
-        monkeypatch.setattr(_support, "_large_clusters", lambda data: False)
+        monkeypatch.setattr(_support, "_cluster_imbalance", lambda data: (1.0, 1.0))
         result = self.fit(len(sizes), self.ESTIMANDS, sizes)
         for name in self.ESTIMANDS:
             support = result[name].support
@@ -1026,34 +1027,6 @@ class TestTheClusteredInSampleRowAtTheThreshold:
 
         row = next(row for row in ALL_ROWS if row.id == "T12")
         assert set(study.LIMITS) <= set(row.limits)
-
-    def test_the_share_bound_is_above_every_measured_draw(self) -> None:
-        # The property draws of both unequal laws take their sizes first, uniform on 2 to 18,
-        # from the replicate's seed; the equal law holds 10 rows per cluster.
-        from cleverly._support import MEASURED_CLUSTER_ROWS, MEASURED_CLUSTER_SHARE
-        from tests.studies import clustered_in_sample_properties as properties
-        from tests.studies import clustered_in_sample_tmle as study
-        from tests.studies.clustered_unequal_laws import SIZES
-
-        low, high = int(SIZES.min()), int(SIZES.max())
-        assert high == MEASURED_CLUSTER_ROWS
-        largest = 0.0
-        for law in sorted(set(study.LAWS) - study.EQUAL_LAWS):
-            for clusters in study.CLUSTER_COUNTS:
-                drawn = study.draw(
-                    law,
-                    clusters,
-                    properties.sample_seed(properties.PROPERTY_STREAM, law, clusters, 0),
-                )
-                for replicate in range(study.PROPERTY_REPLICATES):
-                    seed = properties.sample_seed(
-                        properties.PROPERTY_STREAM, law, clusters, replicate
-                    )
-                    sizes = np.random.default_rng(seed).integers(low, high + 1, size=clusters)
-                    if replicate == 0:
-                        assert np.array_equal(np.bincount(drawn["cluster"]), sizes)
-                    largest = max(largest, sizes.max() / sizes.sum())
-        assert 0.06 < largest < MEASURED_CLUSTER_SHARE
 
 
 def test_the_counts() -> None:

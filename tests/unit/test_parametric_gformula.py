@@ -2566,6 +2566,57 @@ ROLES_CAT: dict[str, Any] = {
 }
 
 
+class TestCurveMemory:
+    """X166-F1: the curve reads each stacked model's scores once, and never its projection."""
+
+    def _book(self, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
+        store: dict[str, Any] = {}
+        fit_models = gf.fit_models
+
+        def keeping(*args: Any, **kwargs: Any) -> Any:
+            store["book"] = fit_models(*args, **kwargs)
+            return store["book"]
+
+        monkeypatch.setattr(gf, "fit_models", keeping)
+        result = fit_with(
+            panel_r(300, seed=5),
+            [PLANS_R["static"], PLANS_R["dynamic"]],
+            ROLES_R,
+            covariate_types=TYPES_R,
+            n_draws=2,
+        )
+        return result, store["book"]
+
+    def test_the_curve_terms_are_the_projection_product(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Gaussian (its variance column included), multinomial and outcome models alike."""
+        _, book = self._book(monkeypatch)
+        rng = np.random.default_rng(0)
+        responses = set()
+        for model in book.stacked:
+            projection = book.projection(model)
+            derivatives = rng.normal(size=(projection.shape[1], 3))
+            np.testing.assert_allclose(
+                book.curve_terms(model, derivatives),
+                projection @ derivatives,
+                rtol=1e-9,
+                atol=1e-12,
+            )
+            responses.add(model.response)
+        assert {"normal", "multi"} <= responses
+
+    def test_a_fit_builds_no_projection(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The deliberate mutation: holding every projection, as before the fix, fails here."""
+
+        def refused(*_: Any, **__: Any) -> Any:
+            raise AssertionError("the fit built an (n, P) projection")
+
+        monkeypatch.setattr(gf.FittedModel, "projection", refused)
+        result, _ = self._book(monkeypatch)
+        assert np.isfinite(result.psi("ey_regimen[static]"))
+
+
 class TestCategoricalCovariate:
     def test_a_saturated_law_matches_the_nonparametric_g_formula(self) -> None:
         """A three-level covariate with a non-monotone effect: a numeric 0/1/2 column would fail."""

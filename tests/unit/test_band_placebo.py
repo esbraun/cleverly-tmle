@@ -648,7 +648,7 @@ def test_a_policy_that_leaves_the_band_on_a_draw_is_refused_before_any_refit(
     estimand = "ate_policy[uncapped vs natural course]"
     for seed in range(3):
         with pytest.raises(
-            DataError, match="band-rank placebo: regimen 'uncapped' is not identified"
+            DataError, match="band-rank placebo: policy 'uncapped' is not identified"
         ):
             refute(result, estimand=estimand, tests=("placebo",), n_replicates=3, random_state=seed)
     assert calls == []

@@ -209,6 +209,7 @@ stochastic-regimes,neutral,11,9,0.005,,,0,
 stratified-drtmle-foldwise,audited,12,12,0.040667,,stratified_contraction/marginal_ate__treatment_correct_n2000;stratified_contraction/marginal_ate__treatment_correct_n4000;stratified_contraction/v2_ate__treatment_correct_n4000,0,interval-audit.parquet
 structural-nested-mean,neutral,34,33,0.020375,,,0,
 survival-calibration-continuous,neutral,0,0,0.0,,,0,"censored_pit rows hold a p-value in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
+survival-calibration-local,neutral,0,0,0.0,,,0,"censored_pit_local rows hold a p-value in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
 survival-ctmle,neutral,7,0,0.0,,,0,
 survival-dr-tmle,neutral,15,15,0.002833,,,0,
 survival-node-bounds,neutral,12,12,0.006528,,,0,

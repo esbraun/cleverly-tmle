@@ -281,10 +281,10 @@ and the Wald interval. The study fits no simultaneous band, so a band reads `exp
 | `G42.dose` | two dose nodes. Law `C` |
 | `G42.covariate_feature` | a feature that reads a time-varying covariate, with no regimen. Law `L` |
 | `G42.weighted` | two binary nodes with known weights. Law `S2W` |
-| `G42.clustered` | two binary nodes with 40 or more clusters. Law `S2C` |
+| `G42.clustered` | two binary nodes with 200 or more equal clusters. Law `S2C` |
 
 A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
-fewer than 40 clusters and a fit of more than one split, whose splitting reads
+fewer than 200 clusters and a fit of more than one split, whose splitting reads
 `("cross_fitted", "repeated")`. No row names a learner: the analyst brings the outcome, treatment and
 regression learners and checks them on their own data
 ([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on laws where they

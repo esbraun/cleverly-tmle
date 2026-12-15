@@ -1110,10 +1110,44 @@ def test_a_mechanism_factor_off_its_fit_rows_is_refused() -> None:
     label = rng.binomial(1, _expit(x[:, 0])).astype(float)
     weights = np.ones(300)
     model = GLM(tol=1e-14).fit(x, label, sample_weight=weights)
-    _factor(1, model, x, label, weights, weights, 300)
+    _factor(1, model, lambda: x, label, weights, 300)
     drifted = np.where(np.arange(300) < 20, 0.0, weights)
     with pytest.raises(RuntimeError, match="does not solve its score equation"):
-        _factor(1, model, x, label, drifted, weights, 300)
+        _factor(1, model, lambda: x, label, drifted, 300)
+
+
+def test_a_mechanism_factor_term_is_the_projected_score_product() -> None:
+    """X166-F9: ``w * (S_1 @ solve(I, b))`` is ``(S I^{-1}) @ b``; no ``(n, p)`` array is kept.
+
+    Weights that vary and vanish off the fit rows make ``w`` matter. Every field of the factor is
+    read, so a projected-score field added back fails the memory pin.
+    """
+    import dataclasses
+
+    from cleverly.longitudinal.baselines import _factor, _solve
+
+    rng = np.random.default_rng(1)
+    n = 400
+    x = rng.normal(size=(n, 3))
+    label = rng.binomial(1, _expit(x[:, 0] - 0.5 * x[:, 1])).astype(float)
+    weights = np.where(np.arange(n) < 50, 0.0, rng.uniform(0.5, 2.0, n))
+    model = GLM(tol=1e-14).fit(x, label, sample_weight=weights)
+    factor = _factor(1, model, lambda: x, label, weights, n)
+    for field in dataclasses.fields(factor):
+        value = getattr(factor, field.name)
+        if isinstance(value, np.ndarray):
+            assert value.ndim < 2 or value.shape[0] != n, field.name
+    slope = rng.normal(size=factor.information.shape[0])
+    score = model.score_contributions(x, label, weights)
+    projected = _solve(np.asarray(model.information(x, weights)) / n, score.T).T
+    unit = factor.unit_scores()
+    np.testing.assert_allclose(
+        factor.fit_weights * (unit @ _solve(factor.information, slope)),
+        projected @ slope,
+        rtol=1e-10,
+        atol=1e-14,
+    )
+    assert not np.allclose(unit @ _solve(factor.information, slope), projected @ slope)
 
 
 def test_save_and_load_round_trip(tmp_path: Any) -> None:

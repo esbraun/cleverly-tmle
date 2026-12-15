@@ -32,7 +32,14 @@ from scipy.stats import f as f_distribution
 from ._assessment_cache import AssessmentCache
 from ._inference_status import FEW_CLUSTER_THRESHOLD, REPLICATE_DF_FLOOR
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
-from ._support import REPLICATE_BELOW_FLOOR_REASON, Support, truncation_reason
+from ._support import (
+    CLUSTER_SIZE,
+    REPLICATE_BELOW_FLOOR_REASON,
+    Support,
+    fit_imbalance,
+    option_covered,
+    truncation_reason,
+)
 from ._typing import FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
@@ -70,6 +77,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "SCORE_ASSESSMENT_MEASURED",
+    "SCORE_CLUSTER_COUNT",
+    "SCORE_CLUSTER_LIMIT",
     "SCORE_COMPOSITIONS_MEASURED",
     "SCORE_PAIRED_MEASURED",
     "CurveBand",
@@ -1146,12 +1155,27 @@ SCORE_PAIRED_MEASURED: Final[Mapping[tuple[str, str, str], str]] = {
     ("log_ratio", "binary", "estimated"): "score-assessment: paired_crr_4k",
 }
 
+#: The cluster imbalance ``(by_rows, by_weight)`` the clustered score-assessment cell
+#: (``score-assessment-compositions: assess_clustered_4k``) drew: 800 equal clusters of 5. A
+#: clustered assessment lifts the ``clusters`` composition only up to it (X182-F18,
+#: :func:`cleverly._support.cluster_imbalance`, two decimals).
+SCORE_CLUSTER_LIMIT: Final[tuple[float, float]] = (1.0, 1.0)
+
+#: The positive-mass clusters the clustered score-assessment cell
+#: (``score-assessment-compositions: assess_clustered_4k``) drew in every replicate. A clustered
+#: assessment lifts the ``clusters`` composition only at this many clusters or more (X182-F14,
+#: :func:`cleverly.inference.cluster.fewest_clusters`).
+SCORE_CLUSTER_COUNT: Final[int] = 800
+
+
 #: The compositions of a measured configuration that a validation study measures, keyed by
 #: ``((scale, outcome, mechanism), code)`` with ``code`` a key of :data:`SCORE_REASONS`, in the
 #: value form of :data:`SCORE_ASSESSMENT_MEASURED`.  A listed code is dropped from the single-score
 #: and paired rows of that configuration; ``"clusters"`` only at
-#: :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more.  Each group
-#: measured one composition alone, so a fit with two listed codes keeps both.  The study
+#: :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, and only within the
+#: cell's draw: outside it the codes ``"cluster_sizes"`` and ``"cluster_count"`` keep the row
+#: experimental.
+#: Each group measured one composition alone, so a fit with two listed codes keeps both.  The study
 #: ``score-assessment-compositions`` measured its weighted, clustered, missing-outcome,
 #: three-arm and in-sample groups on ``("difference", "binary", "estimated")``, every cell
 #: passing; every other composition stays experimental.
@@ -1186,6 +1210,15 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
     ),
     "clusters": (
         "clustered rows, which no study of the score assessment measures in this configuration"
+    ),
+    "cluster_sizes": (
+        "clusters more unequal in size than the clustered score-assessment cell drew (800 "
+        "equal clusters of 5): the largest cluster is more than 1.00 times the mean cluster "
+        "size, by rows or by weight"
+    ),
+    "cluster_count": (
+        f"fewer clusters than the clustered score-assessment cell drew ({SCORE_CLUSTER_COUNT} "
+        "clusters), which no study of the score assessment measures"
     ),
     "few_clusters": (
         f"fewer than {FEW_CLUSTER_THRESHOLD} clusters, where the interval takes a t(J-2) "
@@ -1272,6 +1305,7 @@ def score_assessment_codes(
     reduced_span: bool = False,
     replicate: bool = False,
     truncated: bool = False,
+    unequal_clusters: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1304,6 +1338,13 @@ def score_assessment_codes(
         Whether the ATE fit truncates an estimated treatment mechanism at a fixed bound
         narrower than every covered bound (:func:`cleverly._support.truncation_reason`), which
         no study lifts.
+    unequal_clusters : bool, default False
+        Whether the clusters are more unequal than :data:`SCORE_CLUSTER_LIMIT`, the imbalance
+        the clustered cell drew (X182-F18). It adds the code ``"cluster_sizes"``, which no
+        study lifts, in a configuration whose clustered cell was measured; elsewhere the
+        ``"clusters"`` code already keeps the row experimental. Likewise ``clusters`` below
+        :data:`SCORE_CLUSTER_COUNT`, the clusters that cell drew, adds the code
+        ``"cluster_count"`` (X182-F14).
 
     Returns
     -------
@@ -1324,6 +1365,22 @@ def score_assessment_codes(
             (weighted, "weights"),
             (clustered and not few, "clusters"),
             (few, "few_clusters"),
+            # Only a configuration whose clustered cell was measured has a draw to exceed.
+            (
+                clustered
+                and not few
+                and unequal_clusters
+                and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
+                "cluster_sizes",
+            ),
+            (
+                clustered
+                and not few
+                and clusters is not None
+                and clusters < SCORE_CLUSTER_COUNT
+                and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
+                "cluster_count",
+            ),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
             (not cross_fitted, "not_cross_fitted"),
@@ -1355,6 +1412,7 @@ def score_assessment_support(
     reduced_span: bool = False,
     replicate: bool = False,
     truncated: bool = False,
+    unequal_clusters: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1363,7 +1421,9 @@ def score_assessment_support(
     complete outcomes and cross-fitted nuisances, and its fluctuation settled on the full span.
     One departure that :data:`SCORE_COMPOSITIONS_MEASURED` lists for the configuration does not
     make it experimental, and its study joins the evidence; clustered rows need
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more for that.  Two
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, of sizes no
+    more unequal than :data:`SCORE_CLUSTER_LIMIT`, and at least :data:`SCORE_CLUSTER_COUNT`
+    clusters, for that.  Two
     listed departures together keep their reasons, since each was measured alone.
     The paired row also needs its configuration in :data:`SCORE_PAIRED_MEASURED`.  Otherwise a
     row reads ``experimental``, with every reason of :data:`SCORE_REASONS` that applies.
@@ -1396,6 +1456,9 @@ def score_assessment_support(
     truncated : bool, default False
         Whether the ATE fit truncates an estimated treatment mechanism at a fixed bound
         narrower than every covered bound, which no study measures.
+    unequal_clusters : bool, default False
+        Whether the clusters are more unequal in size, by rows or by weight, than
+        :data:`SCORE_CLUSTER_LIMIT`, which no study measures.
 
     Returns
     -------
@@ -1430,6 +1493,7 @@ def score_assessment_support(
         reduced_span=reduced_span,
         replicate=replicate,
         truncated=truncated,
+        unequal_clusters=unequal_clusters,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -2111,6 +2175,14 @@ def score_assessment(
         "truncated": not divides_by_declaration(data)
         and truncation_reason([(tuple(fit.config.g_bounds), False)], float(data.effective_n))
         is not None,
+        "unequal_clusters": data.cluster is not None
+        and not option_covered(
+            CLUSTER_SIZE,
+            fit_imbalance(
+                np.asarray(data.cluster), weights=raw, strata=getattr(data, "strata", None)
+            ),
+            SCORE_CLUSTER_LIMIT,
+        ),
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)

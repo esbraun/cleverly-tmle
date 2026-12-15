@@ -182,6 +182,58 @@ def arm_design(data: MediationData, codes: FloatArray, *blocks: FloatArray) -> F
     return np.column_stack([data.treatment_block(codes), *blocks])
 
 
+class _ArmDesign:
+    """One design ``[treatment indicators | *blocks]``, rewritten in place for each arm.
+
+    Every design a mediation nuisance reads over the same blocks differs from the others
+    only in its leading treatment-indicator columns. This holds one buffer, built once by
+    :func:`arm_design` (so with its dtype and memory order), and :meth:`at` writes every
+    column of the design at ``codes`` into it, so it equals ``arm_design(data, codes,
+    *blocks)`` value for value and layout for layout while one design is held instead of one
+    per arm (X136 B2a, X162-F2). Rewriting the blocks too, not only the indicators, means a
+    learner that scales its prediction input in place (``StandardScaler(copy=False)``)
+    cannot leak into the next design.
+
+    The returned array is the buffer itself: a caller reads it, or trains on a gather of its
+    rows (a copy), and copies out what it keeps before the next :meth:`at` call. The buffer
+    is not safe to share across threads; a mediation fit runs its folds serially (it refuses
+    ``n_jobs``).
+    """
+
+    def __init__(self, data: MediationData, *blocks: FloatArray) -> None:
+        self._data = data
+        self._blocks = [np.asarray(block).reshape(data.n, -1) for block in blocks]
+        # Built by the same ``np.column_stack`` as :func:`arm_design`, so the buffer has its
+        # dtype and its memory order too: Fortran-ordered covariates give a Fortran-ordered
+        # design, and a learner's last bits can depend on the order.
+        self._buffer = arm_design(data, np.zeros(data.n), *blocks)
+        self._width = data.treatment_block(np.zeros(1)).shape[1]
+
+    def at(self, codes: FloatArray, lead: FloatArray | None = None) -> FloatArray:
+        """The design at treatment ``codes``: the shared buffer, rewritten.
+
+        ``lead``, when given, takes the place of the first block (the confounder level of an
+        outcome design evaluated at ``Z = z``).
+        """
+        n = self._data.n
+        if not self._buffer.flags.writeable:
+            # A learner may mark its prediction input read-only (CatBoost's ``predict`` does)
+            # and keeps no hold on it once it returns, so the buffer, which owns its memory,
+            # is made writable again; a view that cannot be is replaced by a copy.
+            try:
+                self._buffer.setflags(write=True)
+            except ValueError:
+                self._buffer = self._buffer.copy(order="K")
+        self._buffer[:, : self._width] = self._data.treatment_block(codes).reshape(n, self._width)
+        start = self._width
+        for position, block in enumerate(self._blocks):
+            stop = start + block.shape[1]
+            source = block if lead is None or position else np.asarray(lead).reshape(n, -1)
+            self._buffer[:, start:stop] = source
+            start = stop
+        return self._buffer
+
+
 def _arms(data: MediationData, n: int) -> list[FloatArray]:
     return [np.full(n, float(code)) for code in data.arm_codes]
 
@@ -254,39 +306,31 @@ def fit_fold(
     mw = np.column_stack([mediators, covariates])
     h_model = _fit(learners.mediated_treatment, mw, treatment.astype(int), weights, train)
     h = predict_probabilities(h_model, mw, classes)
+    # One design per block set, rewritten for each arm, and released before the next set
+    # is built: at most one design of the fold is held beside a training gather (X136 B2a).
+    del mw
     z_obs = data.confounder
     if z_obs is not None:
         zt = np.asarray(z_obs, dtype=float)
-        q_model = _fit(
-            learners.intermediate,
-            arm_design(data, treatment, covariates),
-            zt.astype(int),
-            weights,
-            train,
-        )
-        q = np.column_stack(
-            [predict_mean(q_model, arm_design(data, a, covariates), "classification") for a in arms]
-        )
+        aw = _ArmDesign(data, covariates)
+        q_model = _fit(learners.intermediate, aw.at(treatment), zt.astype(int), weights, train)
+        q = np.column_stack([predict_mean(q_model, aw.at(a), "classification") for a in arms])
+        del aw
+        amw = _ArmDesign(data, mediators, covariates)
         r_model = _fit(
-            learners.mediated_intermediate,
-            arm_design(data, treatment, mediators, covariates),
-            zt.astype(int),
-            weights,
-            train,
+            learners.mediated_intermediate, amw.at(treatment), zt.astype(int), weights, train
         )
-        r = np.column_stack(
-            [
-                predict_mean(r_model, arm_design(data, a, mediators, covariates), "classification")
-                for a in arms
-            ]
-        )
+        r = np.column_stack([predict_mean(r_model, amw.at(a), "classification") for a in arms])
+        del amw
         levels = [np.zeros(n), np.ones(n)]
-        observed_design = arm_design(data, treatment, zt[:, None], mediators, covariates)
+        outcome_design = _ArmDesign(data, zt[:, None], mediators, covariates)
+        observed_design = outcome_design.at(treatment, lead=zt)
     else:
         q_model = r_model = None
         q = r = np.ones((n, len(arms)))
         levels = [np.zeros(n)]
-        observed_design = arm_design(data, treatment, mediators, covariates)
+        outcome_design = _ArmDesign(data, mediators, covariates)
+        observed_design = outcome_design.at(treatment)
     classification = learners.outcome_task == "classification"
     b_model = _fit(
         learners.outcome, observed_design, _classes(outcome, classification), weights, train
@@ -294,18 +338,13 @@ def fit_fold(
     b = np.empty((n, len(arms), len(levels)))
     for k, a in enumerate(arms):
         for z, level in enumerate(levels):
-            blocks = (
-                (level[:, None], mediators, covariates)
-                if z_obs is not None
-                else (mediators, covariates)
-            )
-            b[:, k, z] = np.clip(
-                predict_mean(b_model, arm_design(data, a, *blocks), learners.outcome_task), 0.0, 1.0
-            )
+            at_arm = outcome_design.at(a, lead=level) if z_obs is not None else outcome_design.at(a)
+            b[:, k, z] = np.clip(predict_mean(b_model, at_arm, learners.outcome_task), 0.0, 1.0)
+    del outcome_design, observed_design, at_arm
     view = NuisanceView(g=g, q=q, h=h, r=r, b=b)
     u_models: dict[int, Any] = {}
     if z_obs is not None:
-        design = arm_design(data, treatment, covariates)
+        design = _ArmDesign(data, covariates).at(treatment)
         for treated_level in sorted(set(treated_levels)):
             target = b[:, treated_level, 1] - b[:, treated_level, 0]
             u_models[treated_level] = _fit(learners.pseudo, design, target, weights, train)
@@ -320,9 +359,9 @@ def predict_u(
     out = np.zeros((n, len(blocks)))
     if not model.u:
         return out
-    covariates = np.asarray(data.covariates, dtype=float)
+    design = _ArmDesign(data, np.asarray(data.covariates, dtype=float))
     for k, (treated, control) in enumerate(blocks):
-        at = arm_design(data, np.full(n, float(control)), covariates)
+        at = design.at(np.full(n, float(control)))
         out[:, k] = predict_mean(model.u[treated], at, "regression")
     return out
 
@@ -442,7 +481,7 @@ def fit_incremental_pseudo(data: MediationData, nuisance: MediationNuisance) -> 
     index = treatment.astype(int)
     rows = np.arange(n)
     learner = nuisance.learners.pseudo
-    observed = arm_design(data, treatment, covariates)
+    design = _ArmDesign(data, covariates)
     arms = _arms(data, n)
     has_z = data.confounder is not None
     out: dict[str, list[FloatArray]] = {"ubar": [], "dv": [], "ds": [], "q2": []}
@@ -452,24 +491,19 @@ def fit_incremental_pseudo(data: MediationData, nuisance: MediationNuisance) -> 
 
     def at_arms(model: Any, low: float) -> FloatArray:
         return np.column_stack(
-            [
-                np.clip(
-                    predict_mean(model, arm_design(data, a, covariates), "regression"), low, 1.0
-                )
-                for a in arms
-            ]
+            [np.clip(predict_mean(model, design.at(a), "regression"), low, 1.0) for a in arms]
         )
 
     for fold in range(nuisance.folds.n_folds):
         train = nuisance.train_rows(fold)
         view = nuisance.views[fold]
         u = plug_in_u(view)
-        out["ubar"].append(at_arms(fitted(observed, u[rows, index], train), 0.0))
+        out["ubar"].append(at_arms(fitted(design.at(treatment), u[rows, index], train), 0.0))
         q2_model = fitted(covariates, u[:, 1] - u[:, 0], train)
         out["q2"].append(np.clip(predict_mean(q2_model, covariates, "regression"), -1.0, 1.0))
         if has_z:
             diff = view.b[:, :, 1] - view.b[:, :, 0]
-            out["dv"].append(at_arms(fitted(observed, diff[rows, index], train), -1.0))
+            out["dv"].append(at_arms(fitted(design.at(treatment), diff[rows, index], train), -1.0))
             out["ds"].append(
                 np.column_stack(
                     [
