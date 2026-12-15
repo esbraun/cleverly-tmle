@@ -40,7 +40,7 @@ from scipy.optimize import brentq
 from scipy.stats import binom, chi2, norm
 
 import cleverly.longitudinal.structural as snmm_module
-from cleverly._support import RECORD_ENVIRONMENT_VARIABLE
+from cleverly._support import CLUSTER_COUNT, CLUSTER_SIZE, RECORD_ENVIRONMENT_VARIABLE
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean
 from cleverly.utils.quantiles import beta_quantile
@@ -593,9 +593,13 @@ def test_each_setup_records_its_declared_support_key(
         assert tuple(key["treatment"]) == declared.treatment, name
         assert key["weighting"] == declared.weighting, name
         assert key["dependence"] == declared.dependence, name
-        assert dict(map(tuple, key["options"])) == {
-            "covariate_features": declared.covariate_features,
-        }, name
+        # A clustered fit's key also holds its cluster imbalance and count, read from the data
+        # (X182-F13, F14); the declared key predates them.
+        options = dict(map(tuple, key["options"]))
+        clustered = declared.dependence in ("clustered", "t")
+        assert (options.pop(CLUSTER_SIZE, None) is not None) == clustered, name
+        assert (options.pop(CLUSTER_COUNT, None) is not None) == clustered, name
+        assert options == {"covariate_features": declared.covariate_features}, name
         assert learners == {
             "outcome": _qualified(declared.learners["outcome"]),
             "treatment": _qualified(declared.learners["treatment"]),
