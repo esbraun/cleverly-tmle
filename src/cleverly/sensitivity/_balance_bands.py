@@ -170,6 +170,11 @@ class BalanceLayout:
         (the SMD does not move).
     contrasts : tuple of Contrast
         The comparisons. Rows run contrast by contrast, columns within each.
+    refill : callable or None, default=None
+        Writes the centred ``matrix`` again into the array it is given, from the same source
+        and by the same operations that built it, so the bytes come back identical. With it,
+        the spread pass squares deviations in ``matrix`` itself and then refills it, rather
+        than holding a second ``(n, p)`` array.
     """
 
     score: FloatArray
@@ -177,6 +182,7 @@ class BalanceLayout:
     base: FloatArray
     matrix: FloatArray
     contrasts: tuple[Contrast, ...]
+    refill: Callable[[FloatArray], None] | None = None
 
     @property
     def n(self) -> int:
@@ -846,10 +852,20 @@ def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Mo
         mean = (weighted @ matrix) / total
         effective = total - square / total
         means[arm] = mean
-        deviation = matrix - mean
-        np.square(deviation, out=deviation)
-        variances[arm] = (weighted @ deviation) / effective
-        del deviation
+        if lay.refill is None:
+            deviation = matrix - mean
+            np.square(deviation, out=deviation)
+            variances[arm] = (weighted @ deviation) / effective
+            del deviation
+        else:
+            # The same elementwise steps and the same product as above, on the layout's own
+            # array, which is then written again from its source.
+            try:
+                np.subtract(matrix, mean, out=matrix)
+                np.square(matrix, out=matrix)
+                variances[arm] = (weighted @ matrix) / effective
+            finally:
+                lay.refill(matrix)
         totals[arm] = total
         squares[arm] = square
     spread = np.sqrt(np.mean([variances[arm] for arm in contrast.spread], axis=0))

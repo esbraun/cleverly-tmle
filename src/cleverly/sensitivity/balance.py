@@ -907,7 +907,9 @@ def covariate_balance(
         reference = arms[0]
     column = {arm: propensity.column_for(arm) for arm in arms}
     base = np.asarray(data.weights, dtype=float)[recorded]
-    names, matrix = _table_columns(data, declared, recorded)
+    names, source = _table_source(data, declared)
+    matrix = np.empty((int(recorded.sum()), len(source)))
+    _fill_table(source, recorded, matrix)
     name = str(data.treatment_name)
 
     def words(code: float) -> str:
@@ -969,14 +971,14 @@ def covariate_balance(
                 _group_moments(matrix, outside, weighted_by),
             )
         )
+    total = float(base.sum())
+    centre = (base @ matrix) / total if total > 0 else np.zeros(matrix.shape[1])
     lay = layout(
-        raw[recorded],
-        probabilities,
-        base,
-        matrix,
-        tuple(c for _, c in comparisons),
-        owned=matrix.flags.c_contiguous and matrix.flags.owndata,
+        raw[recorded], probabilities, base, matrix, tuple(c for _, c in comparisons), owned=True
     )
+    # The spread pass squares deviations in the layout's table and then writes it again from
+    # the data's columns, so no second copy of the table is held.
+    lay = replace(lay, refill=_refill(source, recorded, centre))
     del matrix
     weighted_smd = smd(lay, observed_arm)[0]
     rows: list[BalanceRow] = []
@@ -1314,22 +1316,45 @@ def _missing_text(name: str, error: Exception, data: Any, unbuildable: frozenset
     )
 
 
-def _table_columns(
-    data: Any, declared: tuple[list[str], FloatArray], rows: np.ndarray
-) -> tuple[list[str], FloatArray]:
-    """The table's columns on ``rows``: the covariates, then the declared functions.
-
-    One C-ordered ``(rows, columns)`` array, filled a column at a time from the data's
-    columns in place, so the table holds one copy of the covariates.
-    """
+def _table_source(
+    data: Any, declared: tuple[list[str], FloatArray]
+) -> tuple[list[str], list[FloatArray]]:
+    """The table's columns, the covariates then the declared functions, read in place."""
     names, columns = _covariate_column_list(data)
     extra = np.asarray(declared[1], dtype=float).reshape(data.n, -1)
     columns.extend(extra[:, index] for index in range(extra.shape[1]))
-    matrix = np.empty((int(rows.sum()), len(columns)))
+    return [*names, *declared[0]], columns
+
+
+def _fill_table(columns: list[FloatArray], rows: np.ndarray, out: FloatArray) -> None:
+    """Write ``columns`` on ``rows`` into ``out``, one column at a time."""
     every = bool(rows.all())
     for index, column in enumerate(columns):
-        matrix[:, index] = column if every else column[rows]
-    return [*names, *declared[0]], matrix
+        out[:, index] = column if every else column[rows]
+
+
+def _table_columns(
+    data: Any, declared: tuple[list[str], FloatArray], rows: np.ndarray
+) -> tuple[list[str], FloatArray]:
+    """The table's columns on ``rows``: one C-ordered ``(rows, columns)`` array.
+
+    It is filled a column at a time from the data's columns in place, so the table holds one
+    copy of the covariates.
+    """
+    names, columns = _table_source(data, declared)
+    matrix = np.empty((int(rows.sum()), len(columns)))
+    _fill_table(columns, rows, matrix)
+    return names, matrix
+
+
+def _refill(columns: list[FloatArray], rows: np.ndarray, centre: FloatArray) -> Any:
+    """A layout's ``refill``: the table again, centred as the layout centred it."""
+
+    def refill(out: FloatArray) -> None:
+        _fill_table(columns, rows, out)
+        out -= centre
+
+    return refill
 
 
 def _refuse_sequential(result: Any) -> None:
