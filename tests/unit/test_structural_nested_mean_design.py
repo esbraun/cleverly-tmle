@@ -41,6 +41,7 @@ from scipy.stats import binom, chi2, norm
 
 import cleverly.longitudinal.structural as snmm_module
 from cleverly._support import RECORD_ENVIRONMENT_VARIABLE
+from cleverly._support_rows import CLUSTER_LIMITS
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean
 from cleverly.utils.quantiles import beta_quantile
@@ -593,9 +594,12 @@ def test_each_setup_records_its_declared_support_key(
         assert tuple(key["treatment"]) == declared.treatment, name
         assert key["weighting"] == declared.weighting, name
         assert key["dependence"] == declared.dependence, name
-        assert dict(map(tuple, key["options"])) == {
-            "covariate_features": declared.covariate_features,
-        }, name
+        options = dict(map(tuple, key["options"]))
+        # X182-F13: a clustered fit's key also holds its cluster imbalance, which the
+        # equal-size S2C law draws at (1.0, 1.0), the limit of G42.clustered.
+        if declared.dependence == "clustered":
+            assert tuple(options.pop("cluster_size")) == CLUSTER_LIMITS["G42.clustered"], name
+        assert options == {"covariate_features": declared.covariate_features}, name
         assert learners == {
             "outcome": _qualified(declared.learners["outcome"]),
             "treatment": _qualified(declared.learners["treatment"]),
