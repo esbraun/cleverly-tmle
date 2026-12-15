@@ -157,6 +157,12 @@ wait on the others and can be many times slower.
 result = effect.estimate(n_jobs=4, threads_per_fit=1)
 ```
 
+Memory grows with `n_jobs` too. Each of the `n_jobs` fits running at once holds its own working
+set: its fold's training rows and whatever its learner builds from them. The data itself is shared
+between worker processes, but each worker also costs about 170 MB once it has imported `cleverly`.
+So `n_jobs=4` needs roughly four times the memory of one fit, plus the workers. One fit at a time
+on every core keeps the smallest footprint.
+
 The default learner library also gives its random forests and its cross-validated lasso
 `threads_per_fit` threads when you set a number. A learner you configure yourself keeps its own
 thread setting (a forest's `n_jobs`, CatBoost's `thread_count`); `threads_per_fit` limits only the
