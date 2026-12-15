@@ -427,19 +427,33 @@ def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray,
 
 
 def _group_moments(
-    matrix: FloatArray, rows: np.ndarray, weights: FloatArray
+    matrix: FloatArray, rows: np.ndarray, weights: FloatArray, *, means_only: bool = False
 ) -> tuple[FloatArray, FloatArray]:
-    """Every column's :func:`_weighted_moments` on ``rows``, weighted by ``weights[rows]``."""
+    """Every column's :func:`_weighted_moments` on ``rows``, weighted by ``weights[rows]``.
+
+    With ``means_only`` the variances are not formed (they come back NaN); the means are the
+    same, and a zero weight total raises where :func:`_weighted_moments` raises.
+    """
     count = matrix.shape[1]
-    means, variances = np.empty(count), np.empty(count)
+    means, variances = np.empty(count), np.full(count, np.nan)
     picked = np.asarray(weights[rows], dtype=float)
+    total = float(picked.sum())
+    if means_only and count:
+        _ = total - float(np.sum(picked**2)) / total  # the per-column call's division
     width = max(1, _GROUP_ELEMENTS // max(rows.size, 1))
     block = np.empty((rows.size, min(width, count)), order="F")
+    product = np.empty((rows.size, min(width, count)), order="F") if means_only else None
     for start in range(0, count, width):
         stop = min(count, start + width)
         part = block[:, : stop - start]
         np.take(matrix[:, start:stop], rows, axis=0, out=part)
-        means[start:stop], variances[start:stop] = _block_moments(part, picked)
+        if product is None:
+            means[start:stop], variances[start:stop] = _block_moments(part, picked)
+        else:
+            # The mean step of _block_moments alone.
+            weighted = product[:, : stop - start]
+            np.multiply(picked[:, None], part, out=weighted)
+            means[start:stop] = np.sum(weighted, axis=0) / total
     return means, variances
 
 
@@ -532,8 +546,8 @@ def _representer_balance(
     for contrast, inside, outside in comparisons:
         # Every column's moments on each group in F-ordered blocks: the per-column values.
         group_rows = (np.flatnonzero(inside), np.flatnonzero(outside))
-        plain = [_group_moments(matrix, at, base) for at in group_rows]
-        reweighted = [_group_moments(matrix, at, weighted_by) for at in group_rows]
+        plain = [_group_moments(matrix, at, base, means_only=True) for at in group_rows]
+        reweighted = [_group_moments(matrix, at, weighted_by, means_only=True) for at in group_rows]
         for index, covariate in enumerate(names):
             raw = [(float(mean[index]), float(var[index])) for mean, var in plain]
             weighted = [(float(mean[index]), float(var[index])) for mean, var in reweighted]
@@ -949,7 +963,8 @@ def covariate_balance(
     # Every column's moments on each group, read in cache-sized F-ordered blocks: the same
     # sums as the per-column pass, bit for bit, read before the layout centres the matrix.
     arm_rows = {j: np.flatnonzero(observed_arm == j) for j in every}
-    variances = {j: _group_moments(matrix, arm_rows[j], base)[1] for j in every}
+    by_arm = {j: _group_moments(matrix, arm_rows[j], base) for j in every}
+    variances = {j: by_arm[j][1] for j in every}
     moments: list[tuple[tuple[FloatArray, FloatArray], ...]] = []
     for _, spec in comparisons:
         inside = arm_rows[spec.group]
@@ -962,10 +977,13 @@ def covariate_balance(
             )
         moments.append(
             (
-                _group_moments(matrix, inside, base),
-                _group_moments(matrix, outside, base),
-                _group_moments(matrix, inside, weighted_by),
-                _group_moments(matrix, outside, weighted_by),
+                # The plain moments of one arm's rows are that arm's own, already read.
+                by_arm[spec.group],
+                by_arm[spec.rest[0]]
+                if len(spec.rest) == 1
+                else _group_moments(matrix, outside, base, means_only=True),
+                _group_moments(matrix, inside, weighted_by, means_only=True),
+                _group_moments(matrix, outside, weighted_by, means_only=True),
             )
         )
     lay = layout(
