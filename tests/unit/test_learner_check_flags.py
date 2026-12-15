@@ -22,6 +22,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly import ATE, CausalStudy, ModifiedTreatmentPolicy, PointTreatment
 from cleverly.interventions import Shift
 from cleverly.learners import GLM
+from cleverly.validation import _learner_assessment
 from cleverly.validation._learner_assessment import _default_alternatives
 
 
@@ -115,9 +116,26 @@ def test_the_classifier_route_takes_a_penalized_treatment_classifier(shift_fit: 
     assert "every refit failed" not in swaps.reading, swaps.reading
 
 
+def test_the_default_swaps_read_the_fit_route(
+    shift_fit: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # learners() with no alternatives= must pass the fit's route to the default set. The default
+    # library swap is dropped here only to keep the test fast; the GLM set is the real default.
+    routes: list[str | None] = []
+
+    def parametric_only(estimator: object, route: str | None = None) -> dict:
+        routes.append(route)
+        return {"GLM": _default_alternatives(estimator, route)["GLM"]}
+
+    monkeypatch.setattr(_learner_assessment, "_default_alternatives", parametric_only)
+    swaps = shift_fit.diagnostics.learners(checks=("swaps",), random_state=0)["swaps"]
+    assert routes == ["classifier"]
+    assert "every refit failed" not in swaps.reading, swaps.reading
+
+
 def test_the_unpenalized_glm_still_fails_there(shift_fit: object) -> None:
-    # Mutation control: the plain GLM set the default used to swap in cannot fit this route,
-    # so the test above would fail if the route were not read.
+    # Mutation control: the plain GLM set the default used to swap in cannot fit this route, so
+    # the default swap reads "every refit failed" whenever it ignores the route.
     swaps = shift_fit.diagnostics.learners(
         checks=("swaps",), alternatives={"GLM": GLM()}, random_state=0
     )["swaps"]
