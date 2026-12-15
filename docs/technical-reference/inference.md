@@ -768,13 +768,18 @@ while its coverage does not rise with it.
 | baseline strata | the stratum curve, embedded at $n/n_s$ and summed over the full cluster vector |
 | longitudinal node and policy estimates in a weighted fit | the leveraged cluster variance at row shares, a convention |
 
-The variance holds at any sizes, but the support label reads the sizes the studies measured.
-The in-sample clustered rows `T11.in_sample` and `T12` drew clusters of at most 18 rows, and
-from 40 clusters no cluster of
-[the in-sample study](method-evidence/clustered-in-sample-tmle.md) held more than 6.5% of the
-rows. An in-sample clustered fit whose largest cluster holds more than 18 rows, or from 40
-clusters more than 7% of the rows, carries the qualifier `large_clusters`. It reads experimental
-unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters. **Rerun pending** for clustered in-sample TMLE.
+The variance holds at any sizes, but the support label reads how unequal the clusters are
+against what the studies measured. Cluster-robust variance is consistent as the largest
+cluster's share of the information vanishes; at a given cluster count its accuracy depends on
+how unequal the clusters are, not on how many rows each holds. A clustered fit's support key
+holds its cluster imbalance: the largest cluster over the mean cluster, by rows with positive
+weight and by weight mass, each to two decimals, and the largest over the whole fit and each
+baseline stratum. Each clustered row declares the largest imbalance its licensing cells drew,
+and covers a fit only up to it. A row measured on equal clusters covers only equal clusters
+(two decimals keep a fit with a row or two dropped in cleaning on it), and the in-sample rows
+`T11.in_sample` and `T12` drew sizes uniform on 2 to 18, up to about 3.3 and 2.6 times the
+mean. A fit past its row's imbalance reads experimental, and the reason names the cluster sizes
+and both imbalances. **Rerun pending** for clustered in-sample TMLE.
 
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with
 this package at unequal sizes.

@@ -55,8 +55,8 @@ FEW = "few_cluster_plugin"
 LOWERED = 6
 #: Rows per cluster of the point frames.
 SIZE = 30
-#: Rows per cluster of the in-sample T-tier witness: within the 18 rows the in-sample clustered
-#: rows T11 and T12 measured, so the fit carries no ``large_clusters`` qualifier (X182-F8).
+#: Rows per cluster of the in-sample T-tier witness: equal clusters, within the imbalance the
+#: in-sample clustered rows T11 and T12 measured (X182-F13).
 IN_SAMPLE_SIZE = 15
 #: The longitudinal panel's rows, spread over the requested cluster count.
 PANEL_ROWS = 600

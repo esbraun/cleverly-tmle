@@ -40,16 +40,23 @@ from tests.unit.test_outcome_adaptive_per_arm import binary_frame
 
 SUPPORTED = Support(label="supported", reason="", evidence=(), row=None, limits=())
 
-#: 40 clusters of 20 rows: an in-sample clustered binary fit on the normal reference, which no
-#: registered row covers because its clusters exceed the 18 rows T12 measured (large_clusters).
-#: Clusters of 18 rows or fewer at 40 clusters match T12 and read supported.
+#: 44 clusters of 20 rows with the first five merged: an in-sample clustered binary fit on the
+#: normal reference with 40 clusters, whose largest holds 100 rows, 4.55 times the mean. No
+#: registered row covers it: T12 measured clusters up to about 2.6 times the mean (X182-F13).
 CLUSTER_SIZE = 20
-N_CLUSTERED = 40 * CLUSTER_SIZE
+N_CLUSTERED = 44 * CLUSTER_SIZE
+
+
+def clustered_frame(n: int = N_CLUSTERED, seed: int = 5) -> Any:
+    """``make_clustered`` with clusters of 20 rows, the first five merged into one."""
+    frame = make_clustered(n=n, cluster_size=CLUSTER_SIZE, seed=seed, family="binomial")[0]
+    frame["cluster"] = np.maximum(frame["cluster"].to_numpy() - 4, 0)
+    return frame
 
 
 def clustered_fit(estimands: tuple[str, ...] = ("ey1", "ey0", "ate")) -> Any:
-    """A clustered binary fit with clusters past T12's sizes, which no registered row covers."""
-    frame = make_clustered(n=N_CLUSTERED, cluster_size=CLUSTER_SIZE, seed=5, family="binomial")[0]
+    """A clustered binary fit with a cluster past T12's sizes, which no registered row covers."""
+    frame = clustered_frame()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -111,9 +118,7 @@ class TestEValue:
 class TestRankExposures:
     @staticmethod
     def ranking() -> Any:
-        frame = make_clustered(n=N_CLUSTERED, cluster_size=CLUSTER_SIZE, seed=5, family="binomial")[
-            0
-        ]
+        frame = clustered_frame()
         frame["B"] = (frame["W1"] > 0).astype(int) if "W1" in frame else frame["A"]
         covariates = [c for c in frame.columns if c.startswith("W")][:2]
         with warnings.catch_warnings():
@@ -173,7 +178,7 @@ class TestCoverageStudy:
     @staticmethod
     def study() -> Any:
         def dgp(n: int, seed: int) -> Any:
-            frame = make_clustered(n=n, cluster_size=CLUSTER_SIZE, seed=seed, family="binomial")[0]
+            frame = clustered_frame(n, seed)
             return frame, {"ate": 0.0}
 
         with warnings.catch_warnings():

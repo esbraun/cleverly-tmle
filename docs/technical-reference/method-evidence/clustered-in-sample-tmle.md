@@ -268,7 +268,7 @@ lowest coverage is 0.941. The IID controls cover 0.57 to 0.86.
 | --- | --- |
 | 40, 60 and 100 clusters | below 40 the fit reads the $t$ reference and row `T11.in_sample`. The calibration band is gated at 100 clusters only; at 40 and 60 the lowest coverage is 0.934 on equal clusters, 0.932 on informative unequal sizes and 0.924 on the cluster-randomized law, each at 40 clusters |
 | no observed cluster-level covariate | the only cluster-level input of the laws is a hidden latent |
-| cluster sizes at most 18 with mild imbalance | sizes uniform on 2 to 18, or 10 each, and no cluster held more than 6.5% of the rows. A fit whose largest cluster holds more than 18 rows, or from 40 clusters more than 7% of the rows, carries the `large_clusters` qualifier and reads experimental |
+| mild cluster imbalance | sizes uniform on 2 to 18, or 10 each. A fit whose largest cluster is more unequal to the mean than any draw measured ([unequal cluster sizes](../inference.md#unequal-cluster-sizes)) reads experimental |
 | binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured with `GLM(family="binomial")` | a declared mechanism, a weighted fit and a continuous outcome are not measured, and a weighted in-sample clustered fit reads experimental |
 | cluster-randomized assignment at probability 1/2 only | stratified or matched cluster-randomized designs are not measured |
 | in-sample fits only | cross-fitted clustered fits rest on their own rows |

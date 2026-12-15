@@ -241,7 +241,8 @@ about the study, not as a condition on your fit.
 
 An `experimental` label means that the package computes the estimate but makes no coverage claim: no
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
-rows), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
+rows), clusters more unequal in size than the study drew (one cluster much larger than the
+rest; a study run on equal clusters covers only equal clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
 fails). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
 conditions.
 
