@@ -40,17 +40,18 @@ from tests.unit.test_outcome_adaptive_per_arm import binary_frame
 
 SUPPORTED = Support(label="supported", reason="", evidence=(), row=None, limits=())
 
-#: 44 clusters of 20 rows with the first five merged: an in-sample clustered binary fit on the
-#: normal reference with 40 clusters, whose largest holds 100 rows, 4.55 times the mean. No
-#: registered row covers it: T12 measured clusters up to about 2.6 times the mean (X182-F13).
+#: 82 clusters of 20 rows with the first three merged: an in-sample clustered binary fit on the
+#: normal reference with 80 clusters (enough effective clusters for ``rank_exposures``'s max-T
+#: adjustment), whose largest holds 60 rows, 2.93 times the mean. No registered row covers it:
+#: T12 measured clusters up to 2.61 times the mean (X182-F13).
 CLUSTER_SIZE = 20
-N_CLUSTERED = 44 * CLUSTER_SIZE
+N_CLUSTERED = 82 * CLUSTER_SIZE
 
 
 def clustered_frame(n: int = N_CLUSTERED, seed: int = 5) -> Any:
-    """``make_clustered`` with clusters of 20 rows, the first five merged into one."""
+    """``make_clustered`` with clusters of 20 rows, the first three merged into one."""
     frame = make_clustered(n=n, cluster_size=CLUSTER_SIZE, seed=seed, family="binomial")[0]
-    frame["cluster"] = np.maximum(frame["cluster"].to_numpy() - 4, 0)
+    frame["cluster"] = np.maximum(frame["cluster"].to_numpy() - 2, 0)
     return frame
 
 

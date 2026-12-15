@@ -3333,7 +3333,37 @@ _POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
 #: row on the ``clustered`` or ``t`` tier has an entry.
 CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
     {
-        # FILLED_BY_RECOMPUTE
+        "T10.unweighted": (2.05, 2.05),
+        "T10.cluster_average": (2.0, 1.0),
+        "T10.fold_evaluated": (1.0, 1.0),
+        "T11.in_sample": (3.34, 3.34),
+        "T11.stacked": (3.34, 3.34),
+        "T11.fold_evaluated": (1.0, 1.0),
+        "D05": (3.34, 3.34),
+        "G06": (2.56, 2.56),
+        "T12": (2.61, 2.61),
+        "T37.clustered": (1.0, 1.0),
+        "T37.few_cluster": (1.0, 1.0),
+        "T42.clustered": (1.64, 1.64),
+        "T42.clustered_equal_sizes": (1.64, 1.64),
+        "T29.clustered": (1.0, 1.0),
+        "D04": (2.04, 2.04),
+        "C10.clustered": (1.0, 1.0),
+        "AI.known_clustered": (2.08, 2.08),
+        "AI.points_clustered": (2.06, 2.06),
+        "T49.clustered": (1.0, 1.0),
+        "T-case-control.design-ii": (1.0, 6.66),
+        "G05.cross_fitted": (2.11, 2.11),
+        "G05.in_sample": (1.0, 1.0),
+        "G07": (2.76, 2.76),
+        "G16": (1.0, 1.0),
+        "G31.clustered": (1.0, 1.0),
+        "G31.clustered_per_horizon": (1.0, 1.0),
+        "G26.clusters_200": (1.0, 1.0),
+        "G26.clusters_20": (1.0, 1.0),
+        "G34.clustered": (1.0, 1.0),
+        "G42.clustered": (1.0, 1.0),
+        "G44.law_c": (1.0, 1.0),
     }
 )
 
@@ -3391,8 +3421,8 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             )
         )
         if row.id in CLUSTER_LIMITS:
-            options = {**dict(row.key.options), CLUSTER_SIZE: CLUSTER_LIMITS[row.id]}
-            row = replace(row, key=replace(row.key, options=tuple(sorted(options.items()))))
+            keyed = {**dict(row.key.options), CLUSTER_SIZE: CLUSTER_LIMITS[row.id]}
+            row = replace(row, key=replace(row.key, options=tuple(sorted(keyed.items()))))
         if POLICY_CELLS.get(row.id):
             row = replace(
                 row,

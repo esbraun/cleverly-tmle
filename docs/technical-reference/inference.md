@@ -777,8 +777,8 @@ weight and by weight mass, each to two decimals, and the largest over the whole 
 baseline stratum. Each clustered row declares the largest imbalance its licensing cells drew,
 and covers a fit only up to it. A row measured on equal clusters covers only equal clusters
 (two decimals keep a fit with a row or two dropped in cleaning on it), and the in-sample rows
-`T11.in_sample` and `T12` drew sizes uniform on 2 to 18, up to about 3.3 and 2.6 times the
-mean. A fit past its row's imbalance reads experimental, and the reason names the cluster sizes
+`T11.in_sample` and `T12` ([the in-sample study](method-evidence/clustered-in-sample-tmle.md))
+drew sizes uniform on 2 to 18, up to 3.34 and 2.61 times the mean. A fit past its row's imbalance reads experimental, and the reason names the cluster sizes
 and both imbalances. **Rerun pending** for clustered in-sample TMLE.
 
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with

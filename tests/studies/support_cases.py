@@ -217,7 +217,7 @@ def frame(
     delta: bool = False,
     delta_a: bool = False,
     strata: bool = False,
-    weights: bool = False,
+    weights: bool | str = False,
     clusters: int | None = None,
     known: bool = False,
     intermediate: bool = False,
@@ -239,8 +239,9 @@ def frame(
         Missing outcomes and a missing treatment, as columns ``Delta`` and ``DeltaA``.
     strata : bool, default False
         A baseline stratum column ``V`` with three levels.
-    weights : bool, default False
-        A column ``w`` of positive weights.
+    weights : bool or "cluster_average", default False
+        A column ``w`` of positive weights; ``"cluster_average"`` scales them to sum to 1 in
+        each cluster, so every cluster carries the same mass.
     clusters : int or None, default None
         The cluster count. Each cluster holds the same number of rows.
     known : bool, default False
@@ -284,10 +285,15 @@ def frame(
         data.loc[~recorded, "A"] = np.nan
     if strata:
         data["V"] = np.arange(n) % 3
-    if weights:
-        data["w"] = 0.5 + rng.random(n)
     if clusters is not None:
         data["cluster"] = np.arange(n) * clusters // n
+    if weights == "cluster_average":
+        # Varying weights that sum to 1 in each cluster, as the cluster-average cell's 1 / n_j
+        # do: every cluster carries the same mass.
+        raw = 0.5 + rng.random(n)
+        data["w"] = raw / np.bincount(data["cluster"], weights=raw)[data["cluster"]]
+    elif weights:
+        data["w"] = 0.5 + rng.random(n)
     if intermediate:
         data["Z"] = rng.binomial(1, 0.5, n).astype(float)
     if known:
@@ -582,7 +588,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             "unequal_informative_cluster_average",
             _ST + "clustered_unequal_cvtmle.py:237",
             _tmle(cross_fit=True, n_folds=5),
-            {"clusters": 200, "n": 1200, "weights": True},
+            {"clusters": 200, "n": 1200, "weights": "cluster_average"},
             ATE,
         )
     )
