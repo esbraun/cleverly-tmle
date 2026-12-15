@@ -228,13 +228,15 @@ how a fit runs, never the number it returns.
 
 A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
 the Riesz-representer TMLE, adaptive IPTW, the EP learner, a treatment of several columns, a
-learned rule (`learned_rule=`) and a two-phase or case-control sample. The
+continuous treatment other than a model of the effect over its dose, a learned rule
+(`learned_rule=`) and a two-phase or case-control sample. Those fits build arrays the check does
+not count, such as a continuous treatment's density table. The
 [settings reference](settings.md#seeds-run-labels-and-parallel-jobs-runtime) lists the fits that
 read it.
 
 | fit | what the limit controls | read more |
 | --- | --- | --- |
-| a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
+| a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
@@ -243,8 +245,9 @@ read it.
 
 Each check counts the arrays the fit itself holds. A learner's own working memory, the default
 learner library's included, is not counted, so a fit that passes can still run out of memory. A
-continuous treatment's binned density has a check of its own, which reads the free memory and not
-`max_memory_bytes=`.
+continuous dose's binned density has a check of its own, which reads the free memory and not
+`max_memory_bytes=`. A targeting curve's refit of the effect runs under the curve's own limit, not
+the single-treatment check.
 
 A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the
 number of draws, folds and models. DR-TMLE and adaptive IPTW keep their reduced regressions

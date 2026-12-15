@@ -139,7 +139,8 @@ both rules. The result keeps them, so a saved result grows with `K` too: on a si
 n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. The
 point fit's [memory guard](point-treatment-tmle.md#memory) adds this footprint
 (`cleverly.msm.continuous_msm_term`, times the `repeats` draws the fit keeps and the bootstrap
-replicates that `n_jobs` runs at once) to the arrays of its nuisance fits, and refuses before any
+replicates that `n_jobs` runs at once) to the margined arrays of its nuisance fits, without the
+margin since the footprint is a bound already, and refuses before any
 learner a fit whose sum exceeds `max_memory_bytes`, or the memory available when the fit starts if
 it is `None`. `planned_fits` states the prediction and does not refuse.
 

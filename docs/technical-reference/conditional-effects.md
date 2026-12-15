@@ -525,7 +525,10 @@ both routes and on `control_values` caps what the draws add above the arrays alr
 `None` uses the memory available now. It sets the block size and never lowers $B$. A request
 whose setup, outputs and one draw would exceed it raises `MethodConfigurationError` before any
 fit (before the refits on the split route, which bounds the score's ties by the rows); it does
-not bound the fits or the pooled fluctuation.
+not bound the fits or the pooled fluctuation. The curve's own ATE fit runs no
+[point-treatment memory check](point-treatment-tmle.md#memory), which would read the memory
+available now and not this budget; `tests/unit/test_point_memory_guard.py` runs both routes with
+that reading at one byte.
 
 **Guards.** A grid point with fewer than 50 rows in its top fraction (`TARGETING_MIN_TOP_ROWS`,
 a declared guard with no source) keeps its point and withholds its interval and the band; 50 to
