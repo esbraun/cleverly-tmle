@@ -29,6 +29,7 @@ from ._balance_bands import (
     BandDesign,
     Bands,
     Contrast,
+    check_clipped,
     check_draws,
     compute_bands,
     layout,
@@ -525,23 +526,17 @@ def _representer_balance(
     else:
         comparisons = [(f"{words(arm)} vs the rest", held == arm, held != arm) for arm in arms]
     variance = np.mean(
-        [
-            [
-                _weighted_moments(matrix[held == arm, index], base[held == arm])[1]
-                for index in range(len(names))
-            ]
-            for arm in arms
-        ],
-        axis=0,
+        [_group_moments(matrix, np.flatnonzero(held == arm), base)[1] for arm in arms], axis=0
     )
     rows: list[BalanceRow] = []
     for contrast, inside, outside in comparisons:
+        # Every column's moments on each group in F-ordered blocks: the per-column values.
+        group_rows = (np.flatnonzero(inside), np.flatnonzero(outside))
+        plain = [_group_moments(matrix, at, base) for at in group_rows]
+        reweighted = [_group_moments(matrix, at, weighted_by) for at in group_rows]
         for index, covariate in enumerate(names):
-            column = matrix[:, index]
-            raw = [_weighted_moments(column[mask], base[mask]) for mask in (inside, outside)]
-            weighted = [
-                _weighted_moments(column[mask], weighted_by[mask]) for mask in (inside, outside)
-            ]
+            raw = [(float(mean[index]), float(var[index])) for mean, var in plain]
+            weighted = [(float(mean[index]), float(var[index])) for mean, var in reweighted]
             value = float(variance[index])
             spread = float(np.sqrt(value)) if np.isfinite(value) and value > 0 else float("nan")
             rows.append(
@@ -948,6 +943,8 @@ def covariate_balance(
                 )
             )
     observed_arm = propensity.columns_for(held).astype(np.int8 if len(arms) < 127 else np.int16)
+    # smd's refusal of a zero or unbounded probability, before the moment pass, as before.
+    check_clipped(probabilities)
     own = probabilities[np.arange(held.shape[0]), observed_arm]
     # Every column's moments on each group, read in cache-sized F-ordered blocks: the same
     # sums as the per-column pass, bit for bit, read before the layout centres the matrix.
@@ -971,14 +968,13 @@ def covariate_balance(
                 _group_moments(matrix, outside, weighted_by),
             )
         )
-    total = float(base.sum())
-    centre = (base @ matrix) / total if total > 0 else np.zeros(matrix.shape[1])
     lay = layout(
         raw[recorded], probabilities, base, matrix, tuple(c for _, c in comparisons), owned=True
     )
     # The spread pass squares deviations in the layout's table and then writes it again from
     # the data's columns, so no second copy of the table is held.
-    lay = replace(lay, refill=_refill(source, recorded, centre))
+    assert lay.centre is not None
+    lay = replace(lay, refill=_refill(source, recorded, lay.centre))
     del matrix
     weighted_smd = smd(lay, observed_arm)[0]
     rows: list[BalanceRow] = []
