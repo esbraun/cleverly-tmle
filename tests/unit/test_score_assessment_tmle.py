@@ -830,9 +830,9 @@ def test_t9_the_targeted_fit_stays_in_range_where_one_step_weights_turn_negative
 # ----------------------------------------------------------------- clusters (T12)
 
 
-def _clustered(clusters: int, *, cross_fit: bool = False) -> Any:
+def _clustered(clusters: int, *, cross_fit: bool = False, dominant: int = 0) -> Any:
     rng = np.random.default_rng(clusters)
-    n = 400
+    n = 400 + dominant
     w = rng.uniform(-1, 1, n)
     a = rng.binomial(1, expit(0.5 * w))
     y = rng.binomial(1, expit(-0.2 + 0.6 * w + a * (0.3 + 0.5 * w)))
@@ -841,7 +841,8 @@ def _clustered(clusters: int, *, cross_fit: bool = False) -> Any:
             "Y": y,
             "A": a,
             "W": w,
-            "site": np.arange(n) % clusters,
+            # ``dominant`` extra rows join cluster 0, which then outweighs the rest.
+            "site": np.where(np.arange(n) < 400, np.arange(n) % clusters, 0),
             "S": 0.1 + 0.2 * w,
             "SB": 0.1 + 0.1 * w**2,
         }
@@ -1449,3 +1450,46 @@ def test_t19_the_refusal_is_not_an_assertion_and_survives_python_optimize() -> N
         timeout=300,
     )
     assert done.stdout.strip().splitlines()[-1] == "refused X63"
+
+
+# ------------------------------------------------------- cluster sizes (X182-F18)
+
+
+def test_x182_f18_unequal_clusters_stay_experimental() -> None:
+    """The clustered cell drew 800 equal clusters of 5, so only equal clusters lift it."""
+    assert ec.SCORE_CLUSTER_LIMIT == (1.0, 1.0)
+    single, pair = _base_support(clusters=40, unequal_clusters=True)
+    assert single.label == pair.label == "experimental"
+    assert "more unequal in size" in single.reason
+    codes, _ = ec.score_assessment_codes(
+        scale="difference",
+        outcome="binary",
+        known_mechanism=False,
+        **{**_MEASURED_FLAGS, "clusters": 40, "unequal_clusters": True},
+    )
+    assert "unequal_clusters" in codes
+
+
+def test_x182_f18_a_fit_reads_its_cluster_sizes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 40 clusters of 10 read no size reason; 30 extra rows in one cluster (4.0 times the mean
+    # by rows) add it. The mutation that reads every fit's clusters as equal removes it, so the
+    # reason is the sizes' alone.
+    equal, _ = _clustered(40)
+    assert "more unequal in size" not in equal.status_reason
+    unequal, _ = _clustered(40, dominant=30)
+    assert unequal.status == "experimental"
+    assert "more unequal in size" in unequal.status_reason
+    monkeypatch.setattr(ec, "fit_imbalance", lambda *args, **kwargs: (1.0, 1.0))
+    mutated, _ = _clustered(40, dominant=30)
+    assert "more unequal in size" not in mutated.status_reason
+
+
+def test_x182_f18_the_limit_is_the_cell_draw() -> None:
+    """``assess_clustered_4k`` drew 800 clusters of 5 rows: the limit is (1.0, 1.0)."""
+    from cleverly._support import cluster_imbalance, measured_imbalance
+    from tests.studies import score_assessment_compositions as study
+
+    frame, _ = study.draw_from_seed("assess_clustered_4k", 4_000, 0)
+    assert np.unique(np.asarray(frame["cluster"])).size == 800
+    by_rows, by_weight = cluster_imbalance(np.asarray(frame["cluster"]))
+    assert (measured_imbalance(by_rows), measured_imbalance(by_weight)) == ec.SCORE_CLUSTER_LIMIT

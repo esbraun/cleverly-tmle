@@ -109,6 +109,7 @@ __all__ = [
     "density_bins_reading",
     "density_learner_kind",
     "donsker",
+    "fit_imbalance",
     "in_sample_learned_rule_learners",
     "is_nuisance_floor_condition",
     "is_policy_map_condition",
@@ -894,9 +895,34 @@ def _cluster_imbalance(data: Any) -> tuple[float, float] | None:
     if cluster is None or getattr(data, "replicates", None) is not None:
         return None
     weights = data.weights if getattr(data, "is_weighted", False) else None
-    by_rows, by_weight = cluster_imbalance(
-        cluster, weights=weights, strata=getattr(data, "strata", None)
-    )
+    return fit_imbalance(cluster, weights=weights, strata=getattr(data, "strata", None))
+
+
+def fit_imbalance(cluster: Any, weights: Any = None, strata: Any = None) -> tuple[float, float]:
+    """A fit's :func:`cluster_imbalance`, each number rounded half up to two decimals.
+
+    Parameters
+    ----------
+    cluster : array-like
+        The cluster label of each row.
+    weights : array-like or None, default None
+        The observation weight of each row.
+    strata : array-like or None, default None
+        The baseline stratum code of each row.
+
+    Returns
+    -------
+    tuple of float
+        ``(by_rows, by_weight)`` as a fit's key holds them.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly._support import fit_imbalance
+    >>> fit_imbalance(np.repeat(np.arange(20), [17] + [18] * 19))
+    (1.0, 1.0)
+    """
+    by_rows, by_weight = cluster_imbalance(cluster, weights=weights, strata=strata)
     return _half_up(by_rows), _half_up(by_weight)
 
 
