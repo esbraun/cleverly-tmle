@@ -160,6 +160,37 @@ def test_a_learner_that_scales_its_input_in_place_reaches_no_later_design(
     assert buffered == _outputs(_fit(case, _in_place_learners()))
 
 
+class _FreezingLogistic(LogisticRegression):
+    """A learner that marks its prediction input read-only, as CatBoost's ``predict`` does."""
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        out = super().predict_proba(X)
+        if isinstance(X, np.ndarray):
+            X.setflags(write=False)
+        return out
+
+
+class _FreezingLinear(LinearRegression):
+    def predict(self, X: Any) -> np.ndarray:
+        out = super().predict(X)
+        if isinstance(X, np.ndarray):
+            X.setflags(write=False)
+        return out
+
+
+@pytest.mark.parametrize("case", ["natural-cross-fitted", "interventional-confounder"])
+def test_a_learner_that_freezes_its_input_does_not_stop_the_rewrite(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    learners = {
+        name: _FreezingLinear() if name == "pseudo_learner" else _FreezingLogistic()
+        for name in _learners()
+    }
+    buffered = _outputs(_fit(case, learners))
+    _use(monkeypatch, _Fresh)
+    assert buffered == _outputs(_fit(case, learners))
+
+
 @pytest.mark.parametrize("arms", [2, 3])
 @pytest.mark.parametrize("with_z", [False, True])
 def test_every_rewrite_equals_arm_design_in_value_and_layout(arms: int, with_z: bool) -> None:

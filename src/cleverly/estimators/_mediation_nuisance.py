@@ -216,6 +216,14 @@ class _ArmDesign:
         outcome design evaluated at ``Z = z``).
         """
         n = self._data.n
+        if not self._buffer.flags.writeable:
+            # A learner may mark its prediction input read-only (CatBoost's ``predict`` does)
+            # and keeps no hold on it once it returns, so the buffer, which owns its memory,
+            # is made writable again; a view that cannot be is replaced by a copy.
+            try:
+                self._buffer.setflags(write=True)
+            except ValueError:
+                self._buffer = self._buffer.copy(order="K")
         self._buffer[:, : self._width] = self._data.treatment_block(codes).reshape(n, self._width)
         start = self._width
         for position, block in enumerate(self._blocks):
