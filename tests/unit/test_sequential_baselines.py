@@ -893,12 +893,12 @@ def test_an_ipw_node_with_no_event_takes_the_constant_node_status() -> None:
         (
             lambda: SequentialGComputation({"a": 1}, alpha=0.99),
             MethodConfigurationError,
-            "fit no fluctuation",
+            "^SequentialGComputation fits no fluctuation",
         ),
         (
             lambda: SequentialIPW({"a": 1}, max_iter=3),
             MethodConfigurationError,
-            "fit no fluctuation",
+            "^SequentialIPW fits no fluctuation",
         ),
         (
             lambda: SequentialIPW({"a": 1}, outcome_learner=GLM()),

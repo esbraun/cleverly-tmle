@@ -2323,7 +2323,10 @@ class TestRefusals:
 
     @pytest.mark.parametrize("setting", [{"alpha": 0.99}, {"max_iter": 3}, {"tol": 1e-3}])
     def test_a_fluctuation_setting_is_refused(self, setting: Any) -> None:
-        with pytest.raises(MethodConfigurationError, match="fit no fluctuation"):
+        # X166-F2: the refusal names the g-formula, not the sequential estimators.
+        with pytest.raises(
+            MethodConfigurationError, match="^ParametricGFormula fits no fluctuation"
+        ):
             ParametricGFormula({"a": 1}, **setting)
 
     @pytest.mark.parametrize("n_draws", [0, -1, 2.5, True])
@@ -2690,7 +2693,9 @@ class TestSurface:
 
     def test_the_method_refuses_a_fluctuation_setting(self) -> None:
         method = cleverly.ParametricGFormulaMethod(targeting=cleverly.Targeting(max_iter=3))
-        with pytest.raises(MethodConfigurationError, match="fit no fluctuation"):
+        with pytest.raises(
+            MethodConfigurationError, match="^ParametricGFormula fits no fluctuation"
+        ):
             method.estimator_kwargs(longitudinal=True)
 
     def test_the_summary_names_the_estimator_and_its_simulation(self) -> None:
