@@ -5524,7 +5524,8 @@ class TMLE:
             estimates=estimates,
             repeats=len(draws),
             # A missing treatment's own mechanism reads the covariates alone, so it holds no
-            # ``[A | W]`` design (traced: an in-sample fit peaks at 1.24 designs).
+            # ``[A | W]`` design (traced: the margined prediction of an in-sample fit is 1.28
+            # times its peak).
             held=bool(data.has_missing_outcome or data.has_intermediate),
             jobs=jobs,
             processes=point_memory.process_backend(),

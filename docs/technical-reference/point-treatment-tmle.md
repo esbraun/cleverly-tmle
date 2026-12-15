@@ -3579,7 +3579,9 @@ plus 16), the prediction is $\text{MARGIN}$ times the largest phase less $m$, pl
 
 $h$ is 1 while a whole $[A, W]$ mechanism design is live (`delta=` or an intermediate), else 0. A
 missing treatment's mechanism reads $W$ alone, so it holds none. With a process backend and
-$k > 1$, $s$ is the designs joblib memory-maps to the workers (one, three with a held design).
+$k > 1$, $s$ is the designs joblib memory-maps to the workers (one, three with a held design). No
+process-tree record covers a parallel fit with a missing treatment, whose shared copies are
+counted as one design.
 
 $\omega = (j - v) \cdot \text{WORKER\_BYTES} + \text{HELPER\_BYTES}$ is the started workers
 (240 and 64 MiB, the longitudinal guard's measured constants). loky starts all $j$ workers on the
