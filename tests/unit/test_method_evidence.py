@@ -6251,13 +6251,22 @@ class TestPropertyDifferential:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         assert "property-differential:" in workflow
         assert "tests/canonical/property_differential.py" in workflow
-        job = workflow.split("property-differential:", 1)[1].split("\n  # ", 1)[0]
-        # M3: a change to the package or its dependencies can move a verdict, a failed diff
-        # fails the job rather than skip it, and the job cannot hang.
-        for path in ("tests/(studies|canonical)/", "src/cleverly/", "pyproject", "uv"):
-            assert path in job, path
+        job = workflow.split("\n  property-differential:", 1)[1].split("\n  # ", 1)[0]
+        scope = workflow.split("\n  scope:", 1)[1].split("\n  # ", 1)[0]
+        # M3: a change to the study code, the library's summary path or the dependencies runs
+        # it on a pull request, the full profile always runs it, a failed diff fails the scope
+        # rather than skip the job, and the job cannot hang.
+        assert "if: needs.scope.outputs.property == 'true'" in job
+        for path in (
+            "tests/(studies|canonical)/",
+            "src/cleverly/(validation|inference|utils)/",
+            "pyproject",
+            "uv",
+        ):
+            assert path in scope, path
+        assert 'if [ "$full" = true ]; then\n            property=true' in scope
         assert "timeout-minutes:" in job
-        assert '="$(git diff' in job and "|| git diff" not in job
+        assert '="$(git diff' in scope and "|| git diff" not in scope
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
         """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""
