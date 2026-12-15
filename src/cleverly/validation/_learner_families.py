@@ -24,7 +24,7 @@ import copy
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 import numpy as np
 
@@ -1767,17 +1767,17 @@ class ATMLERefitter:
         if int(data.n) != int(result.n):
             raise ValueError("the trial effect's refit is priced on the fit's own rows only")
         keys = {key: attr for attr, key in ATMLE_ROLES}
-        overrides = {keys[key]: learner for key, learner in self._learners().items()}
+        overrides: dict[str, Any] = {
+            keys[key]: learner for key, learner in self._learners().items()
+        }
         if self.single != bool(result.fit.folds.is_single):
             # The overfit gap's other mode: one in-sample fit, or the fit's K folds.
-            overrides.update(
-                {"cross_fit": False, "split_plan": None}
-                if self.single
-                else {"cross_fit": True, "n_folds": 5, "split_plan": None}
-            )
-        return plan_trial_effect(
-            result.identified_effect, _MethodWithLearners(result.method, overrides)
-        )
+            overrides["cross_fit"] = not self.single
+            overrides["split_plan"] = None
+            if not self.single:
+                overrides["n_folds"] = 5
+        method = cast("Any", _MethodWithLearners(result.method, overrides))
+        return plan_trial_effect(result.identified_effect, method)
 
 
 class _MethodWithLearners:

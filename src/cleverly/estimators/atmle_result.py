@@ -1218,8 +1218,10 @@ def refit_trial_effect(
     roles = {**result.learners, **(learners or {})}
     # A role passed as ``None`` is the default library, resolved as the fit resolves it (the
     # learner checks' "default library" swap).
-    outcome_task = "classification" if family == "binomial" else "regression"
-    tasks = {"outcome": outcome_task}
+    outcome_task: Literal["regression", "classification"] = (
+        "classification" if family == "binomial" else "regression"
+    )
+    tasks: dict[str, Literal["regression", "classification"]] = {"outcome": outcome_task}
     roles = {
         role: resolve_learner(
             learner,
