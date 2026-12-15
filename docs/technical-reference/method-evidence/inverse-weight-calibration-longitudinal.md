@@ -77,24 +77,24 @@ above its floor. Cells named R, C and U, and the cells with no rule, are reading
 | `balance` | `B-LBC__normal` | diagnostic | LBC, LB0 in 200 clusters of 10 with a N(0, 1) cluster intercept in every treatment logit, the marginal factors declared with clusters, `covariate_balance`, 400 fits: any finding of the clustered normal bands the shipped form withholds | reported with no verdict | 122 of 400, rate 0.3050, two-sided 99% interval 0.2471 to 0.3676 | reported |
 | `inverse_weight` | `C-LB1__slope` | diagnostic | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted main-terms logistic (misspecified), 1,000 fits: node 2's calibration slope inside its family interval | reported with no verdict | 996 of 1,000, rate 0.9960, two-sided 99% interval 0.9875 to 0.9993 | reported |
 | `inverse_weight` | `C-LB4__slope` | diagnostic | LB4, LB0 whose node-2 treatment adds -2 L_1, node 2's learner blind to L_1, 1,000 fits: node 2's calibration slope inside its family interval | reported with no verdict | 1,000 of 1,000, rate 1, two-sided 99% interval 0.9947 to 1 | reported |
-| `inverse_weight` | `D-IPSI__any` | positive | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted IPSI fit at n = 4,000 (misspecified), 2,400 fits: any finding of the IPSI fit's family | rejection lower bound at or above 0.80 | 2,125 of 2,400, rate 0.8854, 99% lower bound 0.8694 | pass |
-| `inverse_weight` | `D-IPSI__tilt` | diagnostic | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted IPSI fit at n = 4,000 (misspecified), 2,400 fits: any tilt member's finding | reported with no verdict | 979 of 2,400, rate 0.4079, two-sided 99% interval 0.3821 to 0.4341 | reported |
-| `inverse_weight` | `D-LB1-4000__cumulative` | positive | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted main-terms logistic at n = 4,000, 1,000 fits: any cumulative finding | rejection lower bound at or above 0.80 | 974 of 1,000, rate 0.9740, 99% lower bound 0.9598 | pass |
+| `inverse_weight` | `D-IPSI__any` | positive | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted IPSI fit at n = 4,000 (misspecified), 2,400 fits: any finding of the IPSI fit's family | rejection lower bound at or above 0.80 | 2,111 of 2,400, rate 0.8796, 99% lower bound 0.8633 | pass |
+| `inverse_weight` | `D-IPSI__tilt` | diagnostic | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted IPSI fit at n = 4,000 (misspecified), 2,400 fits: any tilt member's finding | reported with no verdict | 958 of 2,400, rate 0.3992, two-sided 99% interval 0.3734 to 0.4253 | reported |
+| `inverse_weight` | `D-LB1-4000__cumulative` | positive | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted main-terms logistic at n = 4,000, 1,000 fits: any cumulative finding | rejection lower bound at or above 0.80 | 969 of 1,000, rate 0.9690, 99% lower bound 0.9538 | pass |
 | `inverse_weight` | `D-LB1-4000__per_node` | diagnostic | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted main-terms logistic at n = 4,000, 1,000 fits: any per-node treatment finding | reported with no verdict | 1,000 of 1,000, rate 1, two-sided 99% interval 0.9947 to 1 | reported |
-| `inverse_weight` | `D-LB1__cumulative` | diagnostic | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted main-terms logistic (misspecified), 1,000 fits: any cumulative finding | reported with no verdict | 568 of 1,000, rate 0.5680, two-sided 99% interval 0.5269 to 0.6084 | reported |
+| `inverse_weight` | `D-LB1__cumulative` | diagnostic | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted main-terms logistic (misspecified), 1,000 fits: any cumulative finding | reported with no verdict | 519 of 1,000, rate 0.5190, two-sided 99% interval 0.4778 to 0.5600 | reported |
 | `inverse_weight` | `D-LB1__per_node` | positive | LB1, LB0 whose node-2 treatment adds -2 L_2 A_1, a cross-fitted main-terms logistic (misspecified), 1,000 fits: any per-node treatment finding | rejection lower bound at or above 0.80 | 1,000 of 1,000, rate 1, 99% lower bound 0.9954 | pass |
-| `inverse_weight` | `D-LB4__cumulative` | positive | LB4, LB0 whose node-2 treatment adds -2 L_1, node 2's learner blind to L_1, 1,000 fits: any cumulative finding | rejection lower bound at or above 0.80 | 905 of 1,000, rate 0.9050, 99% lower bound 0.8813 | pass |
-| `inverse_weight` | `D-LB4__per_node` | diagnostic | LB4, LB0 whose node-2 treatment adds -2 L_1, node 2's learner blind to L_1, 1,000 fits: any per-node treatment finding | reported with no verdict | 10 of 1,000, rate 0.0100, two-sided 99% interval 0.0037 to 0.0213 | reported |
-| `inverse_weight` | `D-LB5__censoring` | diagnostic | LB5, LB0 whose retention reads A_t at -1.5, a censoring learner without A_t, 1,000 fits: any censoring finding | reported with no verdict | 76 of 1,000, rate 0.0760, two-sided 99% interval 0.0560 to 0.1002 | reported |
-| `inverse_weight` | `D-LB5__cumulative` | positive | LB5, LB0 whose retention reads A_t at -1.5, a censoring learner without A_t, 1,000 fits: any cumulative finding | rejection lower bound at or above 0.80 | 957 of 1,000, rate 0.9570, 99% lower bound 0.9397 | pass |
-| `inverse_weight` | `F-IPSI__any` | positive | LB0, a cross-fitted IPSI fit with logistic learners (correct), 1,000 fits: any finding under the shipped rule | rejection upper bound at or below 0.05 | 9 of 1,000, rate 0.0090, 99% upper bound 0.0187 | pass |
-| `inverse_weight` | `F-LB0__any` | positive | LB0, a five-fold cross-fitted main-terms logistic (correct), 1,000 fits: any finding under the shipped rule | rejection upper bound at or below 0.05 | 10 of 1,000, rate 0.0100, 99% upper bound 0.0200 | pass |
+| `inverse_weight` | `D-LB4__cumulative` | positive | LB4, LB0 whose node-2 treatment adds -2 L_1, node 2's learner blind to L_1, 1,000 fits: any cumulative finding | rejection lower bound at or above 0.80 | 885 of 1,000, rate 0.8850, 99% lower bound 0.8595 | pass |
+| `inverse_weight` | `D-LB4__per_node` | diagnostic | LB4, LB0 whose node-2 treatment adds -2 L_1, node 2's learner blind to L_1, 1,000 fits: any per-node treatment finding | reported with no verdict | 5 of 1,000, rate 0.0050, two-sided 99% interval 0.0011 to 0.0141 | reported |
+| `inverse_weight` | `D-LB5__censoring` | diagnostic | LB5, LB0 whose retention reads A_t at -1.5, a censoring learner without A_t, 1,000 fits: any censoring finding | reported with no verdict | 71 of 1,000, rate 0.0710, two-sided 99% interval 0.0517 to 0.0945 | reported |
+| `inverse_weight` | `D-LB5__cumulative` | positive | LB5, LB0 whose retention reads A_t at -1.5, a censoring learner without A_t, 1,000 fits: any cumulative finding | rejection lower bound at or above 0.80 | 947 of 1,000, rate 0.9470, 99% lower bound 0.9282 | pass |
+| `inverse_weight` | `F-IPSI__any` | positive | LB0, a cross-fitted IPSI fit with logistic learners (correct), 1,000 fits: any finding under the shipped rule | rejection upper bound at or below 0.05 | 4 of 1,000, rate 0.0040, 99% upper bound 0.0116 | pass |
+| `inverse_weight` | `F-LB0__any` | positive | LB0, a five-fold cross-fitted main-terms logistic (correct), 1,000 fits: any finding under the shipped rule | rejection upper bound at or below 0.05 | 11 of 1,000, rate 0.0110, 99% upper bound 0.0214 | pass |
 | `inverse_weight` | `F-LB0__per_node` | diagnostic | LB0, a five-fold cross-fitted main-terms logistic (correct), 1,000 fits: any per-node treatment finding | reported with no verdict | 7 of 1,000, rate 0.0070, two-sided 99% interval 0.0020 to 0.0170 | reported |
-| `inverse_weight` | `F-LB5c__any` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: any finding under the shipped rule | rejection upper bound at or below 0.05 | 9 of 1,000, rate 0.0090, 99% upper bound 0.0187 | pass |
-| `inverse_weight` | `F-LB5c__competing` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: any competing finding under the shipped rule | reported with no verdict | 0 of 1,000, rate 0, two-sided 99% interval 0 to 0.0053 | reported |
-| `inverse_weight` | `F-LB5c__competing_1_retention` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: `competing[1] retention` rejects at 0.05 | reported with no verdict | 35 of 1,000, rate 0.0350, two-sided 99% interval 0.0218 to 0.0528 | reported |
-| `inverse_weight` | `F-LB5c__competing_2_retention` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: `competing[2] retention` rejects at 0.05 | reported with no verdict | 28 of 1,000, rate 0.0280, two-sided 99% interval 0.0163 to 0.0444 | reported |
-| `inverse_weight` | `F-LB5c__competing_3_retention` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: `competing[3] retention` rejects at 0.05 | reported with no verdict | 21 of 1,000, rate 0.0210, two-sided 99% interval 0.0111 to 0.0357 | reported |
+| `inverse_weight` | `F-LB5c__any` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: any finding under the shipped rule | rejection upper bound at or below 0.05 | 7 of 1,000, rate 0.0070, 99% upper bound 0.0159 | pass |
+| `inverse_weight` | `F-LB5c__competing` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: any competing finding under the shipped rule | reported with no verdict | 1 of 1,000, rate 0.0010, two-sided 99% interval 0.000005 to 0.0074 | reported |
+| `inverse_weight` | `F-LB5c__competing_1_retention` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: `competing[1] retention` rejects at 0.05 | reported with no verdict | 22 of 1,000, rate 0.0220, two-sided 99% interval 0.0118 to 0.0369 | reported |
+| `inverse_weight` | `F-LB5c__competing_2_retention` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: `competing[2] retention` rejects at 0.05 | reported with no verdict | 18 of 1,000, rate 0.0180, two-sided 99% interval 0.0090 to 0.0319 | reported |
+| `inverse_weight` | `F-LB5c__competing_3_retention` | diagnostic | LB5c, LB0 with an event and an eliminated competing cause after each retention, a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits: `competing[3] retention` rejects at 0.05 | reported with no verdict | 15 of 1,000, rate 0.0150, two-sided 99% interval 0.0069 to 0.0280 | reported |
 | `inverse_weight` | `M-post` | positive | LB0, a five-fold cross-fitted main-terms logistic (correct), 1,000 fits: control: the cumulative member groups by the post-label weight; any cumulative finding | rejection lower bound at or above 0.80 | 1,000 of 1,000, rate 1, 99% lower bound 0.9954 | pass |
 | `inverse_weight` | `M-swap` | positive | LB0, a five-fold cross-fitted main-terms logistic (correct), 1,000 fits: control: `treatment[2] arm 1 (always)`'s observed moment divides by 1 - s while the reference stays shipped; that member's finding | rejection lower bound at or above 0.80 | 1,000 of 1,000, rate 1, 99% lower bound 0.9954 | pass |
 | `inverse_weight` | `M-swap__unmutated` | diagnostic | LB0, a five-fold cross-fitted main-terms logistic (correct), 1,000 fits: the same member unmutated, at the same level | reported with no verdict | 0 of 1,000, rate 0, two-sided 99% interval 0 to 0.0053 | reported |
@@ -156,15 +156,15 @@ above its floor. Cells named R, C and U, and the cells with no rule, are reading
 | `inverse_weight` | `S-LB5__treatment_2_arm_1_always` | positive | LB5, LB0 whose retention reads A_t at -1.5, the true factors declared, 7,200 fits: `treatment[2] arm 1 (always)` rejects at 0.05 | rejection upper bound at or below 0.075 | 377 of 7,200, rate 0.0524, 99% upper bound 0.0588 | pass |
 | `inverse_weight` | `S-LB5__treatment_3_arm_0_never` | positive | LB5, LB0 whose retention reads A_t at -1.5, the true factors declared, 7,200 fits: `treatment[3] arm 0 (never)` rejects at 0.05 | rejection upper bound at or below 0.075 | 361 of 7,200, rate 0.0501, 99% upper bound 0.0564 | pass |
 | `inverse_weight` | `S-LB5__treatment_3_arm_1_always` | positive | LB5, LB0 whose retention reads A_t at -1.5, the true factors declared, 7,200 fits: `treatment[3] arm 1 (always)` rejects at 0.05 | rejection upper bound at or below 0.075 | 333 of 7,200, rate 0.0462, 99% upper bound 0.0523 | pass |
-| `inverse_weight` | `S-LB5c__any` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: any member's finding under the shipped Bonferroni rule (the fit's whole family) | rejection upper bound at or below 0.075 | 94 of 3,600, rate 0.0261, 99% upper bound 0.0330 | pass |
+| `inverse_weight` | `S-LB5c__any` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: any member's finding under the shipped Bonferroni rule (the fit's whole family) | rejection upper bound at or below 0.075 | 91 of 3,600, rate 0.0253, 99% upper bound 0.0320 | pass |
 | `inverse_weight` | `S-LB5c__censoring_1_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `censoring[1] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 163 of 3,600, rate 0.0453, 99% upper bound 0.0540 | pass |
 | `inverse_weight` | `S-LB5c__censoring_2_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `censoring[2] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 174 of 3,600, rate 0.0483, 99% upper bound 0.0573 | pass |
 | `inverse_weight` | `S-LB5c__censoring_3_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `censoring[3] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 171 of 3,600, rate 0.0475, 99% upper bound 0.0564 | pass |
-| `inverse_weight` | `S-LB5c__competing_1_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `competing[1] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 179 of 3,600, rate 0.0497, 99% upper bound 0.0588 | pass |
-| `inverse_weight` | `S-LB5c__competing_2_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `competing[2] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 150 of 3,600, rate 0.0417, 99% upper bound 0.0501 | pass |
-| `inverse_weight` | `S-LB5c__competing_3_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `competing[3] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 179 of 3,600, rate 0.0497, 99% upper bound 0.0588 | pass |
-| `inverse_weight` | `S-LB5c__cumulative_always` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `cumulative (always)` rejects at 0.05 | rejection upper bound at or below 0.075 | 166 of 3,600, rate 0.0461, 99% upper bound 0.0549 | pass |
-| `inverse_weight` | `S-LB5c__cumulative_never` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `cumulative (never)` rejects at 0.05 | rejection upper bound at or below 0.075 | 158 of 3,600, rate 0.0439, 99% upper bound 0.0525 | pass |
+| `inverse_weight` | `S-LB5c__competing_1_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `competing[1] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 163 of 3,600, rate 0.0453, 99% upper bound 0.0540 | pass |
+| `inverse_weight` | `S-LB5c__competing_2_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `competing[2] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 154 of 3,600, rate 0.0428, 99% upper bound 0.0513 | pass |
+| `inverse_weight` | `S-LB5c__competing_3_retention` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `competing[3] retention` rejects at 0.05 | rejection upper bound at or below 0.075 | 176 of 3,600, rate 0.0489, 99% upper bound 0.0579 | pass |
+| `inverse_weight` | `S-LB5c__cumulative_always` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `cumulative (always)` rejects at 0.05 | rejection upper bound at or below 0.075 | 155 of 3,600, rate 0.0431, 99% upper bound 0.0516 | pass |
+| `inverse_weight` | `S-LB5c__cumulative_never` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `cumulative (never)` rejects at 0.05 | rejection upper bound at or below 0.075 | 152 of 3,600, rate 0.0422, 99% upper bound 0.0507 | pass |
 | `inverse_weight` | `S-LB5c__treatment_1_arm_0_never` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `treatment[1] arm 0 (never)` rejects at 0.05 | rejection upper bound at or below 0.075 | 184 of 3,600, rate 0.0511, 99% upper bound 0.0603 | pass |
 | `inverse_weight` | `S-LB5c__treatment_1_arm_1_always` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `treatment[1] arm 1 (always)` rejects at 0.05 | rejection upper bound at or below 0.075 | 179 of 3,600, rate 0.0497, 99% upper bound 0.0588 | pass |
 | `inverse_weight` | `S-LB5c__treatment_2_arm_0_never` | positive | LB5c, LB0 with an event and an eliminated competing cause after each retention, treatment and retention declared and the members read the true competing factor, 3,600 fits: `treatment[2] arm 0 (never)` rejects at 0.05 | rejection upper bound at or below 0.075 | 185 of 3,600, rate 0.0514, 99% upper bound 0.0606 | pass |
@@ -203,32 +203,35 @@ above its floor. Cells named R, C and U, and the cells with no rule, are reading
 | `inverse_weight` | `T-LB0__never` | positive | LB0, the true factors declared, 34,000 fits: `cumulative (never)` built as in the learned family of 23 rejects at 0.05/23 | rejection upper bound at or below 1.5 x 0.05/23 | 45 of 34,000, rate 0.0013, 99% upper bound 0.0019 | pass |
 | `inverse_weight` | `T-LB3__always` | positive | LB3, LB0 with intercept -1.5 (heavy weights), the true factors declared, 30,000 fits: `cumulative (always)` built as in the learned family of 23 rejects at 0.05/23 | rejection upper bound at or below 1.5 x 0.05/23 | 43 of 30,000, rate 0.0014, 99% upper bound 0.0020 | pass |
 | `inverse_weight` | `T-LB3__never` | positive | LB3, LB0 with intercept -1.5 (heavy weights), the true factors declared, 30,000 fits: `cumulative (never)` built as in the learned family of 23 rejects at 0.05/23 | rejection upper bound at or below 1.5 x 0.05/23 | 52 of 30,000, rate 0.0017, 99% upper bound 0.0024 | pass |
-| `inverse_weight` | `U-LB4` | diagnostic | LB4, LB0 whose node-2 treatment adds -2 L_1, node 2's learner blind to L_1, 1,000 fits: the cumulative member built with unit weights, statistic and reference; any finding | reported with no verdict | 769 of 1,000, rate 0.7690, two-sided 99% interval 0.7329 to 0.8025 | reported |
+| `inverse_weight` | `U-LB4` | diagnostic | LB4, LB0 whose node-2 treatment adds -2 L_1, node 2's learner blind to L_1, 1,000 fits: the cumulative member built with unit weights, statistic and reference; any finding | reported with no verdict | 706 of 1,000, rate 0.7060, two-sided 99% interval 0.6675 to 0.7425 | reported |
 <!-- /generated -->
 
 ## Result
 
-Every gated cell passed, and both controls failed as declared.
+Every gated cell passed, and both controls failed as declared. The committed run is a rerun on
+code that cuts each member's groups within its cross-fitting folds; the learned groups' rates and
+LB5c's oracle rates moved, because LB5c's competing and cumulative members are read as fitted on
+its five-fold fit, and none moved across a gate.
 
 On the true factors every member's rejection rate at 0.05 lay between 0.039 and 0.056, and each
 family's any-finding rate between 0.026 and 0.046: on LB0, heavy weights (LB3), a censoring law
 that reads treatment (LB5), a stochastic policy (LB6), clusters (LBC, 0.0453), an eliminated
-competing cause (LB5c, 0.0261, read at the fit's family of 29 with the slopes) and an incremental
+competing cause (LB5c, 0.0253, read at the fit's family of 29 with the slopes) and an incremental
 tilt (0.0458). Dropping the within-cluster cross term raised the clustered rate to 0.101, a
 reading. At the learned family's level $\alpha' = 0.05/23$, the cumulative members rejected at
 0.99, 0.61, 0.66 and 0.80 times $\alpha'$ on LB0 and LB3 (always and never), each 99% upper bound
 within $1.5\alpha'$.
 
-On correct learned fits the shipped rule gave a finding on 0.010 of LB0 fits, 0.009 of LB5c fits
-and 0.009 of IPSI fits. LB5c's three competing members, read alone at 0.05, rejected on 0.035,
-0.028 and 0.021.
+On correct learned fits the shipped rule gave a finding on 0.011 of LB0 fits, 0.007 of LB5c fits
+and 0.004 of IPSI fits. LB5c's three competing members, read alone at 0.05, rejected on 0.022,
+0.018 and 0.015.
 
 The rule detected LB1's omitted interaction through the per-node members on every
-fit; at $n = 2000$ the cumulative member alone found it on 0.568, and at $n = 4000$ on 0.974. On
-LB4, where the per-node members found the lagged term on only 0.010 of fits, the cumulative member
-found it on 0.905. It found LB5's censoring learner on 0.957, where node-wise censoring members
-found it on 0.076. On LB1 the IPSI family gave a finding on 0.885 of fits at $n = 4000$; the tilt
-member alone found it on 0.408, so the detection is the family's. The calibration slopes flagged
+fit; at $n = 2000$ the cumulative member alone found it on 0.519, and at $n = 4000$ on 0.969. On
+LB4, where the per-node members found the lagged term on only 0.005 of fits, the cumulative member
+found it on 0.885. It found LB5's censoring learner on 0.947, where node-wise censoring members
+found it on 0.071. On LB1 the IPSI family gave a finding on 0.880 of fits at $n = 4000$; the tilt
+member alone found it on 0.399, so the detection is the family's. The calibration slopes flagged
 LB1 on 0.996 and LB4 on every fit.
 
 The over-time bands held their level on the true factors (0.0355, and 0.051 with heavy weights)
@@ -254,27 +257,27 @@ from the committed results and checked at the precision printed.
 | `properties[inverse_weight/S-LB5__any]:rejection_rate` | 0.0424 | the same on LB5 |
 | `properties[inverse_weight/S-LB6__any]:rejection_rate` | 0.0386 | the same under a stochastic policy |
 | `properties[inverse_weight/S-LBC__any]:rejection_rate` | 0.0453 | the same with clusters |
-| `properties[inverse_weight/S-LB5c__any]:rejection_rate` | 0.0261 | the same with an eliminated competing cause, family of 29 |
+| `properties[inverse_weight/S-LB5c__any]:rejection_rate` | 0.0253 | the same with an eliminated competing cause, family of 29 |
 | `properties[inverse_weight/S-IPSI__any]:rejection_rate` | 0.0458 | the same on an incremental fit |
 | `properties[inverse_weight/R-LBC__nocross]:rejection_rate` | 0.1015 | the clustered rate without the cross term (reading) |
 | `properties[inverse_weight/T-LB0__always]:rejection_rate` | 0.0021 | the cumulative member's rate at 0.05/23, always, LB0 |
 | `properties[inverse_weight/T-LB0__never]:rejection_rate` | 0.0013 | the same, never |
 | `properties[inverse_weight/T-LB3__always]:rejection_rate` | 0.0014 | the same, always, LB3 |
 | `properties[inverse_weight/T-LB3__never]:rejection_rate` | 0.0017 | the same, never, LB3 |
-| `properties[inverse_weight/F-LB0__any]:rejection_rate` | 0.0100 | the shipped rule's finding rate on a correct learned fit |
-| `properties[inverse_weight/F-LB5c__any]:rejection_rate` | 0.0090 | the same on LB5c |
-| `properties[inverse_weight/F-IPSI__any]:rejection_rate` | 0.0090 | the same on an incremental fit |
+| `properties[inverse_weight/F-LB0__any]:rejection_rate` | 0.0110 | the shipped rule's finding rate on a correct learned fit |
+| `properties[inverse_weight/F-LB5c__any]:rejection_rate` | 0.0070 | the same on LB5c |
+| `properties[inverse_weight/F-IPSI__any]:rejection_rate` | 0.0040 | the same on an incremental fit |
 | `properties[inverse_weight/M-swap]:rejection_rate` | 1 | the arm-swap control |
 | `properties[inverse_weight/M-post]:rejection_rate` | 1 | the post-node control |
 | `properties[inverse_weight/D-LB1__per_node]:rejection_rate` | 1 | per-node detection on LB1 |
-| `properties[inverse_weight/D-LB1__cumulative]:rejection_rate` | 0.5680 | cumulative detection on LB1 at n = 2,000 (reading) |
-| `properties[inverse_weight/D-LB1-4000__cumulative]:rejection_rate` | 0.9740 | cumulative detection on LB1 at n = 4,000 |
-| `properties[inverse_weight/D-LB4__cumulative]:rejection_rate` | 0.9050 | cumulative detection on LB4 |
-| `properties[inverse_weight/D-LB4__per_node]:rejection_rate` | 0.0100 | per-node detection on LB4 (reading) |
-| `properties[inverse_weight/D-LB5__cumulative]:rejection_rate` | 0.9570 | cumulative detection on LB5 |
-| `properties[inverse_weight/D-LB5__censoring]:rejection_rate` | 0.0760 | censoring members' detection on LB5 (reading) |
-| `properties[inverse_weight/D-IPSI__any]:rejection_rate` | 0.8854 | the IPSI family's detection on LB1 |
-| `properties[inverse_weight/D-IPSI__tilt]:rejection_rate` | 0.4079 | the tilt members' detection on LB1 (reading) |
+| `properties[inverse_weight/D-LB1__cumulative]:rejection_rate` | 0.5190 | cumulative detection on LB1 at n = 2,000 (reading) |
+| `properties[inverse_weight/D-LB1-4000__cumulative]:rejection_rate` | 0.9690 | cumulative detection on LB1 at n = 4,000 |
+| `properties[inverse_weight/D-LB4__cumulative]:rejection_rate` | 0.8850 | cumulative detection on LB4 |
+| `properties[inverse_weight/D-LB4__per_node]:rejection_rate` | 0.0050 | per-node detection on LB4 (reading) |
+| `properties[inverse_weight/D-LB5__cumulative]:rejection_rate` | 0.9470 | cumulative detection on LB5 |
+| `properties[inverse_weight/D-LB5__censoring]:rejection_rate` | 0.0710 | censoring members' detection on LB5 (reading) |
+| `properties[inverse_weight/D-IPSI__any]:rejection_rate` | 0.8796 | the IPSI family's detection on LB1 |
+| `properties[inverse_weight/D-IPSI__tilt]:rejection_rate` | 0.3992 | the tilt members' detection on LB1 (reading) |
 | `properties[inverse_weight/C-LB1__slope]:rejection_rate` | 0.9960 | the slopes' finding rate on LB1 (reading) |
 | `properties[balance/B-LB0]:rejection_rate` | 0.0355 | band size on LB0's true factors |
 | `properties[balance/B-LB3]:rejection_rate` | 0.0510 | band size with heavy weights |
@@ -317,8 +320,8 @@ from the committed results and checked at the precision printed.
 | Detection depends on where the error sits | The per-node members found LB1's interaction but missed LB4's lagged term on almost every fit, which only the cumulative member found; at $n = 2000$ the cumulative member alone found LB1's on about half. A tilt member alone is weaker than the IPSI family |
 | Clustered and large calls of the bands | The clustered normal reference over-rejected (0.305 on LBC), so a clustered call, and one above the work cap, prints the null-form error with no band or finding |
 | Balance on finitely many functions is a necessary condition only | A calibrated weight can still be the wrong function of the history, and a reading with no finding is not a pass |
-| Groups pool the folds | Opposite miscalibrations in two folds can cancel |
-| The remaining families | Part C of [X132](../../roadmap.md#x132-inverse-weight-calibration-and-tested-balance); those fits refuse or omit the reading |
+| The moment sums over folds | Groups are cut within each fold, but the statistic sums the folds, so opposite miscalibrations in two folds can cancel |
+| Other families | The [families study](inverse-weight-calibration-families.md) measures mediation, continuous-time, adaptive and EP fits |
 
 ## Reproduction
 

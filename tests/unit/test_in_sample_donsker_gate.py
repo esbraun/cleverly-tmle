@@ -217,7 +217,7 @@ def test_on_the_t_tier_a_donsker_selecting_learner_takes_the_regime_reason() -> 
             outcome_learner=LogisticRegression(),
             treatment_learner=LassoCV(),
         ),
-        clusters=20,
+        clusters=25,
     )
     assert classification.key.dependence == "t"
     assert IN_SAMPLE_ADAPTIVE not in classification.key.qualifiers
@@ -227,7 +227,7 @@ def test_on_the_t_tier_a_donsker_selecting_learner_takes_the_regime_reason() -> 
 
 def test_on_the_t_tier_the_few_cluster_reason_takes_precedence() -> None:
     classification = _point(
-        TMLE(cross_fit=False, simultaneous=False, outcome_learner=_forest_q()), clusters=20
+        TMLE(cross_fit=False, simultaneous=False, outcome_learner=_forest_q()), clusters=25
     )
     assert classification.key.dependence == "t"
     assert IN_SAMPLE_ADAPTIVE in classification.key.qualifiers
@@ -515,5 +515,6 @@ def test_marginal_bounds_with_a_caller_quantile_learner_match_their_row() -> Non
         ),
         pseudo_outcome_learner=RandomForestRegressor(n_estimators=10, max_depth=3, random_state=0),
     )
-    assert bounds.limit_reading is not None
-    assert bounds.limit_reading.licensed, bounds.limit_reading.plain
+    (row,) = bounds.rows
+    assert row.limit_reading is not None
+    assert row.limit_reading.licensed, row.limit_reading.plain

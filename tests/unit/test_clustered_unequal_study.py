@@ -23,7 +23,7 @@ from tests.studies import clustered_few_cluster_tmle as few_study
 from tests.studies import clustered_unequal_cvtmle as unequal_study
 from tests.studies import clustered_unequal_laws as laws
 from tests.studies import clustered_unequal_properties as unequal_properties
-from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR
+from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR, within_cluster_df
 
 pytestmark = pytest.mark.xdist_group("clustered_unequal_study")
 
@@ -143,7 +143,13 @@ class TestTheDraws:
         for fit in few_study.fits_at(10, sizes):
             estimate = few_properties.fit_estimate(fit, frame, 10)
             expected = 5 if fit == "tmle_cv_evaluation" else 8
-            assert estimate.reference_df == expected == few_study.expected_reference_df(fit, 10)
+            assert expected == few_study.expected_reference_df(fit, 10)
+            # X151 F1: equal sizes read J - 2 (J - V); unequal ones the effective count, below.
+            assert within_cluster_df(estimate.reference_df, expected)
+            if sizes == "equal10":
+                assert estimate.reference_df == expected
+            else:
+                assert estimate.reference_df < expected
 
     def test_the_fold_evaluated_fit_at_informative_sizes_is_refused_and_absent(self) -> None:
         fit, sizes = few_study.REFUSED

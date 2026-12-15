@@ -52,14 +52,15 @@ is a finding or nothing: no reading says that a learner is adequate.
 
 from __future__ import annotations
 
+import functools
 import math
 import zlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
-from scipy.stats import chi2
+from scipy.stats import chi2, f, rankdata
 
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, IntArray
@@ -68,6 +69,7 @@ from ..exceptions import CapabilityError
 from ..utils.frames import emit_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from ..data.replicates import ReplicateWeights
     from ..estimators.base import TMLEResult
 
 __all__ = [
@@ -77,19 +79,30 @@ __all__ = [
     "IW_FEW_CLUSTERS",
     "IW_FLOOR",
     "IW_IN_SAMPLE",
+    "IW_LEARNED_NO_TABLE",
     "IW_MIN_CLUSTERS",
     "IW_NOT_PSD",
     "IW_NO_TREATMENT",
     "IW_REDRAW",
+    "IW_REPLICATE",
+    "IW_REPLICATE_COARSE",
+    "IW_REPLICATE_DF",
+    "IW_REPLICATE_DF_BAND",
+    "IW_REPLICATE_MARGIN",
     "IW_SELECTED",
     "IW_TAG",
     "IW_TOO_FEW",
+    "IW_TWO_PHASE",
     "IW_WEIGHTED",
     "InverseWeightCalibration",
     "InverseWeightTest",
+    "PhaseTwoDesign",
+    "Spec",
     "WeightGroup",
+    "assemble",
     "default_draws",
     "draw_plan",
+    "few_effective_clusters",
     "forced_seconds",
     "groups",
     "inverse_weight_calibration",
@@ -98,7 +111,9 @@ __all__ = [
     "iw_stream",
     "member",
     "members",
+    "merge_groups",
     "redraw_finding",
+    "replicate_p_value",
     "weight_finding",
 ]
 
@@ -155,12 +170,87 @@ _LARGE_CALL_RATE: float | None = 0.0128
 #: variance has at most ``C - 1`` effective degrees of freedom.
 IW_MIN_CLUSTERS: Final = 40
 
+
+def few_effective_clusters(cluster: Any, weights: Any = None) -> bool:
+    """Whether a clustered member reads fewer effective clusters than :data:`IW_MIN_CLUSTERS`.
+
+    ``floor(K + 0.5)`` of :func:`~cleverly.inference.cluster.effective_clusters`: a
+    cluster-robust statistic on the normal reference needs the clusters' mass spread, not only
+    their number.
+
+    Parameters
+    ----------
+    cluster : array-like
+        The cluster label of each row.
+    weights : array-like or None, default=None
+        The weight of each row, or ``None`` for one per row.
+
+    Returns
+    -------
+    bool
+        Whether the band is withheld for few clusters.
+    """
+    from ..inference.cluster import effective_clusters
+
+    w = None if weights is None else np.asarray(weights, dtype=float).reshape(-1)
+    return effective_clusters(np.asarray(cluster).reshape(-1), weights=w).rounded < IW_MIN_CLUSTERS
+
+
 #: Eigenvalues of a clustered null covariance below this share of the largest are dropped
 #: from the rank, and one below minus this share makes the covariance not PSD.
 _RANK_TOLERANCE: Final = 1e-10
 
 #: Bins the grouping starts from, as the calibration table of the model check.
 _START_BINS: Final = 10
+
+#: The design degrees of freedom a replicate member keeps above its groups: groups merge until
+#: ``G <= nu - IW_REPLICATE_MARGIN``, so the reference ``F(G, nu - G + 1)`` keeps at least 11
+#: denominator degrees of freedom (X132 plan C sec. 2.6).
+IW_REPLICATE_MARGIN: Final = 10
+
+#: The share of the design degrees of freedom a replicate member's groups keep under the
+#: coarse grouping: groups merge until ``G <= max(2, nu // IW_REPLICATE_COARSE)`` (and the
+#: margin rule). It stands in for plan C sec. 2.6's fallback of at least 40 rows per group,
+#: which never merges a group at the pilot's sizes. Fewer groups make the statistic rest on
+#: fewer, larger moments. They leave the reference's ``nu`` as it is, so they do not correct a
+#: replicate variance that carries fewer effective degrees of freedom than ``nu``.
+IW_REPLICATE_COARSE: Final = 10
+
+#: How a replicate member merges its groups (X132 plan C sec. 2.6). ``"margin"``: to at most
+#: ``nu - IW_REPLICATE_MARGIN``. ``"coarse"``: also to at most
+#: ``max(2, nu // IW_REPLICATE_COARSE)``. The pilot P0-C measures both and sets this with
+#: :data:`_REPLICATE_FORM`.
+_REPLICATE_GROUPING: Literal["margin", "coarse"] = "margin"
+
+#: How a replicate member uses its ``F`` reference (X132 plan C sec. 2.6). ``"gated"``: its
+#: p-values give findings. ``"descriptive"``: the statistic and its p-value are printed with no
+#: finding. The design pilot P0-C measured the reference's size on JKn, bootstrap and BRR
+#: designs: the bootstrap design rejected about 0.024 at 0.0125 under either grouping, so the
+#: members are numbers only.
+_REPLICATE_FORM: Literal["gated", "descriptive"] = "descriptive"
+
+#: How a two-phase member uses its chi-square reference (X132 plan C sec. 2.6), as
+#: :data:`_REPLICATE_FORM`. The design pilot P0-C measured the augmented reference on an
+#: outcome-dependent two-phase design with a fitted sampling model: it rejected about 0.006 at
+#: 0.0125, below the gate's lower edge, so the members are numbers only.
+_TWO_PHASE_FORM: Literal["gated", "descriptive"] = "descriptive"
+
+#: How a case-control member uses its reference (X132 plan C sec. 2.6), as
+#: :data:`_REPLICATE_FORM`. The design pilot P0-C measured both candidate references on
+#: unmatched and matched designs: the bootstrap-t rejected about 0.016 at 0.0125 on the
+#: estimated-prevalence design and the sandwich about 0.016 on the matched one, so the members
+#: are numbers only.
+_CASE_CONTROL_FORM: Literal["gated", "descriptive"] = "descriptive"
+
+#: The candidate reference a case-control member runs (X132 plan C sec. 2.6).
+#: ``"bootstrap"``: the bootstrap-t of the Wald statistic, resampling rows within outcome
+#: strata (unmatched) or whole matched sets (matched). ``"sandwich"``: the stratified
+#: sandwich at the floor :data:`IW_CASE_CONTROL_SANDWICH_FLOOR`, referred to chi-square.
+_CASE_CONTROL_METHOD: Literal["bootstrap", "sandwich"] = "bootstrap"
+
+#: The expected-count floor of the groups under the stratified-sandwich reference: the
+#: sandwich's chi-square reference needs larger groups than the redraw does.
+IW_CASE_CONTROL_SANDWICH_FLOOR: Final = 80.0
 
 # ------------------------------------------------------------------ omission reasons
 
@@ -189,33 +279,60 @@ IW_TOO_FEW: Final = "too few expected rows of the level, or of its complement, t
 #: the member stays counted in the family, with no finding.
 IW_NOT_PSD: Final = "the within-cluster covariance under the null is not positive semidefinite"
 
+#: A replicate member whose design keeps fewer than ``IW_REPLICATE_MARGIN + 1`` degrees of
+#: freedom over its rows, so no group survives the merge.
+IW_REPLICATE_DF: Final = (
+    "the replicate design has too few degrees of freedom over these rows for one group: the "
+    "F reference keeps 10 of them above the groups"
+)
+
+#: A balance table whose replicate design keeps no degree of freedom over its rows, so the
+#: band's ``t`` reference has none.
+IW_REPLICATE_DF_BAND: Final = (
+    "the replicate design has no degrees of freedom over these rows, so the band's t "
+    "reference has none"
+)
+
 #: The natural-course fit estimates no treatment mechanism, so no propensity member exists.
 IW_NO_TREATMENT: Final = (
     "the fit estimates no treatment mechanism, so the treatment model has no inverse weight to test"
 )
 
 #: What every inverse-weight reading and every balance table with bands prints that it cannot
-#: show (X132 plan sec. 2.12), before the reference's own sentence.
+#: show (X132 plan sec. 2.12), before the reference's own sentence. The second sentence,
+#: ``_IW_GROUPS_INDEX``, describes the calibration test's groups of the score; a balance table
+#: runs no calibration test, so it leaves that sentence out, and the others name the balance
+#: bands and the calibration test each by name so they read true in both places (X177-F3).
 _IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "Balance on finitely many functions is a necessary condition only, and a calibrated weight "
     "can still be the wrong function of W.",
-    "The test reads the calibration of the fitted score within groups of that score, summed "
-    "over folds; opposite miscalibrations in two folds can cancel, and a coarsened score that "
-    "is calibrated passes.",
-    "A correct learner with many covariates relative to the sample size can fail it, because "
-    "its out-of-fold predictions are noisier than the law; a correctly specified parametric "
-    "learner fitted by maximum likelihood is conservative. A flexible learner's out-of-fold "
-    "weights can fail the test and the balance bands on most fits of a law it could represent; "
-    "that describes those weights, not the law or the learner's quality.",
+    "The calibration test reads the calibration of the fitted score within groups of that "
+    "score, and a coarsened score that is calibrated passes.",
+    "Out-of-fold readings pool the folds, so opposite miscalibrations in two folds can cancel.",
+    "A correct learner with many covariates relative to the sample size can fail the balance "
+    "bands, and a reading's calibration test, because its out-of-fold predictions are noisier "
+    "than the law; a correctly specified parametric learner fitted by maximum likelihood is "
+    "conservative. A flexible learner's out-of-fold weights can fail them on most fits of a law "
+    "it could represent; that describes those weights, not the law or the learner's quality.",
     "A learned score nearly balances the functions it fits as terms, so on learned scores the "
-    "test is conservative there and informative mainly on other functions; declare them with "
-    "functions=.",
+    "balance bands are conservative there and informative mainly on other functions; declare "
+    "them with functions=.",
 )
+
+#: The position in ``_IW_CANNOT_SHOW`` of the calibration test's groups sentence.
+_IW_GROUPS_INDEX: Final = 1
 
 #: The last sentence on a longitudinal reading, whose balance tables take no functions=.
 _IW_LEARNED_LONGITUDINAL: Final = (
     "A learned score nearly balances the functions it fits as terms, so on learned scores the "
-    "test is conservative there and informative mainly on other functions of the history."
+    "balance bands are conservative there and informative mainly on other functions of the "
+    "history."
+)
+
+#: The last sentence on a family reading that has no balance table (X132 Part C).
+IW_LEARNED_NO_TABLE: Final = (
+    "A learned score nearly balances the functions it fits as terms, so on learned scores the "
+    "test is conservative there and informative mainly on other functions of the covariates."
 )
 
 #: The redraw reference's sentence.
@@ -223,6 +340,42 @@ IW_REDRAW: Final = (
     "The p-values redraw each indicator from the score, which is exact for a declared "
     "mechanism; on an out-of-fold learned score the redraw holds the score fixed, and its size "
     "is the measured one in the docs."
+)
+
+#: The replicate reference's sentence.
+IW_REPLICATE: Final = (
+    "The p-values refer the Wald statistic, with the design's replicate variance in place of "
+    "the null variance, to F(G, nu - G + 1) on the design's nu degrees of freedom; the "
+    "replicate variance standing in for a scaled Wishart is an assumption, and its measured "
+    "member-level rate is in the docs."
+)
+
+#: The two-phase reference's sentence.
+IW_TWO_PHASE: Final = (
+    "On a two-phase sample each group's moment is the augmented population moment, the "
+    "phase-two moment at the design weight with its regression on the phase-one columns "
+    "added back over the cohort, and the p-values refer its Wald statistic, with the "
+    "population null term plus the sampling term as its variance, to the chi-square "
+    "reference; its measured member-level rate is in the docs."
+)
+
+#: The case-control bootstrap-t reference's sentence.
+IW_CASE_CONTROL_BOOTSTRAP: Final = (
+    "On a case-control sample the outcome fixes the sampling, so no row's indicator has a "
+    "null law of its own; the p-values refer the Wald statistic, with the stratified "
+    "sandwich as its variance, to its bootstrap-t law, resampling rows within the case and "
+    "control strata or whole matched sets with the score and groups held fixed, and a "
+    "declared prevalence's standard error drawn into each replicate; its measured "
+    "member-level rate is in the docs."
+)
+
+#: The case-control stratified-sandwich reference's sentence.
+IW_CASE_CONTROL_SANDWICH: Final = (
+    "On a case-control sample the outcome fixes the sampling, so no row's indicator has a "
+    "null law of its own; the p-values refer the Wald statistic, with the sandwich variance "
+    "stratified on the case and control strata or taken over the matched sets, to the "
+    "chi-square reference, with groups of at least 80 expected rows; its measured "
+    "member-level rate is in the docs."
 )
 
 #: The clustered chi-square reference's sentence.
@@ -273,11 +426,13 @@ def iw_cannot_show(
     *,
     seconds: float | None = None,
     functions: bool = True,
+    groups: bool = True,
 ) -> tuple[str, ...]:
     """What a reading cannot show, with the sentence of each reference it used.
 
-    A balance table passes no reference: it prints its own reference sentence and none of the
-    inverse-weight ones.
+    A balance table passes no reference and ``groups=False``: it prints its own reference
+    sentence and none of the inverse-weight ones, and runs no calibration test within groups of
+    the score.
 
     Parameters
     ----------
@@ -288,6 +443,9 @@ def iw_cannot_show(
     functions : bool
         Whether the reading's balance tests take ``functions=``; a longitudinal one does not,
         so its last general sentence names no keyword.
+    groups : bool
+        Whether the reading runs the calibration test within groups of the score; a balance
+        table does not, so the sentence on those groups is left out.
 
     Returns
     -------
@@ -295,6 +453,8 @@ def iw_cannot_show(
         The sentences.
     """
     general = _IW_CANNOT_SHOW if functions else (*_IW_CANNOT_SHOW[:-1], _IW_LEARNED_LONGITUDINAL)
+    if not groups:
+        general = tuple(sentence for i, sentence in enumerate(general) if i != _IW_GROUPS_INDEX)
     extra = []
     if "redraw" in references:
         extra.append(IW_REDRAW)
@@ -302,6 +462,14 @@ def iw_cannot_show(
         extra.append(IW_CLUSTERED)
     if "chi_square_large" in references:
         extra.append(iw_large_note(seconds))
+    if "replicate_f" in references:
+        extra.append(IW_REPLICATE)
+    if "chi_square_two_phase" in references:
+        extra.append(IW_TWO_PHASE)
+    if "case_control_bootstrap" in references:
+        extra.append(IW_CASE_CONTROL_BOOTSTRAP)
+    if "case_control_sandwich" in references:
+        extra.append(IW_CASE_CONTROL_SANDWICH)
     return (*general, *extra)
 
 
@@ -331,9 +499,19 @@ Mechanism = Literal[
     "censoring",
     "competing",
     "cumulative",
+    "compatibility",
 ]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
-Reference = Literal["redraw", "chi_square_clustered", "chi_square_large"]
+Reference = Literal[
+    "redraw",
+    "chi_square_clustered",
+    "chi_square_large",
+    "endpoint_redraw",
+    "replicate_f",
+    "chi_square_two_phase",
+    "case_control_bootstrap",
+    "case_control_sandwich",
+]
 
 
 @dataclass(frozen=True)
@@ -420,16 +598,26 @@ class InverseWeightTest:
         The share of the rows read whose score the bound moved.
     omission : str or None
         Why the member is not in the family or carries no statistic, or ``None``.
-    reference : {"redraw", "chi_square_clustered", "chi_square_large"} or None
+    reference : {"redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw", \
+"replicate_f", "chi_square_two_phase", "case_control_bootstrap", "case_control_sandwich"} \
+or None
         The law the statistic is referred to; ``None`` without a p-value reference
         (``draws=0``, or the statistics skipped).
     draws : int or None
-        The redraws ``B`` under ``"redraw"``, else ``None``.
+        The redraws ``B`` under ``"redraw"``, or the bootstrap replicates under
+        ``"case_control_bootstrap"``, else ``None``.
     exceedances : int or None
-        The redraws ``k`` whose statistic reached the observed one, else ``None``.
+        The redraws or replicates ``k`` whose statistic reached the observed one, else
+        ``None``.
     node : int or None
         The node, counted from one, of a longitudinal member; ``None`` on a point fit and on
         a cumulative member.
+    work : int or None
+        The draws one redraw of the member costs, which the work cap reads, when it is not
+        the rows its groups hold (a streamed cumulative member); ``None`` otherwise.
+    design_df : int or None
+        The replicate design's degrees of freedom :math:`\\nu` over the member's rows under
+        ``"replicate_f"``, else ``None``.
     """
 
     name: str
@@ -453,6 +641,8 @@ class InverseWeightTest:
     draws: int | None = None
     exceedances: int | None = None
     node: int | None = None
+    work: int | None = None
+    design_df: int | None = None
 
     @property
     def largest(self) -> WeightGroup | None:
@@ -493,11 +683,13 @@ class InverseWeightCalibration:
         the tested members.
     alpha : float
         The family-wise level, split over ``family_size``.
-    reference : {"redraw", "chi_square_clustered", "chi_square_large"} or None
+    reference : {"redraw", "chi_square_clustered", "chi_square_large", "replicate_f", \
+"chi_square_two_phase", "case_control_bootstrap", "case_control_sandwich"} or None
         The reference of the reading's p-values; ``None`` with ``draws=0`` or when the
         statistics were skipped.
     draws : int or None
-        The redraws ``B`` each member ran under ``"redraw"``, else ``None``.
+        The redraws ``B`` each member ran under ``"redraw"``, or the bootstrap replicates
+        under ``"case_control_bootstrap"``, else ``None``.
     seed : int or None
         The seed of the redraws, else ``None``. Passing it to
         :func:`inverse_weight_calibration` as ``random_state=`` replays the p-values.
@@ -645,14 +837,57 @@ class InverseWeightCalibration:
 # ------------------------------------------------------------------ the statistics
 
 
-def groups(score: FloatArray, weights: FloatArray, floor: float = IW_FLOOR) -> IntArray:
+def fold_key(value: FloatArray, fold: IntArray | None) -> FloatArray:
+    """The value the bins are cut on: ``value`` itself, or on a cross-fitted score its mid-rank
+    within the row's fold over the fold's size.
+
+    Ranking out-of-fold scores across folds sorts rows whose covariates tie by their folds'
+    training fits, which move against each fold's own labels (a fold's held-out mean leaves
+    the other folds' training sums); within a fold the score is a fixed function of the
+    covariates, so the bins read no label of the rows they hold. Each fold's moment still moves
+    against the other folds' through their training fits, which makes the pooled member
+    conservative and costs some power on fits whose covariates are all discrete. With discrete
+    covariates the
+    pooled ranking flagged about 30 percent of correct logistic fits at 0.05 in simulation,
+    the within-fold ranking 4.5 percent. Ties within a fold share a rank, so they never split.
+
+    Parameters
+    ----------
+    value : ndarray
+        ``(n,)`` scores or stratifiers.
+    fold : ndarray or None
+        ``(n,)`` each row's fold, or ``None`` (in sample, declared, or one fold).
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` the key.
+    """
+    v = np.asarray(value, dtype=float)
+    if fold is None:
+        return v
+    f = np.asarray(fold)
+    labels = np.unique(f)
+    if labels.size < 2:
+        return v
+    key = np.empty(v.size)
+    for label in labels:
+        here = f == label
+        key[here] = rankdata(v[here], method="average") / float(np.sum(here))
+    return key
+
+
+def groups(
+    score: FloatArray, weights: FloatArray, floor: float = IW_FLOOR, fold: IntArray | None = None
+) -> IntArray:
     """Each row's group, ``-1`` when no group forms (X132 plan sec. 2.2).
 
-    Ten equal-count bins of the score, right-closed, with edges at the distinct deciles so
-    tied scores never split; empty bins drop. From the lowest score up, bins accumulate until
-    the effective expected counts of the level, :math:`(\\sum w s)^2 / \\sum w^2 s`, and of its
-    complement, :math:`(\\sum w (1 - s))^2 / \\sum w^2 (1 - s)`, both reach ``floor``; a last
-    short run joins the group below it. The rule reads scores and weights only.
+    Ten equal-count bins of the score (of :func:`fold_key` on a cross-fitted score),
+    right-closed, with edges at the distinct deciles so tied scores never split within a fold;
+    empty bins drop. From the lowest score up, bins accumulate until the effective expected
+    counts of the level, :math:`(\\sum w s)^2 / \\sum w^2 s`, and of its complement,
+    :math:`(\\sum w (1 - s))^2 / \\sum w^2 (1 - s)`, both reach ``floor``; a last short run
+    joins the group below it. The rule reads scores, weights and folds only.
 
     Parameters
     ----------
@@ -662,6 +897,8 @@ def groups(score: FloatArray, weights: FloatArray, floor: float = IW_FLOOR) -> I
         ``(n,)`` positive row weights.
     floor : float
         The expected-count floor.
+    fold : ndarray or None
+        ``(n,)`` each row's fold on a cross-fitted score, else ``None``.
 
     Returns
     -------
@@ -673,8 +910,9 @@ def groups(score: FloatArray, weights: FloatArray, floor: float = IW_FLOOR) -> I
     out = np.full(s.shape[0], -1, dtype=np.int64)
     if s.size == 0:
         return out
-    edges = np.unique(np.quantile(s, np.arange(1, _START_BINS) / _START_BINS))
-    bins = np.searchsorted(edges, s, side="left")
+    key = fold_key(s, fold)
+    edges = np.unique(np.quantile(key, np.arange(1, _START_BINS) / _START_BINS))
+    bins = np.searchsorted(edges, key, side="left")
     count = edges.size + 1
     sums = [
         np.bincount(bins, weights=values, minlength=count)
@@ -701,6 +939,41 @@ def groups(score: FloatArray, weights: FloatArray, floor: float = IW_FLOOR) -> I
     return out
 
 
+def merge_groups(code: IntArray, weights: FloatArray, target: int) -> IntArray:
+    """Merge adjacent groups until at most ``target`` remain (X132 plan C sec. 2.6).
+
+    Each step joins the adjacent pair whose summed weight is smallest, the earlier pair on a
+    tie, so the groups stay runs of the score and the rule reads weights only.
+
+    Parameters
+    ----------
+    code : ndarray
+        ``(n,)`` group codes ``0, 1, ...`` from the lowest score up, as :func:`groups` returns
+        them for the formed rows.
+    weights : ndarray
+        ``(n,)`` row weights.
+    target : int
+        The most groups to keep, at least 1.
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` the merged codes, contiguous from 0.
+    """
+    c = np.asarray(code, dtype=np.int64)
+    count = int(c.max()) + 1 if c.size else 0
+    if count <= target:
+        return c
+    mass = list(np.bincount(c, weights=np.asarray(weights, dtype=float), minlength=count))
+    label = list(range(count))
+    while len(mass) > max(int(target), 1):
+        pair = [mass[i] + mass[i + 1] for i in range(len(mass) - 1)]
+        join = int(np.argmin(pair))
+        mass[join : join + 2] = [pair[join]]
+        label = [g if g <= join else g - 1 for g in label]
+    return np.asarray(label, dtype=np.int64)[c]
+
+
 def default_draws(family: int) -> int:
     """The redraws a member runs below the work cap, ``max(2000, 400 m)``.
 
@@ -718,7 +991,14 @@ def default_draws(family: int) -> int:
 
 
 def draw_plan(
-    family: int, work_rows: int, draws: int | None, *, clustered: bool
+    family: int,
+    work_rows: int,
+    draws: int | None,
+    *,
+    clustered: bool,
+    replicated: bool = False,
+    two_phase: bool = False,
+    case_control: Literal["bootstrap", "sandwich"] | None = None,
 ) -> tuple[Reference | None, int | None]:
     """The reference and redraw count of a reading (X132 plan sec. 2.3).
 
@@ -726,8 +1006,10 @@ def draw_plan(
     ``B`` times ``work_rows``, stay within :data:`_IW_DRAW_CAP`. Above the cap ``B`` is
     reduced to the largest count within it, down to ``200 m`` draws; below that the reading
     falls back to the chi-square reference (``"chi_square_large"``). A clustered fit uses the
-    chi-square reference with the within-cluster term whatever the size. ``draws=`` forces
-    that many redraws past the cap; ``draws=0`` asks for the statistics alone.
+    chi-square reference with the within-cluster term whatever the size. A case-control fit
+    runs the bootstrap-t under the same cap, falling back to its stratified sandwich, or the
+    sandwich alone when that is its method. ``draws=`` forces that many redraws or bootstrap
+    replicates past the cap; ``draws=0`` asks for the statistics alone.
 
     Parameters
     ----------
@@ -739,22 +1021,53 @@ def draw_plan(
         ``draws=``.
     clustered : bool
         Whether the fit has clusters.
+    replicated : bool
+        Whether the fit has a replicate-weight design, whose reference is
+        ``"replicate_f"`` whatever its clusters.
+    two_phase : bool
+        Whether the fit has a two-phase design, whose reference is
+        ``"chi_square_two_phase"``.
+    case_control : {"bootstrap", "sandwich"} or None
+        The method of a case-control fit (:data:`_CASE_CONTROL_METHOD`), or ``None``.
 
     Returns
     -------
     tuple
         ``(reference, B)``: ``("redraw", B)``, ``("chi_square_clustered", None)``,
-        ``("chi_square_large", None)``, or ``(None, None)`` for ``draws=0``.
+        ``("chi_square_large", None)``, ``("replicate_f", None)``,
+        ``("chi_square_two_phase", None)``, ``("case_control_bootstrap", B)``,
+        ``("case_control_sandwich", None)``, or ``(None, None)`` for ``draws=0``.
 
     Raises
     ------
     ValueError
-        When ``draws`` is negative, positive on a clustered fit, or positive and below
-        ``20 m``, which cannot reach a finding.
+        When ``draws`` is negative, positive on a clustered, replicate-weight, two-phase or
+        case-control sandwich fit, or positive and below ``20 m``, which cannot reach a
+        finding.
     """
     if draws is not None:
         if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)) or draws < 0:
             raise ValueError(f"draws must be a non-negative integer or None; got {draws!r}.")
+        if draws > 0 and replicated:
+            raise ValueError(
+                "draws= sets the redraws of each level's indicator, and a replicate-weight fit "
+                "refers the statistic to the design's replicate variance instead, because "
+                "independent redraws would ignore the sampling design; leave draws= out, or "
+                "pass draws=0 for the statistics alone."
+            )
+        if draws > 0 and two_phase:
+            raise ValueError(
+                "draws= sets the redraws of each level's indicator, and a two-phase fit refers "
+                "the augmented moment to its design variance instead, because redraws on the "
+                "phase-two rows would ignore the sampling; leave draws= out, or pass draws=0 "
+                "for the statistics alone."
+            )
+        if draws > 0 and case_control == "sandwich":
+            raise ValueError(
+                "draws= sets the bootstrap replicates of a case-control fit, and this one "
+                "refers the statistic to its stratified sandwich and the chi-square reference "
+                "instead; leave draws= out, or pass draws=0 for the statistics alone."
+            )
         if draws > 0 and clustered:
             raise ValueError(
                 "draws= sets the redraws of each level's indicator, and a clustered fit uses "
@@ -770,16 +1083,23 @@ def draw_plan(
                 f"{family} tests in the family); fewer redraws cannot reach a finding at the "
                 f"family level; got {draws}."
             )
-        return "redraw", int(draws)
+        return ("case_control_bootstrap" if case_control else "redraw"), int(draws)
+    if case_control == "sandwich":
+        return "case_control_sandwich", None
+    if replicated:
+        return "replicate_f", None
+    if two_phase:
+        return "chi_square_two_phase", None
     if clustered:
         return "chi_square_clustered", None
+    drawn: Reference = "case_control_bootstrap" if case_control else "redraw"
     wanted = default_draws(family)
     if work_rows <= 0 or wanted * work_rows <= _IW_DRAW_CAP:
-        return "redraw", wanted
+        return drawn, wanted
     allowed = _IW_DRAW_CAP // work_rows
     if allowed >= _IW_FEWEST_DRAWS_PER_MEMBER * family:
-        return "redraw", int(allowed)
-    return "chi_square_large", None
+        return drawn, int(allowed)
+    return ("case_control_sandwich" if case_control else "chi_square_large"), None
 
 
 def forced_seconds(family: int, work_rows: int) -> float:
@@ -965,6 +1285,225 @@ def redraw_finding(exceeded: int, draws: int, family: int) -> bool:
     return _INVERSE_ALPHA * family * (1 + exceeded) < draws + 1
 
 
+@dataclass(frozen=True)
+class PhaseTwoDesign:
+    """A two-phase sample's design over a member's rows (X132 plan C sec. 2.6).
+
+    Parameters
+    ----------
+    phase_two : ndarray of bool
+        ``(n,)`` the phase-two indicator :math:`C`.
+    user : ndarray
+        ``(n,)`` the user's probability weights :math:`u`, read on the phase-two rows; the
+        fit's record holds zero off them.
+    sampling : ndarray
+        ``(n,)`` the tilted sampling probability :math:`\\pi^*`, one on the certain rows.
+    augment : callable
+        ``augment(target)`` takes the ``(n, G)`` weighted per-row moments :math:`u x e`, zero
+        off the formed phase-two rows, and returns their regression :math:`\\hat G(V)` on the
+        phase-one columns, ``(n, G)`` on every row, cross-fitted on the cohort's folds among
+        the phase-two rows not sampled with certainty.
+    """
+
+    phase_two: BoolArray
+    user: FloatArray
+    sampling: FloatArray
+    augment: Callable[[FloatArray], FloatArray]
+
+
+def _two_phase_moment(
+    target: FloatArray, fitted: FloatArray, design: PhaseTwoDesign
+) -> tuple[FloatArray, FloatArray]:
+    """The augmented moment and its variance's sampling term.
+
+    ``target`` is the weighted per-row moment :math:`u x e`, zero off the phase-two rows, and
+    ``fitted`` its regression :math:`G(V)` on every row. The moment is
+    ``sum [(C/pi*) u x e - (C/pi* - 1) G(V)]``, which carries ``+G(V)`` on every row outside
+    phase two, where the user's weight is not read; the sampling term is
+    ``sum_{C=1} (1 - pi*)/pi*^2 (u x e - G)(u x e - G)'``.
+    """
+    c = design.phase_two.astype(float)
+    ratio = np.where(design.phase_two, 1.0 / design.sampling, 0.0)
+    moment = ratio @ target - (c * ratio - 1.0) @ fitted
+    residual = (target - fitted)[design.phase_two]
+    pi = design.sampling[design.phase_two]
+    scale = (1.0 - pi) / pi**2
+    return moment, (residual * scale[:, None]).T @ residual
+
+
+@dataclass(frozen=True)
+class CaseControlDesign:
+    """A case-control sample's design over a member's rows (X132 plan C sec. 2.6).
+
+    Parameters
+    ----------
+    case : ndarray of bool
+        ``(n,)`` whether each row is a case, the stratum of an unmatched design.
+    sets : ndarray of int or None
+        ``(n,)`` the matched-set codes ``0..S-1`` of a matched design, or ``None`` for an
+        unmatched one.
+    prevalence : float or None
+        The declared prevalence :math:`q_0` of an unmatched design, which scales a case's
+        weight; ``None`` on a matched design.
+    prevalence_se : float
+        The declared prevalence's standard error, 0 when it is known.
+    method : {"bootstrap", "sandwich"}
+        The reference the member runs (:data:`_CASE_CONTROL_METHOD`).
+    """
+
+    case: BoolArray
+    sets: IntArray | None
+    prevalence: float | None
+    prevalence_se: float
+    method: Literal["bootstrap", "sandwich"]
+
+    def subset(self, rows: BoolArray) -> CaseControlDesign:
+        """The design of the rows ``rows``, its matched sets coded afresh.
+
+        Parameters
+        ----------
+        rows : ndarray of bool
+            ``(n,)`` the kept rows.
+
+        Returns
+        -------
+        CaseControlDesign
+            The design of those rows.
+        """
+        sets = None
+        if self.sets is not None:
+            sets = np.unique(np.asarray(self.sets)[rows], return_inverse=True)[1].astype(np.int64)
+        return replace(self, case=np.asarray(self.case, dtype=bool)[rows], sets=sets)
+
+
+def _case_control_units(
+    curves: FloatArray, design: CaseControlDesign
+) -> tuple[FloatArray, IntArray, BoolArray]:
+    """``(U, strata, case)``: the resampling units' moment vectors, strata and case flags.
+
+    An unmatched design resamples rows within the case and control strata; a matched design
+    resamples whole sets in one stratum, each set's vector the sum of its rows'. ``curves`` is
+    ``(n, G)``, zero on the rows no group holds, so those rows stay units with a zero vector.
+    """
+    if design.sets is None:
+        case = np.asarray(design.case, dtype=bool)
+        return curves, case.astype(np.int64), case
+    count = int(design.sets.max()) + 1
+    units = np.zeros((count, curves.shape[1]))
+    np.add.at(units, design.sets, curves)
+    return units, np.zeros(count, dtype=np.int64), np.zeros(count, dtype=bool)
+
+
+def _stratified_sandwich(units: FloatArray, strata: IntArray) -> FloatArray:
+    """``sum_h n_h/(n_h - 1) [sum_h U U' - n_h u_h u_h']``, the stratified covariance of the total.
+
+    A stratum of one unit adds nothing: it has no spread to estimate.
+    """
+    count = units.shape[1]
+    out = np.zeros((count, count))
+    for h in np.unique(strata):
+        block = units[strata == h]
+        size = block.shape[0]
+        if size < 2:
+            continue
+        centred = block - block.mean(axis=0)
+        out += size / (size - 1.0) * (centred.T @ centred)
+    return out
+
+
+def _prevalence_gradient(units: FloatArray, case: BoolArray, prevalence: float) -> FloatArray:
+    """``J = m_case/q0 - m_control/(1 - q0)``, the moment's derivative in the prevalence."""
+    return units[case].sum(axis=0) / prevalence - units[~case].sum(axis=0) / (1.0 - prevalence)
+
+
+def _case_control_variance(
+    units: FloatArray, strata: IntArray, case: BoolArray, design: CaseControlDesign
+) -> FloatArray:
+    """The stratified sandwich, plus ``se^2 J J'`` for an estimated unmatched prevalence."""
+    variance = _stratified_sandwich(units, strata)
+    if design.sets is None and design.prevalence_se > 0.0:
+        assert design.prevalence is not None
+        gradient = _prevalence_gradient(units, case, design.prevalence)
+        variance = variance + design.prevalence_se**2 * np.outer(gradient, gradient)
+    return variance
+
+
+def _case_control_draws(
+    units: FloatArray,
+    strata: IntArray,
+    case: BoolArray,
+    design: CaseControlDesign,
+    moment: FloatArray,
+    rank: int,
+    draws: int,
+    rng: np.random.Generator,
+) -> FloatArray:
+    r"""The bootstrap-t law of the Wald statistic, ``inf`` where a replicate cannot be read.
+
+    Each replicate draws counts of the units within their strata (a multinomial of the
+    stratum's size over its units), so its moment is ``C U`` and its sandwich reads ``C`` on
+    the units' outer products. On an unmatched design with an estimated prevalence it draws
+    :math:`q_0^* \sim N(q_0, se^2)`, scales cases by :math:`q_0^*/q_0` and controls by
+    :math:`(1 - q_0^*)/(1 - q_0)`, and adds :math:`se^2 J^* J^{*\prime}`. The statistic is
+    :math:`(m^* - m)' V^{*+} (m^* - m)`. A replicate whose sandwich has a rank below the
+    observed ``rank``, or whose :math:`q_0^*` falls outside ``(0, 1)``, is ``inf``: it counts
+    in the tail. The replicates run in batches within :data:`_IW_MEMORY_BUDGET`.
+    """
+    count = units.shape[1]
+    products = (units[:, :, None] * units[:, None, :]).reshape(units.shape[0], count * count)
+    levels = [np.flatnonzero(strata == h) for h in np.unique(strata)]
+    estimated = design.sets is None and design.prevalence_se > 0.0
+    q0 = float(design.prevalence) if estimated else float("nan")  # type: ignore[arg-type]
+    batch = max(1, _IW_MEMORY_BUDGET // (8 * 4 * (units.shape[0] + count * count)))
+    out = np.empty(draws)
+    done = 0
+    while done < draws:
+        size = min(batch, draws - done)
+        totals: list[FloatArray] = []
+        spreads: list[FloatArray] = []
+        for index in levels:
+            n_h = index.size
+            counts = rng.multinomial(n_h, np.full(n_h, 1.0 / n_h), size=size).astype(float)
+            total = counts @ units[index]
+            second = (counts @ products[index]).reshape(size, count, count)
+            spread = np.zeros_like(second)
+            if n_h > 1:
+                spread = n_h / (n_h - 1.0) * (second - total[:, :, None] * total[:, None, :] / n_h)
+            totals.append(total)
+            spreads.append(spread)
+        valid = np.ones(size, dtype=bool)
+        if estimated:
+            drawn = rng.normal(q0, design.prevalence_se, size=size)
+            valid = (drawn > 0.0) & (drawn < 1.0)
+            # levels are sorted by stratum code: 0 the controls, 1 the cases.
+            scale = {0: (1.0 - drawn) / (1.0 - q0), 1: drawn / q0}
+            codes = [int(strata[index[0]]) for index in levels]
+            cases = sum(
+                (t for c, t in zip(codes, totals, strict=True) if c == 1), np.zeros((size, count))
+            )
+            controls = sum(
+                (t for c, t in zip(codes, totals, strict=True) if c == 0), np.zeros((size, count))
+            )
+            totals = [t * scale[c][:, None] for c, t in zip(codes, totals, strict=True)]
+            spreads = [
+                v * (scale[c] ** 2)[:, None, None] for c, v in zip(codes, spreads, strict=True)
+            ]
+            gradient = cases / q0 - controls / (1.0 - q0)
+            spreads.append(design.prevalence_se**2 * gradient[:, :, None] * gradient[:, None, :])
+        centred = sum(totals) - moment
+        variance = sum(spreads)
+        values, vectors = np.linalg.eigh((variance + np.swapaxes(variance, 1, 2)) / 2.0)
+        largest = np.max(np.abs(values), axis=1, keepdims=True)
+        keep = values > _RANK_TOLERANCE * largest
+        projected = np.einsum("bgk,bg->bk", vectors, centred)
+        safe = np.where(keep, values, 1.0)
+        statistic = np.sum(np.where(keep, projected**2 / safe, 0.0), axis=1)
+        readable = valid & (keep.sum(axis=1) >= rank) & (largest[:, 0] > 0.0)
+        out[done : done + size] = np.where(readable, statistic, np.inf)
+        done += size
+    return out
+
+
 def member(
     name: str,
     mechanism: Mechanism,
@@ -984,6 +1523,11 @@ def member(
     seed: int | None = None,
     work_rows: int | None = None,
     statistics: bool = True,
+    fold: IntArray | None = None,
+    replicates: ReplicateWeights | None = None,
+    two_phase: PhaseTwoDesign | None = None,
+    case_control: CaseControlDesign | None = None,
+    grouping: Literal["margin", "coarse"] | None = None,
 ) -> InverseWeightTest:
     """The inverse-weight calibration of one mechanism level on the rows it reads.
 
@@ -1033,6 +1577,31 @@ def member(
     statistics : bool
         ``False`` builds the label-free eligibility and groups only, with no statistic, no
         draw and ``reference=None``.
+    fold : ndarray or None
+        ``(n,)`` each row's cross-fitting fold, which the groups rank within
+        (:func:`fold_key`); ``None`` for a declared or in-sample score.
+    replicates : ReplicateWeights or None
+        The fit's replicate design over these ``n`` rows. It replaces the null variance and
+        the cluster term with the replicate variance of the group moments, merges the groups
+        to at most ``nu - IW_REPLICATE_MARGIN`` (:func:`merge_groups`), and refers the
+        statistic to ``F(G, nu - G + 1)`` (``reference="replicate_f"``), with ``nu`` the
+        design's degrees of freedom over the formed rows. ``None`` for no design.
+    two_phase : PhaseTwoDesign or None
+        The fit's two-phase design over these ``n`` rows. The groups form on the phase-two
+        rows at the user's weights, their counts read the design weight ``user/pi*``, and the
+        statistic is the Wald form of the augmented moment (:class:`PhaseTwoDesign`) with the
+        population null term plus the sampling term as its covariance, referred to the
+        chi-square law (``reference="chi_square_two_phase"``). ``None`` for no design.
+    case_control : CaseControlDesign or None
+        The fit's case-control design over these ``n`` rows. The statistic's variance is the
+        stratified sandwich of the group moments over the design's resampling units, and the
+        statistic is referred to its bootstrap-t law (``reference="case_control_bootstrap"``)
+        or, under the sandwich method or above the work cap, to the chi-square law
+        (``reference="case_control_sandwich"``); the sandwich method raises the floor to
+        :data:`IW_CASE_CONTROL_SANDWICH_FLOOR`. ``None`` for no design.
+    grouping : {"margin", "coarse"} or None
+        How a replicate member merges its groups (:data:`_REPLICATE_GROUPING`, which ``None``
+        reads). ``"coarse"`` also merges to at most ``max(2, nu // IW_REPLICATE_COARSE)``.
 
     Returns
     -------
@@ -1044,25 +1613,57 @@ def member(
     ValueError
         When ``draws`` is invalid (:func:`draw_plan`), or redraws run without a seed.
     """
+    if case_control is not None and case_control.method == "sandwich":
+        floor = max(floor, IW_CASE_CONTROL_SANDWICH_FLOOR)
     d = np.asarray(indicator, dtype=float)
     s = np.asarray(score, dtype=float)
     w = np.asarray(weights, dtype=float)
     moved = np.asarray(clipped, dtype=bool)
     at_zero, at_one = s <= 0.0, s >= 1.0
     inside = ~(at_zero | at_one)
-    codes = groups(s[inside], w[inside], floor)
+    # On a two-phase sample only the phase-two rows carry the level's indicator; the groups
+    # form there at the user's weights, and the counts read the design weight user/pi*.
+    sampled = np.ones(s.size, dtype=bool) if two_phase is None else two_phase.phase_two
+    if two_phase is not None:
+        w = np.where(sampled, two_phase.user / two_phase.sampling, 0.0)
+    eligible_rows = inside & sampled
+    folds = None if fold is None else np.asarray(fold)[eligible_rows]
+    ranking = w if two_phase is None else two_phase.user
+    codes = groups(s[eligible_rows], ranking[eligible_rows], floor, folds)
     formed = codes >= 0
-    rows = np.flatnonzero(inside)[formed]
+    rows = np.flatnonzero(eligible_rows)[formed]
     code = codes[formed]
-    clusters = None if cluster is None else np.asarray(cluster)
+    # A replicate design states the whole variance, the cluster term included; a case-control
+    # design's matched sets are its resampling units, not clusters.
+    clusters = (
+        None
+        if cluster is None or replicates is not None or case_control is not None
+        else np.asarray(cluster)
+    )
     reason = omission
-    if reason is None and clusters is not None and np.unique(clusters).size < IW_MIN_CLUSTERS:
+    design: ReplicateWeights | None = None
+    nu: int | None = None
+    if replicates is not None and rows.size:
+        from ..data.replicates import replicate_df
+
+        design = replicates.subset(rows)
+        nu = replicate_df(design)
+        if nu - IW_REPLICATE_MARGIN < 1:
+            reason = reason or IW_REPLICATE_DF
+        else:
+            ceiling = nu - IW_REPLICATE_MARGIN
+            if (grouping or _REPLICATE_GROUPING) == "coarse":
+                ceiling = min(ceiling, max(2, nu // IW_REPLICATE_COARSE))
+            code = merge_groups(code, w[rows], ceiling)
+    if reason is None and clusters is not None and few_effective_clusters(clusters, w):
         reason = IW_FEW_CLUSTERS
     if reason is None and rows.size == 0:
         reason = IW_TOO_FEW
     tested = reason is None
     contradictions = (
-        int(np.sum(at_zero & (d == 1.0)) + np.sum(at_one & (d == 0.0))) if statistics else 0
+        int(np.sum(sampled & at_zero & (d == 1.0)) + np.sum(sampled & at_one & (d == 0.0)))
+        if statistics
+        else 0
     )
     base = InverseWeightTest(
         name=name,
@@ -1078,10 +1679,11 @@ def member(
         chi_square_error_null=float("nan"),
         groups=(),
         contradictions=contradictions,
-        boundary=int(np.sum(~inside)),
+        boundary=int(np.sum(sampled & ~inside)),
         bound=(float(bound[0]), float(bound[1])),
-        clipped_share=float(np.mean(moved)) if moved.size else float("nan"),
+        clipped_share=float(np.mean(moved[sampled])) if sampled.any() else float("nan"),
         omission=reason,
+        design_df=nu,
     )
     if rows.size == 0:
         return base
@@ -1109,11 +1711,29 @@ def member(
         rows.size if work_rows is None else work_rows,
         draws,
         clustered=clusters is not None,
+        replicated=replicates is not None,
+        two_phase=two_phase is not None,
+        case_control=None if case_control is None else case_control.method,
     )
     moment = _observed_moment(name, ds, ss, ws, code)
     diagonal = np.bincount(code, weights=ws * ws * (1.0 - ss) / ss, minlength=count)
     variance = np.diag(diagonal)
-    if clusters is not None:
+    if two_phase is not None:
+        # The augmented moment in the user's scale: u x e on the formed phase-two rows.
+        us = two_phase.user[rows]
+        target = np.zeros((s.size, count))
+        target[rows, code] = us * (ds / ss - 1.0)
+        moment, sampling = _two_phase_moment(target, two_phase.augment(target), two_phase)
+        population = us * us / two_phase.sampling[rows] * (1.0 - ss) / ss
+        variance = np.diag(np.bincount(code, weights=population, minlength=count)) + sampling
+    elif design is not None:
+        variance = _replicate_variance(ds, ss, ws, code, design)
+    elif case_control is not None:
+        curves = np.zeros((s.size, count))
+        curves[rows, code] = ws * (ds / ss - 1.0)
+        units, strata, cases = _case_control_units(curves, case_control)
+        variance = _case_control_variance(units, strata, cases, case_control)
+    elif clusters is not None:
         x = ds / ss - 1.0
         _, inverse = np.unique(clusters[rows], return_inverse=True)
         sums = np.zeros((int(inverse.max()) + 1, count))
@@ -1142,8 +1762,15 @@ def member(
         )
         for g in range(count)
     )
-    statistic, df, psd = _wald(moment, variance, clustered=clusters is not None)
-    if reason == IW_FEW_CLUSTERS:
+    statistic, df, psd = _wald(
+        moment,
+        variance,
+        clustered=clusters is not None
+        or design is not None
+        or two_phase is not None
+        or case_control is not None,
+    )
+    if reason in (IW_FEW_CLUSTERS, IW_REPLICATE_DF):
         statistic, df = float("nan"), 0
     if not psd and reason is None:
         reason = IW_NOT_PSD
@@ -1160,6 +1787,36 @@ def member(
         exceeded = _exceedances(statistic, _member_draws(lay, chosen, iw_stream(seed, name)))
         p_value = (1 + exceeded) / (chosen + 1)
         finding = eligible and redraw_finding(exceeded, chosen, family)
+    elif reference == "replicate_f" and finite:
+        assert nu is not None
+        p_value = replicate_p_value(statistic, df, nu)
+        finding = eligible and _REPLICATE_FORM == "gated" and p_value < _alpha() / family
+    elif reference == "case_control_bootstrap" and finite:
+        assert chosen is not None and case_control is not None
+        if seed is None:
+            raise ValueError("the case-control bootstrap needs a resolved seed.")
+        drawn = _case_control_draws(
+            units, strata, cases, case_control, moment, df, chosen, iw_stream(seed, name)
+        )
+        exceeded = _exceedances(statistic, drawn)
+        p_value = (1 + exceeded) / (chosen + 1)
+        finding = (
+            eligible and _CASE_CONTROL_FORM == "gated" and redraw_finding(exceeded, chosen, family)
+        )
+    elif reference == "case_control_sandwich" and finite:
+        assert case_control is not None
+        p_value = float(chi2.sf(statistic, df))
+        # The fallback above the cap reads groups at the redraw floor, so only the sandwich
+        # method, whose groups hold IW_CASE_CONTROL_SANDWICH_FLOOR, gives findings.
+        finding = (
+            eligible
+            and _CASE_CONTROL_FORM == "gated"
+            and case_control.method == "sandwich"
+            and p_value < _alpha() / family
+        )
+    elif reference == "chi_square_two_phase" and finite:
+        p_value = float(chi2.sf(statistic, df))
+        finding = eligible and _TWO_PHASE_FORM == "gated" and p_value < _alpha() / family
     elif reference in ("chi_square_clustered", "chi_square_large") and finite:
         if reference == "chi_square_clustered" or _LARGE_CALL_FORM != "no_p_value":
             p_value = float(chi2.sf(statistic, df))
@@ -1179,9 +1836,57 @@ def member(
         groups=found,
         omission=reason,
         reference=reference,
-        draws=chosen if reference == "redraw" else None,
+        draws=chosen if reference in ("redraw", "case_control_bootstrap") else None,
         exceedances=exceeded,
     )
+
+
+def _replicate_variance(
+    indicator: FloatArray,
+    score: FloatArray,
+    weights: FloatArray,
+    code: IntArray,
+    design: ReplicateWeights,
+) -> FloatArray:
+    """The replicate covariance of the group moments :math:`M_g = \\sum_g w (D/s - 1)`.
+
+    Each replicate column multiplies the row weights with the score and groups held fixed, so
+    the moment's replicate totals are ``n`` times :func:`~cleverly.inference.replicate.
+    replicate_statistics` of the per-row contributions, and the covariance is ``n**2`` times
+    :func:`~cleverly.inference.replicate.replicate_covariance`.
+    """
+    from ..inference.replicate import replicate_covariance
+
+    count = int(code.max()) + 1
+    curves = np.zeros((code.size, count))
+    curves[np.arange(code.size), code] = weights * (indicator / score - 1.0)
+    return code.size**2 * replicate_covariance(curves, design)
+
+
+def replicate_p_value(statistic: float, groups: int, nu: int) -> float:
+    """The p-value of a Wald statistic under the replicate reference ``F(G, nu - G + 1)``.
+
+    The Wishart approximation reads ``W (nu - G + 1)/(nu G)`` as ``F(G, nu - G + 1)``, with
+    ``G`` the covariance's rank and ``nu`` the design's degrees of freedom.
+
+    Parameters
+    ----------
+    statistic : float
+        The Wald statistic :math:`W`.
+    groups : int
+        The rank :math:`G` of the replicate covariance.
+    nu : int
+        The design's degrees of freedom; ``nu - groups + 1`` must be positive.
+
+    Returns
+    -------
+    float
+        The upper-tail probability.
+    """
+    second = nu - groups + 1
+    if groups < 1 or second < 1:
+        return float("nan")
+    return float(f.sf(statistic * second / (nu * groups), groups, second))
 
 
 def _wald(moment: FloatArray, variance: FloatArray, *, clustered: bool) -> tuple[float, int, bool]:
@@ -1204,6 +1909,14 @@ def _by(test: InverseWeightTest) -> str:
     """How the p-value was computed, as a phrase after it."""
     if test.reference == "redraw" and test.draws is not None:
         return f" by {test.draws:,} redraws"
+    if test.reference == "replicate_f":
+        return f" by the replicate F reference on {test.design_df} degrees of freedom"
+    if test.reference == "chi_square_two_phase":
+        return " by the chi-square reference of the augmented two-phase moment"
+    if test.reference == "case_control_bootstrap" and test.draws is not None:
+        return f" by {test.draws:,} case-control bootstrap-t replicates"
+    if test.reference == "case_control_sandwich":
+        return " by the chi-square reference of the stratified case-control sandwich"
     if test.reference is not None:
         return " by the chi-square reference"
     return ""
@@ -1249,6 +1962,11 @@ def weight_finding(test: InverseWeightTest, level: float) -> str:
 # ------------------------------------------------------------------ the members of a fit
 
 
+#: One member, built by a call that takes the family's keywords (``statistics``, ``family``,
+#: ``draws``, ``seed``, ``work_rows``), as :func:`member` does.
+Spec = Callable[..., "InverseWeightTest"]
+
+
 def members(
     result: TMLEResult,
     *,
@@ -1291,9 +2009,6 @@ def members(
     InverseWeightCalibration
         The reading.
     """
-    from ..utils.random import resolve_assessment_seed
-    from .nuisance import CALIBRATION_FAMILY_ALPHA
-
     data = result.data
     nuisance = result.nuisance
     config = result.config
@@ -1302,12 +2017,21 @@ def members(
     recorded = data.treatment_recorded if data.has_missing_treatment else every
     in_sample = bool(nuisance.folds.is_single)
     fitted = IW_IN_SAMPLE if in_sample else None
-    cluster = data.cluster
+    sampled = getattr(data, "case_control", None)
+    # A case-control fit's cluster column holds its matched sets, its resampling units.
+    cluster = data.cluster if sampled is None else None
+    case_control = None if sampled is None else _case_control_design(data, sampled)
+    replicates = getattr(data, "replicates", None)
+    record = getattr(data, "two_phase", None)
+    state = getattr(nuisance, "design", None) if record is not None else None
     weights = np.asarray(data.weights, dtype=float)
     lower = float(config.missingness_bound)
     response_bound = (lower, 1.0)
-    specs: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    specs: list[Spec] = []
     omissions: list[str] = []
+    # A learned score ranks within its cross-fitting folds (fold_key); a declared score is a
+    # fixed function, read as it is.
+    assignment = None if in_sample else np.asarray(nuisance.folds.assignment)
 
     def add(
         name: str,
@@ -1322,23 +2046,24 @@ def members(
         omission: str | None,
     ) -> None:
         specs.append(
-            (
-                (
-                    name,
-                    mechanism,
-                    level,
-                    role,
-                    np.asarray(indicator, dtype=float)[rows],
-                    np.asarray(score, dtype=float)[rows],
-                    weights[rows],
-                    None if cluster is None else np.asarray(cluster)[rows],
-                ),
-                {
-                    "bound": bound,
-                    "clipped": np.asarray(clipped, dtype=bool)[rows],
-                    "omission": omission,
-                    "floor": floor,
-                },
+            functools.partial(
+                member,
+                name,
+                mechanism,
+                level,
+                role,
+                np.asarray(indicator, dtype=float)[rows],
+                np.asarray(score, dtype=float)[rows],
+                weights[rows],
+                None if cluster is None else np.asarray(cluster)[rows],
+                bound=bound,
+                clipped=np.asarray(clipped, dtype=bool)[rows],
+                omission=omission,
+                floor=floor,
+                fold=None if assignment is None or role == "declared" else assignment[rows],
+                replicates=None if replicates is None else replicates.subset(rows),
+                two_phase=None if state is None else _phase_two_design(result, state, name, rows),
+                case_control=None if case_control is None else case_control.subset(rows),
             )
         )
 
@@ -1441,15 +2166,179 @@ def members(
             fitted,
         )
 
-    # The label-free pass fixes the family and the work count before any statistic or draw.
-    eligible = [member(*args, **options, statistics=False) for args, options in specs]
+    return assemble(
+        result,
+        specs,
+        omissions,
+        slopes=slopes,
+        weights=weights,
+        clustered=cluster is not None and replicates is None,
+        replicated=replicates is not None,
+        two_phase=state is not None,
+        case_control=None if case_control is None else case_control.method,
+        in_sample=in_sample,
+        n_repeats=result.n_repeats,
+        floor=floor,
+        seed=seed,
+        draws=draws,
+        statistics=statistics,
+        backend=data.backend,
+    )
+
+
+def _case_control_design(data: Any, record: Any) -> CaseControlDesign:
+    """The case-control design of a fit's rows, at :data:`_CASE_CONTROL_METHOD`."""
+    matched = record.design == "matched"
+    return CaseControlDesign(
+        case=np.asarray(data.outcome, dtype=float) == 1.0,
+        sets=np.asarray(data.cluster, dtype=np.int64) if matched else None,
+        prevalence=None if matched else float(record.prevalence),
+        prevalence_se=0.0 if matched else float(record.prevalence_se),
+        method=_CASE_CONTROL_METHOD,
+    )
+
+
+def _phase_two_design(result: Any, state: Any, name: str, rows: BoolArray) -> PhaseTwoDesign:
+    """The two-phase design of a member read on the cohort rows ``rows``.
+
+    Its augmentation regresses each column of the member's per-row moments on the phase-one
+    columns with the fit's ``phase_one_learner``, cross-fitted on the cohort's folds among
+    the phase-two rows not sampled with certainty, as the estimator fits :math:`G_n`. The
+    learner's seed is fixed by the member's name, so a reading is reproducible.
+    """
+    from ..estimators._nuisance import cross_fit_predictions
+    from ..learners.super_learner import resolve_learner
+
+    record = result.data.two_phase
+    estimator = result.estimator
+    index = np.flatnonzero(rows)
+    n = int(rows.size)
+    phase_two = np.asarray(state.phase_two, dtype=bool)
+    fit_mask = phase_two & ~np.asarray(state.certain, dtype=bool) & rows
+    folds = result.nuisance.folds
+    seed = zlib.crc32(name.encode("utf-8"))
+
+    def augment(target: FloatArray) -> FloatArray:
+        out = np.zeros((n, target.shape[1]))
+        if not fit_mask.any():
+            return out[index]
+        learner = resolve_learner(
+            estimator.phase_one_learner,
+            task="regression",
+            n_folds=estimator.learner_folds,
+            random_state=seed,
+        )
+        for column in range(target.shape[1]):
+            full = np.zeros(n)
+            full[index] = target[:, column]
+            predictions, _ = cross_fit_predictions(
+                learner,
+                record.phase_one,
+                full,
+                np.ones(n),
+                folds,
+                task="regression",
+                predict_designs={"g": record.phase_one},
+                fit_mask=fit_mask,
+                n_jobs=estimator.n_jobs,
+                units=np.arange(n, dtype=np.int64),
+            )
+            out[:, column] = predictions["g"]
+        return out[index]
+
+    return PhaseTwoDesign(
+        phase_two=phase_two[index],
+        user=np.asarray(record.user_weights, dtype=float)[index],
+        sampling=np.asarray(state.sampling, dtype=float)[index],
+        augment=augment,
+    )
+
+
+def assemble(
+    result: Any,
+    specs: Sequence[Spec],
+    omissions: Sequence[str],
+    *,
+    slopes: int,
+    weights: FloatArray,
+    clustered: bool,
+    in_sample: bool,
+    n_repeats: int,
+    floor: float,
+    seed: int | None,
+    draws: int | None,
+    statistics: bool,
+    backend: Any,
+    seed_root: int | None = None,
+    notes: Sequence[str] = (),
+    balance_tables: bool = True,
+    replicated: bool = False,
+    two_phase: bool = False,
+    case_control: Literal["bootstrap", "sandwich"] | None = None,
+) -> InverseWeightCalibration:
+    """Test ``specs`` in one family with ``slopes`` slope tests.
+
+    The label-free pass fixes the family size and the work count before any statistic or
+    draw, so the family is the same whatever the labels say.
+
+    Parameters
+    ----------
+    result : Any
+        The fit, read for its seed and for :func:`_cannot_show`.
+    specs : sequence of Spec
+        Each member's build, which takes the family's keywords.
+    omissions : sequence of str
+        Mechanisms with no member, and why.
+    slopes : int
+        The calibration slopes that share the family.
+    weights : ndarray
+        The fit's row weights, which :func:`_cannot_show` reads.
+    clustered : bool
+        Whether the members carry clusters.
+    in_sample : bool
+        Whether the scores are read on the rows they were fitted to.
+    n_repeats : int
+        The fit's cross-fitting draws.
+    floor : float
+        The expected-count floor of the groups.
+    seed : int or None
+        An explicit seed for the redraws.
+    draws : int or None
+        ``draws=`` of :func:`inverse_weight_calibration`.
+    statistics : bool
+        ``False`` builds the eligibility only.
+    backend : Any
+        The data backend the reading records.
+    seed_root : int or None
+        The fit's own seed, used when ``seed`` is ``None`` for a fit that keeps it outside
+        :func:`~cleverly.utils.random.resolve_assessment_seed`'s reach.
+    notes : sequence of str
+        Sentences the reading adds to what it cannot show.
+    balance_tables : bool
+        Whether the fit's balance tables take ``functions=``; without them the last general
+        sentence names no keyword (:data:`IW_LEARNED_NO_TABLE`).
+    replicated : bool
+        Whether the members carry a replicate-weight design (:func:`draw_plan`).
+    two_phase : bool
+        Whether the members carry a two-phase design (:func:`draw_plan`).
+    case_control : {"bootstrap", "sandwich"} or None
+        The method of the members' case-control design (:func:`draw_plan`), or ``None``.
+
+    Returns
+    -------
+    InverseWeightCalibration
+        The reading.
+    """
+    from ..utils.random import resolve_assessment_seed
+    from .nuisance import CALIBRATION_FAMILY_ALPHA
+
+    eligible = [build(statistics=False) for build in specs]
     family = slopes + sum(test.tested for test in eligible)
-    clustered = cluster is not None
     work_rows = (
         0
-        if clustered
+        if clustered or replicated or two_phase
         else sum(
-            sum(group.n for group in test.groups)
+            test.work if test.work is not None else sum(group.n for group in test.groups)
             for test in eligible
             if test.groups and test.omission != IW_FEW_CLUSTERS
         )
@@ -1458,42 +2347,54 @@ def members(
     chosen: int | None = None
     root: int | None = None
     if statistics:
-        reference, chosen = draw_plan(family, work_rows, draws, clustered=clustered)
-        if reference == "redraw" and work_rows > 0:
-            root = resolve_assessment_seed(result, seed)
-        tests = tuple(
-            member(
-                *args,
-                **options,
-                family=family,
-                draws=draws,
-                seed=root,
-                work_rows=work_rows,
+        reference, chosen = draw_plan(
+            family,
+            work_rows,
+            draws,
+            clustered=clustered,
+            replicated=replicated,
+            two_phase=two_phase,
+            case_control=case_control,
+        )
+        if reference in ("redraw", "case_control_bootstrap") and work_rows > 0:
+            root = (
+                int(seed_root)
+                if seed is None and seed_root is not None
+                else resolve_assessment_seed(result, seed)
             )
-            for args, options in specs
+        tests = tuple(
+            build(family=family, draws=draws, seed=root, work_rows=work_rows) for build in specs
         )
     else:
         tests = tuple(eligible)
     return InverseWeightCalibration(
         tests=tests,
         omissions=tuple(omissions),
-        n_repeats=result.n_repeats,
+        n_repeats=n_repeats,
         reported_repeat=REPORTED_DRAW,
         evaluation="in_sample" if in_sample else "out_of_fold",
         floor=float(floor),
-        cannot_show=_cannot_show(
-            result,
-            tests,
-            weights,
-            reference,
-            forced_seconds(family, work_rows) if reference == "chi_square_large" else None,
+        cannot_show=(
+            *(
+                sentence
+                if balance_tables or sentence != _IW_CANNOT_SHOW[-1]
+                else IW_LEARNED_NO_TABLE
+                for sentence in _cannot_show(
+                    result,
+                    tests,
+                    weights,
+                    reference,
+                    forced_seconds(family, work_rows) if reference == "chi_square_large" else None,
+                )
+            ),
+            *notes,
         ),
         family_size=family,
         alpha=CALIBRATION_FAMILY_ALPHA,
         reference=reference,
-        draws=chosen if reference == "redraw" else None,
+        draws=chosen if reference in ("redraw", "case_control_bootstrap") else None,
         seed=root,
-        backend=data.backend,
+        backend=backend,
     )
 
 
@@ -1506,11 +2407,16 @@ def _cannot_show(
 ) -> tuple[str, ...]:
     extra = []
     estimator = getattr(result, "estimator", None)
-    if result.fitted_method == "drtmle" and "Q" in tuple(getattr(estimator, "guard", ())):
+    if getattr(result, "fitted_method", None) == "drtmle" and "Q" in tuple(
+        getattr(estimator, "guard", ())
+    ):
         extra.append(IW_DRTMLE)
     if any(test.clipped_share > 0.0 for test in tests):
         extra.append(IW_CLIPPED)
-    if weights.size and not np.allclose(weights, weights[0]):
+    # A case-control reading's variance is its design's, not the null variance the sentence
+    # qualifies.
+    case_control = reference in ("case_control_bootstrap", "case_control_sandwich")
+    if weights.size and not np.allclose(weights, weights[0]) and not case_control:
         extra.append(IW_WEIGHTED)
     return (*iw_cannot_show((reference,), seconds=seconds), *extra)
 
@@ -1530,9 +2436,14 @@ def inverse_weight_calibration(
     node), each node's censoring and competing factors, and per regimen the increments of the
     cumulative inverse weight in groups of the weight they can reach. On a blip projection they
     are each node fit's members, named by the node, and the pre-node retention's factors and
-    their running product. The members share one Bonferroni family with the calibration slopes
-    of :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models` (of the node fits on a
-    blip projection). A member is a finding or nothing: ``passed`` is ``False`` or ``None``.
+    their running product. On a conditional effect curve they are the producing fit's (the
+    projection TMLE, or an EP curve's nuisance fit). On an augmented trial they are the
+    treatment probability's two arms and the outcome's missingness probability at the row's
+    own trial membership and arm, which is everything its estimator divides by. The members
+    share one Bonferroni family with the calibration slopes of
+    :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models` (of the node fits on a
+    blip projection; of the calibration check on an augmented trial). A member is a finding
+    or nothing: ``passed`` is ``False`` or ``None``.
 
     On independent rows the p-value is ``(1 + k)/(B + 1)`` over ``B`` redraws of each level's
     indicator from the score, exact for a declared mechanism; on an out-of-fold learned score
@@ -1544,11 +2455,12 @@ def inverse_weight_calibration(
 
     Parameters
     ----------
-    result : TMLEResult, LongitudinalResult or BlipProjectionResult
+    result : TMLEResult, LongitudinalResult, BlipProjectionResult, AdaptiveTMLEResult or Any
         A point fit of ``TMLE``, ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment, a
         longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``, ``SurvivalDRTMLE``, an analytic
         ``RieszLTMLE`` or ``SurvivalCTMLE`` (whose collaborative members print numbers
-        only), or a blip projection.
+        only), a blip projection, an augmented trial, or a conditional effect curve that
+        keeps its producing fit.
     random_state : int or None, default=None
         The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an unseeded
         fit; the seed used is recorded in ``seed``. On a seeded fit the default call reads the
@@ -1569,7 +2481,8 @@ def inverse_weight_calibration(
     Raises
     ------
     CapabilityError
-        On a fit the tools do not read: a non-TMLE estimator, a later family (Part C), a
+        On a fit the tools do not read: a non-TMLE estimator, an exposure ranking (read each
+        kept fit instead), an effect-modification curve that keeps no producing fit, a
         sampling or replicate-weight design, a continuous point treatment, or a direct
         ``riesz_tmle`` fit. The record names the reason and an alternative.
     ValueError
@@ -1598,15 +2511,27 @@ def inverse_weight_calibration(
     >>> reading.passed is True
     False
     """
-    from .._trial_family import refuse_augmented_trial
     from ._weight_refusals import weight_tools_refusal
     from .nuisance import _nuisance_diagnostics
 
-    # Every public entry point refuses an adaptive trial fit first, as nuisance_diagnostics does.
-    refuse_augmented_trial(result, "inverse_weight_calibration", "report")
-    refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
+    refusal = weight_tools_refusal(result, "inverse_weight_calibration()", design_forms=True)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    if str(getattr(result, "assessment_family", "point")) in (
+        "augmented_trial",
+        "mediation",
+        "continuous_survival",
+        "continuous_longitudinal",
+    ):
+        from ._weight_families import family_weight_reading
+
+        return family_weight_reading(result, seed=random_state, draws=draws)
+    if str(getattr(result, "assessment_family", "point")) == "effect_modification":
+        from ._learner_families import curve_route
+
+        route = curve_route(result)
+        assert route is not None
+        return inverse_weight_calibration(route[0], random_state=random_state, draws=draws)
     if str(getattr(result, "assessment_family", "point")) == "longitudinal":
         from ._weight_longitudinal import attach_longitudinal_weights
         from .longitudinal import _longitudinal_nuisances

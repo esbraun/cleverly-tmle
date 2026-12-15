@@ -51,6 +51,7 @@ from cleverly.sensitivity.evalue import (
     _EValueRefusal,
     evalue_from_rr,
 )
+from cleverly.sensitivity.positivity import refits_reduced_regressions
 from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import (
     DESCRIPTIVE_SENTENCE,
@@ -439,7 +440,9 @@ class TestTheDerivedRatioOnEveryMethod:
         assert report.bias_factor == "single"
         row = source.sensitivity.capability("evalue")
         assert row.available
-        assert row.execution == "retarget"
+        # A guarded DR-TMLE or AdaptiveIPTW ratio refits its reduced regressions (X178-F2).
+        refits = refits_reduced_regressions(source)
+        assert row.execution == ("refit" if refits else "retarget")
 
     @pytest.mark.parametrize("method", sorted(set(METHODS) - set(WITH_INFERENCE)))
     def test_a_point_only_path_refuses_on_inference(self, method: str) -> None:

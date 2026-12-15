@@ -201,7 +201,7 @@ class OutcomeGLM(BaseEstimator, ClassifierMixin):
         self.arms = arms
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> OutcomeGLM:
-        self.model_ = LogisticRegression(penalty=None, max_iter=10_000, tol=1e-10).fit(
+        self.model_ = LogisticRegression(C=np.inf, max_iter=10_000, tol=1e-10).fit(
             law.outcome_features(design, self.kind, self.arms), target, sample_weight=sample_weight
         )
         self.classes_ = self.model_.classes_
@@ -222,7 +222,7 @@ class MechanismGLM(BaseEstimator, ClassifierMixin):
         self.kind = kind
 
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> MechanismGLM:
-        self.model_ = LogisticRegression(penalty=None, max_iter=10_000, tol=1e-10).fit(
+        self.model_ = LogisticRegression(C=np.inf, max_iter=10_000, tol=1e-10).fit(
             law.treatment_features(design, self.kind), target, sample_weight=sample_weight
         )
         self.classes_ = self.model_.classes_

@@ -67,7 +67,7 @@ class TestTheFits:
             ], report
             assert estimator.cv_evaluation is evaluated
             assert estimator.n_folds == base.N_FOLDS and estimator.g_bounds == "auto"
-            assert estimator.targeting_scheme == "pooled" and estimator.simultaneous
+            assert estimator.targeting_scheme == "pooled" and estimator.simultaneous is None
             assert estimator.random_state == 5
 
     def test_each_report_reports_the_five_parameters_on_one_partition(self) -> None:

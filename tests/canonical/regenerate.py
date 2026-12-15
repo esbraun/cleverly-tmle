@@ -1653,6 +1653,23 @@ def _reference_only_phase(
     phase.paths = {
         name: scratch / name for name in ("truth.csv", "reference-results.csv", _SUBJECT_PLUGINS)
     }
+    _attach_reference_inputs(study, record, arguments, scratch, phase)
+    return phase
+
+
+def _attach_reference_inputs(
+    study: ModuleType,
+    record: StudyRecord,
+    arguments: argparse.Namespace,
+    scratch: Path,
+    phase: _Phase,
+) -> None:
+    """Set ``phase.scenario_inputs``: the paired prefix re-drawn per scenario (M6).
+
+    Reused from the scratch when a finished write of the same paired keys and reference
+    environment is there; otherwise :func:`write_reference_inputs` draws them and the stamp
+    records what it wrote.
+    """
     stamp = scratch / _REFERENCE_INPUTS
     keys = [list(key) for key in _paired_keys(record, arguments.n)]
     environment = reference_environment(study)
@@ -1681,7 +1698,7 @@ def _reference_only_phase(
             print(f"reusing the reference inputs in {scratch}", flush=True)
             RUN_NOTES.append(f"resumed from {scratch}, reused the reference inputs")
             phase.scenario_inputs = scenarios
-            return phase
+            return
         stamp.unlink()
     inputs = write_reference_inputs(study, record, arguments.n, scratch, jobs=arguments.jobs)
     stamp.write_text(
@@ -1699,7 +1716,31 @@ def _reference_only_phase(
         newline="\n",
     )
     phase.scenario_inputs = dict(inputs.scenarios)
-    return phase
+
+
+def _full_run_reference_inputs(
+    study: ModuleType,
+    record: StudyRecord,
+    arguments: argparse.Namespace,
+    scratch: Path,
+    phase: _Phase,
+) -> None:
+    """Give a full run's reference the per-scenario inputs a reference-only run would draw.
+
+    A study with a ``reference_sample`` hook whose ``draw_and_fit`` hands over no samples
+    pairs its comparator on inputs re-drawn by that hook, as the reference-only run does.
+    Without them the single-sample path looked for a ``samples.csv.gz`` the Python phase never
+    wrote (X151 regen, local ``two_phase_tmle``).  A study whose fit does hand over samples
+    keeps its single-sample reference unchanged.
+    """
+    if not hasattr(study, "reference_sample") or phase.paths["samples.csv.gz"].exists():
+        return
+    if phase.paths[_SUBJECT_PLUGINS].exists():
+        raise RuntimeError(
+            f"{record.slug}: the Python phase wrote subject plug-ins but no samples; the "
+            "re-drawn reference inputs would overwrite those plug-ins"
+        )
+    _attach_reference_inputs(study, record, arguments, scratch, phase)
 
 
 def parity_inputs(phase: _Phase) -> pd.DataFrame:
@@ -2280,7 +2321,7 @@ def _subject_directory(arguments: argparse.Namespace, here: Path) -> Path:
 
 
 #: Top-level manifest records a reference-only run carries from the committed manifest.
-CARRIED_MANIFEST_KEYS = ("generation_mode", "composite")
+CARRIED_MANIFEST_KEYS = ("generation_mode", "composite", "composite_history")
 
 
 def _committed_subject_provenance(here: Path) -> dict[str, Any]:
@@ -2411,6 +2452,7 @@ def main(
         replicates=arguments.replicates,
         n=arguments.n,
         scenario_n=_declared_sizes(base, arguments.n),
+        reference_replicates=_prefix_at(base, arguments.replicates),
     )
     key = run_key(declared, reference_environment(study))
     cache = getattr(arguments, "cache", None)
@@ -2448,6 +2490,15 @@ def main(
             cleanup(context)
 
 
+def _prefix_at(record: StudyRecord, replicates: int) -> dict[str, int]:
+    """The declared paired prefixes, each cut to a run of ``replicates`` replicates.
+
+    A run below the declared count (a smoke) pairs no more replicates than it fits; the
+    declared run keeps every prefix as declared, which is never above its count.
+    """
+    return {name: min(count, replicates) for name, count in record.reference_replicates.items()}
+
+
 def _regenerate(
     study: ModuleType,
     properties: ModuleType,
@@ -2468,6 +2519,7 @@ def _regenerate(
         replicates=arguments.replicates,
         n=arguments.n,
         scenario_n=_declared_sizes(base, arguments.n),
+        reference_replicates=_prefix_at(base, arguments.replicates),
         artifacts=out,
     )
     skip_reference = getattr(arguments, "skip_reference", False)
@@ -2511,6 +2563,8 @@ def _regenerate(
         phase = _committed_subject(study, arguments, here)
     else:
         phase = _python_phase(study, arguments, scratch)
+        if reference is not None and not skip_reference:
+            _full_run_reference_inputs(study, record, arguments, scratch, phase)
     rows = phase.rows
     declared_counts: dict[str, int] = {}
     if reference is not None:

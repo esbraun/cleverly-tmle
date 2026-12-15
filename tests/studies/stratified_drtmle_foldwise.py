@@ -118,7 +118,7 @@ EXPECTED_FINITE_SAMPLE = ("ey[1][V=2]",)
 #: The rows the primary budget is sized over.
 SIZED_ESTIMANDS = tuple(name for name in ESTIMANDS if name not in EXPECTED_FINITE_SAMPLE)
 #: ``ey[1][V=2]``'s coverage in ``canonical-stratified-drtmle``'s ``performance-tests.csv``
-#: (pooled, n = 2,000, R = 800), the reading a fold-wise red row must be consistent with.
+#: at declaration (ac93764f54, pooled, n = 2,000, R = 800), before the X151 regeneration.
 POOLED_SMALL_STRATUM_COVERAGE = 0.9
 #: ``ey[1][V=2]``'s predictive pass at the 8,000 ceiling and at the declared budget, under the
 #: rule's planning draws (:func:`small_stratum_pass`).

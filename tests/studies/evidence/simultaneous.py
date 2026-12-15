@@ -292,21 +292,27 @@ def _band_reading(
 
 
 def _pointwise_reading(
-    estimates: Mapping[str, Any], truth: Mapping[str, float]
+    estimates: Mapping[str, Any], truth: Mapping[str, float], critical: float
 ) -> tuple[float, bool]:
     """``(statistic, covered)`` of the pointwise intervals, the statistic on their scales.
 
     An estimate whose plug-in interval is not reported (a constant arm cell, or an estimate on
-    its bound) has no interval to cover the truth, so the row counts as a miss with an
-    infinite statistic.
+    its bound) has no interval to cover the truth, so the row counts as a miss with the
+    refused-band sentinel ``critical + REFUSED_MARGIN``: a finite statistic above the
+    pointwise ``critical``, as a refused band's row records, so the replicate is a miss and
+    not a lost replicate.
     """
     if any(
         not all(math.isfinite(limit) for limit in estimate.plugin_interval)
         for estimate in estimates.values()
     ):
-        return math.inf, False
+        return float(critical) + REFUSED_MARGIN, False
     statistic = max(
-        standardized_deviation(estimate, truth[name], pointwise_scale(estimate))
+        _normal_equivalent(
+            estimate,
+            standardized_deviation(estimate, truth[name], pointwise_scale(estimate)),
+            pointwise_scale(estimate),
+        )
         for name, estimate in estimates.items()
     )
     covered = all(
@@ -314,6 +320,27 @@ def _pointwise_reading(
         for name, estimate in estimates.items()
     )
     return float(statistic), bool(covered)
+
+
+def _normal_equivalent(estimate: Any, statistic: float, scale: str) -> float:
+    """``statistic`` on the normal scale of the pointwise critical value.
+
+    A symmetric pointwise interval that reads a Student t (a :attr:`curve_t_reference`, a
+    cluster reference, or the df cap of an arm leverage correction) holds the truth exactly when
+    ``statistic <= t_df``, not ``z``.  The control rows compare against ``z``, so the statistic
+    is mapped through its own t tail, ``Phi^-1(1 - T_df(-statistic))``: inside ``z`` exactly
+    when inside ``t_df``.  The df is the one the package's own test of that interval reads.
+    ``"mover"`` and ``"skew_t"`` already return the inverted statistic and pass unchanged.
+    """
+    from scipy.stats import norm
+    from scipy.stats import t as student_t
+
+    if scale in {"mover", "skew_t"} or not math.isfinite(statistic):
+        return statistic
+    df = estimate._test_df() if scale in {"identity", "log"} else estimate._curve_df()
+    if df is None or not math.isfinite(df):
+        return statistic
+    return float(norm.isf(student_t.sf(statistic, df)))
 
 
 def refused_scale(result: Any, estimates: Mapping[str, Any]) -> str | None:
@@ -467,7 +494,7 @@ def joint_coverage_rows(
             )
         band_statistic, band_critical, band = _band_reading(bands, estimates, truth)
     _observe(label, result, estimates, bands, refused)
-    point_statistic, pointwise = _pointwise_reading(estimates, truth)
+    point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     band_cell, control_cell = joint_cells(label)
     return [
         _judged_row(
@@ -665,7 +692,7 @@ def scale_coverage_rows(
             f"the {label} identity control's critical value {identity_reading[1]!r} is not "
             f"the band's {band_reading[1]!r}"
         )
-    point_statistic, pointwise = _pointwise_reading(estimates, truth)
+    point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     band_cell, control_cell = joint_cells(label)
     readings: list[tuple[str, str, float, float, bool]] = [
         (band_cell, "positive", *band_reading),
@@ -975,7 +1002,8 @@ def t_band_rows(
     Raises
     ------
     AssertionError
-        If the fit reported no band and did not refuse one, the rebuilt band's ``c`` differs
+        If the fit reported no band and neither refused it nor skipped it over a constant arm
+        cell the study also finds (:func:`skipped_band_members`), the rebuilt band's ``c`` differs
         from the fit's, the package df differs from the study's, the expansion gate fails, or
         a row's coverage indicator is not its statistic inside its critical value.
     """
@@ -985,7 +1013,7 @@ def t_band_rows(
     fitted = result.simultaneous
     refused = refused_scale(result, estimates)
     band_cell, reference_cell, control_cell = t_cells(label)
-    point_statistic, pointwise = _pointwise_reading(estimates, truth)
+    point_statistic, pointwise = _pointwise_reading(estimates, truth, pointwise_critical)
     readings: list[tuple[str, str, float, float, bool]] = []
     record: dict[str, Any] = {
         "label": label,
@@ -993,9 +1021,15 @@ def t_band_rows(
         "refused": refused is not None,
         "constant_cells": ";".join(constant_cells),
     }
+    skipped = skipped_band_members(result, estimates)
     if fitted is None:
-        if refused is None:
+        if refused is None and not skipped:
             raise AssertionError(f"the {label} fit reported no simultaneous band")
+        if skipped and not constant_cells:
+            raise AssertionError(
+                f"the {label} fit skipped its band over the constant arm cells {list(skipped)}, "
+                "which the study's copy does not find"
+            )
         critical = refused_critical_value(result, estimates)
         sentinel = (critical + REFUSED_MARGIN, critical, False)
         readings += [

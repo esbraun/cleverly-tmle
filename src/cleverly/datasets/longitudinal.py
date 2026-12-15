@@ -26,6 +26,7 @@ import numpy as np
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import as_frame, column_array, frame_from_dict
+from ._checks import check_cluster_size, check_nodes, check_probability, check_size
 
 __all__ = [
     "REPEATED_RULE_LABEL",
@@ -181,7 +182,8 @@ def longitudinal_truth(a1: float, a2: float, nodes: int = 48) -> float:
     dimension evaluates it to well under ``1e-10``, which is what makes it usable as a
     *truth* in a coverage study rather than as a second estimate.
     """
-    return _quadrature(a1, a2, nodes)
+    check_probability(a1=a1, a2=a2)
+    return _quadrature(a1, a2, check_nodes(nodes))
 
 
 def longitudinal_rule_truth(
@@ -223,6 +225,9 @@ def longitudinal_rule_truth(
     ``tests/discrete_law_longitudinal.py`` carries the first-node case instead, where it
     is checked against a Gateaux derivative rather than an integral.
     """
+    check_probability(a1=a1)
+    check_nodes(nodes)
+    check_nodes(panel, "panel")
     points, weights = np.polynomial.hermite_e.hermegauss(nodes)
     weights = weights / np.sqrt(2.0 * np.pi)
     w1 = points.reshape(-1, 1, 1)
@@ -375,6 +380,8 @@ def make_longitudinal(
     >>> round(truth["ate_regimen[always vs never]"], 3)
     0.362
     """
+    n = check_size(n)
+    cluster_size = check_cluster_size(cluster_size)
     rng = np.random.default_rng(seed)
     w1 = rng.standard_normal(n)
     w2 = rng.standard_normal(n)
@@ -458,7 +465,7 @@ def make_longitudinal_weighted(
     ``n`` is the number of units drawn *before* selection, so the returned frame has about
     ``(pi_low + pi_high) / 2 * n`` rows.  Returned rather than resampled to a fixed size
     because the retained count is part of the experiment: forcing it would condition on
-    something the design did not.
+    something the design did not.  The count is random, and at a tiny ``n`` it can be zero.
 
     Parameters
     ----------
@@ -476,6 +483,7 @@ def make_longitudinal_weighted(
     truth : dict of str to float
         The population regimen means, which the weights recover.
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     frame, truth = make_longitudinal(n=n, seed=rng, backend=backend)
     low, high = WEIGHTED_SELECTION_PROBABILITIES
@@ -560,7 +568,8 @@ def survival_truth(a1: float, a2: float, horizon: int, nodes: int = 48) -> float
     returns the wrong number, and every coverage assertion built on it inherits the
     error.
     """
-    points, weights = np.polynomial.hermite_e.hermegauss(nodes)
+    check_probability(a1=a1, a2=a2)
+    points, weights = np.polynomial.hermite_e.hermegauss(check_nodes(nodes))
     weights = weights / np.sqrt(2.0 * np.pi)
     w1 = points.reshape(-1, 1, 1)
     w2 = points.reshape(1, -1, 1)
@@ -623,6 +632,8 @@ def make_longitudinal_survival(
     truth : dict of str to float
         Cumulative incidence by regimen and horizon, under a fit's own labels.
     """
+    n = check_size(n)
+    cluster_size = check_cluster_size(cluster_size)
     rng = np.random.default_rng(seed)
     w1 = rng.standard_normal(n)
     w2 = rng.standard_normal(n)
@@ -757,8 +768,9 @@ def competing_truth(a1: float, a2: float, cause: str, horizon: int, nodes: int =
         raise ValueError(f"cause must be 'relapse' or 'death'; got {cause!r}")
     if horizon not in (1, 2):
         raise ValueError(f"horizon must be 1 or 2; got {horizon}")
+    check_probability(a1=a1, a2=a2)
 
-    points, weights = np.polynomial.hermite_e.hermegauss(nodes)
+    points, weights = np.polynomial.hermite_e.hermegauss(check_nodes(nodes))
     weights = weights / np.sqrt(2.0 * np.pi)
     w1 = points.reshape(-1, 1, 1)
     w2 = points.reshape(1, -1, 1)
@@ -859,6 +871,9 @@ def competing_rule_truth(
         raise ValueError(f"cause must be 'relapse' or 'death'; got {cause!r}")
     if horizon not in (1, 2):
         raise ValueError(f"horizon must be 1 or 2; got {horizon}")
+    check_probability(a1=a1)
+    check_nodes(nodes)
+    check_nodes(panel, "panel")
     if horizon == 1:
         return competing_truth(a1, a1, cause, 1, nodes)
 
@@ -934,6 +949,7 @@ def make_longitudinal_competing(
     truth : dict of str to float
         Cause-specific cumulative incidence by regimen, cause, and horizon.
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w1 = rng.standard_normal(n)
     w2 = rng.standard_normal(n)
@@ -1209,6 +1225,7 @@ def make_longitudinal_repeated(
         Outcome means by plan and horizon, and contrasts against ``never``, under a fit's own
         labels.
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w = rng.integers(0, len(_REPEATED_W), size=n).astype(float)
     payload: dict[str, FloatArray] = {"W": w}

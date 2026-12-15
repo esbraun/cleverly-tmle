@@ -190,7 +190,8 @@ intended.
 A `K`-level arm enters a design matrix as `K - 1` drop-first indicators, through the shared
 `data.validate.arm_indicators`. At `K = 2` that rule is the single 0/1 code column itself, which is
 what delivers the bit-for-bit guarantee above rather than a separate compatibility branch. Both
-`CausalData.treatment_block` and `LongitudinalData.history_design` call it, so a design that
+`CausalData.treatment_block` and `LongitudinalData.history_design` (with its row form
+`history_rows`) call it, so a design that
 conditions on an arm is coded the same way wherever it is built, and a longitudinal node's block is
 sized by *that node's* level count rather than by a panel-wide one. One ordinal column is not an
 acceptable simplification: it constrains any learner linear in its design to an ordered response in
@@ -549,6 +550,12 @@ invariant above states that rule for every saved object.
 that operation must then declare itself non-deterministic from a saved result rather than entering
 the persistent cache silently.
 
+A key is exact or the answer is not filed (`_assessment_cache.exact_key`): an argument keys by its
+content, never by a `repr` that can elide it, and a function or class keys by an importable name
+outside `__main__`. A returned answer is a copy of the filed one, sharing only the fit's own
+objects (fitted learners, estimators, data containers and results), so editing its values never
+reaches the filed answer.
+
 The cache (`AssessmentCache`) keeps every answer unless its `max_bytes` budget is set. Under a
 budget it may drop only an answer it can recompute bit for bit: a request whose resolved row is a
 `summarize` or `retarget` declared deterministic from saved artifacts, `validate`,
@@ -633,7 +640,8 @@ that the call refuses reads `unavailable`.
 An ambiguous default estimand is a deferral on both facades. Several operations default to
 `estimand="ate"` and answer for one parameter. A fit that reports several eligible parameters and
 no bare `ate` leaves that choice to the caller. A fit that reports no eligible parameter stays
-`unavailable`, because no argument makes a missing derivation run. `marginal_bounds()` defaults to `None`, which it resolves to the fit's reported parameter, and defers on the same rule. It can bound an arm parameter the fit did not report, so a fit with no eligible reported parameter defers rather than reads `unavailable`.
+`unavailable`, because no argument makes a missing derivation run. `tipping_gamma()` defaults to
+`None` and resolves it inside the call by the same rule. `marginal_bounds()` defaults to `None`, which it resolves to the fit's reported parameter, and defers on the same rule. It can bound an arm parameter the fit did not report, so a fit with no eligible reported parameter defers rather than reads `unavailable`.
 
 One eligible parameter is the case each facade answers for itself. A facade that substitutes that
 name runs the row under it. A facade that substitutes nothing defers the row, because the
@@ -684,6 +692,20 @@ No gate runs at the level of the run, and the run's `replayability` is a summary
 reads. Anything that reads a run's fits refuses a `keep_fits=False` run with
 `KEEP_FITS_REFUSAL`, the record that `result.fits` raises. A plot that draws one fit's nuisance
 models redirects to `result.fits[candidate]`.
+
+A ranking keeps each candidate's fit without its covariate design, and `result.fits[candidate]`
+rebuilds the design from one shared covariate store on every read
+(`cleverly.exposure_ranking._KeptFits`). A composer therefore holds one candidate's fit at a time.
+It caches the records built once per ranking from each candidate's capability rows and the
+composed reports of each request, never a facade or a fit. It rebuilds each candidate at most
+twice per composed call, once to ask the gates and once to run, plus once more when `assess()`
+checks an arguments block, plus once per ranking for the records; a request already answered
+rebuilds nothing. No report that a candidate
+operation returns, and nothing filed in an assessment cache, may hold that candidate's fit or
+design. In `tests/unit/test_rank_exposures_retention.py`, a reference walk finds no design
+reachable from any kept fit or cache, a weak-reference count finds no design alive after a call
+or while its reports are held, and a design count bounds each composed call's rebuilds; each has
+a control that fails when a composer keeps its facades or runs operation by operation.
 
 A replay slot reads the checks that its call runs before any learner. The slot `refit_nuisances`
 reads `TMLE._refit_configuration_refusal`. That method runs `_configured_for_refit` and then
@@ -977,15 +999,20 @@ across arms and explicitly arm-specific assumptions.
 
 ## Parallelism and performance
 
-Nuisance fits are single-threaded by default so parallelism occurs across folds and learner
-candidates. Callers can change the process-level limit through the public learner controls. Do not
-add nested native threading without an end-to-end measurement and an oversubscription plan. Nested
-model parallelism oversubscribes small fits, and repeatedly constructing the thread-pool controller
-can itself be a material cost.
-*Reconsider when* a measured workload benefits from giving one model the machine; callers can
-already opt out with `set_thread_limit(None)`.
+The user sets both factors of a fit's concurrency: how many nuisance fits run at once (`n_jobs`)
+and the native threads each fit may use (`threads_per_fit`, a `thread_limit` block, or the process
+default of `set_thread_limit`, which starts from `CLEVERLY_THREAD_LIMIT`). The library assumes
+neither. `None` adds no limit of the library's own: a worker process keeps joblib's per-worker cap
+and a thread task gets the same share (`utils/parallel.py`), so the default never oversubscribes
+the machine. An estimator's `threads_per_fit=None` inherits the setting in force and never clears
+it. The default library's forests and cross-validated penalties fit at an integer setting and
+predict at their own `n_jobs`; a user's learner keeps its own thread arguments. Results are
+bitwise invariant across `n_jobs` only at an integer setting
+(`tests/unit/test_threads_per_fit.py`). Do not copy the parent's pool sizes into workers:
+`n_jobs` processes each at the machine's count oversubscribe it many times over.
 
-Concurrency is `outer × inner × threads-per-fit`; the third factor is pinned to one, and the split
+Concurrency is `outer × inner × threads-per-fit`. The test harness pins the third factor to one
+(`tests/__init__.py` sets `CLEVERLY_THREAD_LIMIT=1`), and the split
 of the first two belongs to the test tier. The fast tier consists of thousands of short tests, so
 xdist balances it and inner `n_jobs` remains one.
 

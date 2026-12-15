@@ -48,15 +48,15 @@ verdict.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `ate[low vs high]` | difference in counterfactual means, low versus high | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0021 to 0.0017 | 0.9550 | 1.0397 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `ate[medium vs high]` | difference in counterfactual means, medium versus high | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0024 to 0.0015 | 0.9583 | 1.0184 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `ey[high]` | counterfactual mean under treatment arm 'high' | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.000802 to 0.0021 | 0.9475 | 0.9880 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `ey[low]` | counterfactual mean under treatment arm 'low' | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.000978 to 0.0018 | 0.9583 | 1.0235 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `ey[medium]` | counterfactual mean under treatment arm 'medium' | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0011 to 0.0015 | 0.9642 | 1.0484 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `or[low vs high]` | marginal odds ratio, low versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0081 to 0.0076 | 0.9542 | 1.0384 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `or[medium vs high]` | marginal odds ratio, medium versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0085 to 0.0082 | 0.9567 | 1.0189 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `rr[low vs high]` | marginal risk ratio, low versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0046 to 0.0041 | 0.9517 | 1.0310 | pass |
-| three-arm binary-outcome law with shared cross-fitted nuisances | `rr[medium vs high]` | marginal risk ratio, medium versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0047 to 0.0037 | 0.9550 | 1.0042 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `ate[low vs high]` | difference in counterfactual means, low versus high | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0021 to 0.0017 | 0.9575 | 1.0421 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `ate[medium vs high]` | difference in counterfactual means, medium versus high | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0024 to 0.0015 | 0.9558 | 1.0210 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `ey[high]` | counterfactual mean under treatment arm 'high' | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.000802 to 0.0021 | 0.9475 | 0.9903 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `ey[low]` | counterfactual mean under treatment arm 'low' | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.000978 to 0.0018 | 0.9608 | 1.0251 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `ey[medium]` | counterfactual mean under treatment arm 'medium' | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0011 to 0.0015 | 0.9667 | 1.0509 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `or[low vs high]` | marginal odds ratio, low versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0081 to 0.0076 | 0.9550 | 1.0408 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `or[medium vs high]` | marginal odds ratio, medium versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0085 to 0.0082 | 0.9575 | 1.0214 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `rr[low vs high]` | marginal risk ratio, low versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0046 to 0.0041 | 0.9517 | 1.0334 | pass |
+| three-arm binary-outcome law with shared cross-fitted nuisances | `rr[medium vs high]` | marginal risk ratio, medium versus high, reported on the log scale | `cleverly` cross-fitted DR-TMLE with fold-wise reduced regressions | -0.0047 to 0.0037 | 0.9550 | 1.0066 | pass |
 <!-- /generated -->
 
 The accuracy table reads the primary rows at n = 2,000.
@@ -66,7 +66,7 @@ The accuracy table reads the primary rows at n = 2,000.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0021 to 0.0049, margin 0.0096, SE ratio 0.9786 | pass |
+| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0021 to 0.0049, margin 0.0096, SE ratio 0.9825 | pass |
 <!-- /generated -->
 
 The cell fits the medium-versus-high ATE under the shared `double_robustness` rule.
@@ -100,12 +100,12 @@ from the committed results and checked at the precision printed.
 | `subject_failures` | 0 | primary fits that failed |
 | `max_standardized_bias` | 0.0331 | largest absolute primary bias in empirical standard deviations |
 | `min_coverage` | 0.9475 | lowest primary coverage |
-| `min_se_ratio_ci_lower` | 0.9334 | lowest primary SE-ratio 99% lower endpoint |
-| `max_se_ratio_ci_upper` | 1.1028 | highest primary SE-ratio 99% upper endpoint |
+| `min_se_ratio_ci_lower` | 0.9355 | lowest primary SE-ratio 99% lower endpoint |
+| `max_se_ratio_ci_upper` | 1.1053 | highest primary SE-ratio 99% upper endpoint |
 | `performance[cleverly-drtmle-foldwise/multi_arm_binary_drtmle/ate[medium vs high]]:standardized_bias` | -0.0170 | primary medium-versus-high ATE bias in SD |
 | `properties[double_robustness/outcome_correct]:standardized_bias` | 0.0368 | `outcome_correct` cell bias in SD |
-| `properties[double_robustness/outcome_correct]:coverage` | 0.9400 | its coverage |
-| `properties[double_robustness/outcome_correct]:se_ratio` | 0.9786 | its SE ratio |
+| `properties[double_robustness/outcome_correct]:coverage` | 0.9487 | its coverage |
+| `properties[double_robustness/outcome_correct]:se_ratio` | 0.9825 | its SE ratio |
 | `properties[double_robustness/outcome_correct]:n` | 1000 | its sample size |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |

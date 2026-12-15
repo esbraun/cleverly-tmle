@@ -112,3 +112,63 @@ def test_the_guard_streams_whenever_the_whole_walk_does_not_fit() -> None:
     assert predicted == 60 <= budget / ALLOCATOR_MARGIN
     assert memory.resident(int(31 * ALLOCATOR_MARGIN)) == (4, 30)
     assert memory.resident(int(101 * ALLOCATOR_MARGIN)) == (None, 100)
+
+
+@pytest.mark.parametrize(
+    ("available", "streamed", "expected"),
+    [
+        (64 * 10**9, 10**6, 2 * 1024**3),
+        (10**9, 10**6, 0.75 * 10**9),
+        (None, 10**6, 2 * 1024**3),
+        (64 * 10**9, 3 * 1024**3, 3 * 1024**3),
+    ],
+)
+def test_the_default_cache_is_capped_but_never_below_the_streamed_peak(
+    monkeypatch: pytest.MonkeyPatch, available: int | None, streamed: int, expected: float
+) -> None:
+    """X171-F6: the default budget is ``max(streamed, min(0.75 x available, 2 GiB))``.
+
+    Mutation controls: without the ``min`` the 64 GB case gives 48 GB; without the ``max`` the
+    last case falls under the streamed peak; with no reported memory the cache is the ceiling,
+    not the whole walk. An explicit budget is kept as given.
+    """
+    from cleverly.survival import _memory
+
+    monkeypatch.setattr(_memory, "available_memory", lambda: available)
+    assert _memory.default_budget(None, streamed) == pytest.approx(expected)
+    assert _memory.default_budget(123, streamed) == 123.0
+    memory = _memory.LongitudinalMemory(
+        streamed=10, whole=4 * 1024**3, kept_block=2**20, blocks=10**4
+    )
+    kept, predicted = memory.resident(None)
+    assert kept is not None
+    assert predicted <= max(expected, 10) / _memory.ALLOCATOR_MARGIN + 2**20
+
+
+def test_both_engines_read_the_default_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """X171-F6: the point engine's kept-block count reads the same capped default."""
+    from cleverly.survival import _memory
+
+    seen: list[float] = []
+
+    def spy(max_memory_bytes: int | None, streamed: float) -> float:
+        seen.append(streamed)
+        return 0.0
+
+    monkeypatch.setattr(_memory, "default_budget", spy)
+    _memory.LongitudinalMemory(streamed=1, whole=10, kept_block=1, blocks=3).resident(None)
+    shape = {
+        "n": 400,
+        "causes": 1,
+        "times": 300,
+        "rows": 2,
+        "covariates": 3,
+        "train_size": 400,
+        "design_width": 4,
+        "simultaneous": False,
+        "n_multiplier": 100,
+        "kept": 200,
+        "switched": True,
+    }
+    assert _memory.resident_count(shape, [(0, 200), (200, 400)], None) == 0
+    assert len(seen) == 2

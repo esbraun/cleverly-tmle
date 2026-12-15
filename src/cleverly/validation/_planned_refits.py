@@ -21,6 +21,7 @@ import numpy as np
 
 from .._planned_fits import PlannedFits
 from .._summary import Summary
+from ._refute_checkpoint import SHARED_GENERATOR_TESTS
 from ._sampled_refute import check_sample, draw_rows, resolved_rule, unit_count
 
 __all__ = ["PlannedRefitTest", "PlannedRefits", "planned_refits"]
@@ -382,7 +383,9 @@ def planned_refits(result: Any, **kwargs: Any) -> PlannedRefits:
     -----
     With ``checkpoint=``, the preview reads the directory without writing to it, refuses a
     request ``refute`` would refuse there, and counts only the draws a resume would refit
-    (:attr:`PlannedRefitTest.stored` holds the rest). ``progress`` is ignored.
+    (:attr:`PlannedRefitTest.stored` holds the rest). The draws of ``placebo``, ``subset`` and
+    ``random_common_cause`` are keyed by the state of the call's generator, which only the call
+    reaches, so the preview counts every draw of those three. ``progress`` is ignored.
 
     The noise refits, the negative control and the future-treatment fit read data and seeds
     known before any draw, so they are counted exactly. Every other test refits drawn data and
@@ -474,6 +477,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
     )
 
     module._validated_checkpoint(a["checkpoint"], a["progress"])
+    module._validated_random_state(a["random_state"])
     request = module._refute_preflight(
         result,
         estimand=a["estimand"],
@@ -484,6 +488,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
         negative_control_outcome=a["negative_control_outcome"],
         negative_control_kind=a["negative_control_kind"],
         negative_control_floor=a["negative_control_floor"],
+        negative_control_learner=a["negative_control_learner"],
         future_treatment_control=a["future_treatment_control"],
         future_treatment_node=a["future_treatment_node"],
         dummy_outcome=a["dummy_outcome"],
@@ -540,7 +545,29 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
             return int(module._DEFAULT_NOISE_REPLICATES)
         return int(module._DEFAULT_PERTURBATION_REPLICATES)
 
+    def check_shared(name: str, draw: str, bands: Any, fractions: list[float]) -> None:
+        # The shared-generator tests check their parts as refute does (X174-F1). The preview
+        # still counts every draw of them: which draws are stored depends on the generator
+        # state this call reaches, and only the refits reach it.
+        if session is None or name not in SHARED_GENERATOR_TESTS:
+            return
+        parts: dict[str, Any] = {"draws": count(name)}
+        if name == "placebo":
+            parts |= {"draw": draw, "bands": bands}
+        elif name == "random_common_cause":
+            parts["noise_nodes"] = request.noise_nodes
+        else:
+            parts["fractions"] = fractions
+        session.test(name, parts)
+
     if is_continuous_survival(result):
+        for name in request.tests:
+            check_shared(
+                name,
+                request.placebo_mode or "permute",
+                None,
+                [module.subset_fractions(a["subset_fraction"])[0]],
+            )
         unit_estimator = estimator._for_estimate_refits()
         survival_seed = int(estimator.random_state)
         for name in request.tests:
@@ -601,6 +628,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
         )
 
     requested = request.tests
+    bands = None
     if "placebo" in requested:
         bands = (
             request.placebo_bands["bands"]
@@ -620,6 +648,14 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                 )
             else:
                 notes.append(_DRAW_NOTE)
+    placebo_draw = "markov" if panel else (request.placebo_mode or "permute")
+    for name in requested:
+        check_shared(
+            name,
+            placebo_draw if bands is None else f"band_{placebo_draw}",
+            bands,
+            list(module.subset_fractions(a["subset_fraction"])),
+        )
     for name in requested:
         draws = count(name)
         if name == "placebo":
@@ -693,11 +729,15 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
             )
         elif name == "negative_control_outcome":
             test = _Test(name, 1)
-            if a["negative_control_kind"] == "pre_treatment":
-                matrix, _, kept = module._adjustment_set(data, longitudinal)
-                values = np.asarray(a["negative_control_outcome"], dtype=float).reshape(-1)
-                test.preparation = module._residual_check_fits(values[kept], matrix[kept])
-                test.notes.append(_CONTROL_CHECK_NOTE)
+            # The preflight's residual check runs on either kind, under the same gates:
+            # one finite value per unit, and no repeated outcome.
+            values = np.asarray(a["negative_control_outcome"], dtype=float).reshape(-1)
+            panel = longitudinal or structural
+            if values.size == data.n and not (panel and data.is_repeated):
+                matrix, _, kept = module._adjustment_set(data, panel)
+                if np.all(np.isfinite(values[kept])):
+                    test.preparation = module._residual_check_fits(values[kept], matrix[kept])
+                    test.notes.append(_CONTROL_CHECK_NOTE)
             replacement = data.with_outcome(
                 a["negative_control_outcome"], name="negative_control_outcome"
             )
@@ -717,6 +757,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                     estimator,
                     str(replacement.family),
                     module._control_values(replacement, longitudinal),
+                    a["negative_control_learner"],
                 )
                 test.add(
                     _preview(
@@ -773,6 +814,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
             )
             # The selection's K fits per candidate and the reference's 2 K (plan section 4).
             test.preparation = law.preparation_fits(result)
+            test.notes.extend(law.preparation_notes(result))
         else:  # the bootstrap tests
             test = _Test(name, draws)
             test.upper = True

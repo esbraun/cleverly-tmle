@@ -17,6 +17,7 @@ at random.
 from __future__ import annotations
 
 import math
+import numbers
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -433,8 +434,8 @@ def calibration(
     title : str, False or None, default=None
         The title; a short description of the figure when omitted, and none when ``False``.
     subtitle : str, False or None, default=None
-        The line under the title; the plot's own, which names the estimate and its headline
-        number, when omitted, and none when ``False``.
+        The line under the title; the plot's own, which says what is drawn and gives its
+        headline figure where it has one, when omitted, and none when ``False``.
     xlabel : str, sequence of str or None, default=None
         The x-axis label. A string replaces the first labelled panel's label and the same
         label wherever it repeats; a sequence gives each labelled panel its own, in reading
@@ -476,9 +477,9 @@ def calibration(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    The figure carries no note text. It draws the fit's models or weights, not an estimate,
+    so it shows no support label: whether an estimate is experimental, with no checked
+    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say the bins are descriptive,
     which predictions they use, and how the slope and intercept are computed. On a
     longitudinal fit they also say which cross-fitting draw and which regimen's outcome
@@ -887,8 +888,8 @@ def learners(
     title : str, False or None, default=None
         The title; a short description of the figure when omitted, and none when ``False``.
     subtitle : str, False or None, default=None
-        The line under the title; the plot's own, which names the estimate and its headline
-        number, when omitted, and none when ``False``.
+        The line under the title; the plot's own, which says what is drawn and gives its
+        headline figure where it has one, when omitted, and none when ``False``.
     xlabel : str, sequence of str or None, default=None
         The x-axis label. A string replaces the first labelled panel's label and the same
         label wherever it repeats; a sequence gives each labelled panel its own, in reading
@@ -931,9 +932,9 @@ def learners(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    The figure carries no note text. It draws the fit's models or weights, not an estimate,
+    so it shows no support label: whether an estimate is experimental, with no checked
+    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say the risks are descriptive
     and what the criterion adds to the loss. On a longitudinal fit they also say that the
     weights are averaged over folds, which draw and which regimen's outcome regressions are
@@ -1396,6 +1397,20 @@ def _scale_maps(estimate: Any) -> tuple[Callable[[Any], Any], Callable[[Any], An
     return (lambda value: value), (lambda value: value), None
 
 
+class _ReportedTicks:
+    """Label a tick placed on the interval scale with its value on the reported scale.
+
+    A class at module level, not a closure, so a figure that holds it pickles.
+    """
+
+    def __init__(self, labels: dict[float, float], inverse: Callable[[Any], Any]) -> None:
+        self.labels = labels
+        self.inverse = inverse
+
+    def __call__(self, value: float, _position: Any) -> str:
+        return f"{self.labels.get(round(value, 12), self.inverse(value)):g}"
+
+
 def _inverse_ticks(
     axis: Axes, inverse: Callable[[Any], Any], forward: Callable[[Any], Any]
 ) -> None:
@@ -1411,9 +1426,7 @@ def _inverse_ticks(
     keep = np.isfinite(placed)
     axis.xaxis.set_major_locator(FixedLocator(placed[keep].tolist()))
     labels = dict(zip(np.round(placed[keep], 12), ticks[keep], strict=True))
-    axis.xaxis.set_major_formatter(
-        FuncFormatter(lambda value, _: f"{labels.get(round(value, 12), inverse(value)):g}")
-    )
+    axis.xaxis.set_major_formatter(FuncFormatter(_ReportedTicks(labels, inverse)))
 
 
 @_core.labelled
@@ -1487,8 +1500,9 @@ def bootstrap(
     CapabilityError
         When the fit is a ``riesz_tmle`` fit, whose engine refuses the bootstrap.
     ValueError
-        When a fit holds no bootstrap or withheld its bootstrap intervals, the estimand has
-        no replicates, fewer than two replicates are finite, or every replicate is equal.
+        When ``level`` is not strictly between 0 and 1, a fit holds no bootstrap or withheld
+        its bootstrap intervals, the estimand has no replicates, fewer than two replicates
+        are finite, or every replicate is equal.
 
     See Also
     --------
@@ -1528,6 +1542,8 @@ def bootstrap(
     'Bootstrap replicates'
     >>> plt.close(fig)
     """
+    if isinstance(level, bool) or not isinstance(level, numbers.Real) or not 0.0 < level < 1.0:
+        raise ValueError(f"level must lie in (0, 1); got {level!r}")
     result = source if hasattr(source, "estimates") else None
     if result is not None:
         if getattr(result, "fitted_method", None) == "riesz_tmle":
@@ -1692,18 +1708,21 @@ def bootstrap(
 
 def _concentration(
     influence_curve: Any, cluster: Any = None
-) -> tuple[np.ndarray, np.ndarray, str, float]:
+) -> tuple[np.ndarray, np.ndarray, str, float, float]:
     """The cumulative share of the centred sum of squares carried by the top units.
 
     Units are the rows, or the clusters when ``cluster`` is given, in which case the
     influence values are summed within each cluster first (the unit that carries the
     variance on a clustered fit). The values are centred at their mean, as
     :func:`~cleverly.inference.influence_variance` centres them, so the shares partition
-    the numerator of the reported variance.
+    the numerator of the reported variance on rows or on clusters of equal centring mass. At
+    unequal masses that function reads leveraged cluster sums, and the shares here are those
+    of the de-meaned sums.
 
     Returns the fraction of units taken (``0, 1/m, ..., 1``, largest squared value first),
-    the share of the sum of squares those units carry, ``"rows"`` or ``"clusters"``, and the
-    Kish count of the units' influence values (the cluster sums on a clustered fit). The count
+    the share of the sum of squares those units carry, ``"rows"`` or ``"clusters"``, the
+    centred sum of squares itself, and the Kish count of the units' influence values (the
+    cluster sums on a clustered fit). The count
     reads the centred values computed here, so no copy of the units outlives this function.
     """
     from ..inference.bootstrap import cluster_sums
@@ -1738,7 +1757,7 @@ def _concentration(
     count = squares.size
     fraction = np.concatenate([[0.0], np.arange(1, count + 1) / count])
     share = np.concatenate([[0.0], np.cumsum(squares) / total])
-    return fraction, share, "rows" if cluster is None else "clusters", kish
+    return fraction, share, "rows" if cluster is None else "clusters", total, kish
 
 
 def _line_points(
@@ -1761,6 +1780,96 @@ def _line_points(
         np.searchsorted(length, np.linspace(0.0, 2.0, limit - 3), side="left"), count
     )
     return np.unique(np.concatenate([spread, [0, top, count]]))
+
+
+def _leverage_multiplier(estimate: Any) -> float:
+    """The arm leverage multiplier ``estimate``'s variance takes, or 1 when it takes none."""
+    record = getattr(estimate, "leverage", None)
+    if record is None or not record.scales_variance:
+        return 1.0
+    return float(record.multiplier)
+
+
+def _leverage_line(estimate: Any) -> str | None:
+    """The note that the reported variance is the curve's times the arm leverage multiplier."""
+    multiplier = _leverage_multiplier(estimate)
+    if multiplier == 1.0:
+        return None
+    return (
+        f"The reported variance is this curve's times {multiplier:.3g}, the arm leverage "
+        "multiplier, which allows for the leverage of the rows that carry an arm's "
+        "inverse-propensity weight."
+    )
+
+
+def _variance_gap(
+    estimate: Any, result: Any, total: float, units: int, rows: int, cluster: Any = None
+) -> str | None:
+    """The note that the reported variance is not this curve's, or ``None`` when it is.
+
+    The curve implies ``total / ((m - 1) n)`` on ``m = n`` rows, or ``m total / ((m - 1) n^2)``
+    on ``m`` clusters of equal centring mass, as :func:`~cleverly.inference.influence_variance`
+    computes it. At unequal masses that function reads the leveraged cluster sums instead, so
+    the clustered curve is also compared with its value there, on unit centring and on the
+    fit's row weights. Under
+    the ``second_moment`` rule it implies ``mean(IC**2) / n`` instead, so a centred curve
+    gets no note for that divisor alone. An estimate under the arm leverage correction is
+    compared on its variance before the multiplier, which :func:`_leverage_line` names. A fit
+    whose reported variance differs from the curve's, beyond rounding, gets a note naming the
+    rule the estimate records, or a plain one when it records none.
+    """
+    reported = float(getattr(estimate, "variance", float("nan"))) / _leverage_multiplier(estimate)
+    if not math.isfinite(reported) or units < 2:
+        return None
+    rule = str(getattr(estimate, "covariance_rule", "centered"))
+    if units == rows:
+        implied = total / ((units - 1) * rows)
+    else:
+        implied = units * total / ((units - 1) * float(rows) ** 2)
+    if math.isclose(implied, reported, rel_tol=1e-6, abs_tol=0.0):
+        return None
+    if cluster is not None and units != rows:
+        from ..inference import influence_variance
+
+        curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+        data = getattr(result, "data", None)
+        weights = data.weights if data is not None and getattr(data, "is_weighted", False) else None
+        for centring in (None, weights) if weights is not None else (None,):
+            try:
+                leveraged = influence_variance(curve, np.asarray(cluster), centring=centring)
+            except ValueError:
+                continue
+            if math.isclose(leveraged, reported, rel_tol=1e-6, abs_tol=0.0):
+                return None
+    if rule == "second_moment" and units == rows:
+        curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+        raw = float(np.mean(np.square(curve)) / rows)
+        if math.isclose(raw, reported, rel_tol=1e-6, abs_tol=0.0):
+            return None
+    if getattr(estimate, "replicate", None) is not None:
+        why = "This fit reports the variance across its replicate weights"
+    elif rule == "switched":
+        why = (
+            "This estimate reports the switched variance, the predictable variation that "
+            "replaces the influence-curve variance when the curve is sparse"
+        )
+    elif rule == "policy_weighted":
+        why = (
+            "This estimate reports the policy-weighted variance, the larger of this curve's "
+            "and the policy-weighted one"
+        )
+    elif rule == "second_moment":
+        why = "This estimate's variance is the raw second moment of the curve, not centred"
+    elif getattr(getattr(result, "fit", None), "form", None) == "cv":
+        why = (
+            "This adaptive TMLE fit reports the mean of its validation folds' variances "
+            '(form="cv")'
+        )
+    elif str(getattr(estimate, "inference", "")) == "working_model_projection":
+        why = "This estimate's variance comes from its working-model projection"
+    else:
+        why = "This estimate reports a variance computed otherwise"
+    return f"{why}, so this curve is not the reported variance."
 
 
 def _top_words(top: int, count: int, unit: str) -> tuple[str, str]:
@@ -1802,9 +1911,13 @@ def influence(
 
     The curve describes the stored influence values. On a fit with several cross-fitting
     repeats the stored curve is the median draw's (the mean of the two central draws for
-    an even count), and on a fit evaluated within folds, or on an estimate that adds the
-    boundary-node supplement, the reported variance is not computed from this curve alone;
-    :func:`~cleverly.plotting.notes` says so.
+    an even count). Whenever the reported variance is not the one this curve gives, as on
+    those fits, a fit evaluated within folds, an estimate that adds the boundary-node
+    supplement, a jackknife, replicate-weight, switched or policy-weighted variance, an
+    adaptive TMLE fit's mean of validation-fold variances (``form="cv"``) or another
+    working-model projection, :func:`~cleverly.plotting.notes` says so and names why. A
+    variance under the ``second_moment`` rule is this curve's raw second moment, so it gets
+    no note when it matches.
 
     Parameters
     ----------
@@ -1917,7 +2030,7 @@ def influence(
             f"{estimate.n} rows); pass the fitted result, or cluster= with one code per row"
         )
     limit = _core.display_limit(max_points, "max_points", 16)
-    fraction, share, units, kish = _concentration(estimate.influence_curve, cluster)
+    fraction, share, units, total, kish = _concentration(estimate.influence_curve, cluster)
     count = fraction.size - 1
     top = max(1, math.ceil(0.01 * count - 1e-12))
     # Every point is drawn from the arrays themselves: an index of every point would copy
@@ -2017,6 +2130,15 @@ def influence(
             "(cluster_variance='jackknife'), which refits every model once per cluster, so "
             "this curve is not the reported variance."
         )
+    leverage = _leverage_line(estimate)
+    if leverage is not None:
+        found.append(leverage)
+    if not any("not the reported variance" in line for line in found):
+        reason = _variance_gap(
+            estimate, result, total, count, np.size(estimate.influence_curve), cluster
+        )
+        if reason is not None:
+            found.append(reason)
     if str(estimate.scale) == "ratio":
         found.append("Influence values are on the log scale.")
     found.extend(_core.estimate_interval(estimate, label).notes)

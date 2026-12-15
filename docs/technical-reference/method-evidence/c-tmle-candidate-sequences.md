@@ -80,9 +80,9 @@ and learners property fit.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law, lasso candidate sequence | `ate` | average treatment effect | `cleverly` C-TMLE lasso and declared-learner sequences | -0.0032 to 0.0034 | 0.9237 | 0.9051 | **fail** |
+| binary-outcome law, lasso candidate sequence | `ate` | average treatment effect | `cleverly` C-TMLE lasso and declared-learner sequences | -0.0032 to 0.0034 | 0.9250 | 0.9051 | **fail** |
 | binary-outcome law, lasso candidate sequence | `ate` | average treatment effect | R `ctmle` | -0.0042 to 0.0024 | 0.9287 | 0.9187 | pass |
-| binary-outcome law, four declared lasso learners | `ate` | average treatment effect | `cleverly` C-TMLE lasso and declared-learner sequences | -0.0032 to 0.0027 | 0.9500 | 0.9945 | pass |
+| binary-outcome law, four declared lasso learners | `ate` | average treatment effect | `cleverly` C-TMLE lasso and declared-learner sequences | -0.0032 to 0.0027 | 0.9525 | 0.9945 | pass |
 | binary-outcome law, four declared lasso learners | `ate` | average treatment effect | R `ctmle` | -0.0033 to 0.0027 | 0.9463 | 0.9901 | pass |
 <!-- /generated -->
 
@@ -101,8 +101,8 @@ Comparator-backed: a paired comparison with `r-ctmle` on the same samples. Each 
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law, lasso candidate sequence | `ate` | average treatment effect | 0.000982 | 0.1821 | 1.0199 | -0.0050 | matching implementation | 0.0122 vs 0.0500 | descriptive |
-| binary-outcome law, four declared lasso learners | `ate` | average treatment effect | 0.000082 | 0.0167 | 1.0034 | 0.0037 | matching implementation | 0.0113 vs 0.0500 | descriptive |
+| binary-outcome law, lasso candidate sequence | `ate` | average treatment effect | 0.000982 | 0.1821 | 1.0199 | -0.0037 | matching implementation | 0.0122 vs 0.0500 | descriptive |
+| binary-outcome law, four declared lasso learners | `ate` | average treatment effect | 0.000082 | 0.0167 | 1.0034 | 0.0062 | matching implementation | 0.0113 vs 0.0500 | descriptive |
 <!-- /generated -->
 
 ## Theory properties
@@ -135,12 +135,12 @@ Comparator-backed: a paired comparison with `r-ctmle` on the same samples. Each 
 | `property_cells_passed` | 8 | property cells passing |
 | `properties[selector_necessity/learners_collaborative]:standardized_bias` | 0.3246 | the declared expected red bias, in empirical standard deviations |
 | `properties[selector_necessity/learners_collaborative]:rmse_ratio_upper` | 0.2721 | the bootstrap 99% upper bound of its RMSE ratio, the discriminating gate |
-| `properties[selector_necessity/learners_collaborative]:coverage` | 0.9487 | its coverage of the plug-in diagnostic interval |
+| `properties[selector_necessity/learners_collaborative]:coverage` | 0.9688 | its coverage of the plug-in diagnostic interval |
 | `properties[selector_necessity/lasso_collaborative]:rmse_ratio_upper` | 0.2333 | the same bound for the lasso sequence |
 | `equivalence[binary_lasso/ate]:rmse_ratio_upper` | 1.0199 | the 99% upper bound of the package's RMSE over R's on the lasso sequence, descriptive |
 | `equivalence[binary_learners/ate]:rmse_ratio_upper` | 1.0034 | the same bound on the declared learners, descriptive |
 | `max_standardized_bias` | 0.0247 | largest absolute standardized bias of a package truth row |
-| `min_coverage` | 0.9237 | lowest coverage of a package truth row |
+| `min_coverage` | 0.9250 | lowest coverage of a package truth row |
 | `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
 | `margin:alpha` | 0.0500 | nominal estimator size |
 | `margin:nominal_coverage` | 0.9500 | nominal estimator coverage |

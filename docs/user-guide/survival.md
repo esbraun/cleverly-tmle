@@ -76,7 +76,7 @@ which follow-up was checked, such as scheduled calls; a finer grid costs more ti
 | Record a censoring time as a grid time, or as a time after the last grid time | a censoring between two grid times cannot be ordered against that interval's events, so the fit refuses it |
 | Give `horizons=` and the `tau` of `rmst` as grid times | the parameter name keeps the position on the grid, and `curve()` and `to_frame()` report the grid time in a `time` column |
 | Expect $K(K+1)/2$ regressions per regimen and cause for $K$ grid times | a default grid on day-level times can hold thousands of time points |
-| Expect a risk of zero with no interval at a grid time before any person in an arm had the event | with no event there is nothing to vary, so the fit reports no interval and warns |
+| Expect a risk of zero with no interval at a grid time before any person in an arm had the event | with no event there is nothing to vary, so the fit reports no interval and warns. A contrast against that arm at that time loses its interval, standard error and p-value too ([a node with no event](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)) |
 :::
 
 An event after the last grid time leaves the person event-free at the end of the grid. For a
@@ -109,6 +109,13 @@ group has people and the other has none, the comparison leans on the model there
 data. The fit limits the product of that chance and the chance of staying in follow-up, not the
 chance alone, so `censoring=True` adds that product for each plan up to the last horizon, with the
 limit as a dotted line and the share of people beyond it printed at its foot.
+
+The fit also checks this for you. When more than 5% of the people still event-free and following
+a plan at a time point had almost no chance of the plan's treatment, or of staying in follow-up,
+it raises `PositivityWarning` and names the plan and the time point.
+`curve.diagnostics.support().to_frame()` holds that share in `share_at_risk_below_bound`, and
+[Other diagnostics of a fit over time](assessment.md#other-diagnostics-of-a-fit-over-time) says
+how to read it.
 
 [Readmission by day 30, 60 and 90](../examples/discharge-to-readmission.ipynb) works a full
 analysis with this design.
@@ -279,7 +286,7 @@ visits = pd.DataFrame(rows, columns=["id", "start", "stop", "event", "w", "l", "
 cox = [CoxHazard("main")]
 visit_risks = ContinuousLongitudinalTMLE(
     [2.0, 6.0],  # the times at which to report each risk
-    regimes={"always": 1, "never": 0},  # the treatment held at every visit
+    regimens={"always": 1, "never": 0},  # the treatment held at every visit
     reference="never",
     hazard_library=cox,
     visit_library=cox,

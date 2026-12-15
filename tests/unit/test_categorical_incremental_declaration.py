@@ -22,7 +22,7 @@ from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.interventions import Incremental, IPSISet
 from tests import discrete_law_multi as base
 from tests.unit import _categorical_incremental_support as sup
-from tests.unit._natural_course_support import Counting, CountingLogistic
+from tests.unit._natural_course_support import Counting, CountingLinear, CountingLogistic
 from tests.unit.test_refusals_before_the_nuisance_fit import make_cde
 
 LEVELS = base.SORTED_LABELS
@@ -224,7 +224,8 @@ class TestRefusalsThatDoNotDependOnTheLevels:
         with pytest.raises(CapabilityError) as raised:
             TMLE(
                 incremental=[Incremental({2.0: 2.0})],
-                outcome_learner=CountingLogistic(),
+                # The outcome is continuous, so its learner is a regressor (X156-F6).
+                outcome_learner=CountingLinear(),
                 treatment_learner=CountingLogistic(),
                 cross_fit=False,
                 simultaneous=False,

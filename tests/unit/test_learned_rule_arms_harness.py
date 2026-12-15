@@ -22,6 +22,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly._support import learner_family
 from cleverly.exceptions import DataError
 from cleverly.interventions.learned import fold_rules, realized_arms
+from cleverly.learners._sklearn_logistic import inverse_penalty
 from tests.studies import _learned_rule_arms_law as law
 from tests.studies import learned_rule_arms as study
 from tests.studies import learned_rule_arms_properties as properties
@@ -114,15 +115,15 @@ class TestTheLearners:
 
     def test_the_treatment_learner_is_the_unpenalized_multinomial_mle(self) -> None:
         learner = law.treatment_learner()
-        assert np.inf == learner.C and learner.max_iter == 5000
+        assert np.inf == inverse_penalty(learner.get_params()) and learner.max_iter == 5000
         frame = _frame()
         model = clone(learner).fit(frame[["W1", "W2"]].to_numpy(), frame["A"].to_numpy())
         assert model.coef_.shape == (3, 2)
 
     def test_the_treatment_learner_fits_without_a_warning(self) -> None:
-        """``C=np.inf`` is the spelling scikit-learn 1.8 and later keep for the unpenalized fit;
-        the deprecated ``penalty=None`` raises a ``FutureWarning`` there (design review
-        finding 4)."""
+        """``C=np.inf`` (``alpha=0`` from scikit-learn 1.10) is the spelling the release keeps
+        for the unpenalized fit; the deprecated ``penalty=None`` raises a ``FutureWarning`` from
+        1.8 (design review finding 4)."""
         frame = _frame()
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -136,7 +137,10 @@ class TestTheLearners:
         x, a = frame[["W1", "W2"]].to_numpy(), frame["A"].to_numpy()
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            reference = LogisticRegression(penalty=None, max_iter=5000).fit(x, a)
+            try:
+                reference = LogisticRegression(penalty=None, max_iter=5000).fit(x, a)
+            except TypeError:
+                pytest.skip("this scikit-learn has removed penalty=")
         if caught:
             pytest.skip(f"penalty=None warns here: {caught[0].category.__name__}")
         model = law.treatment_learner().fit(x, a)

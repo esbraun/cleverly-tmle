@@ -273,7 +273,8 @@ class TestConventions:
         ax = fig.axes[0]
         assert ax.get_title(loc="left") == module.TITLE
         assert subtitle_text(ax) is not None
-        assert "E-values 3.07 for the estimate and 2.67 for the 95% limit" in " ".join(
+        # The limit's E-value reads the interval under the arm leverage correction (X151-F5).
+        assert "E-values 3.07 for the estimate and 2.66 for the 95% limit" in " ".join(
             (subtitle_text(ax) or "").split()
         )
         assert ax.get_xlabel() == "Association with treatment (risk ratio)"

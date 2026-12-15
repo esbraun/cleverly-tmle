@@ -1,28 +1,28 @@
 === learned-rule-stacked declared run
-command: 'C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Scripts\python.exe' 'C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\learned_rule_stacked\regenerate.py' --output 'C:\Users\erics\fix4\s4' --jobs 16
-commit: e4051bb48ae9167f3e78b44e82b88b7ba264f6c1; upstream e4051bb48ae9167f3e78b44e82b88b7ba264f6c1
+command: /home/user/cleverly-tmle/.venv/bin/python /tmp/claude-0/x151-regen-learned_rule_stacked/tests/canonical/learned_rule_stacked/regenerate.py --jobs 4 --output /tmp/claude-0/x151-regen-learned_rule_stacked-out
+commit: 9029c60edcc18b29f7da62a8c22462064330eaaa; upstream 9029c60edcc18b29f7da62a8c22462064330eaaa
 clean tree: True
-cleverly 0.2.4 from C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\src\cleverly\__init__.py
-python 3.13.16; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 112, sha256 abd701a921e373fce350777589111aafe00d4dd021197fb228e5726e03d9d302
+cleverly 0.2.10 from /tmp/claude-0/x151-regen-learned_rule_stacked/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 21016288350f01c44e54c032f3888eca41e150412cb1ad59ffa2c48a086574dc
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
-cores: 16
-started: 2026-11-13T00:15:26+00:00
-note: warning: python is 3.13.16, not the declared 3.13.7
-note: warning: numpy is 2.5.4, not the declared 2.4.6
+cores: 4
+started: 2026-12-12T01:45:30+00:00
+note: warning: python is 3.13.14, not the declared 3.13.7
+note: warning: numpy is 2.5.5, not the declared 2.4.6
 note: warning: scipy is 1.18.1, not the declared 1.18.0
-note: warning: pandas is 3.1.1, not the declared 3.0.5
+note: warning: pandas is 3.1.2, not the declared 3.0.5
 note: warning: scikit_learn is 1.9.1, not the declared 1.9.0
 note: warning: joblib is 1.6.0, not the declared 1.5.3
-finished: 2026-11-13T00:48:07+00:00
-wall seconds: 1960.9
+finished: 2026-12-12T02:29:47+00:00
+wall seconds: 2656.9
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 harness.csv.gz: 548329d67f574c1f300f3cc2a4d3463a3a3fa75e63cafd01931bfb8f225eee56
-sha256 manifest.json: 86218190238e23710ad0e7282824fbda762c28ca91ac63d2b6cd9ab8ec9bc6fc
-sha256 performance-tests.csv: c35cb07d1e94fe719eb33bdd08804f6dfb18d3bd8ed657ecb135959508cc6cd7
-sha256 properties.csv: 13b5e842a8fd23fe8566014536911e1456147cd54f889b5cff3b123f553bd5a9
-sha256 property-replicates.parquet: 5d30ce7e3bc159e5f5da5dc1dbf845e0bfd08c4546973baecbd8452d8a8031f9
-sha256 replicates.parquet: b4683fbe9c61f099f24afeff684f8292b15ac07687949a6a8333fadc50e3b8a9
-sha256 summary.csv: dd43ba324f6953bbeb40009a67c4185311493b7fd8292cdb6dc83b4f37af44cd
+sha256 harness.csv.gz: 124657c985633d815cc6df125f3b335ea0f12ad12216e465b244a83aabc61cbe
+sha256 manifest.json: e0fb7786ab96859e6dc35a6cbece534afb4f57fc46028d515e5d5929a9985af3
+sha256 performance-tests.csv: e5dd3eab41b1217733c7c278540f9690e974d9327e43c7d73a89f621e682d355
+sha256 properties.csv: 4effecc2a00c499fc3532bf86ab76599cd48479bb7f3e8b1f3fd255a64adef64
+sha256 property-replicates.parquet: 2f786d421316bf87d4663d296cd5f326ebde0a34402b39d50cf22497ffbd3369
+sha256 replicates.parquet: 7cb1f97834f17cd5940625770d84794614a53108ffe275a596f8e90aa19a1594
+sha256 summary.csv: 943aa87442b615467e6e3f7c2257d99ad5121cf726ff5bc006d8229e1551d96e
 

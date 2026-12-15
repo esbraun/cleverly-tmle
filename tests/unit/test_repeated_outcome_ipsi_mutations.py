@@ -11,7 +11,7 @@ the truncated end-of-study fit that W1 compares with is the reference and stays 
 
 * ``M1``  the seed reads ``max_{s <= h} Y_s``, the absorbing reading.
 * ``M2``  every horizon is seeded at ``Y_T``.
-* ``M3``  ``covariate_history`` omits ``Y_s``.
+* ``M3``  the covariate history omits ``Y_s`` (``_history_faults``: every builder).
 * ``M5'`` the node-``h`` fit mask reads ``uncensored_through(h - 1)``.
 * ``M6``  the working-model projection takes, for every cell, the fit of the last horizon of
   its label.  The ``IPSI`` cells come from the ``IPSI`` recursion and not from ``msm.py``, so a
@@ -39,9 +39,9 @@ import pytest
 from cleverly import study as study_module
 from cleverly.longitudinal import IPSI, sequential
 from cleverly.longitudinal import estimator as estimator_module
-from cleverly.longitudinal.data import LongitudinalData
 
 from .. import discrete_law_repeated as laws
+from ._history_faults import patch_history, with_the_current_outcome, without_the_earlier_outcome
 from .test_influence_gateaux_repeated import (
     MULTIPLIERS,
     TILTS,
@@ -129,18 +129,8 @@ def msm_cells_from_the_last_horizon(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def history_without_the_earlier_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
-    """M3: ``covariate_history`` drops the columns that hold ``Y_s``."""
-    original = LongitudinalData.covariate_history
-
-    def mutated(self: LongitudinalData, time: int) -> Any:
-        matrix = original(self, time)
-        if not self.is_repeated:
-            return matrix
-        names = self.history_names(time)
-        keep = [index for index, name in enumerate(names) if name not in self.repeated_names]
-        return matrix[:, keep]
-
-    monkeypatch.setattr(LongitudinalData, "covariate_history", mutated)
+    """M3: the covariate history drops the columns that hold ``Y_s``, in every builder."""
+    patch_history(monkeypatch, without_the_earlier_outcome)
 
 
 class _MasksReadingTheRiskSet:
@@ -194,15 +184,7 @@ def horizons_treated_as_independent(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def block_includes_the_current_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
     """M8: the history at node ``t`` holds ``Y_t``, so ``Y_t`` leaks into its own regression."""
-    original = LongitudinalData.covariate_history
-
-    def mutated(self: LongitudinalData, time: int) -> Any:
-        matrix = original(self, time)
-        if not self.is_repeated:
-            return matrix
-        return np.column_stack([matrix, np.nan_to_num(self.repeated[:, time - 1], nan=0.0)])
-
-    monkeypatch.setattr(LongitudinalData, "covariate_history", mutated)
+    patch_history(monkeypatch, with_the_current_outcome)
 
 
 def mechanism_term_dropped(monkeypatch: pytest.MonkeyPatch) -> None:

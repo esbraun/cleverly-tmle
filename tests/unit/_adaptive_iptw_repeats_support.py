@@ -63,7 +63,10 @@ def numbers(result: Any) -> dict[str, float]:
     for name, estimate in result.estimates.items():
         curve = np.asarray(estimate.influence_curve, dtype=float)
         out[f"{name}|psi"] = float(estimate.psi)
-        out[f"{name}|se"] = float(estimate.plugin_std_error)
+        # The record predates the arm leverage correction (X151-F5), so it pins the standard
+        # error of the curve, before the correction's multiplier.
+        multiplier = 1.0 if estimate.leverage is None else estimate.leverage.multiplier
+        out[f"{name}|se"] = float(estimate.plugin_std_error / np.sqrt(multiplier))
         out[f"{name}|square"] = float(np.mean(curve**2))
         out[f"{name}|probe"] = float(curve @ probe)
     record = result.extra["adaptive_iptw"]

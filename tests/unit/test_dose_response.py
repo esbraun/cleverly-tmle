@@ -8,6 +8,7 @@ apart from the package's composite rule.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 
 import numpy as np
@@ -18,6 +19,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._support import UNCLASSIFIED
 from cleverly.dose_response import (
+    DEFAULT_SUPPORT_FLOOR,
     DoseResponse,
     equivalent_kernel,
     influence_curve,
@@ -34,7 +36,7 @@ from cleverly.estimators.dose_response import (
     dose_response_support,
 )
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError
 
 SUPPORT = (0.0, 5.0)
 A_RANGE = (-1.0, 6.0)
@@ -348,17 +350,49 @@ def test_linear_fluctuation_solves_its_score() -> None:
     assert "linear fluctuation" in result[FIT_CURVE.names[0]].support.reason
 
 
-def test_a_measured_configuration_reads_supported(fitted) -> None:  # type: ignore[no-untyped-def]
-    assert not any(cell.below_floor for cell in fitted.pair_support)
-    for estimate in fitted.estimates.values():
+def test_node_kish_below_floor_while_sample_kish_above(fitted) -> None:  # type: ignore[no-untyped-def]
+    # The dose-4 pairs sit in the density's tail, below the node Kish floor (X158-F6); every
+    # other pair is supported.
+    below = {cell.name for cell in fitted.pair_support if cell.below_floor}
+    assert below == {pair_name(h, 4.0) for h in FIT_CURVE.bandwidths}
+    # Their sample Kish sizes clear the floor, so a label read from the sample Kish fails here.
+    for cell in fitted.pair_support:
+        if cell.name in below:
+            assert cell.kish < FIT_CURVE.support_floor <= cell.sample_kish
+    for name, estimate in fitted.estimates.items():
+        if name in below:
+            assert estimate.support.label == "experimental"
+            assert estimate.inference == "low_dose_support_plugin"
+            continue
         assert estimate.support.label == "supported"
         assert estimate.support.evidence == (DOSE_RESPONSE_STUDY,)
-    # The band cell measured the Mammen multiplier at 10,000 draws on the identity scale.
-    assert fitted.band.support.label == "supported"
-    assert fitted.band.support.evidence == (DOSE_RESPONSE_STUDY,)
-    assert "identity scale" in fitted.band.support.reason
+    # A band that covers a pair below the floor is experimental for the same reason.
+    assert fitted.band.support.label == "experimental"
+    assert "below the declared floor" in fitted.band.support.reason
     assert fitted.band.kind == "mammen"
     assert fitted.band.n_replicates == DOSE_RESPONSE_BAND_DRAWS == 10_000
+
+
+def test_a_curve_whose_pairs_clear_the_floor_reads_a_supported_band() -> None:
+    # The same sample without the tail dose: every pair clears the floor, and the band cell
+    # measured the Mammen multiplier at 10,000 draws on the identity scale.
+    curve = DoseResponse(doses=(1.0, 2.5), bandwidths=(0.6, 1.0), support=(0.5, 4.5))
+    result = _fit(_sample(1200, 3), curve)
+    assert not any(cell.below_floor for cell in result.pair_support)
+    assert result.band.support.label == "supported"
+    assert result.band.support.evidence == (DOSE_RESPONSE_STUDY,)
+    assert "identity scale" in result.band.support.reason
+
+
+def test_the_support_floor_is_user_settable(fitted) -> None:  # type: ignore[no-untyped-def]
+    # Node Kish of the dose-4 pairs is about 40 and 50 at this sample, every other pair's above
+    # 130: a floor of 30 clears all of them, and the default reads the dose-4 pairs low.
+    assert FIT_CURVE.support_floor == DEFAULT_SUPPORT_FLOOR == 60.0
+    lowered = dataclasses.replace(FIT_CURVE, support_floor=30.0)
+    result = _fit(_sample(1200, 3), lowered)
+    assert not any(cell.below_floor for cell in result.pair_support)
+    kish = {cell.name: cell.kish for cell in fitted.pair_support}
+    assert {cell.name: cell.kish for cell in result.pair_support} == pytest.approx(kish)
 
 
 def test_the_band_is_not_range_bounded(fitted) -> None:  # type: ignore[no-untyped-def]
@@ -662,16 +696,16 @@ def _mutated(monkeypatch: pytest.MonkeyPatch, mutation: str) -> None:
     import cleverly.estimators.dose_response as module
 
     observed = module._clever_observed
-    at_nodes = module._clever_nodes
 
     def capped(h: np.ndarray) -> np.ndarray:
         return np.sign(h) * np.minimum(np.abs(h), 1.0)
 
     if mutation == "drop_inverse_density":
+        # The score weight loses its 1/g: the fluctuation then solves a different score.
         monkeypatch.setattr(module, "_clever_observed", lambda *a: capped(observed(*a)))
-        monkeypatch.setattr(module, "_clever_nodes", lambda *a: capped(at_nodes(*a)))
     elif mutation == "untargeted_nodes":
-        monkeypatch.setattr(module, "_clever_nodes", lambda *a: np.zeros_like(at_nodes(*a)))
+        # The node pass is the engine's only reader of the submodel; the solver has its own.
+        monkeypatch.setattr(module, "_fluctuate", lambda q, *a: q)
 
 
 @pytest.mark.parametrize("mutation", ["drop_inverse_density", "untargeted_nodes", "node_offset"])
@@ -767,7 +801,9 @@ def test_an_explicit_memory_budget_reads_the_tiled_prediction() -> None:
             _sample(400, 4), outcome="Y", treatment="A", covariates=["W"]
         )
     for wrong in (0, -5, 1.5, True, "4GB"):
-        with pytest.raises(DataError, match="max_memory_bytes must be a positive integer"):
+        with pytest.raises(
+            MethodConfigurationError, match="max_memory_bytes must be a positive integer"
+        ):
             DoseResponseTMLE(FIT_CURVE, max_memory_bytes=wrong)  # type: ignore[arg-type]
 
 
@@ -970,7 +1006,7 @@ def test_the_node_memory_prediction_covers_the_measured_peak(
 
 
 def test_the_support_report_reads_the_clever_covariate(fitted) -> None:  # type: ignore[no-untyped-def]
-    """Kish size and largest covariate from H = w/g, recomputed from the fit's own rows."""
+    """Kish sizes and largest covariate from H = w/g, recomputed from the fit's own rows."""
     frame = _sample(1200, 3)
     for cell in fitted.pair_support:
         weight = FIT_CURVE.weight(cell.bandwidth, cell.dose, frame["A"].to_numpy())
@@ -979,7 +1015,10 @@ def test_the_support_report_reads_the_clever_covariate(fitted) -> None:  # type:
         # |H| = |w| / g, so the largest covariate is at least the largest weight over the
         # largest density and does not scale with the outcome.
         assert cell.max_covariate >= np.abs(weight).max() / 1.0
-        assert 1.0 <= cell.kish <= cell.rows
+        assert 1.0 <= cell.sample_kish <= cell.rows
+        # (int |w|)^2 <= int w^2/g for each row (Cauchy-Schwarz, g a density), so the node
+        # Kish is at most the row count, up to the quadrature.
+        assert 1.0 <= cell.kish <= len(frame) * (1.0 + 1e-6)
 
 
 def test_a_quadrature_or_support_note_is_also_a_warning() -> None:
@@ -1010,3 +1049,70 @@ def test_a_polars_fit_returns_its_frame_in_polars() -> None:
     assert result.backend == "polars"
     assert isinstance(result.to_frame(), pl.DataFrame)
     assert isinstance(result.to_frame("pandas"), pd.DataFrame)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "match"),
+    [
+        ("multiplier_kind", "nope", "multiplier_kind must be one of"),
+        ("alpha", 1.5, r"alpha must lie in \(0, 1\)"),
+        ("alpha", 0.0, r"alpha must lie in \(0, 1\)"),
+        ("alpha", True, r"alpha must lie in \(0, 1\)"),
+        ("n_replicates", 0, "n_replicates must be a positive integer"),
+        ("n_replicates", 2.5, "n_replicates must be a positive integer"),
+    ],
+)
+def test_a_band_setting_the_band_cannot_use_is_refused_at_construction(
+    setting: str, value: object, match: str
+) -> None:
+    """X158-F3: the band reads these at the end of the fit, after every learner."""
+    with pytest.raises(DataError, match=match):
+        DoseResponseTMLE(FIT_CURVE, **{setting: value})  # type: ignore[arg-type]
+
+
+def _stratified_curve_fit(strata: bool) -> object:
+    rng = np.random.default_rng(1)
+    n = 600
+    w = rng.normal(size=n)
+    v = rng.integers(0, 2, n)
+    a = np.clip(2.5 + 0.8 * w + 0.3 * v + rng.normal(size=n), -1.0, 6.0)
+    y = rng.binomial(1, expit(0.6 * np.sin(a) + 0.5 * w))
+    frame = pd.DataFrame({"W": w, "V": v.astype(str), "A": a, "Y": y})
+    curve = DoseResponse(doses=(1.5, 2.5, 3.5), bandwidths=(1.0,), support=(0.5, 4.5))
+    estimator = DoseResponseTMLE(
+        curve,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        density_bins=8,
+        random_state=0,
+        n_replicates=500,
+    )
+    return estimator.fit(
+        frame,
+        outcome="Y",
+        treatment="A",
+        covariates=["W", "V"],
+        **({"strata": ["V"]} if strata else {}),
+    )
+
+
+@pytest.mark.parametrize("strata", [True, False])
+def test_the_short_summary_names_an_unlicensed_band(strata: bool) -> None:
+    """X158-F4: a stratified band reads experimental, and the short summary says so."""
+    result = _stratified_curve_fit(strata)
+    text = str(result.summary())  # type: ignore[attr-defined]
+    band = result.band.support  # type: ignore[attr-defined]
+    if band.label == "supported":
+        assert "The band is" not in text
+    else:
+        assert f"The band is {band.label}:" in text
+    if strata:
+        assert band.label != "supported"
+
+
+def test_tuning_on_a_dose_curve_offers_no_policy_it_cannot_take() -> None:
+    """X158-F5: a dose-response fit takes no policies, so no cap is suggested."""
+    result = _stratified_curve_fit(False)
+    with pytest.raises(CapabilityError, match="no data-tuned cap") as raised:
+        result.diagnostics.tuning()  # type: ignore[attr-defined]
+    assert "DoseQuantile" not in str(raised.value)

@@ -57,7 +57,8 @@ methods](../technical-reference/validation-methods.md) states the conditions of 
 `refute()` reads the outcome laws below (`GaussianAdjustmentOutcome` and the rest) for its
 generated-outcome tests, and judges each reading against its `EquivalenceBands`.
 `planned_refits()` counts the refits and model fits a `refute()` call would make, before it runs.
-`RefutationCheckpoint` keeps each finished draw of the long tests, so a stopped call resumes.
+`RefutationCheckpoint` keeps each finished draw of the default and long tests, so a stopped call
+resumes.
 A `progress=` callback receives a `RefutationProgress` after each draw.
 `ReassignmentLaw` configures the `reassignment` test, whose fitted law is a
 `FrozenReassignment` with its `PropensitySelection`; that test reports a confident fail or
@@ -111,7 +112,10 @@ measures bias and coverage over repeated draws from a law you declare.
    cleverly.validation.ReplicationFailure
    cleverly.validation.ReplicationCheckpoint
    cleverly.validation.DirectoryCheckpoint
+   cleverly.validation.summarize_replications
    cleverly.validation.score_check
+   cleverly.validation.correction_check
+   cleverly.validation.CorrectionCheck
    cleverly.validation.nuisance_diagnostics
    cleverly.validation.refute
    cleverly.validation.planned_refits

@@ -468,7 +468,7 @@ class TestSampling:
         assert set(np.unique(frame["Y"].to_numpy())) <= {0.0, 1.0}
 
     def test_a_tiny_cluster_size_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="cluster_size must be at least 2"):
+        with pytest.raises(ValueError, match="cluster_size must be an integer >= 2"):
             clustered_dgp(cluster_size=1).sample(100, seed=0)
 
     def test_the_registry_lists_every_generator(self) -> None:
@@ -1007,7 +1007,7 @@ _BASE_LAW_FINGERPRINTS: dict[str, dict[str, Any]] = {
         "W1": (-0.39496352977016624, -0.18473413023286256, -1.2901128392048022, 0),
         "W2": (-0.8704762306213993, 1.4038836273610036, 2.6557696043070003, 0),
         "W3": (-0.0709405048572203, 0.7561908692170293, -7.0616491183288606, 0),
-        "truth": ("ate_policy[+0.5 vs natural course]", 0.7760761197271981),
+        "truth": ("ate_policy[+0.5 vs natural course]", 0.7761697709710851),
     },
     "weak_overlap": {
         "rows": 64,

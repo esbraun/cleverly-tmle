@@ -36,7 +36,11 @@ from cleverly.inference import (
 from cleverly.sensitivity import _limits as limits_module
 from cleverly.sensitivity import marginal_sensitivity_bounds, omitted_variable_bounds
 
-pytestmark = pytest.mark.xdist_group("interval_reference")
+pytestmark = [
+    pytest.mark.xdist_group("interval_reference"),
+    # The shared fits are small; their subject is not the sparse-arm label (X151-F5).
+    pytest.mark.usefixtures("module_without_sparse_arm_label"),
+]
 
 EXACT = 1e-12
 Z = float(stats.norm.ppf(0.975))

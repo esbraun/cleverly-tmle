@@ -91,6 +91,7 @@ from tests.studies.canonical_ltmle import regimen_initials, regimen_rows
 from tests.studies.clustered_few_cluster_properties import size_law_parameters
 from tests.studies.clustered_few_cluster_tmle import fit_cleverly as fit_ltmle
 from tests.studies.evidence import replication
+from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate, stream_seed
 
@@ -620,9 +621,10 @@ def checked_reference_df(fit: str, clusters: int, estimate: Any) -> Any:
     """``estimate``, once its ``reference_df`` is the fit's (:func:`expected_reference_df`)
     wherever it supplies an interval."""
     expected = expected_reference_df(fit, clusters)
-    if estimate.supplies_inference and estimate.reference_df != expected:
+    if estimate.supplies_inference and not within_cluster_df(estimate.reference_df, expected):
         raise AssertionError(
-            f"{fit} at J = {clusters} reports reference_df {estimate.reference_df}, not {expected}"
+            f"{fit} at J = {clusters} reports reference_df {estimate.reference_df}, "
+            f"not in [1, {expected}]"
         )
     return estimate
 

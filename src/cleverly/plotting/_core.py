@@ -14,6 +14,8 @@ from __future__ import annotations
 import functools
 import math
 import numbers
+import re
+import sys
 import textwrap
 import weakref
 from collections.abc import Callable, Iterator, Sequence
@@ -151,7 +153,9 @@ def labelled(plot: _Plot) -> _Plot:
     subtitle through :func:`header` or :func:`figure_header`, the key's place there too, the
     size through :func:`new_figure` and the strip figures, and the axis labels on the
     finished figure through :func:`relabel`. In a plot called by another plot, the
-    choices made on the outer call win.
+    choices made on the outer call win. The outermost call also draws each ``$`` from the
+    data as a dollar sign (:func:`literal_dollars`), and when it raises it closes every
+    figure it opened, since the caller never receives it; a caller's ``ax=`` figure stays.
 
     Parameters
     ----------
@@ -193,15 +197,237 @@ def labelled(plot: _Plot) -> _Plot:
                 figsize=outer.figsize or options.figsize,
             )
         token = _OPTIONS.set(options)
+        # the outermost plot closes what it opened when it raises: the caller never gets the
+        # figure, so cannot close it (a caller's own ax= figure was open before and stays)
+        opened_before = _open_figures() if outer is None else None
+        callers = _callers_artists(kwargs.get("ax")) if outer is None else None
         try:
             fig = plot(*args, **kwargs)
+            relabel(fig, "x", chosen.get("xlabel"))
+            relabel(fig, "y", chosen.get("ylabel"))
+            if outer is None:
+                literal_dollars(fig, kept=_dollar_words((args, kwargs, chosen)), skip=callers)
+        except BaseException:
+            if opened_before is not None:
+                _close_figures_since(opened_before)
+            raise
         finally:
             _OPTIONS.reset(token)
-        relabel(fig, "x", chosen.get("xlabel"))
-        relabel(fig, "y", chosen.get("ylabel"))
         return fig
 
     return wrapper  # type: ignore[return-value]
+
+
+def _open_figures() -> set[int]:
+    """The numbers of the figures pyplot holds open, or none before pyplot is imported.
+
+    Returns
+    -------
+    set of int
+        The open figure numbers.
+    """
+    plt = sys.modules.get("matplotlib.pyplot")
+    return set() if plt is None else set(plt.get_fignums())
+
+
+def _close_figures_since(before: set[int]) -> None:
+    """Close every figure pyplot opened after ``before`` was read.
+
+    Parameters
+    ----------
+    before : set of int
+        The figure numbers open before.
+    """
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is None:
+        return
+    for number in set(plt.get_fignums()) - before:
+        plt.close(number)
+
+
+def _dollar_words(value: Any) -> list[str]:
+    """The strings with a dollar sign that the caller passed, at any depth of ``value``.
+
+    Parameters
+    ----------
+    value : Any
+        The call's arguments: strings, the values of mappings, sequences of them, and other
+        objects.
+
+    Returns
+    -------
+    list of str
+        Each caller string that holds ``$``.
+    """
+    if isinstance(value, str):
+        return [value] if "$" in value else []
+    if isinstance(value, dict):
+        # values only: a mapping's keys name things in the data (regimens, estimands)
+        return [word for item in value.values() for word in _dollar_words(item)]
+    if isinstance(value, (list, tuple)):
+        return [word for item in value for word in _dollar_words(item)]
+    return []
+
+
+def _callers_artists(ax: Any) -> tuple[set[int], set[int], set[int]]:
+    """The ids of what a caller's figure held before a plot drew on it.
+
+    Parameters
+    ----------
+    ax : Axes or None
+        The caller's axes, or ``None`` when the plot makes its own figure.
+
+    Returns
+    -------
+    tuple of set of int
+        The ids of the figure's text artists, of its other axes, and of the tick formatters
+        of ``ax``.
+    """
+    if ax is None:
+        return set(), set(), set()
+    from matplotlib.text import Text
+
+    figure = ax.figure
+    formatters = {
+        id(formatter)
+        for scale in (ax.xaxis, ax.yaxis)
+        for formatter in (scale.get_major_formatter(), scale.get_minor_formatter())
+    }
+    texts = {id(text) for text in figure.findobj(Text)}
+    return texts, {id(axis) for axis in figure.axes if axis is not ax}, formatters
+
+
+@functools.lru_cache(maxsize=64)
+def _caller_patterns(kept: tuple[str, ...]) -> tuple[re.Pattern[str], ...]:
+    """Patterns matching each caller string, across the line breaks a wrapped title adds."""
+    return tuple(
+        re.compile(r"\s+".join(re.escape(word) for word in words.split()))
+        for words in kept
+        if words.split()
+    )
+
+
+def escape_dollars(words: str, kept: tuple[str, ...] = ()) -> str:
+    """Write each ``$`` of ``words`` outside the caller's strings as ``\\$``.
+
+    Parameters
+    ----------
+    words : str
+        Text a plot drew.
+    kept : tuple of str, default=()
+        The caller's strings that hold ``$``; their mathtext stays, even where a title was
+        wrapped onto several lines.
+
+    Returns
+    -------
+    str
+        The text, with each data ``$`` drawn as a dollar sign.
+    """
+    if "$" not in words:
+        return words
+    caller = [False] * len(words)
+    for pattern in _caller_patterns(kept):
+        for match in pattern.finditer(words):
+            caller[match.start() : match.end()] = [True] * (match.end() - match.start())
+    return "".join(
+        "\\$" if char == "$" and not caller[i] and (i == 0 or words[i - 1] != "\\") else char
+        for i, char in enumerate(words)
+    )
+
+
+def _literal_tick(inner: Any, kept: tuple[str, ...], value: float, pos: int | None) -> str:
+    """The tick label ``inner`` writes, with each data ``$`` drawn as a dollar sign.
+
+    A module-level function, bound with :func:`functools.partial`, so a figure still pickles.
+
+    Parameters
+    ----------
+    inner : Formatter
+        The formatter the plot set.
+    kept : tuple of str
+        The caller's strings that hold ``$``.
+    value : float
+        The tick's value.
+    pos : int or None
+        The tick's position.
+
+    Returns
+    -------
+    str
+        The label.
+    """
+    return escape_dollars(str(inner(value, pos)), kept)
+
+
+def literal_dollars(
+    fig: Figure,
+    *,
+    kept: Sequence[str] = (),
+    skip: tuple[set[int], set[int], set[int]] | None = None,
+) -> None:
+    """Draw every ``$`` that came from the data as a dollar sign, not as mathtext.
+
+    Column, arm, regimen and estimand names reach titles, labels, keys and row labels as the
+    data spell them, and matplotlib reads two ``$`` in one string as mathtext: the text
+    changes, or saving the figure fails. Each such ``$`` is escaped, in the text artists and
+    in the tick labels the plot set. The caller's own strings (``title=``,
+    ``outcome_label=`` and the like) keep their mathtext, as do the log-axis tick labels
+    this module writes, and the artists, axes and tick formatters already on a caller's
+    figure are left alone.
+
+    Parameters
+    ----------
+    fig : Figure
+        A finished figure.
+    kept : sequence of str, default=()
+        The caller's strings that hold ``$``.
+    skip : tuple of set of int or None, default=None
+        The ids of the text artists, of the other axes and of the tick formatters of the
+        caller's axes before the plot drew, from :func:`_callers_artists`.
+    """
+    from matplotlib.text import Text
+    from matplotlib.ticker import FixedFormatter, FuncFormatter
+
+    old_texts, old_axes, old_formatters = skip or (set(), set(), set())
+    caller = tuple(kept)
+    ticks = {
+        id(label)
+        for axis in fig.axes
+        for scale in (axis.xaxis, axis.yaxis)
+        for tick in scale.get_major_ticks() + scale.get_minor_ticks()
+        for label in (tick.label1, tick.label2)
+    }
+    for text in fig.findobj(Text):
+        if id(text) in old_texts or id(text) in ticks:
+            continue  # the caller's own, or a tick label its formatter writes at draw time
+        words = text.get_text()
+        if "$" in words:
+            text.set_text(escape_dollars(words, caller))
+    for axis in fig.axes:
+        if id(axis) in old_axes:
+            continue
+        for scale in (axis.xaxis, axis.yaxis):
+            for minor, formatter in (
+                (False, scale.get_major_formatter()),
+                (True, scale.get_minor_formatter()),
+            ):
+                if id(formatter) in old_formatters or getattr(
+                    formatter, "cleverly_mathtext", False
+                ):
+                    continue
+                if isinstance(formatter, FixedFormatter):
+                    formatter.seq = [escape_dollars(str(words), caller) for words in formatter.seq]
+                elif isinstance(formatter, FuncFormatter):
+                    func = formatter.func
+                    if isinstance(func, functools.partial) and func.func is _literal_tick:
+                        inner = func.args[0]  # a formatter wrapped by an earlier plot
+                    else:
+                        inner = formatter
+                    wrapped = FuncFormatter(functools.partial(_literal_tick, inner, caller))
+                    if minor:
+                        scale.set_minor_formatter(wrapped)
+                    else:
+                        scale.set_major_formatter(wrapped)
 
 
 def label_options() -> LabelOptions:
@@ -1395,7 +1621,9 @@ def log_axis(ax: Axes, which: str) -> None:
         axis.set_major_locator(LogLocator(base=10.0, subs=(1.0, 2.0, 5.0)))
     else:
         axis.set_major_locator(LogLocator(base=10.0, subs=(1.0,), numticks=_LOG_MOST_TICKS))
-    axis.set_major_formatter(FuncFormatter(lambda value, _: log_tick_text(value)))
+    powers = FuncFormatter(_log_tick_label)
+    powers.cleverly_mathtext = True  # type: ignore[attr-defined]  # literal_dollars keeps it
+    axis.set_major_formatter(powers)
     axis.set_minor_formatter(NullFormatter())
 
 
@@ -1408,6 +1636,11 @@ _LOG_MOST_TICKS: Final = 7
 def _powers_inside(low: float, high: float) -> int:
     """How many powers of ten lie in ``[low, high]``, both positive."""
     return max(0, math.floor(math.log10(high) + 1e-9) - math.ceil(math.log10(low) - 1e-9) + 1)
+
+
+def _log_tick_label(value: float, _position: int | None) -> str:
+    """:func:`log_tick_text` as a tick formatter's function; module level so figures pickle."""
+    return log_tick_text(value)
 
 
 def log_tick_text(value: float) -> str:

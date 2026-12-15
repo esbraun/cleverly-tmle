@@ -1,2 +1,2 @@
 scenario,fits,mean_steps,max_steps,converged_share,mean_bounded_share,mean_last_time_floor_share,mean_jump_bound_share,mean_jump_bound_at_risk_share,mean_frozen_share,mean_off_grid_share,mean_seconds,mean_jump_bounded_refits,fits_with_jump_bounded_refits
-b2_cross_fitted,999,3.164164164164164,9.0,1.0,4.36223787578103e-05,0.0033838838838838843,0.0,0.0,0.0014589589589589587,0.40424520229560607,3469.264582256715,1.6766766766766767,339
+b2_cross_fitted,999,3.151151151151151,11.0,1.0,4.299310506175337e-05,0.0034134134134134134,0.0,0.0,0.0014129129129129131,0.4039793796641005,1432.3564854084134,2.5815815815815815,447

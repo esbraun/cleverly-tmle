@@ -995,6 +995,7 @@ class TestTheWorkingMechanismDiagnosticIsNotTheEstimatorsVariance:
         assert WORKING_MECHANISM.reason in str(raised.value)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestTheSelectorPathsPublishNoInference:
     """Every selector strategy refuses all three accessors; an ordinary TMLE keeps them.
 
@@ -1002,6 +1003,11 @@ class TestTheSelectorPathsPublishNoInference:
     this law passes every other test in this class. ``oat`` was that control until RM20
     gave it a status of its own, so the tests here also pin that it refuses with its own
     reason and not with the selector reason.
+
+    The arm support floors are off (``without_sparse_arm_label``): the ordinary fit at
+    n=400 sits below the in-sample sparse-arm floor (X151-F5), whose label would mask the
+    ``influence_curve`` status this control reads. ``tests/unit/test_arm_leverage.py`` tests
+    the floors.
     """
 
     #: The key :meth:`_fit` reads as the ordinary TMLE on the same law and learners.

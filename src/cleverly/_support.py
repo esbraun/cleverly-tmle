@@ -23,8 +23,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -34,6 +37,7 @@ import numpy as np
 from ._inference_status import (
     FEW_CLUSTER_THRESHOLD,
     REPLICATE_DF_FLOOR,
+    STACKED_MEASURED_G_BOUNDS,
     STATUS_RECORDS,
     cluster_interval_floor,
     longitudinal_floor_family,
@@ -57,13 +61,24 @@ __all__ = [
     "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
+    "NUISANCE_FLOOR_ALTERNATIVE",
+    "NUISANCE_FLOOR_OPENING",
     "POLICY_BREAKPOINT_REASON",
+    "POLICY_MAP_ALTERNATIVE",
+    "POLICY_MAP_OPENING",
     "POLICY_UNBOUNDED_REASON",
     "POLICY_UNCHECKED_REASON",
+    "RANGE_OPTIONS",
     "RECORD_ENVIRONMENT_VARIABLE",
     "REGIMEN_KINDS",
     "RIESZ_OPTION_VALUES",
+    "SCORE_ALTERNATIVE",
+    "SCORE_OPENING",
     "SOFT_QUALIFIERS",
+    "STUDIED_NUISANCE_BOUND",
+    "TRUNCATION_ALTERNATIVE",
+    "TRUNCATION_LONGITUDINAL_ALTERNATIVE",
+    "TRUNCATION_OPENING",
     "T_BAND_OPTION",
     "UNCLASSIFIED",
     "UNMEASURED_BAND_OPTION",
@@ -93,20 +108,45 @@ __all__ = [
     "density_learner_kind",
     "donsker",
     "in_sample_learned_rule_learners",
+    "is_nuisance_floor_condition",
+    "is_policy_map_condition",
+    "is_score_condition",
+    "is_truncation_condition",
     "learner_family",
+    "longitudinal_bound_reason",
     "longitudinal_key",
+    "longitudinal_policy_maps",
+    "longitudinal_score_reason",
+    "longitudinal_truncation",
     "nuisance_class",
     "nuisance_family",
+    "nuisance_floor_reason",
+    "option_covered",
+    "options_covered",
     "point_key",
+    "point_nuisance_floor",
+    "point_policy_maps",
+    "point_truncation",
+    "policy_map_kind",
+    "policy_map_reason",
+    "range_reason",
     "record_fit",
     "record_refusal_site",
     "recording_directory",
+    "records_off",
     "regimen_kinds",
+    "regimen_tilt_measures",
     "registered_rows",
+    "replay_support",
+    "resolved_policy_maps",
     "riesz_options",
     "riesz_policy_form",
+    "score_reason",
     "structural_key",
     "support_for",
+    "truncation_reason",
+    "with_score_condition",
+    "without_truncation",
 ]
 
 #: The environment variable that turns the phase-1 record on. Its value is a directory.
@@ -387,7 +427,9 @@ class SupportKey:
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
         learned-rule fit with clusters of unequal
-        sizes, ``unequal_clusters``. A learned-rule fit with a rule learner adds
+        sizes, ``unequal_clusters``. An in-sample clustered fit whose largest cluster
+        exceeds the measured sizes (:func:`_large_clusters`) adds ``large_clusters``. A
+        learned-rule fit with a rule learner adds
         ``rule_learner_blip``, ``rule_learner_weighted_classification`` or
         ``rule_learner_ep``, and one with a comparator beside the rule (a known regime of
         ``interventions=`` or a :class:`~cleverly.interventions.NaturalCourse`) adds
@@ -412,7 +454,9 @@ class SupportKey:
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
         because the walk then stops only at a solved score equation. A point key on the policy
         axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
-        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A
+        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A two-phase
+        point key holds the ``sampling`` route, and ``user_weights`` when its user weights vary
+        over the phase-two rows. A case-control key holds how the ``prevalence`` is given. A
         longitudinal key holds the inverse-probability ``normalization``, the policy density
         ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
         ``isotonic`` projection, whether the fit declares ``node_bounds``, the
@@ -421,10 +465,16 @@ class SupportKey:
         ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
         ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
         covariate block at a node after the first, and, last and on a joint fit only,
-        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction. No key
+        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction, followed under
+        ``joint_initial="stack"`` by ``("joint_initial", "stack")``. No key
         holds the band's ``multiplier_kind`` or ``band_scale``: pointwise inference never
         reads them, so they are checked against the row's ``band_options`` by
-        :func:`band_support` alone.
+        :func:`band_support` alone. A key of a fit with an incremental odds tilt holds its
+        ``tilt_ratio`` (:func:`~cleverly.interventions.incremental.tilt_ratio`, the largest
+        over the fit's tilts), and a longitudinal key with a ``RiskRatioTilt`` node holds
+        ``rr_delta``, the smallest and largest delta. A row holds the largest ratio and the
+        delta range its study measured; these two compare as ranges (:func:`option_covered`),
+        every other option by equality.
     """
 
     kind: str
@@ -475,8 +525,9 @@ class SupportKey:
     def differing_axes(self, other: SupportKey) -> tuple[str, ...]:
         """The names of the axes on which this key is not covered by ``other``.
 
-        The family axis differs when this key holds a family that ``other`` lacks. Every other
-        axis differs when the values are unequal.
+        The family axis differs when this key holds a family that ``other`` lacks. The options
+        axis differs when :func:`options_covered` is false. Every other axis differs when the
+        values are unequal.
 
         Parameters
         ----------
@@ -498,6 +549,9 @@ class SupportKey:
                 # A soft qualifier the row does not declare is not a difference.
                 soft = SOFT_QUALIFIERS - other.qualifiers
                 if self.qualifiers - soft != other.qualifiers:
+                    differing.append(name)
+            elif name == "options":
+                if not options_covered(self.options, other.options):
                     differing.append(name)
             elif mine[name] != theirs[name]:
                 differing.append(name)
@@ -575,7 +629,7 @@ def interval_floor(key: SupportKey) -> int:
 
 
 def _dependence(clusters: int | None, floor: int) -> str:
-    """The dependence tier of a fit that reads ``clusters`` positive-mass clusters."""
+    """The dependence tier of a fit that reads ``clusters`` effective clusters, rounded."""
     if clusters is None:
         return "iid"
     if clusters >= FEW_CLUSTER_THRESHOLD:
@@ -602,7 +656,7 @@ def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
             else "replicate_below_floor"
         )
         return replace(key, dependence=tier)
-    return replace(key, dependence=_dependence(_positive_mass_clusters(data), interval_floor(key)))
+    return replace(key, dependence=_dependence(_effective_cluster_count(data), interval_floor(key)))
 
 
 def replicate_below_floor(key: SupportKey, reference_df: float | None) -> bool:
@@ -711,14 +765,28 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
     return False
 
 
-def _positive_mass_clusters(data: Any) -> int | None:
-    """The fewest positive-mass clusters one estimate reads, or ``None`` without clusters."""
+def _effective_cluster_count(data: Any) -> int | None:
+    """``floor(K + 0.5)`` of the fewest effective clusters one estimate reads, ``None`` unclustered.
+
+    The design-only count the fit's status reads
+    (:func:`~cleverly.inference.cluster.effective_clusters`): the conservative reading over the
+    baseline strata, with the treatment arms of a point fit with an arm-coded treatment.
+    """
     cluster = getattr(data, "cluster", None)
     if cluster is None:
         return None
-    from .inference.cluster import fewest_clusters
+    from .data.causal_data import CausalData
+    from .inference.cluster import effective_clusters
 
-    return int(fewest_clusters(cluster, getattr(data, "strata", None), data.weights))
+    arms = None
+    if isinstance(data, CausalData):
+        from .estimators.base import treatment_arms
+
+        arms = treatment_arms(data) or None
+    weights = data.weights if getattr(data, "is_weighted", True) else None
+    return effective_clusters(
+        cluster, weights=weights, strata=getattr(data, "strata", None), arms=arms
+    ).rounded
 
 
 def _weighting(data: Any) -> str:
@@ -733,6 +801,124 @@ def _weighting(data: Any) -> str:
     if not data.is_weighted:
         return "none"
     return "estimated" if data.weight_spec.estimated else "fixed"
+
+
+#: Options a row holds as the measured range rather than one value (X157-F3, F10).
+RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta"})
+
+#: The relative slack of a range comparison, so that a ratio computed as 2.0000000001 from the
+#: factors 0.5 and 1 still reads the row measured at 2.
+_RANGE_SLACK: Final[float] = 1e-9
+
+
+def option_covered(name: str, fit: Any, row: Any) -> bool:
+    """Whether a fit's value of option ``name`` lies inside a row's.
+
+    Parameters
+    ----------
+    name : str
+        The option name.
+    fit : object
+        The fit key's value.
+    row : object
+        The row key's value.
+
+    Returns
+    -------
+    bool
+        For ``tilt_ratio``, whether the fit's ratio is at most the row's measured largest. For
+        ``rr_delta``, whether the fit's ``(smallest, largest)`` delta lies in the row's range.
+        For every other option, whether the two values are equal.
+
+    Examples
+    --------
+    >>> from cleverly._support import option_covered
+    >>> option_covered("tilt_ratio", 1.5, 2.0), option_covered("tilt_ratio", 3.0, 2.0)
+    (True, False)
+    >>> option_covered("rr_delta", (0.25, 2.0), (0.25, 1.0))
+    False
+    """
+    if name == "tilt_ratio":
+        return float(fit) <= float(row) * (1.0 + _RANGE_SLACK)
+    if name == "rr_delta":
+        low, high = fit
+        row_low, row_high = row
+        return float(row_low) * (1.0 - _RANGE_SLACK) <= float(low) and float(high) <= float(
+            row_high
+        ) * (1.0 + _RANGE_SLACK)
+    return bool(fit == row)
+
+
+def options_covered(fit: tuple[tuple[str, Any], ...], row: tuple[tuple[str, Any], ...]) -> bool:
+    """Whether a fit key's options lie inside a row key's: the same names, each covered.
+
+    Parameters
+    ----------
+    fit : tuple of tuple
+        The fit key's ``(name, value)`` pairs.
+    row : tuple of tuple
+        The row key's pairs.
+
+    Returns
+    -------
+    bool
+        ``True`` when both hold the same option names, apart from a range option
+        (:data:`RANGE_OPTIONS`) that only the row holds, and :func:`option_covered` holds for
+        each. A row of several regimen kinds holds the measured tilt range, which a fit with
+        no tilt does not reach.
+    """
+    if not any(name in RANGE_OPTIONS for name, _ in fit) and not any(
+        name in RANGE_OPTIONS for name, _ in row
+    ):
+        return fit == row
+    mine, theirs = dict(fit), dict(row)
+    row_names = {name for name in theirs if name not in RANGE_OPTIONS or name in mine}
+    return mine.keys() == row_names and all(
+        option_covered(name, value, theirs[name]) for name, value in mine.items()
+    )
+
+
+def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
+    """The sentence that names a fit's tilt beside the range the nearest row measured.
+
+    Parameters
+    ----------
+    key : SupportKey
+        The fit's key.
+    row_key : SupportKey
+        The nearest row's key.
+
+    Returns
+    -------
+    str or None
+        One sentence when both keys hold ``tilt_ratio`` or ``rr_delta`` and the fit's value is
+        outside the row's, else ``None``.
+    """
+    mine, theirs = dict(key.options), dict(row_key.options)
+    sentences = []
+    if (
+        "tilt_ratio" in mine
+        and "tilt_ratio" in theirs
+        and not option_covered("tilt_ratio", mine["tilt_ratio"], theirs["tilt_ratio"])
+    ):
+        sentences.append(
+            f"The fit's odds tilts reach a factor ratio of {float(mine['tilt_ratio']):g} "
+            f"(largest level factor over smallest); the nearest row's study measured "
+            f"ratios up to {float(theirs['tilt_ratio']):g}."
+        )
+    if (
+        "rr_delta" in mine
+        and "rr_delta" in theirs
+        and not option_covered("rr_delta", mine["rr_delta"], theirs["rr_delta"])
+    ):
+        low, high = mine["rr_delta"]
+        row_low, row_high = theirs["rr_delta"]
+        sentences.append(
+            f"The fit's RiskRatioTilt deltas run from {float(low):g} to {float(high):g}; "
+            f"the nearest row's study measured deltas from {float(row_low):g} to "
+            f"{float(row_high):g}."
+        )
+    return " ".join(sentences) or None
 
 
 def _option(value: Any) -> Any:
@@ -1307,7 +1493,8 @@ def _longitudinal_nuisance_learners(
     the treatment learner. A mechanism whose every factor the data declare known is not fitted.
     A Deep LTMLE joint learner fits every node's sequential mean, so it is reported as the
     outcome and the pseudo-outcome learner, and its heads supply each mechanism whose learner
-    is unset, so it is reported there too.
+    is unset, so it is reported there too. Under ``joint_initial="stack"`` the outcome and
+    pseudo-outcome learners of the stacked recursion are reported as well.
     """
     known = set(known_factors)
     joint = getattr(estimator, "joint_learner", None)
@@ -1337,6 +1524,10 @@ def _longitudinal_nuisance_learners(
         competing = getattr(estimator, "competing_learner", None)
         if competing is not None:
             used.append(competing)
+    if joint is not None and getattr(estimator, "joint_initial", "network") == "stack":
+        # The stacked initial also fits the recursion's own sequential means on each fold.
+        stacked = estimator.outcome_learner
+        used += [stacked, stacked if estimator.pseudo_learner is None else estimator.pseudo_learner]
     return used
 
 
@@ -1519,6 +1710,48 @@ def _unequal_clusters(data: Any) -> bool:
     return bool(sizes.min() != sizes.max())
 
 
+#: The qualifier of an in-sample clustered fit whose clusters are larger than any in-sample
+#: clustered study of the ``P1`` and ``P2`` families measured (:func:`_large_clusters`). It is
+#: not soft: a row covers such a fit only if it declares the qualifier.
+LARGE_CLUSTERS: Final[str] = "large_clusters"
+
+#: The largest cluster, in rows, that ``clustered-few-cluster-tmle`` (``T11``) and
+#: ``clustered-in-sample-tmle`` (``T12``) measured: their laws draw sizes uniform on 2 to 18.
+MEASURED_CLUSTER_ROWS: Final[int] = 18
+
+#: The share of the rows above which one cluster is larger than ``clustered-in-sample-tmle``
+#: measured at 40 clusters or more. The largest share in any of its draws is 0.065, one cluster
+#: of 18 rows at 40 clusters (``tests/unit/test_support_rows.py`` recomputes it).
+MEASURED_CLUSTER_SHARE: Final[float] = 0.07
+
+
+def _large_clusters(data: Any) -> bool:
+    """Whether ``data``'s clusters exceed the sizes the in-sample clustered studies measured.
+
+    True when the largest cluster holds more than :data:`MEASURED_CLUSTER_ROWS` rows, or, at
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` positive-mass clusters or more,
+    where the interval takes the normal reference, more than :data:`MEASURED_CLUSTER_SHARE` of
+    the rows. Below the threshold the share is not read: ``T11`` measured 10 clusters, where
+    one cluster of 18 rows can hold a third of them. A replicate-weight design reads its own
+    tier, so it is never large here.
+    """
+    import numpy as np
+
+    cluster = getattr(data, "cluster", None)
+    if cluster is None or getattr(data, "replicates", None) is not None:
+        return False
+    _, sizes = np.unique(np.asarray(cluster), return_counts=True)
+    largest = int(sizes.max())
+    if largest > MEASURED_CLUSTER_ROWS:
+        return True
+    clusters = _effective_cluster_count(data)
+    return (
+        clusters is not None
+        and clusters >= FEW_CLUSTER_THRESHOLD
+        and largest > MEASURED_CLUSTER_SHARE * int(sizes.sum())
+    )
+
+
 def _stopping_options(estimator: Any) -> dict[str, str]:
     """The stopping rule of a fit and, under a declared rule, its step bound and iterate.
 
@@ -1526,7 +1759,9 @@ def _stopping_options(estimator: Any) -> dict[str, str]:
     ``tol``, so a step bound or ``iterate="best"`` leaves the estimator the default one (see
     :mod:`cleverly.estimators._option_support`) and the key records the defaults. Under a
     declared rule the walk stops early, where the bound and the reported iterate move the
-    estimate, so the key records them.
+    estimate, so the key records them. A relative walk that a small bound holds back from the
+    solution stops at ``max_iter`` instead; the score condition, not the key, then labels the fit
+    experimental (:func:`longitudinal_score_reason` for a longitudinal fit).
     """
     stopping = str(getattr(estimator, "stopping", "relative"))
     if stopping == "relative":
@@ -1698,6 +1933,11 @@ def point_key(
         # stacked row T42.clustered does: its study's declared cluster cell, whose sizes rise
         # with the outcome effect, passed the pre-declared rule (X11 (e)).
         qualifiers.add("unequal_clusters")
+    if scheme == "in_sample" and _large_clusters(data):
+        # X182-F8: the in-sample clustered rows T11.in_sample and T12 measured clusters of at
+        # most 18 rows, each at most 6.5% of the rows from 40 clusters. A larger or dominant
+        # cluster is outside them, so only a row that declares it covers the fit.
+        qualifiers.add(LARGE_CLUSTERS)
     known_regimes = tuple(getattr(estimator, "interventions", None) or ())
     natural_course = getattr(estimator, "natural_course", None)
     if getattr(estimator, "learned_rule", None) is not None and (
@@ -1816,6 +2056,12 @@ def point_key(
         # a row of one route never covers the other. No key reads the sampling or phase-one
         # learner (X129: no row certifies a nuisance learner).
         options["sampling"] = two_phase.route
+        # User weights on top of the design's own: no two-phase cell passed weights=, so a
+        # fit with non-constant ones matches no row (X151-F12). Constant weights rescale to
+        # the unweighted fit.
+        user = np.asarray(two_phase.user_weights, dtype=float)[np.asarray(two_phase.phase_two)]
+        if user.size and float(np.ptp(user)) > 1e-12 * float(np.max(np.abs(user))):
+            options["user_weights"] = "non_constant"
     case_control = getattr(data, "case_control", None)
     if case_control is not None:
         # A prevalence declared with a standard error adds its term to the curve, which no
@@ -1824,6 +2070,13 @@ def point_key(
 
     if method == "riesz_tmle":
         options |= riesz_options(**estimator.support_options(data))
+    tilts = tuple(getattr(estimator, "incremental", None) or ())
+    if tilts:
+        # X157-F3: a tilt reads its row only up to the factor ratio the row's study measured.
+        from .interventions.incremental import tilt_ratio
+
+        levels = getattr(data, "treatment_levels", None)
+        options["tilt_ratio"] = max(tilt_ratio(tilt, levels) for tilt in tilts)
 
     key = SupportKey(
         kind="point",
@@ -1917,6 +2170,64 @@ def regimen_kinds(plans: Iterable[Any], *, simulated_rules: bool = False) -> fro
     return frozenset(kinds)
 
 
+def regimen_tilt_measures(
+    regimens: Iterable[Any], data: Any
+) -> tuple[float | None, tuple[float, float] | None]:
+    """The tilt ratio and the ``RiskRatioTilt`` delta range of a longitudinal fit's regimens.
+
+    Parameters
+    ----------
+    regimens : iterable
+        The fit's regimens; each one's ``plan`` holds its nodes. A plan of one node applies
+        it at every node.
+    data : LongitudinalData
+        The prepared panel, read for each node's ``treatment_levels``.
+
+    Returns
+    -------
+    tuple
+        The largest :func:`~cleverly.interventions.incremental.tilt_ratio` over every
+        :class:`~cleverly.interventions.Incremental` node, or ``None`` without one; and the
+        smallest and largest delta over every
+        :class:`~cleverly.interventions.RiskRatioTilt`, a component of a
+        :class:`~cleverly.interventions.JointPolicy` included, or ``None`` without one.
+    """
+    from .interventions.incremental import Incremental, tilt_ratio
+    from .interventions.policy import JointPolicy, RiskRatioTilt
+
+    node_levels = tuple(getattr(data, "treatment_levels", ()) or ())
+    ratios: list[float] = []
+    deltas: list[float] = []
+
+    def visit(node: Any, levels: Sequence[tuple[Any, ...]]) -> None:
+        if isinstance(node, Incremental):
+            if levels:
+                ratios.extend(tilt_ratio(node, labels) for labels in levels)
+            else:
+                ratios.append(tilt_ratio(node))
+        elif isinstance(node, RiskRatioTilt):
+            deltas.append(float(node.delta))
+        elif isinstance(node, JointPolicy):
+            for part in node.components.values():
+                for inner in part.values() if isinstance(part, Mapping) else (part,):
+                    visit(inner, ())
+
+    for regimen in regimens:
+        plan = tuple(getattr(regimen, "plan", ()) or ())
+        for position, node in enumerate(plan):
+            if len(plan) == 1:
+                levels = node_levels
+            elif position < len(node_levels):
+                levels = (node_levels[position],)
+            else:
+                levels = ()
+            visit(node, levels)
+    return (
+        max(ratios) if ratios else None,
+        (min(deltas), max(deltas)) if deltas else None,
+    )
+
+
 def _resolved_ratio(estimator: Any, data: Any) -> str:
     """The route a fit reads its policy ratio by: ``ratio=None`` as it resolves on ``data``."""
     route = getattr(estimator, "ratio_route", None)
@@ -1962,6 +2273,8 @@ def longitudinal_key(
     tuned_atoms: bool = False,
     fitted_policy: bool = False,
     separable_first: int | None = None,
+    tilt_ratio: float | None = None,
+    rr_delta: tuple[float, float] | None = None,
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a longitudinal fit.
 
@@ -2001,6 +2314,11 @@ def longitudinal_key(
         data's causes, or ``None`` without one. Swapping the order changes which hazard the
         factor-wise engine reads first in each interval, so a study of one order covers only
         that order. The key holds the position and not the label, which no row can name.
+    tilt_ratio : float or None, default None
+        The largest :func:`~cleverly.interventions.incremental.tilt_ratio` over the fit's
+        odds-tilt nodes (:func:`regimen_tilt_measures`), or ``None`` without one.
+    rr_delta : tuple of float or None, default None
+        The smallest and largest delta of the fit's ``RiskRatioTilt`` nodes, or ``None``.
 
     Returns
     -------
@@ -2133,6 +2451,15 @@ def longitudinal_key(
                 if getattr(estimator, "joint_learner", None) is not None
                 else ()
             ),
+            # The stacked initial (X94 plan D): the network's sequential means combined with a
+            # recursion's on held-out risk. The value names the construction; the network's
+            # settings (``td_lambda``, ``n_networks``) and the recursion's library stay out.
+            *(
+                (("joint_initial", "stack"),)
+                if getattr(estimator, "joint_learner", None) is not None
+                and getattr(estimator, "joint_initial", "network") == "stack"
+                else ()
+            ),
             # A Riesz regimen fit keyed on the ``riesz_tmle`` engine names its representer,
             # submodel, dictionary and tuning, as a point fit does, and its fluctuation link,
             # so a row of one configuration never covers another (R1 plan 6.4). The analytic
@@ -2150,6 +2477,13 @@ def longitudinal_key(
     key = _with_dependence(key, data)
     # X54 part (h), as for a point fit.
     # The learners are chosen by column name; the key holds node positions.
+    # X157-F3, F10: a tilt reads its row only inside the range the row's study measured.
+    ranges = (
+        *((("tilt_ratio", float(tilt_ratio)),) if tilt_ratio is not None else ()),
+        *((("rr_delta", tuple(float(d) for d in rr_delta)),) if rr_delta is not None else ()),
+    )
+    if ranges:
+        key = replace(key, options=key.options + ranges)
     adaptive = _adaptive_qualifiers(
         key, _longitudinal_nuisance_learners(estimator, data, known_factors)
     )
@@ -2169,6 +2503,13 @@ def longitudinal_key(
             else estimator.censoring_learner
         ),
     }
+    if joint is not None and getattr(estimator, "joint_initial", "network") == "stack":
+        learners["stacked_outcome"] = _learner_type(estimator.outcome_learner)
+        learners["stacked_pseudo"] = _learner_type(
+            estimator.outcome_learner
+            if estimator.pseudo_learner is None
+            else estimator.pseudo_learner
+        )
     if getattr(data, "eliminated", ()):
         # The censoring learner fits the prevented cause unless a competing learner is set.
         competing = estimator.competing_learner
@@ -2201,7 +2542,9 @@ def structural_key(
     data : LongitudinalData
         The prepared panel.
     cross_fitted : bool
-        Whether the outer split holds more than one fold.
+        Whether the outer split holds more than one fold.  A cross-fitted fit that combines
+        more than one split (``estimator.repeats``) reads the splitting
+        ``("cross_fitted", "repeated")``.
     has_regimens : bool
         Whether the fit declares static regimens.
     covariate_features : bool
@@ -2228,7 +2571,13 @@ def structural_key(
         missing=("complete",),
         treatment=levels,
         weighting=_weighting(data),
-        splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
+        splitting=(
+            ("cross_fitted", "repeated")
+            if cross_fitted and getattr(estimator, "repeats", 1) != 1
+            else ("cross_fitted",)
+            if cross_fitted
+            else ("in_sample",)
+        ),
         dependence="",
         qualifiers=frozenset(),
         options=(("covariate_features", bool(covariate_features)),),
@@ -2430,13 +2779,15 @@ class SupportRow:
 
 #: The values each option of a ``riesz_tmle`` key can take. ``representer`` names the strategy,
 #: ``submodel`` the fluctuation, ``dictionary`` the kind of a direct representer's dictionary
-#: (``"none"`` off the direct route) and ``tuning`` its penalty tuning (direct keys only).
+#: (``"none"`` off the direct route; ``"declared_sieve"`` for a user sieve of the default's
+#: kind) and ``tuning`` its penalty tuning (direct keys only; ``"user"`` for a theorem tuning
+#: with ``penalty``, ``c2`` or ``inner_folds`` set away from the studied defaults).
 #: ``policy_form`` sits only on point MTP keys of a direct representer (:func:`riesz_options`).
 RIESZ_OPTION_VALUES: Final[Mapping[str, tuple[str, ...]]] = {
     "representer": ("analytic", "direct", "provided", "custom"),
     "submodel": ("covariate", "weighted"),
-    "dictionary": ("sieve", "sieve_unbounded", "saturated", "fixed", "none"),
-    "tuning": ("theorem", "appendix"),
+    "dictionary": ("sieve", "declared_sieve", "sieve_unbounded", "saturated", "fixed", "none"),
+    "tuning": ("theorem", "appendix", "user"),
     "policy_form": ("single_covering_piece", "other"),
 }
 
@@ -2543,7 +2894,7 @@ def riesz_options(
         The fluctuation submodel.
     dictionary : str, default "none"
         The dictionary kind of a direct representer, and ``"none"`` for every other one.
-    tuning : {"theorem", "appendix"} or None, default None
+    tuning : {"theorem", "appendix", "user"} or None, default None
         The penalty tuning of a direct representer, and ``None`` for every other one.
     policy_form : {"single_covering_piece", "other"} or None, default None
         The :func:`riesz_policy_form` of a point MTP fit with a direct representer, and
@@ -2695,7 +3046,8 @@ _KIND_NAMES: Final[Mapping[str, str]] = {
 
 
 def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
-    """``axis`` with the qualifiers or options on which ``key`` and ``row_key`` differ.
+    """``axis`` with the qualifiers, missing-data structures or options on which ``key`` and
+    ``row_key`` differ.
 
     A reader then learns which declaration keeps the nearest row from covering the fit. An
     option reads ``name=value`` with the fit's value when that value is a bool, an integer,
@@ -2708,13 +3060,21 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
+    if axis == "missing":
+        # The axis also holds a declared intermediate, which is not missing data: name each
+        # structure the two keys do not share, so a reader learns which one keeps the row out.
+        named = sorted((set(key.missing) ^ set(row_key.missing)) - {"complete"})
+        return f"missing ({' and '.join(named)})" if named else axis
     if axis != "options":
         return axis
     mine, theirs = dict(key.options), dict(row_key.options)
     other_method = key.engine != row_key.engine
     named = []
     for name in sorted(mine.keys() | theirs.keys()):
-        if name in mine and name in theirs and mine[name] == theirs[name]:
+        if name in mine and name in theirs and option_covered(name, mine[name], theirs[name]):
+            continue
+        if name in RANGE_OPTIONS and name not in mine:
+            # A row's measured tilt range does not bind a fit with no tilt (options_covered).
             continue
         if other_method and name not in theirs:
             continue
@@ -2803,6 +3163,10 @@ def support_for(
             if nearest is not None:
                 axes = tuple(_named_axis(axis, classification.key, nearest.key) for axis in axes)
             text += f" Nearest row: {nearest_id}{study}, differing on {', '.join(axes)}."
+            if nearest is not None:
+                extra = range_reason(classification.key, nearest.key)
+                if extra is not None:
+                    text += f" {extra}"
         reasons.append(text)
     elif not row.licenses(kind, classification.key.family):
         if kind in row.kinds:
@@ -2892,13 +3256,1077 @@ def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> s
     return None
 
 
+#: The opening of the text of the truncation condition, which identifies it: the condition
+#: names no roadmap item, since no missing study would license a bound inside the range of the
+#: true propensity (X182-F5).
+TRUNCATION_OPENING: Final[str] = "The treatment mechanism is truncated at g_bounds="
+
+#: The fixed bound a point fit's studies are read as running when its row names none in
+#: :data:`~cleverly._support_rows.STUDIED_G_BOUNDS`: the threshold
+#: :func:`~cleverly._inference_status.measured_truncation` applies.
+DEFAULT_STUDIED_POINT_G_BOUNDS: Final[tuple[float, float]] = STACKED_MEASURED_G_BOUNDS
+
+#: The cumulative bound a longitudinal fit's studies are read as running: R ``ltmle``'s fixed
+#: default, which ``g_bounds="auto"`` equals up to an effective size of 3,702 and is narrower
+#: than above it. No longitudinal study ran a bound narrower than 0.01.
+DEFAULT_STUDIED_CUMULATIVE_G_BOUNDS: Final[tuple[float, float]] = (0.01, 1.0)
+
+#: The advice the truncation condition gives.
+TRUNCATION_ALTERNATIVE: Final[str] = (
+    "Keep g_bounds='auto', or a bound at least as wide, and report the share truncated with "
+    "diagnostics.support()."
+)
+
+#: The advice the truncation condition gives on a longitudinal fit, whose ``"auto"`` is never
+#: narrower than the studied bound.
+TRUNCATION_LONGITUDINAL_ALTERNATIVE: Final[str] = (
+    "Keep g_bounds='auto', or a bound at least as wide, and report the share truncated with "
+    "diagnostics.support()."
+)
+
+#: The relative tolerance of a bound comparison, so that a pair resolved from ``"auto"`` and
+#: passed back (a derived contrast, the sweep row at the fitted pair) stays covered.
+_BOUND_TOLERANCE: Final[float] = 1e-9
+
+
+def _as_wide(pair: tuple[float, float], reference: tuple[float, float]) -> bool:
+    """Whether ``pair`` is at least as wide as ``reference``, within the tolerance."""
+    lower, upper = pair
+    return lower <= reference[0] * (1.0 + _BOUND_TOLERANCE) and upper >= reference[1] * (
+        1.0 - _BOUND_TOLERANCE
+    )
+
+
+def _bound_text(pair: tuple[float, float]) -> str:
+    return f"({pair[0]:.4g}, {pair[1]:.4g})"
+
+
+def truncation_reason(
+    pairs: Iterable[tuple[tuple[float, float], bool]],
+    n: float | None,
+    *,
+    studied: tuple[float, float] | None = None,
+    longitudinal: bool = False,
+) -> str | None:
+    """The sentence of a fixed treatment bound narrower than every covered bound, if any.
+
+    A fixed bound inside the range of the true propensity leaves the remainder
+    ``E[(g - g_b) / g_b (Q_hat - Q)]``, first order and outside the influence curve, so the
+    interval misses it and the estimate is no longer doubly robust (X182-F5). A bound is covered
+    when it is at least as wide as the bound the studies ran (``studied``, else the default
+    threshold) or as ``"auto"`` resolved at ``n``, which truncates a subset of the rows the
+    default does. A longitudinal ``"auto"`` resolves to at most the studied ``(0.01, 1)``, so
+    a longitudinal bound is compared with the studied bound alone.
+
+    Parameters
+    ----------
+    pairs : iterable of (tuple of float, bool)
+        Each bound the estimate divides by, with whether it is the ATT/ATC bound.
+    n : float or None
+        The sample size a point ``"auto"`` is resolved at, or ``None`` to skip that comparison.
+    studied : tuple of float or None, default None
+        The bound the matched row's studies ran, or ``None`` for the default threshold.
+    longitudinal : bool, default False
+        Whether the bound is on a cumulative longitudinal product.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when every bound is covered.
+
+    Examples
+    --------
+    >>> from cleverly._support import truncation_reason
+    >>> truncation_reason([((0.01, 0.99), False)], 1000) is None
+    True
+    >>> truncation_reason([((0.3, 0.7), False)], 1000).startswith("The treatment mechanism")
+    True
+    """
+    from .utils.bounds import resolve_g_bounds
+
+    if studied is None:
+        studied = (
+            DEFAULT_STUDIED_CUMULATIVE_G_BOUNDS if longitudinal else DEFAULT_STUDIED_POINT_G_BOUNDS
+        )
+    for pair, for_att in pairs:
+        if _as_wide(pair, studied):
+            continue
+        auto = (
+            resolve_g_bounds("auto", n, for_att=for_att)
+            if not longitudinal and n is not None and (for_att or n >= 3)
+            else None
+        )
+        if auto is not None and _as_wide(pair, auto):
+            continue
+        default = "" if longitudinal else ", and than the default at this sample size"
+        advice = TRUNCATION_LONGITUDINAL_ALTERNATIVE if longitudinal else TRUNCATION_ALTERNATIVE
+        return (
+            f"{TRUNCATION_OPENING}{_bound_text(pair)}, narrower than the bound its studies ran, "
+            f"{_bound_text(studied)}{default}. A bound inside the range of the true propensity "
+            "leaves a first-order remainder the interval does not include, and the estimate is "
+            f"no longer doubly robust. {advice}"
+        )
+    return None
+
+
+def is_truncation_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the truncation condition of :func:`truncation_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the truncation condition.
+    """
+    return condition.condition.startswith(TRUNCATION_OPENING)
+
+
+def _with_truncation(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its truncation condition replaced by one for ``reason``.
+
+    A matched fit only: a fit with no row is experimental already.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_truncation_condition(c))
+    if reason is not None and classification.row is not None:
+        advice = (
+            TRUNCATION_ALTERNATIVE
+            if reason.endswith(TRUNCATION_ALTERNATIVE)
+            else TRUNCATION_LONGITUDINAL_ALTERNATIVE
+        )
+        kept = (*kept, Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=advice))
+    return replace(classification, conditions=kept)
+
+
+#: The opening of the text of the score condition, which identifies it (X150-F6).
+SCORE_OPENING: Final[str] = "Targeting did not solve the score equation for "
+
+#: The advice the score condition gives.
+SCORE_ALTERNATIVE: Final[str] = (
+    "Raise max_iter (and max_outer on DRTMLE), and read result.diagnostics.score_equations() "
+    "and the positivity diagnostics."
+)
+
+#: Score-check row kinds that are not an unsolved equation: a software-defect identity, and
+#: a diagnostic that cannot fail.
+_NOT_AN_EQUATION: Final[frozenset[str]] = frozenset({"identity", "diagnostic"})
+
+
+def score_reason(check: Any) -> str | None:
+    """The sentence of a score check that failed, if it failed.
+
+    A fit whose targeting left a score equation unsolved is not fully targeted: its estimate
+    and interval rest on an equation that does not hold (X150-F6). The rows of
+    ``score_check()`` that judge an equation decide it; an ``identity`` row is a software
+    defect and is left to the check itself.
+
+    Parameters
+    ----------
+    check : ScoreCheck
+        The fit's score check at the default tolerance.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when every equation is solved.
+
+    Examples
+    --------
+    >>> from types import SimpleNamespace
+    >>> from cleverly._support import score_reason
+    >>> row = SimpleNamespace(name="ate", kind="fluctuation", passed=False, score=4.0,
+    ...                       threshold=1.0)
+    >>> score_reason(SimpleNamespace(rows=(row,))).startswith("Targeting did not solve")
+    True
+    >>> score_reason(SimpleNamespace(rows=())) is None
+    True
+
+    A zero score with a zero threshold (a zero standard error) is solved:
+
+    >>> solved = SimpleNamespace(name="mean", kind="fluctuation", passed=False, score=0.0,
+    ...                          threshold=0.0)
+    >>> score_reason(SimpleNamespace(rows=(solved,))) is None
+    True
+    """
+    # A zero score meets any threshold, a zero one included: that equation is solved.
+    failed = [
+        row
+        for row in check.rows
+        if not row.passed and row.kind not in _NOT_AN_EQUATION and float(row.score) != 0.0
+    ]
+    if not failed:
+        return None
+    ratios = [
+        float(row.score) / float(row.threshold) if float(row.threshold) > 0 else float("inf")
+        for row in failed
+    ]
+    names = [str(row.name) for row in failed]
+    shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    largest = max(ratios)
+    if math.isfinite(largest):
+        size = f"{largest:.3g} times its threshold"
+    elif any(float(row.threshold) == 0.0 for row in failed):
+        size = (
+            "above its threshold, which is zero because the standard error it is scaled "
+            "from is zero"
+        )
+    else:
+        # An infinite or undefined score against a positive threshold.
+        size = "not finite, so it cannot meet its threshold"
+    return (
+        f"{SCORE_OPENING}{shown}: the largest score is {size}. The estimate is "
+        f"not fully targeted, and its interval may be wrong. {SCORE_ALTERNATIVE}"
+    )
+
+
+def _unsolved_row(row: Any, tolerance: float) -> bool:
+    """Whether one longitudinal solver row left its score unsolved, read from the score alone.
+
+    Under a declared stopping rule the walk is held to the threshold it stopped at, so the row
+    fails when the largest score over that threshold exceeds one (``rule_ratio``), as a point
+    fit's ``score_check()`` judges a declared rule. Under ``stopping="relative"`` it fails when
+    the relative score exceeds ``tolerance``. The solver's ``converged`` flag does not decide
+    it: a node that stopped on another criterion (a separated cell, a drift loop) with its
+    score solved is the targeted fit, as X150-F6 reads a point fit.
+    """
+    ratio = getattr(row, "rule_ratio", None)
+    if ratio is not None:
+        return bool(float(ratio) > 1.0)
+    return bool(abs(float(row.relative_score)) > tolerance)
+
+
+def longitudinal_score_reason(check: Any) -> str | None:
+    """The sentence of a longitudinal fit whose targeting left a score unsolved, if one did.
+
+    The longitudinal analogue of :func:`score_reason` (X182-F10). A node whose fluctuation
+    stopped before it solved its score, at ``max_iter`` under a binding ``step_bound=``, leaves
+    the estimate not fully targeted. Each row of the report is read by its score alone
+    (:func:`_unsolved_row`): the relative score against the report's tolerance, or the declared
+    rule's ratio under a declared rule.
+
+    Parameters
+    ----------
+    check : LongitudinalScoreDiagnostics
+        The fit's score report at the default tolerance.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when every node solved its score.
+
+    Examples
+    --------
+    >>> from types import SimpleNamespace
+    >>> from cleverly._support import longitudinal_score_reason
+    >>> row = SimpleNamespace(regimen="low", time=3, cause=None, horizon=None, component=None,
+    ...                       draw=None, converged=False, relative_score=0.03, rule_ratio=None)
+    >>> longitudinal_score_reason(SimpleNamespace(rows=(row,), tolerance=1e-3))[:40]
+    'Targeting did not solve the score equati'
+    >>> solved = SimpleNamespace(**{**vars(row), "relative_score": 2e-5})
+    >>> longitudinal_score_reason(SimpleNamespace(rows=(solved,), tolerance=1e-3)) is None
+    True
+    >>> met = SimpleNamespace(**{**vars(row), "relative_score": 1.2e-3, "rule_ratio": 0.9})
+    >>> longitudinal_score_reason(SimpleNamespace(rows=(met,), tolerance=1e-3)) is None
+    True
+    """
+    from .validation._longitudinal_summary import _score_node
+
+    tolerance = float(check.tolerance)
+    failed = [row for row in check.rows if _unsolved_row(row, tolerance)]
+    if not failed:
+        return None
+    names = [_score_node(row) for row in failed]
+    shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    relative = [row for row in failed if getattr(row, "rule_ratio", None) is None]
+    ruled = [row for row in failed if getattr(row, "rule_ratio", None) is not None]
+    parts = []
+    if relative:
+        largest = max(abs(float(row.relative_score)) for row in relative)
+        parts.append(
+            f"the largest relative score is {largest:.3g} against a tolerance of {tolerance:g}"
+        )
+    if ruled:
+        ratio = max(float(row.rule_ratio) for row in ruled)
+        parts.append(f"the walk stopped at {ratio:.3g} times its declared rule's threshold")
+    stopped = sum(not row.converged for row in failed)
+    if stopped:
+        parts.append(
+            f"{stopped} of these {'node' if stopped == 1 else 'nodes'} stopped before the "
+            "targeting step converged"
+        )
+    detail = ", ".join(parts[:-1]) + (", and " if len(parts) > 1 else "") + parts[-1]
+    return (
+        f"{SCORE_OPENING}{shown}: {detail}. The estimate is not fully targeted, and its "
+        f"interval may be wrong. {SCORE_ALTERNATIVE}"
+    )
+
+
+def is_score_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the score condition of :func:`score_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the score condition.
+    """
+    return condition.condition.startswith(SCORE_OPENING)
+
+
+def with_score_condition(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its score condition replaced by one for ``reason``.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    reason : str or None
+        The sentences of :func:`score_reason`, or ``None`` to remove the condition.
+
+    Returns
+    -------
+    Classification
+        The classification. A fit with no matched row gains no condition.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_score_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=SCORE_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def without_truncation(classification: Classification | None) -> Classification | None:
+    """``classification`` without its truncation condition.
+
+    A policy fit classifies as bounded before its nuisances exist, and drops the condition
+    once :attr:`~cleverly.interventions.PolicySet.reads_bounded_probability` is false.
+
+    Parameters
+    ----------
+    classification : Classification or None
+        The fit's classification.
+
+    Returns
+    -------
+    Classification or None
+        The classification without the condition, or ``None``.
+    """
+    return None if classification is None else _with_truncation(classification, None)
+
+
+def _point_bounded_groups(
+    estimator: Any, data: Any, key: SupportKey, estimands: Sequence[str]
+) -> tuple[str, ...]:
+    """The target groups of a point fit whose estimate divides by a bounded probability."""
+    if divides_by_declaration(data):
+        return ()
+    options = dict(key.options)
+    if key.engine == ("riesz_tmle",) and options.get("representer") != "analytic":
+        # A direct representer divides by no treatment probability.
+        return ()
+    if (
+        getattr(estimator, "_axis", None) == "policy"
+        and data.treatment_kind != "vector"
+        and data.is_continuous_treatment
+    ):
+        # A dose's density ratio is not bounded.
+        return ()
+    from .targets import groups_for
+
+    reader = getattr(estimator, "_groups", None) or groups_for
+    try:
+        names = reader(estimands)
+    except KeyError:
+        # A caller that passes reported names, such as ``cate_projection[reg[1]]``, rather
+        # than estimands: the mean family's pair, which every group but the ATT and ATC reads,
+        # keeps the classification from failing on a name.
+        names = ["mean"]
+    return tuple(group for group in names if group not in ("ipsi", "natural_course"))
+
+
+def point_truncation(
+    classification: Classification,
+    estimator: Any,
+    data: Any,
+    estimands: Sequence[str],
+    *,
+    g_bounds: tuple[float, float] | None = None,
+    g_bounds_conditional: tuple[float, float] | None = None,
+) -> Classification:
+    """``classification`` with the truncation condition of the bounds the fit targets.
+
+    Parameters
+    ----------
+    classification : Classification
+        The point fit's classification.
+    estimator : TMLE
+        The estimator.
+    data : CausalData
+        The prepared data.
+    estimands : sequence of str
+        The resolved estimand names.
+    g_bounds : tuple of float or None, default None
+        The mean-family pair the fit targets, or ``None`` for the estimator's own.
+    g_bounds_conditional : tuple of float or None, default None
+        The ATT/ATC pair the fit targets, or ``None`` for the estimator's own.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier truncation condition replaced.
+    """
+    from ._support_rows import STUDIED_G_BOUNDS
+    from .utils.bounds import CONDITIONAL_GROUPS, g_bounds_for, resolve_g_bounds
+
+    groups = _point_bounded_groups(estimator, data, classification.key, estimands)
+    if classification.row is None or not groups:
+        return _with_truncation(classification, None)
+    bounds_n = getattr(estimator, "_bounds_n", None)
+    n = float(bounds_n(data)) if callable(bounds_n) else float(data.n)
+    spec: Any = getattr(estimator, "g_bounds", "auto")
+    mean = g_bounds or resolve_g_bounds(spec, n, for_att=False)
+    conditional = g_bounds_conditional or resolve_g_bounds(spec, n, for_att=True)
+    pairs = dict.fromkeys(
+        (g_bounds_for(group, mean, conditional), group in CONDITIONAL_GROUPS) for group in groups
+    )
+    reason = truncation_reason(pairs, n, studied=STUDIED_G_BOUNDS.get(classification.row.id))
+    return _with_truncation(classification, reason)
+
+
+#: The opening of the text of the floor condition, which identifies it (X182-F7).
+NUISANCE_FLOOR_OPENING: Final[str] = "The estimated "
+
+#: The floor every registered study ran on the missingness and intermediate mechanisms.
+STUDIED_NUISANCE_BOUND: Final[float] = 0.01
+
+#: The advice the floor condition gives.
+NUISANCE_FLOOR_ALTERNATIVE: Final[str] = (
+    f"Keep nuisance_bound at {STUDIED_NUISANCE_BOUND} or below, and report the share bounded "
+    "with diagnostics.support()."
+)
+
+_FLOOR_TAIL: Final[str] = "is bounded below at nuisance_bound="
+
+
+def nuisance_floor_reason(floor: float, mechanisms: Sequence[str]) -> str | None:
+    """The sentence of a missingness or intermediate floor above the studied one, if any.
+
+    ``nuisance_bound`` floors the estimated probabilities the clever covariate divides by on a
+    fit with missing outcomes, missing treatments or an intermediate. A floor above the smallest
+    true probability leaves ``E[(pi - pi_b) / pi_b (Q_hat - Q)]``, first order and outside the
+    influence curve, as a narrow ``g_bounds`` does (X182-F7). Every registered study ran
+    :data:`STUDIED_NUISANCE_BOUND`.
+
+    Parameters
+    ----------
+    floor : float
+        The effective ``nuisance_bound``.
+    mechanisms : sequence of str
+        The floored mechanisms the fit divides by. Empty means the floor moves nothing.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when the floor is covered or reaches nothing.
+
+    Examples
+    --------
+    >>> from cleverly._support import nuisance_floor_reason
+    >>> nuisance_floor_reason(0.01, ["outcome missingness mechanism"]) is None
+    True
+    >>> nuisance_floor_reason(0.3, ["outcome missingness mechanism"]).startswith("The estimated")
+    True
+    """
+    if not mechanisms or floor <= STUDIED_NUISANCE_BOUND * (1.0 + _BOUND_TOLERANCE):
+        return None
+    named = " and ".join(mechanisms)
+    verb = "are" if len(mechanisms) > 1 else "is"
+    tail = _FLOOR_TAIL if verb == "is" else _FLOOR_TAIL.replace("is ", "are ", 1)
+    return (
+        f"{NUISANCE_FLOOR_OPENING}{named} {tail}{floor:.4g}, above the floor "
+        f"{STUDIED_NUISANCE_BOUND} every study ran. A floor inside the range of the true "
+        "probability leaves a first-order remainder the interval does not include, and the "
+        f"estimate is no longer doubly robust. {NUISANCE_FLOOR_ALTERNATIVE}"
+    )
+
+
+def is_nuisance_floor_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the floor condition of :func:`nuisance_floor_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the floor condition.
+    """
+    text = condition.condition
+    return text.startswith(NUISANCE_FLOOR_OPENING) and " bounded below at nuisance_bound=" in text
+
+
+def _with_nuisance_floor(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its floor condition replaced by one for ``reason``."""
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_nuisance_floor_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=NUISANCE_FLOOR_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def point_nuisance_floor(
+    classification: Classification,
+    estimator: Any,
+    data: Any,
+    *,
+    nuisance_bound: float | None = None,
+) -> Classification:
+    """``classification`` with the floor condition of the missingness and intermediate bound.
+
+    It reads the data flags that decide ``TMLEConfig.bounded_mechanisms``, apart from the
+    treatment groups: the natural course, IPSI and a declared treatment mechanism divide by the
+    floored missingness mechanism too. A direct representer fits no missingness mechanism.
+
+    Parameters
+    ----------
+    classification : Classification
+        The point fit's classification.
+    estimator : TMLE
+        The estimator.
+    data : CausalData
+        The prepared data.
+    nuisance_bound : float or None, default None
+        The floor the fit targets, or ``None`` for the estimator's own.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier floor condition replaced.
+    """
+    options = dict(classification.key.options)
+    direct = (
+        classification.key.engine == ("riesz_tmle",) and options.get("representer") != "analytic"
+    )
+    mechanisms = (
+        []
+        if direct
+        else [
+            name
+            for name, present in (
+                ("outcome missingness mechanism", data.has_missing_outcome),
+                ("treatment missingness mechanism", data.has_missing_treatment),
+                ("intermediate mechanism", data.has_intermediate),
+            )
+            if present
+        ]
+    )
+    floor = getattr(estimator, "nuisance_bound", STUDIED_NUISANCE_BOUND)
+    floor = float(floor if nuisance_bound is None else nuisance_bound)
+    return _with_nuisance_floor(classification, nuisance_floor_reason(floor, mechanisms))
+
+
+def _bounded_node(kind: str, ratio: str) -> bool:
+    """Whether ``g_bounds`` reaches the treatment factor of a node of ``kind``.
+
+    It bounds categorical factors only: a dose's density is not bounded, and a mixed node's
+    categorical factor is bounded on the density route and reached by no bound on the classifier
+    route. A categorical node counts as bounded on either route, since a static regime there
+    divides by its fitted probability whatever the route of a policy.
+    """
+    if kind == "continuous":
+        return False
+    return kind != "mixed" or ratio == "density"
+
+
+def longitudinal_truncation(
+    classification: Classification, estimator: Any, data: Any, known_nodes: Iterable[str]
+) -> Classification:
+    """``classification`` with the truncation condition of a longitudinal fit's cumulative bound.
+
+    The bound is on the cumulative product, so any estimated treatment or censoring factor in it
+    brings the condition; a dose's density and a classifier ratio are not bounded
+    (:func:`_bounded_node`). Exempt: a direct representer, the baselines whose bound moves only
+    diagnostics (``gcomp``, ``parametric_gformula``), an IPSI fit without an estimated
+    censoring factor (its treatment factors are tilts), and a fit whose every factor is known.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    estimator : LTMLE
+        The estimator.
+    data : LongitudinalData
+        The prepared panel.
+    known_nodes : iterable of str
+        The declared factors, ``known_treatment@t`` or ``known_censoring@t``.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier truncation condition replaced.
+    """
+    if classification.row is None or getattr(estimator, "_direct", False):
+        return _with_truncation(classification, None)
+    ratio = _resolved_ratio(estimator, data) if hasattr(estimator, "ratio") else "density"
+    reason = longitudinal_bound_reason(
+        str(getattr(estimator, "_estimator", "")),
+        data,
+        known_nodes,
+        ratio,
+        # The pair the fit runs at: "auto" resolved at the panel's effective size, or the
+        # pair a parent fit froze, so the classification and the fit read one bound.
+        estimator._cumulative_bounds(data),
+        classification.row.id,
+    )
+    return _with_truncation(classification, reason)
+
+
+def longitudinal_bound_reason(
+    engine: str,
+    data: Any,
+    known_nodes: Iterable[str],
+    ratio: str,
+    bounds: tuple[float, float],
+    row: str,
+) -> str | None:
+    """The truncation sentence of a longitudinal fit of a matched row at ``bounds``, if any.
+
+    Parameters
+    ----------
+    engine : str
+        The estimator's engine, such as ``"tmle"``, ``"ipsi"`` or ``"gcomp"``.
+    data : LongitudinalData
+        The prepared panel.
+    known_nodes : iterable of str
+        The declared factors, ``known_treatment@t`` or ``known_censoring@t``; other entries are
+        ignored, so a key's qualifiers may be passed.
+    ratio : str
+        The route of a policy ratio, ``"density"`` or ``"classifier"``.
+    bounds : tuple of float
+        The resolved cumulative bound.
+    row : str
+        The matched row's id.
+
+    Returns
+    -------
+    str or None
+        The sentences of :func:`truncation_reason`, or ``None``.
+    """
+    from ._support_rows import STUDIED_G_BOUNDS
+
+    if engine in ("gcomp", "parametric_gformula"):
+        return None
+    known = tuple(known_nodes)
+    censoring_nodes = data.n_times if getattr(data, "censoring_names", None) else 0
+    censoring = censoring_nodes - sum(node.startswith("known_censoring@") for node in known)
+    known_treatment = {
+        node.split("@", 1)[1] for node in known if node.startswith("known_treatment@")
+    }
+    treatment = sum(
+        not data.is_held_node(time)
+        and str(time) not in known_treatment
+        and _bounded_node(data.node_kind(time), ratio)
+        for time in range(1, data.n_times + 1)
+    )
+    if (censoring if engine == "ipsi" else treatment + censoring) <= 0:
+        return None
+    return truncation_reason(
+        [(bounds, False)], None, studied=STUDIED_G_BOUNDS.get(row), longitudinal=True
+    )
+
+
+#: The opening of the text of the policy-map condition, which identifies it: the condition names
+#: no roadmap item, since a study of the map, not a missing feature, would license it (X156-F8).
+POLICY_MAP_OPENING: Final[str] = "The policy map is outside this row's studies: "
+
+#: The advice the policy-map condition gives.
+POLICY_MAP_ALTERNATIVE: Final[str] = (
+    "Fit additive shifts in a fit of their own, or fit this policy on a composition whose row "
+    "measured it. The condition is fit-wide, so every estimate of this fit reads experimental."
+)
+
+#: How the sentence names each kind of map.
+_POLICY_MAP_NAMES: Final[Mapping[str, str]] = {
+    "scale": "scale",
+    "piecewise": "piecewise",
+    "modified": "declared",
+    "fitted": "fitted",
+    "other": "non-shift",
+}
+
+#: What a row that fitted no map of a kind leaves unmeasured, by kind.
+_POLICY_MAP_GAPS: Final[Mapping[str, str]] = {
+    "scale": "the Jacobian term of its density ratio is not measured here",
+    "piecewise": (
+        "the code that sends each dose to its piece, and the Jacobian term of a scaled piece, "
+        "are not measured here"
+    ),
+    "modified": (
+        "the code that evaluates its declared pieces, inverses and derivatives is not measured here"
+    ),
+    "fitted": "the maps its fitting step returns are not measured here",
+    "other": "the density ratio of its map is not measured here",
+}
+
+
+def policy_map_kind(policy: object) -> str:
+    """The kind of map a declared policy applies, as a row's studies record it.
+
+    Parameters
+    ----------
+    policy : object
+        A declared policy.
+
+    Returns
+    -------
+    str
+        ``"shift"`` for a :class:`~cleverly.interventions.Shift` with any cap, a natural course
+        (:func:`~cleverly.interventions.policy.is_identity_policy`) and a
+        :class:`~cleverly.interventions.ModifiedPolicy` of identity pieces only, all of whose
+        density ratios carry a Jacobian of one through the shift code; ``"fitted"`` for an
+        unresolved :class:`~cleverly.interventions.FittedPolicy`; else ``"scale"``,
+        ``"piecewise"``, ``"modified"`` or ``"other"``.
+
+    Examples
+    --------
+    >>> from cleverly._support import policy_map_kind
+    >>> from cleverly.interventions import Scale, Shift
+    >>> policy_map_kind(Shift(0.5, cap=None)), policy_map_kind(Scale(1.2, cap=None))
+    ('shift', 'scale')
+    >>> policy_map_kind(Scale(1.0, cap=None))
+    'shift'
+    """
+    from .interventions.fitted import FittedPolicy
+    from .interventions.policy import (
+        ModifiedPolicy,
+        Piecewise,
+        Scale,
+        Shift,
+        is_identity_policy,
+    )
+
+    if isinstance(policy, Shift) or is_identity_policy(policy):
+        return "shift"
+    if isinstance(policy, ModifiedPolicy):
+        pieces = policy.pieces
+        if (
+            policy.randomizer is None
+            and isinstance(pieces, tuple)
+            and all(piece.is_identity for piece in pieces)
+        ):
+            return "shift"
+        return "modified"
+    if isinstance(policy, FittedPolicy):
+        return "fitted"
+    if isinstance(policy, Scale):
+        return "scale"
+    if isinstance(policy, Piecewise):
+        return "piecewise"
+    return "other"
+
+
+def policy_map_reason(
+    maps: Iterable[tuple[str, str]], studied: frozenset[str] | None
+) -> str | None:
+    """The sentence of the policy maps a row's studies never fitted, if any.
+
+    A row whose studies fitted additive shifts only measured no Jacobian term and no branch
+    code, so a scale, piecewise or declared policy on its composition is outside the evidence
+    (X156-F8).
+
+    Parameters
+    ----------
+    maps : iterable of (str, str)
+        Each policy's subject, such as ``"the policy 'x1.2'"``, and its kind
+        (:func:`policy_map_kind`).
+    studied : frozenset of str or None
+        The kinds the matched row's studies fitted, or ``None`` for an unrestricted row.
+
+    Returns
+    -------
+    str or None
+        The sentence, or ``None`` when every map is studied.
+
+    Examples
+    --------
+    >>> from cleverly._support import policy_map_reason
+    >>> policy_map_reason([("the policy '+1'", "shift")], frozenset({"shift"})) is None
+    True
+    >>> policy_map_reason([("the policy 'x1.2'", "scale")], frozenset({"shift"}))[:28]
+    'The policy map is outside th'
+    """
+    if studied is None:
+        return None
+    unstudied: dict[str, list[str]] = {}
+    for subject, kind in maps:
+        if kind not in studied and subject not in unstudied.setdefault(kind, []):
+            unstudied[kind].append(subject)
+    clauses = []
+    for kind, subjects in unstudied.items():
+        plural = len(subjects) > 1
+        name = _POLICY_MAP_NAMES[kind]
+        clauses.append(
+            f"{' and '.join(subjects)} {'use' if plural else 'uses'} "
+            f"{f'{name} maps' if plural else f'a {name} map'}, which no cell of them fitted, "
+            f"so {_POLICY_MAP_GAPS[kind]}"
+        )
+    if not clauses:
+        return None
+    return f"{POLICY_MAP_OPENING}{'; '.join(clauses)}. {POLICY_MAP_ALTERNATIVE}"
+
+
+def is_policy_map_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the policy-map condition of :func:`policy_map_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the policy-map condition.
+    """
+    return condition.condition.startswith(POLICY_MAP_OPENING)
+
+
+def _with_policy_maps(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its policy-map condition replaced by one for ``reason``.
+
+    A matched fit only: a fit with no row is experimental already.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_policy_map_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=POLICY_MAP_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def point_policy_maps(
+    classification: Classification,
+    policies: Sequence[object],
+    resolved: Iterable[Sequence[Any]] = (),
+) -> Classification:
+    """``classification`` with the policy-map condition of a point fit's policies.
+
+    Before the nuisances a :class:`~cleverly.interventions.FittedPolicy` reads as
+    ``"fitted"``. Once they exist, ``resolved`` holds each draw's
+    :attr:`~cleverly.interventions.PolicySet.fold_policies`, and a fitted policy reads as the
+    kinds of the maps it returned on each fold, so a fitting step that returns a scale map on a
+    row that studied returned shifts meets the condition.
+
+    Parameters
+    ----------
+    classification : Classification
+        The point fit's classification.
+    policies : sequence of object
+        The declared policies, in their declared order.
+    resolved : iterable of sequence, default ()
+        Per draw, the maps each declared policy resolved to: ``None`` for a fixed policy, a
+        map, or a tuple of fold maps.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier policy-map condition replaced.
+    """
+    from ._support_rows import STUDIED_POLICY_MAPS
+    from .interventions.fitted import FittedPolicy
+
+    if classification.row is None:
+        return _with_policy_maps(classification, None)
+    draws = [tuple(entry) for entry in resolved]
+    maps: list[tuple[str, str]] = []
+    for index, policy in enumerate(policies):
+        subject = f"the policy {str(getattr(policy, 'name', '')) or type(policy).__name__!r}"
+        returned = [draw[index] for draw in draws if index < len(draw) and draw[index] is not None]
+        if isinstance(policy, FittedPolicy) and returned:
+            for entry in returned:
+                for fold_map in entry if isinstance(entry, tuple) else (entry,):
+                    maps.append((subject, policy_map_kind(fold_map)))
+        else:
+            maps.append((subject, policy_map_kind(policy)))
+    reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(classification.row.id))
+    return _with_policy_maps(classification, reason)
+
+
+def resolved_policy_maps(
+    classification: Classification | None, estimator: Any, nuisances: Iterable[Any]
+) -> Classification | None:
+    """``classification`` with each fitted policy read as the maps its nuisances resolved.
+
+    A point fit classifies before its policies are fitted, and calls this once the nuisances
+    exist (:func:`point_policy_maps`). A fit that declares no
+    :class:`~cleverly.interventions.FittedPolicy` is returned as it is.
+
+    Parameters
+    ----------
+    classification : Classification or None
+        The fit's classification.
+    estimator : TMLE
+        The estimator, whose ``policies`` are read.
+    nuisances : iterable of NuisanceEstimates
+        The fit's nuisances, one per draw.
+
+    Returns
+    -------
+    Classification or None
+        The classification, or ``None``.
+    """
+    from .interventions.fitted import FittedPolicy
+
+    policies = tuple(getattr(estimator, "policies", None) or ())
+    if classification is None or not any(isinstance(p, FittedPolicy) for p in policies):
+        return classification
+    resolved = [
+        getattr(getattr(nuisance, "policies", None), "fold_policies", ()) for nuisance in nuisances
+    ]
+    return point_policy_maps(classification, policies, resolved)
+
+
+def longitudinal_policy_maps(
+    classification: Classification, plans: Iterable[Any]
+) -> Classification:
+    """``classification`` with the policy-map condition of a longitudinal fit's regimens.
+
+    Every policy node of every plan is read. A
+    :class:`~cleverly.interventions.FittedPolicy` node reads as the maps the plan's folds
+    returned, which the plans hold before any learner runs, so a fitting step that returns a
+    scale map on a row that studied returned shifts meets the condition.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    plans : iterable of Plan
+        The resolved plans, each with ``regimen`` and ``fold_plans``.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier policy-map condition replaced.
+    """
+    from ._support_rows import STUDIED_POLICY_MAPS
+    from .interventions.fitted import FittedPolicy
+    from .interventions.policy import (
+        JointPolicy,
+        ModifiedPolicy,
+        Piecewise,
+        RiskRatioTilt,
+        Scale,
+        Shift,
+    )
+
+    if classification.row is None:
+        return _with_policy_maps(classification, None)
+    kinds = (Shift, Scale, Piecewise, ModifiedPolicy, FittedPolicy, JointPolicy, RiskRatioTilt)
+    maps: list[tuple[str, str]] = []
+    for plan in plans:
+        regimen = getattr(plan, "regimen", None)
+        subject = f"the regimen {str(getattr(regimen, 'label', ''))!r}"
+        folds = tuple(getattr(plan, "fold_plans", ()) or ())
+        for position, node in enumerate(getattr(regimen, "plan", ()) or ()):
+            if not isinstance(node, kinds):
+                continue
+            returned = [
+                fold.regimen.plan[position]
+                for fold in folds
+                if position < len(getattr(fold.regimen, "plan", ()))
+            ]
+            if isinstance(node, FittedPolicy) and returned:
+                maps.extend((subject, policy_map_kind(fold_map)) for fold_map in returned)
+            else:
+                maps.append((subject, policy_map_kind(node)))
+    reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(classification.row.id))
+    return _with_policy_maps(classification, reason)
+
+
+def replay_support(support: Support, reason: str | None) -> Support:
+    """The support of an estimate replayed at another bound, from the fitted estimate's.
+
+    A replay keeps the fit's support record, with the truncation sentence of the bound it
+    replays: a sentence of the fit's own bound is replaced. A replay at a covered bound of a fit
+    that read experimental for its bound keeps the fit's record, since nothing else in the
+    replay reads the other conditions of the label.
+
+    Parameters
+    ----------
+    support : Support
+        The fitted estimate's support.
+    reason : str or None
+        The sentences of :func:`truncation_reason` at the replayed bound, or ``None``.
+
+    Returns
+    -------
+    Support
+        The replay's support.
+    """
+    if reason is None or support.row is None:
+        return support
+    if support.label == "supported":
+        return Support("experimental", reason, (), row=support.row, limits=support.limits)
+    # The sentence is replaced where it stands, so a replay at the fitted bound reproduces the
+    # fitted record exactly, trailing reasons included.
+    pattern = (
+        re.escape(TRUNCATION_OPENING)
+        + ".*?(?:"
+        + re.escape(TRUNCATION_ALTERNATIVE)
+        + "|"
+        + re.escape(TRUNCATION_LONGITUDINAL_ALTERNATIVE)
+        + ")"
+    )
+    if re.search(pattern, support.reason):
+        text = re.sub(pattern, lambda _: reason, support.reason, count=1)
+    else:
+        text = f"{support.reason} {reason}".strip()
+    return Support("experimental", text, support.evidence, row=support.row, limits=support.limits)
+
+
 def classify(
     estimator: Any,
     data: Any,
     estimands: Sequence[str],
     conditions: Sequence[Refusal] = (),
+    *,
+    g_bounds: tuple[float, float] | None = None,
+    g_bounds_conditional: tuple[float, float] | None = None,
+    nuisance_bound: float | None = None,
 ) -> Classification:
     """Classify a point-treatment fit before any learner runs.
+
+    A fit whose estimate divides by an estimated probability truncated at a fixed bound
+    narrower than every covered bound meets the truncation condition
+    (:func:`point_truncation`). An incoming truncation condition is replaced, so a caller that
+    passes back a fit's saved conditions with another bound reads that bound. A floor on the
+    missingness and intermediate mechanisms above the studied one meets the floor condition
+    (:func:`point_nuisance_floor`) the same way. A policy whose kind of map the row's studies
+    never fitted meets the policy-map condition (:func:`point_policy_maps`), which is replaced
+    in the same way; a :class:`~cleverly.interventions.FittedPolicy` reads as declared until
+    the nuisances resolve it (:func:`resolved_policy_maps`).
 
     Parameters
     ----------
@@ -2910,6 +4338,13 @@ def classify(
         The resolved estimand names.
     conditions : sequence of Refusal, default ()
         The group-A conditions the fit meets.
+    g_bounds : tuple of float or None, default None
+        The mean-family pair the fit targets, or ``None`` for the estimator's own.
+    g_bounds_conditional : tuple of float or None, default None
+        The ATT/ATC pair the fit targets, or ``None`` for the estimator's own.
+    nuisance_bound : float or None, default None
+        The missingness and intermediate floor the fit targets, or ``None`` for the
+        estimator's own.
 
     Returns
     -------
@@ -2917,12 +4352,19 @@ def classify(
         The row or the nearest row, with the key and the conditions.
     """
     key, learners = point_key(estimator, data, estimands)
+    bounds = {"g_bounds": g_bounds, "g_bounds_conditional": g_bounds_conditional}
     shipped = _analytic_riesz_twin(key)
     if shipped is not None:
         # The analytic Riesz fit computes the shipped TMLE's arrays (T-PAR-P, T-PAR-PW), so it
         # takes the row of that TMLE fit's key and keeps its own key.
-        return replace(classify_key(shipped, learners, conditions), key=key)
-    return classify_key(key, learners, conditions)
+        classification = replace(classify_key(shipped, learners, conditions), key=key)
+    else:
+        classification = classify_key(key, learners, conditions)
+    classification = point_truncation(classification, estimator, data, estimands, **bounds)
+    classification = point_nuisance_floor(
+        classification, estimator, data, nuisance_bound=nuisance_bound
+    )
+    return point_policy_maps(classification, tuple(getattr(estimator, "policies", None) or ()))
 
 
 def _analytic_riesz_twin(key: SupportKey) -> SupportKey | None:
@@ -3040,6 +4482,11 @@ def band_support(
             row, shortfalls=tuple(item for item in row.shortfalls if item[0] != "band")
         )
         classification = replace(classification, row=unbound)
+    supports = tuple(supports)
+    if supports and classification is not None and classification.conditions:
+        # Each estimate of the fit carries the fit's conditions already, so the band's own
+        # kind reads the row alone and the combination states each condition once.
+        classification = replace(classification, conditions=())
     kind_support = support_for(classification, status, None, kind=kind)
     option_reasons: list[str] = []
     if (
@@ -3088,6 +4535,23 @@ def _option_text(option: BandOption) -> str:
 # --------------------------------------------------------------------- record switch
 
 
+_RECORDS_OFF: ContextVar[bool] = ContextVar("cleverly_support_records_off", default=False)
+
+
+@contextmanager
+def records_off() -> Iterator[None]:
+    """Turn the record switch off for the block.
+
+    For a silent preview of a call that the call itself then repeats, such as the cost
+    check's plan step: the call writes its own records, once.
+    """
+    token = _RECORDS_OFF.set(True)
+    try:
+        yield
+    finally:
+        _RECORDS_OFF.reset(token)
+
+
 def recording_directory() -> Path | None:
     """The directory the record switch names, or ``None`` when it is off.
 
@@ -3095,8 +4559,10 @@ def recording_directory() -> Path | None:
     -------
     Path or None
         The value of :data:`RECORD_ENVIRONMENT_VARIABLE` as a path, or ``None`` when it is
-        unset or empty.
+        unset or empty, or inside :func:`records_off`.
     """
+    if _RECORDS_OFF.get():
+        return None
     value = os.environ.get(RECORD_ENVIRONMENT_VARIABLE, "")
     return Path(value) if value else None
 
@@ -3223,7 +4689,10 @@ def record_fit(
         "label": classification.label,
         "row": None if classification.row is None else classification.row.id,
         "nearest": classification.nearest,
-        "conditions": [condition.roadmap for condition in classification.conditions],
+        # A condition with no roadmap item, such as the truncation condition, records its code.
+        "conditions": [
+            condition.roadmap or condition.reason.value for condition in classification.conditions
+        ],
     }
     if outcome is not None:
         payload.update(_fit_outcome(result, outcome, classification.key))
@@ -3245,6 +4714,9 @@ def classify_point_fit(
     *,
     source: str,
     conditions: Sequence[Refusal] = (),
+    g_bounds: tuple[float, float] | None = None,
+    g_bounds_conditional: tuple[float, float] | None = None,
+    nuisance_bound: float | None = None,
 ) -> Classification | None:
     """Classify a point-treatment fit before any learner runs.
 
@@ -3264,6 +4736,13 @@ def classify_point_fit(
         The entry point, such as ``"TMLE._fit_single"``.
     conditions : sequence of Refusal, default ()
         The group-A conditions the fit meets.
+    g_bounds : tuple of float or None, default None
+        The mean-family pair the fit targets, or ``None`` for the estimator's own.
+    g_bounds_conditional : tuple of float or None, default None
+        The ATT/ATC pair the fit targets, or ``None`` for the estimator's own.
+    nuisance_bound : float or None, default None
+        The missingness and intermediate floor the fit targets, or ``None`` for the
+        estimator's own.
 
     Returns
     -------
@@ -3271,7 +4750,15 @@ def classify_point_fit(
         The classification, to pass to :func:`record_fit` with the finished result.
     """
     try:
-        classification = classify(estimator, data, estimands, conditions)
+        classification = classify(
+            estimator,
+            data,
+            estimands,
+            conditions,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
+        )
     except Exception as error:
         directory = recording_directory()
         if directory is not None:
@@ -3296,10 +4783,15 @@ def classify_longitudinal_fit(
     tuned_atoms: bool = False,
     fitted_policy: bool = False,
     separable_first: int | None = None,
+    tilt_ratio: float | None = None,
+    rr_delta: tuple[float, float] | None = None,
+    plans: Iterable[Any] = (),
 ) -> Classification | None:
     """Classify a longitudinal fit before any mechanism is fitted.
 
-    A classifier failure never reaches the caller, as in :func:`classify_point_fit`.
+    A classifier failure never reaches the caller, as in :func:`classify_point_fit`. The
+    truncation condition (:func:`longitudinal_truncation`) and the policy-map condition
+    (:func:`longitudinal_policy_maps`) are applied to the matched row.
 
     Parameters
     ----------
@@ -3329,6 +4821,12 @@ def classify_longitudinal_fit(
         Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
         The 1-based position of the cause a ``Separable`` regimen counts first, or ``None``.
+    tilt_ratio : float or None, default None
+        The fit's largest odds-tilt ratio (:func:`regimen_tilt_measures`).
+    rr_delta : tuple of float or None, default None
+        The smallest and largest ``RiskRatioTilt`` delta (:func:`regimen_tilt_measures`).
+    plans : iterable of Plan, default ()
+        The resolved plans, whose policy nodes the policy-map condition reads.
 
     Returns
     -------
@@ -3349,8 +4847,15 @@ def classify_longitudinal_fit(
             tuned_atoms=tuned_atoms,
             fitted_policy=fitted_policy,
             separable_first=separable_first,
+            tilt_ratio=tilt_ratio,
+            rr_delta=rr_delta,
         )
-        classification = classify_key(key, learners)
+        classification = longitudinal_policy_maps(
+            longitudinal_truncation(
+                classify_key(key, learners), estimator, data, known_nodes=key.qualifiers
+            ),
+            plans,
+        )
     except Exception as error:
         directory = recording_directory()
         if directory is not None:
@@ -3410,7 +4915,11 @@ def classify_blip_fit(
         # Only a row of the blip estimator is near: a row of another engine differs in nearly
         # every option, and naming them would point the reader at keywords this fit lacks.
         own = [row for row in registered_rows() if row.key.engine == key.engine]
-        classification = classify_key(key, learners, rows=own)
+        from .longitudinal.estimator import _known_nodes
+
+        classification = longitudinal_truncation(
+            classify_key(key, learners, rows=own), estimator, data, _known_nodes(data)
+        )
     except Exception as error:
         directory = recording_directory()
         if directory is not None:

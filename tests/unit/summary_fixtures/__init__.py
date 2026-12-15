@@ -11,13 +11,33 @@ Fixtures are compact and use explicit learners, so the whole contract runs in th
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import pkgutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["Case", "collect"]
+__all__ = ["Case", "collect", "no_sparse_arm_label"]
+
+
+@contextlib.contextmanager
+def no_sparse_arm_label() -> Iterator[None]:
+    """Fit with the arm support floors at zero (X151-F5), as ``without_sparse_arm_label`` does.
+
+    A compact in-sample fixture (300 rows) has arms below the in-sample floor, and the sparse-arm
+    label would replace the note or status the fixture exists to show with its own.
+    ``tests/unit/test_arm_leverage.py`` tests the floors.
+    """
+    import pytest
+
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+        yield
 
 
 @dataclass(frozen=True)

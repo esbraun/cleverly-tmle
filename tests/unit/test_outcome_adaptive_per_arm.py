@@ -806,6 +806,7 @@ class TestTheSetting:
         assert CollaborativeTMLEMethod(strategy="oat").estimator_kwargs()["oat_design"] is None
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_the_bootstrap_stays_a_diagnostic_on_an_admitted_fit() -> None:
     """Theorem 1 does not cover the bootstrap of this superefficient estimator."""
     result = (

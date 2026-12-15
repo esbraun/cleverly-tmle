@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -98,28 +99,54 @@ def test_the_ledger_has_no_findings(rows: list[RedRow]) -> None:
     assert findings(rows, OWNERS, POLICIES, owner_ids(), ACCEPTED_BY_EXCEPTION) == []
 
 
+#: The owner Eric gave the over-wide reds of the X151 F5 regeneration (2026-12-13: ship as is,
+#: fix the leverage multiplier in 0.2.12).  Undercoverage is not part of that decision.
+OVER_WIDTH_OWNER = "X151-F5"
+
+
+def _readings(measured: str, name: str) -> list[tuple[float, float]]:
+    pattern = rf"\b{name} (-?\d+\.\d+)(?: to (-?\d+\.\d+))?"
+    return [(float(low), float(high or low)) for low, high in re.findall(pattern, measured)]
+
+
+def test_the_over_width_owner_holds_no_undercovering_row(rows: list[RedRow]) -> None:
+    """X151-F5 owns over-wide intervals and the controls they stop separating, nothing else.
+
+    Each non-control row it owns must reach nominal coverage within its interval (upper end at
+    least 0.945) and an SE ratio whose upper end is at least 1, so the owner cannot absorb an
+    undercovering cell.  Controls are exempt: their red reading is that the positive arm is now
+    too wide for them to separate.
+    """
+    owned = [row for row in rows if OWNERS.get(row.key) == OVER_WIDTH_OWNER]
+    assert owned, "the owner holds no row; remove it and its roadmap line"
+    short = [
+        (row.key, row.measured)
+        for row in owned
+        if row.role != "control"
+        and (
+            any(high < 0.945 for _, high in _readings(row.measured, "coverage"))
+            or any(high < 1.0 for _, high in _readings(row.measured, "SE ratio"))
+        )
+    ]
+    assert short == []
+
+
 # --- the named exceptions: gated studies' admitted red rows --------------------------------------
 
 ACCEPTED_KEY = RedKey(
     "adaptive-tmle-selective", "truth", "cleverly-adaptive-tmle-selective/s6_cv/psi"
 )
-#: Admitted by exception but not accepted as valid: owned until Fix-3 re-reads it.
+#: Admitted by exception 2026-11-13 but not accepted as valid, owned by X8-drtmle-small-stratum.
+#: The X151 F1+F5 regeneration turned the cell green and ratchet 1 removed the exception; the
+#: key still drives the synthetic owned-exception check below.
 OWNED_EXCEPTION_KEY = RedKey(
     "stratified-drtmle-foldwise",
     "truth",
     "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
 )
-#: The two hook audits that the one lost fit of continuous-time-longitudinal leaves red, admitted
-#: by exception and accepted as valid.
-LOST_FIT_KEYS = tuple(
-    RedKey("continuous-time-longitudinal", "accounting", f"hook/{leg}")
-    for leg in ("calibration rule", "shrunk-SE control")
-)
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
-    OWNED_EXCEPTION_KEY: "2026-11-13",
-    **dict.fromkeys(LOST_FIT_KEYS, "2026-11-26"),
 }
 
 
@@ -130,18 +157,9 @@ def test_the_exceptions_admit_exactly_the_decided_rows() -> None:
         assert date in entry.reason and "Eric" in entry.reason
 
 
-def test_the_selective_row_is_unowned_and_the_stratified_row_keeps_its_owner() -> None:
+def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released() -> None:
     assert ACCEPTED_KEY not in OWNERS
-    assert OWNERS[OWNED_EXCEPTION_KEY] == "X8-drtmle-small-stratum"
-
-
-def test_the_lost_fit_rows_are_unowned_and_red_on_the_lost_fit_alone(rows: list[RedRow]) -> None:
-    """Accepted as valid, so no owner; each is red by its failure accounting and nothing else."""
-    for key in LOST_FIT_KEYS:
-        assert key not in OWNERS
-        row = next(r for r in rows if r.key == key)
-        assert row.fails_by == "failure accounting: worst case fails"
-        assert row.measured == "failing rows 1, failures 1 of 3200"
+    assert OWNED_EXCEPTION_KEY not in OWNERS
 
 
 def _exception_id(key: RedKey) -> str:
@@ -169,7 +187,9 @@ def test_the_exception_covers_only_the_accepted_run(key: RedKey) -> None:
 
 def test_an_owned_exception_is_still_held_to_its_owner(rows: list[RedRow]) -> None:
     """The owned exception lifts the policy only: without its owner it is an unowned red row."""
-    row = next(r for r in rows if r.key == OWNED_EXCEPTION_KEY)
+    row = dataclasses.replace(
+        next(r for r in rows if r.key == ACCEPTED_KEY), key=OWNED_EXCEPTION_KEY
+    )
     owned = {OWNED_EXCEPTION_KEY: "X8-drtmle-small-stratum"}
     ids = ["X8-drtmle-small-stratum"]
     accepted = [OWNED_EXCEPTION_KEY]
@@ -240,9 +260,10 @@ def test_every_committed_paired_verdict_follows_its_legs(
 def test_an_accounted_paired_verdict_needs_its_gate(
     tables: dict[str, dict[str, pd.DataFrame]],
 ) -> None:
-    # The witness that the gate branch above is not vacuous: a dose-response-npcausal row
-    # whose legs conclude equivalent is committed unaccounted, and only its gate explains it.
-    # Since the Fix-9 regeneration that row is h=2, a=3.5 (h=2, a=2.5 now survives the gate).
+    # The witness that the gate branch above is not vacuous.  No committed row is withdrawn by
+    # its gate since the dose-response-npcausal run after X158-F6 (its h=2, a=3.5 row, which the
+    # worst case withdrew on Fix-9's density, now survives it), so the witness breaks that
+    # row's real gate: the legs alone still conclude equivalent, and only the gate withdraws it.
     study = BY_SLUG["dose-response-npcausal"]
     frame = tables[study.slug]["equivalence"]
     row = next(row for row in frame.itertuples() if row.estimand == "dose_response[h=2,a=3.5]")
@@ -251,12 +272,17 @@ def test_an_accounted_paired_verdict_needs_its_gate(
     gate = failures.cell_gates(tables[study.slug]["accounting"], "equivalence")[
         (str(row.scenario), str(row.estimand))
     ]
-    assert gate == (False, failures.WORST_CASE_FAILS)
+    assert gate[0], gate
     assert failures.accounted_conclusion(legs.conclusion, equivalent=True, gate=gate) == (
+        "equivalent",
+        True,
+    )
+    assert (bool(row.passed), str(row.comparison_conclusion)) == (True, "equivalent")
+    broken = (False, failures.WORST_CASE_FAILS)
+    assert failures.accounted_conclusion(legs.conclusion, equivalent=True, gate=broken) == (
         failures.UNACCOUNTED,
         False,
     )
-    assert (bool(row.passed), str(row.comparison_conclusion)) == (False, failures.UNACCOUNTED)
 
 
 # --- the published page ---------------------------------------------------------------------

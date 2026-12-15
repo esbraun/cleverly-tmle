@@ -175,13 +175,14 @@ from ..interventions.learned import (
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
-    freeze_learned_rule,
     frozen_rule_replay,
+    frozen_rules_in_place,
     learned_rule_benchmark_refusal,
     natural_course_of,
     reports_optimal_rule,
     rule_inputs,
 )
+from ..learners._threads import carries_result_threads
 from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
@@ -1267,6 +1268,7 @@ def _mechanism_fingerprint(result: TMLEResult, mechanism_learner: Any) -> str | 
     return learner_fingerprint(mechanism_learner, int(result.data.n))
 
 
+@carries_result_threads
 def _full_mechanism(result: TMLEResult, repeat: RepeatFit, mechanism_learner: Any = None) -> Any:
     """The fit's treatment learner refitted on every mechanism covariate, on the draw's folds.
 
@@ -3478,6 +3480,9 @@ def _confounding_strength(cf_y: float, cf_d: float, rho: float) -> float:
     and the bound is finite at ``cf_y = 1`` (Theorem 2 of Chernozhukov et al., 2026).
     ``cf_d = 1`` divides by zero, so ``cf_d`` lies in ``[0, 1)``.
     """
+    for name, value in (("cf_y", cf_y), ("cf_d", cf_d), ("rho", rho)):
+        if isinstance(value, (bool, np.bool_)):
+            raise ValueError(f"{name} must be a number; got the boolean {value!r}")
     if not 0.0 <= cf_y <= 1.0:
         raise ValueError(f"cf_y must lie in [0, 1]; got {cf_y}")
     if not 0.0 <= cf_d < 1.0:
@@ -3620,8 +3625,9 @@ def omitted_variable_bounds(
     ------
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, if ``cf_y`` lies
-        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, or if
-        ``level`` lies outside ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
+        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, if
+        ``cf_y``, ``cf_d`` or ``rho`` is a boolean, or if ``level`` lies outside
+        ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
         ``cf_d=`` is passed, or if the benchmark is of another estimand or another fit.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
@@ -3852,16 +3858,23 @@ def _clamped_limit(
 ) -> tuple[float, bool]:
     """The limit of :func:`_limit`, and whether the clamp at the point end moved it."""
     signed_strength = side * strength
+    # The estimate's arm leverage correction (X151-F5) multiplies its variance, so the limits
+    # take the same multiplier: at zero strength they are the estimate's own interval.
+    leverage = estimate.leverage
+    inflation = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     points, errors, margins = [], [], [0.0]
     for draw in draws:
         scale, psi_bias = _limit_scale(draw.elements, side)
         assert psi_bias is not None and draw.curve is not None
         points.append(draw.psi + signed_strength * scale)
         learned = "learned_rule" in draw.elements.features
-        errors.append(_bound_std_error(draw.curve, signed_strength * psi_bias, result, learned))
+        error = _bound_std_error(draw.curve, signed_strength * psi_bias, result, learned)
+        errors.append(error)
         if draw.widened:
             margins.append(abs(float(np.mean(draw.curve))))
     center, error = _median_rule(np.array(points), np.array(errors))
+    # The fit corrects the combined variance, including displacement between splits.
+    error *= float(np.sqrt(inflation))
     curve = None
     if len(draws) == 1:
         psi_bias = _limit_scale(draws[0].elements, side)[1]
@@ -3930,9 +3943,6 @@ def _robustness_values(
             )
         return value
 
-    def limit_at(strength: float) -> float:
-        return _limit(draws, result, strength, side, estimate, level)
-
     distance = abs(psi - null_hypothesis)
     # The side that moves toward the null reads its own scale, which differs only on the
     # bound of the value of the optimal rule (X11 (f3)).
@@ -3948,11 +3958,16 @@ def _robustness_values(
     if psi_bias is None:
         return rv, None
 
+    # The solver receives the fit as an argument rather than in a closure: scipy's root
+    # finders wrap the function in a self-referencing closure, and a closure over the fit
+    # would keep its design alive until the cycle collector runs (X160-F2).
+    gap_arguments = (draws, result, side, estimate, level, null_hypothesis)
+
+    def signed_gap(strength: float) -> float:
+        return _signed_limit_gap(strength, *gap_arguments)
+
     # A baseline one-sided limit already on the null side needs no confounding.
     # Squared-error minimisation misses this case and reports a small positive value.
-    def signed_gap(strength: float) -> float:
-        return side * (limit_at(strength) - null_hypothesis)
-
     if signed_gap(0.0) >= 0.0:
         return rv, 0.0
     if alignment == 0.0:
@@ -3970,8 +3985,21 @@ def _robustness_values(
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         high *= 2.0
-    strength = float(optimize.brentq(signed_gap, 0.0, high))
+    strength = float(optimize.brentq(_signed_limit_gap, 0.0, high, args=gap_arguments))
     return rv, equal_share(strength)
+
+
+def _signed_limit_gap(
+    strength: float,
+    draws: tuple[_Draw, ...],
+    result: TMLEResult,
+    side: float,
+    estimate: ParameterEstimate,
+    level: float,
+    null_hypothesis: float,
+) -> float:
+    """How far the one-sided limit at ``strength`` sits past the null, on the null's side."""
+    return side * (_limit(draws, result, strength, side, estimate, level) - null_hypothesis)
 
 
 def _median_point_root(
@@ -4216,8 +4244,9 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     Raises
     ------
     DataError
-        If the request names no covariate, names an indicator column, or names a
-        covariate the fit does not adjust for.
+        If the request names no covariate, names one twice, names an indicator column,
+        names a column dropped as a copy of another, or names a covariate the fit does not
+        adjust for.
     """
     names = tuple([covariates] if isinstance(covariates, str) else covariates)
     if not names:
@@ -4225,12 +4254,28 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
             "benchmark needs at least one covariate to drop; covariates= names none, and a "
             "refit that drops nothing measures nothing"
         )
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise DataError(f"covariates= names {repeated} more than once; name each covariate once")
     sources = result.data.indicator_sources
     for name in names:
         if name in sources:
             raise DataError(
                 f"{name!r} is an indicator column of the encoded covariate {sources[name]!r}. "
                 f"Name {sources[name]!r} to drop its whole encoded block"
+            )
+    kept = result.data.covariate_sources
+    # A categorical copy is dropped indicator by indicator: key the pair by the caller's names.
+    twin_of = {
+        kept.get(name, name): kept.get(twin, twin)
+        for name, twin in result.data.duplicate_covariates
+    }
+    for name in names:
+        if name in twin_of:
+            raise DataError(
+                f"{name!r} was dropped at ingestion as an exact copy of {twin_of[name]!r}, so "
+                f"this fit never adjusted for it, and a refit without it is the same fit. Name "
+                f"{twin_of[name]!r} to drop the information both columns carry"
             )
     fitted = _benchmark_covariates(result.data)
     unknown = sorted(set(names).difference(fitted))
@@ -4288,10 +4333,9 @@ def benchmark_refusal(
         read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in named])
         if read:
             return learned_rule_benchmark_refusal(read)
-    if getattr(result.config, "parameter_axis", None) == "learned_rule":
-        stratum = _stratum_benchmark_refusal(result, covariates, estimand)
-        if stratum is not None:
-            return stratum
+    stratum = _stratum_benchmark_refusal(result, covariates, estimand)
+    if stratum is not None:
+        return stratum
     if result.data.known_treatment is not None:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -4344,7 +4388,7 @@ def benchmark_refusal(
 def _stratum_benchmark_refusal(
     result: TMLEResult, covariates: Any, estimand: str | None
 ) -> Refusal | None:
-    """Why a learned-rule benchmark of a strata covariate on a stratum value is refused."""
+    """Why a benchmark of a strata covariate on a stratum value is refused, on every axis."""
     if estimand is None or covariates is None or not result.data.has_strata:
         return None
     try:
@@ -4354,7 +4398,9 @@ def _stratum_benchmark_refusal(
         return None
     if parameter.stratum is None:
         return None
-    strata = tuple(name for name in named if name in tuple(result.data.strata_names))
+    # A stratum declared by a column dropped as an exact copy is read through its retained
+    # twin, so benchmarking the twin drops the stratum's values too (X147-F13).
+    strata = tuple(name for name in named if name in result.data.strata_covariates)
     if not strata:
         return None
     listed = ", ".join(repr(name) for name in strata)
@@ -4412,6 +4458,21 @@ def _axis_target_moved(result: TMLEResult, short: TMLEResult) -> bool:
             and np.array_equal(result.data.weights, short.data.weights)
         )
     return False
+
+
+def _with_parameter_keys(short: TMLEResult, result: TMLEResult) -> TMLEResult:
+    """The short refit, carrying the fit's parameter keys where the refit has none.
+
+    The study layer, not ``estimator.refit``, attaches the keys, and a stratum value such as
+    ``ate[S=1]`` resolves through its key (:func:`stratum_parameter`).  The refit runs the
+    same estimator on the same rows, and ``CausalData.without_covariates`` keeps the strata,
+    so the short refit reports the same aliases and the fit's keys name the same parameters
+    on it.
+    """
+    keys = getattr(result, "parameter_keys", None)
+    if not keys or getattr(short, "parameter_keys", None):
+        return short
+    return replace(short, parameter_keys=dict(keys))
 
 
 def benchmark(
@@ -4486,9 +4547,9 @@ def benchmark(
     Raises
     ------
     DataError
-        If ``covariates`` is empty, names an indicator column of an encoded covariate, or
-        names a covariate the fit does not adjust for.  The argument is checked before any
-        refusal.
+        If ``covariates`` is empty, names a covariate twice, names an indicator column of an
+        encoded covariate, or names a covariate the fit does not adjust for.  The argument
+        is checked before any refusal.
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, or if ``nu_regressor`` is
         given for an estimand other than the value of the optimal rule or its contrast.
@@ -4555,6 +4616,7 @@ def benchmark(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names)) from error
         if _axis_target_moved(result, short_result):
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names))
+    short_result = _with_parameter_keys(short_result, result)
     short_elements = _median_elements(short_result, estimand, moments)
     if uniform:
         return _uniform_benchmark(
@@ -4611,7 +4673,7 @@ def _learned_rule_refit(
     """The short refit of a learned-rule fit, with its rules held fixed or relearned.
 
     A learned-rule fit refits with every fold rule of every split frozen on the fit's own
-    folds (``freeze_learned_rule(result, fold_rules=True)``), so the short model evaluates the
+    folds (``frozen_rules_in_place(result, fold_rules=True)``), so the short model evaluates the
     same rules, and the refit's fold rules must equal the fit's.  The value of the optimal rule
     relearns its rule on the short data, with an EP rule's modifiers reduced to the remaining
     covariates.  The known regimes declared beside the rule are evaluated on the short data
@@ -4633,7 +4695,7 @@ def _learned_rule_refit(
     if reports_optimal_rule(result):
         replay = _short_optimal_estimator(estimator, names)
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
-    replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
+    replay = frozen_rule_replay(estimator, frozen_rules_in_place(result, fold_rules=True))
     short = replay.refit(
         short_data,
         intermediate_value=level,
@@ -4703,6 +4765,7 @@ def _sup_moments(result: TMLEResult, parameter: ArmParameter) -> tuple[_SupScale
     return scales[0], np.mean([scale.inverse for scale in scales], axis=0)
 
 
+@carries_result_threads
 def _uniform_benchmark(
     result: TMLEResult,
     short_result: TMLEResult,
@@ -4977,8 +5040,8 @@ def contour_data(
     ValueError
         If ``bound`` is not ``"lower"`` or ``"upper"``, if ``nu2_estimator`` is not one
         of :data:`NU2_ESTIMATORS`, if a ``cf_y`` value lies outside ``[0, 1]`` or a
-        ``cf_d`` value outside ``[0, 1)``, or if
-        ``|rho|`` exceeds one.
+        ``cf_d`` value outside ``[0, 1)``, if ``|rho|`` exceeds one or ``rho`` is a
+        boolean, or if ``grid_size`` is not an integer of at least 2.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
         refuses, an estimand the bound does not cover, or a doubly robust estimate of
@@ -4988,6 +5051,13 @@ def contour_data(
     refuse_continuous_survival(result, "contour_data")
     if bound not in ("lower", "upper"):
         raise ValueError(f"bound must be 'lower' or 'upper'; got {bound!r}")
+    if isinstance(grid_size, (bool, np.bool_)) or not isinstance(grid_size, (int, np.integer)):
+        raise ValueError(f"grid_size must be an integer of at least 2; got {grid_size!r}")
+    if grid_size < 2:
+        raise ValueError(
+            "grid_size must be at least 2, so each axis runs from zero to its bound; "
+            f"got {grid_size}"
+        )
     draws = _bound_draws(
         result,
         estimand,

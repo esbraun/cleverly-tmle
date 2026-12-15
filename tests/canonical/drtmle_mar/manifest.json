@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-mar-drtmle",
-      "cleverly_version": "0.1.0",
-      "cleverly_commit": "b9d4c272c8968d1924688b4f7a3723272be1a439",
-      "cleverly_worktree_clean": false,
-      "python": "3.13.7",
-      "numpy": "2.4.6",
-      "scipy": "1.18.0",
-      "pandas": "3.0.5",
-      "scikit_learn": "1.9.0"
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "4aa0894670f397793a336a0c95dd015651eb4252",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": {
       "implementation": "drtmle-r-mar",
@@ -28,6 +30,10 @@
     "seed": 20260923,
     "resampling_seed": 20260924,
     "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-mar-drtmle": 0.01,
+      "drtmle-r-mar": 0.01
+    },
     "scenarios": {
       "binary_mar_randomized": [
         "ey0",
@@ -51,6 +57,7 @@
     "reduction": "univariate",
     "fitted_reduction": "missing_outcome",
     "max_outer": 100,
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -78,29 +85,29 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/canonical_mar_drtmle.py": "47fa60faf165815347051f27aaa87879c762bd92315552ed639dc75520b8aee7",
-    "tests/studies/mar_drtmle_properties.py": "3fb5a3ac1a9009c9a97d6d283f628d71ab06384b9b2c2d7a692585ba3dc04a1d",
-    "tests/studies/missing_outcome_study_helpers.py": "47b6080f92fcde8220e84850b9452965288b7f964fc2c99e0f80fedd02b765e7",
-    "tests/discrete_law_mar.py": "ad9308fbbda20c02ec0fcae5e0d57a088e2572e852661908e54a63386da182f9",
-    "tests/studies/evidence/comparison.py": "e7321ce009ae346926456a0ec8a7ba43fee968a29b816611258b7ec509b13abe",
-    "tests/studies/evidence/inference.py": "357f9f45cc32c0de2fda7fb06d13283086eb2abe66c3a24348f334cfdcec689d",
-    "tests/studies/evidence/performance.py": "9684c6ec9f96341bf8b334e0d5c1024acff779750c621ad9479f45281738fd24",
-    "tests/studies/evidence/properties.py": "f1fb615eebfe49d7f067ba38564e93c80e6f96f2c69e9b195abbd46d1765b3bf",
-    "tests/studies/evidence/property_verdicts.py": "77952c137d7ba39dcdfb44269d47dcf0ecfb68fe1856c54009c247a72e1937d4",
-    "tests/studies/evidence/schema.py": "e6861f32f890f64e735aa75f19acd6632a80044630a7ff78609f6d11c5234cdd",
-    "tests/studies/evidence/seeds.py": "354de920c569ea4faacc05e9e23481fc07e46250388e7f857752392bca6f8936"
+    "tests/studies/canonical_mar_drtmle.py": "4bae7e1a9966f4ab5cbeb63492bd46d2ae99b90fb8c1ee8810751e75fa04885b",
+    "tests/studies/mar_drtmle_properties.py": "e488e83952fefe2693c48f4e09f3f331c14d09ad913345b7b7a217055e94ddec",
+    "tests/studies/missing_outcome_study_helpers.py": "5bbb0b5797fe4a583a430fccaa9f441a449c8267bb0f11d69e3c77d73f14944d",
+    "tests/discrete_law_mar.py": "1f09bb866e1c4c4c6975e9e58632d7acb05fff5d4abf7dc95e1081dab413b2d3",
+    "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {
     "tests/canonical/drtmle/Dockerfile": "470471189bf2b407411d6a89a533e073fd4f2dffb971a9480702658d5da88fe2",
-    "tests/canonical/drtmle_mar/run_study.R": "35046c8f0c5dcf445725ac3be3505eb7807baa1798a30646bdfd24801931e597",
-    "tests/canonical/study_harness.R": "63defdd896ff1c5535bb7ebfccc8599c8dd24b6658896945931299613e9a9878"
+    "tests/canonical/drtmle_mar/run_study.R": "3fa445eec1e3f59b9ff36ef2077d2fc02f40eb23b611b671ede3c7b7b96cba41",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
   },
   "sha256": {
-    "replicates.parquet": "429710191588b65e0b454579086480611862c8166338addd0d1f7bfd4c281d85",
-    "summary.csv": "fbb2c558e6ef72fdfd622b64cfde1bdc2792232b4891a14b89beeab5516b7e72",
-    "equivalence.csv": "d091ce328e561937a40de64b68b19a3a87de136efeba78c530fcbf2080939249",
-    "performance-tests.csv": "b9c96cfbcf48c8ac45de52425303a7269cbe38e25408e197ed6d373287ed61c3",
-    "property-replicates.parquet": "e465adf4d4b9d46c21e3c647c1f714ddcf9fe71fde0f36de1130f22ad9e29a8c",
-    "properties.csv": "462c03903146a94ea2fa4cfa3d1da065a0ec05394db4370a3d454e9d616fac07"
+    "replicates.parquet": "9aba6428821a1e4f097c8e18c47c6338a37ea942ae60c151b36fbc32d294e644",
+    "summary.csv": "032f782313a60b560608cf51506aaba803a96ca74f4df1b658532653147963b4",
+    "equivalence.csv": "ac32160f4adbbc27f32c03ca4c4595d680805e44230e9a47621b9208a962c76e",
+    "performance-tests.csv": "748c4cd585046a374bf001236288943cbcdf2e054f61eeaa2355eedbe5265856",
+    "property-replicates.parquet": "daecdb83185b1f3088eb8bdac2fc094790d853ad409043d8e67977e615530def",
+    "properties.csv": "6c41ce8e0b9e0a97e185200e3d9b99fb51647762c5b8f1a7e0b6442e63b93877"
   }
 }

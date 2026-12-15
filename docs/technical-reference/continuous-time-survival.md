@@ -45,6 +45,13 @@ a main-terms logistic model and L1 logistic models by cross-validated log loss. 
 event code. A user treatment learner needs cross-fitting: in sample the interval assumes a
 finite-dimensional model.
 
+Every hazard is fitted on the window the targets read, up to the last target time or restricted
+horizon $\tau$. A row followed past $\tau$ enters each fit as at risk to $\tau$ with no event there,
+and a censoring at exactly $\tau$ is not counted as one, because the clever covariate reads only
+$S_c(u^- \mid a, L)$ for $u \le \tau$. Follow-up past $\tau$ would otherwise weigh on the fit
+inside the window, and a common end of follow-up after $\tau$ enters the censoring fit as a mass
+of censorings that pulls a Cox coefficient toward zero
+(`tests/unit/test_continuous_survival.py::test_the_censoring_fit_stops_short_of_the_last_target_time`).
 An event and a censoring at one time are ordered event first, so the censoring hazard leaves the
 event out of its risk set. The weight $1 / \{\pi(a \mid L)\, S_c(u^- \mid a, L)\}$ is bounded by
 raising its denominator to `g_bounds`, by default $5 / (\sqrt n \log n)$. Two checks read the
@@ -256,6 +263,9 @@ still for that step and tries the step again; the pair moves on the next step. T
 
 ## Inference
 
+The switched-variance and both bootstrap studies were rerun on the window fit of
+[Initial fits](#initial-fits), and the figures this section quotes from them are current.
+
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
 on the logit scale and mapped back, as for every unclustered bounded mean ([small-sample
 scale](inference.md#small-sample-scale)). A risk difference uses the difference of the two curves
@@ -340,9 +350,9 @@ information at matched width. The study
 [continuous-time survival switched variance](method-evidence/continuous-survival-variance.md)
 decided on five fresh laws that the switched variance stays the default; the floors it set are
 stated under [evidence](#evidence). The registered study's record regenerated under the switched
-default reads, at the first quartile, an SE ratio of 0.997 and coverage 0.932 for treated cause 2,
-and SE ratios 0.990 to 1.038 and coverage 0.932 to 0.961 over the six targets (`early-time.csv`).
-The first quartile still reads experimental, because 8 of the 30 first-quartile rows of the
+default reads, at the first quartile, an SE ratio of 0.997 and coverage 0.933 for treated cause 2,
+and SE ratios 0.990 to 1.036 and coverage 0.933 to 0.960 over the six targets (`early-time.csv`).
+The first quartile still reads experimental, because 9 of the 30 first-quartile rows of the
 switched-variance study fail its calibration rule.
 
 With `simultaneous=True` the fit adds a sup-t band over every risk and risk difference. The record
@@ -381,10 +391,10 @@ studentized estimate.
 
 On 6,000 fits in each of four gated cells, the declared ship rule failed, so the default interval
 keeps the normal reference (`ship-rule.csv`). Over the 24 first-quartile risks and differences,
-the shipped interval's mean $\lvert \hat c - 0.95\rvert$ was 0.0099 (coverage 0.930 to 0.965)
-and the $t$'s 0.0091 (0.941 to 0.977). The rule's debiased mean squared deviation of coverage from
-0.95 read no gain over the shipped interval (shipped minus $t$, $-1.8 \times 10^{-5}$, 99% interval
-$-6.3 \times 10^{-5}$ to $2.8 \times 10^{-5}$, declared gain $1.3 \times 10^{-4}$). The $t$ did
+the shipped interval's mean $\lvert \hat c - 0.95\rvert$ was 0.0102 (coverage 0.929 to 0.965)
+and the $t$'s 0.0089 (0.942 to 0.975). The rule's debiased mean squared deviation of coverage from
+0.95 read no gain over the shipped interval (shipped minus $t$, $-6.1 \times 10^{-6}$, 99% interval
+$-5.2 \times 10^{-5}$ to $4.0 \times 10^{-5}$, declared gain $1.3 \times 10^{-4}$). The $t$ did
 beat a constant widening of the same average size and a within-cell permutation of its df, so the
 df carries information about where an interval runs short, but not enough to improve on the
 switched default at the first quartile. Its later rows and the ratios and restricted means caused
@@ -456,7 +466,7 @@ bootstrap](method-evidence/continuous-survival-bootstrap.md)
 on the 12 risks and risk differences at the median and upper quartile, at 3,200 fits, by the
 primary rule: the lower 99% limit of coverage at least 0.90, the 99% interval of the SE ratio
 inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,199 fits, with
-coverage 0.942 to 0.952 and SE ratio 0.975 to 1.006.
+coverage 0.940 to 0.951 and SE ratio 0.973 to 1.004.
 
 The study reports, with no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio interval inside (0.93, 1.07),
 coverage interval inside (0.92, 0.98)) with a control that shrinks the standard error by 0.85.
@@ -464,8 +474,8 @@ Every percentile and BCa row meets that rule, and the control falls below its ba
 The pilot had predicted 1.2 to 3.1 rows outside the coverage band, from the in-sample fit's own
 Wald coverage of 0.937 to 0.951
 (`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). On the same fits the mean
-bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interval covers within
--0.0034 to +0.0091 of the Wald interval, on the declared run's 3,198 fits. One fit is lost to the
+bootstrap SE is 0.978 to 1.027 times the mean Wald SE, and the percentile interval covers within
+-0.0025 to +0.0069 of the Wald interval. One fit is lost to the
 1% failure rule, inside the declared bound of 32. The study also reports the six first-quartile targets, as the registered
 `continuous-survival` study does.
 
@@ -473,7 +483,7 @@ The registered record [continuous-time survival full-refit bootstrap,
 cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
 (`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
 fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 999 fits
-the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.044, and every row meets
+the percentile interval covers 0.930 to 0.960 with SE ratio 0.965 to 1.050, and every row meets
 the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
 and both the percentile and Wald intervals mildly undercover the risks of cause 2. One fit is
 lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
@@ -589,8 +599,8 @@ calibrates the placebo `t` and the subset `rho` on a risk difference, so each pr
 fit inside its scope: two causes, n of at least 1,000, the default hazard libraries and treatment
 learner, the switched variance, ten-fold cross-fitting, 20 refits, at least 17 events in every arm
 and cause by the target time, and a target time holding 43% to 79% of the observed events. The
-study's size rule tolerates more than the 17-of-200 rule does (no more than 68 rejections in 600
-trials), and the subset rule's measured false-alarm rate is 0.080 to 0.095, against a nominal 0.05.
+study's size rule tolerates more than the 17-of-200 rule does (no more than 122 rejections in 1,000
+trials), and the subset rule's measured false-alarm rate is 0.076 to 0.093, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
@@ -602,8 +612,8 @@ units, so drift includes their response, and its 80 refits on a default-library 
 On the law of the [families study](method-evidence/learner-assessment-families.md) at $n = 1000$ with four baseline covariates, the
 history test flagged a propensity fitted on two of the four on all 200 data sets. Its ladder at
 the 0.7 rung gives no verdict: a cross-fitted pipeline with five folds and interaction Cox
-hazards rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5% of data sets, beside the
-subset rule's 0.080 to 0.095 above, which was measured with ten folds and the default learners.
+hazards rejected with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5% of data sets, beside the
+subset rule's 0.076 to 0.093 above, which was measured with ten folds and the default learners.
 
 The test's witnesses are a failed walk that fails the score row, a binding floor that warns on the
 support row, and a censoring model that depends on the arm. Under that model each arm's stored
@@ -648,8 +658,11 @@ $\tau_i = \min(\tilde T_i, u_M)$), `retention_at_time` and `retention_through_ti
 $\hat S_c$), `risk_at_targets` (each cause's risk at each target time) and `grid_end` ($u_M$).
 The curves stop at $u_M$, the last observed time at or before the last target time or restricted
 horizon. A row with $\tilde T > u_M$ is read as censored at $u_M$ in both runs, so the reading
-tests the curves on $[0, \text{last}]$; it equals the reading with a deterministic cut at the last
-target time, because no observed time lies after $u_M$ there. The report gives `last`, `grid_end`
+tests the survival curve on $[0, \text{last}]$; it equals the reading with a deterministic cut at
+the last target time, because no observed time lies after $u_M$ there. The censoring fit stops
+short of the last time, so the censoring run reads every row with $\tilde T \ge \text{last}$, a
+censoring at the last time included, at $[0, \hat S_c(\text{last}^-)]$, and tests the censoring
+curve on $[0, \text{last})$. The report gives `last`, `grid_end`
 ($u_M$), the censored share of each run (`censored_share`) and the observed occurrences per bin
 (`events_per_bin`).
 
@@ -784,7 +797,14 @@ non-rejection never certifies a curve.
 ### Covariate balance
 
 `covariate_balance(result)` returns a `BalanceOverTime` with three diagnostics, each over the
-baseline covariates $W$, unweighted and weighted, with no interval. The general definitions and
+baseline covariates $W$, unweighted and weighted. The [inverse-weight
+calibration](validation-methods.md#inverse-weight-calibration) members of the propensity and,
+per arm, of the cumulative weight over the censoring steps are read by
+`cleverly.validation.inverse_weight_calibration(result)` and by the calibration check of
+`diagnostics.learners()`, in one family with the propensity's slope. The weighted rows carry
+[null bands](validation-methods.md#covariate-balance-and-its-null-bands): an exact redraw on the
+confounding rows and a normal band in inverse-probability-of-censoring form on the joint and
+censoring rows. The general definitions and
 the averages are in [covariate balance over time](longitudinal-tmle.md#covariate-balance-over-time).
 
 | diagnostic | rows | compares | weight |
@@ -882,10 +902,11 @@ fit's `max_memory_bytes`, and a truncation curve holds no more than its fit.
 With `n_jobs=` above one on `ContinuousSurvivalTMLE` (or `Runtime(n_jobs=...)` on the study
 route), the nuisance fits and each pass's blocks run on that many threads. The nuisance phase runs
 one job per fold and model (each cause's hazard, the censoring hazard, the treatment model), each
-under the package's native thread limit (`cleverly.learners.set_thread_limit`, one thread by
-default) at every `n_jobs`, with its warnings merged in job order. Each block writes only its own
-rows, and the off-grid sums and any floating-point signal are taken in row order, at most
-$2 \times$ `n_jobs` blocks ahead, so every result is bit for bit the same at any `n_jobs`. A user
+at the fit's `threads_per_fit` native threads, with its warnings merged in job order; with
+`threads_per_fit=None`, a job on one of several threads gets the CPUs divided by `n_jobs`. Each
+block writes only its own rows, and the off-grid sums and any floating-point signal are taken in
+row order, at most $2 \times$ `n_jobs` blocks ahead, so at an integer `threads_per_fit` every
+result is bit for bit the same at any `n_jobs`. A user
 learner is called by one thread at a time, in the nuisance fits and in the walk, and the walk's
 threads leave the BLAS thread settings alone. Each thread holds one fit's or one block's working
 arrays, which the prediction and the budget count. `-1` takes the CPUs
@@ -995,6 +1016,7 @@ rebuilds the first four columns from the code.
 | `variance` | `"switched"` | the method | yes | `"switched"` or `"influence_curve"`; see [the switched variance](#the-switched-variance) |
 | `max_memory_bytes` | `None` | the method | no | the memory budget; see [Memory](#memory) |
 | `n_jobs` | `1` | the method | no | the nuisance fits' and the walk's threads, and the bootstrap's worker processes |
+| `threads_per_fit` | `None` | the method | no | the native threads of each nuisance fit; `None` keeps the setting in force ([use more cores](../user-guide/run-time-and-memory.md#use-more-cores)) |
 | `n_bootstrap` | `0` | the method | no | full-refit bootstrap replicates; see [the full-refit bootstrap](#the-full-refit-bootstrap) |
 | `bootstrap_interval` | `"percentile"` | the method | no | `"percentile"` or `"bca"` |
 
@@ -1003,6 +1025,7 @@ rebuilds the first four columns from the code.
 | request | why |
 | --- | --- |
 | a treatment with more than two levels, a rule, a stochastic policy | every source has two static arms |
+| a text or category covariate | `DataError` naming the column: the hazard models read numbers, and this container does not encode levels as the discrete-time containers do. Encode the column as 0/1 indicators first |
 | `TimeToEvent(grid="continuous")` with clusters, weights, replicate weights, a dose, declared mechanisms or eliminated causes | the continuous-time TMLE has no source or study for them ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)); declare `grid=` for the binned survival estimators, which take them |
 | a target time before the first event of some cause in some arm | that risk's influence curve is zero and its interval undefined |
 | a target time past one arm's follow-up | the risk there would be an extrapolation of the hazard model |
@@ -1023,13 +1046,19 @@ rebuilds the first four columns from the code.
 | `bootstrap_interval="bca"` without `n_bootstrap=` | there are no replicates to read |
 | a hazard library of more than one member with a member that is not a `CoxHazard` | the cross-validated partial likelihood compares members over the same risk sets, which a stratified or nonparametric learner does not share ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)) |
 | a hazard library every member of which has a non-finite cross-validated loss | each member's coefficients run to a monotone-likelihood boundary on some training fold; add a penalized member |
+| a sample with no event, or with no unit in one of the two arms | every risk is zero by construction, or one arm has no data and no propensity can be fitted |
+| more cross-fitting folds than the largest event-code stratum holds units | a fold label past that count would hold no unit, so the split would have fewer folds than the record states |
+| a missing data column, or an empty `baseline` | the container names the missing column; the hazard and treatment models need at least one covariate |
+| `n_folds` (cross-fitted) or `learner_folds` not an integer of at least 2; `g_bounds` other than `"auto"` or a number strictly between 0 and 1; `tilt` other than `"all"` or `"factual"`; `step_size` not positive and finite; `tol` not `None` and not positive; a `max_iter` that is not a non-negative integer; an empty `hazard_library` or `censoring_library` | each is a setting with no meaning there; `None` takes the default library, and `max_iter=0` returns the initial estimate untargeted |
 
 The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
-underflowing received-arm survival, on a non-finite initial curve and on a library with no
-finite cross-validated loss read the drawn data, not the request, so they raise
-`DataError`, and a repeated-sampling study records such
-a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=` or
-`bootstrap_interval=` set wrongly raises `ValueError` at construction. The other rows raise
+underflowing received-arm survival, on a non-finite initial curve, on a library with no
+finite cross-validated loss, on a sample with no event or an empty arm, on the fold count and on
+a missing column read the drawn data, not the request, so they raise
+`DataError` before any nuisance is fitted, and a repeated-sampling study records such
+a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=`,
+`bootstrap_interval=`, an empty `baseline` or a setting in the last row set wrongly raises
+`ValueError` (at construction, or at fit for `baseline`). The other rows raise
 `CapabilityError`; a mixed hazard library does so at fit, when its selection runs.
 
 ## Evidence
@@ -1040,9 +1069,9 @@ upper quartile of the observed event times. An estimate reads `supported` when i
 that configuration: cross-fitted (see below for in-sample fits), the default settings, two causes (see below for one and three), a risk or a
 risk difference, at a time by which 40% to 85% of the observed events of any cause have happened
 (`cleverly.survival.result.continuous_survival_support`), and the two floors of the switched-variance
-study below. Its record was regenerated under the switched default: all 12 primary rows pass, with
-coverage 0.942 to 0.952 and SE ratio 0.991 to 1.032 over 7,600 fits, and the six property cells
-pass. At the lower quartile it covered 0.932 to 0.961, but an estimate at a time that early reads
+study below. Its record was regenerated under the switched default and the window fit: all 12 primary rows pass, with
+coverage 0.942 to 0.953 and SE ratio 0.993 to 1.032 over 7,600 fits, and the six property cells
+pass. At the lower quartile it covered 0.933 to 0.960, but an estimate at a time that early reads
 experimental because the switched-variance study's first-quartile rows do not all pass. The time
 condition is calibrated on this one law and does not read how many events each arm and cause has.
 
@@ -1051,9 +1080,9 @@ ratios](method-evidence/continuous-survival-functionals.md) gates the same confi
 `restricted_horizons=(2.32,)`, the upper quartile and last target time: the risks and risk
 differences of that fit, whose extra targets move them, the log risk ratios at the median and
 upper quartile, and the RMTL of each arm and cause, the RMST of each arm and their differences
-at $\tau$. Its record was regenerated under the switched default interval. All 25 rows pass,
-with coverage 0.939 to 0.954, and the RMST difference meets the calibration bands (coverage 0.945,
-SE ratio 0.996). A fit with one restricted horizon at or before
+at $\tau$. Its record was regenerated under the switched default interval and the window fit. All
+25 rows pass, with coverage 0.939 to 0.954, and the RMST difference meets the calibration bands
+(coverage 0.947, SE ratio 0.997). A fit with one restricted horizon at or before
 its last target time reads `supported` under the conditions above with at least 1,000 units
 (`FUNCTIONALS_N`), the one size that study ran, and its restricted means read
 `supported` only at a $\tau$ by which 67% to 85% of the observed events have happened
@@ -1065,7 +1094,7 @@ A fit with several restricted horizons, or one past its last target time, whose 
 the walk then extends, reads experimental for every estimate: only the exact-law tests below
 measure that extension. The risk ratio of a fit without restricted means, an odds ratio, the
 survival view, a smooth contrast and the band read experimental. A risk-only walk on the
-study's draws left the RMTL score above the cutoff in 25% to 51% of fits but was unbiased on
+study's draws left the RMTL score above the cutoff in 24% to 51% of fits but was unbiased on
 this law, so the claim that a restricted mean must be targeted rests on the score test below.
 
 The registered study [continuous-time survival switched
@@ -1083,7 +1112,7 @@ the study that measured its configuration.
 
 An in-sample fit (`cross_fit=False`) is measured by this study's gated in-sample cell, the base
 law with two causes and no restricted horizon at n = 1,000, where every primary row passed with
-coverage 0.937 to 0.951 and SE ratio 0.954 to 1.003. Its risks and risk differences read
+coverage 0.938 to 0.950 and SE ratio 0.954 to 1.002. Its risks and risk differences read
 `supported` under the conditions above with two causes, no restricted horizon and at least 1,000
 units (`IN_SAMPLE_N`), and name this study alone. An in-sample fit with fewer units, with one or
 three causes, or with a restricted horizon reads experimental, since the other studies gate
@@ -1095,7 +1124,7 @@ configuration at n = 1,000 on two laws built from the registered one: one cause,
 hazard removed, and three causes, with a third hazard
 $h_3 = \exp(-2.5 + 0.5 X_1 + 0.5 X_3 + 0.5 Z)$, constant in time, added. It gates every risk and
 risk difference at each law's median and upper quartile. All 24 rows pass over 7,200 fits per
-law, with coverage 0.950 to 0.955 for one cause and 0.930 to 0.958 for three. Its 15 property
+law, with coverage 0.951 to 0.956 for one cause and 0.932 to 0.959 for three. Its 15 property
 cells pass: a calibration cell per law with the shrunk-SE and noise controls, and per law, on
 1,600 draws, the doubly robust cell with wrong hazards and the right propensity beside two
 controls on the same draws, the initial plug-in and the factual tilt, each of which stays biased.

@@ -25,8 +25,10 @@ from .._refusal import Refusal, RefusalReason
 __all__ = [
     "NATURAL_COURSE_SUPPORT_REFUSAL",
     "NATURAL_COURSE_TARGET",
+    "OBSERVED_LAW_NUISANCE_REFUSAL",
     "POPULATION_INTERVENTION_TARGETS",
     "is_natural_course_fit",
+    "is_observed_law_fit",
 ]
 
 #: The natural-course mean's estimand name, for the modules that test for it rather
@@ -48,6 +50,62 @@ NATURAL_COURSE_SUPPORT_REFUSAL = Refusal(
     ),
     roadmap="X63",
 )
+
+
+#: Why a diagnostic that reads a fitted nuisance does not apply to the complete-outcome
+#: natural-course mean: that fit reads the observed law alone and runs no learner, so there
+#: is no propensity, outcome regression or truncation bound to inspect. Not applicable,
+#: not unavailable: no report of a nuisance the estimand never uses could be written.
+OBSERVED_LAW_NUISANCE_REFUSAL = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "The complete-outcome natural-course mean ey_obs is the weighted empirical mean of the "
+    "outcome and reads the observed law alone, so this fit ran no learner: it has no "
+    "treatment propensity, outcome regression or truncation bound for this diagnostic to "
+    "read.",
+    alternative=(
+        "Read diagnostics.influence() and diagnostics.score_equations(), which this fit "
+        "supports. To fit and check the nuisances, request ey_obs beside an arm target, such "
+        "as estimands=('ey_obs', 'ate')."
+    ),
+)
+
+
+def is_observed_law_fit(result: Any) -> bool:
+    """Whether ``result`` is a fit that reads the observed law alone and fitted no learner.
+
+    The complete-outcome natural-course mean: every structured parameter is ``ey_obs``,
+    no outcome is missing, and the nuisances carry neither an outcome regression nor a
+    treatment mechanism. The estimator spells the composition before any nuisance exists
+    as ``_reads_observed_law_only``. A variant that fits its nuisances anyway (CTMLE,
+    DRTMLE) is not such a fit, and neither is an AdaptiveIPTW fit, which fits the treatment
+    mechanism.
+
+    Parameters
+    ----------
+    result : object
+        A fitted result, read through :func:`getattr`.
+
+    Returns
+    -------
+    bool
+        True when the fit reports the complete-outcome natural-course mean alone and
+        fitted no nuisance.
+    """
+    data = getattr(result, "data", None)
+    if data is None or getattr(data, "has_missing_outcome", True):
+        return False
+    nuisance = getattr(result, "nuisance", None)
+    if (
+        nuisance is None
+        or getattr(nuisance, "fits_outcome", True)
+        or getattr(nuisance, "fits_treatment", True)
+    ):
+        return False
+    keys = getattr(result, "parameter_keys", {})
+    if keys:
+        return all(getattr(key, "estimand", None) == NATURAL_COURSE_TARGET for key in keys.values())
+    estimates = getattr(result, "estimates", {})
+    return bool(estimates) and set(estimates) == {NATURAL_COURSE_TARGET}
 
 
 def is_natural_course_fit(result: Any) -> bool:

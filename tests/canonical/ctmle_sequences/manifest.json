@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-ctmle-sequences",
-      "cleverly_version": "0.1.3",
-      "cleverly_commit": "4c26dd0584647708a02be092e21a5c73ed77e1a8",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "daf64b25564789555bce9b1fef1b4aead84dd2be",
       "cleverly_worktree_clean": true,
-      "python": "3.13.16",
-      "numpy": "2.4.6",
-      "scipy": "1.18.0",
-      "pandas": "3.0.5",
-      "scikit_learn": "1.9.0"
+      "python": "3.13.18",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": {
       "implementation": "r-ctmle",
@@ -45,7 +47,7 @@
     "n": 2000,
     "seed": 20261601,
     "publication_policy": "reporting",
-    "paired_role": "descriptive: quirk 2 drives R's cross-validation to the last candidate, so the selected estimates are not compared under a verdict",
+    "paired_role": "descriptive",
     "failure_bound": {
       "cleverly-ctmle-sequences": 0.01,
       "r-ctmle": 0.01
@@ -75,6 +77,7 @@
     "binary_lasso_folds": "unstratified 5-fold selection assignments drawn from the estimator's own seed and asserted; R reads the same assignment",
     "binary_learners_folds": "folds_R from make_r_folds.R, committed as r_folds.csv.gz; selection_split = folds_R - 1; PropensityArrays cv columns fitted out of fold on folds_R",
     "declared_differences": "the package refits the outcome inside each selection fold; R refits epsilon on every row inside each fold (quirk 2) and refits glmnet on every row in its evaluation (quirk 3); R clamps the penalty 0 to the minimum of the path it reads, the training rows' path while a construction scores its tries and the full-sample path elsewhere (quirk 4, recorded per fold in r-selection.csv); R's construction criterion always adds var(D*), whatever PEN is, so with PEN = FALSE R's construction is penalized and the package's (penalty=False) is not, and R's stop can bind where the package's cannot; inside each cross-validation fold R scales that construction penalty by n_train / n (quirk 8); for binary_learners the package refits its terminal under the split, while R reads SL.glm's cv column",
+    "paired_role_reason": "descriptive: quirk 2 drives R's cross-validation to the last candidate, so the selected estimates are not compared under a verdict",
     "replay_gates": "per scenario, on every replicate without a near_tie or clip flag: accepted indices identical; each candidate estimate and loss within 1e-6; for each final-step start, the final index identical and the estimate and every option loss within 1e-6; at least 400 unflagged replicates, and for binary_lasso at least 100 final-step comparisons. The package side uses R's arrays, R's initial Q, penalty=True, loss='loglik', alpha=0.995",
     "expected_adapter_rate": "close to every binary_lasso replicate: on the rev 2.1 law R chose the last penalty on 10 of 10 probe replicates (one-sided 95% Clopper-Pearson lower bound 0.74), because quirk 2 drives R's cross-validated loss toward the end. About 0 of 800 replicates are expected to be compared without the adapter (95% upper bound about 207). The rate is published and not gated",
     "inference": "package: plug-in D* diagnostic (plugin_std_error); R: var.psi of the type-1 final step for binary_lasso and varDstar_origscale[best_k] / n for binary_learners",
@@ -99,6 +102,7 @@
       "selector_necessity/empty_control"
     ],
     "comparison_scope": "binary ATE, two arms, complete outcomes, in-sample nuisances",
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -126,25 +130,25 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/canonical_ctmle_sequences.py": "7aaa810e432a26070907ee69f8fc92985f38a643969e4e7c3bff7e733aa3a5d4",
-    "tests/studies/ctmle_sequence_properties.py": "16717b4eded7b56f75d86f2462f6d28229e4731a9e5106d3565f58dbde9a4b92",
+    "tests/studies/canonical_ctmle_sequences.py": "44a4a04e1776730710acf4d31be1db94b9741a079b5030b816b1b353ed4c5c94",
+    "tests/studies/ctmle_sequence_properties.py": "efad7c2adbbdeefc2787013a128a536a2e290564d85a41f302113d0f348d1bf1",
     "tests/studies/ctmle_sequence_replay.py": "7a11aeff2e2580caacbad6501eae924bc73eb8f387bf56164b85ae817b178ea3",
     "tests/canonical/ctmle_sequence_witness/harness.py": "4176ba51fc8ad9aa240f58efa19f65ca01695c44cf8f739c786454c95d45a718",
-    "tests/studies/canonical_ctmle_selector.py": "c18e143da9e3154845fe334b92939f23a1004d862298023160a0c2af0f4ee9ac",
+    "tests/studies/canonical_ctmle_selector.py": "7c7bd22886d5d4e79ae89b39b23549222a7c6c2baa1bf8fe5c44f01965643b79",
     "tests/studies/canonical_properties.py": "6f890306a2ddf9ea219ef0db818dbe426a7d38a87bd01dd99a6b5a6f2ee6f15b",
     "tests/studies/bounded_cv_laws.py": "3b203e01801af646a778c120896b215e3d71d9e2589864ac66f5a2545d4b2360",
     "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
-    "tests/studies/canonical_tmle.py": "2e357e185549ac6f83c31b4f981df9350981af3c7026ba5e01a7d3bcedd6a791",
-    "tests/studies/fractional_glm.py": "0d1658ccdcde01e0066be685c92c13b8615951913ff9005b1e90871dc7797b44",
-    "tests/studies/multi_arm_common.py": "60f76754d0079b0a00994812f3d6208c7e6ba0f8ae060811e9db8c0ba1841697",
+    "tests/studies/canonical_tmle.py": "47243f46f3cdbb833897e0d07fcfae4ca75d9f92b8955154f4494a50013f6368",
+    "tests/studies/fractional_glm.py": "c16719dfc25afcd6dcfefafae9941bbcce277f95f6097c1dec9936fd0999b2a1",
+    "tests/studies/multi_arm_common.py": "d87587bb1b5084bf8477676dbacfc9c71a771033a468afd6abf43867533fd9b7",
     "tests/studies/multi_arm_properties.py": "2f7ded8fb0ea6c66799220f5db6654b21abffb306de53ec72e5ad9145d23b8a9",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
-    "tests/conftest.py": "8adf5363471ccc6aa16e94a141b521552bc7098983bfa59d7a80878590db6ba5",
-    "tests/studies/evidence/comparison.py": "cda024d78d150d0295bd4328bf1bfce5093a0231f9425063ea7b42909779d486",
-    "tests/studies/evidence/performance.py": "571183d18985b44bb432488961cde3e586eaf0483a99755e82b9e6fe0306bf00",
-    "tests/studies/evidence/properties.py": "38ed24d900fce298ac6b0356e6bce62b3f255727dfdd4d363d81275467cd5ebb",
-    "tests/studies/evidence/property_verdicts.py": "1083dc4f6773c7293637216170a4f4d5debc7ff4c4327ee1ecc0e35c04f027d6",
-    "tests/studies/evidence/schema.py": "0bd947501cc19c2abbbc78826079faf42043806a283889d6e2abe6e325b09c1e",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "tests/conftest.py": "ff221421ec039b56d77085200cfd09b8727774beb8ebf7c6a410c6201f6312fe",
+    "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {
@@ -157,16 +161,16 @@
     "tests/canonical/ctmle_sequences/r_folds.csv.gz": "8a150f643c29135f21cf9d1ca86007eed5fdc7ff8050340487139a3d35270f60"
   },
   "sha256": {
-    "replicates.parquet": "edf7ff1745c8bc0b62e97a5c3e9b475bcff12988dd8f82782546c3cb8f693cce",
-    "summary.csv": "29806c17d7c48843b93cc0f83b153aa683887e65fae99e98e31d5b22ac9a4ce5",
-    "equivalence.csv": "08acb517285f33c4b80e98802514a83baefe5c44139cfef708771c309eb1abf7",
-    "performance-tests.csv": "8f56e79f59c4e290d97a792a78ffd2b32f42122a386fc0d1b36aa3b0e6ff1679",
-    "property-replicates.parquet": "ae3fc4e6921dde8cc8ffa61a322b3bfabe7c11535bd0fe9300db38b800ee1d81",
-    "properties.csv": "157b037ce9e5d807052ac4bc3c86bc87f730aeadf3dcf592e180188d9fe823d8",
+    "replicates.parquet": "fa9eceb191111c973513b9332382117f63758228b0cd4316d36ac66f5c2a0955",
+    "summary.csv": "0fb7ed3fe8fa9f5c188fb5b51eb412b7ada23b497c2272bdfafb25a42c9df62e",
+    "equivalence.csv": "ebbf17cbc391620e13ecbe958e6c1e395be7d5b5fb4fdfade12c002edf17fc2d",
+    "performance-tests.csv": "8b4f269d436190e30e2c739a550990a6bc3eb80daedbeb08b88e16a766650c3c",
+    "property-replicates.parquet": "65689ba573ae54480f41e10ec203121f50d40c1ac170dcb3ece32c141151d980",
+    "properties.csv": "5ce05a9ad5cc11d92320e2d0a1676e3b6b50bd6b6d13e6b1fea57b75eaa32dc0",
     "r-selection.csv": "43bdf9e64ea94f794a5ab47c1d0a13d3c2fff1cb4c0a059781320cf1d2981cce",
-    "r-selection-summary.csv": "e2befe255cf0b746f1ba191340e526bef2e01531751fda158229967cddbe8914",
-    "replay.csv": "7e895fa6996754ee0025bdb566dfcc33bc73b30d24c4d5d548ac5c9ff4f01a25",
-    "replay-summary.csv": "6427093991746c3fa1f8c2380c95f235327c055ea39a468593fb58f073132033",
+    "r-selection-summary.csv": "a072b6ff712bbd6cd704f4d47a1880d50891bb1af037f91aa727f849b3439285",
+    "replay.csv": "edf8c75e60f9a77dba06c141d0a5ae2582c28c8c8e6eba991f7b7e3bb253aeee",
+    "replay-summary.csv": "ee509bc55b35ab3044654bc015ac44acef595a2355bcd033c7e59a8e8aba2a89",
     "property-selection.csv": "e51f7966397c60b34871466f2c52ccf59035de5b5aec45c9181030d874a275a9"
   }
 }

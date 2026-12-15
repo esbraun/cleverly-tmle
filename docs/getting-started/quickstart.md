@@ -119,7 +119,7 @@ print(effect.summary())
 
 In the Conditions table, the `checkable` column marks three of the four conditions as uncheckable,
 which is expected. A question the design cannot answer would stop here with an error,
-before any fit. The Methods table lists the default method, TMLE, and three related estimators ([other methods for the same question](#other-methods-for-the-same-question)
+before any fit. The Methods table lists the default method, TMLE, and four related estimators ([other methods for the same question](#other-methods-for-the-same-question)
 compares them). [Data and study design](../user-guide/data-design.md) gives the rules for each
 column role, including weights, clusters and missing outcomes.
 

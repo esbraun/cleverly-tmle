@@ -144,6 +144,7 @@ def describe_mechanism(model: Any) -> MechanismFit:
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import StandardScaler
 
+    from ..learners._sklearn_logistic import fitted_inverse_penalty, inverse_penalty
     from ._nuisance import ConstantFit
 
     if isinstance(model, ConstantFit):
@@ -187,11 +188,13 @@ def describe_mechanism(model: Any) -> MechanismFit:
     class_weight = params.get("class_weight")
     n_iter = np.asarray(getattr(final, "n_iter_", [0]))
     C = (
-        float(np.ravel(getattr(final, "C_", params.get("C", 1.0)))[0])
+        fitted_inverse_penalty(final)
         if type(final) is LogisticRegressionCV
-        else float(params.get("C", 1.0))
+        else inverse_penalty(params)
     )
-    penalty = params.get("penalty")
+    # scikit-learn 1.10 removed ``penalty``; its absence reads as 1.8's "deprecated" default,
+    # whose penalty ``l1_ratio`` sets.
+    penalty = params.get("penalty", "deprecated")
     l1_ratio = params.get("l1_ratio")
     if type(final) is LogisticRegressionCV:
         # The CV form names the grid ``l1_ratios``; its fitted ``l1_ratio_`` is the chosen one

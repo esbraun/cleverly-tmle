@@ -1,4 +1,4 @@
 reading,cell,estimand,fits,minimum_fits,statistic,threshold,verdict
-p1_initial_plugins_agree,p1_parity,every target,495,450,8.311127919991002e-06,1e-05,pass
+p1_initial_plugins_agree,p1_parity,every target,495,450,8.311127920157535e-06,1e-05,pass
 p3_concrete_bias_above_margin,p3_hazard_wrong,"cif_regimen[treated, cause1 @ t=1.12]",498,450,1.8172676008748183,0.2,pass
-p3_cleverly_bias_within_margin,p3_hazard_wrong,"cif_regimen[treated, cause1 @ t=1.12]",500,450,0.08918176879796941,0.2,pass
+p3_cleverly_bias_within_margin,p3_hazard_wrong,"cif_regimen[treated, cause1 @ t=1.12]",500,450,0.08824835433186014,0.2,pass

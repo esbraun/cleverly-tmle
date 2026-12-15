@@ -92,7 +92,11 @@ trained without it. A continuous outcome needs its known range, `q_bounds=(lower
 
 `result.diagnostics.learners()` reads the six models through their effect on the estimate. The
 calibration check tests the out-of-fold treatment, mediator and outcome models and the
-pseudo-regressions in one family. The history test asks whether the residuals of each binary
+pseudo-regressions in one family. It also checks the weights the estimate divides by: within
+groups of rows with similar fitted probabilities, the weighted share of rows that took each treatment
+or mediator value should match what the model predicts. `cleverly.validation.inverse_weight_calibration(result)`
+prints that check alone, and
+[reading a finding](assessment.md#read-an-inverse-weight-finding) says what it means. The history test asks whether the residuals of each binary
 mechanism (`g`, `h`, `q` and `r`) still depend on the covariates the model was given.
 
 ```python
@@ -162,13 +166,18 @@ confounder exists.
 Each estimate carries a `supported` or `experimental` label. A fit with two treatment levels and
 out-of-fold predictions reads `supported` for the interventional effects of a yes/no or bounded
 continuous outcome, and for the natural and incremental effects of a yes/no outcome, as
-differences. For a bounded
-continuous outcome the study checked the interval with correct models only. The label does not
-look at your models: the registered study validates the interval with correct models, so the claim
-holds only when yours are close enough. An in-sample fit, a treatment with three or more levels,
-the natural and incremental effects of a continuous outcome and the natural effects as ratios
-(`nde_rr` and its siblings) read `experimental`; the
-[technical reference](../technical-reference/mediation.md) gives the reasons.
+differences. For a bounded continuous outcome the study checked the interval with correct models
+only. The label does not look at your models: the registered study validates the interval with
+correct models, so the claim holds only when yours are close enough. An in-sample fit, a treatment
+with three or more levels, the natural and incremental effects of a continuous outcome and the
+natural effects as ratios (`nde_rr` and its siblings) read `experimental`, and so does a fixed
+`g_bounds` above the `"auto"` value, which truncates the treatment probabilities inside their
+range.
+
+A quantity you derive from the estimates with `result.contrast()` reads `experimental`, and so
+does a `result.ratio()` unless it equals a ratio a study calibrated. When many rows have a fitted
+probability below the truncation bound, the fit warns `PositivityWarning`: the interval may then
+miss the effect. The [technical reference](../technical-reference/mediation.md) gives the reasons.
 
 The [validation study](../technical-reference/method-evidence/mediation-effects.md) found the
 interval calibrated on every law it checked. On its hardest law, with a mediator whose distribution
@@ -182,9 +191,10 @@ interval covered 73% to 81% of the time (as little as 68% with a second model al
 
 The [incremental study](../technical-reference/method-evidence/incremental-mediation-effects.md)
 found the interval of the incremental effects calibrated on both of its laws, at odds multipliers
-of 0.5 and 2 with 2,000 rows. The label reads `supported` for any multiplier and any number of
-rows, but a multiplier far from 1 and fewer rows were not checked: at 500 rows a pilot found the
-standard error of the direct and indirect effects 6% to 10% short of their real spread. On the law with the confounder, the reported standard error of the direct and indirect
+of 0.5 and 2 with 2,000 rows. The label reads `supported` for multipliers from 0.5 to 2 at any
+number of rows, and `experimental` for a multiplier outside that range. Fewer rows were not
+checked: at 500 rows a pilot found the standard error of the direct and indirect effects 6% to 10%
+short of their real spread. On the law with the confounder, the reported standard error of the direct and indirect
 effects was a few percent smaller than their real spread at 2,000 rows, and close to it at 8,000.
 
 ## What is not supported yet

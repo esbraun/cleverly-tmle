@@ -156,9 +156,21 @@ def test_every_mover_flip_is_explained_or_moved(screen: pd.DataFrame) -> None:
     )
 
 
-#: Studies whose screen row the fast tier recomputes: each study with a MOVER flip, and a
-#: binary-outcome study whose differences all pair.
-_RECOMPUTED = ("canonical-stratified-tmle",)
+def test_stratified_regeneration_replaced_the_identity_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All six paired groups left the identity reference assumed by the original refits."""
+    record = interval_audit.record_for("canonical-stratified-tmle")
+    manifest = json.loads((record.artifacts / "manifest.json").read_text(encoding="utf-8"))
+    subject = manifest["generated_with"]["subject"]
+    assert subject["cleverly_commit"] == "ded3efe56d2e78cc7a573c4c71e5e5b6b56a8e1d"
+    monkeypatch.delitem(screen_module.CURRENT, record.slug)
+    original = screen_module.screen_row(record)
+    assert original["paired_groups"] == original["out_of_scope"] == 6
+
+
+#: Keep a binary-outcome study with paired differences and a full refit on the active screen.
+_RECOMPUTED = ("canonical-stratified-tmle", "canonical-ltmle")
 
 
 @pytest.mark.parametrize("slug", _RECOMPUTED)
@@ -305,7 +317,8 @@ def _bound_fit(binary: bool, *, cross_fit: bool = False) -> Any:
     from cleverly import ATE, CausalStudy, PointTreatment
 
     rng = np.random.default_rng(11)
-    n = 400
+    # Keep both arms above the support floor for the cross-fitted marginal bound.
+    n = 2_000 if cross_fit else 400
     w = rng.normal(size=n)
     a = rng.binomial(1, 1 / (1 + np.exp(-w)))
     y = (
@@ -346,7 +359,8 @@ def test_the_recorder_reads_an_omitted_variable_bound_at_the_row_alpha(
     curve = np.asarray(estimate.influence_curve) - bounds.confounding_strength * np.asarray(
         elements.psi_max_bias
     )
-    se = float(np.sqrt(influence_variance(curve, None)))
+    assert estimate.leverage.scales_variance and estimate.leverage.multiplier > 1.0
+    se = float(np.sqrt(influence_variance(curve, None) * estimate.leverage.multiplier))
     entry = refit.match({"estimate": bounds.lower, "std_error": se}, log)
     assert entry["scale"] == scale
     assert entry["alpha"] == pytest.approx(refit.ROW_ALPHA)
@@ -954,7 +968,7 @@ def test_every_study_that_calls_a_sensitivity_bound_is_gated_on_the_recorder(
                 continue
             path = ROOT / (name if name.endswith(".py") else name.replace(".", "/") + ".py")
             study_file = path.is_relative_to(ROOT / "tests") and "evidence" not in path.parts
-            if study_file and path.is_file() and calls.search(path.read_text()):
+            if study_file and path.is_file() and calls.search(path.read_text(encoding="utf-8")):
                 found.add(record.slug)
     declared = screen_module.BOUND_END_STUDIES | set(screen_module.SENSITIVITY_NOT_BOUND_ENDS)
     assert found == declared, (sorted(found - declared), sorted(declared - found))

@@ -22,7 +22,7 @@ from cleverly.estimators import DRTMLE, TMLE
 from cleverly.validation.drtmle import CorrectionCheck
 from cleverly.validation.score import ScoreCheck
 
-from . import Case
+from . import Case, no_sparse_arm_label
 from ._check_fidelity import read_corrections, read_equations
 
 __all__ = ["FIXTURES"]
@@ -56,7 +56,8 @@ def tmle() -> ScoreCheck:
 
 @functools.cache
 def _drtmle() -> Any:
-    fit = DRTMLE(**_learners(estimands=["ate"])).fit(_frame(), outcome="Y", treatment="A")
+    with no_sparse_arm_label():
+        fit = DRTMLE(**_learners(estimands=["ate"])).fit(_frame(), outcome="Y", treatment="A")
     return fit.single()
 
 
@@ -152,7 +153,8 @@ def missing_outcome() -> ScoreCheck:
 def declared_drtmle_fit() -> Any:
     """A doubly robust fit under a declared rule."""
     learners = _learners(estimands=["ate"], stopping="scaled_var")
-    return DRTMLE(**learners).fit(_frame(), outcome="Y", treatment="A").single()
+    with no_sparse_arm_label():  # the rule's note, not the sparse-arm one, is the subject
+        return DRTMLE(**learners).fit(_frame(), outcome="Y", treatment="A").single()
 
 
 def declared_drtmle() -> ScoreCheck:

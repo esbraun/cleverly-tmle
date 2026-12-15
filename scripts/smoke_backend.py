@@ -85,7 +85,7 @@ def main() -> None:
         q_bounds=(0.0, 1.0),
         random_state=0,
     )
-    check(np.isfinite(result.psi("ate")), "the fit produced a finite estimate")
+    check(np.isfinite(result["ate"].psi), "the fit produced a finite estimate")
     check(isinstance(result.to_frame(), frame_type), "to_frame() follows the backend")
     check(
         isinstance(result.diagnostics.score_equations().to_frame(), frame_type),

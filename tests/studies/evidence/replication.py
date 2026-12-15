@@ -292,6 +292,22 @@ def checkpoint_file(implementation: str, label: str, cell: str, replicate: int) 
     return Path(implementation) / label / f"{_ident(implementation, label, cell, replicate)}.pkl.gz"
 
 
+def in_shard(replicate: int, shard: tuple[int, int] | None) -> bool:
+    """Whether replicate ``replicate`` belongs to shard ``(index, total)`` of a split run.
+
+    Shard ``i`` of ``k`` holds every replicate ``r`` with ``r % k == i - 1``, so the shards are
+    disjoint, cover the run and share each cell's cost.  ``None`` is the whole run.  A
+    replicate's seed is a function of its key alone, so a shard draws and fits what the unsplit
+    run does (:mod:`tests.canonical.primary_shards`).
+    """
+    if shard is None:
+        return True
+    index, total = shard
+    if not 1 <= index <= total:
+        raise ValueError(f"shard {index}/{total} is not one of 1/{total} to {total}/{total}")
+    return int(replicate) % total == index - 1
+
+
 @dataclass(frozen=True, slots=True)
 class _Task:
     key: Any

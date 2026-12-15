@@ -81,7 +81,7 @@ class TestTheStaticValue:
 class TestTheContrastTruth:
     def test_the_fit_runs_with_the_constructor_s_defaults(self) -> None:
         result = _fit()
-        assert result.estimator.simultaneous
+        assert result.estimator.simultaneous is None
         assert result.simultaneous is None
         assert "ate_learned_rule[learned rule vs always 0]" in result.estimates
 

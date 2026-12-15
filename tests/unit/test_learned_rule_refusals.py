@@ -93,6 +93,8 @@ METHOD_REMEDY = "CrossFitting(enabled=True)"
 
 #: The clause both remedies end with: the default is the stacked report, which no
 #: registered study covers, so each remedy names the fold-evaluated report.
+#: The bootstrap row keeps the caller's fit and report and drops only the bootstrap (X161-F4).
+BOOTSTRAP_REMEDY = "Keep this fit and set n_bootstrap=0 (Inference(n_bootstrap=0) on the method)"
 REGISTERED_PATH = "gives the fold-evaluated report that the registered studies cover"
 
 #: The route a learned-rule message must not offer: a shift, which X11 (c) holds beside
@@ -248,6 +250,10 @@ class TestEachRowRefusesBeforeAnyLearner:
     def test_the_setting_rows(self, row: str) -> None:
         overrides, item = SCHEME_ROWS[row]
         message = _refused(lambda: _fit(_engine(**overrides)), item)
+        if row == "bootstrap":
+            # X161-F4: the row names the caller's setting and keeps its fit and report.
+            assert "(n_bootstrap=10)" in message and BOOTSTRAP_REMEDY in message, message
+            return
         assert LEARNED_RULE_CONFIGURATION in message and METHOD_REMEDY in message
 
     def test_the_stacked_report_reads_its_row(self) -> None:
@@ -367,8 +373,8 @@ class TestEachRemedyRunsAsWritten:
     def test_the_static_arm_remedy_fits_the_contrast(self) -> None:
         """An arm estimand is told to declare the arm as ``Static``, and that call fits.
 
-        The call runs with the constructor's defaults, ``simultaneous=True`` among them,
-        because the remedy prints no other setting.
+        The call runs with the constructor's defaults, an unset ``simultaneous`` (a band
+        wherever the fit defines one) among them, because the remedy prints no other setting.
         """
         message = _refused(lambda: _engine(estimands=("ate",)), "interventions=[Static(1)]")
         assert "with estimands=None" in message
@@ -435,7 +441,8 @@ def _default_fit(**overrides: Any) -> Any:
         **support.FOLD_EVALUATED,
         **overrides,
     )
-    assert estimator.simultaneous
+    # The default asks for a band wherever the fit defines one (X150-F3).
+    assert estimator.simultaneous is None
     return estimator.fit(
         support.law_frame(), outcome="Y", treatment="A", covariates=support.COVARIATES
     ).single()
@@ -806,7 +813,8 @@ class TestTheStudyRefusesTheSameRows:
             )
         assert NeverFit.calls == 0
         message = str(caught.value)
-        assert item in message and METHOD_REMEDY in message, message
+        remedy = BOOTSTRAP_REMEDY if row == "bootstrap" else METHOD_REMEDY
+        assert item in message and remedy in message, message
 
     def test_the_variants_are_unavailable_and_cite_f27(self) -> None:
         effect = self._study("binary").identify(LearnedRuleValue())

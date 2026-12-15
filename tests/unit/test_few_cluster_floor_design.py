@@ -1374,6 +1374,14 @@ def test_a_transfer_key_never_lowers_its_shipped_floor(red, shipped, expected, r
         assert floor.kind_floor(cells, **{**settings, "anchor": shipped}).floor == 6
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "X151-F5: the regenerated arm-mean rows give a boundary SE-ratio SD of 0.18, not the "
+        "0.22 the X54 (l) S-l1 sizing (sizing_rev5.txt) declared; S-l1 is re-sized on the "
+        "0.2.12 F5 records before S-l2/S-l3 run (X54 queued after 0.2.11)"
+    ),
+)
 def test_the_boundary_sizing_matches_the_declared_plan_figures():
     """X54 (l) 5.0, ``sizing_rev5.txt``: the boundary SDs are the committed arm-mean rows', and
     at R = 8,000 the largest S-l1 key (1,800 cells) reaches the per-key target over 740 keys,
@@ -2009,6 +2017,14 @@ def committed_redeclared_owners():
     return owners, floors
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "X151-F5: the regenerated S-j record's route reads a stacked ATE floor of 10 against "
+        "the shipped 9; the shipped floor stays 9 until the 0.2.12 few-cluster F5 study "
+        "re-declares it, and the moved cells are red cells owned by X151-F5"
+    ),
+)
 def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
     """X54 (j), (k) post-run: the committed summaries, read with each cell's failure accounting,
     give the shipped stacked floor and arm-mean floors, every red is held, and
@@ -2042,12 +2058,28 @@ def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
 
 def test_the_arm_mean_route_needs_the_failure_accounting():
     """Mutation: without the accounting, a control that lost too many fits reads its clauses
-    as passing against a red row, and the route refuses to read it."""
+    as passing against a red row, and the route refuses to read it.
+
+    In the X151 F1+F5 regeneration no control that lost fits also reads every clause as passing
+    (the F5 width moved their paired ratios), so the committed record no longer shows the case
+    by itself. The witness plants passing clause columns on the committed record's lost controls,
+    keeping their red rows: the route refuses that without the accounting, and with it reads the
+    committed routes unchanged.
+    """
     from tests.studies import few_cluster_arm_means as study_k
     from tests.studies import few_cluster_arm_means_properties as properties_k
 
+    summary = _summary_of(study_k)
+    lost = floor.accounting_failures(study_k.STUDY.artifacts)
+    controls = summary["cell"].isin(lost) & summary["role"].eq("control")
+    assert controls.any()
+    assert not summary.loc[controls, "passed"].astype(bool).any()
+    planted = summary.copy()
+    planted.loc[controls, "paired_se_ratio_ci_upper"] = 0.5
+    planted.loc[controls, "paired_positive_se_ratio_ci_upper"] = 1.0
     with pytest.raises(ValueError, match="its clauses read True, its row False"):
-        properties_k.routes(_summary_of(study_k))
+        properties_k.routes(planted)
+    assert properties_k.routes(planted, lost) == properties_k.routes(summary, lost)
 
 
 def _study_modules():

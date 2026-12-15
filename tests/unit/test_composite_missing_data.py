@@ -21,6 +21,7 @@ Every mutation is a monkeypatch; no source file is edited.
 from __future__ import annotations
 
 import importlib
+import math
 from dataclasses import replace
 from typing import Any
 
@@ -513,6 +514,18 @@ def _filled_with(code: float) -> Any:
     return design
 
 
+def _observed_filled_with(code: float) -> Any:
+    """``_filled_with`` for the row-built observed design the outcome regression reads."""
+    original = CausalData.observed_rows
+
+    def design(self: CausalData, **kwargs: Any) -> Any:
+        if kwargs.get("missing_as") is not None:
+            kwargs = {**kwargs, "missing_as": code}
+        return original(self, **kwargs)
+
+    return design
+
+
 def _live_frame(law: dl.CompositeLaw, n: int = 1200, seed: int = 5) -> pd.DataFrame:
     """A finite sample of the law, with the columns the exact frame carries."""
     frame = sample(law.law(), n, seed)
@@ -560,6 +573,7 @@ def test_e11_the_fill_value_of_an_unrecorded_row_changes_nothing(
     for code in range(law.k):
         with monkeypatch.context() as patch:
             patch.setattr(CausalData, "treatment_design", _filled_with(float(code)))
+            patch.setattr(CausalData, "observed_rows", _observed_filled_with(float(code)))
             fits.append(_live_fit(law, frame, guard))
     observed = [np.asarray(fit.nuisance.outcome.observed) for fit in fits]
     unrecorded = frame["DeltaA"].to_numpy() == 0.0
@@ -1203,10 +1217,11 @@ def test_the_shipped_missing_outcome_routes_did_not_move(
     for name, (psi, std_error) in PINNED[route].items():
         estimate = result.estimates[name]
         assert estimate.psi == pytest.approx(float.fromhex(psi), rel=1e-12, abs=0.0), (label, name)
-        assert estimate.std_error == pytest.approx(float.fromhex(std_error), rel=1e-12, abs=0.0), (
-            label,
-            name,
-        )
+        # The pins predate the arm leverage correction (X151-F5), which scales the variance.
+        leverage = estimate.leverage
+        factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+        pinned = float.fromhex(std_error) * math.sqrt(factor)
+        assert estimate.std_error == pytest.approx(pinned, rel=1e-12, abs=0.0), (label, name)
 
 
 def test_the_observational_guarded_fit_is_composite_and_moves() -> None:
@@ -1337,6 +1352,7 @@ def test_the_study_route_refuses_an_unidentified_target() -> None:
         "drtmle+missing_treatment+id",
     ],
 )
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_each_composite_kind_supplies_an_influence_curve_interval(kind: str) -> None:
     from tests.unit._capability_sweep_support import KINDS
 

@@ -52,7 +52,13 @@ from cleverly.datasets import (
     make_longitudinal_survival,
 )
 from cleverly.exceptions import CapabilityError, DataWarning
-from cleverly.inference.cluster import cluster_inference_status
+from cleverly.inference import influence as influence_module
+from cleverly.inference.cluster import cluster_inference_status, effective_clusters
+from cleverly.inference.influence import (
+    ClusterReference,
+    make_estimate,
+    restamp_cluster_reference,
+)
 from cleverly.longitudinal import LTMLE, DynamicRegimen, Regimen
 from cleverly.longitudinal import estimator as longitudinal_estimator_module
 from cleverly.longitudinal._estimand_kinds import contrast_kind, panel_design
@@ -67,7 +73,6 @@ from tests.unit._inference_status_support import (
     longitudinal_estimator,
     restore,
 )
-from tests.unit._inference_status_support import LONGITUDINAL_N as N
 from tests.unit._inference_status_support import LONGITUDINAL_NODES as NODES
 from tests.unit._inference_status_support import cluster_labels as labels
 from tests.unit._inference_status_support import longitudinal_learners as learners
@@ -75,6 +80,12 @@ from tests.unit.test_longitudinal_msm import DOSE
 from tests.unit.test_sequential_design import COLUMNS, multivalue_panel
 
 pytestmark = pytest.mark.xdist_group("longitudinal_cluster_status")
+
+#: The subjects of every panel here. 360 divides into equal clusters at every count the module
+#: fits (3 to 6 below the floors, 20, 22 and 40), so the effective number of clusters is exactly
+#: J (X151-F1) and the witnesses read t(J - 2) exactly. With unequal clusters K is a hair below
+#: J, and at 3 clusters that withholds the interval.
+N = 360
 
 #: The in-sample LTMLE floor, the floor of every in-sample fit below.
 IN_SAMPLE_FLOOR = CLUSTER_INTERVAL_FLOORS["ltmle_in_sample"]
@@ -252,7 +263,10 @@ class TestFewClustersShowALabelledLongitudinalInterval:
     def test_the_estimates_show_the_plug_in_t_interval(
         self, few_result: Any, design: tuple[str, int]
     ) -> None:
-        assert_shows_interval(few_result, FEW, floor(design[1]) - 3)
+        # At the cross-fitted floor less one (4 clusters), a survival risk at the later horizon
+        # rests on fewer effective clusters than J (X151-F1); a count below 3 would withhold the
+        # interval, so its df lies within 1 of J - 2 and is checked on its own df.
+        assert_shows_interval(few_result, FEW, floor(design[1]) - 3, df_tolerance=1.0)
 
     def test_each_report_keeps_its_spread_names_and_the_label(
         self, few_result: Any, kind: str
@@ -343,10 +357,10 @@ class TestTwentyClustersKeepTheLongitudinalInterval:
 
     def test_a_t_reference_skips_the_default_band(self) -> None:
         result = fit_end_of_study(FEW_CLUSTER_THRESHOLD - 1, simultaneous=True)
-        assert_shows_interval(result, UNMEASURED_ESTIMAND_STATUS, 37)
+        # 360 subjects do not divide into 39 equal clusters, so K is a hair below J (X151-F1).
+        assert_shows_interval(result, UNMEASURED_ESTIMAND_STATUS, 37, df_tolerance=0.1)
         assert result.simultaneous is None
         assert NO_T_REFERENCE_BANDS in result.summary(detail="full").section("Settings").lines
-        assert {e.reference_df for e in result.estimates.values()} == {37}
 
     def test_the_cluster_count_moves_no_point_estimate(
         self, few_result: Any, control_result: Any, design: tuple[str, int]
@@ -674,6 +688,127 @@ class TestTheArmMeansReadTheirOwnFloor:
         }
 
 
+def fit_concentrated_followers(*, n_folds: int = 1) -> Any:
+    """Three equal clusters, the first of which holds few followers of ``always`` (X151-F1).
+
+    The design count is exactly 3, so the fit takes ``few_cluster_plugin``. The ``always``
+    regimen's followers sit mostly in two clusters: the estimates that read it count fewer than
+    three effective clusters on their own arms (about 2.3), and D2's lead withholds them.
+    """
+    frame = multivalue_panel(n=N, seed=43).assign(cluster=labels(N, 3))
+    rng = np.random.default_rng(1)
+    moved = (frame["cluster"] == 0) & (frame["A1"] == 1) & (rng.random(N) > 0.2)
+    frame.loc[moved, "A1"] = 0.0
+    return LTMLE({"never": 0, "always": 1}, reference="never", **learners(n_folds=n_folds)).fit(
+        frame, **COLUMNS, id="cluster"
+    )
+
+
+ALWAYS = ("ey_regimen[always]", "ate_regimen[always vs never]")
+
+
+class TestAnEstimateReadsItsOwnCount:
+    """An estimate whose own arms read fewer effective clusters than its fit's design count.
+
+    The fit's status reads the design count; ``restamp_cluster_reference`` then reads each
+    estimate's own count on its arms. Below three it withholds, as D2's ``lead_family`` does
+    (``kl < 3``), and below the estimate's floor it labels. At equal masses with followers in
+    every cluster the two counts agree, so these witnesses are nonzero only where the arms
+    concentrate.
+    """
+
+    @pytest.mark.parametrize("n_folds", [1, 3])
+    def test_an_estimate_below_three_of_its_own_is_withheld(self, n_folds: int) -> None:
+        result = fit_concentrated_followers(n_folds=n_folds)
+        for name in ALWAYS:
+            estimate = result.estimates[name]
+            assert estimate.inference == "no_cluster_variance_plugin", name
+            assert estimate.reference_df is None, name
+        never = result.estimates["ey_regimen[never]"]
+        assert never.inference == FEW
+        assert never.reference_df == 1
+
+    def test_ignoring_the_own_status_fails_the_witness(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutant keeps the fit's status: the reference then raises, or shows t(1)."""
+        monkeypatch.setattr(
+            influence_module, "_own_cluster_status", lambda status, effective, minimum: status
+        )
+        with pytest.raises((AssertionError, ValueError)):
+            result = fit_concentrated_followers()
+            for name in ALWAYS:
+                assert result.estimates[name].inference == "no_cluster_variance_plugin"
+
+    @staticmethod
+    def _restamped(arm: np.ndarray, *, floor: int) -> Any:
+        cluster = np.repeat(np.arange(12), 30)
+        curve = np.random.default_rng(3).standard_normal(cluster.size)
+        estimate = make_estimate(
+            "ey_regimen[a]",
+            0.5,
+            curve - curve.mean(),
+            n=cluster.size,
+            cluster=cluster,
+            scale="level",
+            rule_widened=False,
+        )
+        reference = ClusterReference(cluster, arms_of=MappingProxyType({"ey_regimen[a]": (arm,)}))
+        return restamp_cluster_reference(
+            {"ey_regimen[a]": estimate}, reference, minimum=4, floors={"ey_regimen[a]": floor}
+        )["ey_regimen[a]"]
+
+    @staticmethod
+    def _arm(clusters: int) -> np.ndarray:
+        """Every row of the first ``clusters`` clusters of 30, and one row of each other."""
+        rows = np.arange(360)
+        return (rows // 30 < clusters) | (rows % 30 == 0)
+
+    def test_an_own_count_below_the_floor_is_labelled(self) -> None:
+        """12 equal clusters reach the floor 6; the arm reads 5.48 effective and is labelled."""
+        own = effective_clusters(np.repeat(np.arange(12), 30), arms=(self._arm(5),))
+        assert own.rounded == 5
+        estimate = self._restamped(self._arm(5), floor=6)
+        assert estimate.inference == FEW
+        assert estimate.reference_df == pytest.approx(own.effective - 2)
+        # The control: at the floor 5 the same estimate keeps the ordinary status.
+        assert self._restamped(self._arm(5), floor=5).inference == "influence_curve"
+
+    def test_an_own_count_below_three_is_withheld_by_the_restamp(self) -> None:
+        own = effective_clusters(np.repeat(np.arange(12), 30), arms=(self._arm(2),))
+        assert own.effective < 3
+        estimate = self._restamped(self._arm(2), floor=4)
+        assert estimate.inference == "no_cluster_variance_plugin"
+        assert estimate.reference_df is None
+
+    def test_ignoring_the_own_status_fails_the_restamp_witnesses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            influence_module, "_own_cluster_status", lambda status, effective, minimum: status
+        )
+        with pytest.raises(AssertionError):
+            assert self._restamped(self._arm(5), floor=6).inference == FEW
+        with pytest.raises(ValueError, match="effective clusters"):
+            self._restamped(self._arm(2), floor=4)
+
+    def test_the_summary_states_the_effective_count_that_withheld(self) -> None:
+        """The withheld reason names the estimate's own effective count, not a label count.
+
+        The fit has 3 equal clusters, so "fewer than 3 clusters with positive weight mass"
+        (the text before X151-F1's plan section 5) states a false reason: the estimates are
+        withheld at 2.32 effective clusters on their own arms.
+        """
+        result = fit_concentrated_followers()
+        effective = result.estimates["ey_regimen[always]"].effective_clusters
+        assert effective is not None and 2 < effective < 3
+        text = result.summary().note("no_inference").text
+        assert "fewer than 3 clusters with positive weight mass" not in text
+        assert "fewer than 3 effective clusters" in text
+        assert f"the effective number of clusters is {effective:.2f}" in text
+        assert "ey_regimen[always], ate_regimen[always vs never] read 3 clusters" in text
+
+
 class TestTheMutationsFailTheWitness:
     """Each wrong rule, or a stamp in the wrong place, fails the check its surface passes."""
 
@@ -730,7 +865,7 @@ class TestTheMutationsFailTheWitness:
             longitudinal_estimator,
             "_inference_status",
             lambda data, folds, **_: cluster_inference_status(
-                data.cluster, minimum=IN_SAMPLE_FLOOR
+                effective_clusters(data.cluster), minimum=IN_SAMPLE_FLOOR
             ),
         )
         with pytest.raises((AssertionError, ValueError)):

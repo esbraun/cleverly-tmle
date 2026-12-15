@@ -70,6 +70,7 @@ from cleverly.learners.density import ConditionalDensity
 from cleverly.sensitivity import positivity_report
 from cleverly.sensitivity.positivity import PositivityReport
 from tests.conftest import fast_tmle
+from tests.unit._cache_answers import cache_lookups, same_answer
 
 #: The three intervention axes, in the order their reports declare them.
 GROUPS = ("regime", "mtp", "ipsi")
@@ -834,8 +835,10 @@ def test_the_combined_row_reports_load_without_grading_or_pooling_it(
 ) -> None:
     result = intervention_results["ipsi"]
     direct = result.diagnostics.support()
-    combined = result.diagnostics.run_all()["support"]
-    assert combined.report is direct
+    with cache_lookups(result) as seen:
+        combined = result.diagnostics.run_all()["support"]
+    assert [hit for operation, hit in seen if operation.endswith("support")] == [True]
+    assert same_answer(combined.report, direct)
     assert combined.status.value == "completed"
     assert "intervention load:" in combined.detail
     assert "not estimator ESS" in combined.detail

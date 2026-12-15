@@ -30,7 +30,14 @@ from .._support import Classification, Kind, combine_support, interval_floor, su
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
-from .cluster import influence_covariance, stacked_second_moment_covariance
+from .cluster import (
+    FOLD_PARTITION_REFUSAL,
+    FoldPartition,
+    fold_evaluated_covariance,
+    influence_covariance,
+    rounded_clusters,
+    stacked_second_moment_covariance,
+)
 from .delta import Transform, delta_method, log_odds_ratio_influence, log_ratio_influence
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
@@ -43,8 +50,11 @@ from .influence import (
     make_estimate,
     median_estimates,
     minimum_reference_df,
+    shared_leverage,
     spread_name,
+    supplies_inference,
     with_components,
+    with_leverage,
     with_precedent_status,
 )
 from .replicate import replicate_covariance
@@ -52,6 +62,7 @@ from .switched import SWITCHED_REFUSAL
 
 __all__ = [
     "RepeatSpread",
+    "as_reported",
     "attach_bootstrap",
     "check_transform_scale",
     "covariance_rule",
@@ -71,6 +82,7 @@ __all__ = [
     "reported_status",
     "select_estimates",
     "shared_family",
+    "shared_partition",
     "smooth_contrast",
     "sole_estimate",
     "split_noise_lines",
@@ -93,7 +105,16 @@ def sole_estimate(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstima
 def select_estimates(
     estimates: Mapping[str, ParameterEstimate], names: Sequence[str] | None
 ) -> tuple[str, ...]:
-    """Normalize and validate a requested ordered subset of estimates."""
+    """Normalize and validate a requested ordered subset of estimates.
+
+    A bare string is refused rather than split into its characters: ``names`` is a sequence
+    of names, so one name is passed as ``["ate"]``.
+    """
+    if isinstance(names, str):
+        raise TypeError(
+            f"parameter names are a sequence of names; got the string {names!r}. Pass "
+            f"[{names!r}] for one parameter. This result reports {list(estimates)}"
+        )
     chosen = tuple(estimates) if names is None else tuple(names)
     if not chosen:
         raise ValueError(f"no parameters selected; this result reports {list(estimates)}")
@@ -134,6 +155,41 @@ def covariance_rule(
     if rule == "second_moment" and cluster is not None:
         raise ValueError(_SECOND_MOMENT_CLUSTER_REFUSAL)
     return rule
+
+
+def shared_partition(
+    estimates: Mapping[str, ParameterEstimate],
+    names: Sequence[str],
+    rule: CovarianceRule,
+    *,
+    cluster: Any = None,
+) -> FoldPartition | None:
+    """The one validation partition the selected ``"fold_evaluated"`` estimates read.
+
+    ``None`` under any other rule, and for unclustered fold-evaluated estimates that read
+    their curves alone. A selection whose estimates carry different partition records, or
+    none where one is needed, is refused: the joint covariance of a clustered
+    fold-evaluated fit is a sum over its validation folds.
+    """
+    if rule != "fold_evaluated":
+        return None
+    if cluster is not None and any(
+        estimates[name].partition is None or estimates[name].partition.cluster is None  # type: ignore[union-attr]
+        for name in names
+    ):
+        raise ValueError(FOLD_PARTITION_REFUSAL)
+    # Records are compared by content: each group of a fit builds its own record over the
+    # same fold arrays.
+    records = {
+        None if record is None else record._cache_token(): record
+        for record in (estimates[name].partition for name in names)
+    }
+    if len(records) != 1:
+        raise ValueError(
+            f"the selected estimates {list(names)} are fold-evaluated on different validation "
+            "partitions, so their joint covariance is not defined; select estimates of one fit"
+        )
+    return next(iter(records.values()))
 
 
 def inference_status(
@@ -227,7 +283,8 @@ def derived_floor(
 
     No study measured a function of a fit's estimates that the fit did not report, so a derived
     estimate has no floor of its own (X54 (l)). When any input carries a floor family and the
-    fewest clusters an input read is below 40, the derived estimate takes
+    fewest effective clusters an input read rounds below 40 (``floor(K + 0.5)``), the derived
+    estimate takes
     :data:`~cleverly._inference_status.UNMEASURED_ESTIMAND_STATUS` beside ``status``, through
     :func:`~cleverly._inference_status.precedent_status`, so a withheld input status still wins.
     Its floor is 40 and its reason :data:`DERIVED_FLOOR_REASON`.
@@ -249,16 +306,16 @@ def derived_floor(
         family).
     """
     floored = [estimates[key] for key in names if estimates[key].floor_family is not None]
-    counts = [item.floor_count for item in floored if item.floor_count is not None]
+    counts = [item.effective_clusters for item in floored if item.effective_clusters is not None]
     if not floored or not counts:
         return status, {}
     fewest = min(counts)
     fields: dict[str, Any] = {
         "floor_family": floored[0].floor_family,
-        "floor_count": fewest,
+        "effective_clusters": fewest,
         "estimand_floor": FEW_CLUSTER_THRESHOLD,
     }
-    if fewest >= FEW_CLUSTER_THRESHOLD:
+    if rounded_clusters(fewest) >= FEW_CLUSTER_THRESHOLD:
         return status, fields
     derived = precedent_status((status, UNMEASURED_ESTIMAND_STATUS))
     if derived == UNMEASURED_ESTIMAND_STATUS:
@@ -601,10 +658,46 @@ def estimate_covariance(
     """Joint covariance under the rule the selected estimates declare.
 
     The ``"centered"`` rule is the sample covariance at the observation or declared cluster
-    unit. The ``"second_moment"`` rule is the raw second moment. Under either rule, an
-    estimate's diagonal entry does not depend on which other estimates are selected.
+    unit. The ``"second_moment"`` rule is the raw second moment. The ``"fold_evaluated"``
+    rule is :func:`~cleverly.inference.cluster.fold_evaluated_covariance` on the estimates'
+    shared partition, whose diagonal is their stored cross-validated variance. Under each
+    rule, an estimate's diagonal entry does not depend on which other estimates are selected.
+
+    An estimate under the arm leverage correction scales its row and column by the square root
+    of its multiplier (:func:`leverage_scaled`), so the diagonal stays its stored variance.
     """
     chosen = select_estimates(estimates, names)
+    return leverage_scaled(_rule_covariance(estimates, chosen, cluster=cluster), estimates, chosen)
+
+
+def leverage_scaled(
+    covariance: FloatArray, estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
+) -> FloatArray:
+    """``covariance`` with each corrected estimate's row and column scaled by its multiplier.
+
+    The arm leverage correction (X151-F5) multiplies an estimate's variance by
+    :attr:`~cleverly.inference.influence.LeverageCorrection.multiplier`. Scaling the row and the
+    column of each such estimate by the square root of its multiplier carries the correction to
+    the joint matrix: its diagonal is each stored variance, and its correlations are unchanged.
+    A refit variance (``scales_variance`` false) is left as it is.
+    """
+    scale = np.ones(len(chosen))
+    for index, name in enumerate(chosen):
+        record = estimates[name].leverage
+        if record is not None and record.scales_variance:
+            scale[index] = np.sqrt(record.multiplier)
+    if np.all(scale == 1.0):
+        return covariance
+    return np.asarray(covariance * np.outer(scale, scale), dtype=float)
+
+
+def _rule_covariance(
+    estimates: Mapping[str, ParameterEstimate],
+    chosen: Sequence[str],
+    *,
+    cluster: Any = None,
+) -> FloatArray:
+    """:func:`estimate_covariance` before the leverage scaling."""
     rule = covariance_rule(estimates, chosen, cluster=cluster)
     if rule == "policy_weighted":
         raise CapabilityError(
@@ -662,7 +755,41 @@ def estimate_covariance(
     curves = np.column_stack([estimates[name].influence_curve for name in chosen])
     if rule == "second_moment":
         return stacked_second_moment_covariance(curves)
-    return influence_covariance(curves, cluster=cluster)
+    if rule == "fold_evaluated":
+        return fold_evaluated_covariance(
+            curves, shared_partition(estimates, chosen, rule, cluster=cluster)
+        )
+    return influence_covariance(
+        curves, cluster=cluster, centring=_centrings(estimates, chosen, curves.shape[0])
+    )
+
+
+def _centrings(
+    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str], n: int
+) -> FloatArray | None:
+    """The ``(n, k)`` centring masses of the chosen estimates, or ``None`` for one per row."""
+    own = [estimates[name].centring for name in chosen]
+    if all(item is None for item in own):
+        return None
+    return np.column_stack(
+        [np.ones(n) if item is None else np.asarray(item, dtype=float) for item in own]
+    )
+
+
+def _shared_centring(
+    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
+) -> FloatArray | None:
+    """The centring mass a derived estimate's clustered variance reads.
+
+    The first input, in ``chosen`` order, that carries a centring mass of its own; ``None``
+    (the weights) when none does. The inputs of one fit share the weights, and an ATT or ATC
+    among them is centred on its arm's weights, so a function of an ATT with an ATE reads the
+    ATT's mass whatever the input order: a convention.
+    """
+    for name in chosen:
+        if estimates[name].centring is not None:
+            return estimates[name].centring
+    return None
 
 
 def smooth_contrast(
@@ -757,6 +884,8 @@ def smooth_contrast(
         alpha=alpha,
         log_psi=log_psi,
         covariance_rule=rule,
+        partition=shared_partition(estimates, chosen, rule, cluster=cluster),
+        centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
@@ -764,7 +893,9 @@ def smooth_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    estimate = replace(estimate, **floors)
+    estimate = with_leverage(
+        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+    )
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
@@ -910,6 +1041,8 @@ def transform_estimate(
         alpha=estimate.alpha,
         log_psi=estimate.log_psi,
         covariance_rule=estimate.covariance_rule,
+        partition=estimate.partition,
+        centring=estimate.centring,
         inference=estimate.inference,
         reference_df=estimate.reference_df,
         support=estimate.support,
@@ -921,7 +1054,7 @@ def transform_estimate(
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
     )
-    return replace(mapped, transform=transform)
+    return replace(with_leverage(mapped, estimate.leverage), transform=transform)
 
 
 def _named_draw(error: Exception, draw: int, total: int) -> Exception:
@@ -932,6 +1065,23 @@ def _named_draw(error: Exception, draw: int, total: int) -> Exception:
         return type(error)(text)
     except TypeError:  # pragma: no cover - an exception type with a custom constructor
         return ValueError(text)
+
+
+def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> ParameterEstimate:
+    """``draw`` under the status and support record of the median ``reported``.
+
+    A derived estimate of a repeated fit reads every draw under the reported estimate's
+    status and support record, the precedent of the draws, so its draws carry one record
+    and :func:`median_derived` can combine them.
+    """
+    if draw.inference == reported.inference:
+        return draw
+    return replace(
+        draw,
+        inference=reported.inference,
+        reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
+        support=reported.support,
+    )
 
 
 def median_derived(
@@ -1497,6 +1647,8 @@ def ratio_contrast(
         alpha=alpha,
         log_psi=log_psi,
         covariance_rule=rule,
+        partition=shared_partition(estimates, chosen, rule, cluster=cluster),
+        centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind="derived"),
@@ -1504,7 +1656,9 @@ def ratio_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    return replace(estimate, **floors)
+    return with_leverage(
+        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+    )
 
 
 def derived_bootstrap(

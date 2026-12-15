@@ -1,7 +1,11 @@
 """Regenerate the continuous-time-survival evidence (X91 part G) under the declared run form.
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
-optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
+optionally ``--jobs``, ``--fresh``, ``--shard`` and ``--merge``, and nothing else
+(:mod:`tests.canonical.declared_run`).  ``--shard i/k`` fits every replicate ``r`` with
+``r % k == i - 1`` of every primary cell, property cell and reported cell into its own
+``--output``; ``--merge D1 ... Dk`` joins complete shards from one commit and resume key and
+publishes as an unsharded run does (:mod:`tests.canonical.primary_shards`).
 The record has no comparator, so the run starts no container.  The law, learners, sizes,
 margins and replicate counts are those of :mod:`tests.studies.continuous_survival` and its
 properties module, fixed before any run from the committed pilot
@@ -15,6 +19,16 @@ conditional risk of the clever covariate (which fits the draws the old survival-
 lost).  Law, cells, seeds and sizes are unchanged; the share floor stayed at 0.40, so the first
 time stays in ``early-time.csv``.  The n = 4,000 cells predict about 3.1 GB per fit under the
 memory guard, so a run declares at most 8 jobs on a 34 GB machine and 3 on a 13 GiB one.
+
+Budget.  At the pilot's mean seconds per fit on one thread, the run costs about 61 CPU-h: the
+7,600 primary fits 11.2 (5.3 s each), the robustness cells 10.5, the calibration cell 4.2, and
+the reported cells 35.3 (``both_fs_1k`` 0.5, ``both_fs_4k`` 7.2, ``both_cf_4k`` 8.4,
+``positivity_4k`` 19.1).  The declared run at 01c425bd took 56,294 s at 6 jobs, about 94 CPU-h,
+of which the primary loop's ``seconds`` sum to 14.8.  The primary loop is so a fifth of the run,
+and a shard also fits its replicates of the property and reported cells
+(:func:`tests.studies.continuous_survival_properties.fit_shard`).  Two shards are each about 12
+hours on 4 cores at the declared run's rate; 4 jobs of 4,000-unit fits need about 12.4 GB under
+the memory guard's 3.1 GB per fit.
 
 Scope (Eric's decisions, 2026-11-12).  The record gates the default fit, cross-fitted, at
 n = 1,000, on the twelve targets at the two later times.  At n = 4,000 the shared rules asked for
@@ -82,14 +96,27 @@ n = 4,000 and full-sample fits are reported cells.  The first 300 draws of each 
 cell ran before the walk fix of 38a742bf, and the later 700 after it.
 """
 
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
-from tests.canonical.declared_run import run
+from tests.canonical.primary_shards import PrimaryShards
 from tests.studies import continuous_survival, continuous_survival_properties
 
+
+def refuse_undeclared(argv: Sequence[str]) -> None:
+    """No guard: the declaration's counts were fixed from the committed pilot before any run."""
+    del argv
+
+
+#: The sharded declared run (:mod:`tests.canonical.primary_shards`).
+RUN = PrimaryShards(
+    continuous_survival,
+    continuous_survival_properties,
+    Path(__file__).resolve().parent,
+    refuse_undeclared,
+)
+
+
 if __name__ == "__main__":
-    run(
-        continuous_survival,
-        continuous_survival_properties,
-        here=Path(__file__).resolve().parent,
-    )
+    RUN.main(sys.argv[1:])

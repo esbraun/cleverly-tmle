@@ -207,7 +207,7 @@ from .._support import UNCLASSIFIED, Support, combine_support
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, Refusal, RefusalReason, refuse_inference
 from ..utils.random import note_fresh_entropy
-from .cluster import cluster_sums
+from .cluster import band_scores
 from .delta import Transform
 from .influence import ParameterEstimate, kish_count, with_precedent_status
 
@@ -215,8 +215,9 @@ from .influence import ParameterEstimate, kish_count, with_precedent_status
 T_REFERENCE_BAND_REFUSAL = Refusal(
     RefusalReason.INFERENCE_GAP,
     "simultaneous_bands() has no joint result for an estimate with a Student t reference. "
-    f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} clusters with positive weight "
-    "mass, or it is averaged over cross-fitting folds, and no source read here gives a "
+    f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} effective clusters (the count "
+    "of clusters with positive weight mass, corrected for how unevenly the mass is spread), "
+    "or it is averaged over cross-fitting folds, and no source read here gives a "
     "simultaneous band calibrated to a t reference.",
     alternative="Report the pointwise intervals, which use the t reference.",
     roadmap="F28",
@@ -258,6 +259,65 @@ JACKKNIFE_BAND_REFUSAL = Refusal(
     ),
     roadmap="F28",
 )
+
+
+def cluster_codes_refusal(names: Sequence[str], given: int | None, needed: int) -> Refusal:
+    """Why a band over clustered estimates needs the fit's cluster codes (X149-F1).
+
+    Parameters
+    ----------
+    names : sequence of str
+        The clustered estimates of the family.
+    given : int or None
+        The distinct codes passed as ``cluster``, ``None`` when none were passed.
+    needed : int
+        The largest cluster count among ``names``.
+
+    Returns
+    -------
+    Refusal
+        The refusal, with code ``invalid_declaration``.
+    """
+    passed = "no cluster codes were passed" if given is None else f"cluster holds {given} codes"
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"{', '.join(names)} read the cluster variance of {needed} clusters, but {passed}. "
+        "The multiplier draws must perturb whole clusters, the unit the standard errors "
+        "read; one draw per row gives a critical value that ignores the within-cluster "
+        "correlation, and the band can be narrower than the pointwise intervals.",
+        alternative=(
+            "Pass the fit's cluster codes, cluster=result.data.cluster, or use the fit's own "
+            "band in result.simultaneous."
+        ),
+    )
+
+
+def _check_cluster_codes(
+    items: Sequence[tuple[str, ParameterEstimate]], cluster: IntArray | None
+) -> None:
+    """Refuse a band whose multiplier unit is not the clustered estimates' unit (X149-F1).
+
+    An estimate is clustered when it reads fewer clusters than rows. The given codes must
+    then hold at least that many clusters, and fewer than the rows: a band drawn per row, or
+    over a coarser grouping, standardizes the draws by the wrong unit. A finer grouping that
+    is not one code per row is not detected; an estimate built on a subset of the fit's
+    codes needs fewer clusters than the codes hold, so the count cannot be matched exactly.
+    """
+    clustered = [
+        (name, int(estimate.n_clusters))
+        for name, estimate in items
+        if estimate.n_clusters is not None and estimate.n_clusters < estimate.n
+    ]
+    if not clustered:
+        return
+    needed = max(count for _, count in clustered)
+    given = None if cluster is None else int(np.unique(np.asarray(cluster).reshape(-1)).size)
+    rows = items[0][1].n
+    if given is None or given < needed or (given >= rows and needed < rows):
+        raise CapabilityError.from_refusal(
+            cluster_codes_refusal([name for name, _ in clustered], given, needed)
+        )
+
 
 #: Why no band covers the known-regime values or contrasts of a learned-rule fit (X11 (c2)).
 KNOWN_REGIME_BAND_REFUSAL = Refusal(
@@ -309,6 +369,7 @@ __all__ = [
     "BandScale",
     "SimultaneousBands",
     "band_member",
+    "check_band_draws",
     "check_band_reference",
     "constant_arm_band_refusal",
     "constant_arm_members",
@@ -593,6 +654,7 @@ def multiplier_critical_value(
     n_replicates: int,
     kind: MultiplierKind,
     random_state: int | None = None,
+    centring: FloatArray | None = None,
 ) -> float:
     """The ``1 - alpha`` quantile of the max-t statistic.
 
@@ -615,15 +677,29 @@ def multiplier_critical_value(
         Distribution of the multiplier weights. Required for the same reason.
     random_state : int or None
         Seed for those draws.
+    centring : ndarray or None, default=None
+        ``(n,)`` or ``(n, k)`` centring mass of the rows with ``cluster``: the multiplier
+        draws the cluster terms of the delete-one-cluster variance
+        (:func:`~cleverly.inference.cluster.band_scores`), so a band reads the variance its
+        members report. ``None`` reads one per row.
 
     Returns
     -------
     float
-        The ``1 - alpha`` quantile of the max-t statistic across estimands. Rescaling one
+        The ``1 - alpha`` quantile of the max-t statistic across estimands, raised to
+        :math:`z_{1-\alpha/2}` when the draws put it below that bound of the exact quantile, so
+        the band is never narrower than a member's own interval. Rescaling one
         column of ``influence_curves`` and its standard error by the same nonzero factor
         leaves it unchanged, so a band built on a delta-method transform of an estimand
         reads the same critical value.
+
+    Raises
+    ------
+    ValueError
+        If the curves and standard errors disagree in shape, or as :func:`check_band_draws`
+        refuses ``alpha`` and ``n_replicates``.
     """
+    check_band_draws(n_replicates, alpha)
     ic = np.asarray(influence_curves, dtype=float)
     if ic.ndim != 2:
         raise ValueError(f"expected an (n, m) influence-curve matrix; got shape {ic.shape}")
@@ -637,8 +713,11 @@ def multiplier_critical_value(
 
         return float(stats.norm.ppf(1.0 - alpha / 2.0))
 
-    scores = cluster_sums(ic, cluster) if cluster is not None else ic
-    centred = scores - scores.mean(axis=0, keepdims=True)
+    centred = (
+        band_scores(ic, cluster, centring)
+        if cluster is not None
+        else ic - ic.mean(axis=0, keepdims=True)
+    )
     usable = np.isfinite(se) & (se > 0)
     if not usable.any():
         return float("nan")
@@ -654,7 +733,31 @@ def multiplier_critical_value(
         statistics = _two_point_statistics(
             centred, se, usable, n=n, n_replicates=n_replicates, kind=kind, rng=rng
         )
-    return float(np.quantile(statistics, 1.0 - alpha))
+    return _floored(float(np.quantile(statistics, 1.0 - alpha)), alpha)
+
+
+def _band_centring(items: Sequence[tuple[str, ParameterEstimate]]) -> FloatArray | None:
+    """The ``(n, k)`` centring masses of a band's members, ``None`` when all read one per row."""
+    own = [estimate.centring for _, estimate in items]
+    if all(item is None for item in own):
+        return None
+    n = items[0][1].influence_curve.shape[0]
+    return np.column_stack(
+        [np.ones(n) if item is None else np.asarray(item, dtype=float) for item in own]
+    )
+
+
+def _floored(critical: float, alpha: float) -> float:
+    """The Monte Carlo critical value, raised to the pointwise normal quantile if below it.
+
+    The max-t statistic dominates each of its members, so its exact ``1 - alpha`` quantile is
+    at least :math:`z_{1-\alpha/2}`. On strongly correlated members the Monte Carlo quantile
+    falls below that bound about half the time (X159-F2), which would make the joint band
+    narrower than each member's own interval.
+    """
+    from scipy import stats
+
+    return max(critical, float(stats.norm.ppf(1.0 - alpha / 2.0)))
 
 
 def _two_point_statistics(
@@ -770,7 +873,9 @@ def simultaneous_bands(
     random_state : int or None
         Seed for those draws.
     cluster : ndarray or None
-        ``(n,)`` cluster codes. Weights are drawn per cluster when given.
+        ``(n,)`` cluster codes. Weights are drawn per cluster when given. Required when an
+        estimate reads fewer clusters than rows (a fit with ``id=``): pass the fit's codes,
+        ``result.data.cluster``.
     band_scale : {"logit", "identity"}, default="logit"
         The scale of the band of a bounded estimate. Every other estimate keeps its own
         inference scale.
@@ -791,9 +896,10 @@ def simultaneous_bands(
     Raises
     ------
     ValueError
-        If ``estimates`` is empty, or if the influence curves have different lengths, or
-        if ``band_scale`` is not ``"logit"`` or ``"identity"``, or if ``band_reference`` is
-        not ``"normal"`` or ``"t"``.
+        If ``estimates`` is empty, or if the influence curves have different lengths or hold
+        a non-finite value, or if ``band_scale`` is not ``"logit"`` or ``"identity"``, or if
+        ``band_reference`` is not ``"normal"`` or ``"t"``, or as :func:`check_band_draws`
+        refuses ``alpha`` and ``n_replicates``.
     ValueError
         If ``cluster`` has a different length from the influence curves, or if ``kind``
         is not a supported multiplier, when two or more estimates are banded.
@@ -815,8 +921,13 @@ def simultaneous_bands(
         defined. Also, with code ``inference_gap``, if any estimate reads a treatment arm
         whose observed outcomes in its stratum take a single value (status
         ``"constant_arm_cell_plugin"``): its standard error leaves that arm's variance out,
-        and a band over the other estimates would cover a different family.
+        and a band over the other estimates would cover a different family. Also, with code
+        ``invalid_declaration``, if an estimate reads fewer clusters than rows and
+        ``cluster`` is ``None``, holds fewer distinct codes than the estimate's clusters, or
+        holds one code per row: draws per row would ignore the correlation the standard
+        errors read.
     """
+    check_band_draws(n_replicates, alpha)
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(estimates)
@@ -837,6 +948,8 @@ def simultaneous_bands(
             band_scale=band_scale,
             band_reference=band_reference,
         )
+    _check_cluster_codes(items, cluster)
+    centring = _band_centring(items)
     critical = multiplier_critical_value(
         ic,
         se,
@@ -846,6 +959,7 @@ def simultaneous_bands(
         n_replicates=n_replicates,
         kind=kind,
         random_state=random_state,
+        centring=centring,
     )
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
@@ -935,7 +1049,8 @@ def replicate_critical_value(
     Returns
     -------
     float
-        The critical value, ``nan`` when no standard error is positive.
+        The critical value, ``nan`` when no standard error is positive, and at least
+        :math:`z_{1-\alpha/2}` otherwise.
     """
     from scipy import stats
 
@@ -949,7 +1064,7 @@ def replicate_critical_value(
     rng = np.random.default_rng(random_state)
     draws = rng.standard_normal((n_replicates, units.shape[0])) @ units
     statistics = (np.abs(draws[:, usable]) / se[usable]).max(axis=1)
-    return float(np.quantile(statistics, 1.0 - alpha))
+    return _floored(float(np.quantile(statistics, 1.0 - alpha)), alpha)
 
 
 def covariance_units(covariance: FloatArray) -> FloatArray:
@@ -1011,13 +1126,17 @@ def _replicate_bands(
 
 
 def t_critical_values(
-    critical: float, influence_curves: FloatArray, cluster: IntArray | None = None
+    critical: float,
+    influence_curves: FloatArray,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
 ) -> tuple[FloatArray, FloatArray]:
     r"""Each estimate's degrees of freedom and critical value under ``band_reference="t"``.
 
     Column :math:`j` reads :math:`\nu_j = \max(K_j, 5)`, where :math:`K_j` is the Kish count
-    :math:`(\sum_i d_{ij}^2)^2 / \sum_i d_{ij}^4` of the centred column (of the centred cluster
-    sums when ``cluster`` is given, the units the multiplier draws). Its critical value is
+    :math:`(\sum_i d_{ij}^2)^2 / \sum_i d_{ij}^4` of the centred column (of the cluster terms
+    of the delete-one-cluster variance when ``cluster`` is given, the units the multiplier
+    draws). Its critical value is
     :math:`c_j = F^{-1}_{t,\nu_j}(\Phi(c))`: the two-sided tail :math:`2(1 - \Phi(c))` on its
     own Student t reference, so :math:`c_j \ge c`. A zero column has :math:`\nu_j = \infty`
     and :math:`c_j = c` exactly.
@@ -1031,6 +1150,9 @@ def t_critical_values(
         Kish count does not change when a column is rescaled.
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes.
+    centring : ndarray or None, default=None
+        ``(n,)`` or ``(n, k)`` centring mass with ``cluster``, as in
+        :func:`multiplier_critical_value`.
 
     Returns
     -------
@@ -1049,7 +1171,7 @@ def t_critical_values(
     ic = np.asarray(influence_curves, dtype=float)
     if ic.ndim != 2:
         raise ValueError(f"expected an (n, m) influence-curve matrix; got shape {ic.shape}")
-    scores = cluster_sums(ic, cluster) if cluster is not None else ic
+    scores = band_scores(ic, cluster, centring) if cluster is not None else ic
     nus = np.array(
         [max(kish_count(scores[:, j]), BAND_DF_FLOOR) for j in range(scores.shape[1])],
         dtype=float,
@@ -1086,7 +1208,7 @@ def _t_bands(
     support: Support = UNCLASSIFIED,
 ) -> SimultaneousBands:
     """The ``"t"`` band: the shipped band body once per estimate, at its own :math:`c_j`."""
-    nus, values = t_critical_values(critical, ic, cluster)
+    nus, values = t_critical_values(critical, ic, cluster, _band_centring(items))
     bands: dict[str, tuple[float, float]] = {}
     scales: dict[str, str] = {}
     for item, value in zip(items, values, strict=True):
@@ -1177,11 +1299,18 @@ def _critical_std_error(estimate: ParameterEstimate) -> float:
     reported standard error can exceed the curve's.  The critical value then reads the
     correlation of the curves standardized by their own standard errors, and each half-width
     takes the reported one, so the band is at least the influence-curve band
-    (X6 plan, 2.1.5).
+    (X6 plan, 2.1.5). Under the leverage correction (:attr:`ParameterEstimate.leverage`) it is
+    the reported standard error over the square root of the multiplier, the curve's own, so the
+    critical value is the uncorrected fit's and each half-width takes the multiplier once
+    (X151-F5).
     """
     record = estimate.switched
     if record is None:
-        return _band_std_error(estimate)
+        std_error = _band_std_error(estimate)
+        leverage = estimate.leverage
+        if leverage is not None and leverage.scales_variance:
+            std_error /= float(np.sqrt(leverage.multiplier))
+        return std_error
     variance = record.influence_variance
     return float(np.sqrt(variance)) if np.isfinite(variance) and variance >= 0 else float("nan")
 
@@ -1240,6 +1369,19 @@ def _checked_items(
     lengths = {estimate.influence_curve.shape[0] for _, estimate in items}
     if len(lengths) != 1:
         raise ValueError(f"influence curves have inconsistent lengths: {lengths}")
+    # A non-finite curve has no standard error to draw against: under two-point multipliers
+    # its member would drop out of the max-t statistic without a word, and under normal ones
+    # it would make every critical value nan.
+    broken = [
+        name
+        for name, estimate in items
+        if not np.all(np.isfinite(np.asarray(estimate.influence_curve, dtype=float)))
+    ]
+    if broken:
+        raise ValueError(
+            f"simultaneous_bands() cannot band {broken}: their influence curves hold nan or "
+            "inf values. Band the other estimates without them."
+        )
     return items
 
 
@@ -1271,6 +1413,45 @@ def _check_band_scale(band_scale: str) -> None:
     """Refuse a band scale this module does not build."""
     if band_scale not in _BAND_SCALES:
         raise ValueError(f"band_scale must be 'logit' or 'identity'; got {band_scale!r}")
+
+
+def check_band_draws(
+    n_replicates: int, alpha: float, *, draws: str = "n_replicates", level: str = "alpha"
+) -> None:
+    """Refuse a band level outside (0, 1) or too few draws to estimate its quantile.
+
+    The critical value is the ``1 - alpha`` quantile of ``n_replicates`` max-t draws. Below
+    ``ceil(1 / alpha)`` draws that quantile is not an interior order statistic: it falls on
+    or beyond the largest draw, so it reads the draws' range rather than their tail.
+
+    Parameters
+    ----------
+    n_replicates : int
+        Multiplier draws.
+    alpha : float
+        Joint significance level.
+    draws : str, default="n_replicates"
+        The draw count's name in the caller's signature, for the message.
+    level : str, default="alpha"
+        The level's name in the caller's signature, for the message.
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` is outside (0, 1), or ``n_replicates`` is not an integer of at least
+        ``ceil(1 / alpha)``.
+    """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"{level} must lie in (0, 1); got {alpha!r}")
+    if isinstance(n_replicates, bool) or not isinstance(n_replicates, (int, np.integer)):
+        raise ValueError(f"{draws} must be an integer; got {n_replicates!r}")
+    floor = math.ceil(1.0 / alpha - 1e-9)
+    if n_replicates < floor:
+        raise ValueError(
+            f"{draws}={n_replicates} draws cannot estimate the {1.0 - alpha:g} quantile of "
+            f"the max-t statistic at {level}={alpha:g}: it needs at least {floor} draws "
+            f"(ceil(1 / {level})), and the default is {DEFAULT_N_REPLICATES:,}"
+        )
 
 
 def check_band_reference(band_reference: str) -> None:
@@ -1448,7 +1629,8 @@ def median_bands(
     random_state : int or None
         Seed for those draws, the same for every draw of the split.
     cluster : ndarray or None
-        ``(n,)`` cluster codes. Weights are drawn per cluster when given.
+        ``(n,)`` cluster codes. Weights are drawn per cluster when given. Required for
+        clustered estimates, as in :func:`simultaneous_bands`.
     band_scale : {"logit", "identity"}, default="logit"
         The scale of the band of a bounded estimate, as in :func:`simultaneous_bands`.
     band_reference : {"normal", "t"}, default="normal"
@@ -1468,6 +1650,7 @@ def median_bands(
     CapabilityError
         As :func:`simultaneous_bands` raises.
     """
+    check_band_draws(n_replicates, alpha)
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(combined)
@@ -1500,6 +1683,7 @@ def median_bands(
             band_reference=band_reference,
             draw_critical_values=tuple(replicate_values),
         )
+    _check_cluster_codes(items, cluster)
     critical_values: list[float] = []
     for draw in stamped:
         draw_items = _checked_items(draw)
@@ -1513,6 +1697,7 @@ def median_bands(
                 n_replicates=n_replicates,
                 kind=kind,
                 random_state=random_state,
+                centring=_band_centring(draw_items),
             )
         )
     critical = float(np.median(critical_values))

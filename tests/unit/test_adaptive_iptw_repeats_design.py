@@ -77,7 +77,8 @@ def today() -> sizing.Outcome:
 def synthetic_rows(frames: int, *, scale: float = 1.0) -> pd.DataFrame:
     """Sizing rows built from gate replicates 400 onward: the repeated fit is the single fit,
     its SE multiplied by ``scale``."""
-    rows = pd.read_parquet(sizing.GATE_REPLICATES)
+    # The synthetic control needs 4,400 draws, beyond the frozen sizing prefix.
+    rows = pd.read_parquet(gate.STUDY.artifact("property-replicates.parquet"))
     rows = rows.loc[
         (rows["property"] == "interval_calibration")
         & rows["cell"].isin(sizing.CELLS)

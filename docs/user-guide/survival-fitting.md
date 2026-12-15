@@ -6,6 +6,12 @@ keeps the risk curve from dipping, a treatment and censoring model chosen by the
 that holds when one set of models is wrong, and other estimators to check the risk curve against.
 None of them changes the question, which [risks at set check times](survival.md) declares.
 
+That fit trains an ensemble at every check time and fold, so the default learners grow costly on
+large data. At 100,000 people, 100 covariates and 20 check times, a fit with them on one thread
+had not finished after 5 hours; with CatBoost it took about an hour.
+[Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
+explains how to budget learner time.
+
 The examples use the simulated data of that page, with one treatment at baseline and four check
 times:
 
@@ -201,6 +207,34 @@ the one the search chose marked, and `cleverly.plotting.overlap(result)` draws e
 treatment model. [Collaborative TMLE of a risk curve](methods-learners.md#collaborative-tmle-of-a-risk-curve) gives the settings, and
 [Time-to-event outcomes](../technical-reference/collaborative-tmle.md#time-to-event-outcomes)
 gives the algorithm and what it refuses.
+
+The search is slow on wide data, and it runs on one core. With $w$ covariates the treatment and
+censoring models draw on $M = 2w + 1$ terms, and each search targets $1 + M(M + 1)/2$ pairs of
+models. The fit runs one search per arm, per horizon and per selection fold plus one, one after
+another. The work grows with the square of the covariate count and linearly in the horizons and
+`selection_folds`. These times were measured on 4 cores, with the hazard pooled over the nodes
+(`hazard_pooling="pooled"`), a logistic outcome model and no outer cross-fit, and the default
+search settings:
+
+| rows | covariate columns | horizons fitted | pairs per search | targeting solves, all searches | time |
+| --- | --- | --- | --- | --- | --- |
+| 2,000 | 7 | 1 | 121 | 1,764 | 100 s |
+| 2,000 | 7 | 2 | 121 | 3,376 | 173 s |
+| 2,000 | 20 | 1 | 862 | 10,763 | 11 min |
+| 8,000 | 7 | 1 | 121 | 1,765 | 6.5 min |
+| 10,000 | 100 | 1 | 20,302 | | at least 19 to 23 h |
+| 100,000 | 100 | 1 | 20,302 | | at least 8 to 10 days |
+
+The time per solve grew linearly in the rows and stayed flat in the covariates up to 20. The last
+two rows are projections from it, for one horizon of a design with 20 nodes. The lower figure
+counts pairs and the higher counts solves, since a search scores between $1 + M(M + 1)/2$ and
+$1 + M(M + 1)$ candidates. Both are floors: a wider model takes longer to fit, and the default
+outer cross-fit refits each full-data candidate on every fold.
+`study.planned_fits(estimand, method=CollaborativeTMLEMethod())` counts the pairs, the solves and
+the model fits the search would make before anything is fitted. To shorten a run, name only the
+horizons you need in `horizons=`. `LTMLE` on the same design fits one treatment and censoring
+model and gives intervals, and `method=DRTMLEMethod()` gives doubly robust intervals; both cost
+only their learner fits.
 
 ## Keep the interval when one set of models is wrong
 

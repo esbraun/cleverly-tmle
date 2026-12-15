@@ -46,6 +46,7 @@ from cleverly.sensitivity._simulated_confounding_request import (
     _zero_delta_policy_means,
 )
 from cleverly.targets.base import parameter_name
+from tests.unit._cache_answers import from_cache, same_answer
 from tests.unit._confounding_support import (
     _STRATEGY_OVERRIDES,
     _strategy_method,
@@ -438,7 +439,9 @@ def test_weighted_repeated_population_surface_cache_and_persistence() -> None:
         np.median([draw.psi[alias] for draw in manual.repeats])
     )
     assert abs(surface.cells[-1].estimate - manual.repeats[0].psi[alias]) > 1e-5
-    assert result.sensitivity.simulated_confounding(**kwargs) is surface
+    assert same_answer(
+        from_cache(result, lambda: result.sensitivity.simulated_confounding(**kwargs)), surface
+    )
     assert loads(dumps(result)).sensitivity.simulated_confounding(**kwargs) == surface
     frame = surface.to_frame()
     assert list(frame["target_population_fraction"]) == [

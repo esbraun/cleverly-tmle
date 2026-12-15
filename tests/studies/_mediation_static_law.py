@@ -401,6 +401,15 @@ class Oracle(ClassifierMixin, BaseEstimator):
         """``P(1 | x)``, the conditional mean a regression task reads (a Beta outcome)."""
         return self.probability(X)
 
+    def __sklearn_tags__(self) -> Any:
+        """A classifier's tags, except the outcome oracle of a continuous law, which declares
+        neither type: its ``predict`` is the Beta mean, so it serves the regression the
+        engine fits there, which refuses a declared classifier (X156-F6)."""
+        tags = super().__sklearn_tags__()
+        if self.role == "b" and LAWS[self.law].continuous:
+            tags.estimator_type = None
+        return tags
+
 
 def _w(x: np.ndarray, index: int) -> np.ndarray:
     return x[:, index - 3]
@@ -472,6 +481,19 @@ class Glm(ClassifierMixin, BaseEstimator):
     def predict(self, X: Any) -> np.ndarray:
         """The fitted mean, which a regression task reads (a quasi-binomial Beta outcome)."""
         return self.predict_proba(X)[:, 1]
+
+
+class MeanGlm(Glm):
+    """:class:`Glm` declaring neither type: the outcome regression of a continuous law.
+
+    Its ``predict`` is the fitted mean, as :class:`Glm`'s is, and only its tags differ.
+    """
+
+    def __sklearn_tags__(self) -> Any:
+        """A classifier's tags with no estimator type."""
+        tags = super().__sklearn_tags__()
+        tags.estimator_type = None
+        return tags
 
 
 class TrueLogit(ClassifierMixin, BaseEstimator):
@@ -912,6 +934,11 @@ def learners(law: Law, cell: str, *, population: bool = False) -> dict[str, Any]
     if not law.has_z:
         out.pop("intermediate_learner")
         out.pop("mediated_intermediate_learner")
+    if law.continuous and type(out["outcome_learner"]) is Glm:
+        # The quasi-binomial GLM's predict() is its fitted mean, which the regression of a
+        # continuous outcome reads; it declares neither type there, because the engine
+        # refuses a declared classifier for that regression (X156-F6).
+        out["outcome_learner"] = MeanGlm(**out["outcome_learner"].get_params())
     return out
 
 

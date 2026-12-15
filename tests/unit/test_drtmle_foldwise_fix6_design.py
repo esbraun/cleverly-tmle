@@ -41,7 +41,6 @@ from tests.studies.drtmle_foldwise_sizing import (
     Pilot,
     Rule,
     committed_planning,
-    pilot_from_rows,
     predictive_outer_budget,
     set_aside_rows,
     slope_half_width,
@@ -551,7 +550,7 @@ def test_unit_s_primary_draws_are_the_registered_stratified_draws() -> None:
 
 
 def test_unit_s_primary_rule_sizes_every_row_but_the_expected_finite_sample_row() -> None:
-    """``ey[1][V=2]``'s pooled coverage reads 0.90, so no budget makes it pass.
+    """``ey[1][V=2]``'s original pooled coverage was 0.90, so no budget makes it pass.
 
     It is declared before the run as an expected finite-sample row and left out of the sizing
     family; with it in, the pooled rows size nothing up to the ceiling.
@@ -589,24 +588,22 @@ def test_unit_s_primary_rule_sizes_every_row_but_the_expected_finite_sample_row(
     )
     # The diagnosis item is closed: the both-correct marginal ATE reads well below 0.12 SD.
     assert abs(piloted.bias[piloted.rows.index("ate")]) < 0.05
-    # The rule drops the row from a pilot that carries it; with it kept, nothing sizes.
-    rows = pd.read_parquet(canonical_stratified.STUDY.artifact("replicates.parquet"))
-    own = rows.loc[rows["implementation"] == canonical_stratified.STUDY.implementation]
-    full = pilot_from_rows(own, source="test", estimands=canonical_stratified.ESTIMANDS)
-    assert full.coverage[full.rows.index("ey[1][V=2]")] == pytest.approx(0.90)
-    assert "ey[1][V=2]" not in unit_s.rule({"s_primary": full}).pilots["primary"].rows
-    kept = Rule(pilots={"primary": full}, units={"primary": (("primary",), 1_000)}, seed=1)
+    # Use the frozen planning pilot. X151 changed the pooled evidence after the design
+    # was declared, so the current pooled SEs no longer reproduce the sizing decision.
+    assert "ey[1][V=2]" not in unit_s.rule({"s_primary": piloted}).pilots["primary"].rows
+    kept = Rule(pilots={"primary": piloted}, units={"primary": (("primary",), 1_000)}, seed=1)
     assert kept.budget("primary")[2] is False
 
 
-def test_the_pooled_small_stratum_coverage_is_the_committed_one() -> None:
+def test_pooled_coverage_changed_without_redefining_the_s1_reference() -> None:
+    assert unit_s.POOLED_SMALL_STRATUM_COVERAGE == 0.90  # pre-X151, ac93764f54
     performance = pd.read_csv(canonical_stratified.STUDY.artifact("performance-tests.csv"))
     (coverage,) = performance.loc[
         (performance["implementation"] == canonical_stratified.STUDY.implementation)
         & (performance["estimand"] == "ey[1][V=2]"),
         "coverage",
     ]
-    assert coverage == pytest.approx(unit_s.POOLED_SMALL_STRATUM_COVERAGE)
+    assert coverage == pytest.approx(0.94)
 
 
 SMALL_STRATUM_RED: dict[str, Any] = {

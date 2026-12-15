@@ -50,11 +50,23 @@ rows as a dataframe.
    cleverly.targeting_curves.TargetingCurve
 ```
 
-`CausalResult` is the protocol every fitted scalar result satisfies. The concrete classes are
-`TMLEResult` for a point-treatment fit, `LongitudinalResult` for a sequential one, and
-`AdaptiveTMLEResult` for a randomized trial pooled with external data (`TrialWithExternalData`);
-`estimate()` returns one of them. The adaptive fit's diagnostics return the four
-`cleverly.estimators.atmle_result` reports listed above.
+`CausalResult` is the protocol shared by the results that report a set of scalar estimates. Four
+classes satisfy it: `TMLEResult` for a point-treatment fit, `LongitudinalResult` for a sequential
+one, `MediationResult` for a mediation fit, and `AdaptiveTMLEResult` for a randomized trial pooled
+with external data (`TrialWithExternalData`). The adaptive fit's diagnostics return the four
+`cleverly.estimators.atmle_result` reports listed above. Each of the four is a read-only mapping
+from parameter name to `ParameterEstimate`, as `DoseResponseResult` is.
+
+`estimate()` also returns three results that do not satisfy the protocol. A `DoseResponseResult`
+holds a curve and its band: it has `estimates`, `summary()`, `to_frame()`, `save()` and the
+assessment namespaces, and no `psi()`, `covariance()` or `plot()`. An `EffectCurveResult` (an EP
+fit, or `TMLEResult.effect_curve()`) holds a conditional curve and has no `estimates` mapping. A
+`cleverly.survival.ContinuousSurvivalResult` (a `TimeToEvent` design in continuous time) holds
+survival curves and has no `identified_effect`, `psi()` or `covariance()`.
+
+A direct `TMLE(...).fit(...)` returns a `TMLEResultSet`, one `TMLEResult` for each level of an
+intermediate variable. The set has no `save()`: save each level's result, or take the only one
+with `single()`.
 
 Every result has `fitted_learners`: under `keep_learners=True` a
 `cleverly.learners.kept.FittedLearners` of the reported draw's fold learners, and `None`

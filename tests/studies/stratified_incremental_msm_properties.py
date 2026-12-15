@@ -28,6 +28,13 @@ family                              cells                                       
 ``interval_calibration``            ``natural_<scope>``: the cross-fitted natural-course mean     2,000  2,000
 (natural course)                    of L1 with a missing outcome, marginal and stratum, with
                                     controls
+``interval_calibration`` (dose)     ``dose_<link>_n<n>_<scope>_<term>``: the L2 dose MSMs with    8,000  4,000
+                                    the correct outcome regression and the interval-normal
+                                    hazard, with controls; gated at n = 8,000, diagnostic at      2,000  2,000
+                                    n = 2,000
+``double_robustness`` (dose,        ``dose_<link>_<scope>_<term>__treatment_correct``: the        2,000  1,600
+wrong outcome)                      outcome regression on ``(A, W)`` and the interval-normal
+                                    hazard, against ``__untargeted``, the initial projection
 ==================================  ============================================================  =====  =====
 
 One configuration shares one fit per replication, seeded by
@@ -72,20 +79,39 @@ the mechanism block and the stratum MSM blocks instead
 
 The study claims calibration, not efficiency: no efficiency ratio is published.  The efficiency
 bounds size the noise controls only.
+
+X158-F2 (declared in Rev 7 of the row's study declaration).  The dose estimand is the integral
+over the dose range, and the calibration cells fit :class:`IntervalNormalHazard`, which
+contains L2's binned density, with the correct outcome regression, in sample, four quadrature
+nodes per piece.  Replicate ``r`` of ``dose_<link>_n<n>`` reads index ``1,000 + r`` of its
+stream.  The n = 8,000 cells gate; the n = 2,000 cells and their derived controls are
+``diagnostic`` readings.  Every calibration reading of the dose rows is published, read on the
+dose rows alone.  The wrong-outcome cells read the union-model bias rule: the slopes gate and
+the intercepts are ``diagnostic``; each ``__untargeted`` control is the untargeted projection of
+the same fit's initial regression with the fit's standard error, and the logit ``v1`` slope's
+control is ``diagnostic`` (about 0.17 TMLE SD off: the wrong outcome model is nearly right in
+that stratum, so failing the rule would not show that the positive's rule catches such a bias).  Every dose fit
+checks that the density read the edges the hazard was given, and records its quadrature shift
+and the hazard's convergence; each wrong-outcome positive records its first-order remainder.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 from scipy.stats import norm
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
 from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators import TMLE
+from cleverly.learners.density import ConditionalDensity, bin_edges, default_density_bins
 from cleverly.msm import MSM, solve_projection
 from tests.parallel import STUDY_JOBS
 from tests.studies import stratified_alternating_law as law
@@ -93,6 +119,13 @@ from tests.studies.canonical_stratified_incremental_msm import (
     BOTH_WRONG_LABELS,
     CALIBRATION_KINDS,
     CONTINUOUS_LABELS,
+    CONTINUOUS_TERMS,
+    DOSE_CALIBRATION_LABELS,
+    DOSE_CALIBRATION_REPLICATES,
+    DOSE_DIAGNOSTIC_N,
+    DOSE_LINKS,
+    DOSE_WRONG_ARMS,
+    DOSE_WRONG_LABELS,
     DOUBLE_ROBUST_CONFIGURATIONS,
     DOUBLE_ROBUST_LABELS,
     IPSI_LABELS,
@@ -119,9 +152,11 @@ from tests.studies.evidence.properties import (
     replicate_row,
 )
 from tests.studies.evidence.property_verdicts import (
+    DIAGNOSTIC_ROLE,
     apply_shared_verdicts,
     calibration_controls,
     calibration_derived,
+    calibration_reading_verdicts,
     calibration_verdicts,
     finish,
     necessity_verdicts,
@@ -146,6 +181,27 @@ SHRUNKEN_SE_FACTOR = 0.70
 TARGETING_DISPLACEMENT = 0.25
 CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
 DENSITY_BINS = 6
+#: X158-F2.  The wrong-outcome robustness cells' size and budget.  R = 1,600 is the smallest
+#: multiple of 400 whose predictive pass probability for the 8 gating slope cells clears the
+#: family floor with margin: 0.975 from an 800-draw pilot of the weighted fit per link
+#: (R = 1,200 gives 0.951, on the floor).
+DOSE_WRONG_N = 2_000
+DOSE_WRONG_REPLICATES = 1_600
+#: The dose calibration stream's index offset: replicate ``r`` reads index ``1,000 + r`` of its
+#: stream, because pilots read indexes 0 to 149 of it.  The replicate ids stay 0 to R - 1.
+DOSE_SEED_OFFSET = 1_000
+#: The quadrature rule of the dose calibration fits, the library's default.
+DOSE_NODES_PER_PIECE = 4
+#: A fit whose quadrature shift is above this many standard errors counts in the shift reading.
+SHIFT_READING = 0.05
+#: The wrong-outcome control the bias rule reads without a verdict: its projection is about
+#: 0.17 TMLE SD off the truth, so although it fails the rule on its own SD, its failure does not
+#: show that the positive's rule would catch a bias of that size.
+DOSE_WRONG_READING_CONTROLS = ("dose_logit_v1_a",)
+#: The per-fit records of the X158-F2 fits, written beside each row.
+DOSE_RECORD_COLUMNS = ("quadrature_shift", "hazard_converged", "remainder")
+#: The summary columns those records feed.
+DOSE_READING_COLUMNS = ("shift_reading", "unconverged_reading", "remainder_reading")
 
 #: The MSM the L1 calibration and necessity families fit, the robustness family's MSM, and
 #: the dose MSM of L2.
@@ -165,6 +221,14 @@ def _efficiency_bounds() -> dict[str, float]:
     for label in NATURAL_COURSE_LABELS:
         scope = label.split("_", 1)[1]
         bounds[label] = law.natural_course_sd(None if scope == "marginal" else int(scope[1:]))
+    curves: dict[tuple[str, str], np.ndarray] = {}
+    terms = list(CONTINUOUS_TERMS.values())
+    for label in DOSE_CALIBRATION_LABELS:
+        _, link, _, scope, term = label.split("_")
+        if (link, scope) not in curves:
+            stratum = None if scope == "marginal" else int(scope[1:])
+            curves[link, scope] = law.l2_efficiency_sd(link, stratum)
+        bounds[label] = float(curves[link, scope][terms.index(term)])
     return bounds
 
 
@@ -184,6 +248,15 @@ BATCHES: tuple[tuple[str, str, int, int], ...] = (
         for configuration in (*DOUBLE_ROBUST_CONFIGURATIONS, "both_wrong")
     ),
     ("targeting_necessity", "paired", NECESSITY_N, NECESSITY_REPLICATES),
+    *(
+        ("interval_calibration", f"dose_{link}_n{n}", n, replicates)
+        for n, replicates in DOSE_CALIBRATION_REPLICATES.items()
+        for link in DOSE_LINKS
+    ),
+    *(
+        ("double_robustness", f"dose_wrong_{link}", DOSE_WRONG_N, DOSE_WRONG_REPLICATES)
+        for link in DOSE_LINKS
+    ),
 )
 
 
@@ -252,6 +325,184 @@ class DoseInteraction(BaseEstimator, RegressorMixin, ClassifierMixin):
 
     def predict_proba(self, design: Any) -> np.ndarray:
         return np.asarray(self.model_.predict_proba(self._design(design)), dtype=float)
+
+
+class DoseWithoutV(BaseEstimator, RegressorMixin, ClassifierMixin):
+    """The wrong L2 outcome regression: ``(A, W)`` only, linear or logistic.
+
+    It omits ``V`` and ``A V``, so only the hazard can carry the stratum dose curves.
+
+    Parameters
+    ----------
+    link : {"identity", "logit"}
+        Linear least squares for the identity outcome, logistic for the binary one.
+    """
+
+    #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
+    def __init__(self, link: str = "identity") -> None:
+        self.link = link
+
+    @staticmethod
+    def _design(design: Any) -> np.ndarray:
+        return np.asarray(design, dtype=float)[:, :2]
+
+    def fit(self, design: Any, target: Any, sample_weight: Any = None) -> DoseWithoutV:
+        model = LinearRegression() if self.link == "identity" else logistic()
+        self.model_ = model.fit(self._design(design), target, sample_weight=sample_weight)
+        if self.link != "identity":
+            self.classes_ = self.model_.classes_
+        return self
+
+    def predict(self, design: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict(self._design(design)), dtype=float)
+
+    def predict_proba(self, design: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict_proba(self._design(design)), dtype=float)
+
+
+#: The hazard fits of the running dose fit, when :func:`recorded_hazard_fits` collects them.
+_HAZARD_FITS: ContextVar[list[IntervalNormalHazard] | None] = ContextVar(
+    "hazard_fits", default=None
+)
+
+
+@contextmanager
+def recorded_hazard_fits() -> Iterator[list[IntervalNormalHazard]]:
+    """Collect every :class:`IntervalNormalHazard` fitted inside, in fit order.
+
+    The library clones the learner it is given, so a fit's ``converged_`` is read here.
+
+    Yields
+    ------
+    list of IntervalNormalHazard
+        The fitted hazards, filled as each fit ends.
+    """
+    fitted: list[IntervalNormalHazard] = []
+    token = _HAZARD_FITS.set(fitted)
+    try:
+        yield fitted
+    finally:
+        _HAZARD_FITS.reset(token)
+
+
+class IntervalNormalHazard(BaseEstimator, ClassifierMixin):
+    """The binned hazard of ``A | x ~ N(b0 + x' b, s^2)``, fitted by maximum likelihood.
+
+    The pooled hazard design is ``[x (p columns), bin index, drop-first bin indicators]``
+    (``cleverly.learners.density._long_expansion``).  A record of bin ``j`` stops there with
+    probability ``[Phi(u_{j+1}) - Phi(u_j)] / [1 - Phi(u_j)]``, ``u = (e - b0 - x' b) / s``,
+    the first bin open below and the last open above.  The pooled Bernoulli likelihood of the
+    records telescopes to the binned likelihood of the doses, so the fit is the
+    interval-censored normal regression on the fit's own edges, which must be the library's
+    (``bin_edges(A, default_density_bins(n))`` on the fitted rows).  BFGS runs on
+    ``(b0, b, log s)`` with the analytic gradient and ``gtol`` 1e-8.  On L2, whose dose mean
+    is linear in ``W`` and in ``V``, the model contains the law's binned density.
+
+    Parameters
+    ----------
+    edges : array-like
+        The ``(B + 1,)`` bin edges of the density fit.
+
+    Attributes
+    ----------
+    coef_ : numpy.ndarray
+        ``(b0, b, log s)``.
+    converged_ : bool
+        Whether BFGS reported success.
+    n_iter_ : int
+        The BFGS iterations.
+    gradient_ : float
+        The largest absolute gradient entry at the fit.
+    """
+
+    #: A fixed finite-dimensional maximum-likelihood fit.
+    cleverly_learner_family = "donsker"
+
+    def __init__(self, edges: Any = None) -> None:
+        self.edges = edges
+
+    def _split(self, design: Any) -> tuple[np.ndarray, np.ndarray]:
+        values = np.asarray(design, dtype=float)
+        edges = np.asarray(self.edges, dtype=float)
+        hazards = edges.size - 2
+        p = values.shape[1] - hazards
+        if p < 0:
+            raise ValueError("the design is narrower than the edges' hazard block")
+        index = values[:, p]
+        if np.any(index != np.round(index)) or index.min() < 0 or index.max() >= hazards:
+            raise ValueError("the bin index column does not match the edges")
+        indicators = values[:, p + 1 :]
+        if not np.array_equal(indicators.argmax(axis=1) + indicators.any(axis=1), index):
+            raise ValueError("the bin indicators do not match the bin index")
+        return values[:, :p], index.astype(np.int64)
+
+    def _bounds(
+        self, covariates: np.ndarray, index: np.ndarray, theta: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        edges = np.asarray(self.edges, dtype=float)
+        mean = theta[0] + covariates @ theta[1:-1]
+        scale = np.exp(theta[-1])
+        lower = np.where(index == 0, -np.inf, edges[index])
+        return (lower - mean) / scale, (edges[index + 1] - mean) / scale
+
+    @staticmethod
+    def _log_stay(lower: np.ndarray, upper: np.ndarray) -> np.ndarray:
+        """``log(1 - hazard) = log S(upper) - log S(lower)``, at most 0."""
+        return np.asarray(np.minimum(norm.logsf(upper) - norm.logsf(lower), 0.0))
+
+    def fit(self, design: Any, target: Any, sample_weight: Any = None) -> IntervalNormalHazard:
+        covariates, index = self._split(design)
+        stop = np.asarray(target, dtype=float)
+        weight = np.ones(stop.size) if sample_weight is None else np.asarray(sample_weight, float)
+        # Records repeat: one row per distinct (x, bin, target) with its summed weight.
+        keys, inverse = np.unique(
+            np.column_stack([covariates, index, stop]), axis=0, return_inverse=True
+        )
+        weight = np.bincount(inverse.ravel(), weights=weight) / weight.sum()
+        covariates, index, stop = keys[:, :-2], keys[:, -2].astype(np.int64), keys[:, -1]
+        edges = np.asarray(self.edges, dtype=float)
+        start = np.r_[
+            np.median(edges), np.zeros(covariates.shape[1]), np.log((edges[-2] - edges[1]) / 4)
+        ]
+        design1 = np.column_stack([np.ones(index.size), covariates])
+
+        def loss(theta: np.ndarray) -> tuple[float, np.ndarray]:
+            lower, upper = self._bounds(covariates, index, theta)
+            stay = self._log_stay(lower, upper)
+            log_hazard = np.log(-np.expm1(np.minimum(stay, -1e-300)))
+            loglik = np.where(stop == 1.0, log_hazard, stay)
+            # d stay / d theta through the normal hazard h(u) = phi(u) / S(u).
+            finite = np.isfinite(lower)
+            h_low = np.where(finite, np.exp(norm.logpdf(lower) - norm.logsf(lower)), 0.0)
+            h_up = np.exp(norm.logpdf(upper) - norm.logsf(upper))
+            u_low = np.where(finite, lower, 0.0)
+            scale = np.exp(theta[-1])
+            d_stay = np.column_stack(
+                [design1 * ((h_up - h_low) / scale)[:, None], h_up * upper - h_low * u_low]
+            )
+            # d loglik / d stay: 1 if survived, -e^stay / (1 - e^stay) if stopped.
+            ratio = np.exp(stay - log_hazard)
+            slope = np.where(stop == 1.0, -ratio, 1.0)
+            return -float(weight @ loglik), -(weight * slope) @ d_stay
+
+        fit = minimize(loss, start, jac=True, method="BFGS", options={"gtol": 1e-8, "maxiter": 500})
+        self.coef_ = fit.x
+        self.converged_ = bool(fit.success)
+        self.n_iter_ = int(fit.nit)
+        self.gradient_ = float(np.abs(fit.jac).max())
+        self.classes_ = np.array([0.0, 1.0])
+        fitted = _HAZARD_FITS.get()
+        if fitted is not None:
+            fitted.append(self)
+        return self
+
+    def predict_proba(self, design: Any) -> np.ndarray:
+        covariates, index = self._split(design)
+        lower, upper = self._bounds(covariates, index, self.coef_)
+        hazard = -np.expm1(self._log_stay(lower, upper))
+        return np.column_stack([1.0 - hazard, hazard])
 
 
 class L1Sampler:
@@ -387,6 +638,134 @@ def fit_dose(frame: pd.DataFrame, link: str, *, simultaneous: bool = False) -> A
     )
 
 
+def dose_edges(frame: pd.DataFrame) -> np.ndarray:
+    """The density bin edges a dose fit of ``frame`` reads, computed before the fit."""
+    doses = frame["D"].to_numpy(dtype=float)
+    return np.asarray(bin_edges(doses, default_density_bins(doses.size)), dtype=float)
+
+
+def fit_dose_hazard(frame: pd.DataFrame, link: str, outcome_learner: Any) -> tuple[Any, bool]:
+    """The X158-F2 dose fit: in sample, strata ``V``, the interval-normal hazard.
+
+    The hazard reads the edges :func:`dose_edges` computes; the fit refuses to continue unless
+    the library's density used the same edges and fitted exactly one hazard.
+
+    Parameters
+    ----------
+    frame : pandas.DataFrame
+        One draw of L2.
+    link : {"identity", "logit"}
+        The MSM link, which also picks the outcome (``Yc`` or ``Yd``).
+    outcome_learner : estimator
+        The outcome regression.
+
+    Returns
+    -------
+    tuple
+        The single-draw result and the hazard's ``converged_``.
+    """
+    edges = dose_edges(frame)
+    with recorded_hazard_fits() as fitted:
+        result = (
+            TMLE(
+                msm=MSM.linear(doses=law.GRID, link=link, nodes_per_piece=DOSE_NODES_PER_PIECE),  # type: ignore[arg-type]
+                outcome_learner=outcome_learner,
+                treatment_learner=IntervalNormalHazard(edges=edges),
+                cross_fit=False,
+                simultaneous=False,
+                max_iter=100,
+                tol=1e-10,
+                random_state=0,
+            )
+            .fit(
+                frame,
+                outcome="Yc" if link == "identity" else "Yd",
+                treatment="D",
+                treatment_kind="continuous",
+                covariates=["W", "V"],
+                strata=["V"],
+            )
+            .single()
+        )
+    density = result.nuisance.density
+    if not isinstance(density, ConditionalDensity) or not np.array_equal(
+        np.asarray(density.edges, dtype=float), edges
+    ):
+        raise RuntimeError("the fitted density's edges are not the edges the hazard read")
+    if len(fitted) != 1:
+        raise RuntimeError(f"a dose fit fitted {len(fitted)} hazards, not one")
+    return result, fitted[0].converged_
+
+
+def _dose_records(result: Any, converged: bool) -> dict[str, float]:
+    """The per-fit records every X158-F2 row carries."""
+    return {
+        "quadrature_shift": float(result.extra["msm_quadrature"]["shift"]),
+        "hazard_converged": float(converged),
+    }
+
+
+def first_order_remainder(
+    result: Any, frame: pd.DataFrame, link: str, outcome: Any
+) -> dict[str, float]:
+    """The analytic first-order remainder of a dose fit, for each coefficient name.
+
+    ``M^-1 sum_c P_n(c | scope) int phi(a) (1 - g0 / g_n)(Q_n - Q0)(a, c) da`` over the
+    ``(W, V)`` cells ``c`` of the scope, on the law's quadrature: the bias that the fitted
+    density's error leaves through the outcome regression's.  ``outcome`` is the fit's initial
+    outcome regression, refitted on the draw.
+
+    Parameters
+    ----------
+    result : SingleResult
+        The dose fit.
+    frame : pandas.DataFrame
+        Its draw.
+    link : {"identity", "logit"}
+        The MSM link.
+    outcome : estimator
+        An unfitted copy of the outcome regression.
+
+    Returns
+    -------
+    dict
+        Each ``msm[...]`` name to its remainder, on the coefficient's scale.
+    """
+    inverse, slope = law._link(link)
+    nodes, mass = law.quadrature()
+    phi = np.column_stack([np.ones_like(nodes), nodes])
+    a, w, v = (frame[column].to_numpy(dtype=float) for column in ("D", "W", "V"))
+    y = frame["Yc" if link == "identity" else "Yd"].to_numpy(dtype=float)
+    fitted = clone(outcome).fit(np.column_stack([a, w, v]), y)
+    density = result.nuisance.density
+    gaps: dict[tuple[int, int], np.ndarray] = {}
+    for wi in (0, 1, 2):
+        for vi in (0, 1, 2):
+            rows = np.flatnonzero((w == wi) & (v == vi))
+            if rows.size == 0:
+                continue
+            g_n = density._density_on(rows[:1], nodes)[0]
+            g_0 = norm.pdf(nodes - law.dose_mean(wi, vi))
+            design = np.column_stack([nodes, np.full_like(nodes, wi), np.full_like(nodes, vi)])
+            q_n = (
+                fitted.predict(design) if link == "identity" else fitted.predict_proba(design)[:, 1]
+            )
+            q_0 = law.l2_outcome(link, nodes, wi, vi)
+            gaps[wi, vi] = phi.T @ (mass * (1.0 - g_0 / g_n) * (q_n - q_0))
+    out: dict[str, float] = {}
+    for stratum in (None, *law.STRATA):
+        inside = np.ones(v.size, dtype=bool) if stratum is None else v == stratum
+        m = inverse(phi @ law.l2_beta(link, stratum))
+        jacobian = np.einsum("j,jp,jq,j->pq", slope(m), phi, phi, mass)
+        moment = np.zeros(2)
+        for (wi, vi), gap in gaps.items():
+            share = np.sum(inside & (w == wi) & (v == vi)) / inside.sum()
+            moment += share * gap
+        remainder = np.linalg.solve(jacobian, moment)
+        out.update(zip(law.l2_names(stratum), remainder.tolist(), strict=True))
+    return out
+
+
 def _row(
     family: str,
     cell: str,
@@ -499,6 +878,107 @@ def _dose(
     ]
 
 
+def dose_role(family: str, cell: str) -> str:
+    """The declared role of one X158-F2 cell.
+
+    In ``interval_calibration`` the n = 2,000 cells and their controls are diagnostic, and the
+    n = 8,000 positive and its controls gate.  In ``double_robustness`` the slopes gate and the
+    intercepts are diagnostic, and so is the logit ``v1`` slope's control.
+    """
+    label, kind = cell.rsplit("__", 1)
+    if family == "interval_calibration":
+        if label.split("_")[2] == f"n{DOSE_DIAGNOSTIC_N}":
+            return DIAGNOSTIC_ROLE
+        return "positive" if kind == "correctly_specified" else "control"
+    if kind == "treatment_correct":
+        return DIAGNOSTIC_ROLE if label.endswith("_intercept") else "positive"
+    if label.endswith("_intercept") or label in DOSE_WRONG_READING_CONTROLS:
+        return DIAGNOSTIC_ROLE
+    return "control"
+
+
+def _dose_labels(labels: tuple[str, ...], prefix: str) -> list[str]:
+    return [label for label in labels if label.startswith(f"{prefix}_")]
+
+
+def _dose_calibration(
+    frame: pd.DataFrame, key: str, replicate: int, n: int, requested: int
+) -> list[dict[str, Any]]:
+    family = "interval_calibration"
+    link = key.split("_")[1]
+    result, converged = fit_dose_hazard(frame, link, DoseInteraction(link))
+    truth = law.l2_truths(link)
+    records = _dose_records(result, converged)
+    rows = []
+    for label in _dose_labels(DOSE_CALIBRATION_LABELS, key):
+        cell = f"{label}__correctly_specified"
+        name = msm_label_name(label)
+        row = _row(
+            family,
+            cell,
+            dose_role(family, cell),
+            replicate,
+            n,
+            requested,
+            truth[name],
+            result[name],
+        )
+        rows.append({**row, **records})
+    return rows
+
+
+def _dose_wrong(
+    frame: pd.DataFrame, key: str, replicate: int, n: int, requested: int
+) -> list[dict[str, Any]]:
+    family = "double_robustness"
+    link = key.rsplit("_", 1)[1]
+    result, converged = fit_dose_hazard(frame, link, DoseWithoutV(link))
+    truth = law.l2_truths(link)
+    records = _dose_records(result, converged)
+    remainder = first_order_remainder(result, frame, link, DoseWithoutV(link))
+    terms = list(CONTINUOUS_TERMS.values())
+    rows: list[dict[str, Any]] = []
+    for label in _dose_labels(DOSE_WRONG_LABELS, f"dose_{link}"):
+        name = msm_label_name(label)
+        scope, term = label.split("_")[-2:]
+        positive = f"{label}__treatment_correct"
+        row = _row(
+            family,
+            positive,
+            dose_role(family, positive),
+            replicate,
+            n,
+            requested,
+            truth[name],
+            result[name],
+        )
+        rows.append({**row, **records, "remainder": remainder[name]})
+        control = f"{label}__untargeted"
+        rows.append(
+            {
+                **control_row(
+                    property_name=family,
+                    cell=control,
+                    replicate=replicate,
+                    n=n,
+                    requested=requested,
+                    truth=row["truth"],
+                    estimate=initial_projection(
+                        result,
+                        frame,
+                        None if scope == "marginal" else int(scope[1:]),
+                        terms.index(term),
+                    ),
+                    standard_error=float(result[name].std_error),
+                    critical=CRITICAL,
+                    role=dose_role(family, control),
+                ),
+                **records,
+            }
+        )
+    return rows
+
+
 def marginal_ipsi(result: Any, frame: pd.DataFrame, name: str, stratum: int) -> float:
     """The stratum average of an unstratified incremental fit's targeted mixture."""
     fluctuation = result.fluctuations["ipsi"]
@@ -583,13 +1063,19 @@ def _double_robustness(
     ]
 
 
-def initial_projection(result: Any, frame: pd.DataFrame, stratum: int, term: int) -> float:
-    """The stratum projection of a stratified MSM fit's initial regression, untargeted."""
+def initial_projection(result: Any, frame: pd.DataFrame, stratum: int | None, term: int) -> float:
+    """The stratum projection of a stratified MSM fit's initial regression, untargeted.
+
+    ``stratum=None`` projects on every row, the marginal coefficient.
+    """
     msm = result.nuisance.msm
     raw = np.column_stack(
         [result.nuisance.scaler.unscale_levels(result.nuisance.outcome.arms[a]) for a in msm.arms]
     )
-    inside = np.flatnonzero(frame["V"].to_numpy() == stratum)
+    strata = frame["V"].to_numpy()
+    inside = np.flatnonzero(
+        np.ones(strata.size, dtype=bool) if stratum is None else strata == stratum
+    )
     beta = solve_projection(
         msm.design[inside], msm.weights[inside], raw[inside], np.ones(inside.size), msm.link
     ).beta
@@ -636,7 +1122,7 @@ def _calibration_labels() -> tuple[str, ...]:
 
 
 #: The calibration positive arm of each label to the controls derived from it.
-DERIVED_CELLS = calibration_derived(_calibration_labels())
+DERIVED_CELLS = calibration_derived((*_calibration_labels(), *DOSE_CALIBRATION_LABELS))
 
 _Key = tuple[tuple[str, str, int, int, int, int]]
 
@@ -644,7 +1130,7 @@ _Key = tuple[tuple[str, str, int, int, int, int]]
 def _draw(key: _Key) -> pd.DataFrame:
     """The sample a key fits, a function of the key alone."""
     _, batch, _, n, _, seed = key[0]
-    if batch.startswith("continuous"):
+    if batch.startswith(("continuous", "dose")):
         return law.l2_sample(n, seed)
     return law.missing_sample(n, seed) if batch == "natural_course" else law.sample(n, seed)
 
@@ -659,6 +1145,19 @@ def _cells_of(key: _Key) -> list[str]:
             for label in CONTINUOUS_LABELS
             if label.split("_")[1] == link
         ]
+    if batch.startswith("dose_wrong_"):
+        link = batch.rsplit("_", 1)[1]
+        return [
+            f"{family}/{label}__{arm}"
+            for label in _dose_labels(DOSE_WRONG_LABELS, f"dose_{link}")
+            for arm in DOSE_WRONG_ARMS
+        ]
+    if batch.startswith("dose_"):
+        names = []
+        for label in _dose_labels(DOSE_CALIBRATION_LABELS, batch):
+            name = f"{family}/{label}__correctly_specified"
+            names += [name, *DERIVED_CELLS[name]]
+        return names
     if family == "interval_calibration":
         labels = {
             "ipsi": IPSI_LABELS,
@@ -692,6 +1191,10 @@ def _fit_replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     family, batch, replicate, n, requested, _seed = key[0]
     if batch.startswith("continuous"):
         return _dose(frame, batch, replicate, n, requested)
+    if batch.startswith("dose_wrong_"):
+        return _dose_wrong(frame, batch, replicate, n, requested)
+    if batch.startswith("dose_"):
+        return _dose_calibration(frame, batch, replicate, n, requested)
     if family == "interval_calibration":
         return _calibration(frame, batch, replicate, n, requested)
     if family == "stratum_targeting_necessity":
@@ -703,13 +1206,25 @@ def _fit_replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     raise KeyError(family)  # pragma: no cover - declaration guard
 
 
-def _payloads(budget: int | None = None) -> list[_Key]:
+def _payloads(
+    budget: int | None = None,
+    *,
+    configurations: tuple[str, ...] | None = None,
+    replicates: range | None = None,
+) -> list[_Key]:
+    """Each fit's key; ``configurations`` and ``replicates`` select one part of a run."""
     out: list[_Key] = []
     for family, key, n, declared in BATCHES:
+        if configurations is not None and key not in configurations:
+            continue
         count = declared if budget is None else budget
+        offset = (
+            DOSE_SEED_OFFSET if family == "interval_calibration" and key.startswith("dose_") else 0
+        )
         out += [
-            ((family, key, replicate, n, declared, _seed(family, key, replicate)),)
+            ((family, key, replicate, n, declared, _seed(family, key, offset + replicate)),)
             for replicate in range(count)
+            if replicates is None or replicate in replicates
         ]
     return out
 
@@ -724,10 +1239,21 @@ FAILURE_BOUND = 0.01
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
 
-def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
-    """Fit every declared replication, or the first ``budget`` of each batch, then the controls."""
+def generate_property_rows(
+    *,
+    n_jobs: int = STUDY_JOBS,
+    budget: int | None = None,
+    configurations: tuple[str, ...] | None = None,
+    replicates: range | None = None,
+) -> pd.DataFrame:
+    """Fit every declared replication, or the first ``budget`` of each batch, then the controls.
+
+    ``configurations`` and ``replicates`` fit one part of the run: those configurations' keys
+    in that replicate range, at the declared requested count, so the part's checkpoints are
+    the declared run's own.  A part returns its fitted rows without the derived controls.
+    """
     outcomes = fit_properties(
-        _payloads(budget),
+        _payloads(budget, configurations=configurations, replicates=replicates),
         _fit_replication,
         cells_of=_cells_of,
         cell_of=payload_cell,
@@ -737,22 +1263,38 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
         derived=DERIVED_CELLS,
     )
     rows = pd.DataFrame([row for result in outcomes for row in result])
-    rows = pd.concat(
-        [
+    columns = [*REPLICATE_COLUMNS, *DOSE_RECORD_COLUMNS]
+    if configurations is not None or replicates is not None:
+        return rows.reindex(columns=columns)
+    controls = [
+        calibration_controls(
             rows,
-            calibration_controls(
-                rows,
-                STUDY,
-                labels=_calibration_labels(),
-                efficiency_bounds=EFFICIENCY_SD,
-                calibration_n=CALIBRATION_N,
-                shrunken_se_factor=SHRUNKEN_SE_FACTOR,
-                critical=CRITICAL,
-            ),
-        ],
-        ignore_index=True,
-    )
-    return rows.loc[:, list(REPLICATE_COLUMNS)].sort_values(
+            STUDY,
+            labels=_calibration_labels(),
+            efficiency_bounds=EFFICIENCY_SD,
+            calibration_n=CALIBRATION_N,
+            shrunken_se_factor=SHRUNKEN_SE_FACTOR,
+            critical=CRITICAL,
+        )
+    ]
+    # X158-F2: one call per dose size, each with its own n; the n = 2,000 controls are
+    # diagnostic, like their positives.
+    for n in DOSE_CALIBRATION_REPLICATES:
+        derived = calibration_controls(
+            rows,
+            STUDY,
+            labels=[label for label in DOSE_CALIBRATION_LABELS if f"_n{n}_" in label],
+            efficiency_bounds=EFFICIENCY_SD,
+            calibration_n=n,
+            shrunken_se_factor=SHRUNKEN_SE_FACTOR,
+            critical=CRITICAL,
+        )
+        derived["role"] = [
+            dose_role("interval_calibration", cell) for cell in derived["cell"].astype(str)
+        ]
+        controls.append(derived)
+    rows = pd.concat([rows, *controls], ignore_index=True)
+    return rows.reindex(columns=columns).sort_values(
         ["property", "cell", "replicate"], ignore_index=True
     )
 
@@ -773,21 +1315,71 @@ NECESSITIES = tuple(
 )
 
 
+def _is_dose(summary: pd.DataFrame) -> pd.Series:
+    """The X158-F2 rows: the dose calibration family and the wrong-outcome cells."""
+    return summary["cell"].astype(str).str.startswith("dose_")
+
+
+def dose_readings(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
+    """Publish the X158-F2 per-fit readings on each row whose replicates carry them.
+
+    ``shift_reading`` is the share of fits whose quadrature shift is above
+    :data:`SHIFT_READING`, ``unconverged_reading`` the share whose hazard did not report
+    convergence (kept and counted, never dropped), and ``remainder_reading`` the mean
+    first-order remainder of a wrong-outcome positive in its own empirical SDs.
+    """
+    if not set(DOSE_RECORD_COLUMNS) <= set(rows.columns):
+        return
+    selected = rows.loc[rows["cell"].astype(str).str.startswith("dose_")]
+    groups = dict(tuple(selected.groupby(["property", "cell"], sort=False)))
+    for index in summary.index[_is_dose(summary)]:
+        group = groups.get((summary.loc[index, "property"], summary.loc[index, "cell"]))
+        if group is None:
+            continue
+        shift = group["quadrature_shift"].dropna()
+        if len(shift):
+            summary.loc[index, "shift_reading"] = float(np.mean(shift > SHIFT_READING))
+        converged = group["hazard_converged"].dropna()
+        if len(converged):
+            summary.loc[index, "unconverged_reading"] = float(np.mean(converged == 0.0))
+        remainder = group["remainder"].dropna()
+        if len(remainder):
+            spread = float(group["estimate"].std(ddof=1))
+            summary.loc[index, "remainder_reading"] = float(remainder.mean()) / spread
+
+
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
-    """The shared rules, the joint rule, the mechanism rule and both necessity rules."""
+    """The shared rules, the joint rule, the mechanism rule and both necessity rules.
+
+    The X158-F2 dose calibration rows read the calibration rule, and the n = 2,000 rows and
+    their controls publish it without a verdict.  Their readings come from
+    :func:`~tests.studies.evidence.property_verdicts.calibration_reading_verdicts` on the dose
+    rows alone, so every other calibration row keeps the helper's missing reading.  A
+    diagnostic row of the wrong-outcome cells passes, as every diagnostic row does.
+    """
     margins = STUDY.margins
     summary, rates = apply_shared_verdicts(
-        rows,
+        rows.loc[:, list(REPLICATE_COLUMNS)],
         STUDY,
-        extra_columns=("targeting_displacement",),
+        extra_columns=("targeting_displacement", *DOSE_READING_COLUMNS),
         rate_labels=(),
     )
     # No efficiency band: the bounds size the noise controls only, so the summary carries no
     # efficiency columns (``calibration_efficiency_ratio=False`` on the record).
     calibration_verdicts(summary, margins=margins, efficiency_band=None)
+    dose = summary.loc[(summary["property"] == "interval_calibration") & _is_dose(summary)].copy()
+    calibration_reading_verdicts(
+        dose, rows, STUDY, positive_suffix="correctly_specified", families=()
+    )
+    summary["calibration_reading"] = pd.Series(
+        [np.nan] * len(summary), dtype=object, index=summary.index
+    )
+    summary.loc[dose.index, "calibration_reading"] = dose["calibration_reading"]
     simultaneous_coverage_verdicts(summary, margins=margins)
     for necessity in NECESSITIES:
         necessity_verdicts(summary, rows, necessity)
+    dose_readings(summary, rows)
+    property_verdicts.diagnostic_rows_state_no_verdict(summary)
     return finish(summary, rates)
 
 
@@ -796,7 +1388,15 @@ def declared_cells() -> tuple[PropertyCell, ...]:
     cells: list[PropertyCell] = []
 
     def add(
-        family: str, key: str, cell: str, role: str, name: str, sampler: Any, n: int, budget: int
+        family: str,
+        key: str,
+        cell: str,
+        role: str,
+        name: str,
+        sampler: Any,
+        n: int,
+        budget: int,
+        offset: int = 0,
     ) -> None:
         cells.append(
             PropertyCell(
@@ -807,7 +1407,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                 treatment_learner=logistic,
                 n=n,
                 replicates=budget,
-                seed=_seed(family, key, 0),
+                seed=_seed(family, key, offset),
                 role=role,
                 estimand=name,
             )
@@ -907,6 +1507,36 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                 L1Sampler("logit"),
                 NECESSITY_N,
                 NECESSITY_REPLICATES,
+            )
+    for label in DOSE_CALIBRATION_LABELS:
+        _, link, size, _, _ = label.split("_")
+        n = int(size[1:])
+        for kind in CALIBRATION_KINDS:
+            cell = f"{label}__{kind}"
+            add(
+                "interval_calibration",
+                f"dose_{link}_{size}",
+                cell,
+                dose_role("interval_calibration", cell),
+                msm_label_name(label),
+                L2Sampler(link),
+                n,
+                DOSE_CALIBRATION_REPLICATES[n],
+                DOSE_SEED_OFFSET,
+            )
+    for label in DOSE_WRONG_LABELS:
+        link = label.split("_")[1]
+        for arm in DOSE_WRONG_ARMS:
+            cell = f"{label}__{arm}"
+            add(
+                "double_robustness",
+                f"dose_wrong_{link}",
+                cell,
+                dose_role("double_robustness", cell),
+                msm_label_name(label),
+                L2Sampler(link),
+                DOSE_WRONG_N,
+                DOSE_WRONG_REPLICATES,
             )
     return tuple(cells)
 

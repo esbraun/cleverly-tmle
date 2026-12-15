@@ -43,7 +43,11 @@ family                     cells
 A replicate that raises is not redrawn.  :func:`group_rows` fits through
 :func:`~tests.studies.evidence.replication.fit_properties`, so one failed fit costs the cells
 that its key writes one replicate each, and the run continues.  An admitted fit whose stack
-status is not ``"influence_curve"`` raises in ``fit_cleverly`` and counts the same way.
+status is neither ``"influence_curve"`` nor ``"sparse_arm_plugin"`` raises in ``fit_cleverly``
+and counts the same way.  A ``"sparse_arm_plugin"`` estimate keeps its curve and its shown
+interval: its row records ``sparse_arm = 1``, the gates read it with the rest, and
+:func:`~tests.studies.evidence.property_verdicts.report_labelled` reports the labelled count and
+both coverages per cell.
 :data:`FAILURE_BOUND` lets a cell lose ``floor(0.01 R)`` replicates, and the accounting judges
 each clause by its worst case over the lost values.  A lost ``ate`` fit also costs the two
 controls derived from its row (:data:`DERIVED_CELLS`).  Each finished replicate is checkpointed
@@ -87,14 +91,17 @@ from tests.studies.evidence.properties import (
     se_ratio_interval,
 )
 from tests.studies.evidence.property_verdicts import (
+    LABELLED_COLUMNS,
     apply_shared_verdicts,
     calibration_controls,
     calibration_derived,
     calibration_verdicts,
     finish,
+    report_labelled,
 )
 from tests.studies.evidence.replication import fit_properties
 from tests.studies.evidence.seeds import stream_seed
+from tests.studies.point_study_helpers import sparse_arm
 
 #: The share of a cell's requested replicates that the accounting lets a run lose, declared for
 #: the study's property run (RM39b2).  Up to ``floor(0.01 R)`` lost replicates are judged by
@@ -109,6 +116,7 @@ CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
 
 #: The replicate columns a row carries beside the shared ones.
 EXTRA_COLUMNS = (
+    "sparse_arm",
     "psi0_covered",
     "draw_spread",
 )
@@ -168,9 +176,14 @@ def shipped_ate_std_error(result: Any) -> float:
     return float(np.sqrt(np.median(shipped**2 + (points - np.median(points)) ** 2)))
 
 
+def _estimate_name(token: str) -> str:
+    """The name of the library estimate ``token`` reads."""
+    return RATIO_ESTIMATES.get(token, token)
+
+
 def _estimate(result: Any, token: str) -> tuple[float, float]:
     """``(value, standard error)`` of ``token``; a ratio on the log scale."""
-    estimate = result[RATIO_ESTIMATES.get(token, token)]
+    estimate = result[_estimate_name(token)]
     value = float(estimate.log_psi) if token in RATIO_ESTIMATES else float(estimate.psi)
     return value, float(estimate.plugin_std_error)
 
@@ -182,7 +195,12 @@ def _measure_cell(cell: Cell, result: Any) -> dict[str, Any]:
         se = shipped_ate_std_error(result)
     elif cell.recipe != "corrected":
         raise KeyError(cell.recipe)
-    measured: dict[str, Any] = {"cell": cell.name, "estimate": value, "std_error": se}
+    measured: dict[str, Any] = {
+        "cell": cell.name,
+        "estimate": value,
+        "std_error": se,
+        "sparse_arm": sparse_arm(result[_estimate_name(cell.estimand)]),
+    }
     if cell.report == "spread":
         draws = [draw.psi[cell.estimand] for draw in result.repeats]
         measured["draw_spread"] = float(np.std(draws, ddof=1))
@@ -407,14 +425,17 @@ def _report_spread(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The shared verdicts, the generated-design pair, and the reported quantities."""
+    # Only draws that record the sparse-arm flag can report its coverage split.
+    labels = LABELLED_COLUMNS if "sparse_arm" in rows else ()
     summary, rates = apply_shared_verdicts(
-        rows, STUDY, extra_columns=SUMMARY_COLUMNS, rate_labels=()
+        rows, STUDY, extra_columns=(*labels, *SUMMARY_COLUMNS), rate_labels=()
     )
     calibration_verdicts(summary, margins=STUDY.margins, positive_suffix="corrected")
     _generated_design_verdicts(summary, rows)
     _report_psi0(summary, rows)
     _report_root_n(summary)
     _report_spread(summary, rows)
+    report_labelled(summary, rows)
     return finish(summary, rates)
 
 

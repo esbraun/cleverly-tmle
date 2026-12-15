@@ -355,7 +355,7 @@ def test_a_pooled_censoring_learner_predicts_its_stacked_held_out_rows_as_stitch
     data, mechanism = result.data, result.repeats[0].mechanism
     fits = result.fitted_learners[LearnerKey("censoring")]
     nodes = tuple(range(1, data.n_times + 1))
-    stacked = stacked_design(data, nodes)
+    stacked = stacked_design(data, nodes).rows()
     for time in nodes:
         block = stacked[(time - 1) * data.n : time * data.n]
 

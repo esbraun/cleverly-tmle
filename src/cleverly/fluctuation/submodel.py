@@ -194,6 +194,40 @@ def check_arms(observed: FloatArray, arms: Mapping[float, FloatArray], what: str
 
 
 @dataclass(frozen=True)
+class FittingForm:
+    r"""The covariate and the weight scale a submodel's fluctuation is fitted with.
+
+    A submodel that carries one is fitted along ``submodel`` with the observation weights
+    multiplied row by row by ``scale``, and moves its predictions along ``submodel`` too.
+    Its scoring covariate is unchanged, so the score, the convergence test and the influence
+    curve read the owning :class:`Submodel` exactly as before.  The two agree because
+    ``scale * submodel.observed`` equals the scoring covariate on every row, which is what
+    makes the fitted score equation the efficient one.  :func:`fitting_form` returns the pair a
+    solver fits with.
+
+    Parameters
+    ----------
+    submodel : Submodel
+        The fitting covariate at the observed treatment and at each arm, with the owning
+        submodel's names, group and arm keys.
+    scale : ndarray
+        ``(n,)`` nonnegative factor on the observation weights.
+    """
+
+    submodel: Submodel
+    scale: FloatArray
+
+    def __post_init__(self) -> None:
+        if self.submodel.fitting is not None:
+            raise ValueError("a fitting form's submodel cannot carry a fitting form of its own")
+        if np.shape(self.scale) != (self.submodel.n,):
+            raise ValueError(
+                f"the fitting weight scale has shape {np.shape(self.scale)}, but the fitting "
+                f"covariate has {self.submodel.n} row(s)"
+            )
+
+
+@dataclass(frozen=True)
 class Submodel:
     """Clever covariates evaluated at the observed treatment and at each arm.
 
@@ -238,6 +272,11 @@ class Submodel:
         ``contrast_columns[a]`` says which column carries the parameter ``a`` is contrasted
         under.  A contrast submodel's reference arm appears in every column and belongs to
         none, which is exactly what makes ``column_for`` inapplicable there.
+    fitting:
+        ``None`` for a submodel fitted along its own covariate.  Otherwise the
+        :class:`FittingForm` its fluctuation is fitted and moved along, with ``observed``
+        and ``arms`` kept as the scoring covariate.  Only the continuous-dose working model
+        sets one (:func:`~cleverly.estimators.targeting.build_submodel`).
     """
 
     observed: FloatArray
@@ -246,9 +285,16 @@ class Submodel:
     group: TargetGroup
     arm_columns: dict[float, int] = field(default_factory=dict)
     contrast_columns: dict[float, int] = field(default_factory=dict)
+    fitting: FittingForm | None = None
 
     def __post_init__(self) -> None:
         check_arms(self.observed, self.arms, "submodel")
+        if self.fitting is not None:
+            fit = self.fitting.submodel
+            if fit.n != self.n or fit.names != self.names or set(fit.arms) != set(self.arms):
+                raise ValueError(
+                    "a fitting form must have the submodel's rows, column names and arms"
+                )
         if self.observed.shape[1] != len(self.names):
             raise ValueError(
                 f"{self.observed.shape[1]} covariate column(s) but {len(self.names)} name(s)"
@@ -270,7 +316,17 @@ class Submodel:
                     )
 
     def map_arms(self, fn: Callable[[FloatArray], FloatArray]) -> Submodel:
-        """Apply ``fn`` to the observed covariate and to every arm's, keys preserved."""
+        """Apply ``fn`` to the observed covariate and to every arm's, keys preserved.
+
+        Refused on a submodel with a :attr:`fitting` form: a value transform of the scoring
+        covariate says nothing about the fitting covariate or its weight scale.  Row subsets
+        go through :func:`restrict`, which moves all three.
+        """
+        if self.fitting is not None:
+            raise ValueError(
+                f"the {self.group!r} submodel carries a fitting form, which map_arms would "
+                "drop; restrict rows with restrict()"
+            )
         return Submodel(
             fn(self.observed),
             {level: fn(values) for level, values in self.arms.items()},
@@ -1572,6 +1628,45 @@ def weighted_form(submodel: Submodel, weights: FloatArray) -> tuple[Submodel, Fl
     return submodel.map_arms(np.sign), np.asarray(weights, dtype=float) * magnitude
 
 
+def fitting_form(
+    submodel: Submodel, weights: FloatArray, *, target_weights: bool
+) -> tuple[Submodel, FloatArray]:
+    r"""The covariate and the observation weights a fluctuation is fitted with.
+
+    Every solver fits and moves its predictions along what this returns, and scores against
+    ``submodel`` itself.  A submodel with a :attr:`Submodel.fitting` form returns that form's
+    covariate, with ``weights`` times its scale.  Otherwise ``target_weights`` selects
+    :func:`weighted_form`, and without it the submodel and ``weights`` come back unchanged.
+
+    The continuous-dose working model is the one submodel with a fitting form: its covariate
+    :math:`h\varphi/g` is fitted as :math:`h\varphi` with weights :math:`w/g`, which is R's
+    ``target.gwt`` construction applied to the density.  ``target_weights=True`` asks for that
+    construction, so on such a submodel it returns the same form rather than refusing.
+    :func:`weighted_form`'s further split of :math:`|h\varphi|` into the weights would refuse
+    on any design with more than one column, and is not needed: :math:`h\varphi` is bounded on
+    the dose range.
+
+    Parameters
+    ----------
+    submodel : Submodel
+        The scoring submodel.
+    weights : ndarray
+        ``(n,)`` observation weights.
+    target_weights : bool
+        Whether the fit asked for the weighted form of the fluctuation.
+
+    Returns
+    -------
+    tuple of (Submodel, ndarray)
+        The fitting submodel and the fitting weights.
+    """
+    if submodel.fitting is not None:
+        return submodel.fitting.submodel, np.asarray(weights, dtype=float) * submodel.fitting.scale
+    if target_weights:
+        return weighted_form(submodel, weights)
+    return submodel, weights
+
+
 def restrict(submodel: Submodel, mask: BoolArray | IntArray) -> Submodel:
     """Row-subset a submodel, by boolean mask or by integer index.
 
@@ -1581,7 +1676,15 @@ def restrict(submodel: Submodel, mask: BoolArray | IntArray) -> Submodel:
     where the estimating equation needs it.
     """
     index = np.asarray(mask)
-    return submodel.map_arms(lambda values: values[index])
+    fitting = submodel.fitting
+    if fitting is None:
+        return submodel.map_arms(lambda values: values[index])
+    return replace(
+        submodel,
+        observed=submodel.observed[index],
+        arms={level: values[index] for level, values in submodel.arms.items()},
+        fitting=FittingForm(restrict(fitting.submodel, mask), fitting.scale[index]),
+    )
 
 
 def stitch(pieces: Sequence[tuple[IntArray, Submodel]], n: int) -> Submodel:
@@ -1605,7 +1708,11 @@ def stitch(pieces: Sequence[tuple[IntArray, Submodel]], n: int) -> Submodel:
     observed = np.empty((n, first.dim))
     arms = {level: np.empty((n, first.dim)) for level in first.arms}
     for index, piece in pieces:
-        if piece.group != first.group or piece.names != first.names:
+        if (
+            piece.group != first.group
+            or piece.names != first.names
+            or (piece.fitting is None) != (first.fitting is None)
+        ):
             raise ValueError(
                 f"stitching submodels that describe different fluctuations: "
                 f"{first.group!r} {list(first.names)} against {piece.group!r} "
@@ -1621,7 +1728,20 @@ def stitch(pieces: Sequence[tuple[IntArray, Submodel]], n: int) -> Submodel:
             f"the pieces cover {int(written.sum())} of {n} rows; a stitched submodel "
             "needs a partition of the sample, which is what the validation folds are"
         )
-    return replace(first, observed=observed, arms=arms)
+    fitting = None
+    if first.fitting is not None:
+        scale = np.empty(n)
+        for index, piece in pieces:
+            assert piece.fitting is not None
+            scale[np.asarray(index)] = piece.fitting.scale
+        fitting = FittingForm(
+            stitch(
+                [(index, piece.fitting.submodel) for index, piece in pieces if piece.fitting],
+                n,
+            ),
+            scale,
+        )
+    return replace(first, observed=observed, arms=arms, fitting=fitting)
 
 
 def derivative_columns(
@@ -1768,6 +1888,28 @@ def stratify(
     if not (len(pieces) == len(probabilities) == len(labels)):
         raise ValueError("stratify needs one submodel, one probability and one label per stratum")
     multipliers = stratum_multipliers(strata, probabilities)
+    fittings = [piece.fitting for piece in pieces]
+    if any(fitting is not None for fitting in fittings):
+        # A row loads only its own stratum's block, so its weight scale is its stratum's.
+        if any(fitting is None for fitting in fittings):
+            raise ValueError("stratify needs a fitting form on every stratum's submodel or none")
+        codes = np.asarray(strata)
+        scale = np.zeros(pieces[0].n)
+        for code, fitting in enumerate(fittings):
+            assert fitting is not None
+            scale[codes == code] = fitting.scale[codes == code]
+        fitted = stratify(
+            [fitting.submodel for fitting in fittings if fitting is not None],
+            strata,
+            probabilities,
+            labels,
+        )
+        return replace(
+            stratify(
+                [replace(piece, fitting=None) for piece in pieces], strata, probabilities, labels
+            ),
+            fitting=FittingForm(fitted, scale),
+        )
     blocks = [
         Submodel(
             piece.observed * multiplier[:, None],

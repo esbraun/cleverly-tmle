@@ -470,3 +470,19 @@ def test_the_weighted_b_tilt_shifts_each_block_by_one_constant() -> None:
             assert (spread < 1e-12) is constant, (submodel, slot, spread)
             if constant:
                 assert abs(float(shift.mean())) > 1e-6
+
+
+@pytest.mark.parametrize(("deltas", "outside"), [((0.5, 2.0), False), ((0.5, 3.0), True)])
+def test_the_label_reads_the_largest_odds_multiplier(
+    deltas: tuple[float, ...], outside: bool
+) -> None:
+    # X157-F3: the study measured multipliers 0.5 and 2; a wider one names both ratios.
+    result = MediationTMLE(
+        functional="incremental",
+        interventions=tuple(Incremental(delta) for delta in deltas),
+        cross_fit=False,
+        g_bounds=1e-6,
+        **oracle_learners(""),
+    ).fit(_data("no_z"))
+    reasons = {estimate.support.reason for estimate in result.values()}
+    assert all(("factor ratio of 3" in reason) is outside for reason in reasons)

@@ -48,8 +48,15 @@ module declares ``FAILURE_BOUND = 0.01``, in the form ``docs/development/method-
 ("Property fitting failures", "The bound") defines.  A failed replicate is recorded and not
 redrawn, and the run continues: the primary phase records it through ``fit_primary`` and the
 property phase through ``fit_properties``.  A fit that raises, and an admitted fit whose stack
-fails (``fit_cleverly`` raises on any status other than ``"influence_curve"``), both count as
-failed replicates.  Dropping such a replicate would select on success, and substituting the
+fails (``fit_cleverly`` raises on any status outside :data:`~tests.studies.point_study_helpers.ADMITTED_STATUSES`), both count as
+failed replicates.  An estimate under the sparse-arm label (``"sparse_arm_plugin"``, X151-F5) is the corrected
+stacked curve with its interval shown and its support experimental: the label outranks no
+status these fits can take besides ``"influence_curve"``, and a withheld status, such as
+``"stack_failure_plugin"``, outranks it.  Its replicate is kept, its row records
+``sparse_arm = 1``, and every gate reads its shown interval with the other replicates; the
+summary reports each cell's labelled count, their coverage and the coverage of the rest
+(``sparse_arm_replicates``, ``sparse_arm_coverage``, ``supported_coverage``), which gate
+nothing.  Dropping such a replicate would select on success, and substituting the
 shipped standard error would mix two estimators.  A cell may lose ``floor(0.01 R)`` replicates
 of its ``R``.  Each clause of a cell inside that allowance is judged by its worst case over the
 lost values (``property-failure-accounting.csv``), and one more lost replicate reads ``bound
@@ -83,7 +90,6 @@ import numpy as np
 import pandas as pd
 
 from cleverly.estimators import CTMLE
-from cleverly.exceptions import DataError
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from tests.parallel import STUDY_JOBS
 from tests.studies import oat_parametric_quadrature as quad
@@ -92,7 +98,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
-from tests.studies.point_study_helpers import primary_rows
+from tests.studies.point_study_helpers import primary_rows, require_admitted
 
 PRIMARY_REPLICATES = 800
 PRIMARY_N = 1_500
@@ -557,8 +563,10 @@ CONFIGURATION: dict[str, Any] = {
         "applied": (
             "0.01 in both phases: a cell may lose floor(0.01 R) replicates, and each clause "
             "is judged by its worst case over the lost values; one more lost replicate reads "
-            "bound exceeded. A fit that raises, and an admitted fit whose stack status is not "
-            "influence_curve, both count as failed replicates"
+            "bound exceeded. A fit that raises, and an admitted fit whose stack status is neither "
+            "influence_curve nor sparse_arm_plugin, both count as failed replicates. A "
+            "sparse_arm_plugin estimate is kept, recorded as sparse_arm = 1 and gated with the "
+            "rest; its count and coverage are reported"
         ),
     },
     "shrunken_se_factor": SHRUNKEN_SE_FACTOR,
@@ -700,12 +708,18 @@ def estimator(fit: Fit) -> CTMLE:
     )
 
 
+#: The statuses an admitted estimate may report: the stacked curve, alone or under the sparse-arm
+#: label.  The label keeps the corrected curve and shows its interval, and in
+#: :data:`~cleverly._inference_status.STATUS_RECORDS` it outranks only shown statuses that these
+#: unclustered, unsurveyed fits cannot take, while every withheld status outranks it.
 def fit_cleverly(frame: pd.DataFrame, fit: Fit) -> Any:
     """Fit the study's subject on one sample.
 
-    An admitted fit must report ``"influence_curve"`` for every requested estimand.  A
-    ``"stack_failure_plugin"`` estimate is a failure of the replicate: the study measures the
-    stacked curve, and a fall back to the shipped curve would measure a different estimator.
+    An admitted fit must report a status of :data:`~tests.studies.point_study_helpers.ADMITTED_STATUSES` for every requested
+    estimand.  A ``"stack_failure_plugin"`` estimate is a failure of the replicate: the study
+    measures the stacked curve, and a fall back to the shipped curve would measure a different
+    estimator.  A ``"sparse_arm_plugin"`` estimate is the stacked curve under the X151-F5 label,
+    and the property rows record it.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -715,12 +729,7 @@ def fit_cleverly(frame: pd.DataFrame, fit: Fit) -> Any:
             .single()
         )
     if fit.outcome == "parametric":
-        for name in fit.estimands:
-            status = result[name].inference
-            if status != "influence_curve":
-                raise DataError(
-                    f"{name} reports the inference status {status!r}, not the stacked curve"
-                )
+        require_admitted(result, fit.estimands)
     return result
 
 

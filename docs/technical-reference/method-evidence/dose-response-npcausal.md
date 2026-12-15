@@ -12,8 +12,8 @@ that shared value, not of the two smoothing measures, and its kind is "related t
 The declared run's artifacts are in `tests/canonical/dose_response_npcausal/`, and the study is
 registered with them. A declared rule read its bandwidths and
 its replication count off two pilots, the second of which fitted real `ctseff` on 1,000 draws.
-[Results of the declared run](#results-of-the-declared-run) reads the artifacts, including one
-red paired row, at the pre-registered dose but with a signature diagnosed after the first run.
+[Results of the declared run](#results-of-the-declared-run) reads the artifacts. Every paired row
+concludes equivalent.
 [Smoothed dose-response curve](../dose-response.md) gives the estimand and the estimator. The [dose-response study](dose-response.md) holds the
 estimator's property evidence.
 
@@ -43,17 +43,17 @@ $10^{-6}$.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000365 to 0.0017 | 0.9571 | 1.0317 | pass |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000355 to 0.0017 | 0.9558 | 1.0300 | pass |
 | a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | R `npcausal` | -0.000636 to 0.0014 | 0.9564 | 1.0240 | pass |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000737 to 0.0012 | 0.9548 | 1.0258 | pass |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000720 to 0.0012 | 0.9533 | 1.0157 | pass |
 | a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | R `npcausal` | -0.000848 to 0.0011 | 0.9526 | 1.0055 | pass |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.0015 to 0.000748 | 0.9577 | 1.0544 | pass |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.0016 to 0.000745 | 0.9560 | 1.0340 | pass |
 | a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | R `npcausal` | -0.0016 to 0.000577 | 0.9558 | 1.0261 | pass |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000326 to 0.0016 | 0.9575 | 1.0236 | pass |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000319 to 0.0016 | 0.9573 | 1.0235 | pass |
 | a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | R `npcausal` | -0.000570 to 0.0014 | 0.9556 | 1.0283 | pass |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000724 to 0.0011 | 0.9546 | 1.0292 | pass |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.000707 to 0.0011 | 0.9533 | 1.0217 | pass |
 | a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | R `npcausal` | -0.000840 to 0.0010 | 0.9535 | 1.0134 | pass |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.0014 to 0.000813 | 0.9581 | 1.0440 | pass |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | `cleverly` DoseResponseTMLE: CV-TMLE of the kernel-smoothed dose-response curve, one pooled fluctuation per (bandwidth, dose) pair | -0.0014 to 0.000829 | 0.9571 | 1.0310 | pass |
 | a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | R `npcausal` | -0.0015 to 0.000570 | 0.9595 | 1.0370 | pass |
 <!-- /generated -->
 
@@ -64,31 +64,35 @@ Comparator-backed: a paired comparison with `npcausal` on the same samples. Each
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000268 | 0.0643 | 1.0012 | 0.000626 | related target | 0.0081 vs 0.0500 | equivalent |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000087 | 0.0223 | 0.9858 | 0.0021 | related target | 0.0071 vs 0.0500 | equivalent |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000141 | 0.0311 | 1.0487 | 0.0019 | related target | 0.0165 vs 0.0500 | **unaccounted** |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000242 | 0.0613 | 0.9985 | 0.0019 | related target | 0.0095 vs 0.0500 | equivalent |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000089 | 0.0240 | 0.9826 | 0.0010 | related target | 0.0083 vs 0.0500 | equivalent |
-| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000180 | 0.0415 | 1.0599 | -0.0015 | related target | 0.0178 vs 0.0500 | equivalent |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000278 | 0.0666 | 1.0034 | -0.000626 | related target | 0.0081 vs 0.0500 | equivalent |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000117 | 0.0298 | 0.9963 | 0.000626 | related target | 0.0071 vs 0.0500 | equivalent |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000114 | 0.0249 | 1.0615 | 0.000209 | related target | 0.0129 vs 0.0500 | equivalent |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=1.5]` | the counterfactual outcome mean averaged over doses near 1.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 1.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000249 | 0.0630 | 0.9991 | 0.0017 | related target | 0.0096 vs 0.0500 | equivalent |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=2.5]` | the counterfactual outcome mean averaged over doses near 2.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 2.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000117 | 0.0315 | 0.9908 | -0.000209 | related target | 0.0084 vs 0.0500 | equivalent |
+| a dose with a normal location model linear in three normal covariates, and a Gaussian outcome linear in the dose with a dose-varying covariate slope, so the curve is a line; doses 1.5, 2.5 and 3.5 by triweight bandwidths 2.0 and 2.5, which the R pilot selected from 1.0, 1.5, 2.0 and 2.5, n = 4,000 | `dose_response[h=2.5,a=3.5]` | the counterfactual outcome mean averaged over doses near 3.5 by the local-linear kernel weight of bandwidth 2.5, which equals the curve at 3.5 because the curve is a line; npcausal ctseff estimates the same value with a Gaussian kernel of matched roughness | 0.000196 | 0.0448 | 1.0649 | -0.0025 | related target | 0.0134 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Results of the declared run
 
-All 12 truth rows pass. `cleverly` covers at 0.955 to 0.958 with SE ratios 1.024 to 1.054, and
+All 12 truth rows pass. `cleverly` covers at 0.953 to 0.957 with SE ratios 1.016 to 1.034, and
 `ctseff` covers at 0.953 to 0.960 with SE ratios 1.005 to 1.037. The mean paired differences are
-$0.9 \times 10^{-4}$ to $2.7 \times 10^{-4}$, 2% to 6% of the similarity margins, and the RMSE ratios
-are 0.975 to 1.036 with 99% upper bounds at most 1.060. Five pairs conclude equivalent. The pair at
-$h = 2$, $a_0 = 3.5$ passes every leg on its complete cases and reads unaccounted. The RMSE leg at
+$1.1 \times 10^{-4}$ to $2.8 \times 10^{-4}$, 2% to 7% of the similarity margins, and the RMSE ratios
+are 0.983 to 1.050 with 99% upper bounds at most 1.065, against a margin of 1.10. All six pairs
+conclude equivalent, and each survives the worst case of the failure accounting. The RMSE leg at
 $h = 2.5$, $a_0 = 3.5$, which the pilot projected red at any count, passes.
 
-These rows are the run regenerated on Fix-9's conditional density, with the same declaration,
-seeds and margins; `ctseff`'s rows are unchanged. The first run read three red rows. At $h = 2$,
-$a_0 = 3.5$ the calibration leg failed on its complete cases, with an excess bound of 0.0558
-against 0.05, the pre-registered upper-dose signature. At $h = 2$, $a_0 = 2.5$ and $h = 2.5$,
-$a_0 = 3.5$ every leg passed on the complete cases and the worst case of the failure accounting
-withdrew the conclusion. On the new density `cleverly`'s SE ratio at dose 3.5 falls from 1.068 to
-1.054 at $h = 2$ and from 1.055 to 1.044 at $h = 2.5$, and the calibration excess falls in every
-cell, so those two rows survive the worst case and the third passes its calibration leg.
+These rows are the run regenerated after X158-F6, which fluctuates with the kernel as a weight,
+takes the standard error from the initial outcome model's residual and caps one row's score
+weight (see [Smoothed dose-response curve](../dose-response.md)). The declaration, seeds and
+margins are unchanged, and so are `ctseff`'s rows. Two earlier runs read red rows. The first read
+three: at $h = 2$, $a_0 = 3.5$ the calibration leg failed on its complete cases, with an excess
+bound of 0.0558 against 0.05, the pre-registered upper-dose signature, and at $h = 2$, $a_0 = 2.5$
+and $h = 2.5$, $a_0 = 3.5$ every leg passed on the complete cases and the worst case of the failure
+accounting withdrew the conclusion. The run on Fix-9's conditional density read one, at $h = 2$,
+$a_0 = 3.5$, through the worst case alone: its complete-case calibration slack of 0.0048 fell to
+$-0.0077$. Since X158-F6 `cleverly`'s SE ratio at dose 3.5 is 1.034 at $h = 2$ (1.068 in the first
+run, 1.054 on Fix-9's density) and 1.031 at $h = 2.5$ (1.055, 1.044), and the calibration excess
+bound at $h = 2$, $a_0 = 3.5$ is 0.0207 (0.0558, 0.0447).
 
 ### Failed replications
 
@@ -109,26 +113,16 @@ dose variance is not positive". The failure comes from `ctseff`'s variance model
 learner, not from its pseudo-outcome or the runner, and it fell inside `study_stage`, so it costs
 one replication.
 
-### Why one row is red
-
-| paired row | complete cases | failure-accounting worst case | conclusion | reading |
-| --- | --- | --- | --- | --- |
-| $h = 2$, $a_0 = 3.5$ | every equivalence leg passes; calibration upper bound 0.0447 | calibration slack 0.0048 falls to $-0.0077$ | unaccounted | post-run diagnosis; the pre-registered dose, not the pre-registered signature |
+### The failure accounting
 
 The failure accounting fills the six replications `ctseff` lost with its declared unfavourable
 candidates and withdraws a conclusion that does not survive them. For the calibration excess
 $|r_s - 1| - |r_r - 1|$, with $r$ an implementation's mean SE over its empirical SD, the worst
 candidate puts `ctseff`'s six missing SEs at the surviving minimum and its six missing estimates
 at the surviving minimum, about four empirical SDs below the mean. That raises `ctseff`'s spread
-and lowers its mean SE. At $h = 2$, $a_0 = 3.5$ its SE ratio moves from 1.026 to 1.016, so its own
-over-report offsets less of `cleverly`'s 5.4%.
-
-Each imputed failure moves `ctseff`'s SE ratio by 0.0011 to 0.0017, and the six together lower
-the calibration slack by 0.011 to 0.013 in all six cells (`failure-accounting.csv`). The red row is
-the one whose complete-case slack, 0.0048, is smaller than its shift of 0.0125; the next smallest,
-0.0228 at $h = 2$, $a_0 = 2.5$, survives with 0.0112. At the red row `cleverly`'s truth row is
-green, its mean SE is 1.09 efficient SDs, its SE ratio 1.054 and its coverage 0.958, so its interval
-is a little too wide, not too narrow. The red does not locate a defect in `DoseResponseTMLE`.
+and lowers its mean SE, so its own over-report offsets less of `cleverly`'s. The six together lower
+the calibration slack by 0.011 to 0.014 in every cell (`failure-accounting.csv`). The smallest
+worst-case slack is 0.0166, at $h = 2$, $a_0 = 3.5$, so every conclusion survives.
 
 ### What the declaration missed
 
@@ -139,16 +133,12 @@ grow with the count and the extreme survivors move outward, so the shift holds r
 0.012 off the calibration margin, the pilot's projected calibration pass chance at $h = 2$,
 $a_0 = 2.5$ falls from 0.99 to 0.89, and at $h = 2.5$, $a_0 = 2.5$ from 0.96 to 0.65. The rule
 left the calibration leg at dose 3.5 out, because the pre-registered signature admitted a red
-there, so it never sized the leg on which the red row now fails.
+there, so it never sized the leg on which that row later failed.
 
-The record is `reporting`, so the red row publishes as red. Its calibration leg passes on its
-complete cases, so the pre-registered upper-dose signature no longer reads there. The design test
-admits the row under the signature labelled post-run, which named the two unaccounted rows of the
-first run and now names this row only. That signature requires every
-complete-case leg to pass, the published conclusion to be unaccounted, the accounting gate to read
-"worst case fails" with the equivalence route green on its complete cases, at least one reference
-failure within the bound, and `cleverly`'s truth row green. A mutation control breaks each clause
-alone and confirms the row is refused. No margin, threshold, count or declared value changed, and
+Under that sizing the run on Fix-9's density left one row red through the worst case alone. The
+design test admitted it under a signature labelled post-run, written after the first run. The run
+after X158-F6 has no red row, so that signature was removed, and the design test now admits only
+the readings declared before any run. No margin, threshold, count or declared value changed, and
 no replication was redrawn.
 
 ## Theory properties
@@ -231,9 +221,10 @@ signatures in the run's `equivalence.csv`. Owner rows follow the run.
 | dose 1.5 or 2.5, failing only the calibration leg, when the paired-leg rule hit its cap | the straddle reading above |
 | anything else | not admitted. The design test fails, and the row is diagnosed before publication |
 
-The first run produced reds of the third kind at $h = 2$, $a_0 = 2.5$ and $h = 2.5$, $a_0 = 3.5$.
-The regenerated run has one red row, at $h = 2$, $a_0 = 3.5$, with the same post-run signature;
-[Why one row is red](#why-one-row-is-red) diagnoses it.
+The first run produced reds of the third kind at $h = 2$, $a_0 = 2.5$ and $h = 2.5$, $a_0 = 3.5$,
+and the run on Fix-9's density one at $h = 2$, $a_0 = 3.5$, each diagnosed after its run as a red
+of the failure accounting's worst case alone ([What the declaration missed](#what-the-declaration-missed)).
+The run after X158-F6 has no red row.
 
 A red `cleverly` truth row is a defect suspect: the truths are exact, the outcome design holds
 $\bar Q_0$ and the doses are interior. A red `npcausal` truth row is a finding about the

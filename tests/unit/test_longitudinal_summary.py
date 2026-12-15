@@ -240,7 +240,7 @@ def test_full_detail_adds_assumptions_settings_method_and_study() -> None:
         vocabulary.SECTION_STUDY,
     ]
     settings = full.section(vocabulary.SECTION_SETTINGS).lines
-    assert settings[0].startswith("Probability limits [0.01, 1] (the default)")
+    assert settings[0].startswith("Probability limits auto -> [0.01, 1] on ")
     assert "Folds: 2." in settings
 
 

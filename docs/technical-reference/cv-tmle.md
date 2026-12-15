@@ -75,7 +75,11 @@ rule restores the share. Rows keep the uncentered rule, because there the loss i
 The centered rule estimates one mean per fold, so its variance has $J-V$ degrees of freedom. A
 fold-evaluated estimate therefore takes a $t$ reference with $J-V$ degrees of freedom at every
 cluster count, 40 or more included ([few clusters](inference.md#few-clusters)). With $V$ fixed,
-$t_{J-V}$ tends to the normal as $J$ grows, so the rule needs no cutoff.
+$t_{J-V}$ tends to the normal as $J$ grows, so the rule needs no cutoff. When the effective
+cluster counts of [unequal cluster sizes](inference.md#the-effective-number-of-clusters) round
+below 40, the reference takes $\max(K_{df}-2,1)$ instead when that is smaller, the stacked rule's
+df on concentrated cluster masses (`fold_evaluated_reference_df`). At equal masses $K_{df}=J$ and
+$J-V\le J-2$ for $V\ge2$, so the fold count sets the df.
 
 A fold-evaluated fit with `id=` therefore needs at least 2 clusters in every validation fold, and
 so does a fit with `targeting_scheme="fold"`, which builds each fold's estimate with a clustered
@@ -215,26 +219,30 @@ split estimates estimates no defined parameter. The mean is linear, so that fit'
 `covariance()`, `contrast()` and `ratio()` read the mean curve as on one split.
 
 Coordinatewise medians do not preserve identities among several estimands. A repeated
-point-treatment fit with the median therefore refuses joint covariance and post-fit contrasts. It also refuses
-simultaneous bands, because a multiplier construction would use the retained central-draw curve.
+point-treatment fit with the median therefore keeps each draw's estimates and their curves, and
+forms `covariance()`, `contrast()`, `ratio()` and the working-model means of an MSM fit from the
+draws, by the rules below; each level's working-model mean is the median rule on its per-draw
+linear predictor. It builds no simultaneous band, except on a `ConditionalContrast` fit and a
+learned-rule fit, because a multiplier construction would use the retained central-draw curve:
+with `simultaneous` unset it reports pointwise intervals and `summary()` says why, and an explicit
+`simultaneous=True` refuses before any learner.
 That curve supports marginal diagnostics. The split-adjusted variance above supplies the pointwise
-interval. The projection coefficients of a `ConditionalContrast` fit are the exception: each draw
-stores its coefficients, covariance and curves, and `covariance()`, the heterogeneity test, the
-effect curve and its band combine the draws by the longitudinal rules below
+interval. On a `ConditionalContrast` fit each draw stores its coefficients, covariance and curves,
+and `covariance()`, the heterogeneity test, the effect curve and its band combine the draws
 ([repeated splits](conditional-effects.md#repeated-splits)).
 
-**Longitudinal fits combine each derived quantity per draw.** `LTMLE`, `SDR` and `IPSI` accept
-`repeats`. Each draw is the complete single-draw fit at its own split and seed. The longitudinal
-fit forms each derived quantity inside every draw and then applies the median rule to it. So it
-does not need an identity among medians. The table compares the two engines.
+**Repeated fits combine each derived quantity per draw.** `TMLE`, `LTMLE`, `SDR` and `IPSI`
+accept `repeats`. Each draw is the complete single-draw fit at its own split and seed. The fit
+forms each derived quantity inside every draw and then applies the median rule to it. So it does
+not need an identity among medians. The table compares the two engines.
 
 | quantity | point treatment, `repeats` above 1 | longitudinal, `repeats` above 1 |
 | --- | --- | --- |
 | reported estimate | median rule above | median rule above, on each estimate's inference scale |
 | in-fit contrast | median rule on the per-draw contrast | median rule on the per-draw contrast |
-| `contrast()`, `ratio()` | refused | computed per draw, then the median rule. A `transform=` sets the scale of the rule |
-| `covariance(names)` | refused | the matrix rule of equation (3.14) for the selected names |
-| simultaneous band | refused, except on a learned-rule fit, whose band reads the mean curves | the median of the per-draw critical values around the split-adjusted estimates |
+| `contrast()`, `ratio()` | computed per draw, then the median rule, with no bootstrap summary. A `transform=` sets the scale of the rule | computed per draw, then the median rule. A `transform=` sets the scale of the rule |
+| `covariance(names)` | the matrix rule of equation (3.14) for the selected names | the matrix rule of equation (3.14) for the selected names |
+| simultaneous band | none by default and refused when asked for, except on a learned-rule fit, whose band reads the mean curves, and on a `ConditionalContrast` fit, as on a longitudinal fit | the median of the per-draw critical values around the split-adjusted estimates |
 | bootstrap | runs as a diagnostic | refused |
 
 Chernozhukov et al. (2018, pp. C29-C30) state equation (3.14) as a variance-form matrix rule. The
@@ -475,7 +483,7 @@ Each row gives the shipped remedy in the message's own words.
 | a drawn split whose training complement lacks an arm, a row with an observed outcome, an observed outcome class (not for a plain `TMLE` of a discrete treatment), or two rows of a Super Learner class | `DataError` before the first learner | "The split is drawn from the seed alone and reads no treatment or outcome, so trying fold counts or seeds until one fits would choose the partition by the values it must not read. Either fit in sample with cross_fit=False on the engine (CrossFitting(enabled=False)), or collect more observations at the rare level." |
 | a drawn longitudinal split that leaves a node level or a regimen unsupported | `LongitudinalError` before the first learner | "The split reads no treatment, outcome or covariate, so trying fold counts or seeds until one fits would choose the partition by the values it must not read. Fit in sample (CrossFitting(enabled=False), or n_folds=1 on the engine), or collect more observations at the rare level." The tail changes with the shortfall |
 | a generated-outcome refutation with a `GaussianAdjustmentOutcome` on a fit that declares `q_bounds` | `CapabilityError` before any refit | "Declare a BoundedAdjustmentOutcome, which draws inside the fit's q_bounds, or refute a fit with q_bounds=None (Targeting(q_bounds=None)) and cross_fit=False (CrossFitting(enabled=False))" |
-| `learned_rule=` with `n_bootstrap` above 0 | `CapabilityError` before any learner | cross-fitted: "To estimate the learned-rule value, fit it with cross_fit=True on the engine, or CrossFitting(enabled=True) on the method, with n_folds of at least 2 and n_bootstrap=0 (Inference(n_bootstrap=0) on the method); cv_evaluation=True on the engine (CrossFitting(fold_evaluation=True) on the method) gives the fold-evaluated report that the registered studies cover. That fit reports the influence-curve interval." Either value of `cv_evaluation` fits, and the default is the stacked report. In sample: "Fit the value of the full-sample rule with n_bootstrap=0 (Inference(n_bootstrap=0) on the method), which reports its influence-curve interval." The message names [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions). A data declaration that no setting repairs refuses first. `cross_fit=False` alone fits the value of the full-sample rule ([one rule fitted on all rows](point-treatment-tmle.md#learned-rules)) |
+| `learned_rule=` with `n_bootstrap` above 0 | `CapabilityError` before any learner | cross-fitted: "Keep this fit and set n_bootstrap=0 (Inference(n_bootstrap=0) on the method). It reports the influence-curve interval under either report: the default stacked report (cv_evaluation=False) or the fold-evaluated one (cv_evaluation=True)." The condition names the caller's `n_bootstrap`. In sample: "Fit the value of the full-sample rule with n_bootstrap=0 (Inference(n_bootstrap=0) on the method), which reports its influence-curve interval." The message names [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions). A data declaration that no setting repairs refuses first. `cross_fit=False` alone fits the value of the full-sample rule ([one rule fitted on all rows](point-treatment-tmle.md#learned-rules)) |
 | `learned_rule=` with `repeats` above 1 and `id=` | `CapabilityError` before any learner | "Fit the clustered learned-rule value with repeats=1 (CrossFitting(repeats=1) on the method)." The message names X11 part (i2). Without `id=`, the fit reports the mean over the splits |
 | `TMLE(learned_rule=...)` with `repeats` above 1 and `cross_fit=False` | `MethodConfigurationError` at construction | the shared sentence, with its in-sample offer worded for the target: "Enable cross-fitting for the cross-fitted learned-rule value, or set repeats=1 and fit the value of the full-sample rule with cross_fit=False, a different target from the cross-fitted learned-rule value" |
 | `CrossFitting(n_folds=1)`, `CrossFitting(enabled=False, repeats=2)`, or a stratified `CrossFitting`, for any estimand | `MethodConfigurationError` at construction, before the estimand is known | the shared sentence, which offers an in-sample fit to other estimands, and then the learned-rule clause: "For LearnedRuleValue, CrossFitting(enabled=False) fits the value of the full-sample rule, a different target from the cross-fitted learned-rule value, which needs CrossFitting(enabled=True) with n_folds of at least 2; CrossFitting(fold_evaluation=True) gives the fold-evaluated report that the registered studies cover." |
@@ -579,13 +587,13 @@ reads 0.94 to 2.2.
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes
-`"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 positive-mass
+`"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 effective
 clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
-or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`.
+or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`. **Rerun pending** for the clustered interval floors.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -596,16 +604,18 @@ what each source recommends. $J$ is the cluster count, which Nugent et al. write
 | Benitez et al. (2023) | Section 3.1.2, paragraph on inference, and Section 3.2.1, last paragraph | a $t$ reference with $J - 2$ degrees of freedom at every cluster count, as a finite-sample approximation |
 | Wang et al. (2024) | Remark 3, Section 4.2, after Theorem 4 | parsimonious parametric nuisance models at about 20 clusters, and machine learning at about 100 |
 
-The package follows Nugent et al. Below 40 positive-mass clusters, in the fit or in the stratum
-an estimate reads, each estimate uses $t$ with $J-2$ degrees of freedom, and a fold-evaluated
-estimate uses $J-V$ at every count. Below the fit's interval floor the fit takes the
+The package follows Nugent et al., on the effective number of clusters $K$
+([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). Below 40 effective
+clusters, in the fit or in the stratum an estimate reads, each estimate uses $t$ with
+$\max(K_{df}-2,1)$ degrees of freedom ($J-2$ at equal masses), and a fold-evaluated estimate uses
+$J-V$ at every count, or the stacked df when it is smaller. Below the fit's interval floor the fit takes the
 `"few_cluster_plugin"` status. For the ATE the floor is 9 in sample, 9 stacked and 8
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
 stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
-wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10.
+wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. **Rerun pending** for the clustered interval floors and the point-estimand floors.
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
@@ -620,7 +630,7 @@ with a data-adaptive learner below 40 clusters is not measured and reads experim
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-studies.
+studies. **Rerun pending** for the point-estimand floors and adaptive learners with few clusters.
 
 ### Clusters of unequal mass
 

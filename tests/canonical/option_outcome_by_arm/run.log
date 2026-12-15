@@ -1,21 +1,21 @@
 === option-outcome-by-arm declared run
-command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/option_outcome_by_arm/regenerate.py --output /tmp/fix8-outcome_by_arm-UCdO --jobs 4
-commit: 8d2826ecc407f8548b4a83cca777822a43efffef; upstream 8d2826ecc407f8548b4a83cca777822a43efffef
+command: /home/user/cleverly-tmle/.venv/bin/python /tmp/claude-0/x151-regen-S3/tests/canonical/option_outcome_by_arm/regenerate.py --output /tmp/claude-0/x151-regen-S3-out-option_outcome_by_arm --jobs 4
+commit: 40da7a6c7c8f89fd7aa5fcc9d692c5176f8b3261; upstream 40da7a6c7c8f89fd7aa5fcc9d692c5176f8b3261
 clean tree: True
-cleverly 0.2.4 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 134, sha256 38747293f66db5bd1fda6fc2a3bf743b1d29180f4d2e3f6a3995be6713d3a918
+cleverly 0.2.10 from /tmp/claude-0/x151-regen-S3/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 ce76a784be4e4a3761e03e974616343fb33642708726cf963b0cec09c5f56191
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-11-13T04:24:40+00:00
-finished: 2026-11-13T04:28:06+00:00
-wall seconds: 205.7
+started: 2026-12-13T16:40:12+00:00
+finished: 2026-12-13T16:45:38+00:00
+wall seconds: 326.1
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: 4521d41528f4f28bab43d7bbdf201e3a2ca1e7852d26a9a2c9b4d539b2427e39
-sha256 performance-tests.csv: 0e91aff50c59048634e0c61052841c05d9ced6fa362627d2fc9e83fb2a79a288
-sha256 properties.csv: e5b9ad89741375f5fc76285a5b73bd29858dd52a850816dabd655b48e3089058
-sha256 property-replicates.parquet: 208bb5581a34d3d467e4dbb5fa45aa8a4d2dd9e230d94a62c516fa4af9201dee
-sha256 replicates.parquet: 376af3cc5eb8fba468813e939cb37d1e7cdd10b8970c8c1b73c3fc076dd0144e
-sha256 summary.csv: d5fb4881adad695e08ad7699030355c9b0815dc3efd5e91463bb4c45d0676e15
+sha256 manifest.json: 4be5028cd347e98bf8497e4fcb3dd03c057da10bdf290821bbf0db89317c9932
+sha256 performance-tests.csv: defdbb19ac2a34c69d36f679aa7526cf8376acb17a32dc3edf8a70a454de703a
+sha256 properties.csv: 861b8cf4cfccf0a6ca84bac8ee31a918a42c5411f133afb7408f858df81a7635
+sha256 property-replicates.parquet: c4c12bcd8e497a89d5a9febc65cdd5f804fa1847e9e2c726cad949d13ca02ca6
+sha256 replicates.parquet: 240cb8ba0983dcb5c41efa7ac430a77246559b1d1a09568add61f299476ceedd
+sha256 summary.csv: 3947d773a1e02a73f2465fc69f393c49bcbd7de569a1e59e128ac3bdf252545e
 

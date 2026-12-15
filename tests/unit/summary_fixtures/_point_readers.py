@@ -151,11 +151,18 @@ def estimate_values(estimate: Any, level: str = "95%") -> dict[str, Any]:
 
 
 def _df_value(estimate: Any) -> Any:
-    """The df cell: the t reference's df, a skew-widened t's df (its floor and ``+`` at
-    250 and above), or ``normal``."""
-    if estimate.reference_df:
-        return estimate.reference_df
-    if estimate.interval_scale == "skew_t" and estimate.effective_df is not None:
+    """The df cell: the t reference's df, a skew-widened t's or a leverage-capped t's df
+    (its floor and ``+`` at 250 and above), or ``normal``.
+
+    The arm leverage correction (X151-F5) caps a clustered reference and gives an unclustered
+    estimate a t reference at its own df.
+    """
+    reference = estimate._capped_reference()
+    if reference:
+        return reference
+    if (
+        estimate.interval_scale == "skew_t" or estimate.leverage is not None
+    ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return df if df < 250 else "250+"
     return "normal"

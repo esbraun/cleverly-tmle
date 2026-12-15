@@ -30,6 +30,7 @@ import numpy as np
 from .._refusal import RefusalReason
 from .._typing import BoolArray
 from ..exceptions import CapabilityError
+from ..learners._threads import carries_result_threads
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators._nuisance import RepeatFit
@@ -38,6 +39,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = ["missing_at_random_sd"]
 
 
+@carries_result_threads
 def _second_moment_regression(result: TMLEResult, repeat: RepeatFit) -> np.ndarray:
     """``E[Y^2 | A, W, Delta = 1]`` at the observed design, out of fold, on the outcome scale.
 

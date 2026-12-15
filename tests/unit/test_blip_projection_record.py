@@ -145,6 +145,11 @@ def test_the_truncation_curve_at_the_fit_bound_reproduces_the_fit(
     assert float(moved.max()) > 1e-4
     with pytest.raises(CapabilityError):
         result.diagnostics.truncation_curve()
+    # An empty grid is refused before any refit, not returned as an empty curve (X177-F2).
+    count = len(refits)
+    with pytest.raises(CapabilityError, match="the requested grid is empty"):
+        result.diagnostics.truncation_curve([])
+    assert len(refits) == count
 
 
 def test_the_diagnostics_read_each_node_fit(result: BlipProjectionResult) -> None:
@@ -185,3 +190,26 @@ def test_each_node_plot_redirects_and_draws_on_the_node_fit(
         figure = getattr(plotting, plot)(result.node_fit(2))
     assert figure is not None
     matplotlib.pyplot.close(figure)
+
+
+@pytest.mark.parametrize(("clusters", "banded"), [(30, False), (60, True)])
+def test_a_few_cluster_fit_reports_no_band_at_the_default(clusters: int, banded: bool) -> None:
+    """Fewer than 40 clusters read a Student t reference, which the band does not cover.
+
+    The fit used to raise from ``simultaneous_bands`` after every node was fitted (X165-F2); it
+    now reports its intervals and no band, as the structural nested mean does.  Sixty clusters
+    keep the band, so the guard is not a blanket switch-off.
+    """
+    frame, _ = make_longitudinal(n=1_200, seed=3, censoring=False)
+    frame["c"] = np.arange(len(frame)) % clusters
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = BlipProjection(
+            features={1: ["W1"], 2: ["L2", "A1"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=2,
+            random_state=0,
+        ).fit(frame, id="c", **COLUMNS)
+    assert (fit.simultaneous is not None) is banded
+    assert all(np.isfinite(fit[name].std_error) for name in fit)

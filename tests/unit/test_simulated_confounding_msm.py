@@ -150,10 +150,13 @@ def test_continuous_msm_cells_equal_complete_refits_and_rebuild_observed_doses(l
         manual = result.estimator.refit(data, random_state=surface.refit_seed)
         assert cell.failure is None
         assert cell.estimate == pytest.approx(manual["msm[a]"].psi, abs=1e-12)
-        state = MSMSet.evaluate(replay.msm, data)
-        for field in ("design", "weights", "clever_weights"):
-            np.testing.assert_array_equal(getattr(state, field), getattr(baseline, field))
-        assert state.dose_values == _DOSES
+        # The cell builds its own quadrature from its own doses, as the complete refit does.
+        state = MSMSet.evaluate(replay.msm, data, density_bins=6)
+        refitted = manual.nuisances[0].msm
+        for field in ("design", "weights", "clever_weights", "fine_weights"):
+            np.testing.assert_array_equal(getattr(state, field), getattr(refitted, field))
+        assert state.dose_values == refitted.dose_values
+        assert state.n_coarse == refitted.n_coarse
         # Independent formulas expose the observed-dose branch and both endpoints.
         observed_design = np.column_stack((np.ones(data.n), data.treatment, data.covariates[:, 0]))
         raw_h = 1 + 0.6 * (data.treatment + 0.4 * data.covariates[:, 0]) ** 2
@@ -161,6 +164,7 @@ def test_continuous_msm_cells_equal_complete_refits_and_rebuild_observed_doses(l
         np.testing.assert_allclose(state.observed_design, observed_design)
         np.testing.assert_allclose(state.observed_weights, raw_h * mask)
         if cell.treatment_strength:
+            assert state.dose_values != baseline.dose_values
             assert not np.array_equal(state.observed_design, baseline.observed_design)
             assert not np.array_equal(state.observed_weights, baseline.observed_weights)
             assert np.any(mask != (baseline.observed_weights > 0))
@@ -168,16 +172,25 @@ def test_continuous_msm_cells_equal_complete_refits_and_rebuild_observed_doses(l
     assert surface.movement_scale == "estimate_difference"
 
 
-def test_continuous_grid_uses_raw_weights_once_in_trapezoid_measure() -> None:
+def test_continuous_replay_weights_raw_h_once_in_the_integral_rule() -> None:
     result = _fit_continuous()
     replay = replay_module.validate_fixed_replay(result, "msm[a]", result.parameter_keys["msm[a]"])
-    state = MSMSet.evaluate(replay.msm, result.data)
-    a = np.asarray(_DOSES)
-    quadrature = np.r_[np.diff(a)[0] / 2, (a[2:] - a[:-2]) / 2, np.diff(a)[-1] / 2]
+    state = MSMSet.evaluate(replay.msm, result.data, density_bins=6)
+    baseline = result.nuisances[0].msm
+    for field in ("design", "weights", "clever_weights", "fine_weights"):
+        np.testing.assert_array_equal(getattr(state, field), getattr(baseline, field))
+    a = np.asarray(state.dose_values)
     raw_h = 1 + 0.6 * (a[None, :] + 0.4 * result.data.covariates[:, :1]) ** 2
     np.testing.assert_allclose(state.clever_weights, raw_h)
-    np.testing.assert_allclose(state.weights, raw_h * quadrature)
-    assert not np.allclose(state.weights, state.clever_weights)
+    coarse = state.coarse
+    # Lebesgue measure on the declared range, applied once, on the coarse arms only.
+    mass = state.coarse_weights[0] / raw_h[0, :coarse]
+    np.testing.assert_allclose(mass.sum(), _DOSES[-1] - _DOSES[0], rtol=1e-12)
+    np.testing.assert_allclose(state.weights[:, :coarse], raw_h[:, :coarse] * mass[None, :])
+    np.testing.assert_array_equal(state.weights[:, coarse:], 0.0)
+    assert state.fine_weights is not None
+    fine_mass = state.fine_weights[0] / raw_h[0, coarse:]
+    np.testing.assert_allclose(fine_mass.sum(), _DOSES[-1] - _DOSES[0], rtol=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -199,25 +212,27 @@ def test_continuous_backend_and_outcome_families_replay(
     assert max(abs(cell.displacement) for cell in surface.cells) > 1e-4
 
 
-def test_continuous_replay_freezes_grid_calls_and_copies_callback_owned_weights() -> None:
+def test_continuous_replay_calls_the_callback_per_dose_and_copies_callback_owned_weights() -> None:
     result = _fit_continuous()
     replay = replay_module.validate_fixed_replay(result, "msm[a]", result.parameter_keys["msm[a]"])
     raw = np.ones(result.data.n)
     calls = []
 
     def observed_only(dose: Any, frame: Any) -> Any:
-        assert np.asarray(dose).ndim == 1
         calls.append(np.asarray(dose).copy())
         return raw
 
     replay.msm = replace(replay.msm, weights=replace(replay.msm.weights, function=observed_only))
     data = result.data.with_treatment(result.data.treatment + 0.2)
-    state = MSMSet.evaluate(replay.msm, data)
-    assert len(calls) == 1
-    np.testing.assert_array_equal(calls[0], data.treatment)
+    state = MSMSet.evaluate(replay.msm, data, density_bins=6)
+    # One call at the observed doses; every quadrature node is a scalar call.
+    observed = [dose for dose in calls if dose.ndim == 1]
+    assert len(observed) == 1
+    np.testing.assert_array_equal(observed[0], data.treatment)
+    assert len(calls) - 1 == len(state.dose_values)
     np.testing.assert_array_equal(raw, np.ones(data.n))
     assert np.any(state.observed_weights == 0)
-    np.testing.assert_array_equal(state.clever_weights, result.nuisances[0].msm.clever_weights)
+    np.testing.assert_array_equal(state.clever_weights, 1.0)
 
 
 @pytest.mark.parametrize("weights,value", [(False, np.nan), (True, np.inf), (True, -1.0)])
@@ -226,7 +241,9 @@ def test_invalid_observed_callback_is_refused(weights: bool, value: float) -> No
     replay = replay_module.validate_fixed_replay(result, "msm[a]", result.parameter_keys["msm[a]"])
     field = "weights" if weights else "design"
     callback = getattr(replay.msm, field)
-    replacement_callback = replace(callback, function=lambda dose, frame: np.full(len(dose), value))
+    replacement_callback = replace(
+        callback, function=lambda dose, frame: np.full(len(frame), value)
+    )
     replay.msm = replace(replay.msm, **{field: replacement_callback})
     with pytest.raises(DataError, match="finite design and nonnegative finite weights"):
         MSMSet.evaluate(replay.msm, result.data)
@@ -255,8 +272,7 @@ def test_wrong_continuous_replay_changes_a_nonzero_cell(
         if np.asarray(dose).ndim == 0:
             values = original(self, dose, frame)
             if component == "quadrature" and self.weights:
-                j = _DOSES.index(float(dose))
-                return values * (0.3 if j == 0 else 1.7)
+                return values * (0.3 if float(dose) < _DOSES[0] + 0.5 else 1.7)
             return values
         if (component == "observed_weights" and self.weights) or (
             component == "observed_design" and not self.weights
@@ -277,8 +293,8 @@ def test_wrong_continuous_replay_changes_a_nonzero_cell(
     if component == "mask":
         evaluate = MSMSet.evaluate.__func__
 
-        def unmasked(cls: Any, msm: Any, data: Any) -> Any:
-            state = evaluate(cls, msm, data)
+        def unmasked(cls: Any, msm: Any, data: Any, **kwargs: Any) -> Any:
+            state = evaluate(cls, msm, data, **kwargs)
             if isinstance(msm.weights, replay_module._FrozenDoseFunction):
                 w = data.covariates[:, 0]
                 return replace(state, observed_weights=1 + 0.6 * (data.treatment + 0.4 * w) ** 2)

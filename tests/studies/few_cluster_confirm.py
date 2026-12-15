@@ -18,8 +18,10 @@ and the outcome logit with :math:`0.5V + 0.8aV`. The fit reads :math:`(W_1, W_2,
 ``ey0``, ``ey1`` and the ATT from one fit per draw; 6, 8, 10, 12, 15 and 20 clusters;
 :data:`REPLICATES` disjoint draws per cell. The gating cells are the ATE at or above its family
 floor (6) and ``ey0``, ``ey1`` at or above the arm-mean floor (10) (:data:`GATED_FLOORS`):
-48 plus 64, 112 cells. A draw covers when the shown interval, the estimate's own standard error
-on its own ``reference_df``, contains the exact truth; a withheld interval misses.
+48 plus 64, 112 cells. A draw covers when the shown interval contains the exact truth.
+A withheld interval misses. The original record used the design reference. The current fit
+can cap its degrees of freedom for arm leverage, so the harness reads the reported interval
+and records both the design and effective degrees of freedom.
 
 **Readings** (:func:`readings`). Per gating cell the exact one-sided p-value of coverage at least
 0.90, :math:`P\{\mathrm{Bin}(R, 0.90) \le \text{hits}\}`, the 99% Clopper-Pearson upper-end
@@ -37,7 +39,7 @@ against the oracle SE and the empirical SD; (iii) stacked against in-sample on t
 
 **Defect** (:func:`defect`). The cluster sandwich recomputed from the stored influence curve
 (:func:`cluster_sandwich_se`, independent of :mod:`cleverly.inference.cluster`) differing from
-the package SE beyond :data:`DEFECT_RTOL` relative on any row. The plan's second criterion, a
+the package SE before arm leverage scaling beyond :data:`DEFECT_RTOL` relative on any row. The plan's second criterion, a
 refit with the true nuisances reproducing the oracle estimate and SE to ``1e-8``, is not computed:
 at the true nuisances the targeting step still solves its score equation with a nonzero
 fluctuation, so the refit's estimate differs from the oracle one-step by :math:`O_p(1/n)` and the
@@ -252,18 +254,27 @@ def oracle_curves(frame: pd.DataFrame, law: str) -> dict[str, np.ndarray]:
     return {"ate": d1 - d0, "ey0": d0, "ey1": d1, "att": att}
 
 
-def cluster_sandwich_se(curve: np.ndarray, cluster: np.ndarray) -> float:
+def cluster_sandwich_se(
+    curve: np.ndarray, cluster: np.ndarray, centring: np.ndarray | None = None
+) -> float:
     r"""The cluster sandwich SE of a curve, computed here, not by the package.
 
-    :math:`\{J/(J-1)\sum_j (S_j - \bar S)^2\}^{1/2}/n`, with :math:`S_j` the curve's sum over
-    cluster :math:`j`, :math:`J` the clusters and :math:`n` the rows.
+    The delete-one-cluster jackknife of the linearised estimate,
+    :math:`\{(J-1)/J\sum_j T_j^2\}^{1/2}/n` with
+    :math:`T_j = (S_j - s_j\sum_h S_h)/(1 - s_j)`, :math:`S_j` the curve's sum over cluster
+    :math:`j`, :math:`s_j` the cluster's share of the centring mass (one per row, or the treated
+    indicator for the ATT), :math:`J` the clusters and :math:`n` the rows. At equal shares it is
+    :math:`\{J/(J-1)\sum_j (S_j - \bar S)^2\}^{1/2}/n`, the form this study's record was run
+    with (X151-F1 moved the package's variance to the jackknife at unequal shares).
     """
     curve = np.asarray(curve, dtype=float)
     _, codes = np.unique(np.asarray(cluster), return_inverse=True)
     sums = np.bincount(codes, weights=curve)
     count = sums.size
-    centred = sums - sums.mean()
-    return float(math.sqrt(count / (count - 1) * float(centred @ centred)) / curve.size)
+    mass = np.ones(curve.size) if centring is None else np.asarray(centring, dtype=float)
+    shares = np.bincount(codes, weights=mass, minlength=count) / mass.sum()
+    leveraged = (sums - shares * sums.sum()) / (1.0 - shares)
+    return float(math.sqrt((count - 1) / count * float(leveraged @ leveraged)) / curve.size)
 
 
 # --------------------------------------------------------------------------------------- fits
@@ -302,6 +313,7 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
     truth = law_truth(law)
     oracle = oracle_curves(frame, law)
     cluster = frame["cluster"].to_numpy()
+    treated = frame["A"].to_numpy(dtype=float)
     base = {"law": law, "level": level, "clusters": clusters, "replicate": replicate}
     rows: list[dict[str, Any]] = []
     for fit in FITS:
@@ -325,12 +337,21 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
             estimate = result[name]
             psi = float(estimate.psi)
             se = float(estimate.plugin_std_error)
+            # X151-F5 scales variance. Compare the raw sandwich independently of that
+            # finite-sample correction, retaining the shipped SE and df for coverage.
+            leverage = estimate.leverage
+            multiplier = (
+                1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+            )
+            raw_se = se / math.sqrt(multiplier)
             df = float(estimate.reference_df) if estimate.reference_df is not None else math.inf
             trigger = floor.trigger_of(estimate)
             shown = trigger == ""
-            sandwich = cluster_sandwich_se(np.asarray(estimate.influence_curve), cluster)
-            oracle_se = cluster_sandwich_se(oracle[name], cluster)
-            reduced_df = df - CLUSTER_TERMS
+            centring = treated if name == "att" else None
+            sandwich = cluster_sandwich_se(np.asarray(estimate.influence_curve), cluster, centring)
+            oracle_se = cluster_sandwich_se(oracle[name], cluster, centring)
+            # Diagnostic (v) keeps its declared nominal J - 2 - p_c reference.
+            reduced_df = clusters - 2 - CLUSTER_TERMS
             rows.append(
                 {
                     **base,
@@ -343,9 +364,10 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
                     "truth": truth[name],
                     "std_error": se,
                     "reference_df": df,
+                    "effective_df": estimate.effective_df,
                     "trigger": trigger,
                     "status": str(estimate.inference),
-                    "covered": bool(shown and abs(psi - truth[name]) <= t_critical(df) * se),
+                    "covered": bool(shown and estimate.ci[0] <= truth[name] <= estimate.ci[1]),
                     "covered_reduced_df": bool(
                         shown
                         and reduced_df >= 1
@@ -356,7 +378,8 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
                         abs(psi - truth[name]) <= t_critical(clusters - 2) * oracle_se
                     ),
                     "sandwich_se": sandwich,
-                    "sandwich_gap": abs(sandwich - se) / se if se > 0 else math.nan,
+                    "variance_multiplier": multiplier,
+                    "sandwich_gap": abs(sandwich - raw_se) / raw_se if raw_se > 0 else math.nan,
                     "fit_seconds": seconds,
                 }
             )
@@ -476,7 +499,7 @@ def verdict(table: pd.DataFrame) -> str:
 
 
 def defect(rows: pd.DataFrame) -> pd.DataFrame:
-    """The rows whose recomputed cluster sandwich differs from the package SE beyond tolerance."""
+    """The rows whose recomputed cluster sandwich differs from the package SE before arm leverage scaling beyond tolerance."""
     kept = rows[~rows["lost"].astype(bool)]
     return kept[kept["sandwich_gap"] > DEFECT_RTOL]
 

@@ -1,0 +1,35 @@
+{
+  "key": {
+    "stage": "tune",
+    "code": {
+      "src": "10a88512a982df8e913867e54a82d5d01ecddfa0",
+      "tests/studies": "1fa37347e1df6575f7db9a78edd2c911777efa8f"
+    },
+    "tree": "",
+    "libraries": {
+      "cleverly": "0.2.10",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "scikit-learn": "1.9.1",
+      "pandas": "3.1.1"
+    },
+    "smoke": false,
+    "laws": [
+      "r04",
+      "complement",
+      "three_level",
+      "product",
+      "additive",
+      "balanced"
+    ],
+    "records": [
+      500,
+      2000
+    ],
+    "kept": 0
+  },
+  "head": "561b3cd64de83e96b2d8982197e7ebec8f09825b",
+  "started": 1796909218.1370635,
+  "cleverly_file": "/home/user/cleverly-tmle/src/cleverly/__init__.py",
+  "cleverly_version": "0.2.10"
+}

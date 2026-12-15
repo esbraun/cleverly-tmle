@@ -1,4 +1,4 @@
-"""The targeted rerun of the slope cells a grown calibration family moves (X132 Part B).
+"""The targeted reruns of the slope cells a grown calibration family moves (X132 Parts B, C).
 
 X132 adds inverse-weight members to the calibration family of ``nuisance_models()`` and of
 ``learners()``'s calibration check (``NuisanceDiagnostics._family_size``). The slope rule's
@@ -10,16 +10,23 @@ exactly those rows and keeps every other published byte, under the procedure of 
 reruns" and the record of ``docs/development/method-benchmarking.md`` "Targeted regeneration
 record".
 
-**Selection** (:data:`SPECS`, declared before any fit): every key of a kind whose readings
-include the slope rule, on a fit whose family grew. ``learner-assessment-longitudinal``: every
-``history`` and ``slope`` key (5,400). ``learner-assessment-families``: the ``history`` keys of
-law L1 (C-P1, 600), the point fits whose family grew in X132 Part A; laws S and CS keep their
-slopes until X132 Part C. A key is replaced whole: every row it writes is refitted, and only
-its moved cells (:attr:`Spec.moved`) may differ from the committed row.
+**Stages** (:data:`STAGES`). Stage ``B`` (X132 Part B) reruns from each study's single-producer
+baseline; stage ``C`` (X132 Part C) reruns from stage B's installed composite, which its plan
+pins by digest, and keeps stage B's record and sidecar beside its own.
 
-**Plan.** ``plan --write`` pins each study's baseline (commit, manifest digest, artifact
-digests, the digest of the carried rows) and its keys and witnesses in :data:`PLAN_PATH`
-before any fit.
+**Selection** (each stage's specs, declared before any fit): every key of a kind whose readings
+include the slope rule, on a fit whose family grew. Stage B: ``learner-assessment-longitudinal``,
+every ``history`` and ``slope`` key (5,400); ``learner-assessment-families``, the ``history``
+keys of law L1 (C-P1, 600), the point fits whose family grew in X132 Part A. Stage C:
+``learner-assessment-families``, the ``history`` keys of law S (C-M1), 600, whose mediation
+family grew in X132 Part C; law CS, which Fix-21's window fit moved, is regenerated in full on
+Part C's code instead and gives stage C no witnesses. A key is replaced
+whole: every row it writes is refitted, and only its moved cells (:attr:`Spec.moved`) may differ
+from the committed row.
+
+**Plan.** ``plan --stage S --write`` pins each study's baseline (commit, manifest digest,
+artifact digests, the digest of the carried rows) and its keys and witnesses in the stage's
+plan file before any fit.
 
 **Fit.** ``fit --output DIR`` refits the selected keys and the replay witnesses through each
 study's own ``_fit_key`` at their committed seeds, one file per key, resuming from the files
@@ -42,9 +49,9 @@ back to its bytes. ``--install`` copies every study's result into ``tests/canoni
 of them pass; ``--smoke`` analyses the keys a smoke fitted, without the checks that need every
 key, and never installs::
 
-    python -m tests.studies.evidence.family_regen plan --write
-    python -m tests.studies.evidence.family_regen fit --output DIR --jobs 4
-    python -m tests.studies.evidence.family_regen analyse --output DIR [--install]
+    python -m tests.studies.evidence.family_regen plan --stage C --write
+    python -m tests.studies.evidence.family_regen fit --stage C --output DIR --jobs 4
+    python -m tests.studies.evidence.family_regen analyse --stage C --output DIR [--install]
 
 No threshold, count, law, pipeline, learner or seed moves; a red verdict is published as it
 reads.
@@ -82,7 +89,6 @@ from tests.studies.evidence.manifest import (
 from tests.studies.evidence.registry import ROOT
 
 MODE = "targeted_family_regeneration"
-PLAN_PATH = ROOT / "tests/canonical/family-regen-plan.json"
 #: Declared before any fit, as the band and seed-repair reruns declare theirs.
 REPLAY_TOLERANCE = 1e-9
 EXACT_FIELDS = (
@@ -108,10 +114,6 @@ THREAD_VARIABLES = (
     "VECLIB_MAXIMUM_THREADS",
     "NUMEXPR_NUM_THREADS",
 )
-#: The sidecar of each regenerated study: every slope and its SE, so a later family change
-#: recomputes the flags without a refit (plan-B 1.1 item 4).
-SIDECAR = "family_regen/slope-readings.parquet"
-RECORD = "family_regen/record.json"
 DECLARED = "declared"
 
 Key = tuple[str, str, int, int, str]
@@ -136,6 +138,9 @@ class Spec:
     recomputed: tuple[str, ...]
     #: Of those, the columns that may differ from the committed value.
     moving: tuple[str, ...]
+    #: ``(column, entry)`` of carried ``printed.csv`` values that read the replaced keys'
+    #: samples and not the family: recomputed from the refits and held to the committed entry.
+    replayed: tuple[tuple[str, str], ...] = ()
 
     def modules(self) -> tuple[Any, Any]:
         return importlib.import_module(self.study), importlib.import_module(self.properties)
@@ -163,7 +168,7 @@ def _families_witnesses(kind: str, pipeline: str) -> int:
 
 _L1 = ("P-ok-L1", "P-gSL-L1", "P-gdrop-L1")
 
-SPECS: Mapping[str, Spec] = {
+_SPECS_B: Mapping[str, Spec] = {
     spec.slug: spec
     for spec in (
         Spec(
@@ -229,6 +234,110 @@ SPECS: Mapping[str, Spec] = {
         ),
     )
 }
+
+
+_S = ("P-ok-M", "P-hSL", "P-hdrop")
+
+
+def _families_witnesses_c(kind: str, pipeline: str) -> int:
+    """Stage C's witnesses: law CS's keys are left out, as Fix-21's window fit moved every
+    continuous-time fit and law CS's full regeneration (on Part C's code) replaces them."""
+    return 0 if "-CS" in pipeline else _families_witnesses(kind, pipeline)
+
+
+_SPECS_C: Mapping[str, Spec] = {
+    spec.slug: spec
+    for spec in (
+        Spec(
+            slug="learner-assessment-families",
+            study="tests.studies.learner_assessment_families",
+            properties="tests.studies.learner_assessment_families_properties",
+            directory="tests/canonical/learner_assessment_families",
+            reason=(
+                "X132 Part C adds the inverse-weight members to the mediation calibration "
+                "family; law S's slope flags read its critical value (law CS, on Fix-21's "
+                "reruns-pending ledger, is regenerated in full on Part C's code instead)"
+            ),
+            selected=lambda kind, pipeline: kind == "history" and pipeline in _S,
+            moved=lambda cell: cell in {f"{p}__slope" for p in _S},
+            witnesses=_families_witnesses_c,
+            recomputed=(
+                "c_m1_slope_rate_hdrop",
+                "c_m1_h_error",
+                "c_m1_pseudo",
+                "c_m1_ok_count",
+                "labels",
+                "family",
+                "rules",
+            ),
+            # The pseudo-regression slopes' flag rates read the same critical value; every
+            # committed S slope flag is 0, and a flag can only clear, so none moves.
+            moving=("c_m1_slope_rate_hdrop", "c_m1_pseudo"),
+            replayed=(
+                *(("c_m1_ratio", p) for p in ("P-ok-M", "P-hSL", "P-hdrop")),
+                ("c_m2_se_ratio", "P-ok-M (C-M1's fits)"),
+            ),
+        ),
+    )
+}
+
+
+@dataclass(frozen=True)
+class Stage:
+    """One targeted rerun: its specs, its plan, and the record and sidecar it installs."""
+
+    name: str
+    specs: Mapping[str, Spec]
+    plan_path: Path
+    #: The record of the rerun, beside the study's artifacts.
+    record: str
+    #: Every slope and its SE, so a later family change recomputes the flags without a refit
+    #: (plan-B 1.1 item 4).
+    sidecar: str
+    #: The stage whose installed composite is this stage's baseline; ``None`` for a
+    #: single-producer baseline.
+    after: str | None = None
+
+    def read_plan(self) -> dict[str, Any]:
+        return json.loads(self.plan_path.read_bytes())
+
+
+STAGES: Mapping[str, Stage] = {
+    stage.name: stage
+    for stage in (
+        Stage(
+            "B",
+            _SPECS_B,
+            ROOT / "tests/canonical/family-regen-plan.json",
+            "family_regen/record.json",
+            "family_regen/slope-readings.parquet",
+        ),
+        Stage(
+            "C",
+            _SPECS_C,
+            ROOT / "tests/canonical/family-regen-plan-C.json",
+            "family_regen/record-C.json",
+            "family_regen/slope-readings-C.parquet",
+            after="B",
+        ),
+    )
+}
+
+
+def stages_of(slug: str) -> list[Stage]:
+    """The stages that rerun ``slug``, in order."""
+    return [stage for stage in STAGES.values() if slug in stage.specs]
+
+
+def _composites(manifest: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every installed stage's composite entry, by stage (stage B's carries no name)."""
+    entries = [*manifest.get("composite_history", [])]
+    if "composite" in manifest:
+        entries.append(manifest["composite"])
+    names = [entry.get("stage", "B") for entry in entries]
+    if len(set(names)) != len(names):
+        raise ValueError(f"the manifest names a stage twice: {names}")
+    return dict(zip(names, entries, strict=True))
 
 
 # ---- keys and digests ---------------------------------------------------------------------------
@@ -297,14 +406,20 @@ def _git(*arguments: str) -> str:
     ).stdout.strip()
 
 
-def build_plan() -> dict[str, Any]:
-    """The plan of every study, read from the committed artifacts before any fit."""
+def build_plan(stage: Stage) -> dict[str, Any]:
+    """The plan of every study of ``stage``, read from the committed artifacts before any fit."""
     studies = {}
-    for slug, spec in SPECS.items():
+    for slug, spec in stage.specs.items():
         manifest_path = spec.path / "manifest.json"
         manifest = json.loads(manifest_path.read_bytes())
-        if "generation_mode" in manifest:
+        installed = _composites(manifest)
+        if stage.after is None and "generation_mode" in manifest:
             raise RuntimeError(f"{slug}: the committed manifest is already a composite")
+        if stage.after is not None and (
+            manifest.get("generation_mode") != MODE
+            or manifest["composite"].get("stage", "B") != stage.after
+        ):
+            raise RuntimeError(f"{slug}: the committed manifest is not stage {stage.after}'s")
         for name, expected in manifest["sha256"].items():
             found = digest((spec.path / name).read_bytes())
             if found != expected:
@@ -321,6 +436,11 @@ def build_plan() -> dict[str, Any]:
                 "artifact_sha256": dict(manifest["sha256"]),
                 "property_csv_sha256": digest(csv_text(rows)),
                 "carried_property_rows_sha256": carried_digest(spec, rows),
+                **(
+                    {}
+                    if stage.after is None
+                    else {"after": {"stage": stage.after, **installed[stage.after]}}
+                ),
             },
             "selection": {
                 "reason": spec.reason,
@@ -340,6 +460,7 @@ def build_plan() -> dict[str, Any]:
         }
     return {
         "mode": MODE,
+        "stage": stage.name,
         "replay_tolerance": REPLAY_TOLERANCE,
         "exact_fields": list(EXACT_FIELDS),
         "numeric_fields": list(NUMERIC_FIELDS),
@@ -356,10 +477,6 @@ def _by_cell(keys: Sequence[Key]) -> dict[str, int]:
     return out
 
 
-def read_plan() -> dict[str, Any]:
-    return json.loads(PLAN_PATH.read_bytes())
-
-
 # ---- the fit ------------------------------------------------------------------------------------
 
 
@@ -369,9 +486,9 @@ def _key_file(output: Path, slug: str, key: Key) -> Path:
     return output / slug / "keys" / f"{name}.pkl.gz"
 
 
-def _fit_one(task: tuple[str, Key, str]) -> tuple[str, Key, float]:
-    slug, key, out = task
-    _, properties = SPECS[slug].modules()
+def _fit_one(task: tuple[str, str, Key, str]) -> tuple[str, Key, float]:
+    stage, slug, key, out = task
+    _, properties = STAGES[stage].specs[slug].modules()
     start = time.process_time()
     rows, sample = properties._fit_key(key, None)
     seconds = time.process_time() - start
@@ -384,22 +501,23 @@ def _fit_one(task: tuple[str, Key, str]) -> tuple[str, Key, float]:
     return slug, key, seconds
 
 
-def run_key() -> dict[str, Any]:
+def run_key(stage: Stage) -> dict[str, Any]:
     """The provenance a resumed fit must match: the tree, the runtime, the machine and the
     hash of every module that determines a refit's result."""
     from tests.canonical.sharded_run import machine
 
     found = {key: value for key, value in provenance().items() if key != "cleverly_version"}
     found["machine"] = machine()
-    found["module_sha256"] = {slug: _module_hashes(spec) for slug, spec in SPECS.items()}
+    found["stage"] = stage.name
+    found["module_sha256"] = {slug: _module_hashes(spec) for slug, spec in stage.specs.items()}
     return found
 
 
-def _guard(output: Path, smoke: bool = False) -> dict[str, Any]:
+def _guard(stage: Stage, output: Path, smoke: bool = False) -> dict[str, Any]:
     bad = [name for name in THREAD_VARIABLES if os.environ.get(name) != "1"]
     if bad:
         raise SystemExit(f"refused: set {', '.join(bad)} to 1")
-    found = run_key()
+    found = run_key(stage)
     if not found["cleverly_worktree_clean"] and not smoke:
         raise SystemExit("refused: the tree is dirty")
     found["smoke"] = smoke
@@ -414,12 +532,14 @@ def _guard(output: Path, smoke: bool = False) -> dict[str, Any]:
     return found
 
 
-def fit(output: Path, jobs: int, slugs: Sequence[str], smoke: int | None = None) -> None:
-    _guard(output, smoke is not None)
-    plan = read_plan() if smoke is None else None
+def fit(
+    stage: Stage, output: Path, jobs: int, slugs: Sequence[str], smoke: int | None = None
+) -> None:
+    _guard(stage, output, smoke is not None)
+    plan = stage.read_plan() if smoke is None else None
     tasks = []
     for slug in slugs:
-        spec = SPECS[slug]
+        spec = stage.specs[slug]
         selected, witnesses = selected_keys(spec), witness_keys(spec)
         if plan is not None and (
             keys_digest(selected) != plan["studies"][slug]["selection"]["keys_sha256"]
@@ -432,7 +552,7 @@ def fit(output: Path, jobs: int, slugs: Sequence[str], smoke: int | None = None)
         # Witnesses first, so a replay miss shows before the long part of the run.
         for key in [*witnesses, *selected]:
             if not _key_file(output, slug, key).exists():
-                tasks.append((slug, key, str(output)))
+                tasks.append((stage.name, slug, key, str(output)))
     total = len(tasks)
     log = output / "run.log"
     with log.open("a") as handle:
@@ -586,6 +706,12 @@ def printed(
         if column not in moving and not _same_json(value, committed["value"].iloc[at]):
             misses.append(column)
         out.iloc[at, out.columns.get_loc("value")] = value
+    held = committed.set_index("column")["value"]
+    for column, part in spec.replayed:
+        new = json.loads(fresh.loc[column, "value"]).get(part)
+        old = json.loads(held[column]).get(part)
+        if not _same_json(json.dumps(new), json.dumps(old)):
+            misses.append(f"{column}[{part}]")
     return out, misses
 
 
@@ -660,6 +786,42 @@ def old_family_misses(
     return misses
 
 
+def earlier_sidecar_misses(
+    spec: Spec, stage: Stage, witnesses: Sequence[dict[str, Any]]
+) -> tuple[int, list[dict[str, Any]]]:
+    """The witnesses an earlier stage replaced, held to that stage's sidecar: every slope's
+    estimate and SE within :data:`REPLAY_TOLERANCE`, its family and critical value. Returns
+    the keys compared and the misses."""
+    manifest = json.loads((spec.path / "manifest.json").read_bytes())
+    readings = [
+        read_rows(spec.path / entry["sidecar"])
+        for name, entry in _composites(manifest).items()
+        if name != stage.name
+    ]
+    if not readings:
+        return 0, []
+    earlier = pd.concat(readings).set_index(["kind", "pipeline", "replicate", "slope"])
+    compared, misses = 0, []
+    for entry in witnesses:
+        fresh = slope_readings([entry])
+        if fresh.empty:
+            continue
+        index = pd.MultiIndex.from_frame(fresh[["kind", "pipeline", "replicate", "slope"]])
+        if not index.isin(earlier.index).all():
+            continue
+        compared += 1
+        old = earlier.loc[index]
+        for field in ("estimate", "std_error", "family", "critical"):
+            for (key, new_value), old_value in zip(
+                zip(index, fresh[field], strict=True), old[field], strict=True
+            ):
+                if not _close(float(new_value), float(old_value)):
+                    misses.append(
+                        {"key": list(key), "field": field, "values": [old_value, new_value]}
+                    )
+    return compared, misses
+
+
 def slope_readings(fitted: Sequence[dict[str, Any]]) -> pd.DataFrame:
     """Every slope of every replaced key with its SE, family and critical value, and for K3's
     keys the recalibration companion ``b`` of each slope."""
@@ -715,15 +877,15 @@ def audit_range(baseline_commit: str, head: str) -> dict[str, Any]:
 
 
 def analyse(
-    output: Path, slugs: Sequence[str], install: bool, smoke: bool = False
+    stage: Stage, output: Path, slugs: Sequence[str], install: bool, smoke: bool = False
 ) -> dict[str, Any]:
     if install and smoke:
         raise SystemExit("refused: a smoke never installs")
-    plan_bytes = PLAN_PATH.read_bytes()
+    plan_bytes = stage.plan_path.read_bytes()
     plan = json.loads(plan_bytes)
     marker = json.loads((output / "run.json").read_bytes())
     if not smoke:
-        here = run_key()
+        here = run_key(stage)
         if marker.get("smoke") or not marker["cleverly_worktree_clean"]:
             raise SystemExit("refused: the fit was a smoke or ran on a dirty tree")
         if not here["cleverly_worktree_clean"] or here["module_sha256"] != marker["module_sha256"]:
@@ -733,7 +895,7 @@ def analyse(
     report: dict[str, Any] = {}
     targets: list[tuple[Spec, Path]] = []
     for slug in slugs:
-        spec = SPECS[slug]
+        spec = stage.specs[slug]
         entry = plan["studies"][slug]
         manifest_path = spec.path / "manifest.json"
         if digest(manifest_path.read_bytes()) != entry["baseline"]["manifest_sha256"]:
@@ -755,6 +917,7 @@ def analyse(
         selected = _load(output, slug, selected_keys(spec), partial=smoke)
         witnesses = _load(output, slug, witness_keys(spec), partial=smoke)
         witness_misses, _ = replay_misses(spec, witnesses, committed, selected=False)
+        sidecar_compared, sidecar_misses = earlier_sidecar_misses(spec, stage, witnesses)
         key_misses, moved = replay_misses(spec, selected, committed, selected=True)
         flag_misses = old_family_misses(spec, selected, committed)
         old_printed_misses: list[str] = []
@@ -764,9 +927,10 @@ def analyse(
             _, old_printed_misses = printed(
                 spec, committed, [at_old_family(e) for e in selected], committed_printed, ()
             )
-        if witness_misses or key_misses or flag_misses or old_printed_misses:
+        if witness_misses or key_misses or flag_misses or old_printed_misses or sidecar_misses:
             found = {
                 "witness_misses": witness_misses[:50],
+                "earlier_sidecar_misses": sidecar_misses[:50],
                 "key_misses": key_misses[:50],
                 "old_family_misses": flag_misses[:50],
                 "old_family_printed_misses": old_printed_misses,
@@ -775,6 +939,7 @@ def analyse(
             raise SystemExit(
                 f"stop: {slug} replay missed ({len(witness_misses)} witness rows, "
                 f"{len(key_misses)} selected rows, {len(flag_misses)} old-family flags, "
+                f"{len(sidecar_misses)} earlier-sidecar readings, "
                 f"printed {old_printed_misses}); the study takes a complete rerun"
             )
         rows = splice(spec, committed, selected)
@@ -791,18 +956,19 @@ def analyse(
         write_rows(rows, target / "property-replicates.parquet")
         write_csv(new_summary, target / "properties.csv")
         write_csv(new_printed, target / "printed.csv")
-        write_rows(slope_readings(selected), target / SIDECAR)
+        write_rows(slope_readings(selected), target / stage.sidecar)
         seconds = sum(e["seconds"] for e in selected) + sum(e["seconds"] for e in witnesses)
         baseline_manifest = json.loads(manifest_path.read_bytes())
         generated_with = baseline_manifest["generated_with"]
         record = {
             "mode": MODE,
+            "stage": stage.name,
             "plan_sha256": digest(plan_bytes),
             "baseline": {**entry["baseline"]},
             "selection": entry["selection"],
             "replacement": {
                 **marker,
-                "command": "python -m tests.studies.evidence.family_regen fit",
+                "command": f"python -m tests.studies.evidence.family_regen fit --stage {stage.name}",
                 # Any exception in a refit stops the run, so a published run lost no key.
                 "fit_failures": 0,
                 "cpu_seconds": round(seconds, 1),
@@ -818,10 +984,12 @@ def analyse(
                 "misses": 0,
                 "old_family_flag_misses": 0,
                 "old_family_printed_misses": 0,
+                "earlier_sidecar_keys": sidecar_compared,
+                "earlier_sidecar_misses": 0,
                 "moved_flags": _moved_counts(moved),
             },
             "analysis": {
-                "runtime": {k: v for k, v in run_key().items() if k != "module_sha256"},
+                "runtime": {k: v for k, v in run_key(stage).items() if k != "module_sha256"},
                 "changed_verdicts": changed,
                 "printed_recomputed": list(spec.recomputed),
                 "printed_moving": list(spec.moving),
@@ -833,17 +1001,23 @@ def analyse(
             "composite_property_csv_sha256": digest(csv_text(rows)),
             "carried_property_rows_sha256": entry["baseline"]["carried_property_rows_sha256"],
         }
-        _write_json(target / RECORD, record)
+        _write_json(target / stage.record, record)
         manifest = dict(baseline_manifest)
         manifest["sha256"] = dict(baseline_manifest["sha256"])
         for name in ("property-replicates.parquet", "properties.csv", "printed.csv"):
             manifest["sha256"][name] = digest((target / name).read_bytes())
+        if "composite" in baseline_manifest:
+            manifest["composite_history"] = [
+                *baseline_manifest.get("composite_history", []),
+                baseline_manifest["composite"],
+            ]
         manifest["generation_mode"] = MODE
         manifest["composite"] = {
-            "record": RECORD,
-            "record_sha256": digest((target / RECORD).read_bytes()),
-            "sidecar": SIDECAR,
-            "sidecar_sha256": digest((target / SIDECAR).read_bytes()),
+            "stage": stage.name,
+            "record": stage.record,
+            "record_sha256": digest((target / stage.record).read_bytes()),
+            "sidecar": stage.sidecar,
+            "sidecar_sha256": digest((target / stage.sidecar).read_bytes()),
             "plan_sha256": digest(plan_bytes),
             "composite_property_csv_sha256": record["composite_property_csv_sha256"],
             "carried_property_rows_sha256": record["carried_property_rows_sha256"],
@@ -853,7 +1027,8 @@ def analyse(
         lines = [
             log,
             "",
-            f"targeted family regeneration ({MODE}) at {marker['cleverly_commit']}",
+            f"targeted family regeneration ({MODE}, stage {stage.name}) at "
+            f"{marker['cleverly_commit']}",
             f"replaced keys: {len(selected)}; witnesses: {len(witnesses)}; replay misses: 0",
             f"moved flags: {json.dumps(_moved_counts(moved), sort_keys=True)}",
             f"changed verdicts: {json.dumps(changed, sort_keys=True)}",
@@ -929,28 +1104,33 @@ def _write_json(path: Path, value: Any) -> None:
 
 
 def validate(slug: str) -> list[str]:
-    """Findings against an installed composite: the manifest names the plan, the record and
-    the sidecar by digest, keeps the baseline's historical fields and untouched artifact
-    hashes, the record matches the plan and replayed with no miss, and the committed rows
-    outside the replaced keys are the baseline's rows."""
-    spec = SPECS[slug]
-    manifest = json.loads((spec.path / "manifest.json").read_bytes())
+    """Findings against an installed composite. Every installed stage: the manifest names its
+    plan, record and sidecar by digest, the record matches the plan and replayed with no miss,
+    and a chained stage's baseline is the earlier stage's composite. The manifest keeps the
+    first baseline's historical fields; the latest stage's untouched artifact hashes are its
+    baseline's, and the committed rows outside its replaced keys are its baseline's rows."""
+    manifest = json.loads(
+        (next(iter(stages_of(slug))).specs[slug].path / "manifest.json").read_bytes()
+    )
     if manifest.get("generation_mode") != MODE:
         return [f"{slug}: the manifest is not a {MODE} composite"]
-    findings = []
-    composite = manifest["composite"]
-    plan_bytes = PLAN_PATH.read_bytes()
-    entry = json.loads(plan_bytes)["studies"][slug]
-    baseline = entry["baseline"]
-    if composite.get("plan_sha256") != digest(plan_bytes):
-        findings.append(f"{slug}: the plan changed after the run")
-    for name in ("record", "sidecar"):
-        if digest((spec.path / composite[name]).read_bytes()) != composite[f"{name}_sha256"]:
-            findings.append(f"{slug}: {composite[name]} does not hash as the manifest says")
-    if manifest["generated_with"] != baseline["generated_with"]:
+    findings: list[str] = []
+    installed = _composites(manifest)
+    stages = [stage for stage in stages_of(slug) if stage.name in installed]
+    if [stage.name for stage in stages] != list(installed):
+        findings.append(f"{slug}: the installed stages {list(installed)} are not a known order")
+        return findings
+    first = stages[0].read_plan()["studies"][slug]["baseline"]
+    if manifest["generated_with"] != first["generated_with"]:
         findings.append(f"{slug}: the historical producer was restamped")
-    if manifest["study_module_sha256"] != baseline["study_module_sha256"]:
+    if manifest["study_module_sha256"] != first["study_module_sha256"]:
         findings.append(f"{slug}: the historical module hashes were restamped")
+    for stage in stages:
+        findings += _stage_findings(slug, stage, installed)
+    latest = stages[-1]
+    spec = latest.specs[slug]
+    composite = installed[latest.name]
+    baseline = latest.read_plan()["studies"][slug]["baseline"]
     replaced = {"property-replicates.parquet", "properties.csv", "printed.csv"}
     for name, expected in baseline["artifact_sha256"].items():
         if name not in replaced and manifest["sha256"].get(name) != expected:
@@ -958,23 +1138,49 @@ def validate(slug: str) -> list[str]:
     for name, expected in manifest["sha256"].items():
         if digest((spec.path / name).read_bytes()) != expected:
             findings.append(f"{slug}: {name} does not hash as the manifest says")
-    record = json.loads((spec.path / composite["record"]).read_bytes())
-    if record["selection"] != entry["selection"] or record["baseline"] != baseline:
-        findings.append(f"{slug}: the record's selection or baseline is not the plan's")
-    replay = record["replay"]
-    if (
-        replay["misses"]
-        or replay["old_family_flag_misses"]
-        or replay["old_family_printed_misses"]
-        or replay["selected_keys"] != entry["selection"]["keys"]
-        or replay["witness_keys"] != entry["witnesses"]["keys"]
-    ):
-        findings.append(f"{slug}: the record does not show a complete replay with no miss")
     rows = _committed_rows(spec)
     if digest(csv_text(rows)) != composite["composite_property_csv_sha256"]:
         findings.append(f"{slug}: the rows are not the composite's rows")
     if carried_digest(spec, rows) != baseline["carried_property_rows_sha256"]:
         findings.append(f"{slug}: a row outside the replaced keys moved")
+    return findings
+
+
+def _stage_findings(slug: str, stage: Stage, installed: Mapping[str, Any]) -> list[str]:
+    spec = stage.specs[slug]
+    composite = installed[stage.name]
+    plan_bytes = stage.plan_path.read_bytes()
+    entry = json.loads(plan_bytes)["studies"][slug]
+    baseline = entry["baseline"]
+    findings = []
+    where = f"{slug} stage {stage.name}"
+    if composite.get("plan_sha256") != digest(plan_bytes):
+        findings.append(f"{where}: the plan changed after the run")
+    for name in ("record", "sidecar"):
+        if digest((spec.path / composite[name]).read_bytes()) != composite[f"{name}_sha256"]:
+            findings.append(f"{where}: {composite[name]} does not hash as the manifest says")
+    if stage.after is not None:
+        earlier = installed.get(stage.after)
+        if earlier is None or baseline.get("after") != {"stage": stage.after, **earlier}:
+            findings.append(f"{where}: its baseline is not stage {stage.after}'s composite")
+        elif baseline["property_csv_sha256"] != earlier["composite_property_csv_sha256"]:
+            findings.append(f"{where}: its baseline rows are not stage {stage.after}'s rows")
+    try:
+        record = json.loads((spec.path / composite["record"]).read_bytes())
+        replay = record["replay"]
+    except (OSError, ValueError, KeyError) as error:
+        return [*findings, f"{where}: its record does not read ({type(error).__name__})"]
+    if record["selection"] != entry["selection"] or record["baseline"] != baseline:
+        findings.append(f"{where}: the record's selection or baseline is not the plan's")
+    if (
+        replay.get("earlier_sidecar_misses", 0)
+        or replay["misses"]
+        or replay["old_family_flag_misses"]
+        or replay["old_family_printed_misses"]
+        or replay["selected_keys"] != entry["selection"]["keys"]
+        or replay["witness_keys"] != entry["witnesses"]["keys"]
+    ):
+        findings.append(f"{where}: the record does not show a complete replay with no miss")
     return findings
 
 
@@ -984,31 +1190,39 @@ def validate(slug: str) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="family_regen")
     commands = parser.add_subparsers(dest="command", required=True)
+    slugs = sorted({slug for stage in STAGES.values() for slug in stage.specs})
     go = commands.add_parser("plan")
+    go.add_argument("--stage", choices=sorted(STAGES), required=True)
     go.add_argument("--write", action="store_true")
     go = commands.add_parser("fit")
+    go.add_argument("--stage", choices=sorted(STAGES), required=True)
     go.add_argument("--output", type=Path, required=True)
     go.add_argument("--jobs", type=int, default=1)
-    go.add_argument("--study", choices=sorted(SPECS), action="append")
+    go.add_argument("--study", choices=slugs, action="append")
     go.add_argument("--smoke", type=int, default=None, help="replicates per cell, a smoke")
     go = commands.add_parser("analyse")
+    go.add_argument("--stage", choices=sorted(STAGES), required=True)
     go.add_argument("--output", type=Path, required=True)
-    go.add_argument("--study", choices=sorted(SPECS), action="append")
+    go.add_argument("--study", choices=slugs, action="append")
     go.add_argument("--install", action="store_true")
     go.add_argument("--smoke", action="store_true", help="analyse a smoke's keys; never installs")
     arguments = parser.parse_args(argv)
+    stage = STAGES[arguments.stage]
     if arguments.command == "plan":
-        plan = build_plan()
+        plan = build_plan(stage)
         text = json.dumps(plan, indent=2, sort_keys=True) + "\n"
         if arguments.write:
-            PLAN_PATH.write_text(text, encoding="utf-8")
-        print(text if not arguments.write else f"wrote {PLAN_PATH}")
+            stage.plan_path.write_text(text, encoding="utf-8")
+        print(text if not arguments.write else f"wrote {stage.plan_path}")
         return
-    slugs = arguments.study or sorted(SPECS)
+    chosen = arguments.study or sorted(stage.specs)
+    unknown = [slug for slug in chosen if slug not in stage.specs]
+    if unknown:
+        raise SystemExit(f"refused: stage {stage.name} does not rerun {unknown}")
     if arguments.command == "fit":
-        fit(arguments.output, arguments.jobs, slugs, arguments.smoke)
+        fit(stage, arguments.output, arguments.jobs, chosen, arguments.smoke)
         return
-    report = analyse(arguments.output, slugs, arguments.install, arguments.smoke)
+    report = analyse(stage, arguments.output, chosen, arguments.install, arguments.smoke)
     print(json.dumps(report, sort_keys=True))
 
 

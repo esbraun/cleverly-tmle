@@ -501,10 +501,10 @@ def remove_the_evaluator_check(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     evaluate = MSMSet.evaluate.__func__
 
-    def unchecked(cls: type[MSMSet], msm: MSM, data: Any) -> MSMSet:
+    def unchecked(cls: type[MSMSet], msm: MSM, data: Any, **kwargs: Any) -> MSMSet:
         with pytest.MonkeyPatch.context() as inner:
             inner.setattr(msm_module, "refuse_msm_functions", lambda model: None)
-            return evaluate(cls, msm, data)
+            return evaluate(cls, msm, data, **kwargs)
 
     monkeypatch.setattr(MSMSet, "evaluate", classmethod(unchecked))
 

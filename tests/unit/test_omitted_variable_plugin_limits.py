@@ -69,8 +69,10 @@ STEP = 1e-6
 ROWS = np.arange(0, 200, 20)
 
 #: The treatment learner settings of every fit: a tight root, so that the captured
-#: coefficients solve the score to the precision the witnesses need.
-TIGHT: dict[str, Any] = {"solver": "newton-cg", "tol": 1e-14, "max_iter": 1000}
+#: coefficients solve the score to the precision the witnesses need. ``newton-cholesky``
+#: reaches a score of about 1e-15 on scikit-learn 1.9 and 1.10; 1.10's ``newton-cg`` stops
+#: at about 1e-12 whatever ``tol`` says, which moves the W3 ridge estimate by 3e-9.
+TIGHT: dict[str, Any] = {"solver": "newton-cholesky", "tol": 1e-14, "max_iter": 1000}
 
 #: Bounds that move no cell of any simulated fit.
 NO_CLIP = (1e-6, 1.0 - 1e-6)
@@ -140,7 +142,7 @@ IDENTITY_GAP_FLOOR = 0.014
 
 @contextlib.contextmanager
 def _silenced() -> Iterator[None]:
-    """Ignore warnings inside a fit: ``newton-cg`` at ``tol=1e-14`` notes failed line searches."""
+    """Ignore warnings inside a fit: a Newton solver at ``tol=1e-14`` can note failed line searches."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         yield
@@ -753,12 +755,18 @@ class TestTheClusteredLimit:
     """W1c: the clustered standard error of the lower limit is the cluster sum of the curve."""
 
     @pytest.mark.parametrize("name", ["ate", "att", "atc"])
-    def test_the_clustered_limit_keeps_the_normal_reference(self, name: str) -> None:
-        """A clustered estimate keeps its symmetric normal reference under the shipped rule, so
-        the limit reads back with ``z_0.95``."""
-        read = _lower_unit_read(exact_fit(ExactFit("binary", clustered=True)), name)
-        assert (read.interval_scale, read.reference) == ("identity", "normal")
-        assert read.lower_half_width == pytest.approx(stats.norm.ppf(0.95), rel=1e-15)
+    def test_the_clustered_limit_reads_the_leverage_capped_reference(self, name: str) -> None:
+        """A clustered estimate takes the t reference the arm leverage correction caps
+        (X151-F5), so the limit reads back with ``t_0.95`` at the estimate's degrees of
+        freedom."""
+        result = exact_fit(ExactFit("binary", clustered=True))
+        estimate = result[name]
+        assert estimate.leverage is not None
+        read = _lower_unit_read(result, name)
+        assert (read.interval_scale, read.reference) == ("identity", "t")
+        assert read.lower_half_width == pytest.approx(
+            stats.t.ppf(0.95, estimate.effective_df), rel=1e-12
+        )
 
     @pytest.mark.parametrize("name", ["ate", "att", "atc"])
     def test_the_standard_error_sums_the_exact_curve(self, name: str) -> None:
@@ -779,7 +787,9 @@ class TestTheClusteredLimit:
         reported = (bounds.lower - bounds.ci_lower) / _lower_unit_read(
             result, name
         ).lower_half_width
-        assert reported == pytest.approx(clustered, rel=1e-10)
+        leverage = result[name].leverage
+        assert leverage is not None and leverage.scales_variance and leverage.multiplier > 1
+        assert reported == pytest.approx(clustered * np.sqrt(leverage.multiplier), rel=1e-10)
         row_level = float(np.sqrt(influence_variance(rows, None)))
         assert abs(clustered - row_level) > 1e-3 * row_level
 
@@ -816,7 +826,9 @@ class TestTheClusteredLimit:
         reported = (bounds.lower - bounds.ci_lower) / _lower_unit_read(
             result, "ate"
         ).lower_half_width
-        assert abs(reported / clustered - 1.0) > 4e-3
+        corrected = clustered * np.sqrt(result["ate"].leverage.multiplier)
+        assert abs(reported / corrected - 1.0) > 4e-3
+        assert reported / corrected == pytest.approx(np.sqrt(0.99), rel=1e-10)
 
 
 class TestTheInfinitesimalJackknife:

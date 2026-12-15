@@ -19,7 +19,6 @@ from tests.studies import stratified_drtmle_foldwise_ladder as ladder
 from tests.studies.evidence.red_cells import OWNERS, RedKey
 from tests.studies.evidence.support_dispositions import (
     DISPOSITIONS,
-    EXPERIMENTAL,
     FLAGGED_EXPERIMENTAL,
     LIMIT_OWNERS,
 )
@@ -52,11 +51,14 @@ def test_the_x8_acceptance_holds_on_the_committed_ladder() -> None:
     assert "X8-drtmle-one-sided-bias" not in FLAGGED_EXPERIMENTAL
 
 
-def test_the_small_stratum_row_reads_defect_suspect_and_d13_marks_it_experimental() -> None:
-    """S1: the red row fails the finite-sample rule, so it is no stated limit."""
+def test_the_small_stratum_row_passes_but_the_se_ratio_still_excludes_one() -> None:
+    """S1 reads clean, while D13 keeps a separate SE warning pending review."""
     performance = _csv(unit_s, "performance-tests.csv")
     (row,) = performance.loc[performance["estimand"] == "ey[1][V=2]"].to_dict("records")
-    assert unit_s.small_stratum_reading(row) == unit_s.SMALL_STRATUM_DEFECT
+    assert unit_s.small_stratum_reading(row) == unit_s.SMALL_STRATUM_CLEAN
+    assert row["coverage"] == pytest.approx(0.93975)
+    assert row["se_ratio"] == pytest.approx(0.9106, abs=5e-5)
+    assert row["se_ratio_ci_upper"] < 1
     others = performance.loc[performance["estimand"] != "ey[1][V=2]"]
     assert others["passed"].all()
     key = RedKey(
@@ -64,11 +66,8 @@ def test_the_small_stratum_row_reads_defect_suspect_and_d13_marks_it_experimenta
         "truth",
         f"{unit_s.STUDY.implementation}/stratified_both_correct/ey[1][V=2]",
     )
-    assert OWNERS[key] == unit_s.SMALL_STRATUM_OWNER
-    disposition = DISPOSITIONS[key]
-    assert (disposition.row, disposition.kinds) == ("D13", ("wald",))
-    assert disposition.disposition == EXPERIMENTAL
-    assert disposition.limit == ""
+    assert key not in OWNERS
+    assert key not in DISPOSITIONS
 
 
 @pytest.mark.parametrize(
@@ -101,6 +100,6 @@ def test_the_small_stratum_row_reads_defect_suspect_and_d13_marks_it_experimenta
     ],
 )
 def test_control_the_reading_separates_the_two_branches(row: dict, finite: bool) -> None:
-    """A reading that always said defect suspect would pass the committed test above alone."""
+    """A reading that always said clean would pass the committed test above alone."""
     expected = unit_s.SMALL_STRATUM_FINITE_SAMPLE if finite else unit_s.SMALL_STRATUM_DEFECT
     assert unit_s.small_stratum_reading(row) == expected

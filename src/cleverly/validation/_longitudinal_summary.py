@@ -269,11 +269,23 @@ def _stage_reading(check: LongitudinalDiagnostics) -> str:
     row = _thinnest(check)
     if row is None:
         return vocabulary.STAGE_READING_NONE
-    return vocabulary.STAGE_READING.format(
+    reading = vocabulary.STAGE_READING.format(
         node=_stage_node(row),
         effective=f"{row.effective_n:.1f}",
         rows=count_text(row.n_followed),
     )
+    covered = [row for row in check.rows if row.share_at_risk_below_bound is not None]
+    worst = max(covered, key=lambda row: row.share_at_risk_below_bound or 0.0, default=None)
+    if worst is not None and (worst.share_at_risk_below_bound or 0.0) > 0.05:
+        # First, so a one-line reading of the check (the assessment row) leads with it.
+        reading = (
+            vocabulary.STAGE_AT_RISK.format(
+                node=_stage_node(worst), share=f"{worst.share_at_risk_below_bound:.0%}"
+            )
+            + " "
+            + reading
+        )
+    return reading
 
 
 def _stage_notes(check: LongitudinalDiagnostics) -> list[Note]:

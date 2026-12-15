@@ -55,7 +55,7 @@ from ..estimators._nuisance import tilt_missingness
 from ..exceptions import DataWarning
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import (
-    ParameterEstimate,
+    CovarianceRule,
     Scale,
     make_estimate,
     unscale,
@@ -94,6 +94,24 @@ class TiltSolve:
     converged: bool
     n_iter: int
     score: float
+
+
+@dataclass(frozen=True)
+class TiltPoint:
+    """The targeted tilted point estimate of one target, without its interval.
+
+    Parameters
+    ----------
+    psi : float
+        The estimate on the reported scale, the value the full path reports.
+    parts : tuple of float
+        The two means a nonlinear target is formed from, on the outcome's level scale:
+        ``(arm, versus)`` for ``rr`` and ``or``, ``(ey_obs, reference)`` for ``paf``.
+        Empty for a linear target.
+    """
+
+    psi: float
+    parts: tuple[float, ...] = ()
 
 
 def tilted_regression(outcome: FloatArray, mechanism: FloatArray, gamma: FloatArray) -> FloatArray:
@@ -534,7 +552,9 @@ def targeted_tilt_estimates(
     gamma: float,
     direction: Mapping[float, float],
     inputs: TiltInputs | None = None,
-) -> tuple[dict[str, ParameterEstimate], bool]:
+    *,
+    point_only: bool = False,
+) -> tuple[dict[str, Any], bool]:
     """The targeted tilted estimate of every target, from one cross-fitting draw.
 
     Parameters
@@ -551,11 +571,16 @@ def targeted_tilt_estimates(
         The per-arm multiplier, by arm code.
     inputs : TiltInputs or None
         The draw's gamma-invariant inputs, shared across a sweep; ``None`` builds them.
+    point_only : bool
+        Return a :class:`TiltPoint` per target in place of the estimate: the same point,
+        without the interval and the estimate object the point search never reads.  A
+        fold-evaluated fit averages fold estimates, so it builds them and keeps their points.
 
     Returns
     -------
     tuple of dict and bool
-        The estimates by name, on the reported scale, and whether every solve converged.
+        The estimates (or points) by name, on the reported scale, and whether every solve
+        converged.
     """
     data = result.data
     config = result.config
@@ -605,7 +630,10 @@ def targeted_tilt_estimates(
     regression = inputs.regression
     propensity = inputs.propensity
 
-    def report(rows: IntArray | None) -> dict[str, ParameterEstimate]:
+    # The fold-evaluated report is assembled from fold estimates, so it needs them whole.
+    points = point_only and folds is None
+
+    def report(rows: IntArray | None) -> dict[str, Any]:
         # Every target on the rows ``rows`` selects, one validation fold or (``None``) the
         # whole sample, from the pooled fluctuations.  A fold's weights are renormalised to
         # mean one, so its estimate and curve are those of a standalone fit on its rows.
@@ -653,7 +681,8 @@ def targeted_tilt_estimates(
             curve: FloatArray,
             scale: Scale,
             arms: tuple[tuple[float, FloatArray], tuple[float, FloatArray]] | None = None,
-        ) -> ParameterEstimate:
+            parts: tuple[float, ...] = (),
+        ) -> Any:
             reported = result[target.name]
             log_psi = None
             if scale == "fraction":
@@ -662,6 +691,15 @@ def targeted_tilt_estimates(
                 value, ic = unscale(psi, curve, scaler, scale)
             if scale == "ratio":
                 log_psi, value = psi, float(np.exp(psi))
+            if points:
+                return TiltPoint(float(value), parts)
+            # A fold-evaluated report's pieces are fold-local estimates under the centred rule,
+            # as the fit's own pieces are; ``_average_over_folds`` stamps the average.
+            rule: CovarianceRule = (
+                "centered"
+                if reported.covariance_rule == "fold_evaluated"
+                else reported.covariance_rule
+            )
             estimate = make_estimate(
                 target.name,
                 value,
@@ -672,7 +710,7 @@ def targeted_tilt_estimates(
                 scale=scale,
                 alpha=alpha,
                 log_psi=log_psi,
-                covariance_rule=reported.covariance_rule,
+                covariance_rule=rule,
                 inference=reported.inference,
                 reference_df=reported.reference_df,
                 # The tilted refit solves its own score to tolerance (``solve_tilt``).
@@ -693,7 +731,7 @@ def targeted_tilt_estimates(
                     replicates=replicates,
                     scale="level",
                     alpha=alpha,
-                    covariance_rule=reported.covariance_rule,
+                    covariance_rule=rule,
                     inference=reported.inference,
                     reference_df=reported.reference_df,
                     rule_widened=False,
@@ -704,7 +742,11 @@ def targeted_tilt_estimates(
             )
             return with_components(estimate, one, zero)
 
-        out: dict[str, ParameterEstimate] = {}
+        def level(index: int, psi_arms: FloatArray, curves: FloatArray) -> float:
+            # One tilted arm mean on the outcome's own scale.
+            return float(unscale(psi_arms[index], curves[:, index], scaler, "level")[0])
+
+        out: dict[str, Any] = {}
         for target in targets:
             kind = target.kind
             if kind == "arm":
@@ -767,13 +809,21 @@ def targeted_tilt_estimates(
                     base, base_curve = unscale(psi_arms[r], curves[:, r], scaler, "level")
                     psi = 1.0 - base / whole
                     curve = -base_curve / whole + base * whole_curve / whole**2
-                    out[target.name] = finish(target, psi, curve, "fraction")
+                    out[target.name] = finish(
+                        target, psi, curve, "fraction", parts=(float(whole), float(base))
+                    )
             elif kind == "ratio":
                 psi_arms, curves = arm_means(target.group)
                 i, r = column[target.code], column[target.versus]
                 ratio = log_ratio_influence if target.stem == "rr" else log_odds_ratio_influence
                 log_psi, curve = ratio(psi_arms[i], curves[:, i], psi_arms[r], curves[:, r])
-                out[target.name] = finish(target, log_psi, curve, "ratio")
+                out[target.name] = finish(
+                    target,
+                    log_psi,
+                    curve,
+                    "ratio",
+                    parts=(level(i, psi_arms, curves), level(r, psi_arms, curves)),
+                )
             else:  # pragma: no cover - the caller passes only the inferential kinds
                 raise ValueError(f"no targeted tilt for the {kind!r} kind")
         return out
@@ -787,4 +837,6 @@ def targeted_tilt_estimates(
     per_fold = [report(rows) for rows in folds]
     names = [target.name for target in targets]
     averaged = _average_over_folds(per_fold, names, folds, n=n, cluster=data.cluster, alpha=alpha)
+    if point_only:
+        return {name: TiltPoint(float(averaged[name].psi)) for name in averaged}, converged
     return averaged, converged

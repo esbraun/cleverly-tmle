@@ -581,10 +581,9 @@ def check_draw_memory(
 
     Raises
     ------
-    DataError
-        For a ``max_memory_bytes`` that is not a positive integer or ``None``.
     MethodConfigurationError
-        When one draw at a time is predicted to exceed the budget.
+        For a ``max_memory_bytes`` that is not a positive integer or ``None``, or when one
+        draw at a time is predicted to exceed the budget.
     """
     budget = check_max_memory_bytes(max_memory_bytes)
     fixed, per_draw = draw_bytes(
@@ -709,10 +708,9 @@ def half_sample_draws(
 
     Raises
     ------
-    DataError
-        For a ``max_memory_bytes`` that is not a positive integer or ``None``.
     MethodConfigurationError
-        When the setup, the outputs and one draw are predicted to exceed the memory budget.
+        For a ``max_memory_bytes`` that is not a positive integer or ``None``, or when the
+        setup, the outputs and one draw are predicted to exceed the memory budget.
     """
     budget_arg = check_max_memory_bytes(max_memory_bytes)
     gamma = evaluation.targeted if scores == "targeted" else evaluation.one_step
@@ -1377,11 +1375,11 @@ def targeting_fit(
     CapabilityError
         For ``target_weights=True`` or a declared stopping rule on the ATE fit.
     DataError
-        For a score with a non-finite value, a grid or group declaration off its rules, a
-        ``max_memory_bytes`` that is not a positive integer or ``None``, or a targeting step
-        that does not converge.
+        For a score with a non-finite value, a grid or group declaration off its rules, or a
+        targeting step that does not converge.
     MethodConfigurationError
-        When the half-sample draws are predicted to exceed the memory budget.
+        For a ``max_memory_bytes`` that is not a positive integer or ``None``, or when the
+        half-sample draws are predicted to exceed the memory budget.
     """
     from .inference.replicate import TARGETING_CURVE_REFUSAL
 
@@ -1918,10 +1916,10 @@ def control_values(
     Raises
     ------
     DataError
-        If the curve keeps no evaluation rows, or for a ``max_memory_bytes`` that is not a
-        positive integer or ``None``.
+        If the curve keeps no evaluation rows.
     MethodConfigurationError
-        When the draws are predicted to exceed the memory budget.
+        For a ``max_memory_bytes`` that is not a positive integer or ``None``, or when the
+        draws are predicted to exceed the memory budget.
     """
     evaluation = curve.evaluation
     if evaluation is None:

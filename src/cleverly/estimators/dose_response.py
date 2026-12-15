@@ -17,29 +17,35 @@ See ``docs/technical-reference/dose-response.md``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar, Final, Literal
+from typing import Any, ClassVar, Final, Literal, get_args
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cost_check import cost_checked, fit_threads
 from .._inference_status import STATUS_RECORDS
-from .._planned_fits import PlanBuilder, PlannedFits
+from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
 from .._typing import FloatArray, IntArray
-from .._warnings import warn
+from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
 from ..dose_response import (
     BOUND,
     DoseResponse,
     QuadratureRule,
     _fluctuate,
+    cap_score_weight,
+    density_breaks,
     influence_curve,
+    inverse_density,
+    node_kish,
     pair_name,
     solve_fluctuation,
+    starting_regression,
     support_from,
 )
 from ..exceptions import CapabilityError, DataError, DataWarning, RefusalReason
@@ -51,10 +57,13 @@ from ..inference.multiplier import (
     BandReference,
     MultiplierKind,
     SimultaneousBands,
+    check_band_draws,
     simultaneous_bands,
 )
+from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.density import ConditionalDensity, bin_edges, default_density_bins
 from ..learners.kept import FittedLearners
 from ..provenance import record
@@ -119,16 +128,6 @@ def _clever_observed(weight_obs: FloatArray, g_obs: FloatArray) -> FloatArray:
     return np.divide(weight_obs, g_obs, out=np.zeros_like(weight_obs), where=weight_obs != 0.0)
 
 
-def _clever_nodes(node_weight: FloatArray, g_block: FloatArray) -> FloatArray:
-    """The clever covariate at the nodes, for a block of rows (zero where unweighted)."""
-    return np.divide(
-        np.broadcast_to(node_weight, g_block.shape),
-        g_block,
-        out=np.zeros_like(g_block),
-        where=(node_weight != 0.0)[None, :] & (g_block > 0.0),
-    )
-
-
 @dataclass(eq=False)
 class _Cell:
     """One pair in one stratum, with the scalars the observed dose determines.
@@ -147,6 +146,7 @@ class _Cell:
     epsilon: float = 0.0
     score: float = float("nan")
     converged: bool = False
+    capped: int = 0
 
     @property
     def solved(self) -> bool:
@@ -178,12 +178,18 @@ class _CellRows:
 
 @dataclass(frozen=True)
 class _NodeReading:
-    """One rule's node pass: plug-ins per solved cell, and the density's support facts."""
+    r"""One rule's node pass: plug-ins per solved cell, and the density's support facts.
+
+    ``inverse[s, p]`` is :math:`\sum_i \sum_k m_k w_p(a_k)^2/\hat g(a_k \mid W_i)` over
+    stratum ``s``'s rows, the node Kish's denominator
+    (:func:`~cleverly.dose_response.node_kish`).
+    """
 
     integral: dict[int, FloatArray]
     untargeted: dict[int, FloatArray]
     zero: Any
     minimum: Any
+    inverse: Any
 
 
 def _tile_height(rule_nodes: int) -> int:
@@ -237,6 +243,7 @@ def _node_pass(
     }
     zero = np.zeros(k, dtype=bool)
     minimum = np.full((n_strata, k), np.inf)
+    inverse = np.zeros((n_strata, rule.weights.shape[0]))
     by_pair: dict[int, list[int]] = {}
     for i, cell in enumerate(cells):
         by_pair.setdefault(cell.pair, []).append(i)
@@ -251,22 +258,24 @@ def _node_pass(
                 np.minimum(minimum[s], g_block.min(axis=0), out=minimum[s])
             elif chosen.any():
                 np.minimum(minimum[s], g_block[chosen].min(axis=0), out=minimum[s])
-        # Pair by pair, so one pair's clever covariate is held at a time and serves its strata.
+        inverse_block = inverse_density(g_block)
+        # Pair by pair: the shift at a node is epsilon w(a_k), the same for every row.
         for pair, members in by_pair.items():
             weights = rule.weights[pair]
-            h_block = None
+            node_weight = node_weights[pair]
+            inverse[:, pair] += np.bincount(
+                tile_codes, weights=inverse_block @ (weights * node_weight), minlength=n_strata
+            )
             for i in members:
                 if i in untargeted:
                     untargeted[i][rows] = q_block @ weights
                 if i not in integral:
                     continue
-                if h_block is None:
-                    h_block = _clever_nodes(node_weights[pair], g_block)
-                targeted = _fluctuate(q_block, h_block, cells[i].epsilon, fluctuation, BOUND)
+                targeted = _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
                 integral[i][rows] = targeted @ weights
                 del targeted
-            del h_block
-    return _NodeReading(integral, untargeted, zero, minimum)
+        del inverse_block
+    return _NodeReading(integral, untargeted, zero, minimum, inverse)
 
 
 def node_memory(
@@ -342,13 +351,23 @@ class PairSupport:
     rows : int
         Rows whose observed dose gets a nonzero weight.
     kish : float
-        The Kish effective size of the clever covariate.
+        The node Kish effective size of the clever covariate
+        (:func:`~cleverly.dose_response.node_kish`), which the label reads.
+    sample_kish : float
+        The Kish effective size of the clever covariate at the observed doses, before the
+        score-weight cap, a diagnostic: it runs high when the covariate is heavy-tailed.
     min_density : float
         The smallest fitted density over the loaded observed doses and the pair's nodes.
     max_covariate : float
-        The largest absolute clever covariate.
+        The largest absolute clever covariate, before the score-weight cap.
+    capped_rows : int
+        Rows whose score weight :func:`~cleverly.dose_response.cap_score_weight` clipped,
+        each carrying more of the score's variance than every smaller row together.  It is
+        nonzero on about one supported fit in ten in the tails of heavy-tailed dose laws, even
+        with the true density, and the clipped row is the one a fitted density far too small
+        would leave.
     below_floor : bool
-        Whether :attr:`kish` is below the declaration's floor.
+        Whether :attr:`kish`, or :attr:`rows`, is below the declaration's floor.
     """
 
     name: str
@@ -357,8 +376,10 @@ class PairSupport:
     stratum: str | None
     rows: int
     kish: float
+    sample_kish: float
     min_density: float
     max_covariate: float
+    capped_rows: int
     below_floor: bool
 
 
@@ -405,7 +426,7 @@ class DoseNuisanceRecord:
 
 
 @dataclass(frozen=True)
-class DoseResponseResult:
+class DoseResponseResult(Mapping[str, ParameterEstimate]):
     """A fitted kernel-smoothed dose-response curve.
 
     Parameters
@@ -453,6 +474,8 @@ class DoseResponseResult:
     fitted_learners : FittedLearners or None
         Each fold's fitted nuisance learners under ``keep_learners=True``
         (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
     """
 
     curve: DoseResponse
@@ -471,6 +494,7 @@ class DoseResponseResult:
     method: Any = field(default=None, compare=False)
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
     #: mapping handed to the constructor by ``dataclasses.replace`` cannot answer for
     #: another fit.
@@ -486,6 +510,16 @@ class DoseResponseResult:
 
     def __getitem__(self, name: str) -> ParameterEstimate:
         return self.estimates[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self, alpha=self.alpha, n_nodes=self.n_nodes)
 
     # ------------------------------------------------------------- assessment
 
@@ -613,46 +647,28 @@ class DoseResponseResult:
         Returns
         -------
         DataFrame
-            Columns ``bandwidth``, ``dose``, ``stratum`` (on a fit with strata),
-            ``estimate``, ``std_error``, ``lower``, ``upper``, ``band_lower``,
+            Columns ``bandwidth``, ``dose`` and ``stratum`` (on a fit with strata), then the
+            columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
+            (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
+            ``p_value``, the scale, interval-scale, inference-status and support reason
+            columns), then ``band_lower``,
             ``band_upper``, ``rows``, ``kish`` and ``low_support``.
         """
-        columns: dict[str, list[Any]] = {
-            key: []
-            for key in (
-                "bandwidth",
-                "dose",
-                "estimate",
-                "std_error",
-                "lower",
-                "upper",
-                "band_lower",
-                "band_upper",
-                "rows",
-                "kish",
-                "low_support",
-            )
-        }
         stratified = any(cell.stratum is not None for cell in self.pair_support)
+        rows = [self.estimates[support.name].to_dict() for support in self.pair_support]
+        keys = list(dict.fromkeys(key for row in rows for key in row))
+        columns: dict[str, list[Any]] = {
+            "bandwidth": [support.bandwidth for support in self.pair_support],
+            "dose": [support.dose for support in self.pair_support],
+        }
         if stratified:
-            columns = {"bandwidth": [], "dose": [], "stratum": [], **columns}
-        for support in self.pair_support:
-            estimate = self.estimates[support.name]
-            lower, upper = estimate.ci
-            band_lower, band_upper = self.band.bands[support.name]
-            columns["bandwidth"].append(support.bandwidth)
-            columns["dose"].append(support.dose)
-            if stratified:
-                columns["stratum"].append(support.stratum)
-            columns["estimate"].append(estimate.psi)
-            columns["std_error"].append(estimate.std_error)
-            columns["lower"].append(lower)
-            columns["upper"].append(upper)
-            columns["band_lower"].append(band_lower)
-            columns["band_upper"].append(band_upper)
-            columns["rows"].append(support.rows)
-            columns["kish"].append(support.kish)
-            columns["low_support"].append(support.below_floor)
+            columns["stratum"] = [support.stratum for support in self.pair_support]
+        columns.update({key: [row.get(key) for row in rows] for key in keys})
+        columns["band_lower"] = [self.band.bands[s.name][0] for s in self.pair_support]
+        columns["band_upper"] = [self.band.bands[s.name][1] for s in self.pair_support]
+        columns["rows"] = [support.rows for support in self.pair_support]
+        columns["kish"] = [support.kish for support in self.pair_support]
+        columns["low_support"] = [support.below_floor for support in self.pair_support]
         return frame_from_dict(columns, backend=backend or self.backend)
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -703,15 +719,16 @@ class DoseResponseResult:
 class DoseResponseSupportReport:
     """The support of every declared pair: the fit's stored records, restated.
 
-    No pair passes or fails: the Kish floor is provisional (roadmap X95), and a pair below it
-    already carries the experimental ``low_dose_support_plugin`` interval.
+    No pair passes or fails: the node Kish floor bounds a label measured on simulated laws, not a
+    positivity test of this sample, and a pair below it already carries the experimental
+    ``low_dose_support_plugin`` interval (roadmap X95).
 
     Parameters
     ----------
     pairs : tuple of PairSupport
         One record per reported estimate, in report order.
     support_floor : float
-        The declaration's Kish floor.
+        The declaration's node Kish floor.
     quadrature_shift : float
         The largest change of an estimate, in standard errors, when the quadrature nodes are
         doubled.
@@ -726,16 +743,21 @@ class DoseResponseSupportReport:
 
     @property
     def below_floor(self) -> int:
-        """The number of pairs whose Kish size is below the floor."""
+        """The number of pairs whose node Kish size is below the floor."""
         return sum(1 for pair in self.pairs if pair.below_floor)
 
     @property
     def min_kish(self) -> float:
-        """The smallest Kish effective size of any pair."""
+        """The smallest node Kish effective size of any pair."""
         return min(float(pair.kish) for pair in self.pairs)
 
+    @property
+    def capped_pairs(self) -> int:
+        """The number of pairs whose score-weight cap clipped at least one row."""
+        return sum(1 for pair in self.pairs if pair.capped_rows > 0)
+
     def to_frame(self, backend: str | None = None) -> Any:
-        """One row per pair: its rows, Kish size, smallest density and largest covariate.
+        """One row per pair: its rows, Kish sizes, smallest density and largest covariate.
 
         Parameters
         ----------
@@ -745,8 +767,9 @@ class DoseResponseSupportReport:
         Returns
         -------
         DataFrame
-            Columns ``name``, ``bandwidth``, ``dose``, ``stratum``, ``rows``, ``kish``,
-            ``min_density``, ``max_covariate`` and ``below_floor``.
+            Columns ``name``, ``bandwidth``, ``dose``, ``stratum``, ``rows``, ``kish`` (the node
+            Kish the label reads), ``sample_kish``, ``min_density``, ``max_covariate``,
+            ``capped_rows`` and ``below_floor``.
         """
         names = (
             "name",
@@ -755,8 +778,10 @@ class DoseResponseSupportReport:
             "stratum",
             "rows",
             "kish",
+            "sample_kish",
             "min_density",
             "max_covariate",
+            "capped_rows",
             "below_floor",
         )
         return frame_from_dict(
@@ -767,7 +792,8 @@ class DoseResponseSupportReport:
     def __repr__(self) -> str:
         return (
             f"DoseResponseSupportReport(pairs={len(self.pairs)}, "
-            f"min_kish={self.min_kish:.3g}, below_floor={self.below_floor})"
+            f"min_kish={self.min_kish:.3g}, below_floor={self.below_floor}, "
+            f"capped_pairs={self.capped_pairs})"
         )
 
 
@@ -1325,6 +1351,11 @@ class DoseResponseTMLE:
         Seed of the split, the learners and the band.
     n_jobs : int
         Parallel jobs for the nuisance fits.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     max_memory_bytes : int or None
         The memory the quadrature stage may use, in bytes.  With ``None`` the fit refuses
         only a request whose node predictions are predicted above
@@ -1358,6 +1389,7 @@ class DoseResponseTMLE:
         band_reference: BandReference = DEFAULT_BAND_REFERENCE,
         random_state: int | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         max_memory_bytes: int | None = None,
         run_id: str | None = None,
         keep_learners: bool = False,
@@ -1366,6 +1398,25 @@ class DoseResponseTMLE:
             raise DataError("curve must be a cleverly.dose_response.DoseResponse")
         if fluctuation not in ("logistic", "linear"):
             raise DataError('fluctuation must be "logistic" or "linear"')
+        # The band reads these at the end of the fit, so they are checked here, before any
+        # learner (X158-F3).
+        if multiplier_kind not in get_args(MultiplierKind):
+            raise DataError(
+                f"multiplier_kind must be one of {list(get_args(MultiplierKind))}; "
+                f"got {multiplier_kind!r}"
+            )
+        if isinstance(alpha, bool) or not (
+            isinstance(alpha, (int, float, np.floating)) and 0.0 < float(alpha) < 1.0
+        ):
+            raise DataError(f"alpha must lie in (0, 1); got {alpha!r}")
+        if (
+            isinstance(n_replicates, bool)
+            or not isinstance(n_replicates, (int, np.integer))
+            or n_replicates < 1
+        ):
+            raise DataError(f"n_replicates must be a positive integer; got {n_replicates!r}")
+        # Then the draw floor: enough draws for the band's quantile at this alpha.
+        check_band_draws(n_replicates, alpha)
         self.curve = curve
         self.outcome_learner = outcome_learner
         self.treatment_learner = treatment_learner
@@ -1381,6 +1432,7 @@ class DoseResponseTMLE:
         self.band_reference = band_reference
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.run_id = run_id
         self.keep_learners = check_keep_learners(keep_learners)
@@ -1401,6 +1453,9 @@ class DoseResponseTMLE:
         )
 
     @keeps_learners
+    @records_fit
+    @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -1501,6 +1556,7 @@ class DoseResponseTMLE:
         state: Literal["realized", "one draw"] = (
             "realized" if self.random_state is not None else "one draw"
         )
+        refuse_classifier_outcome(self.outcome_learner, prepared.family)
         outcome_task = "classification" if prepared.family == "binomial" else "regression"
         roles = plan_nuisances(
             prepared,
@@ -1522,7 +1578,7 @@ class DoseResponseTMLE:
         builder = PlanBuilder()
         for item in roles:
             builder.add(item.role, f"{item.what}, per fold", labels[item.role], item.count)
-        return builder.build(state)
+        return builder.build(state, shape=point_shapes(prepared), threads=fit_threads(self))
 
     def _prepared(
         self,
@@ -1563,7 +1619,7 @@ class DoseResponseTMLE:
         edges = bin_edges(data.treatment, n_bins, name=data.treatment_name)
         # The density is log-linear between a bin edge and a bin centre, so both break the
         # rule and every piece integrates a smooth integrand.
-        breaks = np.concatenate([edges, 0.5 * (edges[:-1] + edges[1:])])
+        breaks = density_breaks(edges)
         rule = self.curve.quadrature(breaks)
         fine = self.curve.quadrature(breaks, refine=2)
         self._preflight_memory(data, rule.n_nodes + fine.n_nodes, max(rule.n_nodes, fine.n_nodes))
@@ -1580,6 +1636,7 @@ class DoseResponseTMLE:
         nodes = np.concatenate([rule.nodes, fine.nodes])
         folds = engine._folds(data, self.random_state)
         scaler = engine._scaler(data)
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         outcome_task = "classification" if data.family == "binomial" else "regression"
         with keeping_draw(folds, self) as kept:
             nuisance = fit_nuisances(
@@ -1652,7 +1709,8 @@ class DoseResponseTMLE:
         low = [s.name for s in supports if s.below_floor]
         if low:
             notes.append(
-                f"{len(low)} pair(s) have a Kish effective size below {curve.support_floor:g}; "
+                f"{len(low)} pair(s) have a node Kish effective size, or a window row count, below "
+                f"{curve.support_floor:g}; "
                 "their intervals are labelled low_dose_support_plugin"
             )
             warn(notes[-1], DataWarning, stacklevel=3)
@@ -1679,7 +1737,9 @@ class DoseResponseTMLE:
             fitted_learners=None if kept is None else kept.learners,
             warnings=tuple(notes),
             backend=data.backend,
-            provenance=record(data, folds, random_state=self.random_state, run_id=self.run_id),
+            provenance=record(
+                data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)
+            ),
         )
 
     def _preflight_memory(self, data: CausalData, n_nodes: int, rule_nodes: int) -> None:
@@ -1732,6 +1792,7 @@ class DoseResponseTMLE:
         scaler = nuisance.scaler
         y = scaler.scale(data.outcome)
         q_obs = np.asarray(nuisance.outcome.observed, dtype=float)
+        q_start = starting_regression(q_obs, self.fluctuation)
         g_obs = density.density_at(data.treatment)
         if data.strata is None:
             labels: list[str | None] = [None]
@@ -1751,8 +1812,9 @@ class DoseResponseTMLE:
             cell.observed_zero = bool(np.any((g_obs <= 0.0) & (rows.weight_obs != 0.0)))
             if cell.observed_zero:
                 continue
+            score_weight, cell.capped = cap_score_weight(rows.h_obs, rows.omega)
             cell.epsilon, cell.score, cell.converged = solve_fluctuation(
-                y, q_obs, rows.h_obs, rows.omega, fluctuation=self.fluctuation
+                y, q_obs, score_weight, rows.weight_obs, rows.omega, fluctuation=self.fluctuation
             )
             del rows
         observing = _untargeted_observer is not None
@@ -1802,14 +1864,16 @@ class DoseResponseTMLE:
                     # (cleverly.validation._failures).
                     raise DataError(
                         f"{name}: the fluctuation did not solve its score on this sample "
-                        f"(score {cell.score:.3g}); the pair's clever covariate is too large for "
-                        "the submodel, so widen the bandwidth or narrow the dose interval"
+                        f"(score {cell.score:.3g}); the score weights w(A)/g(A | W) are too uneven "
+                        "for the Newton steps, so widen the bandwidth or narrow the dose interval"
                     )
                 integral = found.integral[cell.index]
                 omega = rows.omega
                 psi = float(np.mean(omega * integral))
-                targeted_obs = _fluctuate(q_obs, rows.h_obs, cell.epsilon, self.fluctuation, BOUND)
-                influence = influence_curve(y, targeted_obs, rows.h_obs, integral, psi, omega)
+                # The residual at the regression the fluctuation started from: the targeted
+                # residual's variance runs short when the fluctuation moves the regression far.
+                score_weight, _ = cap_score_weight(rows.h_obs, omega)
+                influence = influence_curve(y, q_start, score_weight, integral, psi, omega)
                 inside = rows.mask > 0.0
                 minimum = found.minimum[cell.stratum, used]
                 report = support_from(
@@ -1817,8 +1881,13 @@ class DoseResponseTMLE:
                     g_obs[inside],
                     rows.weight_obs[inside],
                     float(minimum.min()) if minimum.size and inside.any() else None,
+                    node_kish(
+                        int(inside.sum()), weights, float(found.inverse[cell.stratum, cell.pair])
+                    ),
                 )
-                below = report.kish < curve.support_floor
+                # The effective size cannot exceed the rows the window loads; the node Kish
+                # reads only the fitted density, which can promise rows the sample lacks.
+                below = report.kish < curve.support_floor or report.rows < curve.support_floor
                 supports.append(
                     PairSupport(
                         name,
@@ -1827,8 +1896,10 @@ class DoseResponseTMLE:
                         label,
                         report.rows,
                         report.kish,
+                        report.sample_kish,
                         report.min_density,
                         report.max_covariate,
+                        cell.capped,
                         below,
                     )
                 )

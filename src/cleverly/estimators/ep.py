@@ -41,6 +41,7 @@ refuses ``interval=True`` on an EP curve (R1 of the P1 plan).
 from __future__ import annotations
 
 import copy
+import math
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -49,6 +50,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.special import expit, logit
 
+from .._cost_check import cost_checked, fit_threads, nested
+from .._support import truncation_reason
 from .._typing import FloatArray, IntArray
 from .._warnings import attach
 from ..bases import Constant, Modifiers, Sieve, resolve
@@ -70,6 +73,7 @@ from ..learners._keeping import (
     kept_as,
     not_kept,
 )
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.parametric import logistic_newton
 from .two_phase import refuse_design_estimator
 
@@ -79,6 +83,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "EP_INTERVAL_REFUSAL",
     "EP_MEASURED",
+    "EP_MEASURED_SCHEDULE_N",
     "EP_RATIO_LEARNER_API_REFUSAL",
     "INNER_FOLDS",
     "Debiasing",
@@ -95,6 +100,8 @@ __all__ = [
     "ep_status",
     "final_stage",
     "fit_ratio_learner",
+    "follows_measured_schedule",
+    "measured_schedule",
     "nuisance_pieces",
     "one_step_risk",
     "ratio_learner_refusal",
@@ -760,16 +767,74 @@ class SieveRecord:
 
 
 #: The EP configurations a registered study measured, by ``(scale, mode, target)``, each with
-#: the study that measured it (P1 plan 2.6).  ``ep-cate`` measured the CATE curve at a declared
-#: schedule and the EP coefficients of a declared model at a fixed size; ``ep-crr`` measured the
-#: log-CRR curve at a declared schedule.  Each study fitted one outcome regression per arm, a
-#: binary treatment, iid rows, complete outcomes and the default final stage, so a fit that
-#: departs from any of these reads experimental.
-EP_MEASURED: dict[tuple[str, str, str], str] = {
-    ("difference", "schedule", "curve"): "ep-cate",
-    ("difference", "fixed", "projection"): "ep-cate",
-    ("log_ratio", "schedule", "curve"): "ep-crr",
+#: the outcome types it was measured on and the study that measured each (P1 plan 2.6, X159).
+#: ``ep-cate`` measured the CATE curve at a declared schedule on a continuous outcome and the EP
+#: coefficients of a declared model at a fixed size on conditional-projection's binary outcome;
+#: ``ep-crr`` measured the log-CRR curve at a declared schedule on a binary outcome; and
+#: ``ep-outcome-types`` measured the first two on the outcome type their study did not draw.
+#: Each study fitted one outcome regression per arm, a binary treatment, iid rows, complete
+#: outcomes and the default final stage, so a fit that departs from any of these, or whose
+#: outcome type no study drew (X159-F1), reads experimental.
+EP_MEASURED: dict[tuple[str, str, str], dict[str, str]] = {
+    ("difference", "schedule", "curve"): {
+        "continuous": "ep-cate",
+        "binary": "ep-outcome-types",
+    },
+    ("difference", "fixed", "projection"): {
+        "binary": "ep-cate",
+        "continuous": "ep-outcome-types",
+    },
+    ("log_ratio", "schedule", "curve"): {"binary": "ep-crr"},
 }
+
+#: The sample sizes at which the registered studies ran the declared schedule (``ep-cate`` and
+#: ``ep-crr`` gate the curve at 1,000 and 4,000 and read it at 2,000).
+EP_MEASURED_SCHEDULE_N: tuple[int, ...] = (1_000, 2_000, 4_000)
+
+
+def measured_schedule(n: int) -> int:
+    """The one sieve schedule the registered EP studies measured: ``3 + floor(log2(n / 1000))``.
+
+    ``ep-cate`` and ``ep-crr`` fit 3, 4 and 5 terms per component at 1,000, 2,000 and 4,000 rows
+    and gate the curve's growth across them (X159-F3).  A fit reads ``supported`` at a schedule
+    only when its schedule gives these sizes there and at its own ``n``.
+
+    Parameters
+    ----------
+    n : int
+        The sample size.
+
+    Returns
+    -------
+    int
+        The number of terms per component, at least 1.
+    """
+    return max(1, 3 + math.floor(math.log2(n / 1000.0) + 1e-9))
+
+
+def follows_measured_schedule(sieve: Any, n: int) -> bool:
+    """Whether ``sieve``'s schedule gives the measured sizes at the studies' ``n`` and at ``n``.
+
+    Parameters
+    ----------
+    sieve : Sieve
+        A sieve whose size is a declared schedule.
+    n : int
+        The fit's sample size.
+
+    Returns
+    -------
+    bool
+        ``True`` when :func:`measured_schedule` and the sieve agree at every size checked.
+    """
+    for rows in (*EP_MEASURED_SCHEDULE_N, int(n)):
+        try:
+            if int(sieve.size_at(rows)) != measured_schedule(rows):
+                return False
+        except Exception:
+            # A user's schedule that fails at a size the check reads is not the measured one.
+            return False
+    return True
 
 
 def ep_status(
@@ -777,6 +842,7 @@ def ep_status(
     scale: str,
     mode: str,
     target: str,
+    outcome: str,
     declared_learner: bool,
     weighted: bool,
     clustered: bool,
@@ -784,12 +850,14 @@ def ep_status(
     by_arm: bool,
     arms: int,
     known_mechanism: bool,
+    measured_rule: bool,
+    truncation: str | None = None,
 ) -> tuple[str, str]:
     """The support label of an EP curve and its reason (P1 plan 2.6).
 
-    A fit reads ``supported`` when its configuration is one of :data:`EP_MEASURED` and it
-    departs from the measured composition in nothing.  Otherwise it reads ``experimental``,
-    with every reason that applies.
+    A fit reads ``supported`` when its configuration is one of :data:`EP_MEASURED` on an outcome
+    type a study measured it on, and it departs from the measured composition in nothing.
+    Otherwise it reads ``experimental``, with every reason that applies.
 
     Parameters
     ----------
@@ -799,6 +867,8 @@ def ep_status(
         The sieve size rule.
     target : {"curve", "projection"}
         ``"curve"`` for ``model=None``; ``"projection"`` when the estimand declared a model.
+    outcome : {"binary", "continuous"}
+        The outcome type: ``"binary"`` for a binomial outcome, ``"continuous"`` otherwise.
     declared_learner : bool
         Whether a declared final learner fitted the curve.
     weighted : bool
@@ -813,6 +883,12 @@ def ep_status(
         The number of treatment arms.
     known_mechanism : bool
         Whether the design declares the treatment probabilities.
+    measured_rule : bool
+        Under a schedule, whether it is :func:`measured_schedule` (see
+        :func:`follows_measured_schedule`); ignored for a fixed size or cross-validation.
+    truncation : str or None, default None
+        The sentences of :func:`cleverly._support.truncation_reason` when the pseudo-outcomes
+        divide by a propensity truncated at a fixed bound narrower than the studies ran.
 
     Returns
     -------
@@ -864,21 +940,48 @@ def ep_status(
                 "ep-cate study measures a fixed size with a declared model, and the curve at a "
                 "declared schedule."
             )
+    if mode == "schedule" and not declared_learner and not measured_rule:
+        reasons.append(
+            "The registered EP studies measure one schedule, 3 + floor(log2(n / 1000)) terms "
+            "per component (3, 4 and 5 at 1,000, 2,000 and 4,000 rows), and this declared "
+            "schedule gives other sizes."
+        )
+    measured_outcomes = EP_MEASURED.get((scale, mode, target), {})
+    if (
+        mode != "cv"
+        and not declared_learner
+        and measured_outcomes
+        and outcome not in measured_outcomes
+    ):
+        (measured_outcome, measured_by), *_ = measured_outcomes.items()
+        reasons.append(
+            f"The registered {measured_by} study measures this configuration on a "
+            f"{measured_outcome} outcome only, and this outcome is {outcome}."
+        )
+    if truncation is not None:
+        reasons.append(truncation)
     if reasons:
         return "experimental", " ".join(reasons)
-    study = EP_MEASURED[(scale, mode, target)]
+    study = EP_MEASURED[(scale, mode, target)][outcome]
     if mode == "fixed":
         claim = (
-            "The registered ep-cate study measures the EP coefficients of a declared model at a "
-            "fixed size, the projection of the CATE onto the model's span; the curve has no "
-            "interval."
+            f"The registered {study} study measures the EP coefficients of a declared model at "
+            f"a fixed size on a {outcome} outcome, the projection of the CATE onto the model's "
+            "span; the curve has no interval."
         )
     else:
         claim = (
             f"The registered {study} study measures the EP curve at a declared sieve schedule "
-            "against the oracle learner of arXiv:2402.01972v2, Theorem 5, whose conditions C1 "
-            "to C6 the user must judge; the curve has no interval."
+            f"on a {outcome} outcome against the oracle learner of arXiv:2402.01972v2, "
+            "Theorem 5, whose conditions C1 to C6 the user must judge; the curve has no interval."
         )
+    claim += (
+        " The studies ran Sieve.default's additive cosines (and Linear at a fixed size) on "
+        "continuous modifiers at 1,000 to 4,000 rows; "
+        "the sieve family, the modifiers, the law and n are not in the key, so another family "
+        "(BSpline, Tensor, Indicators), another law or another n reads supported and rests on "
+        "the theory alone."
+    )
     return "supported", claim
 
 
@@ -1484,6 +1587,7 @@ class EPEstimator:
         self.tmle_kwargs = dict(tmle_kwargs)
         # Kept by this fit's own store; its nuisance TMLE runs as an engine of it.
         self.keep_learners = check_keep_learners(self.tmle_kwargs.pop("keep_learners", False))
+        self.threads_per_fit = check_threads_per_fit(self.tmle_kwargs.get("threads_per_fit"))
         self.effect_modification = effect_modification
         self.size = size
         self.target = target
@@ -1701,6 +1805,8 @@ class EPEstimator:
         return chosen, risks, tuple(seeds), tuple(dict.fromkeys(messages))
 
     @keeps_learners
+    @carries_threads
+    @cost_checked()
     def fit(self, data: CausalData) -> EPFit:
         """Fit the nuisances, choose or read the size, debias and fit the final stage.
 
@@ -1763,7 +1869,7 @@ class EPEstimator:
         PlannedFits
             The record.
         """
-        from .._planned_fits import Count, PlanBuilder, count_learner
+        from .._planned_fits import Count, PlanBuilder, count_learner, point_shapes
         from .._summary._learners import learner_name
         from .tmle import TMLE
 
@@ -1845,8 +1951,9 @@ class EPEstimator:
             curves(data.n, 1),
             upper=why,
         )
-        return builder.build(outer.folds)
+        return builder.build(outer.folds, shape=point_shapes(data), threads=fit_threads(self))
 
+    @nested
     def refit(self, data: CausalData, *, random_state: int | None = None) -> EPFit:
         """Run the whole fit again on ``data``, nuisances and size selection included.
 
@@ -1916,6 +2023,7 @@ class EPEstimator:
             scale=spec.scale,
             mode=self.mode,
             target=self.target,
+            outcome="binary" if str(data.family) == "binomial" else "continuous",
             declared_learner=self.final_learner is not None,
             weighted=bool(data.is_weighted),
             clustered=data.cluster is not None,
@@ -1923,6 +2031,14 @@ class EPEstimator:
             by_arm=bool(self.tmle_kwargs.get("outcome_by_arm", False)),
             arms=int(data.n_arms),
             known_mechanism=divides_by_declaration(data),
+            measured_rule=self.mode != "schedule" or follows_measured_schedule(self.sieve, data.n),
+            truncation=(
+                None
+                if divides_by_declaration(data)
+                else truncation_reason(
+                    [(tuple(fit.nuisance_fit.config.g_bounds), False)], float(data.effective_n)
+                )
+            ),
         )
         stem = (
             "conditional average treatment effect"

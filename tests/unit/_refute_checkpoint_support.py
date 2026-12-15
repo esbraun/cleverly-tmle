@@ -89,11 +89,14 @@ def walk(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         return ("array", value.dtype.str, value.shape, value.tobytes())
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        # A resumed call does not refit the draws it loads, so the warnings those refits
+        # raised are not raised again: ``refit_warnings`` records the call, not the report.
         return (
             type(value).__qualname__,
             tuple(
                 (field.name, walk(getattr(value, field.name)))
                 for field in dataclasses.fields(value)
+                if field.name != "refit_warnings"
             ),
         )
     if isinstance(value, dict):

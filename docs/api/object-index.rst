@@ -78,6 +78,7 @@ categorized API tables.
    cleverly.IncrementalMediation
    cleverly.estimators.MediationTMLE
    cleverly.msm.working_model_means
+   cleverly.msm.continuous_msm_memory
    cleverly.ConditionalContrast
    cleverly.bases.Modifiers
    cleverly.bases.Constant
@@ -182,6 +183,7 @@ categorized API tables.
    cleverly.MethodConfigurationError
    cleverly.NotFittedError
    cleverly.ConvergenceWarning
+   cleverly.CostWarning
    cleverly.InSampleLearnerWarning
    cleverly.MonteCarloWarning
    cleverly.ParameterSpaceWarning
@@ -334,7 +336,10 @@ categorized API tables.
    cleverly.validation.ReplicationFailure
    cleverly.validation.ReplicationCheckpoint
    cleverly.validation.DirectoryCheckpoint
+   cleverly.validation.summarize_replications
    cleverly.validation.score_check
+   cleverly.validation.correction_check
+   cleverly.validation.CorrectionCheck
    cleverly.validation.nuisance_diagnostics
    cleverly.validation.refute
    cleverly.validation.planned_refits

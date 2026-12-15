@@ -442,7 +442,13 @@ class TestACustomFluctuation:
         assert self.GROUP in result.fluctuations
         assert result.fluctuations[self.GROUP].converged
         assert result.psi(self.NAME) == pytest.approx(result.psi("ey1"), abs=1e-8)
-        assert result[self.NAME].std_error == pytest.approx(result["ey1"].std_error, rel=1e-6)
+        # A registered target takes no arm leverage correction (X151-F5); the built-in arm
+        # mean does, so the custom one matches the arm mean's uncorrected error.
+        built_in = result["ey1"]
+        assert result[self.NAME].leverage is None and built_in.leverage is not None
+        assert result[self.NAME].std_error == pytest.approx(
+            built_in.std_error / np.sqrt(built_in.leverage.multiplier), rel=1e-6
+        )
 
     def test_the_new_group_is_grouped_and_resolved_like_any_other(self, registered) -> None:
         assert self.GROUP in groups_for([self.NAME])

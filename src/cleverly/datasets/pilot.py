@@ -32,6 +32,7 @@ import numpy as np
 from .._typing import Backend
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = ["PILOT_OFFER_CHANCES", "make_randomized_pilot", "randomized_pilot_truth"]
 
@@ -152,6 +153,7 @@ def make_randomized_pilot(
     >>> sorted(frame.groupby("high_risk")["chance_offer"].first().round(2))
     [0.2, 0.8]
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     risk, utilization, medication, age = rng.standard_normal((4, n))
     high = (risk > 0.0).astype(float)

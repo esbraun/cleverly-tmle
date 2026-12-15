@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from .._summary import Detail, Summary, SummarySection, count_text, vocabulary
 from .._summary._estimates import estimates_table, plain_support_reason
 from .._summary._setup import _protocol_section
+from ._point_summary import _warning_notes
 
 if TYPE_CHECKING:
     from .mediation import MediationResult
@@ -99,6 +100,7 @@ def mediation_summary(result: MediationResult, detail: Detail) -> Summary:
     """
     header, split = _header(result)
     table, notes = estimates_table(result.estimates, level=1.0 - result.alpha)
+    notes.extend(_warning_notes(result.fit_warnings))
     sections: list[SummarySection] = []
     if detail == "full":
         effect = result.identified_effect

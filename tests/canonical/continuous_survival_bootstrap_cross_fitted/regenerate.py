@@ -1,7 +1,12 @@
 """Regenerate the cross-fitted continuous-survival-bootstrap evidence (X6 part (d)), reported only.
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
-optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
+optionally ``--jobs``, ``--fresh``, ``--shard`` and ``--merge``, and nothing else
+(:mod:`tests.canonical.declared_run`).  ``--shard i/k`` fits every replicate ``r`` with
+``r % k == i - 1`` into its own ``--output``; ``--merge D1 ... Dk`` joins complete shards from one
+commit and resume key and publishes as an unsharded run does
+(:mod:`tests.canonical.primary_shards`).  Each replicate's 500 refits run inside its primary fit,
+and the record has no property cell, so the primary loop is the whole run.
 The record has no comparator, so the run starts no container.  Its law, learners, margins and
 readings are those of the gated in-sample record
 (``tests/canonical/continuous_survival_bootstrap/regenerate.py``); its cell, count and seeds are
@@ -27,7 +32,9 @@ gated, puts the probability that 1,000 fits lose more than 10 at 0.30, an artifa
 under a Jeffreys prior.
 
 Budget.  At the pilot's median 3.46 s per fit on one thread, 1,000 replicates of 501 fits cost
-about 480 CPU-h, local.
+about 480 CPU-h, local.  At its mean (701 s per draw of 201 fits, 1,748 s per replicate of 501)
+they cost 486 CPU-h, so the run splits into eight shards of 125 replicates, each about 16 hours
+on 4 cores (32 replicates per core).
 
 Readings (declared before any run).  Every reading is a diagnostic.  A replication that raises, a
 withheld bootstrap included, is never redrawn; it is published against the bound of 0.01.  No
@@ -35,9 +42,10 @@ cell is re-sized or re-drawn after a reading is seen.
 """
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
-from tests.canonical.declared_run import run
+from tests.canonical.primary_shards import PrimaryShards
 from tests.studies import (
     continuous_survival_bootstrap_cross_fitted,
     continuous_survival_bootstrap_pilot,
@@ -63,19 +71,23 @@ def pilot_refusals() -> list[str]:
     return out
 
 
-def refuse_undeclared() -> None:
+def refuse_undeclared(argv: Sequence[str]) -> None:
     """Refuse a declared run until the committed pilot holds the declared draws."""
-    if any(argument.startswith("--replicates") for argument in sys.argv[1:]):
+    if any(argument.startswith("--replicates") for argument in argv):
         return  # a smoke run
     reasons = pilot_refusals()
     if reasons:
         raise SystemExit("refused: " + "; ".join(reasons))
 
 
+#: The sharded declared run (:mod:`tests.canonical.primary_shards`).
+RUN = PrimaryShards(
+    continuous_survival_bootstrap_cross_fitted,
+    continuous_survival_bootstrap_properties,
+    Path(__file__).resolve().parent,
+    refuse_undeclared,
+)
+
+
 if __name__ == "__main__":
-    refuse_undeclared()
-    run(
-        continuous_survival_bootstrap_cross_fitted,
-        continuous_survival_bootstrap_properties,
-        here=Path(__file__).resolve().parent,
-    )
+    RUN.main(sys.argv[1:])

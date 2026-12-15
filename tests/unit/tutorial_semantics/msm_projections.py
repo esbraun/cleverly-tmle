@@ -255,7 +255,14 @@ def check(namespace: dict[str, Any]) -> None:
             rtol=1e-12,
             atol=1e-12,
         )
-        np.testing.assert_allclose(coefficient.ci, counterpart.ci, rtol=1e-12, atol=1e-12)
+        # X151-F5: the per-schedule intervals take the arm leverage correction and the MSM
+        # coefficients do not yet, so each counterpart's interval contains the coefficient's and
+        # is at most about 10% wider ("slightly wider" in the reading).
+        assert counterpart.ci[0] <= coefficient.ci[0] < coefficient.ci[1] <= counterpart.ci[1]
+        width_ratio = (counterpart.ci[1] - counterpart.ci[0]) / (
+            coefficient.ci[1] - coefficient.ci[0]
+        )
+        assert 1.0 <= width_ratio < 1.1
 
     line = design @ projection
     residual = line - population

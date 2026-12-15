@@ -23,12 +23,18 @@ A third case, opt-in through ``numerical_separation=True``, is a target binary t
 ``1e-4``: a pseudo-outcome carried back from a separated later fit. One such fit from the
 ``boundary-node-ltmle`` pilot is a fixture below. It raises by default and fits with the flag,
 and the flag leaves converging fits bit-identical.
+
+A fourth, opt-in through ``step_halving=True``, is undamped IRLS cycling while the maximum
+exists. The fit that stopped draw 73 of ``deep-ltmle-stack``'s pilot is a stored fixture
+(``glm_fixtures/deep_ltmle_stack_draw73.npz``): it raises by default, reaches the maximum with the
+flag, and the flag leaves converging fits bit-identical.
 """
 
 from __future__ import annotations
 
 import math
 import warnings
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -595,3 +601,58 @@ def test_a_flagged_failure_is_recorded_and_a_default_one_stops_the_run() -> None
         QuasiBinomialGLM(max_iter=2).fit(X, y)
     assert type(default.value) is RuntimeError
     assert not recordable(default.value)
+
+
+# ------------------------------------------------------------------------- step halving
+
+#: The binary last-node fit that stopped draw 73 of ``deep-ltmle-stack``'s pilot: 347 rows, 15
+#: events, the degree-2 basis of four covariates, standardized.
+_CYCLING = Path(__file__).parent / "glm_fixtures" / "deep_ltmle_stack_draw73.npz"
+
+
+def _cycling_fit() -> tuple[np.ndarray, np.ndarray]:
+    stored = np.load(_CYCLING)
+    return stored["X"], stored["y"]
+
+
+def test_a_cycling_fit_raises_by_default() -> None:
+    X, y = _cycling_fit()
+    assert not completely_separated(_with_intercept(X), y, np.ones_like(y))
+    with pytest.raises(RuntimeError, match="did not converge"):
+        QuasiBinomialGLM().fit(X, y)
+
+
+def test_step_halving_reaches_the_maximum_of_a_cycling_fit() -> None:
+    X, y = _cycling_fit()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model = QuasiBinomialGLM(step_halving=True).fit(X, y)
+    # From a zero start undamped IRLS reaches the same maximum, which exists.
+    design = _with_intercept(X)
+    converged, _, expected = fractional_glm._irls(
+        design, y, np.ones_like(y), np.zeros(design.shape[1]), 100, 1e-10
+    )
+    assert converged
+    assert np.max(np.abs(model.coef_[0] - expected[1:])) < 1e-8
+    assert abs(model.intercept_[0] - expected[0]) < 1e-8
+
+
+def test_step_halving_rests_on_the_halving(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation control: a retry that never halves cycles again and raises."""
+    monkeypatch.setattr(fractional_glm, "HALVINGS", 0)
+    X, y = _cycling_fit()
+    with pytest.raises(RuntimeError, match="did not converge"):
+        QuasiBinomialGLM(step_halving=True).fit(X, y)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_the_halving_flag_leaves_a_converging_fit_unchanged(seed: int) -> None:
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(400, 3))
+    y = rng.binomial(1, expit(0.3 + X @ np.array([0.5, -0.4, 0.2]))).astype(float)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        model = QuasiBinomialGLM(step_halving=True).fit(X, y)
+    expected = _previous_fit(X, y)
+    assert np.array_equal(model.intercept_, expected[:1])
+    assert np.array_equal(model.coef_[0], expected[1:])

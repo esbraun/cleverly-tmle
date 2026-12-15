@@ -715,7 +715,7 @@ class OracleLogOdds(BaseEstimator):
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> OracleLogOdds:
         from sklearn.linear_model import LogisticRegression
 
-        self.model_ = LogisticRegression(penalty=None, max_iter=1000).fit(
+        self.model_ = LogisticRegression(C=np.inf, max_iter=1000).fit(
             self._feature(X), np.asarray(y), sample_weight=sample_weight
         )
         self.classes_ = self.model_.classes_

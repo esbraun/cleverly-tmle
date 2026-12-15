@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
@@ -35,7 +36,9 @@ from cleverly.exceptions import (
     MethodConfigurationError,
     RefusalReason,
 )
+from cleverly.inference.results import leverage_scaled
 from cleverly.learners import ParametricMechanism, ParametricOutcome
+from tests.conftest import uncorrected_variance
 from tests.studies import oat_parametric_quadrature as quad
 from tests.studies import oat_per_arm_laws as laws
 
@@ -261,7 +264,8 @@ class TestTheAdmittedFit:
         n = admitted_fit.n
         for j, arm in enumerate(("ey0", "ey1")):
             expected = np.std(curves[:, j], ddof=1) / np.sqrt(n)
-            assert admitted_fit[arm].std_error == pytest.approx(expected, rel=1e-9)
+            std_error = np.sqrt(uncorrected_variance(admitted_fit[arm]))
+            assert std_error == pytest.approx(expected, rel=1e-9)
 
     def test_w6_the_ate_is_the_arm_difference(self, admitted_fit: Any) -> None:
         """W6: the ATE curve is the difference of the arm curves, through every reader."""
@@ -271,9 +275,12 @@ class TestTheAdmittedFit:
         np.testing.assert_allclose(
             ate.influence_curve, ey1.influence_curve - ey0.influence_curve, atol=1e-12
         )
-        cov = admitted_fit.covariance(["ey0", "ey1"])
+        names = ["ey0", "ey1"]
+        # Undo each arm's leverage multiplier (X151-F5), which the ATE does not share.
+        scale = leverage_scaled(np.ones((2, 2)), admitted_fit.estimates, names)
+        cov = admitted_fit.covariance(names) / scale
         sd = np.sqrt(cov[0, 0] + cov[1, 1] - 2.0 * cov[0, 1])
-        assert ate.std_error == pytest.approx(sd, rel=1e-9)
+        assert np.sqrt(uncorrected_variance(ate)) == pytest.approx(sd, rel=1e-9)
         contrast = admitted_fit.contrast(lambda p: p[1] - p[0], ["ey0", "ey1"])
         assert contrast.std_error == pytest.approx(ate.std_error, rel=1e-9)
 
@@ -286,11 +293,16 @@ class TestTheAdmittedFit:
         log_rr = ic1 / p1 - ic0 / p0
         log_or = ic1 / (p1 * (1.0 - p1)) - ic0 / (p0 * (1.0 - p0))
         for name, curve in (("rr", log_rr), ("or", log_or)):
-            se = np.std(curve, ddof=1) / np.sqrt(n)
-            lower, upper = admitted_fit[name].ci
-            point = admitted_fit[name].psi
-            assert np.log(upper / point) == pytest.approx(1.959963984540054 * se, rel=1e-6)
-            assert np.log(point / lower) == pytest.approx(1.959963984540054 * se, rel=1e-6)
+            estimate = admitted_fit[name]
+            # The interval takes the arm leverage multiplier and its t reference (X151-F5).
+            assert estimate.leverage is not None
+            multiplier = estimate.variance / uncorrected_variance(estimate)
+            se = np.std(curve, ddof=1) / np.sqrt(n) * np.sqrt(multiplier)
+            quantile = float(stats.t.ppf(0.975, estimate.effective_df))
+            lower, upper = estimate.ci
+            point = estimate.psi
+            assert np.log(upper / point) == pytest.approx(quantile * se, rel=1e-6)
+            assert np.log(point / lower) == pytest.approx(quantile * se, rel=1e-6)
 
     def test_a_pipeline_fit_keeps_the_generated_design_status(self) -> None:
         from sklearn.pipeline import make_pipeline
@@ -480,7 +492,7 @@ class TestTheOutcomeScale:
         stack = _oat_stack.fitted_stack(result)
         curves = _oat_stack.corrected_curves(stack.problem, stack.theta).curves
         expected = 8.0 * np.std(curves[:, 1] - curves[:, 0], ddof=1) / np.sqrt(result.n)
-        assert result["ate"].std_error == pytest.approx(expected, rel=1e-9)
+        assert np.sqrt(uncorrected_variance(result["ate"])) == pytest.approx(expected, rel=1e-9)
 
 
 class TestRecomputation:
@@ -512,7 +524,9 @@ class TestRecomputation:
             other, _ = estimator.retarget(
                 data, fit.nuisance, estimands=("ate",), g_bounds=(0.2, 0.8)
             )
-        assert same["ate"].std_error == pytest.approx(fit["ate"].std_error, rel=1e-9)
+        # A retarget reports the curve's SE, before the arm leverage multiplier (X151-F5).
+        expected = np.sqrt(uncorrected_variance(fit["ate"]))
+        assert same["ate"].std_error == pytest.approx(expected, rel=1e-9)
         assert other["ate"].inference == "stack_failure_plugin"
 
     def test_a_failed_fit_round_trips(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
@@ -548,4 +562,5 @@ class TestRecomputation:
             fit = estimator.fit(data).single()
             out, _ = estimator.retarget(data, fit.nuisance, estimands=("ate", "ey_obs", "par"))
         assert {estimate.inference for estimate in out.values()} == {"influence_curve"}
-        assert out["ate"].std_error == pytest.approx(fit["ate"].std_error, rel=1e-9)
+        expected = np.sqrt(uncorrected_variance(fit["ate"]))
+        assert out["ate"].std_error == pytest.approx(expected, rel=1e-9)

@@ -398,5 +398,5 @@ def test_the_protocol_names_the_three_decisions() -> None:
 
 
 def test_a_nonpositive_size_is_refused() -> None:
-    with pytest.raises(ValueError, match="n must be positive"):
+    with pytest.raises(ValueError, match="n must be a positive integer"):
         make_recovery_score(0)

@@ -1,7 +1,7 @@
 """The committed interval audits recompute exactly from the committed rows.
 
 ``tests/studies/evidence/interval_audit.py`` reads each audited study's bounded-mean rows under
-the shipped logit interval.  Each audit file stores the keys, the trigger and the shipped
+the normal-reference logit interval.  Each audit file stores the keys, the trigger and the shipped
 verdicts; the committed estimates, standard errors and truths are joined back from the study's
 row files, so an audit record that drifts from its row fails here.  The numbers the roadmap and
 the study pages quote are rebuilt from the same records.  The package's own ``ci`` and
@@ -130,13 +130,13 @@ def _cp_lower(covered: pd.Series) -> float:
 
 
 def test_the_quoted_stratified_numbers() -> None:
-    """`F3-normal-reference`: 0.917 becomes 0.950, and the v2_ey1 cell 0.9208 becomes 0.9496."""
+    """The regenerated package rows and the normal-logit audit both clear the floor."""
     frame = audit.read(audit.record_for("canonical-stratified-tmle"))
     by = audit.coverage(frame, "covered_committed"), audit.coverage(frame, "covered_shipped")
     row, cell = "stratified_binary/ey[1][V=2]", "interval_calibration/v2_ey1__correctly_specified"
-    assert (by[0][row], by[1][row]) == (pytest.approx(0.917), pytest.approx(0.950))
-    assert by[0][cell] == pytest.approx(0.92083, abs=5e-6)
-    assert by[1][cell] == pytest.approx(0.94958, abs=5e-6)
+    assert (by[0][row], by[1][row]) == (pytest.approx(0.956), pytest.approx(0.953))
+    assert by[0][cell] == pytest.approx(0.95333, abs=5e-6)
+    assert by[1][cell] == pytest.approx(0.95042, abs=5e-6)
     shipped = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == row, "covered_shipped"]
     assert _cp_lower(shipped) >= 0.90
     # One sample of the necessity family holds a constant treated cell in stratum 2.
@@ -147,24 +147,25 @@ def test_the_quoted_stratified_numbers() -> None:
 
 
 def test_the_quoted_composite_numbers() -> None:
-    """`composite-high-arm`: 0.9225 becomes 0.926, and its 99% interval still ends below 0.90."""
+    """`composite-high-arm`: both intervals give 0.92625 coverage with a lower limit below 0.90."""
     frame = audit.read(audit.record_for("composite-missing-drtmle"))
     key = "three_arm_mar_outcome_and_treatment/ey[high]"
-    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.9225)
+    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.92625)
     assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(0.92625)
     rows = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == key]
     assert _cp_lower(rows["covered_shipped"]) == pytest.approx(0.8992, abs=5e-5)
 
 
 def test_the_quoted_stratified_drtmle_foldwise_numbers() -> None:
-    """`X8-drtmle-small-stratum`: the fold-wise row's 0.907 becomes 0.919, above its floor."""
+    """`X8-drtmle-small-stratum`: the shipped and normal-logit intervals both pass."""
     frame = audit.read(audit.record_for("stratified-drtmle-foldwise"))
     key = "stratified_both_correct/ey[1][V=2]"
-    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.90725)
-    assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(0.91925)
+    assert audit.coverage(frame, "covered_committed")[key] == pytest.approx(0.93975)
+    assert audit.coverage(frame, "covered_shipped")[key] == pytest.approx(0.92775)
     rows = frame.loc[(frame["scenario"] + "/" + frame["estimand"]) == key]
-    assert _cp_lower(rows["covered_shipped"]) == pytest.approx(0.9075, abs=5e-5)
-    assert _cp_lower(rows["covered_shipped"]) >= 0.90 > _cp_lower(rows["covered_committed"])
+    assert _cp_lower(rows["covered_shipped"]) == pytest.approx(0.9166, abs=5e-5)
+    assert _cp_lower(rows["covered_committed"]) == pytest.approx(0.9294, abs=5e-5)
+    assert _cp_lower(rows["covered_committed"]) > _cp_lower(rows["covered_shipped"]) >= 0.90
     assert (frame["trigger"] != audit.CONSTANT_ARM_CELL).all()
 
 
@@ -196,10 +197,10 @@ def _sample(frame: pd.DataFrame, size: int = 150) -> pd.DataFrame:
 
 
 def test_the_audit_rule_is_the_package_interval(committed: tuple[str, pd.DataFrame]) -> None:
-    """``ci``, coverage and ``wald_test`` of the package agree with the audit on its records.
+    """The package agrees with the audit when using the normal reference.
 
     The audit recomputes its verdicts with :func:`~interval_audit.logit_interval`.  If the
-    package's interval of a bounded mean changed, this is where the two would part.
+    normal-reference interval of a bounded mean changed, this is where the two would part.
     """
     slug, frame = committed
     alpha = audit.record_for(slug).margins.alpha
@@ -277,6 +278,29 @@ def test_the_stratified_scan_reproduces_the_committed_triggers() -> None:
     assert found == {("v2_ate__stratified", 829)}
     assert found <= flagged
     assert audit.stratified_truth_withheld("stratified_binary", 0) == []
+
+
+def test_the_necessity_control_survives_a_constant_arm_cell() -> None:
+    """Replicate 829 holds a constant arm in stratum 2; the control reads the reported SE.
+
+    ``std_error`` raises there (``constant_arm_cell_plugin``), so a control that read it
+    stopped the property run.  The control now takes the positive row's reported standard
+    error, which is the plug-in diagnostic on that row and ``std_error`` on every other.
+    """
+    from tests.studies import stratified_tmle_properties as properties
+
+    (key,) = [
+        key
+        for key in properties._payloads()
+        if key[0][0] == "stratum_targeting_necessity" and key[0][2] == 829
+    ]
+    rows = properties._fit_replication(key, properties._draw(key))
+    by_cell = {row["cell"]: row for row in rows}
+    for label in properties.NECESSITY_LABELS:
+        positive = by_cell[f"{label}__stratified"]
+        control = by_cell[f"{label}__marginal_fluctuation"]
+        assert math.isfinite(control["std_error"])
+        assert control["std_error"] == positive["std_error"]
 
 
 # ------------------------------------------------------------------ the screen
@@ -392,14 +416,16 @@ def test_the_screen_finds_the_flip_that_forced_the_learned_rule_arms_rerun(
     assert mutated["flips"] == mutated["crossings"] == ""
 
 
+# At 7d33cb3871 the point study used identity-normal intervals. Keep only the historical
+# SE, coverage and truth endpoints for ey1 and the positive widened cells. Estimates,
+# truths and the absolute score are unchanged by the X151 variance correction.
+POINT_IDENTITY = IDENTITY_RUN_ROWS.with_name("option-stopping-point-identity.parquet")
+
+
 @pytest.mark.parametrize("slug", ["option-stopping-point", "option-stopping-ltmle"])
 def test_the_screen_margin_reproduces_the_committed_widened_coverage(slug: str) -> None:
-    """On a stopping-rule study the screen's margin is the one each committed interval carried.
-
-    Read on the identity scale, ``estimate +/- (z se + margin)`` reproduces every committed
-    ``covered`` of the bounded groups the screen reads. With the margin dropped, at least one
-    group's coverage moves, so the margin is not zero at the truth.
-    """
+    """Recover every identity-normal coverage flag and show the residual changes coverage."""
+    original = pd.read_parquet(POINT_IDENTITY) if slug == "option-stopping-point" else None
     record = audit.record_for(slug)
     assert audit._stopping_rule_study(record)
     z = float(stats.norm.ppf(1.0 - record.margins.alpha / 2.0))
@@ -408,11 +434,26 @@ def test_the_screen_margin_reproduces_the_committed_widened_coverage(slug: str) 
     for key, group, _ in audit._screen_groups(record, audit.bounded_heads()):
         if key.endswith(audit.WITNESS_SUFFIX):
             continue
+        if original is not None:
+            old = original.loc[original["key"] == key].set_index("replicate")
+            assert old.index.is_unique and len(old) == len(group)
+            old = old.loc[group["replicate"]]
+            if "residual" not in group:
+                group = group.assign(
+                    ci_lower=old["ci_lower"].to_numpy(),
+                    ci_upper=old["ci_upper"].to_numpy(),
+                    std_error=old["std_error"].to_numpy(),
+                )
+            # The residual is in units of the current SE. Recover its level value before
+            # combining it with the original normal half-width.
+            reference = old
+        else:
+            reference = group
         margin = audit._screen_margin(key, group, record.margins.alpha, stopping_rule=True)
         estimate = group["estimate"].to_numpy(dtype=float)
         truth = group["truth"].to_numpy(dtype=float)
-        half = z * group["std_error"].to_numpy(dtype=float)
-        committed = group["covered"].to_numpy(dtype=int)
+        half = z * reference["std_error"].to_numpy(dtype=float)
+        committed = reference["covered"].to_numpy(dtype=int)
         covered = (estimate - half - margin <= truth) & (truth <= estimate + half + margin)
         assert (covered.astype(int) == committed).all(), key
         if (margin > 0).any():
@@ -421,6 +462,45 @@ def test_the_screen_margin_reproduces_the_committed_widened_coverage(slug: str) 
             moved_without |= bool((plain.astype(int) != committed).any())
     assert widened_groups > 0
     assert moved_without
+
+
+def test_regenerated_point_stopping_intervals() -> None:
+    """Check current truth limits and the paired widening on each positive property cell."""
+    record = audit.record_for("option-stopping-point")
+    alpha = record.margins.alpha
+    properties = pd.read_parquet(record.artifacts / "property-replicates.parquet")
+    gains = {}
+    for key, group, kind in audit._screen_groups(record, audit.bounded_heads(), properties):
+        if key.endswith(audit.WITNESS_SUFFIX):
+            continue
+        margin = audit._screen_margin(key, group, alpha, stopping_rule=True)
+        if kind == "truth":
+            covered = group["truth"].between(group["ci_lower"], group["ci_upper"])
+            np.testing.assert_array_equal(covered, group["covered"])
+            if key == "binary/ey1":
+                low, high = audit.logit_interval(
+                    group["estimate"], group["std_error"], alpha=alpha, margin=margin
+                )
+                np.testing.assert_allclose(low, group["ci_lower"], atol=1e-12, rtol=0)
+                np.testing.assert_allclose(high, group["ci_upper"], atol=1e-12, rtol=0)
+            continue
+        # The property rows store neither the MOVER arm intervals nor the skew-t
+        # quantiles. Match the plain read of each fit instead of imposing a normal law.
+        plain_name = key.split("/")[1].removesuffix(audit.WIDENED_SUFFIX) + "__plain"
+        plain = properties.loc[properties["cell"] == plain_name].set_index("replicate")
+        assert plain.index.is_unique and len(plain) == len(group)
+        plain = plain.loc[group["replicate"]]
+        for column in ("truth", "estimate", "std_error", "residual"):
+            np.testing.assert_array_equal(group[column], plain[column])
+        expected_margin = (plain["residual"] * plain["std_error"]).abs()
+        np.testing.assert_array_equal(margin, expected_margin)
+        change = group["covered"].to_numpy() - plain["covered"].to_numpy()
+        assert (change >= 0).all()
+        assert (margin[change > 0] > 0).all()
+        gains[key] = int(change.sum())
+    assert len(gains) == 9
+    assert gains["residual_necessity/ln_ey1__widened"] == 2256
+    assert sum(gains.values()) == 2481
 
 
 def test_the_screen_margin_is_the_package_margin_on_the_logit_scale() -> None:

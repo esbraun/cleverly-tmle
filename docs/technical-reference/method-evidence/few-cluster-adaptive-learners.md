@@ -1,5 +1,9 @@
 # Few-cluster intervals with the default learner library
 
+**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study measures the clustered interval on $t_{J-2}$ ([few clusters](../inference.md#few-clusters))
 when every nuisance is fitted by the default learner library: histogram gradient boosting, a
 random forest and an L1 logistic or lasso regression, stacked by a Super Learner with grouped

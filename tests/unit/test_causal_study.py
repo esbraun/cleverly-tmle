@@ -58,12 +58,7 @@ from cleverly.inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFA
 from cleverly.inference.results import reported_status
 from cleverly.interventions import Incremental, Shift, Stochastic
 from cleverly.longitudinal import LTMLE, LongitudinalData
-from cleverly.longitudinal.estimator import DEFAULT_LTMLE_G_BOUNDS
-from cleverly.methods import (
-    DEFAULT_LONGITUDINAL_G_BOUNDS,
-    SHORTCUTS,
-    SURVIVAL_DRIFT_MAX_ITER,
-)
+from cleverly.methods import SHORTCUTS, SURVIVAL_DRIFT_MAX_ITER
 from cleverly.msm import MSM
 from cleverly.study import (
     _ARM_STATEMENTS,
@@ -134,6 +129,40 @@ def test_the_design_is_immutable_and_requires_an_identification_declaration() ->
         design.outcome = "changed"  # type: ignore[misc]
     with pytest.raises(ValueError, match="non-empty adjustment set"):
         PointTreatment(outcome="Y", treatment="A")
+
+
+def test_a_bare_string_names_one_column_in_every_list_role() -> None:
+    """``tuple("W1")`` would split the name into characters (X147-F7)."""
+    design = PointTreatment(
+        outcome="Y", treatment="A", adjustment="W1", strata="W1", treatment_adjustment="W1"
+    )
+    assert design.adjustment == ("W1",)
+    assert design.strata == ("W1",)
+    assert design.treatment_adjustment == ("W1",)
+    assert cleverly.MediatedTreatment(
+        outcome="Y", treatment="A", mediators="M", adjustment="W1"
+    ).adjustment == ("W1",)
+    assert cleverly.LongitudinalTreatment(
+        outcome="Y", treatment=("A1", "A2"), baseline="W1"
+    ).baseline == ("W1",)
+    assert cleverly.TimeToEvent(
+        time="t", event="e", treatment="A", baseline="W1", grid=(1, 2)
+    ).baseline == ("W1",)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"treatment": 0, "adjustment": ("W1",)},
+        {"treatment": "A", "adjustment": (0, 1)},
+        {"treatment": ("A", 1), "adjustment": ("W1",)},
+    ],
+    ids=["treatment", "adjustment", "vector-treatment"],
+)
+def test_an_integer_column_label_is_refused_with_the_rename(fields: dict[str, Any]) -> None:
+    """A frame built as ``pd.DataFrame(array)`` has integer labels (X147-F5)."""
+    with pytest.raises(DataError, match=r"not strings.*astype\(str\)"):
+        PointTreatment(outcome="Y", **fields)
 
 
 def test_the_study_cannot_be_pointed_at_a_design_it_did_not_prepare() -> None:
@@ -841,6 +870,7 @@ def test_the_attributable_dr_condition_names_the_design_columns() -> None:
     [{}, {"weights": "weight"}, {"cluster": "cluster"}],
     ids=["plain", "weighted", "clustered"],
 )
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_missing_population_interventions_estimate_the_exact_law(design: dict[str, Any]) -> None:
     """The study reaches the engine's joint route; the unweighted fit is the exact law."""
     law = discrete_law_mar.DiscreteLaw()
@@ -1115,11 +1145,14 @@ def test_a_string_contrast_on_a_controlled_direct_effect_is_refused_at_construct
 @pytest.mark.parametrize(
     ("estimand", "reason"),
     [
-        (RegimeMean(regimens=(), horizons=(1, 2)), "one time point"),
-        (RegimeContrast(regimens=(), horizons=(1,)), "one time point"),
+        (RegimeMean(regimens=(0, 1), horizons=(1, 2)), "one time point"),
+        (RegimeContrast(regimens=(0, 1), horizons=(1,)), "one time point"),
         (MSMProjection(MSM.linear(), horizons=(1,)), "one time point"),
         (IncrementalMean(interventions=[Incremental(2.0)], horizons=(1,)), "one time point"),
-        (IncrementalEffect(interventions=[Incremental(2.0)], horizons=(1,)), "one time point"),
+        (
+            IncrementalEffect(interventions=[Incremental(1.0), Incremental(2.0)], horizons=(1,)),
+            "one time point",
+        ),
         (MSMProjection(MSM.linear(), regimens={"always": 1}), "longitudinal regimen cells"),
     ],
 )
@@ -1176,7 +1209,7 @@ def test_a_continuous_dose_refuses_by_axis_and_admits_a_working_model() -> None:
     for refused, fragment, code in (
         (ATE(), "ATE is indexed by treatment arm", RefusalReason.DIFFERENT_ESTIMAND),
         (
-            RegimeMean(regimens=()),
+            RegimeMean(regimens=(0.5,)),
             "sets the continuous dose by a fixed value or a deterministic rule",
             RefusalReason.DIFFERENT_ESTIMAND,
         ),
@@ -1331,7 +1364,7 @@ def test_every_engine_and_the_method_share_one_default_band() -> None:
         assert parameters["n_multiplier"].default == DEFAULT_N_REPLICATES == 10_000
         assert parameters["multiplier_kind"].default == DEFAULT_KIND == "mammen"
         assert parameters["band_scale"].default == DEFAULT_BAND_SCALE == "logit"
-    assert DEFAULT_LONGITUDINAL_G_BOUNDS == DEFAULT_LTMLE_G_BOUNDS
+    assert sequential["g_bounds"].default == "auto"
 
     method = TMLEMethod()
     assert method.inference.n_multiplier == DEFAULT_N_REPLICATES
@@ -1911,3 +1944,129 @@ def test_a_typed_policy_request_refuses_a_risk_ratio_tilt(request_type: str) -> 
 
     with pytest.raises(CapabilityError, match="ey_rr_tilt and ate_rr_tilt"):
         getattr(cleverly, request_type)(policies=(RiskRatioTilt(1.0), RiskRatioTilt(0.25)))
+
+
+def _listing_cases() -> list[Any]:
+    """Designs and questions on which every listed method is previewed (X147-F8)."""
+    from cleverly import LongitudinalTreatment, RegimeContrast, TimeToEvent
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.datasets import make_binary_outcome, make_longitudinal, make_point_survival
+
+    binary, _ = make_binary_outcome(n=300, seed=1)
+    point = cleverly.CausalStudy(
+        binary, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    )
+    panel, _ = make_longitudinal(n=300, seed=11)
+    longitudinal = cleverly.CausalStudy(
+        panel,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=("A1", "A2"),
+            baseline=("W1", "W2"),
+            time_varying=((), ("L2",)),
+            censoring=("C1", "C2"),
+        ),
+    )
+    survival, _ = make_point_survival(n=300, seed=4, n_times=4)
+    time_to_event = cleverly.CausalStudy(
+        survival,
+        design=TimeToEvent(
+            time="time", event="event", treatment="A", baseline=("W1", "W2"), grid=(1, 2, 3, 4)
+        ),
+    )
+    contrast = RegimeContrast({"always": 1, "never": 0}, reference="never")
+    return [
+        pytest.param(point, cleverly.ATE(), id="point-ate"),
+        pytest.param(point, cleverly.RiskRatio(), id="point-rr"),
+        pytest.param(point, cleverly.OddsRatio(), id="point-or"),
+        pytest.param(point, cleverly.CounterfactualMean(), id="point-ey"),
+        pytest.param(
+            point,
+            cleverly.ConditionalContrast(
+                Modifiers(["W1"], domains={"W1": (-4, 4)}), model=Linear(["W1"])
+            ),
+            id="point-conditional-contrast",
+        ),
+        pytest.param(longitudinal, contrast, id="longitudinal-contrast"),
+        pytest.param(
+            time_to_event,
+            RegimeContrast({"arm1": 1, "arm0": 0}, reference="arm0", horizons=(2, 4)),
+            id="time-to-event-contrast",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(("study", "estimand"), _listing_cases())
+def test_every_listed_method_previews_at_its_defaults_or_names_its_setting(
+    study: Any, estimand: Any
+) -> None:
+    """A listed method fits at its defaults, or ``only`` names the setting that fits.
+
+    ``planned_fits`` raises every refusal a fit raises before its first learner, so a
+    listed method whose preview refuses at its defaults, with no ``only`` note, is a
+    listing that offers what the fit refuses (README: ``available_methods`` lists the
+    estimators that can answer the question).
+    """
+    effect = study.identify(estimand)
+    for record in effect.available_methods():
+        if not record.available or record.only is not None:
+            continue
+        effect.planned_fits(record.name)
+
+
+def test_each_only_note_names_a_setting_that_previews() -> None:
+    """The ``only`` notes this listing gives are settings that fit (X147-F8)."""
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.datasets import make_binary_outcome, make_longitudinal
+
+    binary, _ = make_binary_outcome(n=300, seed=1)
+    projection = cleverly.CausalStudy(
+        binary, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    ).identify(
+        cleverly.ConditionalContrast(
+            Modifiers(["W1"], domains={"W1": (-4, 4)}), model=Linear(["W1"])
+        )
+    )
+    (record,) = [m for m in projection.available_methods() if m.name == "collaborative_tmle"]
+    assert record.only == "strategy='oat', oat_design='per_arm'"
+    projection.planned_fits(cleverly.CollaborativeTMLEMethod(strategy="oat", oat_design="per_arm"))
+
+    panel, _ = make_longitudinal(n=300, seed=11)
+    regimes = cleverly.CausalStudy(
+        panel,
+        design=cleverly.LongitudinalTreatment(
+            outcome="Y",
+            treatment=("A1", "A2"),
+            baseline=("W1", "W2"),
+            time_varying=((), ("L2",)),
+            censoring=("C1", "C2"),
+        ),
+    ).identify(cleverly.RegimeContrast({"always": 1, "never": 0}, reference="never"))
+    (record,) = [m for m in regimes.available_methods() if m.name == "parametric_gformula"]
+    assert record.only == "covariate_types= declaring the law of 'L2'"
+    regimes.planned_fits(cleverly.ParametricGFormulaMethod(covariate_types={"L2": "normal"}))
+
+
+@pytest.mark.parametrize("backend", ["polars", "pyarrow"])
+def test_the_listing_and_the_count_come_back_in_the_study_backend(backend: str) -> None:
+    """``to_frame`` returns the backend the study was built from (X147-F9)."""
+    import narwhals as nw
+
+    frame, _ = make_linear_ate(n=200, seed=1)
+    native = nw.from_native(frame, eager_only=True)
+    native = native.to_polars() if backend == "polars" else native.to_arrow()
+    study = cleverly.CausalStudy(
+        native,
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4")),
+    )
+    effect = study.identify(ATE())
+    expected = type(native)
+    assert type(effect.available_methods().to_frame()) is expected
+    plan = effect.planned_fits(
+        outcome_learner=sklearn.linear_model.LinearRegression(),
+        treatment_learner=sklearn.linear_model.LogisticRegression(),
+        random_state=0,
+        q_bounds=(-20.0, 20.0),
+    )
+    assert type(plan.to_frame()) is expected
+    assert type(plan.to_frame(backend="pandas")) is pd.DataFrame

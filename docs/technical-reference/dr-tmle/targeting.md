@@ -148,6 +148,9 @@ the registered DR-TMLE manifest listed `max_iter: 100` as its alternation settin
 ran at a hard-coded 50 that no caller could reach. The value that applied is now on
 `result.repeats[0].fluctuations["mean"].reduction.max_outer`.
 
+A fit that reaches the cap with an equation still unsolved fails `score_check()`, and its
+estimates read experimental with a reason naming the unsolved rows.
+
 Raising the cap changes only the fits that reached it. Measured on the paper law at `n = 3000`
 over 120 draws per nuisance regime, under the package's drawn unstratified ten-fold split, going
 from 50 to 100 left all 336 tolerance exits bit for bit and moved the 24 fits that had hit the cap

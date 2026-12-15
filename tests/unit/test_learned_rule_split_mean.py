@@ -222,22 +222,20 @@ class TestTheJointOperationsReadTheMeanCurve:
     is linear, so each operation reads it as it reads the curve of one split.
     """
 
-    def test_the_covariance_is_the_centred_variance_of_the_mean_curve(self) -> None:
+    def test_the_covariance_is_the_second_moment_of_the_mean_curve(self) -> None:
         repeated = _repeated()
         n = repeated.data.n
         phibar = _phibar()
         (covariance,) = repeated.covariance([support.NAME]).ravel()
-        assert covariance == pytest.approx(float(np.var(phibar, ddof=1) / n), rel=1e-12)
-        # The value with itself: the reported variance n^-2 sum phibar^2, centred.
-        reported = repeated.estimates[support.NAME].variance
-        assert covariance == pytest.approx(
-            (n * reported - float(np.mean(phibar)) ** 2) / (n - 1), rel=1e-12
-        )
+        # The fold-evaluated rule (X148-F7): n^-2 sum phibar^2, the reported variance.
+        assert repeated.estimates[support.NAME].covariance_rule == "fold_evaluated"
+        assert covariance == pytest.approx(float(np.mean(phibar**2) / n), rel=1e-12)
+        assert covariance == pytest.approx(repeated.estimates[support.NAME].variance, rel=1e-12)
         # The same rule as one split, where the operation already ran.
         for fit in _singles():
             curve = fit.estimates[support.NAME].influence_curve
             (single,) = fit.covariance([support.NAME]).ravel()
-            assert single == pytest.approx(float(np.var(curve, ddof=1) / n), rel=1e-12)
+            assert single == pytest.approx(float(np.mean(curve**2) / n), rel=1e-12)
             # Mutation control: one split's curve in place of the mean gives another number.
             assert abs(single - covariance) > 1e-3 * covariance
 
@@ -251,7 +249,7 @@ class TestTheJointOperationsReadTheMeanCurve:
         assert squared.psi == pytest.approx(psi**2, rel=1e-15)
         np.testing.assert_allclose(squared.influence_curve, 2.0 * psi * _phibar(), rtol=1e-13)
         assert squared.variance == pytest.approx(
-            float(np.var(2.0 * psi * _phibar(), ddof=1) / n), rel=1e-12
+            float(np.mean((2.0 * psi * _phibar()) ** 2) / n), rel=1e-12
         )
         assert squared.supplies_inference
 

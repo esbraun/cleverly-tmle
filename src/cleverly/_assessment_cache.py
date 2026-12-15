@@ -85,27 +85,254 @@ def _unpack_cached(value: Any) -> Any:
     return value.materialize() if isinstance(value, _CachedFrame) else value
 
 
-def _normalize(value: Any) -> Any:
-    if isinstance(value, np.ndarray):
-        digest = hashlib.sha256(np.ascontiguousarray(value).view(np.uint8)).hexdigest()
-        return {"array": [list(value.shape), str(value.dtype), digest]}
-    if isinstance(value, np.generic):
+class NoExactKey(TypeError):
+    """An argument has no exact cache key, so its answer is computed and not filed."""
+
+
+def exact_key(value: Any) -> Any:
+    """The exact, JSON-serializable key of an assessment argument.
+
+    Two arguments share a key only when they hold the same content, so a filed answer is
+    returned only to the request it answers (X178-F1).  Arrays, frames and array-likes key by a
+    digest of their values with their shape, dtypes, labels and index; dataclasses and
+    estimators by their type and fields or parameters; functions and classes defined in an
+    importable module by their qualified name.  A function, class or estimator defined in
+    ``__main__`` has no exact key, because a notebook can redefine it under the same name, and
+    a module reloaded in place (autoreload) is not seen.
+
+    Parameters
+    ----------
+    value : Any
+        An argument of an assessment request.
+
+    Returns
+    -------
+    Any
+        Its key: ``None``, a number, a string, a list or a mapping of those.
+
+    Raises
+    ------
+    NoExactKey
+        When ``value`` holds anything with no exact key: a lambda, a local or ``__main__``
+        definition, a masked array, a cycle, or an object of an unrecognized type.
+    """
+    return _exact(value, frozenset())
+
+
+def _qualified(kind: type) -> str:
+    return f"{kind.__module__}.{kind.__qualname__}"
+
+
+def _named(value: Any) -> str:
+    """``module.qualname`` of a function or class that an import reaches again."""
+    module = getattr(value, "__module__", None)
+    qualname = getattr(value, "__qualname__", None)
+    if (
+        not isinstance(module, str)
+        or not isinstance(qualname, str)
+        or module == "__main__"
+        or "<" in qualname
+        or module not in sys.modules
+    ):
+        raise NoExactKey(f"{value!r} has no importable name to key by")
+    return f"{module}.{qualname}"
+
+
+def _generic_key(value: np.generic) -> Any:
+    """A NumPy scalar: a bool, integer, float or string by its Python value, else tagged."""
+    # ``timedelta64`` is an integer subclass, so the time types come first.
+    if isinstance(value, (np.datetime64, np.timedelta64)):
+        return {"scalar": str(value.dtype), "value": int(value.astype(np.int64))}
+    if isinstance(value, (np.bool_, np.integer, np.floating, np.str_)):
         return value.item()
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, Mapping):
+    if isinstance(value, np.complexfloating):
+        return {"scalar": str(value.dtype), "value": [float(value.real), float(value.imag)]}
+    if isinstance(value, np.bytes_):
+        return {"scalar": str(value.dtype), "value": bytes(value).hex()}
+    raise NoExactKey(f"a NumPy {value.dtype} scalar has no exact key")
+
+
+_PANDAS_SCALARS = frozenset({"Timestamp", "Timedelta", "NaTType", "NAType", "Period", "Interval"})
+
+
+def _is_pandas_scalar(value: Any) -> bool:
+    kind = type(value)
+    return kind.__module__.startswith("pandas") and kind.__name__ in _PANDAS_SCALARS
+
+
+def _is_module_attribute(value: Any) -> bool:
+    """Whether ``value`` is the attribute its ``__module__`` and ``__name__`` name."""
+    module = getattr(value, "__module__", None)
+    name = getattr(value, "__name__", None)
+    if not isinstance(module, str) or not isinstance(name, str) or module == "__main__":
+        return False
+    return getattr(sys.modules.get(module), name, None) is value
+
+
+def _array_key(value: np.ndarray, seen: frozenset[int]) -> Any:
+    if isinstance(value, np.ma.MaskedArray):
+        raise NoExactKey("a masked array has no exact key")
+    if value.dtype.hasobject:
+        items = [_exact(item, seen) for item in value.ravel(order="C").tolist()]
+        return {"array": [list(value.shape), str(value.dtype), items]}
+    digest = hashlib.sha256(np.ascontiguousarray(value).view(np.uint8)).hexdigest()
+    return {"array": [list(value.shape), str(value.dtype), digest]}
+
+
+def _pandas_column(column: Any, seen: frozenset[int]) -> Any:
+    key: dict[str, Any] = {"dtype": str(column.dtype)}
+    categories = getattr(getattr(column, "cat", None), "categories", None)
+    if categories is not None:
+        key["categories"] = _exact(categories.to_numpy(), seen)
+        key["ordered"] = bool(column.cat.ordered)
+        key["values"] = _exact(column.cat.codes.to_numpy(), seen)
+    else:
+        key["values"] = _exact(column.to_numpy(), seen)
+    return key
+
+
+def _frame_key(value: Any, seen: frozenset[int]) -> Any:
+    module = type(value).__module__
+    kind = _qualified(type(value))
+    if module.startswith("polars"):
+        if hasattr(value, "columns"):
+            return {
+                "frame": kind,
+                "columns": [str(c) for c in value.columns],
+                "dtypes": [str(d) for d in value.dtypes],
+                "values": [_frame_key(value[c], seen) for c in value.columns],
+            }
         return {
-            str(key): _normalize(item)
-            for key, item in sorted(value.items(), key=lambda x: str(x[0]))
+            "frame": kind,
+            "name": str(value.name),
+            "dtype": str(value.dtype),
+            "values": _exact(value.to_numpy(), seen),
+            # ``to_numpy`` writes a null as NaN, so the mask keeps the two apart.
+            "nulls": _exact(value.is_null().to_numpy(), seen),
         }
-    if isinstance(value, (tuple, list)):
-        return [_normalize(item) for item in value]
+    if hasattr(value, "columns"):  # DataFrame
+        return {
+            "frame": kind,
+            "columns": [_exact(label, seen) for label in value.columns.tolist()],
+            "values": [_pandas_column(value.iloc[:, i], seen) for i in range(value.shape[1])],
+            "index": _frame_key(value.index, seen),
+        }
+    if hasattr(value, "index"):  # Series
+        return {
+            "frame": kind,
+            "name": _exact(value.name, seen),
+            "values": _pandas_column(value, seen),
+            "index": _frame_key(value.index, seen),
+        }
+    # An Index (a MultiIndex keys its tuples through the object branch, and its level names).
+    return {
+        "frame": kind,
+        "names": [_exact(name, seen) for name in value.names],
+        "values": _pandas_column(value, seen),
+    }
+
+
+def _exact(value: Any, seen: frozenset[int]) -> Any:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        # ``bool`` and ``int`` are written apart by JSON; a float keeps its round-trip repr.
+        return value
+    if isinstance(value, np.generic):
+        return _generic_key(value)
+    if _is_pandas_scalar(value):
+        # A pandas scalar's repr is exact: a ``Timestamp`` shows its nanoseconds and zone.
+        return {"pandas scalar": type(value).__qualname__, "value": repr(value)}
+    if id(value) in seen:
+        raise NoExactKey("an argument that contains itself has no exact key")
+    inner = seen | {id(value)}
+    if isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType, types.MethodType)):
+        if isinstance(value, types.MethodType):
+            return {"method": _named(value.__func__), "self": _exact(value.__self__, inner)}
+        return {"named": _named(value)}
+    if isinstance(value, np.ufunc) or _is_module_attribute(value):
+        # ``np.log`` and ``np.mean`` are module attributes that are not plain functions.
+        return {"named": f"{value.__module__}.{value.__name__}"}
     # A fitted object's repr is a rounded one-line summary, so two different results can
-    # share it. Such an object keys by the content its ``_cache_token`` names instead.
+    # share it. Such an object keys by the content its ``_cache_token`` names instead. A
+    # result is also a mapping of its estimates, so this comes before the mapping branch,
+    # which would key it by its estimates alone and drop its method and settings.
     token = getattr(value, "_cache_token", None)
     if callable(token):
-        return {"token": _normalize(token()), "type": type(value).__qualname__}
-    return {"object": repr(value), "type": type(value).__qualname__}
+        return {"token": _exact(token(), inner), "type": type(value).__qualname__}
+    if isinstance(value, np.ndarray):
+        return _array_key(value, inner)
+    module = type(value).__module__
+    if module.startswith("pandas") or module.startswith("polars"):
+        try:
+            return _frame_key(value, inner)
+        except NoExactKey:
+            raise
+        except Exception as error:
+            raise NoExactKey(f"a {type(value).__name__} has no exact key: {error}") from error
+    if isinstance(value, Mapping):
+        if all(isinstance(key, str) for key in value):
+            return {key: _exact(item, inner) for key, item in sorted(value.items())}
+        # Keys that are not all strings key as typed pairs, so ``{1: x}`` and ``{"1": x}`` differ.
+        pairs = [[_exact(key, inner), _exact(item, inner)] for key, item in value.items()]
+        return {"mapping": sorted(pairs, key=lambda pair: json.dumps(pair[0], sort_keys=True))}
+    if isinstance(value, (tuple, list)):
+        return [_exact(item, inner) for item in value]
+    if isinstance(value, (set, frozenset)):
+        items = [_exact(item, inner) for item in value]
+        return {"set": sorted(items, key=lambda item: json.dumps(item, sort_keys=True))}
+    if isinstance(value, Enum):
+        return {"enum": f"{_named(type(value))}.{value.name}"}
+    if is_dataclass(value):
+        _named(type(value))
+        return {
+            "dataclass": _qualified(type(value)),
+            "fields": {f.name: _exact(getattr(value, f.name), inner) for f in fields(value)},
+        }
+    get_params = getattr(value, "get_params", None)
+    if callable(get_params):
+        _named(type(value))
+        try:
+            params = get_params(deep=False)
+        except Exception as error:
+            raise NoExactKey(f"{type(value).__name__}.get_params() failed: {error}") from error
+        return {"estimator": _qualified(type(value)), "params": _exact(params, inner)}
+    if hasattr(value, "__array__"):
+        _named(type(value))
+        return {"arraylike": _qualified(type(value)), "values": _exact(np.asarray(value), inner)}
+    raise NoExactKey(f"an argument of type {type(value).__qualname__} has no exact key")
+
+
+#: The keys the rest of the package reads; an argument with no exact key raises ``NoExactKey``.
+_normalize = exact_key
+
+
+def result_cache_token(result: Any, **settings: Any) -> dict[str, Any]:
+    """The content an assessment cache key reads when a fitted result is an argument.
+
+    A result is a mapping of its estimates, and two fits with different settings or data
+    can share every estimate, so the token also names the method, the fitted data and
+    folds, and any family ``settings`` the caller passes.
+
+    Parameters
+    ----------
+    result : object
+        A fitted result with ``estimates`` and, where the family records one, ``provenance``.
+    **settings : Any
+        Family settings that two fits with the same data can differ in.
+
+    Returns
+    -------
+    dict of str to Any
+        The method, the data and fold digests, the settings and each estimate's token.
+    """
+    provenance = getattr(result, "provenance", None)
+    return {
+        "method": repr(getattr(result, "method", None)),
+        "data": None
+        if provenance is None
+        else [provenance.n, provenance.data_fingerprint, provenance.fold_fingerprint],
+        "settings": settings,
+        "estimates": {name: estimate._cache_token() for name, estimate in result.estimates.items()},
+    }
 
 
 def _cache_key(operation: str, args: Sequence[Any], kwargs: Mapping[str, Any]) -> str:
@@ -172,10 +399,16 @@ def _cached(
 
     ``evictable`` overrides the installed rule for a caller that knows its own answer; ``None``
     asks the rule.  Either way, an answer whose computation marked nondeterministic work in its
-    own code (:mod:`cleverly.utils.random`) is never evictable.
+    own code (:mod:`cleverly.utils.random`) is never evictable.  A request with an argument
+    that has no exact key (:func:`exact_key`) is computed and not filed.
     """
     cache = result.assessment_cache
-    key = _cache_key(operation, args, kwargs)
+    try:
+        key = _cache_key(operation, args, kwargs)
+    except NoExactKey:
+        # No exact key, so no filing: a key built from less than the arguments could hand
+        # this answer to another request (X178-F1).  The answer is computed on every call.
+        return compute()
     if key in cache:
         _touch(cache, key)
         stored = cache[key]
@@ -185,7 +418,56 @@ def _cached(
         allowed = _classify(result, operation, args, kwargs, marks=marks, evictable=evictable)
         stored = _pack_cached(value, _result_backend(result))
         _file(cache, key, stored, evictable=allowed)
-    return stored if _RETAIN_PACKED.get() else _unpack_cached(stored)
+    if _RETAIN_PACKED.get():
+        return stored
+    return _detached(_unpack_cached(stored)) if stored is not None else None
+
+
+def _detached(value: Any) -> Any:
+    """A copy of a filed answer that a caller can edit without changing the filed one.
+
+    A frame is rebuilt from its packed form on every return, so it is already the caller's
+    own.  Any other answer is deep-copied, except the objects the byte count stops at (fitted
+    learners, estimators, data containers and results), which belong to the fit and are
+    shared by reference (X178-F7).
+    """
+    if value is None or isinstance(value, (str, int, float, bool, bytes)) or _is_stop(value):
+        # A fitted result or learner answer is the fit's own object, shared as before.
+        return value
+    memo: dict[int, Any] = {}
+    stack = [value]
+    seen: set[int] = set()
+    while stack:
+        item = stack.pop()
+        if id(item) in seen or isinstance(item, (str, bytes, int, float, bool, type(None))):
+            continue
+        seen.add(id(item))
+        if isinstance(item, np.ndarray):
+            if item.dtype.hasobject:
+                # An object array can hold a fitted learner, which stays shared.
+                stack.extend(item.ravel().tolist())
+            continue
+        if _is_stop(item):
+            memo[id(item)] = item
+            continue
+        # The same objects the byte count visits (:func:`_payload_nbytes`).
+        if isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, (tuple, list, set, frozenset)):
+            stack.extend(item)
+        else:
+            if is_dataclass(item) and not isinstance(item, type):
+                stack.extend(getattr(item, f.name, None) for f in fields(item))
+            state = getattr(item, "__dict__", None)
+            if isinstance(state, dict):
+                stack.extend(state.values())
+            for slot in getattr(type(item), "__slots__", ()) or ():
+                if isinstance(slot, str) and hasattr(item, slot):
+                    stack.append(getattr(item, slot))
+    # The walk follows attributes, not ``__getstate__``: a fitted object reachable only through
+    # custom pickled state would be copied rather than shared.
+    return _copy.deepcopy(value, memo)
 
 
 # ------------------------------------------------------------------------------- budget
@@ -497,7 +779,15 @@ def _is_stop(value: Any) -> bool:
     if "assessment_cache" in getattr(kind, "__dataclass_fields__", {}):
         return True
     module = kind.__module__
+    if module == "cleverly.estimators.ctmle" and kind.__name__ in _CTMLE_RECORDS:
+        # The frozen record a C-TMLE fit keeps in ``extra["ctmle"]``: a report that retains
+        # the selection holds the fit's own record, not a copy of it.
+        return True
     return module.startswith("cleverly.data") and kind.__name__ == "CausalData"
+
+
+#: The selection records of a C-TMLE fit (``result.ctmle_selection``), shared by reference.
+_CTMLE_RECORDS = frozenset({"CTMLESelection", "CTMLEOutcomeAdaptiveFit", "CTMLEDerivativeFit"})
 
 
 def _payload_nbytes(value: Any) -> int:

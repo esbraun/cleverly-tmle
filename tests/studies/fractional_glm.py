@@ -58,6 +58,16 @@ the learner would raise, it continues from its last iterate for up to
 that still fails raises :class:`QuasiBinomialConvergenceError`, which a study harness records as
 a lost replicate. Without the flag the learner raises a plain ``RuntimeError`` as before.
 
+A fourth case, opt-in through ``step_halving=True``, is undamped IRLS cycling: from the
+intercept-only start, Newton's steps alternate between two iterates whose deviances alternate
+(about 108 and 115) while the maximum exists (deviance 101.0, reached from a zero start in nine
+steps). It stopped draw 73 of ``deep-ltmle-stack``'s pilot, a binary last-node target with 15
+events in 347 rows on a degree-2 basis. Where the learner would raise, it restarts from the same
+start with R's ``glm.fit`` step halving (a step that raises the deviance is halved, up to
+:data:`HALVINGS` times) for up to :data:`EXTENDED_ITERATIONS` times ``max_iter`` steps. The
+branch is reached only where the learner raised, so no other fit changes; it is opt-in for the
+same reason as ``numerical_separation``, and only ``deep-ltmle-stack`` opts in.
+
 No committed failure record carries the text the learner raised, so no committed run reached
 the branch that raised in a fit whose error would stop it. No registered study puts this
 learner inside a ``SuperLearner`` library. The long-horizon studies
@@ -153,6 +163,44 @@ def _irls(
     return False, previous, coefficient
 
 
+#: How many times a step may be halved when it raises the deviance, as R's ``glm.fit``.
+HALVINGS = 30
+
+
+def _irls_halved(
+    design: np.ndarray,
+    target: np.ndarray,
+    weights: np.ndarray,
+    coefficient: np.ndarray,
+    steps: int,
+    tol: float,
+) -> tuple[bool, np.ndarray, np.ndarray]:
+    """IRLS with R's step halving: a step that raises the deviance is halved toward the current
+    iterate until it does not, up to :data:`HALVINGS` times.  Converged when a full step moves
+    every coefficient by at most ``tol``."""
+    previous = coefficient
+    current = deviance(target, expit(design @ coefficient), weights)
+    for _ in range(steps):
+        previous = coefficient
+        fitted = expit(design @ coefficient)
+        variance = np.clip(fitted * (1.0 - fitted), 1e-10, None)
+        working = design @ coefficient + (target - fitted) / variance
+        root_weight = np.sqrt(weights * variance)
+        updated = np.linalg.lstsq(design * root_weight[:, None], working * root_weight, rcond=None)[
+            0
+        ]
+        if np.max(np.abs(updated - coefficient)) <= tol:
+            return True, coefficient, updated
+        value = deviance(target, expit(design @ updated), weights)
+        halved = 0
+        while not (np.isfinite(value) and value <= current) and halved < HALVINGS:
+            updated = 0.5 * (updated + coefficient)
+            value = deviance(target, expit(design @ updated), weights)
+            halved += 1
+        coefficient, current = updated, value
+    return False, previous, coefficient
+
+
 class QuasiBinomialSeparationWarning(RuntimeWarning):
     """The coefficients diverged under separation, so the last iterate is kept."""
 
@@ -228,11 +276,17 @@ class QuasiBinomialGLM(BaseEstimator):
     cleverly_learner_family = "parametric"
 
     def __init__(
-        self, *, max_iter: int = 100, tol: float = 1e-10, numerical_separation: bool = False
+        self,
+        *,
+        max_iter: int = 100,
+        tol: float = 1e-10,
+        numerical_separation: bool = False,
+        step_halving: bool = False,
     ) -> None:
         self.max_iter = max_iter
         self.tol = tol
         self.numerical_separation = numerical_separation
+        self.step_halving = step_halving
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> QuasiBinomialGLM:
         matrix = np.asarray(X, dtype=float)
@@ -246,6 +300,7 @@ class QuasiBinomialGLM(BaseEstimator):
         mean = float(np.average(target, weights=weights))
         coefficient = np.zeros(design.shape[1], dtype=float)
         coefficient[0] = math.log(np.clip(mean, 1e-8, 1.0 - 1e-8) / np.clip(1.0 - mean, 1e-8, 1.0))
+        start = coefficient
         converged, previous, coefficient = _irls(
             design, target, weights, coefficient, self.max_iter, self.tol
         )
@@ -269,6 +324,21 @@ class QuasiBinomialGLM(BaseEstimator):
                 steps = EXTENDED_ITERATIONS * self.max_iter
                 converged, previous, coefficient = _irls(
                     design, target, weights, coefficient, steps, self.tol
+                )
+                if not converged:
+                    before = deviance(target, expit(design @ previous), weights)
+                    after = deviance(target, expit(design @ coefficient), weights)
+            if (
+                not converged
+                and not separated
+                and self.step_halving
+                and abs(after - before) / (abs(after) + 0.1) >= DEVIANCE_EPSILON
+            ):
+                # Undamped IRLS can cycle between two iterates whose deviances alternate while
+                # the maximum exists.  Only a fit that would raise reaches here; it restarts
+                # from the same start with R's step halving.
+                converged, previous, coefficient = _irls_halved(
+                    design, target, weights, start, EXTENDED_ITERATIONS * self.max_iter, self.tol
                 )
                 if not converged:
                     before = deviance(target, expit(design @ previous), weights)

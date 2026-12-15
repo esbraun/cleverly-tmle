@@ -716,7 +716,7 @@ class SlowOffset(ClassifierMixin, BaseEstimator):
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> SlowOffset:
         X = np.asarray(X, dtype=float)
-        self.model_ = LogisticRegression(penalty=None, max_iter=5_000).fit(
+        self.model_ = LogisticRegression(C=np.inf, max_iter=5_000).fit(
             self._features(X), y, sample_weight=sample_weight
         )
         self.classes_ = self.model_.classes_
