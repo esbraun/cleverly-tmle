@@ -1690,3 +1690,12 @@ while one pilot fit runs and restores it on exit. The edit is result-neutral: th
 a fit before any computation, so a fit the hook lets through draws the same folds and seeds,
 fits the same cells and runs the same arithmetic it ran before the refusal existed. No cell,
 seed or published byte moved, so a manifest's `study_module_sha256` keeps the bytes that ran.
+
+## The longitudinal calibration driver's `regimens=` keyword (2026-12-15)
+
+`ContinuousLongitudinalTMLE` renamed its `regimes=` keyword to `regimens=` with no alias (X171-F2,
+#1144). `tests/studies/longitudinal_calibration.py` now passes `regimens={"always": 1, "never": 0}`
+where it passed the same mapping as `regimes=`. The edit is result-neutral: the keyword carries the
+same mapping to the same attribute, so a continuous-time cell draws the same folds and seeds and
+fits the same models. No cell, seed or published byte moved, so the manifest's
+`study_module_sha256` keeps the bytes that ran.

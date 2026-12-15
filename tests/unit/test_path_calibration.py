@@ -128,7 +128,7 @@ COX = {
 
 def _continuous(frame: pd.DataFrame, **kwargs: Any) -> Any:
     settings: dict[str, Any] = {
-        "regimes": {"always": 1, "never": 0},
+        "regimens": {"always": 1, "never": 0},
         "reference": "never",
         "cross_fit": True,
         "random_state": 0,

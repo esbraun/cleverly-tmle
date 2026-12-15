@@ -622,7 +622,7 @@ def ct_estimator(cell: Cell, seed: int) -> ContinuousLongitudinalTMLE:
         }
     return ContinuousLongitudinalTMLE(
         list(CT_HORIZONS),
-        regimes={"always": 1, "never": 0},
+        regimens={"always": 1, "never": 0},
         reference="never",
         cross_fit=True,
         n_folds=N_FOLDS,
