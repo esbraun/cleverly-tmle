@@ -120,7 +120,8 @@ it is supposed to apply.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -1703,6 +1704,22 @@ class SuppliedFactors:
     )
 
 
+@contextmanager
+def _naming_fit(model: str) -> Iterator[None]:
+    """Prefix a :class:`DataError` raised in the block with the model it fitted (X166-F6).
+
+    A learner's own refusal, such as a singular ``GLM``, names no node; the estimators that
+    share these fits report which model failed, as the parametric g-formula does.
+    """
+    try:
+        yield
+    except DataError as error:
+        # Keep the inner refusal's reason code and alternative (as the split plan's does).
+        raise DataError.from_refusal(
+            replace(error.refusal, condition=f"{model}: {error.refusal.condition}")
+        ) from error
+
+
 def fit_mechanism(
     data: LongitudinalData,
     plans: Sequence[Plan],
@@ -1866,7 +1883,10 @@ def fit_mechanism(
             treatment_observed.append(np.zeros((data.n, 0)))
             treatment_diagnostics.append(())
         elif tilted_treatment_at(data, time) is not None:
-            with kept_as(nuisance="treatment", node=time, role="treatment_learner"):
+            with (
+                _naming_fit(f"the treatment model at node {time}"),
+                kept_as(nuisance="treatment", node=time, role="treatment_learner"),
+            ):
                 _categorical_node(
                     data,
                     plans,
@@ -1899,6 +1919,7 @@ def fit_mechanism(
             )
         elif data.node_kind(time) == "mixed" and ratio == "density":
             with (
+                _naming_fit(f"the treatment density at node {time}"),
                 phase("mechanism_fit"),
                 kept_as(nuisance="density", node=time, role="treatment_learner"),
             ):
@@ -1929,7 +1950,11 @@ def fit_mechanism(
             for name, component_density in parts.densities.items():
                 densities[(time, name)] = component_density
         elif data.node_kind(time) != "categorical":
-            with phase("mechanism_fit"), kept_as(node=time, role="treatment_learner"):
+            with (
+                _naming_fit(f"the treatment density at node {time}"),
+                phase("mechanism_fit"),
+                kept_as(node=time, role="treatment_learner"),
+            ):
                 density = _continuous_node_ratios(
                     data,
                     plans,
@@ -1959,7 +1984,10 @@ def fit_mechanism(
             treatment_observed.append(observed_matrix)
             treatment_diagnostics.append(())
         else:
-            with kept_as(nuisance="treatment", node=time, role="treatment_learner"):
+            with (
+                _naming_fit(f"the treatment model at node {time}"),
+                kept_as(nuisance="treatment", node=time, role="treatment_learner"),
+            ):
                 _categorical_node(
                     data,
                     plans,
@@ -2011,7 +2039,10 @@ def fit_mechanism(
                 no_censoring_folds[time] = pooled.constant_folds
             censoring_models.append(None)
         else:
-            with kept_as(nuisance="censoring", node=time, role="censoring_learner"):
+            with (
+                _naming_fit(f"the censoring model at node {time}"),
+                kept_as(nuisance="censoring", node=time, role="censoring_learner"),
+            ):
                 factor = _retention_factor(
                     data,
                     plans,
@@ -2050,7 +2081,10 @@ def fit_mechanism(
                 no_competing_folds[time] = pooled_competing.constant_folds
             competing_models.append(None)
         else:
-            with kept_as(nuisance="competing", node=time, role=competing_role):
+            with (
+                _naming_fit(f"the competing-event model at node {time}"),
+                kept_as(nuisance="competing", node=time, role=competing_role),
+            ):
                 factor = _retention_factor(
                     data,
                     plans,
@@ -4106,7 +4140,12 @@ def _fit_node_regression(
         predictions = {name: np.full(data.n, constant) for name in predict_designs}
         diagnostics: list[SuperLearnerDiagnostics] = []
     else:
-        with phase("outcome_learner_fit"), keyed:
+        regression = "outcome" if time == horizon else "pseudo-outcome"
+        with (
+            _naming_fit(f"the {regression} regression of regimen {plan.label!r} at node {time}"),
+            phase("outcome_learner_fit"),
+            keyed,
+        ):
             predictions, diagnostics = cross_fit_predictions(
                 learner,
                 design,

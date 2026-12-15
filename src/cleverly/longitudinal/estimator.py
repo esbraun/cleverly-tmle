@@ -12874,12 +12874,12 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         if "joint_learner" in refused or "joint_initial" in refused:
             raise joint_learner_refusal(type(self).__name__)
         if "node_bounds" in refused:
-            raise MethodConfigurationError.from_refusal(
-                node_bounds_refusal("the sequential g-computation and IPW estimators")
-            )
+            raise MethodConfigurationError.from_refusal(node_bounds_refusal(type(self).__name__))
         named = [name for name in SDR_REFUSED_SETTINGS if name in refused]
         if named:
-            raise MethodConfigurationError.from_refusal(baseline_no_fluctuation_refusal(named[0]))
+            raise MethodConfigurationError.from_refusal(
+                baseline_no_fluctuation_refusal(named[0], type(self).__name__)
+            )
         if msm is not None:
             raise CapabilityError(refusal=BASELINE_MSM_REFUSAL)
         if refused.get("ratio_trim") is not None:

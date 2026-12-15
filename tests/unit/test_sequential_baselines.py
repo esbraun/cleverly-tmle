@@ -893,12 +893,12 @@ def test_an_ipw_node_with_no_event_takes_the_constant_node_status() -> None:
         (
             lambda: SequentialGComputation({"a": 1}, alpha=0.99),
             MethodConfigurationError,
-            "fit no fluctuation",
+            "^SequentialGComputation fits no fluctuation",
         ),
         (
             lambda: SequentialIPW({"a": 1}, max_iter=3),
             MethodConfigurationError,
-            "fit no fluctuation",
+            "^SequentialIPW fits no fluctuation",
         ),
         (
             lambda: SequentialIPW({"a": 1}, outcome_learner=GLM()),
@@ -1047,6 +1047,39 @@ def test_a_diagnostic_mechanism_that_cannot_fit_leaves_the_estimate() -> None:
     assert not any("classifier route" in str(w.message) for w in caught)
     assert np.isfinite(result.psi("ey_regimen[always]"))
     assert result.inference_status == "influence_curve"
+    # X166-F4: the diagnostics of the failed mechanism read nan, and so does the share the
+    # bounds moved: ``nan != nan`` must not count every row as truncated.
+    support = result.diagnostics.support().to_frame()
+    support = support.to_pandas() if hasattr(support, "to_pandas") else support
+    assert support["max_weight"].isna().all()
+    assert support["share_truncated"].isna().all()
+
+
+@pytest.mark.parametrize(
+    ("estimator", "model"),
+    [
+        (SequentialGComputation, r"^the outcome regression of regimen 'always' at node 2: GLM"),
+        (SequentialIPW, r"^the treatment model at node 1: GLM"),
+    ],
+)
+def test_a_singular_node_fit_names_its_model(estimator: Any, model: str) -> None:
+    """X166-F6: more columns than fit rows makes the GLM singular; the error names the model."""
+    frame, columns = _small()
+    frame = frame.iloc[:60].copy()
+    noise = np.random.default_rng(0).normal(size=(len(frame), 120))
+    names = [f"N{index}" for index in range(noise.shape[1])]
+    frame = pd.concat([frame, pd.DataFrame(noise, columns=names, index=frame.index)], axis=1)
+    learners = {"treatment_learner": GLM(), "censoring_learner": GLM()}
+    if estimator is SequentialGComputation:
+        learners["outcome_learner"] = GLM()
+    with (
+        warnings.catch_warnings(),
+        pytest.raises(DataError, match=model),
+    ):
+        warnings.simplefilter("ignore")
+        estimator({"always": 1}, simultaneous=False, **learners).fit(
+            frame, **{**columns, "baseline": ["W", *names]}
+        )
 
 
 def test_a_prediction_through_an_aliased_column_is_refused() -> None:

@@ -1004,7 +1004,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
                     assignment=assignment,
                     max_weight=float(np.max(weights)) if weights.size else float("nan"),
                     effective_n=effective_sample_size(weights, on_degenerate=0.0),
-                    share_truncated=float(np.mean(raw != bounded)) if raw.size else float("nan"),
+                    share_truncated=_share_truncated(raw, bounded),
                     epsilon=(
                         (float("nan"),) * len(epsilon_names)
                         if step is None
@@ -1051,18 +1051,35 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
     )
 
 
+def _share_truncated(raw: FloatArray, bounded: FloatArray) -> float:
+    """The share of rows whose cumulative probability the bounds moved.
+
+    ``nan`` with no row, and when a mechanism that could not fit left a probability ``nan``:
+    ``nan != nan`` would count every such row as truncated (X166-F4).  One non-finite row makes
+    the share ``nan`` on purpose: a fitted mechanism leaves every trained row finite, so a
+    partial ``nan`` means the share is not defined.
+    """
+    if not raw.size or not (np.isfinite(raw).all() and np.isfinite(bounded).all()):
+        return float("nan")
+    return float(np.mean(raw != bounded))
+
+
 def _max_share_truncated(fits: Any) -> float:
     """The largest share of trained rows whose cumulative probability the bounds moved.
 
     The ``share_truncated`` column of :class:`LongitudinalDiagnostics`, read over the fits of
-    one draw.  ``nan`` when no node has a trained row.
+    one draw.  ``nan`` when no node has a trained row or no node's share is defined.
     """
     shares = [
-        float(np.mean(raw != bounded))
+        share
         for fit in fits.values()
         for step in fit.steps
-        if (raw := fit.cumulative_unbounded[:, step.time - 1][step.trained_on]).size
-        and (bounded := fit.cumulative[:, step.time - 1][step.trained_on]).size
+        if not np.isnan(
+            share := _share_truncated(
+                fit.cumulative_unbounded[:, step.time - 1][step.trained_on],
+                fit.cumulative[:, step.time - 1][step.trained_on],
+            )
+        )
     ]
     return max(shares) if shares else float("nan")
 
