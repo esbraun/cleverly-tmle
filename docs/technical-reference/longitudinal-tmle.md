@@ -4520,10 +4520,11 @@ pooled design it is given: the full design, the active-column copy, the weighted
 information, and the alias relation's least squares (the bin indicators always alias one column).
 
 Without the term, the prediction read 0.22 to 0.87 times the peak of one-worker cells. The
-constants come from the same linear program on 79 base and check cells (`glm/allowance.jsonl`:
-2,000 to 20,000 units, two to four nodes, two regimens, one or three folds, 31 to 140 bins, 5 to 17
-design columns, up to four workers). On them the prediction reads 1.35 to 1.80 times the traced
-peak at one worker and 1.14 to 2.16 times the resident rise. The four sealed final cells read 1.38
+constants come from the same linear program on 89 base and check cells (`glm/allowance.jsonl`:
+2,000 to 20,000 units, two to four nodes, two or four regimens, one or three folds, 31 to 140 bins,
+5 to 17 design columns and one check cell at 53, outside the box, up to four workers). On them the
+prediction reads 1.35 to 1.80 times the traced peak at one worker and 1.14 to 2.16 times the
+resident rise. The resident cells with two or four workers read 1.92 to 2.16. The four sealed final cells read 1.38
 to 1.58 traced and 1.30 resident. The largest reading sets `GLM_FACTOR` at 2.0, under the 3.5 the
 refusal states.
 

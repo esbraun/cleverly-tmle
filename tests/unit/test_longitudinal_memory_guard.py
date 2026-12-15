@@ -1174,7 +1174,7 @@ def _glm_one_worker_traced(readings: list[tuple[float, float, dict[str, Any]]]) 
 def test_the_glm_records_hold_every_declared_set() -> None:
     sets = {(cell["set"], cell["kind"]) for cell in _GLM_CELLS}
     assert sets == {(s, k) for s in ("base", "check", "final") for k in ("traced", "rss")}
-    assert len(_GLM_CELLS) == 83
+    assert len(_GLM_CELLS) == 93
     assert sum(cell["set"] == "final" for cell in _GLM_CELLS) == 4
     assert {cell["counts"].estimator for cell in _GLM_CELLS} == {"LTMLE", "SDR"}
     assert all(cell["counts"].glm_density for cell in _GLM_CELLS)

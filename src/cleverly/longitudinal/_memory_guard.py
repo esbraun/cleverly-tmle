@@ -182,7 +182,7 @@ GLM_FACTOR = 2.0
 GLM_RANGE: dict[str, tuple[int, int]] = {
     "n": (2_000, 20_000),
     "T": (2, 4),
-    "plans": (2, 2),
+    "plans": (2, 4),
     "folds": (1, 3),
     "width": (5, 17),
     "bins": (31, 140),
