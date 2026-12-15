@@ -774,7 +774,9 @@ cluster's share of the information vanishes; at a given cluster count its accura
 how unequal the clusters are, not on how many rows each holds. A clustered fit's support key
 holds its cluster imbalance: the largest cluster over the mean cluster, by rows with positive
 weight and by weight mass, each to two decimals, and the largest over the whole fit and each
-baseline stratum. Each clustered row declares the largest imbalance its licensing cells drew,
+baseline stratum.
+
+Each clustered row declares the largest imbalance its licensing cells drew,
 rounded up, and covers a fit only up to it. A row measured on equal clusters covers only equal
 clusters. The two decimals keep a fit of about 200 rows or more with one row dropped in
 cleaning on such a row; a smaller one, such as 40 clusters of 5 with one row dropped (1.01),
