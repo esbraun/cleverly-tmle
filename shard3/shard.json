@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "041cd884e695fef6777cb46475ace373a81328c4",
  "index": 3,
@@ -29,8 +29,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 16670.1,
+   "started": "2026-12-15T18:21:40+00:00"
+  }
+ ],
+ "seconds": 16670.1,
  "shard": "3/3",
  "slug": "longitudinal-calibration",
  "total": 3
