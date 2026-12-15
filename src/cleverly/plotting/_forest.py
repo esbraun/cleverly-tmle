@@ -271,8 +271,9 @@ def forest(
     Raises
     ------
     ValueError
-        When ``labels`` does not match ``items``, when nothing is given, or when ``ax`` is
-        passed for estimates on more than one scale.
+        When ``labels`` does not match ``items``, when nothing is given or the results
+        given hold no estimates, or when ``ax`` is passed for estimates on more than one
+        scale.
     CapabilityError
         When ``truth`` names no drawn row, or is one number for rows that estimate
         different quantities.
@@ -328,6 +329,8 @@ def forest(
     for index, item in enumerate(items):
         found = _expand(item, None if labels is None else labels[index], several)
         rows.extend(dataclasses.replace(row, source=index) for row in found)
+    if not rows:
+        raise ValueError("forest() has nothing to draw: the results given hold no estimates")
     scales = sorted({row.scale for row in rows}, key=_scale_rank)
     if ax is not None and len(scales) > 1:
         raise ValueError(

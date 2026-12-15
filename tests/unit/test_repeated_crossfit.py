@@ -28,7 +28,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.linear_model import LogisticRegression
 
+from cleverly._inference_status import NO_REPEATED_BANDS
 from cleverly._summary import vocabulary
 from cleverly.data.weighting import REPORTED_DRAW
 from cleverly.datasets import make_binary_outcome
@@ -36,6 +38,7 @@ from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError
 from cleverly.inference.cluster import cross_validated_variance, influence_variance
 from cleverly.inference.influence import ParameterEstimate, make_estimate, median_estimates
+from cleverly.inference.results import estimate_covariance, leverage_scaled
 from cleverly.provenance import fingerprint_array
 from cleverly.sensitivity import positivity_report, truncation_curve
 from cleverly.targets import parameter_stem
@@ -47,7 +50,7 @@ from cleverly.validation.nuisance import (
     SPREAD_SINGLE_DRAW,
     SPREAD_UNAVAILABLE_DRAWS,
 )
-from tests.conftest import FAST_KWARGS, fast_tmle
+from tests.conftest import FAST_KWARGS, fast_tmle, uncorrected_variance
 
 COLUMNS: dict[str, Any] = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2", "W3"]}
 
@@ -437,7 +440,8 @@ class TestTheMedianReportStaysCoherent:
         expected = float(
             np.median([report.variance + (report.psi - centre) ** 2 for report in reports])
         )
-        assert repeated["ate"].variance == pytest.approx(expected)
+        # The median rule runs before the arm leverage multiplier (X151-F5).
+        assert uncorrected_variance(repeated["ate"]) == pytest.approx(expected)
 
     def test_the_score_equation_is_still_solved(self, repeated: Any) -> None:
         check = score_check(repeated)
@@ -521,7 +525,7 @@ class TestRepeatedCanonicalCVTMLE:
                     ]
                 )
             )
-            assert estimate.variance == pytest.approx(expected)
+            assert uncorrected_variance(estimate) == pytest.approx(expected)
 
     def test_it_is_not_the_variance_of_the_median_draw_curve(self, canonical: Any) -> None:
         for name, estimate in canonical.estimates.items():
@@ -533,7 +537,10 @@ class TestRepeatedCanonicalCVTMLE:
         assert detail.repeats == REPEATS
         for name, estimate in canonical.estimates.items():
             assert detail.fold_evaluated[name].psi == estimate.psi
-            assert detail.fold_evaluated[name].variance == estimate.variance
+            # The headline takes the arm leverage multiplier (X151-F5); the detail does not.
+            assert detail.fold_evaluated[name].variance == pytest.approx(
+                uncorrected_variance(estimate), rel=1e-12
+            )
 
     def test_the_pooled_report_stitches_the_same_fold_weighted_update(
         self, binary_frame: Any, canonical: Any
@@ -980,9 +987,9 @@ class TestWhatTheResultExposes:
         assert once.summary().table("estimates").rows
 
     def test_the_summary_says_the_report_is_coordinatewise(self, repeated: Any, once: Any) -> None:
-        # ``contrast()`` refuses because a coordinatewise median breaks the identities
-        # between rows.  A reader who subtracts two rows of the printed table performs the
-        # same operation by hand, so the table has to say so.
+        # A coordinatewise median breaks the identities between rows, which is why
+        # ``contrast()`` combines per-draw contrasts.  A reader who subtracts two rows of the
+        # printed table works on the medians by hand, so the table has to say so.
         text = "a difference of two rows need not equal a third"
         assert text in repeated.summary().note("repeated_splits").text
         assert "repeated_splits" not in once.summary().note_codes
@@ -1028,13 +1035,39 @@ class TestRefusedCombinations:
         assert result.n_repeats == 2
         assert result.simultaneous is None
 
-    def test_post_fit_covariance_is_refused(self, repeated: Any) -> None:
-        with pytest.raises(CapabilityError, match="median-combined repeats"):
-            repeated.covariance()
+    def test_an_explicit_band_over_an_expanding_target_refuses_before_any_learner(
+        self, frame: Any
+    ) -> None:
+        # One target that expands into two estimates (``ey`` over the arms) passed a
+        # ``len(estimands)`` guard and was refused at the band only after every repeat had
+        # fit (X150-F3). The learner records each fit, so the refusal must come at zero.
+        fits: list[int] = []
 
-    def test_post_fit_contrasts_are_refused(self, repeated: Any) -> None:
-        with pytest.raises(CapabilityError, match="does not preserve algebraic identities"):
-            repeated.contrast(lambda point: point[0] - point[1], ["ey1", "ey0"])
+        class Counting(LogisticRegression):
+            def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+                fits.append(1)
+                return super().fit(X, y, sample_weight=sample_weight)
+
+        estimator = fast_tmle(
+            repeats=2,
+            simultaneous=True,
+            estimands=["ey"],
+            outcome_learner=Counting(),
+            treatment_learner=Counting(),
+        )
+        with pytest.raises(CapabilityError, match="simultaneous=True is not defined"):
+            estimator.fit(frame, **COLUMNS)
+        assert fits == []
+
+    def test_the_default_skips_the_band_of_a_repeated_fit_and_says_why(self, frame: Any) -> None:
+        # ``simultaneous`` unset asks for a band wherever the fit defines one; the median
+        # rule defines none, so the repeated fit reports pointwise intervals (X150-F3).
+        result = (
+            fast_tmle(repeats=2, simultaneous=None, estimands=["ey"]).fit(frame, **COLUMNS).single()
+        )
+        assert result.n_repeats == 2
+        assert result.simultaneous is None
+        assert NO_REPEATED_BANDS in " ".join(str(result.summary(detail="full")).split())
 
 
 class TestTheSensitivityLayerFollowsTheDraws:
@@ -1197,3 +1230,115 @@ class TestVariantsInheritRepeats:
             )
         assert result["ate"].bootstrap is not None
         assert np.isfinite(result["ate"].bootstrap.std_error)
+
+
+def _difference(point: Any) -> float:
+    return float(point[0] - point[1])
+
+
+def _difference_gradient(point: Any) -> Any:
+    return np.array([1.0, -1.0])
+
+
+class TestJointOperationsReadTheDraws:
+    """``covariance()``, ``contrast()``, ``ratio()`` of a median-combined fit (X148-F7).
+
+    Each reads every draw's own estimates: the matrix rule of Chernozhukov et al. (2018,
+    equation 3.14) for the covariance, and equation 3.13 per draw for a derived value, the
+    median of the per-draw values with the displacement added to each draw's variance.
+    """
+
+    def test_every_draw_keeps_its_estimates(self, repeated: Any) -> None:
+        for repeat in repeated.repeats:
+            assert repeat.estimates is not None
+            assert set(repeated.estimates) <= set(repeat.estimates)
+            assert repeat.estimates["ate"].psi == repeat.psi["ate"]
+        # The projection-only readings stay gated on the projection.
+        assert repeated.se_without_displacement == {}
+
+    def test_the_covariance_is_the_matrix_rule(self, repeated: Any) -> None:
+        names = ["ey1", "ey0"]
+        draws = [repeat.estimates for repeat in repeated.repeats]
+        matrix = repeated.covariance(names)
+        values = np.array([[draw[name].psi for name in names] for draw in draws])
+        offsets = values - np.median(values, axis=0)
+        candidates = [
+            estimate_covariance(draw, names) + np.outer(offset, offset)
+            for draw, offset in zip(draws, offsets, strict=True)
+        ]
+        norms = [float(np.linalg.eigvalsh(candidate)[-1]) for candidate in candidates]
+        # The matrix rule runs before the arm leverage scaling (X151-F5).
+        expected = leverage_scaled(
+            candidates[int(np.argsort(norms, kind="stable")[1])], repeated.estimates, names
+        )
+        np.testing.assert_allclose(matrix, expected, rtol=1e-12)
+        for name in names:
+            # Equal up to rounding: the scaling multiplies by the square root of the
+            # multiplier twice, where the variance takes the multiplier once.
+            assert repeated.covariance([name])[0, 0] == pytest.approx(
+                repeated[name].variance, rel=1e-14
+            )
+        # Mutation control: the rule without the displacement is another matrix.
+        bare = [estimate_covariance(draw, names) for draw in draws]
+        bare_norms = [float(np.linalg.eigvalsh(candidate)[-1]) for candidate in bare]
+        without = leverage_scaled(
+            bare[int(np.argsort(bare_norms, kind="stable")[1])], repeated.estimates, names
+        )
+        assert np.max(np.abs(without - matrix)) > 1e-10
+
+    def test_a_contrast_is_the_median_of_the_draws_contrasts(self, repeated: Any) -> None:
+        draws = [repeat.estimates for repeat in repeated.repeats]
+        derived = repeated.contrast(_difference, ["att", "atc"], gradient=_difference_gradient)
+        per_draw = [draw["att"].psi - draw["atc"].psi for draw in draws]
+        assert derived.psi == pytest.approx(float(np.median(per_draw)), abs=1e-14)
+        variances = [
+            influence_variance(draw["att"].influence_curve - draw["atc"].influence_curve, None)
+            for draw in draws
+        ]
+        middle = float(np.median(per_draw))
+        expected = float(
+            np.median([v + (t - middle) ** 2 for v, t in zip(variances, per_draw, strict=True)])
+        )
+        assert derived.variance == pytest.approx(expected, rel=1e-12)
+        assert derived.bootstrap is None
+        # Mutation controls: the function of the medians, and the rule without displacement
+        # (on this fixture the displacement moves the att - atc median by about 19 %).
+        at_medians = repeated["att"].psi - repeated["atc"].psi
+        assert abs(at_medians - derived.psi) > 1e-12
+        assert abs(float(np.median(variances)) - derived.variance) > 1e-12 * derived.variance
+
+    def test_a_ratio_is_the_median_of_the_draws_ratios(self, repeated: Any) -> None:
+        draws = [repeat.estimates for repeat in repeated.repeats]
+        ratio = repeated.ratio("ey1", "ey0")
+        per_draw = [float(np.log(draw["ey1"].psi / draw["ey0"].psi)) for draw in draws]
+        assert ratio.log_psi == pytest.approx(float(np.median(per_draw)), abs=1e-14)
+        assert ratio.scale == "ratio"
+        assert ratio.bootstrap is None
+
+    def test_the_draws_survive_a_round_trip(self, repeated: Any) -> None:
+        restored = loads(dumps(repeated))
+        np.testing.assert_array_equal(
+            restored.covariance(["ey1", "ey0"]), repeated.covariance(["ey1", "ey0"])
+        )
+
+
+def test_a_continuous_contrast_reads_the_central_draws_curve() -> None:
+    """The skew-widened t of a repeated contrast reads the central draw's derived curve."""
+    from cleverly.datasets import make_linear_ate
+    from cleverly.inference.influence import curve_acceleration, satterthwaite_df
+
+    data = make_linear_ate(n=300, seed=5)[0]
+    fit = (
+        fast_tmle(repeats=REPEATS, estimands=["ey1", "ey0"], q_bounds=(-60.0, 60.0))
+        .fit(data, outcome="Y", treatment="A", covariates=["W1", "W2"])
+        .single()
+    )
+    draws = [repeat.estimates for repeat in fit.repeats]
+    derived = fit.contrast(_difference, ["ey1", "ey0"], gradient=_difference_gradient)
+    per_draw = [draw["ey1"].psi - draw["ey0"].psi for draw in draws]
+    central = draws[int(np.argsort(per_draw, kind="stable")[1])]
+    curve = central["ey1"].influence_curve - central["ey0"].influence_curve
+    rows = curve != 0.0
+    assert derived.outcome_family == "gaussian"
+    assert derived.small_sample_df == pytest.approx(satterthwaite_df(curve, rows=rows), rel=1e-12)
+    assert derived.acceleration == pytest.approx(curve_acceleration(curve, rows=rows), rel=1e-12)

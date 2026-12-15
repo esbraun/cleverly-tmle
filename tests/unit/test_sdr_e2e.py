@@ -365,7 +365,9 @@ def _clustered(k: int | None, n_folds: int) -> Any:
 def test_nineteen_clusters_show_a_labelled_t_interval(n_folds: int) -> None:
     result = _clustered(19, n_folds)
     assert result.config.estimator == "sdr"
-    assert_shows_interval(result, "few_cluster_plugin", 17)
+    # 400 rows in 19 clusters are not equal in size, so the effective count (X151-F1) sits
+    # just below 19 and the t reference just below 17.
+    assert_shows_interval(result, "few_cluster_plugin", 17, df_tolerance=0.1)
 
 
 @pytest.mark.parametrize("n_folds", [1, 5])

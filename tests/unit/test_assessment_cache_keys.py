@@ -47,7 +47,7 @@ def test_two_estimates_with_one_repr_key_apart() -> None:
     assert _key(dataclasses.replace(estimate)) == _key(estimate)
 
 
-def test_a_settings_object_still_keys_by_its_repr() -> None:
+def test_a_settings_object_keys_by_its_fields() -> None:
     config = canonical().config
     assert _key(config) == _key(dataclasses.replace(config))
     assert _key(config) != _key(dataclasses.replace(config, n_folds=config.n_folds + 1))

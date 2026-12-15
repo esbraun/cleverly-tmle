@@ -25,6 +25,7 @@ from .._inference_status import (
     NO_JACKKNIFE_BANDS,
     NO_KNOWN_REGIME_BANDS,
     NO_LOGIT_RANGE_BANDS,
+    NO_REPEATED_BANDS,
     NO_REPLICATE_T_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
@@ -52,6 +53,7 @@ from ..data.treatment_covariates import treatment_mechanism_restriction
 from ..inference.cluster import (
     cluster_sizes,
     cluster_weight_mass,
+    clusters_text,
     fewest_clusters,
     positive_mass_clause,
     unequal_cluster_sizes,
@@ -120,7 +122,7 @@ def base_summary_facts(result: TMLEResult) -> SummaryFacts:
     config = result.config
     outcome_model: str | None = None
     treatment_model: str | None = None
-    if iptw is None and specs is not None:
+    if iptw is None and specs is not None and config.fits_outcome:
         outcome_model = learner_name(specs["outcome"])
     if config.treatment_mechanism == "known":
         treatment_model = vocabulary.KNOWN_MECHANISM
@@ -239,7 +241,8 @@ def _meaning(result: TMLEResult, name: str) -> str:
     axis = getattr(key, "axis", "arm")
     if result.intermediate_value is not None and target in vocabulary.CDE_PROJECTION_MEANINGS:
         return vocabulary.CDE_PROJECTION_MEANINGS[target].format(
-            Z=result.data.intermediate_name or "Z", z=f"{result.intermediate_value:g}"
+            Z=result.data.intermediate_name or "Z",
+            z=result.data.intermediate_label(result.intermediate_value),
         )
     template = vocabulary.ESTIMAND_MEANINGS.get(target or "")
     if template is not None and axis == "arm":
@@ -268,7 +271,7 @@ def _question(result: TMLEResult, facts: SummaryFacts) -> str:
             A=data.treatment_name,
             Y=data.outcome_name,
             Z=data.intermediate_name or "Z",
-            z=f"{result.intermediate_value:g}",
+            z=result.data.intermediate_label(result.intermediate_value),
         )
     if len(result.estimates) == 1:
         (name,) = result.estimates
@@ -277,8 +280,29 @@ def _question(result: TMLEResult, facts: SummaryFacts) -> str:
         phrase = vocabulary.QUESTION_PHRASES.get(target or "")
         if phrase is not None and getattr(key, "axis", "arm") == "arm":
             return _fill(phrase, result, key, target)
-        return _meaning(result, name)
+        meaning = _meaning(result, name)
+        pair = contrasted_arms(result.nuisance, data)
+        return meaning if pair is None else f"{meaning} ({pair[0]} compared with {pair[1]})"
+    pair = contrasted_arms(result.nuisance, data)
+    if pair is not None:
+        return vocabulary.SEVERAL_ROWS_PAIR_QUESTION.format(
+            A=data.treatment_name, Y=data.outcome_name, t=pair[0], r=pair[1]
+        )
     return vocabulary.SEVERAL_ROWS_QUESTION.format(A=data.treatment_name, Y=data.outcome_name)
+
+
+def contrasted_arms(nuisance: Any, data: Any) -> tuple[Any, Any] | None:
+    """The user's labels of a conditional contrast's treated and reference arms, or ``None``.
+
+    A conditional contrast's coefficients are named by basis term only, so the report names
+    the arms in its question: with string labels the default pair (the higher arm against the
+    lower one, in sorted order) is otherwise invisible (X159 minors).
+    """
+    modification = getattr(nuisance, "effect_modification", None)
+    pair = getattr(modification, "pair", None)
+    if pair is None or len(pair) != 2:
+        return None
+    return data.arm_label(pair[0]), data.arm_label(pair[1])
 
 
 def _covariates(result: TMLEResult) -> str | None:
@@ -356,7 +380,9 @@ def _rows_fact(result: TMLEResult) -> str:
 
 def _folds_fact(result: TMLEResult) -> str:
     config = result.config
-    if not config.cross_fit:
+    if not config.cross_fit or config.fits_no_learner:
+        # A fit that ran no learner (the complete-outcome natural-course mean) has no
+        # out-of-fold prediction.
         return "no"
     # The repeated_splits note says how the repeats combine.
     return f"{config.n_folds} folds"
@@ -377,8 +403,10 @@ def _header(
     left.append((vocabulary.METHOD, facts.method))
     if data.cluster is not None:
         # The count the few-cluster rules read: a cluster with zero weight mass adds nothing.
-        clusters = count_text(int(np.unique(data.cluster).size)) + positive_mass_clause(
-            data.cluster, data.weights if data.is_weighted else None
+        clusters = (
+            count_text(int(np.unique(data.cluster).size))
+            + positive_mass_clause(data.cluster, data.weights if data.is_weighted else None)
+            + _effective_clause(data)
         )
         left.append((vocabulary.CLUSTERS, clusters))
         if data.has_strata:
@@ -472,8 +500,21 @@ def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable,
         and result.estimates[name].supplies_inference
     ]
     outside = [name for name in outside if name not in supplemented]
+    # A fit whose band family is a subset of its estimates (the SNMM's levels and contrasts)
+    # leaves out estimates that have intervals (X165-F4).
+    family = [
+        name
+        for name in outside
+        if getattr(result.estimates[name], "node", None) is None
+        and result.estimates[name].supplies_inference
+    ]
+    outside = [name for name in outside if name not in family]
     if outside:
         sentences.append(vocabulary.NOTE_TEXTS["bands_leave_out"].format(names=", ".join(outside)))
+    if family:
+        sentences.append(
+            vocabulary.NOTE_TEXTS["bands_outside_family"].format(names=", ".join(family))
+        )
     if supplemented:
         sentences.append(BOUNDARY_NODE_BAND_NOTE.format(names=", ".join(supplemented)))
     return table, note("simultaneous_bands", " ".join(sentences))
@@ -750,7 +791,8 @@ def _fit_notes(
         elif result.data.case_control is not None:
             text = vocabulary.WEIGHTED_POPULATION_DESIGN["case_control"]
         notes.append(note("weighted_population", text))
-    if result.n_repeats > 1:
+    if result.n_repeats > 1 and not config.fits_no_learner:
+        # A fit that ran no learner splits nothing into folds, so its repeats agree.
         if result.config.parameter_axis != "learned_rule":
             text = "repeated_splits"
         elif getattr(result.estimator, "interventions", ()):
@@ -765,12 +807,16 @@ def _fit_notes(
             )
         )
     if config.cross_fit and config.crossfit.n_folds != config.n_folds:
+        # Replicate strata deal whole PSUs within strata, so the smallest stratum caps the
+        # folds (X151-F9).
+        replicates = getattr(result.data, "replicates", None)
+        within_strata = replicates is not None and replicates.strata is not None
         notes.append(
             note(
                 "folds_reduced",
-                vocabulary.NOTE_TEXTS["folds_reduced"].format(
-                    declared=config.crossfit.n_folds, used=config.n_folds
-                ),
+                vocabulary.NOTE_TEXTS[
+                    "folds_reduced_strata" if within_strata else "folds_reduced"
+                ].format(declared=config.crossfit.n_folds, used=config.n_folds),
             )
         )
     notes.extend(_score_notes(result))
@@ -960,7 +1006,9 @@ def _missing_data_assumptions(result: TMLEResult) -> list[str]:
     if result.intermediate_value is not None:
         lines.extend(
             text.format(
-                **names, Z=data.intermediate_name or "Z", z=f"{result.intermediate_value:g}"
+                **names,
+                Z=data.intermediate_name or "Z",
+                z=result.data.intermediate_label(result.intermediate_value),
             )
             for text in vocabulary.INTERMEDIATE_ASSUMPTIONS
         )
@@ -1036,8 +1084,10 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
         assert data.cluster is not None
         lines.append(
             T_REFERENCE_NOTE.format(
-                clusters=fewest_clusters(
-                    data.cluster, weights=data.weights if data.is_weighted else None
+                clusters=clusters_text(
+                    data.cluster,
+                    weights=data.weights if data.is_weighted else None,
+                    arms=_arms(data),
                 ),
                 stratum=""
                 if data.strata is None
@@ -1142,12 +1192,20 @@ def _band_settings(result: TMLEResult) -> list[str]:
     estimates = result.estimates
     if result.simultaneous is not None or len(estimates) < 2:
         return []
-    if not bool(getattr(result.estimator, "simultaneous", True)):
+    if getattr(result.estimator, "simultaneous", None) is False:
         # Bands were not asked for, so no reason why the fit has none applies.
         return []
     t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
     if not supplies_inference(result.inference_status):
         return [NO_SIMULTANEOUS_BANDS]
+    estimator = result.estimator
+    if (
+        len(result.repeats) > 1
+        and getattr(estimator, "simultaneous", None) is None
+        and getattr(estimator, "learned_rule", None) is None
+        and getattr(estimator, "effect_modification", None) is None
+    ):
+        return [NO_REPEATED_BANDS]
     if t_reference and any(
         getattr(estimate, "replicate", None) is not None for estimate in estimates.values()
     ):
@@ -1290,3 +1348,20 @@ def point_repr(result: TMLEResult) -> str:
     if any(e.support.label == vocabulary.EXPERIMENTAL for _, e in items):
         facts.append(("", vocabulary.EXPERIMENTAL))
     return short_repr(type(result).__name__, facts)
+
+
+def _effective_clause(data: Any) -> str:
+    """``", effective K"`` when the fit's effective cluster count is below its positive-mass one."""
+    from .base import fit_effective_clusters
+
+    effective = fit_effective_clusters(data)
+    if effective.effective >= effective.count:
+        return ""
+    return f", effective {effective.effective:.1f}"
+
+
+def _arms(data: Any) -> Any:
+    """The fit's treatment arm indicators, or ``None`` (:func:`~.base.treatment_arms`)."""
+    from .base import treatment_arms
+
+    return treatment_arms(data) or None

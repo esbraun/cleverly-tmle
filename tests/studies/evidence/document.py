@@ -239,9 +239,16 @@ def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[
     return [lead, "", *_table(AGREEMENT_COLUMNS, rows)]
 
 
-#: X132's studies, ``inverse-weight-calibration`` (Part A) and its longitudinal study (Part B),
-#: and the families their gates read: each writes ``gates.csv`` in the same form.
-_IWC_SLUGS = frozenset({"inverse-weight-calibration", "inverse-weight-calibration-longitudinal"})
+#: X132's studies, ``inverse-weight-calibration`` (Part A), its longitudinal study (Part B) and
+#: its families study (Part C), and the families their gates read: each writes ``gates.csv`` in
+#: the same form.
+_IWC_SLUGS = frozenset(
+    {
+        "inverse-weight-calibration",
+        "inverse-weight-calibration-longitudinal",
+        "inverse-weight-calibration-families",
+    }
+)
 _IWC_FAMILIES = frozenset({"inverse_weight", "balance"})
 
 
@@ -916,10 +923,22 @@ def measured(row: Any) -> str:
         measured = f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}"
         if family == "ice_necessity":
             measured += f", margin {render(float(row.bias_margin))}"
-        return (
+        measured = (
             f"{measured}, coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
+        withheld = getattr(row, "withheld_replicates", None)
+        if family == "shared_target" and withheld is not None and pd.notna(withheld):
+            # ``parametric-gformula``: an ``LTMLE`` cell pools the plug-in intervals of its
+            # withheld replicates into the readings above, so it prints how many withheld and
+            # the coverage of the shown replicates alone, as ``fold_variance_calibration`` does.
+            measured += f"; {int(withheld)} of {int(row.replicates)} replicates withheld"
+            if pd.notna(row.shown_coverage_ci_lower):
+                measured += (
+                    ", shown coverage "
+                    f"{_interval(row.shown_coverage_ci_lower, row.shown_coverage_ci_upper)}"
+                )
+        return measured
     if family == "fold_variance_calibration":
         # ``few-cluster-fold-variance``: a positive or deflated row reads its shown coverage,
         # all-draw coverage and variance-ratio lower end (the positive rule); the IID control
@@ -1378,6 +1397,14 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+    if family == "cumulative_bound_rate":
+        # X164-F5: one arm's plug-in coverage, SE ratio and bias in one cell; the verdict is
+        # read from ``gates.csv``, which compares arms, so the row prints the arm's own numbers.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}, "
+            f"standardized bias {render(float(row.standardized_bias))}"
+        )
     if family == "slow_g_coverage":
         # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
         # published beside it against the rung's limit.
@@ -1556,6 +1583,8 @@ _BIAS_GATED = frozenset(
         "ratio_necessity",
         "rule_necessity",
         "selector_necessity",
+        # ``deep-ltmle-stack`` (X94 part D): the stacked and true-mechanism arms' bias rows.
+        "standardized_bias",
         "stratum_targeting_necessity",
         "survival_recursion_necessity",
         "targeting_necessity",

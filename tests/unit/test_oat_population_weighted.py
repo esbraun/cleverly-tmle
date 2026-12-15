@@ -115,6 +115,17 @@ class TestPW1ExactCurves:
     def test_the_covariance_is_of_the_stacked_rows(self, binary: Any) -> None:
         rows = np.column_stack([binary["ey_obs"].influence_curve, _stacked(binary)[:, 0]])
         expected = np.cov(rows, rowvar=False) / binary.n
+        # Each arm-leveraged estimate's row and column carry the root of its multiplier
+        # (X151-F5), so the diagonal is its stored variance.
+        roots = np.array(
+            [
+                np.sqrt(e.leverage.multiplier)
+                if e.leverage is not None and e.leverage.scales_variance
+                else 1.0
+                for e in (binary["ey_obs"], binary["ey0"])
+            ]
+        )
+        expected = expected * np.outer(roots, roots)
         np.testing.assert_allclose(binary.covariance(["ey_obs", "ey0"]), expected, rtol=1e-10)
 
     def test_mutation_par_from_the_shipped_reference(self, binary: Any) -> None:

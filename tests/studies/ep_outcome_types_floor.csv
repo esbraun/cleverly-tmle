@@ -1,0 +1,11 @@
+law,draws,mean,se
+binary_d3_simple_moderate,200,0.00501947,7.87715e-05
+binary_d3_simple_limited,200,0.00618093,0.000111054
+binary_d3_complex_moderate,200,0.0100203,7.22881e-05
+binary_d3_complex_limited,200,0.010886,9.96326e-05
+nonnegative_d3_simple_moderate,200,0.0118364,0.000299713
+nonnegative_d3_simple_limited,200,0.0170837,0.000453746
+nonnegative_d3_complex_moderate,200,0.0117343,0.000307304
+nonnegative_d3_complex_limited,200,0.0159994,0.000410534
+binary_d20_simple,200,0.0289178,0.000316614
+binary_d20_complex,200,0.0297844,0.000307758

@@ -364,6 +364,7 @@ class TestReporting:
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
         assert "bootstrap_experimental" in summary.note_codes
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_point_row_decides_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An in-sample ``TMLE`` bootstrap is supported by its row, and experimental without it."""
         from cleverly.datasets import make_binary_outcome

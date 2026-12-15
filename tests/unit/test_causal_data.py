@@ -163,10 +163,21 @@ class TestCovariateHandling:
     def test_constant_covariates_are_dropped_with_a_warning(self) -> None:
         frame = _frame()
         frame["const"] = 3.0
-        with pytest.warns(UserWarning, match="constant or duplicated"):
+        with pytest.warns(DataWarning, match="constant or duplicated"):
             data = CausalData.from_frame(frame, outcome="Y", treatment="A")
         assert "const" not in data.covariate_names
         assert data.dropped_covariates == ("const",)
+
+    @pytest.mark.parametrize("constant", ["a", True], ids=["string", "boolean"])
+    def test_a_constant_categorical_is_dropped_as_a_constant_number_is(
+        self, constant: object
+    ) -> None:
+        frame = _frame()
+        frame["const"] = constant
+        with pytest.warns(DataWarning, match="constant or duplicated"):
+            data = CausalData.from_frame(frame, outcome="Y", treatment="A")
+        assert data.dropped_covariates == ("const",)
+        assert not any(name.startswith("const") for name in data.covariate_names)
 
     def test_duplicated_covariates_are_dropped(self) -> None:
         frame = _frame()
@@ -184,8 +195,73 @@ class TestCovariateHandling:
     def test_high_cardinality_categoricals_are_refused(self) -> None:
         frame = _frame(n=200)
         frame["id_like"] = [f"v{i}" for i in range(len(frame))]
-        with pytest.raises(DataError, match="levels; encode it yourself"):
+        with pytest.raises(DataError, match="200 levels") as caught:
             CausalData.from_frame(frame, outcome="Y", treatment="A")
+        # Target encoding reads the outcome; the advice must not suggest it.
+        assert "target" not in str(caught.value)
+
+    @pytest.mark.parametrize(
+        "values",
+        [lambda n: np.arange(n).astype(object), lambda n: np.arange(n).astype(str)],
+        ids=["numbers-as-object", "numbers-as-strings"],
+    )
+    def test_a_number_stored_as_text_is_told_to_become_numeric(self, values) -> None:
+        frame = _frame(n=200)
+        frame["W9"] = values(len(frame))
+        with pytest.raises(DataError, match="convert it to a numeric dtype"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A")
+
+    def test_a_column_mixing_numbers_and_strings_is_refused_by_name(self) -> None:
+        frame = _frame(n=200)
+        frame["W9"] = pd.Series([1, "x"] * 100, dtype=object)
+        with pytest.raises(DataError, match="'W9' holds values of more than one type"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A")
+
+    @pytest.mark.parametrize("backend", ["pandas", "polars", "pandas-category"])
+    def test_the_categorical_encoding_matches_the_level_by_level_one(self, backend) -> None:
+        """Codes from ``searchsorted`` give the indicators ``values == level`` gives."""
+        rng = np.random.default_rng(3)
+        frame = _frame(n=300)
+        frame["C"] = rng.choice(["b", "a", "d", "c"], size=len(frame))
+        expected_levels = ("a", "b", "c", "d")
+        native: object = frame
+        if backend == "polars":
+            native = pl.from_pandas(frame)
+        elif backend == "pandas-category":
+            native = frame.assign(C=frame["C"].astype("category"))
+        data = CausalData.from_frame(native, outcome="Y", treatment="A")
+        encoding = next(item for item in data.encodings if item.column == "C")
+        assert encoding.levels == expected_levels
+        assert encoding.dropped_level == "a"
+        for level in expected_levels[1:]:
+            column = data.covariates[:, data.covariate_names.index(f"C__{level}")]
+            assert np.array_equal(column, (frame["C"] == level).to_numpy(dtype=float))
+
+    def test_a_generated_name_that_meets_a_user_column_is_refused(self) -> None:
+        frame = _frame(n=200)
+        frame["C"] = np.where(np.arange(len(frame)) % 2 == 0, "a", "b")
+        frame["C__b"] = np.linspace(0.0, 1.0, len(frame))
+        with pytest.raises(DataError, match=r"\['C__b'\] occur twice"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A")
+
+    def test_integer_column_labels_are_refused_with_the_rename(self) -> None:
+        frame = _frame(n=200).rename(columns={"W1": 0})
+        with pytest.raises(DataError, match="astype\\(str\\)"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A")
+        with pytest.raises(DataError, match="not strings"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=[0, "W2"])
+
+    def test_a_bare_string_names_one_column_in_every_list_role(self) -> None:
+        frame = _frame(n=200)
+        data = CausalData.from_frame(
+            frame, outcome="Y", treatment="A", covariates="W1", strata="W1"
+        )
+        assert data.covariate_names == ("W1",)
+        assert data.strata_names == ("W1",)
+        restricted = CausalData.from_frame(
+            frame, outcome="Y", treatment="A", covariates=["W1", "W2"], treatment_covariates="W1"
+        )
+        assert restricted.treatment_covariate_names == ("W1",)
 
     def test_requires_at_least_one_covariate(self) -> None:
         frame = _frame()[["A", "Y"]]
@@ -383,6 +459,44 @@ class TestWeightsAndClusters:
     def test_n_clusters_defaults_to_n(self) -> None:
         data = CausalData.from_frame(_frame(), outcome="Y", treatment="A")
         assert data.n_clusters == data.n
+
+
+class TestTextInNumericRoles:
+    """A role read as a number refuses text and categories before the cast (X151-F7).
+
+    Each case's values all parse as numbers, so without the check the fit reads them as
+    numbers silently: that is the mutation the parsable cases catch.
+    """
+
+    @pytest.mark.parametrize("backend", ["pandas", "polars"])
+    @pytest.mark.parametrize("role", ["weights", "outcome", "delta"])
+    def test_a_parsable_text_column_is_refused_by_name(self, role: str, backend: str) -> None:
+        frame = _frame().assign(w="1", d="1")
+        column = {"weights": "w", "outcome": "Y", "delta": "d"}[role]
+        if role == "outcome":
+            frame["Y"] = (frame["Y"] > 0).astype(int).astype(str)
+        native: object = pl.from_pandas(frame) if backend == "polars" else frame
+        options = {"weights": {"weights": "w"}, "outcome": {}, "delta": {"delta": "d"}}[role]
+        with pytest.raises(DataError, match=rf"column '{column}' is read as numbers"):
+            CausalData.from_frame(
+                native, outcome="Y", treatment="A", covariates=["W1", "W2"], **options
+            )
+
+    def test_a_thousands_separator_is_named_not_a_backend_error(self) -> None:
+        frame = _frame().assign(w=lambda f: np.where(f["W1"] > 0, "1,200", "800"))
+        with pytest.raises(DataError, match=r"column 'w'.*thousands separators"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A", weights="w")
+
+    def test_a_category_weight_is_refused(self) -> None:
+        frame = _frame().assign(w=pd.Categorical(["1", "2"] * 100))
+        with pytest.raises(DataError, match="stored as Categorical"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A", weights="w")
+
+    def test_an_object_column_of_numbers_is_still_read(self) -> None:
+        """The check reads the values of an ``object`` column, not its dtype alone."""
+        frame = _frame().assign(w=pd.Series([0.5, 1.5] * 100, dtype=object))
+        data = CausalData.from_frame(frame, outcome="Y", treatment="A", weights="w")
+        assert data.is_weighted
 
 
 class TestReshaping:
@@ -1165,3 +1279,36 @@ class TestMissingTreatment:
         with pytest.raises(DataError, match="'A1' is missing for 1 unit") as caught:
             LongitudinalData.from_frame(frame, baseline=["W"], treatment=["A1"], outcome="Y")
         assert "treatment_delta" not in str(caught.value)
+
+
+class TestIngestionRefusalsNameTheProblem:
+    """Likely inputs refuse with a :class:`DataError` that names the fix (X147-F6)."""
+
+    def test_a_repeated_column_label_is_named(self) -> None:
+        frame = _frame()
+        frame.columns = ["W1", "W1", "A", "Y"]
+        with pytest.raises(DataError, match="repeats a column label"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A")
+
+    def test_a_lazy_frame_is_told_to_collect(self) -> None:
+        with pytest.raises(DataError, match=r"\.collect\(\)"):
+            CausalData.from_frame(pl.from_pandas(_frame()).lazy(), outcome="Y", treatment="A")
+
+    @pytest.mark.parametrize("backend", ["pandas", "polars"])
+    def test_a_yes_no_outcome_is_told_to_be_coded(self, backend: str) -> None:
+        frame = _frame().assign(Y=lambda f: np.where(f["W1"] > 0, "yes", "no"))
+        native: object = pl.from_pandas(frame) if backend == "polars" else frame
+        with pytest.raises(DataError, match=r"column 'Y' is read as numbers.*1/0"):
+            CausalData.from_frame(native, outcome="Y", treatment="A")
+
+    def test_an_outcome_outside_q_bounds_is_a_data_error(self) -> None:
+        from cleverly.utils.bounds import OutcomeScaler
+
+        with pytest.raises(DataError, match="observed outcomes fall outside q_bounds"):
+            OutcomeScaler.from_outcome(np.array([0.0, 2.0]), bounds=(0.0, 1.0))
+
+    def test_an_effective_sample_below_three_names_the_weights(self) -> None:
+        from cleverly.utils.bounds import resolve_g_bounds
+
+        with pytest.raises(DataError, match="effective sample size"):
+            resolve_g_bounds("auto", 1.0)

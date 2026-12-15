@@ -33,12 +33,13 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from cleverly import CollaborativeTMLEMethod
+from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.datasets import instrument_dgp, make_instrument, make_multi_arm
 from cleverly.estimators import CTMLE, TMLE, PropensityArrays, logistic_plugin
 from cleverly.estimators import ctmle as ctmle_module
 from cleverly.estimators.ctmle import _indexed_path
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.learners import _l1_logistic as l1
 from cleverly.learners.crossfit import make_folds
 from tests.conftest import FAST_KWARGS
@@ -532,7 +533,9 @@ def test_an_empty_learners_list_is_the_ordinary_tmle(case: FullCandidateCase) ->
             .single()
         )
         plain = TMLE(**settings).fit(frame, **case.fit).single()
-    assert mine.inference_status == plain.inference_status == "influence_curve"
+    # A sparse arm of the small multi-arm frame reads the sparse-arm status (X151-F5).
+    assert mine.inference_status == plain.inference_status
+    assert plain.inference_status in {"influence_curve", SPARSE_ARM_STATUS}
     for name, estimate in plain.estimates.items():
         assert mine[name].psi == pytest.approx(estimate.psi, abs=1e-12)
         assert mine[name].std_error == pytest.approx(estimate.std_error, abs=1e-12)
@@ -635,8 +638,11 @@ class TestArrays:
         # A nonzero witness: a gap of 1e-3 on one row is enough, at either array.
         matrices[which][7] *= 1.001
         pair = PropensityArrays(full=matrices["full"], cv=matrices["cv"])
-        with pytest.raises(ValueError, match=rf"each row of {which} must sum to 1.*predict_proba"):
+        with pytest.raises(
+            DataError, match=rf"each row of {which} must sum to 1.*predict_proba"
+        ) as error:
             _fit(frame, strategy="learners", treatment_candidates=[pair], selection_split=split)
+        assert error.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
     @pytest.mark.parametrize("scale", [1.0, 1.001])
     def test_three_arm_rows_off_the_simplex_are_refused(self, scale: float) -> None:
@@ -663,7 +669,7 @@ class TestArrays:
         if scale == 1.0:
             assert _fit(frame, **settings).extra["ctmle"].labels[0] == "arrays[0]"
             return
-        with pytest.raises(ValueError, match=r"each row of cv must sum to 1 over the 3 arms"):
+        with pytest.raises(DataError, match=r"each row of cv must sum to 1 over the 3 arms"):
             _fit(frame, **settings)
 
     def test_rows_within_the_tolerance_are_accepted(
@@ -679,8 +685,9 @@ class TestArrays:
 
     def test_a_wrong_shape_names_the_entry(self, frame: Any, split: Any) -> None:
         pair = PropensityArrays(full=np.full(10, 0.5), cv=np.full(500, 0.5))
-        with pytest.raises(ValueError, match=r"PropensityArrays entry 0: full and cv must"):
+        with pytest.raises(DataError, match=r"PropensityArrays entry 0: full and cv must") as error:
             _fit(frame, strategy="learners", treatment_candidates=[pair], selection_split=split)
+        assert error.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
     def test_a_refit_refuses(self, frame: Any, split: Any, arrays: Any) -> None:
         pair, _, _ = arrays

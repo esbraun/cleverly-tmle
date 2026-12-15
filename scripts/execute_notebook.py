@@ -56,6 +56,7 @@ SINGLE_THREAD_ENVIRONMENT = {
     "OMP_NUM_THREADS": "1",
     "OPENBLAS_NUM_THREADS": "1",
     "MKL_NUM_THREADS": "1",
+    "CLEVERLY_THREAD_LIMIT": "1",
 }
 
 
@@ -224,6 +225,40 @@ def validate_execution_environment(*, repository_root: Path) -> None:
         )
 
 
+def _relative_warning_paths(notebook: Any, repository_root: Path) -> None:
+    """Keep checkout paths out of Python warning locations in the published output.
+
+    Only warning headers from the package in this checkout qualify. Keep the file,
+    line number, category, warning text and any source excerpt. A kernel can split
+    one warning across adjacent stderr messages, even in the middle of the path.
+    """
+    location = re.compile(
+        r"^"
+        + re.escape(str(repository_root))
+        + r"[\\/](src[\\/]cleverly[\\/](?:\w+[\\/])*\w+\.py)(?=:\d+: \w*Warning:)",
+        re.MULTILINE,
+    )
+    for cell in notebook["cells"]:
+        outputs = cell.get("outputs", [])
+        start = 0
+        while start < len(outputs):
+            end = start
+            while (
+                end < len(outputs)
+                and outputs[end].get("output_type") == "stream"
+                and outputs[end].get("name") == "stderr"
+            ):
+                end += 1
+            if end > start:
+                text = "".join(output["text"] for output in outputs[start:end])
+                local = location.sub(lambda match: match[1].replace("\\", "/"), text)
+                if local != text:
+                    outputs[start]["text"] = local
+                    del outputs[start + 1 : end]
+                    end = start + 1
+            start = max(end, start + 1)
+
+
 def execute_notebook(notebook: Any, *, timeout: int, repository_root: Path) -> None:
     """Execute every nonblank code cell with skipping and tolerated errors disabled."""
     blank = [
@@ -251,6 +286,7 @@ def execute_notebook(notebook: Any, *, timeout: int, repository_root: Path) -> N
         skip_cells_with_tag=NEVER_SKIP_TAG,
         force_raise_errors=True,
     ).execute(env=kernel_environment())
+    _relative_warning_paths(notebook, repository_root)
 
 
 def write_notebook(notebook: Any, path: Path) -> None:

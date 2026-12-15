@@ -871,6 +871,24 @@ class TestTheOpenedPaths:
             assert estimate.inference == "influence_curve"
             assert estimate.support.label == "experimental"
 
+    def test_repeats_with_a_withheld_interval_report_their_frame_and_summary(self) -> None:
+        """An estimated mechanism withholds each draw's SE; the repeated fit's frame and summary
+        leave the split-spread column empty instead of raising on ``.std_error`` (X159 fuzz)."""
+        frame = law_p(600, LAW_P_SEED)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = (
+                law_p_estimator(cross_fit=True, n_folds=3, repeats=2)
+                .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+                .single()
+            )
+        assert {e.inference for e in result.estimates.values()} == {"reduced_regression_plugin"}
+        assert result.se_without_displacement == {}
+        table = result.to_frame()
+        assert "se_without_displacement" not in table.columns
+        assert len(table) == len(result.estimates)
+        assert "cate_projection" in str(result.summary())
+
     def test_the_bootstrap_reads_the_status_note(self) -> None:
         from cleverly._inference_status import STATUS_RECORDS
         from cleverly.inference.influence import bootstrap_line

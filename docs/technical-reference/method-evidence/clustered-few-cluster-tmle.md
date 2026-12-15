@@ -1,5 +1,9 @@
 # Clustered TMLE intervals on a t reference at few clusters
 
+**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study measures the Student $t$ reference that a clustered fit takes below 40 clusters with
 positive weight mass. An estimate that reads $J$ such clusters uses $J-2$ degrees of freedom, as
 Nugent et al. (2024), Section 2.2, last paragraph, recommend. A fold-evaluated estimate over $V$

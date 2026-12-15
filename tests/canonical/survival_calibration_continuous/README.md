@@ -25,6 +25,6 @@ uv run --extra dev python -m tests.canonical.survival_calibration_continuous.reg
 
 The declarations are in `tests/studies/survival_calibration_continuous.py` and
 `tests/studies/survival_calibration_continuous_properties.py`. The X131 plan (rev 8) fixed them
-before the run; the committed run is the rerun at the fixed engine (`3e63b5b1`). The
+before the run; the committed run is the second rerun, on the windowed fits (`8e4cda89`). The
 reader-facing scope, measurements and limitations are in
 [`docs/technical-reference/method-evidence/survival-calibration-continuous.md`](../../../docs/technical-reference/method-evidence/survival-calibration-continuous.md).

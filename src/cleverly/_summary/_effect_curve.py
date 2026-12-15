@@ -76,7 +76,7 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
     curve = result.model
     scale = "difference (CATE)" if result.scale == "difference" else "log ratio (log CRR)"
     header = [
-        (vocabulary.QUESTION, f"how the effect changes with {', '.join(result.modifiers.columns)}"),
+        (vocabulary.QUESTION, _curve_question(result)),
         (vocabulary.MODIFIERS, _modifier_text(result.modifiers)),
         (vocabulary.CURVE_SCALE, scale),
         (vocabulary.METHOD, "projection TMLE"),
@@ -185,12 +185,28 @@ def _ep_reason_kind(result: Any) -> str:
     return reason_kind(result.status_reason)
 
 
+def _curve_question(result: Any) -> str:
+    """How the effect changes with the modifiers, naming the compared arms when the fit is kept."""
+    from ..estimators._point_summary import contrasted_arms
+
+    question = f"how the effect changes with {', '.join(result.modifiers.columns)}"
+    fit = result.fit
+    nuisance = getattr(fit, "nuisance", None)
+    if nuisance is None:
+        nuisance = getattr(getattr(fit, "nuisance_fit", None), "nuisance", None)
+    data = getattr(fit, "data", None)
+    pair = None if nuisance is None or data is None else contrasted_arms(nuisance, data)
+    if pair is not None:
+        question += f" ({pair[0]} compared with {pair[1]})"
+    return question
+
+
 def _ep_summary(result: Any, *, detail: str) -> Summary:
     """The report of an EP curve: no coefficients with errors, and no interval."""
     sieve = result.sieve
     scale = "difference (CATE)" if result.scale == "difference" else "log ratio (log CRR)"
     header = [
-        (vocabulary.QUESTION, f"how the effect changes with {', '.join(result.modifiers.columns)}"),
+        (vocabulary.QUESTION, _curve_question(result)),
         (vocabulary.MODIFIERS, _modifier_text(result.modifiers)),
         (vocabulary.CURVE_SCALE, scale),
         (vocabulary.METHOD, "EP learner"),

@@ -1,128 +1,34 @@
 {
-  "composite": {
-    "analysis": {
-      "cleverly_commit": "42f4cb5187626bca7493e9fad886e79cf47db5c5",
-      "cleverly_worktree_clean": true
+  "schema_version": 2,
+  "study": "continuous-time survival switched variance",
+  "slug": "continuous-survival-variance",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-continuous-survival-switched",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
-    "artifact_attribution": {
-      "candidate-readings.csv": "analysis",
-      "equivalence.csv": "analysis",
-      "failure-accounting.csv": "analysis",
-      "failures.csv": "analysis",
-      "floors.csv": "analysis",
-      "performance-tests.csv": "analysis",
-      "properties.csv": "baseline",
-      "property-replicates.parquet": "baseline",
-      "replicates.parquet": "composite_rows",
-      "ship-rule.csv": "analysis",
-      "summary.csv": "analysis",
-      "targeting-readings.csv": "analysis",
-      "variance-rows.csv.gz": "analysis"
-    },
-    "baseline": {
-      "commit": "249ed4ce9710435f5010d6ee30b220bd7d507e80",
-      "manifest_sha256": "d731b17b2581de0f15e7e7825a632dcc4ffbffb666f829580bb689e2ec16c92c",
-      "manifest_utf8": "{\n  \"schema_version\": 2,\n  \"study\": \"continuous-time survival switched variance\",\n  \"slug\": \"continuous-survival-variance\",\n  \"generated_with\": {\n    \"subject\": {\n      \"implementation\": \"cleverly-continuous-survival-switched\",\n      \"cleverly_version\": \"0.2.6\",\n      \"cleverly_commit\": \"4a9504a7dd9156a9b466f3f2f1028a398a7b4e15\",\n      \"cleverly_worktree_clean\": true,\n      \"python\": \"3.13.18\",\n      \"numpy\": \"2.5.3\",\n      \"scipy\": \"1.18.1\",\n      \"pandas\": \"3.0.5\",\n      \"scikit_learn\": \"1.9.1\",\n      \"joblib\": \"1.6.0\",\n      \"dependency_lock_sha256\": \"dc4d209215f641284445c1b2642b7c95dfd71ab53a0b20da0301929970aac1fe\"\n    },\n    \"reference\": null\n  },\n  \"configuration\": {\n    \"replicates\": 6000,\n    \"n\": 1000,\n    \"scenario_n\": {\n      \"v3_half_n\": 500\n    },\n    \"seed\": 2026611461,\n    \"resampling_seed\": 2026611462,\n    \"publication_policy\": \"gated\",\n    \"failure_bound\": {\n      \"cleverly-continuous-survival-switched\": 0.01\n    },\n    \"scenarios\": {\n      \"v1_rare_cause2\": [\n        \"cif_regimen[treated, cause1 @ t=1.29]\",\n        \"cif_regimen[treated, cause1 @ t=2.69]\",\n        \"cif_regimen[treated, cause2 @ t=1.29]\",\n        \"cif_regimen[treated, cause2 @ t=2.69]\",\n        \"cif_regimen[control, cause1 @ t=1.29]\",\n        \"cif_regimen[control, cause1 @ t=2.69]\",\n        \"cif_regimen[control, cause2 @ t=1.29]\",\n        \"cif_regimen[control, cause2 @ t=2.69]\",\n        \"ate_regimen[treated vs control, cause1 @ t=1.29]\",\n        \"ate_regimen[treated vs control, cause1 @ t=2.69]\",\n        \"ate_regimen[treated vs control, cause2 @ t=1.29]\",\n        \"ate_regimen[treated vs control, cause2 @ t=2.69]\"\n      ],\n      \"v2_heavy_weights\": [\n        \"cif_regimen[treated, cause1 @ t=1.12]\",\n        \"cif_regimen[treated, cause1 @ t=2.32]\",\n        \"cif_regimen[treated, cause2 @ t=1.12]\",\n        \"cif_regimen[treated, cause2 @ t=2.32]\",\n        \"cif_regimen[control, cause1 @ t=1.12]\",\n        \"cif_regimen[control, cause1 @ t=2.32]\",\n        \"cif_regimen[control, cause2 @ t=1.12]\",\n        \"cif_regimen[control, cause2 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause1 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause1 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause2 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause2 @ t=2.32]\"\n      ],\n      \"v3_half_n\": [\n        \"cif_regimen[treated, cause1 @ t=1.12]\",\n        \"cif_regimen[treated, cause1 @ t=2.32]\",\n        \"cif_regimen[treated, cause2 @ t=1.12]\",\n        \"cif_regimen[treated, cause2 @ t=2.32]\",\n        \"cif_regimen[control, cause1 @ t=1.12]\",\n        \"cif_regimen[control, cause1 @ t=2.32]\",\n        \"cif_regimen[control, cause2 @ t=1.12]\",\n        \"cif_regimen[control, cause2 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause1 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause1 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause2 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause2 @ t=2.32]\"\n      ],\n      \"v4_in_sample\": [\n        \"cif_regimen[treated, cause1 @ t=1.12]\",\n        \"cif_regimen[treated, cause1 @ t=2.32]\",\n        \"cif_regimen[treated, cause2 @ t=1.12]\",\n        \"cif_regimen[treated, cause2 @ t=2.32]\",\n        \"cif_regimen[control, cause1 @ t=1.12]\",\n        \"cif_regimen[control, cause1 @ t=2.32]\",\n        \"cif_regimen[control, cause2 @ t=1.12]\",\n        \"cif_regimen[control, cause2 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause1 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause1 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause2 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause2 @ t=2.32]\"\n      ],\n      \"v7_quadratic\": [\n        \"cif_regimen[treated, cause1 @ t=1.12]\",\n        \"cif_regimen[treated, cause1 @ t=2.32]\",\n        \"cif_regimen[treated, cause2 @ t=1.12]\",\n        \"cif_regimen[treated, cause2 @ t=2.32]\",\n        \"cif_regimen[control, cause1 @ t=1.12]\",\n        \"cif_regimen[control, cause1 @ t=2.32]\",\n        \"cif_regimen[control, cause2 @ t=1.12]\",\n        \"cif_regimen[control, cause2 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause1 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause1 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause2 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause2 @ t=2.32]\"\n      ]\n    },\n    \"construction\": \"Rytgaard and van der Laan (2024) one-step TMLE, both arms tilted; variance='switched' (IC raised to PV where variance_rel_sd > 0.125)\",\n    \"laws\": {\n      \"v1_rare_cause2\": \"rare_cause2\",\n      \"v2_heavy_weights\": \"heavy_weights\",\n      \"v3_half_n\": \"base\",\n      \"v4_in_sample\": \"base\",\n      \"v7_quadratic\": \"quadratic\"\n    },\n    \"times\": {\n      \"v1_rare_cause2\": [\n        0.52,\n        1.29,\n        2.69\n      ],\n      \"v2_heavy_weights\": [\n        0.46,\n        1.12,\n        2.32\n      ],\n      \"v3_half_n\": [\n        0.46,\n        1.12,\n        2.32\n      ],\n      \"v4_in_sample\": [\n        0.46,\n        1.12,\n        2.32\n      ],\n      \"v7_quadratic\": [\n        0.46,\n        1.12,\n        2.32\n      ]\n    },\n    \"quadratic\": 0.3,\n    \"n_folds\": 10,\n    \"learner_folds\": 5,\n    \"learners\": \"cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)\",\n    \"sizes\": {\n      \"v1_rare_cause2\": 1000,\n      \"v2_heavy_weights\": 1000,\n      \"v3_half_n\": 500,\n      \"v4_in_sample\": 1000,\n      \"v7_quadratic\": 1000\n    },\n    \"variance_method\": \"switched (influence curve raised to predictable variation)\",\n    \"property_failure_bound\": 0.01,\n    \"margins\": {\n      \"confidence_level\": 0.99,\n      \"alpha\": 0.05,\n      \"bootstrap_replicates\": 10000,\n      \"standardized_bias_margin\": 0.2,\n      \"coverage_floor\": 0.9,\n      \"over_coverage_ceiling\": 0.99,\n      \"se_ratio_sanity_band\": [\n        0.8,\n        1.2\n      ],\n      \"calibration_se_ratio_band\": [\n        0.93,\n        1.07\n      ],\n      \"calibration_coverage_band\": [\n        0.92,\n        0.98\n      ],\n      \"type_i_margin\": 0.05,\n      \"paired_difference_margin_sd\": 0.15,\n      \"rmse_ratio_noninferiority_margin\": 1.1,\n      \"coverage_difference_noninferiority_margin\": -0.025,\n      \"calibration_excess_noninferiority_margin\": 0.05\n    }\n  },\n  \"study_module_sha256\": {\n    \"tests/studies/continuous_survival_variance.py\": \"21fc45078742035f98a81dfb9a55a003e3d804d8260f3eb5d1ff27a878d81471\",\n    \"tests/studies/continuous_survival_variance_law.py\": \"e64a78acd8e2a86deb12b5d4e33e6dd840e2f3547510e62b0a31fb139ea3002f\",\n    \"tests/studies/continuous_survival_variance_properties.py\": \"7fba1c6244746827e4cea1e56b022c4144dffa6cc754e7cb0f537bc7a423c04e\",\n    \"tests/studies/continuous_survival_variance_readings.py\": \"7cc451ece81861dc54bf4462af8420146b98d2ba6d209298b51ec1ecbfeccfec\",\n    \"tests/studies/continuous_survival.py\": \"39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e\",\n    \"tests/studies/continuous_survival_law.py\": \"7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418\",\n    \"tests/studies/evidence/properties.py\": \"c290ba1046338aeed9f5c44ba307ab0a495afa0592496c906c4bbbd09c148cea\",\n    \"tests/studies/evidence/property_verdicts.py\": \"60b2a28b37b0271f1b6afa27eb2c82c0d76972c3788c9c3ca22265d51bf6001d\",\n    \"tests/studies/evidence/inference.py\": \"a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d\",\n    \"tests/studies/evidence/performance.py\": \"b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b\",\n    \"tests/studies/evidence/schema.py\": \"049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6\",\n    \"tests/studies/evidence/seeds.py\": \"6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5\",\n    \"tests/studies/stratified_incremental_msm_properties.py\": \"628403ef4caf95d465f20c8d44e510a405eaa95ab66db9a8478aa6bba42482d6\",\n    \"tests/studies/canonical_stratified_incremental_msm.py\": \"c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04\",\n    \"tests/studies/stratified_alternating_law.py\": \"06dd359ac9b20bbbedad07080baeca51b5d35f4940a9e3bb750e54c86620f276\",\n    \"tests/studies/stratified_law.py\": \"0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828\",\n    \"tests/studies/point_study_helpers.py\": \"f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd\",\n    \"tests/discrete_law.py\": \"71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af\"\n  },\n  \"reference_sha256\": {},\n  \"sha256\": {\n    \"replicates.parquet\": \"5d124da4ea40f18212fac85c50c36a1c0e1a596fbc42d163b92c99645ad33b22\",\n    \"summary.csv\": \"8ca76b6393a313019878ca9213a184ded37cde8e7e955c6df4c36e1911b08a08\",\n    \"equivalence.csv\": \"83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67\",\n    \"performance-tests.csv\": \"bed45978327e54f8d82c1945bdd7b9abdf82e81434b8f4aec14aecae7dccb15f\",\n    \"property-replicates.parquet\": \"dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8\",\n    \"properties.csv\": \"f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a\",\n    \"targeting-readings.csv\": \"934b81cff1c3a58283bf59a3f3d13126f0b1ddcf7d0dc21ce2f1ee989c793c31\",\n    \"variance-rows.csv.gz\": \"aaa639e271d57b4890614bd78203cf654c4f71e83fcbd6752d9dcfda1888b1e7\",\n    \"candidate-readings.csv\": \"675bd710718712d33eea00cad93293bf43667d4fe054bea3f370e69482e7e1f5\",\n    \"ship-rule.csv\": \"cd75a9b03696d6f93674e1f789ce162be35c0dcb010166c38a68ac8b00e79c95\",\n    \"floors.csv\": \"f3f92b337e1439efd4bc91bab6f995e1e8a5cd573537cf9464c9757ac7af219e\",\n    \"failures.csv\": \"364224ed42e262bc196d059fce33b23de973eb6d27c11270ef2ec181ed6f9af0\",\n    \"failure-accounting.csv\": \"739c1de89f8a26bff3541d32f6726cf24c1de9b66a6ead4435fe5fbadcb57ad8\"\n  }\n}\n"
-    },
-    "carried_rows_sha256": "13e9ae889f2f64c974a5fe87e83c1b4234cd2907d4d0e132bdce3c02c44ce984",
-    "operation_plan": {
-      "path": "tests/canonical/underflow-rerun-plan.json",
-      "sha256": "f91db11a452cdb78bee0d960aae6efabec76bc4b10609477a43b13421c6e031c"
-    },
-    "replacement": {
-      "keys": [
-        [
-          "v3_half_n",
-          4272
-        ]
-      ],
-      "producers": {
-        "bootstrap": {
-          "cleverly_worktree_clean": true,
-          "commit": "6e4c3ee061036ce6a7fd6832f343e116cf47b8ad",
-          "joblib": "1.6.0",
-          "numpy": "2.5.4",
-          "pandas": "3.1.1",
-          "python": "3.13.14",
-          "required_commit": "5947e94d4d7c6c99aaf75ebc282d7a07509eb090",
-          "scikit-learn": "1.9.1",
-          "scipy": "1.18.1",
-          "threads": {
-            "MKL_NUM_THREADS": "1",
-            "NUMEXPR_NUM_THREADS": "1",
-            "OMP_NUM_THREADS": "1",
-            "OPENBLAS_NUM_THREADS": "1",
-            "VECLIB_MAXIMUM_THREADS": "1"
-          }
-        },
-        "primary": {
-          "cleverly_worktree_clean": false,
-          "commit": "04f068f2eba4a8195ee28eb7c59569c59240f4ae",
-          "numpy": "2.5.5",
-          "pandas": "3.1.2",
-          "python": "3.13.14",
-          "scikit-learn": "1.9.1",
-          "scipy": "1.18.1",
-          "worktree_note": "the fits ran at 04f068f2e with this rerun module uncommitted: tests/studies/continuous_survival_underflow_rerun.py did not exist at that commit; its fit path calls each study's own draw and fit, and the library source at 04f068f2e equals the head's"
-        }
-      },
-      "reason": "the underflow refusal narrowed to the received arm by the unit's own time (X131); the replaced keys were recorded failures of that refusal",
-      "record": {
-        "path": "tests/studies/continuous_survival_underflow_rerun.json",
-        "sha256": "eeb206d2a986b5ca2387f3f1cc3caf29686edb0cadc3c3ee1ead6194bc33c70f"
-      },
-      "replay_tolerance": 1e-09,
-      "witness_misses": []
-    }
+    "reference": null
   },
   "configuration": {
-    "construction": "Rytgaard and van der Laan (2024) one-step TMLE, both arms tilted; variance='switched' (IC raised to PV where variance_rel_sd > 0.125)",
-    "failure_bound": {
-      "cleverly-continuous-survival-switched": 0.01
-    },
-    "laws": {
-      "v1_rare_cause2": "rare_cause2",
-      "v2_heavy_weights": "heavy_weights",
-      "v3_half_n": "base",
-      "v4_in_sample": "base",
-      "v7_quadratic": "quadratic"
-    },
-    "learner_folds": 5,
-    "learners": "cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)",
-    "margins": {
-      "alpha": 0.05,
-      "bootstrap_replicates": 10000,
-      "calibration_coverage_band": [
-        0.92,
-        0.98
-      ],
-      "calibration_excess_noninferiority_margin": 0.05,
-      "calibration_se_ratio_band": [
-        0.93,
-        1.07
-      ],
-      "confidence_level": 0.99,
-      "coverage_difference_noninferiority_margin": -0.025,
-      "coverage_floor": 0.9,
-      "over_coverage_ceiling": 0.99,
-      "paired_difference_margin_sd": 0.15,
-      "rmse_ratio_noninferiority_margin": 1.1,
-      "se_ratio_sanity_band": [
-        0.8,
-        1.2
-      ],
-      "standardized_bias_margin": 0.2,
-      "type_i_margin": 0.05
-    },
-    "n": 1000,
-    "n_folds": 10,
-    "property_failure_bound": 0.01,
-    "publication_policy": "gated",
-    "quadratic": 0.3,
     "replicates": 6000,
-    "resampling_seed": 2026611462,
+    "n": 1000,
     "scenario_n": {
       "v3_half_n": 500
+    },
+    "seed": 2026611461,
+    "resampling_seed": 2026611462,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-continuous-survival-switched": 0.01
     },
     "scenarios": {
       "v1_rare_cause2": [
@@ -196,13 +102,13 @@
         "ate_regimen[treated vs control, cause2 @ t=2.32]"
       ]
     },
-    "seed": 2026611461,
-    "sizes": {
-      "v1_rare_cause2": 1000,
-      "v2_heavy_weights": 1000,
-      "v3_half_n": 500,
-      "v4_in_sample": 1000,
-      "v7_quadratic": 1000
+    "construction": "Rytgaard and van der Laan (2024) one-step TMLE, both arms tilted; variance='switched' (IC raised to PV where variance_rel_sd > 0.125)",
+    "laws": {
+      "v1_rare_cause2": "rare_cause2",
+      "v2_heavy_weights": "heavy_weights",
+      "v3_half_n": "base",
+      "v4_in_sample": "base",
+      "v7_quadratic": "quadratic"
     },
     "times": {
       "v1_rare_cause2": [
@@ -231,62 +137,79 @@
         2.32
       ]
     },
-    "variance_method": "switched (influence curve raised to predictable variation)"
-  },
-  "generated_with": {
-    "reference": null,
-    "subject": {
-      "cleverly_commit": "4a9504a7dd9156a9b466f3f2f1028a398a7b4e15",
-      "cleverly_version": "0.2.6",
-      "cleverly_worktree_clean": true,
-      "dependency_lock_sha256": "dc4d209215f641284445c1b2642b7c95dfd71ab53a0b20da0301929970aac1fe",
-      "implementation": "cleverly-continuous-survival-switched",
-      "joblib": "1.6.0",
-      "numpy": "2.5.3",
-      "pandas": "3.0.5",
-      "python": "3.13.18",
-      "scikit_learn": "1.9.1",
-      "scipy": "1.18.1"
+    "quadratic": 0.3,
+    "n_folds": 10,
+    "learner_folds": 5,
+    "learners": "cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)",
+    "sizes": {
+      "v1_rare_cause2": 1000,
+      "v2_heavy_weights": 1000,
+      "v3_half_n": 500,
+      "v4_in_sample": 1000,
+      "v7_quadratic": 1000
+    },
+    "variance_method": "switched (influence curve raised to predictable variation)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.2,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
     }
   },
-  "generation_mode": "targeted_underflow_rerun",
-  "reference_sha256": {},
-  "schema_version": 2,
-  "sha256": {
-    "candidate-readings.csv": "c23e7a57e8efddb3e6939a087afe97650a4632357936df97ac315e7e4330adab",
-    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "failure-accounting.csv": "890625c0c0284f3158a067f3d88218ea49f81ca2b96ff01bcd6ffc76e9b165aa",
-    "failures.csv": "14fd41d1d3ee83de0c2912fd1430119aaa72a2d961f18bf1b0437be19fd6f68d",
-    "floors.csv": "caecb63965037e76003f5d8ba0c6e4e43abdbb7701fe786233ea24a5bdb74a5b",
-    "performance-tests.csv": "ca0985461a7ede311508effe98a7bc8d347f8ac58866adf1d1f7dca601fd8838",
-    "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
-    "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
-    "replicates.parquet": "e4e996b363bdc32aeec1903bfe86149727fe67c018ae66f543d8b7d0f54464f9",
-    "ship-rule.csv": "cd75a9b03696d6f93674e1f789ce162be35c0dcb010166c38a68ac8b00e79c95",
-    "summary.csv": "27f6ed11dc74efa84443c43a9f845d205ca9fb38f75bcfb8bb503e8a8ecb8023",
-    "targeting-readings.csv": "c6fdf95a9fa66564d30328ca3d858bcba4752973d6415520706086d7e6548573",
-    "variance-rows.csv.gz": "b8277f0aa37a60a633b152420a086b4923a1ef2904b494f918e9fc8ca0d2cb19"
-  },
-  "slug": "continuous-survival-variance",
-  "study": "continuous-time survival switched variance",
   "study_module_sha256": {
-    "tests/discrete_law.py": "71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af",
-    "tests/studies/canonical_stratified_incremental_msm.py": "c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04",
-    "tests/studies/continuous_survival.py": "39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e",
-    "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
     "tests/studies/continuous_survival_variance.py": "21fc45078742035f98a81dfb9a55a003e3d804d8260f3eb5d1ff27a878d81471",
     "tests/studies/continuous_survival_variance_law.py": "e64a78acd8e2a86deb12b5d4e33e6dd840e2f3547510e62b0a31fb139ea3002f",
     "tests/studies/continuous_survival_variance_properties.py": "7fba1c6244746827e4cea1e56b022c4144dffa6cc754e7cb0f537bc7a423c04e",
     "tests/studies/continuous_survival_variance_readings.py": "7cc451ece81861dc54bf4462af8420146b98d2ba6d209298b51ec1ecbfeccfec",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/continuous_survival.py": "39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e",
+    "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "c290ba1046338aeed9f5c44ba307ab0a495afa0592496c906c4bbbd09c148cea",
-    "tests/studies/evidence/property_verdicts.py": "60b2a28b37b0271f1b6afa27eb2c82c0d76972c3788c9c3ca22265d51bf6001d",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/studies/stratified_incremental_msm_properties.py": "1e3890eea046c2f2013ef8706e5893c76a5af9c6bce177dff3c15570faeffaea",
+    "tests/studies/canonical_stratified_incremental_msm.py": "b6ec6c2745bd75be81c0058a3741c85a5d9f8b286a5e3a0a89a4168f750c0d33",
     "tests/studies/stratified_alternating_law.py": "06dd359ac9b20bbbedad07080baeca51b5d35f4940a9e3bb750e54c86620f276",
-    "tests/studies/stratified_incremental_msm_properties.py": "628403ef4caf95d465f20c8d44e510a405eaa95ab66db9a8478aa6bba42482d6",
-    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828"
+    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/discrete_law.py": "60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "0c1e96a97be86fbb9f3fabc409a191b004e80a07f7538fd24d156a762edf1dca",
+    "summary.csv": "ef96d112c69329709b3636624f7e859965ef70df58fdd0a77a1c3b11c3a94e27",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "9731332c2515951327c2dfe21167e268283cd4ab43b511570bf46dec239476ac",
+    "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
+    "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
+    "targeting-readings.csv": "b57b1ad6fb682e504ed0c808fc9cf91f2f93329ac424663c7cd23a56c26f216b",
+    "variance-rows.csv.gz": "2022bd7846397b868ab5ed753387a5b09406b9ba9c8c00f66d18d41a420cee5c",
+    "candidate-readings.csv": "24baeb2b8e972055a1be53ffacf4eb814f4a8dcaa875c401b3923693768dc711",
+    "ship-rule.csv": "c1d5862926c5ea538950c4ee7391321bc2448579769f1755f839c703b9a6bb41",
+    "floors.csv": "aed326d19294d99e2ab5cac91a0cc87d91d7aac5c250aa34e328a442b7166b0f",
+    "failures.csv": "14fd41d1d3ee83de0c2912fd1430119aaa72a2d961f18bf1b0437be19fd6f68d",
+    "failure-accounting.csv": "2f07b0caa21fd7c6a8bd821ad4f12ce712421050d7c970ed249565fd07ec1de1"
   }
 }

@@ -487,6 +487,9 @@ class TestAKnownMechanism:
     def test_at_the_touching_pair_the_score_and_the_interval_are_the_clipped_mechanisms(
         self, touching: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # The sweep corrects each arm at the leverage counts of its bound (X151-F5); the fit at
+        # that bound carries the multiplier.
+        fresh = _touching_fit(g_bounds=(0.1, 0.9))
         spy = _Spy(monkeypatch)
         frame = _uncached(touching, bounds=[0.1]).set_index("estimand")
         tol = touching.estimator.tol
@@ -504,8 +507,10 @@ class TestAKnownMechanism:
             curve = curve / weights.mean()
             name = f"ey{int(item.spec.owner)}"
             assert frame.loc[name, "psi"] == pytest.approx(psi, abs=1e-12, rel=0)
+            leverage = fresh[name].leverage
+            multiplier = 1.0 if leverage is None else leverage.multiplier
             assert frame.loc[name, "std_err"] == pytest.approx(
-                float(np.sqrt(np.var(curve, ddof=1) / n)), abs=1e-10, rel=0
+                float(np.sqrt(multiplier * np.var(curve, ddof=1) / n)), abs=1e-10, rel=0
             )
             # The mutation: the same rounds with the clip left out of the tilt.
             raw = _raw_path(item.mechanism_initial, rounds)

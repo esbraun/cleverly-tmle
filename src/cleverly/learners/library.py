@@ -19,7 +19,7 @@ from sklearn.ensemble import (
     RandomForestClassifier,
     RandomForestRegressor,
 )
-from sklearn.linear_model import LassoCV, LogisticRegression, LogisticRegressionCV
+from sklearn.linear_model import LassoCV
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -27,6 +27,7 @@ from sklearn.preprocessing import StandardScaler
 from .._typing import Learner
 from ..exceptions import MethodConfigurationError
 from ._fitting import Task, _nested
+from ._sklearn_logistic import logistic_regression, logistic_regression_cv
 
 __all__ = ["DoseSecondOrder", "default_library", "ratio_library"]
 
@@ -79,7 +80,7 @@ def default_library(task: Task, *, random_state: int | None = None) -> list[Libr
                 ("scale", StandardScaler()),
                 (
                     "model",
-                    LogisticRegressionCV(
+                    logistic_regression_cv(
                         Cs=np.logspace(-3, 2, 8),
                         cv=5,
                         l1_ratios=(1.0,),
@@ -204,7 +205,7 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
         self.model_ = Pipeline(
             [
                 ("scale", StandardScaler()),
-                ("model", LogisticRegression(C=self.C, max_iter=self.max_iter)),
+                ("model", logistic_regression(C=self.C, max_iter=self.max_iter)),
             ]
         )
         self.model_.fit(self._features(x), np.asarray(y), model__sample_weight=sample_weight)
@@ -357,8 +358,19 @@ def ratio_library(
             )
         )
     out = clone(learner)
-    out.library = library
+    out.library = DefaultLibrary(library)
     return out
+
+
+class DefaultLibrary(list[Any]):
+    """A library built from the default one, which fits like the default library.
+
+    A :class:`~cleverly.learners.SuperLearner` whose library is ``None`` or one of these fits
+    the forests and cross-validated penalties of its candidates at the thread count of an
+    integer ``threads_per_fit`` (:func:`cleverly.learners._fitting.fit_learner`). A library
+    the user writes, even one equal to the default, keeps every candidate's own ``n_jobs``.
+    It is a list, so it compares, prints and fingerprints like one.
+    """
 
 
 def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:

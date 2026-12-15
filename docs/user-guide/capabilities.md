@@ -99,7 +99,7 @@ times, with covariates measured between them.
 | The outcome is measured at every time, not only at the end | a design with repeated outcomes; the default method | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#repeated-outcomes) |
 | The same, with the sequentially doubly robust estimator | repeated outcomes with `SDRMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#sdr-on-a-repeated-outcome) |
 | The same, under a change in the odds of treatment | repeated outcomes with `IncrementalMean` and `IPSIMethod` | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#ipsi-on-a-repeated-outcome) |
-| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times; a fit no study covers is marked experimental | [long horizons](longitudinal.md#long-horizons); [theory](../technical-reference/longitudinal-tmle.md) |
+| How far does the evidence for analyses over time reach, in number of treatment times? | studies cover three to five times for a plan that sets the treatment, when you give the chances of treatment and of staying in the data; some other analyses have their own studies at three or more times; a fit no study covers is marked experimental | [long horizons](longitudinal.md#long-horizons); [theory](../technical-reference/longitudinal-tmle.md) |
 
 ### Time to an event
 
@@ -140,7 +140,7 @@ readmission, prevents it.
 | How does the correction step stop, and which other fitting options exist? | `Targeting`, `ModelSpec` | [settings reference](settings.md); [theory](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate) |
 | How are intervals, bands, diagnostics and sensitivity analyses computed? | `Inference`; `result.diagnostics`, `result.sensitivity` | [results](results-assessment.md), [checks](assessment.md) and [sensitivity](sensitivity.md); [theory](../technical-reference/inference.md) |
 | My survey publishes replicate weight columns. Can the interval use them? | `replicates=ReplicateDesign(...)`, `Inference(replicate_variance=)` | [study design](data-design.md#replicate-weight-designs); [theory](../technical-reference/replicate-weights.md) |
-| How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `set_thread_limit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
+| How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `threads_per_fit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
 
 ### Weights learned without a treatment model
 
@@ -163,8 +163,11 @@ and reads as `LTMLE` does.
 `effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect, and
 [scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists
 them. When the
-default weights would need more than 4,096 basis columns at one time point, the fit stops before
-any model and suggests a shorter history, a smaller basis or the analytic weights.
+learned weights would need more than 4,096 basis columns at one time point, with the default
+basis or your own, the fit stops before any model and suggests a shorter history, a smaller
+basis or the analytic weights. Learned weights with `penalty`, `c2` or `inner_folds` changed
+from their defaults, or with your own `Sieve` basis, read experimental, because no study ran
+those settings.
 
 On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
 `method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a

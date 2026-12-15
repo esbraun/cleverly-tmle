@@ -14,6 +14,7 @@ from collections import Counter
 from dataclasses import replace
 from typing import Any
 
+import numpy as np
 import pytest
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegressionCV
@@ -102,7 +103,9 @@ X76_LONGITUDINAL_DEFAULTS: dict[str, Any] = {
     "step_bound": "none",
     "iterate": "last",
 }
-#: The longitudinal rows, by id prefix, whose study declares an X76 option.
+#: The longitudinal rows, by id prefix, whose study declares an X76 option. ``row_options`` reads
+#: a bare entry for every row of that first segment: a ``G47`` entry here would also apply to
+#: ``G47.three_node``.
 X76_LONGITUDINAL_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "G56": {"ratio_trim": True},
     "G65": {"ratio_trim": True},
@@ -117,6 +120,18 @@ def row_options(declared: dict[str, dict[str, Any]], row_id: str) -> dict[str, A
     """The options a row declares, read by its first id segment and by its first two."""
     parts = row_id.split(".")
     return declared.get(parts[0], {}) | declared.get(".".join(parts[:2]), {})
+
+
+def engine_clashes(rows: tuple[SupportRow, ...]) -> set[str]:
+    """The dotted rows whose engine differs from the row of their bare first id segment."""
+    by_id = {row.id: row for row in rows}
+    return {
+        row.id
+        for row in rows
+        if "." in row.id
+        and (bare := by_id.get(row.id.split(".")[0])) is not None
+        and bare.key.engine != row.key.engine
+    }
 
 
 def classified(case: RowCase) -> Any:
@@ -169,6 +184,22 @@ class TestRegistry:
                     (first.key.family & second.key.family) - OUTCOME_KINDS - {"msm", "regimens"}
                 )
                 assert not (same_shape and regimens), (first.id, second.id)
+
+    def test_a_bare_row_id_names_the_engine_of_its_dotted_rows(self) -> None:
+        """Where a dotless id is a row, every row under it as a prefix keys the same engine, so
+        "row X" names one estimator (X165-F6). The allowlist is pinned to its members."""
+        assert engine_clashes(ALL_ROWS) == {"T49.drtmle", "T49.drtmle.known", "T49.ctmle_oat"}
+
+    def test_the_engine_check_sees_a_bare_row_of_another_engine(self) -> None:
+        """Mutation control: a bare ``G66`` row on the ``tmle`` engine (the learned three-node row
+        before X165-F6) clashes with the ``blip_tmle`` rows under ``G66``."""
+        learned = ROWS["G47.three_node"]
+        clashes = engine_clashes((*ALL_ROWS, replace(learned, id="G66")))
+        assert (
+            {row for row in clashes if row.startswith("G66.")}
+            == {row.id for row in ALL_ROWS if row.id.startswith("G66.")}
+            != set()
+        )
 
     def test_every_row_licenses_the_point_estimate_and_known_kinds(self) -> None:
         for row in ALL_ROWS:
@@ -367,7 +398,7 @@ class TestDefaultStratifiedDRTMLE:
         )
 
     def test_a_default_cross_fitted_stratified_fit_reads_d13(self) -> None:
-        """Its Wald intervals are experimental (the small-stratum defect suspect), its points not."""
+        """Its Wald intervals are experimental (the small-stratum SE shortfall), its points not."""
         from cleverly._support import support_for
 
         data = frame(600, strata=True, seed=1)
@@ -379,7 +410,7 @@ class TestDefaultStratifiedDRTMLE:
         supports = {estimate.support for estimate in result.estimates.values()}
         assert {support.row for support in supports} == {"D13"}
         assert {support.label for support in supports} == {"experimental"}
-        assert all("defect suspect" in support.reason for support in supports)
+        assert all("SE ratio of 0.9106" in support.reason for support in supports)
         estimator, prepared, estimands = _build(self.estimator(), data, ("ey", "ate"))
         classification = classify(estimator, prepared, estimands)
         point = support_for(classification, "influence_curve", kind="point")
@@ -873,8 +904,156 @@ class TestTheoryAndOptions:
             assert {name: options.get(name) for name in expected} == expected, row.id
 
     def test_the_allowlist_holds_the_declared_options(self) -> None:
-        declared = {"g_bounds", "n_folds", "learner_folds", "random_state", "n_jobs", "run_id"}
+        declared = {"n_folds", "learner_folds", "random_state", "n_jobs", "run_id"}
         assert declared <= set(OPTION_ALLOWLIST)
+        # A fixed bound narrower than the studied one makes a fit experimental through the
+        # truncation condition (X182-F5), so ``g_bounds`` is not an option a study covers at
+        # every value.
+        assert "g_bounds" not in OPTION_ALLOWLIST
+
+
+class TestTheClusteredInSampleRowAtTheThreshold:
+    """X182-F8: an in-sample clustered fit keeps its label across the 40-cluster threshold.
+
+    At 40 clusters the fit reads the normal reference, key ``dependence="clustered"``, and row
+    ``T12`` (``clustered-in-sample-tmle``) covers it with every ``P1`` and ``P2`` estimand. At 39
+    it reads t with 37 degrees of freedom, and ``T11.in_sample`` covers its ``P1`` estimands;
+    ``T11`` is ``P1`` only, so the same fit with ``rr`` and ``or`` stays experimental there. The
+    mutation control removes ``T12`` and requires the 40-cluster fit to read experimental, so the
+    label at 40 is ``T12``'s alone.
+
+    ``T12`` measured clusters of at most 18 rows, none holding more than 6.5% of the rows. A fit
+    with a larger or a dominant cluster carries ``large_clusters``, which no ``P1`` or ``P2``
+    in-sample row declares, and reads experimental; the mutation control that turns the
+    qualifier off requires the same fit to read ``T12``.
+    """
+
+    ESTIMANDS = ("ate", "ey1", "ey0", "rr", "or")
+
+    @staticmethod
+    def fit(clusters: int, estimands: tuple[str, ...], sizes: tuple[int, ...] | None = None) -> Any:
+        from sklearn.linear_model import LogisticRegression
+
+        from cleverly.estimators import TMLE
+        from cleverly.learners import GLM
+
+        if sizes is None:
+            data = frame(n=10 * clusters, clusters=clusters)
+        else:
+            assert len(sizes) == clusters
+            data = frame(n=sum(sizes))
+            data["cluster"] = np.repeat(np.arange(clusters), sizes)
+        return (
+            TMLE(
+                outcome_learner=LogisticRegression(C=1e6, max_iter=1000),
+                treatment_learner=GLM(family="binomial"),
+                cross_fit=False,
+                estimands=estimands,
+                simultaneous=False,
+            )
+            .fit(
+                data,
+                outcome="Y",
+                treatment="A",
+                covariates=["W1", "W2"],
+                id="cluster",
+            )
+            .single()
+        )
+
+    def test_forty_clusters_read_supported_by_t12(self) -> None:
+        result = self.fit(40, self.ESTIMANDS)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T12"), name
+            assert result[name].reference_df is None, name
+
+    def test_thirty_nine_clusters_read_supported_by_t11_in_sample(self) -> None:
+        result = self.fit(39, ("ate", "ey1", "ey0"))
+        for name in ("ate", "ey1", "ey0"):
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T11.in_sample"), name
+            assert result[name].reference_df == 37, name
+        ratios = self.fit(39, self.ESTIMANDS)
+        assert {ratios[name].support.label for name in self.ESTIMANDS} == {"experimental"}
+
+    def test_mutation_without_t12_forty_clusters_read_experimental(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly import _support
+
+        rows = tuple(row for row in _support.registered_rows() if row.id != "T12")
+        monkeypatch.setattr(_support, "registered_rows", lambda: rows)
+        result = self.fit(40, self.ESTIMANDS)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert support.label == "experimental", name
+            assert support.row is None, name
+            assert "dependence" in support.reason, name
+
+    # Each design keeps at least 40 effective clusters in each arm (X151-F1 reads the effective
+    # count, not the raw one), so the fit stays on the normal reference where ``T12`` sits and
+    # the share bound is read; the sparse-arm label (X151-F5) is set aside as another subject.
+    #: One cluster of 30 rows beside 199 of 10: past the 18-row bound, 1.5% of the rows.
+    LARGE: tuple[int, ...] = (30,) + (10,) * 199
+    #: One cluster of 18 rows beside 110 of 2: within 18 rows, but 7.6% of the rows.
+    DOMINANT: tuple[int, ...] = (18,) + (2,) * 110
+
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    @pytest.mark.parametrize("sizes", [LARGE, DOMINANT], ids=["large", "dominant"])
+    def test_large_or_dominant_cluster_reads_experimental(self, sizes: tuple[int, ...]) -> None:
+        result = self.fit(len(sizes), self.ESTIMANDS, sizes)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert (support.label, support.row) == ("experimental", None), name
+            assert "large_clusters" in support.reason, name
+
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    @pytest.mark.parametrize("sizes", [LARGE, DOMINANT], ids=["large", "dominant"])
+    def test_mutation_without_the_qualifier_reads_t12(
+        self, sizes: tuple[int, ...], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly import _support
+
+        monkeypatch.setattr(_support, "_large_clusters", lambda data: False)
+        result = self.fit(len(sizes), self.ESTIMANDS, sizes)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T12"), name
+
+    def test_the_row_quotes_the_study_limits(self) -> None:
+        from tests.studies import clustered_in_sample_tmle as study
+
+        row = next(row for row in ALL_ROWS if row.id == "T12")
+        assert set(study.LIMITS) <= set(row.limits)
+
+    def test_the_share_bound_is_above_every_measured_draw(self) -> None:
+        # The property draws of both unequal laws take their sizes first, uniform on 2 to 18,
+        # from the replicate's seed; the equal law holds 10 rows per cluster.
+        from cleverly._support import MEASURED_CLUSTER_ROWS, MEASURED_CLUSTER_SHARE
+        from tests.studies import clustered_in_sample_properties as properties
+        from tests.studies import clustered_in_sample_tmle as study
+        from tests.studies.clustered_unequal_laws import SIZES
+
+        low, high = int(SIZES.min()), int(SIZES.max())
+        assert high == MEASURED_CLUSTER_ROWS
+        largest = 0.0
+        for law in sorted(set(study.LAWS) - study.EQUAL_LAWS):
+            for clusters in study.CLUSTER_COUNTS:
+                drawn = study.draw(
+                    law,
+                    clusters,
+                    properties.sample_seed(properties.PROPERTY_STREAM, law, clusters, 0),
+                )
+                for replicate in range(study.PROPERTY_REPLICATES):
+                    seed = properties.sample_seed(
+                        properties.PROPERTY_STREAM, law, clusters, replicate
+                    )
+                    sizes = np.random.default_rng(seed).integers(low, high + 1, size=clusters)
+                    if replicate == 0:
+                        assert np.array_equal(np.bincount(drawn["cluster"]), sizes)
+                    largest = max(largest, sizes.max() / sizes.sum())
+        assert 0.06 < largest < MEASURED_CLUSTER_SHARE
 
 
 def test_the_counts() -> None:

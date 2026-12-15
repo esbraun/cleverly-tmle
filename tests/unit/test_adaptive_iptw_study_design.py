@@ -60,6 +60,7 @@ from cleverly.estimators import AdaptiveIPTW
 from tests import discrete_law_composite as composite_law
 from tests.studies import adaptive_iptw_laws as laws
 from tests.studies import adaptive_iptw_properties as properties
+from tests.studies import adaptive_iptw_repeats_sizing as sizing
 from tests.studies import canonical_adaptive_iptw as study
 from tests.studies import clustered_unequal_laws as clustered
 from tests.studies import mar_arm_indexed_laws as mar
@@ -1393,6 +1394,9 @@ def test_the_committed_draws_reproduce_the_frozen_pilot() -> None:
     ``bias/ey_low__composite_l3`` reading is held the same way.
     """
     rows = pd.read_parquet(study.STUDY.artifacts / "property-replicates.parquet")
+    # The X151 refit uses the same draws with leverage-adjusted SEs. Keep the
+    # original inference inputs for the design and check the matched estimates.
+    original = pd.read_parquet(sizing.GATE_REPLICATES)
     for name, frozen in pilot().items():
         family, cell = name.split("/")
         group = rows.loc[
@@ -1402,6 +1406,14 @@ def test_the_committed_draws_reproduce_the_frozen_pilot() -> None:
             & (rows["replicate"] < PILOT_REPLICATES)
         ]
         assert len(group) == PILOT_REPLICATES, name
+        current = group.sort_values("replicate")
+        group = original.loc[
+            (original["property"] == family) & (original["cell"] == cell)
+        ].sort_values("replicate")
+        np.testing.assert_array_equal(current["replicate"], group["replicate"])
+        if family == "interval_calibration":
+            np.testing.assert_allclose(current["estimate"], group["estimate"], atol=1e-10, rtol=0)
+            assert (current["std_error"].to_numpy() >= group["std_error"].to_numpy() - 1e-12).all()
         covered = int(group["covered"].sum())
         assert abs(covered - round(frozen["coverage"] * PILOT_REPLICATES)) <= 2, name
         if not math.isnan(frozen["se_ratio"]):

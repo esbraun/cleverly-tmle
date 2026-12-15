@@ -25,17 +25,23 @@ UNPRINTED_DECIMALS = {
     f"{_PROBE}/summary-jitter1.log",
     "0.940": f"pointwise coverage at dose 20, bandwidth 5, redrawn engine: "
     f"{_PROBE}/summary-jitter1.log",
-    "0.895": f"pointwise coverage at dose 5, bandwidth 5, redrawn engine: "
-    f"{_PROBE}/summary-jitter1.log",
+    "0.895": f"pointwise coverage at dose 5, bandwidth 5, redrawn engine "
+    f"({_PROBE}/summary-jitter1.log), and the band's coverage, earlier engine "
+    f"({_PROBE}/summary.log)",
     "0.8": "the earlier engine's jitter SD, a setting of the probe (sweep.py JITTER default)",
     "1.0": "the page's jitter SD, printed in the data cell's code, not its output",
-    "0.820": f"pointwise coverage at dose 5, bandwidth 2.5, earlier engine: {_PROBE}/summary.log",
-    "0.760": f"pointwise coverage at dose 5, bandwidth 5, earlier engine: {_PROBE}/summary.log",
-    "0.835": f"band covers all 12 pairs, earlier engine: {_PROBE}/summary.log",
-    "0.69": f"SE ratio at dose 5, bandwidth 2.5, earlier engine: {_PROBE}/summary.log",
-    "0.60": f"SE ratio at dose 5, bandwidth 5, earlier engine: {_PROBE}/summary.log",
-    "0.881": f"coverage, flexible discount model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
-    "0.800": f"coverage, flexible discount model, dose 5, bandwidth 5: {_PROBE}/cause-summary.log",
+    "0.845": f"pointwise coverage at dose 5, bandwidth 2.5, earlier engine: {_PROBE}/summary.log",
+    "0.815": f"pointwise coverage at dose 5, bandwidth 5, earlier engine: {_PROBE}/summary.log",
+    "0.75": f"SE ratio at dose 5, bandwidth 2.5, earlier engine: {_PROBE}/summary.log",
+    "0.67": f"SE ratio at dose 5, bandwidth 5, earlier engine: {_PROBE}/summary.log",
+    "0.844": f"coverage at dose 5, the page's fit (bandwidth 2.5) and the true outcome model "
+    f"(bandwidth 5), paired seeds: {_PROBE}/cause-summary.log",
+    "0.800": f"coverage, the page's fit, dose 5, bandwidth 5, paired seeds: {_PROBE}/cause-summary.log",
+    "0.862": f"coverage, true outcome model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
+    "0.831": f"coverage, finer discount model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
+    "0.788": f"coverage, finer discount model, dose 5, bandwidth 5: {_PROBE}/cause-summary.log",
+    "0.900": f"coverage, flexible discount model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
+    "0.850": f"coverage, flexible discount model, dose 5, bandwidth 5: {_PROBE}/cause-summary.log",
     "0.934": f"coverage with the true models, dose 5, bandwidth 2.5: {_PROBE}/oracle_onestep.log",
     "0.932": f"coverage with the true models, dose 5, bandwidth 5: {_PROBE}/oracle_onestep.log",
     "0.949": f"coverage with the true models, dose 5, bandwidth 5, redrawn engine: "
@@ -67,26 +73,27 @@ def _check_probes() -> None:
     assert f"{cover[(5.0, 5.0)]:.3f}" == "0.895"
     assert "draws: 200 " in redrawn and "draws: 200 " in earlier
     old_cover, old_ratio = _per_pair(earlier, "cover"), _per_pair(earlier, "se_ratio")
-    assert f"{old_cover[(2.5, 5.0)]:.3f}" == "0.820" and f"{old_cover[(5.0, 5.0)]:.3f}" == "0.760"
-    assert f"{old_ratio[(2.5, 5.0)]:.2f}" == "0.69" and f"{old_ratio[(5.0, 5.0)]:.2f}" == "0.60"
-    assert "band covers all 12 pairs: 0.835 " in earlier
-    # "on other draws of this engine the 30% pairs fall below the floor about one time in four"
-    below = _per_pair(redrawn, "below_floor")
-    assert 0.2 <= below[(2.5, 30.0)] <= 0.3 and 0.2 <= below[(5.0, 30.0)] <= 0.3
+    assert f"{old_cover[(2.5, 5.0)]:.3f}" == "0.845" and f"{old_cover[(5.0, 5.0)]:.3f}" == "0.815"
+    assert f"{old_ratio[(2.5, 5.0)]:.2f}" == "0.75" and f"{old_ratio[(5.0, 5.0)]:.2f}" == "0.67"
+    assert "band covers all 12 pairs: 0.895 " in earlier
+    # "the effective counts at 5% stayed far above the floor"
+    old_kish = _per_pair(earlier, "kish_median")
+    assert min(old_kish[(2.5, 5.0)], old_kish[(5.0, 5.0)]) > 3 * 60.0
+    # "on other draws both fall below about seven times in ten"
+    assert "  0.715  both 30% pairs flagged" in redrawn
     arms = (ROOT / _PROBE / "cause-summary.log").read_text(encoding="utf-8")
-    flexible = arms.split("arm: flexible_density")[1].splitlines()
-    rows = [line.split() for line in flexible if line.strip().endswith(tuple("0123456789"))]
-    assert rows[0][:2] == ["2.5", "5.0"] and rows[0][-1] == "0.881"
-    assert rows[6][:2] == ["5.0", "5.0"] and rows[6][-1] == "0.800"
 
-    # "a correctly specified outcome model or a finer discount model left the coverage unchanged"
-    def dose_5(arm: str) -> list[float]:
+    def dose_5(arm: str) -> list[str]:
         block = arms.split(f"arm: {arm}\n")[1].splitlines()
         lines = [line.split() for line in block if line.strip().endswith(tuple("0123456789"))]
-        return [float(lines[0][-1]), float(lines[6][-1])]
+        assert lines[0][:2] == ["2.5", "5.0"] and lines[6][:2] == ["5.0", "5.0"]
+        return [lines[0][-1], lines[6][-1]]
 
-    for arm in ("true_outcome", "more_bins"):
-        assert np.allclose(dose_5(arm), dose_5("page"), atol=0.02)
+    assert "paired seeds: 160" in arms
+    assert dose_5("page") == ["0.844", "0.800"]
+    assert dose_5("true_outcome") == ["0.862", "0.844"]
+    assert dose_5("more_bins") == ["0.831", "0.788"]
+    assert dose_5("flexible_density") == ["0.900", "0.850"]
     sweep = (ROOT / _PROBE / "sweep.py").read_text(encoding="utf-8")
     assert 'os.environ.get("JITTER", "0.8")' in sweep, "the earlier engine's jitter"
     redrawn_oracle = (ROOT / _PROBE / "oracle_onestep-jitter1.log").read_text(encoding="utf-8")
@@ -161,7 +168,9 @@ def _check_estimate(namespace: dict[str, Any]) -> None:
     for rows in (wide, narrow):
         assert np.all(np.diff(rows.loc[5.0:20.0, "psi"]) > 0), "both series rise to 20%"
         assert (rows.loc[25.0:30.0, "ci_lower"] < rows.loc[20.0, "psi"]).all(), "within bars"
-    assert not namespace["caught"], "the fit raised no warning"
+    # "The fit's warning about two pairs is explained under 'Check the fit'."
+    messages = [str(item.message) for item in namespace["caught"]]
+    assert len(messages) == 1 and messages[0].startswith("2 pair(s) have a node Kish"), messages
 
 
 def _check_band(namespace: dict[str, Any]) -> None:
@@ -176,12 +185,12 @@ def _check_band(namespace: dict[str, Any]) -> None:
 
 
 def _check_assessment(namespace: dict[str, Any]) -> None:
-    """The quick checks pass or describe, and the outcome model's slope is near 1."""
+    """Overlap needs attention, the other checks pass or describe, and the outcome model's slope is near 1."""
     report = namespace["result"].validate()
     statuses = {item.name: item.status.value for item in report.items}
     assert statuses == {
         "score_equations": "passed",
-        "support": "completed",
+        "support": "warning",
         "nuisance_models": "completed",
     }
     model = namespace["outcome_model"]
@@ -189,16 +198,21 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 
 
 def _check_support(namespace: dict[str, Any]) -> None:
-    """No pair is below the floor; the closest is 30% at bandwidth 5; every label is supported."""
+    """Both 30% pairs fall below the floor of 60 and read experimental; the rest are supported."""
     support, result, curve = namespace["support"], namespace["result"], namespace["curve"]
-    assert not support["low_support"].any()
-    assert set(support["status"]) == {"influence_curve"}
-    closest = support.loc[support["kish"].idxmin()]
-    assert (closest["bandwidth"], closest["dose"]) == (5.0, 30.0)
-    assert curve.support_floor == 50.0 < closest["kish"] < 75.0, "68.1 effective rows"
+    assert curve.support_floor == 60.0
+    low = support[support["low_support"]]
+    assert set(zip(low["bandwidth"], low["dose"], strict=True)) == {(2.5, 30.0), (5.0, 30.0)}
+    # "with 34.2 and 27.8 effective rows out of 372 and 671"
+    assert (low["kish"] < curve.support_floor).all() and (low["kish"] < low["rows"]).all()
+    assert set(low["status"]) == {"low_dose_support_plugin"}
+    assert set(low["label"]) == {"experimental"}
+    rest = support[~support["low_support"]]
+    assert len(rest) == 10 and (rest["kish"] >= curve.support_floor).all()
+    assert set(rest["status"]) == {"influence_curve"}
+    assert set(rest["label"]) == {"supported"}
     assert result.quadrature_shift < 0.05, "below the level at which the fit warns"
-    assert set(support["label"]) == {"supported"}
-    assert result.band.support.label == "supported"
+    assert result.band.support.label == "experimental", "the band holds the flagged pairs"
     assert figure_title(namespace["figure"]) == "Smoothed dose-response curve"
 
 

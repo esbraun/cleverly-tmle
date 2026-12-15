@@ -655,6 +655,7 @@ DATA_REFUSALS: dict[str, dict[str, Any]] = {
     "tuned": {"tuned": True},
     "cluster": {"cluster": np.zeros(4)},
     "survival": {"is_survival": True},
+    "repeated": {"is_repeated": True},
     "censoring": {"censoring_names": ("C1",)},
     "weights": {"is_weighted": True},
     "held": {"treatment_held": True},
@@ -708,7 +709,7 @@ def test_each_design_refusal(key: str) -> None:
     data = SimpleNamespace(
         cluster=flags.get("cluster"),
         is_survival=flags.get("is_survival", False),
-        is_repeated=False,
+        is_repeated=flags.get("is_repeated", False),
         censoring_names=flags.get("censoring_names", ()),
         is_weighted=flags.get("is_weighted", False),
         treatment_held=flags.get("treatment_held", False),

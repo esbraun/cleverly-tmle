@@ -16,8 +16,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import Any, Final
 
+from ._reruns_pending import pending_limits
 from ._support import (
     DEFAULT_BAND_OPTION,
     KEY_AXES,
@@ -48,6 +50,8 @@ __all__ = [
     "PROJECTION_BAND_DRAWS",
     "PROJECTION_BAND_OPTION",
     "SHORTFALLS",
+    "STUDIED_G_BOUNDS",
+    "STUDIED_POLICY_MAPS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -136,6 +140,7 @@ def point_row(
     kinds: frozenset[Kind] = _WALD,
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
+    tilt_ratio: float | None = None,
 ) -> SupportRow:
     """One support row of a point-treatment estimator, with the defaults of an ordinary fit.
 
@@ -173,6 +178,9 @@ def point_row(
         The licensing study cells.
     limits : sequence of str, default ()
         The stated limits of the row.
+    tilt_ratio : float or None, default None
+        The largest odds-tilt factor ratio the row's study measured, on a row of incremental
+        tilts (X157-F3), and ``None`` on every other row.
 
     Returns
     -------
@@ -180,6 +188,8 @@ def point_row(
         The row.
     """
     merged = default_options(engine[0]) | dict(options or {})
+    if tilt_ratio is not None:
+        merged["tilt_ratio"] = float(tilt_ratio)
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -369,11 +379,12 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "outcome",
         {"binary": BINARY, "continuous": BOUNDED},
     )
-    # The fold-targeted study reads the fold-evaluated ATE on the binary law as its other leg.
+    # The fold-targeted study reads the fold-evaluated ATE on the binary law as its other leg:
+    # its ``binary`` scenario, which the citation names in both studies.
     rows[-2] = replace(
         rows[-2],
         evidence=("fold-evaluated-cvtmle", "fold-targeted-cvtmle"),
-        cells=("binary", "fold_evaluated_leg"),
+        cells=("binary",),
     )
     rows.append(
         point_row(
@@ -476,7 +487,10 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The fold-evaluated cells use equal cluster sizes only, because "
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
-                "count for att) differs."
+                "count for att) differs.",
+                "The in-sample cells draw clusters of 2 to 18 rows; an in-sample fit whose "
+                "largest cluster holds more than 18 rows carries large_clusters and reads "
+                "experimental.",
             ],
         ),
         "splitting",
@@ -486,6 +500,45 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "fold_evaluated": ("fold_evaluated",),
         },
     )
+    # X182-F8: the in-sample clustered fit at 40 or more clusters reads the normal reference
+    # (``dependence="clustered"``), the case past ``T11.in_sample``'s t(J - 2) reference.
+    rows.append(
+        point_row(
+            "T12",
+            ["clustered-in-sample-tmle"],
+            families=("P1", "P2"),
+            splitting=("in_sample",),
+            dependence="clustered",
+            cells=["few_cluster_reference"],
+            limits=[
+                "Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal "
+                "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
+                "an estimated parametric (Donsker-class) propensity, measured with "
+                '`GLM(family="binomial")`.',
+                "A fit whose largest cluster holds more than 18 rows, or from 40 clusters more "
+                "than 7% of the rows, carries large_clusters and reads experimental: no draw "
+                "measured a cluster past 18 rows or 6.5% of the rows.",
+                "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
+                "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "Informative unequal sizes, 40 and 60 clusters: normal-reference coverage from "
+                "0.932 (ey0, 40 clusters), SE ratio from 0.973 (ey0, 40 clusters); the "
+                "calibration band is gated at 100 clusters only.",
+                "Cluster-randomized, 40 and 60 clusters: normal-reference coverage from 0.924 "
+                "(ey0, 40 clusters), SE ratio from 0.955 (ey0, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "No observed cluster-level covariate: the only cluster-level input of the laws is "
+                "a hidden latent.",
+                "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a "
+                "dominant cluster or heavy-tailed sizes are not measured.",
+                "Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, "
+                'measured with `GLM(family="binomial")`; a declared mechanism is not measured.',
+                "Cluster-randomized assignment measured only at treatment probability 1/2 with "
+                "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
+                "measured.",
+            ],
+        )
+    )
     rows.append(
         point_row(
             "T13",
@@ -493,7 +546,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P1", "P3", "P4"),
             qualifiers=["strata"],
             cells=["stratified_binary"],
-            limits=["Two truth cells at the stratum boundary are red."],
+            limits=["The default band remains experimental pending reassessment."],
         )
     )
     rows.append(
@@ -512,6 +565,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "T15",
             ["canonical-stratified-incremental-msm"],
             families=("P9",),
+            tilt_ratio=2.0,
             qualifiers=["strata"],
             cells=["stratified_incremental"],
         )
@@ -522,12 +576,48 @@ def _t_rows() -> tuple[SupportRow, ...]:
             ["canonical-stratified-incremental-msm"],
             families=("P10",),
             qualifiers=["strata"],
-            cells=["stratified_l1_logit"],
+            cells=["interval_calibration/logit"],
             # Roadmap: X8.
             limits=["The logit slope at the smallest stratum is red."],
         ),
         "treatment",
-        {"logit_binary": ("binary",), "dose_logit": ("continuous",)},
+        {"logit_binary": ("binary",)},
+    )
+    # X158-F2: the interval-calibration family measures the dose MSM interval at n = 8,000 and
+    # 2,000 with a shrunken-SE and a noise control per cell, and the wrong-outcome cells measure
+    # the bias under a misspecified outcome model. Every n = 8,000 cell and control passes on
+    # both links, so each row licenses the Wald interval "calibrated at n = 8,000" (declared
+    # licensing rule: cleverly-beta-plans rows/X158/fixes/F2/study.md).
+    dose_learners = (
+        "The calibration cells fit the dose density with the interval-normal hazard; the "
+        "outcome-correct robustness cells use the pooled logistic() hazard with 6 bins."
+    )
+    rows.append(
+        point_row(
+            "T16.dose_logit",
+            ["canonical-stratified-incremental-msm"],
+            families=("P10",),
+            treatment=("continuous",),
+            qualifiers=["strata"],
+            cells=[
+                "interval_calibration/dose_logit_n8000",
+                "double_robustness/continuous_logit",
+                "double_robustness/dose_logit",
+            ],
+            limits=[
+                "The interval is calibrated at n = 8,000: SE ratio 0.989 to 1.025, coverage "
+                "0.946 to 0.955 over the 8 MSM coefficients. At n = 2,000 (a reading, not "
+                "gated) the SE ratio is 0.968 to 1.025 and the coverage 0.942 to 0.958, and "
+                "every coefficient reads calibrated. The key holds no sample size, so a "
+                "smaller fit also reads supported.",
+                dose_learners,
+                "With the treatment model right and the outcome model wrong (n = 2,000) the "
+                "bias claim covers the MSM slopes: standardized bias -0.006 to 0.044, coverage "
+                "0.949 to 0.957. The intercepts are readings, with standardized bias -0.054 to "
+                "0.092. The v1 slope has no gated control, because the wrong outcome model is "
+                "nearly right in that stratum.",
+            ],
+        )
     )
     rows.append(
         point_row(
@@ -537,7 +627,23 @@ def _t_rows() -> tuple[SupportRow, ...]:
             outcome=CONTINUOUS,
             treatment=("continuous",),
             qualifiers=["strata"],
-            cells=["stratified_l2_identity"],
+            cells=[
+                "interval_calibration/dose_identity_n8000",
+                "double_robustness/continuous_identity",
+                "double_robustness/dose_identity",
+            ],
+            limits=[
+                "The interval is calibrated at n = 8,000: SE ratio 0.985 to 1.025, coverage "
+                "0.948 to 0.958 over the 8 MSM coefficients. At n = 2,000 (a reading, not "
+                "gated) the SE ratio is 0.971 to 1.025 and the coverage 0.942 to 0.960, and "
+                "every coefficient reads calibrated. The key holds no sample size, so a "
+                "smaller fit also reads supported.",
+                dose_learners,
+                "With the treatment model right and the outcome model wrong (n = 2,000) the "
+                "bias claim covers the MSM slopes: standardized bias -0.019 to -0.006, coverage "
+                "0.961 to 0.994, so the interval is conservative there. The intercepts are "
+                "readings, with standardized bias -0.019 to 0.009.",
+            ],
         )
     )
     rows.append(
@@ -548,7 +654,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             missing=("outcome",),
             splitting=("stacked",),
             qualifiers=["strata"],
-            cells=["stratified_natural_course"],
+            cells=["interval_calibration/natural"],
         )
     )
     rows.append(
@@ -713,6 +819,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "T23",
             ["incremental-interventions"],
             families=("P9",),
+            tilt_ratio=2.0,
             cells=["binary_incremental_odds"],
         )
     )
@@ -1848,7 +1955,22 @@ def _t_rows() -> tuple[SupportRow, ...]:
             False,
         ),
         ("weighted", {"weighting": "fixed"}, "binary_mar_attributable_weighted", True),
-        ("clustered", {"dependence": "clustered"}, "binary_mar_attributable_clustered", True),
+        # The clustered cell measured 100 clusters of 20 rows, past the 18 rows of the in-sample
+        # clustered rows T11 and T12, so its fits carry large_clusters and the row declares it.
+        (
+            "clustered",
+            {
+                "dependence": "clustered",
+                "qualifiers": ["large_clusters"],
+                "limits": [
+                    "Measured at 100 equal clusters of 20 rows; the row declares large_clusters "
+                    "because its clusters exceed 18 rows. A fit with clusters of 18 rows or "
+                    "fewer reads experimental, and unequal or dominant clusters are not measured."
+                ],
+            },
+            "binary_mar_attributable_clustered",
+            True,
+        ),
     ):
         rows.append(
             point_row(
@@ -1887,8 +2009,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "T31.incremental",
             ["known-treatment-mechanism"],
             families=("P9",),
+            tilt_ratio=2.0,
             qualifiers=["known_mechanism"],
-            cells=["known_g__incremental"],
+            cells=["ey_ipsi__known_g__incremental"],
         )
     )
     rows.append(
@@ -1898,7 +2021,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P1",),
             splitting=("stacked",),
             qualifiers=["known_mechanism"],
-            cells=["known_g__cvtmle"],
+            cells=["ate__known_g__q_wrong__cv"],
         )
     )
     # X31: joint policies at a vector treatment. A vector with a dose keys as ``vector``; an
@@ -2029,12 +2152,12 @@ def _d_rows() -> tuple[SupportRow, ...]:
             cells=["few_cluster_reference"],
         ),
     ]
-    for suffix, guard, treatment in (
-        ("none", (), ("binary",)),
-        ("q", ("Q",), ("binary",)),
-        ("g", ("g",), ("binary",)),
-        ("qg", ("Q", "g"), ("binary",)),
-        ("none_three_arm", (), ("arms3",)),
+    for suffix, guard, treatment, scenario in (
+        ("none", (), ("binary",), "guard_none"),
+        ("q", ("Q",), ("binary",), "guard_q"),
+        ("g", ("g",), ("binary",), "guard_g"),
+        ("qg", ("Q", "g"), ("binary",), "guard_qg"),
+        ("none_three_arm", (), ("arms3",), "three_arm_guard_none"),
     ):
         rows.append(
             point_row(
@@ -2045,7 +2168,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
                 treatment=treatment,
                 qualifiers=["known_mechanism"],
                 options=_guard(*guard),
-                cells=[f"guard_{suffix}"],
+                cells=[scenario],
             )
         )
     rows += [
@@ -2190,10 +2313,8 @@ def _d_rows() -> tuple[SupportRow, ...]:
                 "double_robustness/v2_ate__stratified",
             ],
             limits=[
-                "The smallest-stratum truth cell ey[1][V=2] is red and a defect suspect "
-                "(X8-drtmle-small-stratum): its SE is under-reported by about 12% (SE ratio "
-                "0.882, 99% interval 0.858 to 0.908) and its coverage is 0.907, pending Fix-3's "
-                "small-stratum correction.",
+                "The smallest-stratum treated mean ey[1][V=2] passes the coverage gate "
+                "(0.93975), but its mean SE is about 9% below the empirical SD.",
                 "The treatment_correct bias is a finite-sample limit: the marginal ATE reads "
                 "0.40, 0.27 and 0.20 SD at n = 2,000, 4,000 and 8,000, and the marginal and v1 "
                 "biases contract faster than n^-1/2, consistent with second order "
@@ -2371,7 +2492,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             engine=per_arm,
             missing=("outcome",),
             kinds=_POINT,
-            cells=["missing_outcome", "natural_course_insample"],
+            cells=["missing_outcome", "robustness_contract/ey_obs__natural_course_insample"],
         ),
         point_row(
             "C06.missing_outcome_stacked",
@@ -2381,7 +2502,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             missing=("outcome",),
             splitting=("stacked",),
             kinds=_POINT,
-            cells=["missing_outcome_crossfit"],
+            cells=["robustness_contract/ate__missing_outcome_crossfit"],
         ),
         point_row(
             "C06.strata_missing_stacked",
@@ -2392,7 +2513,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             splitting=("stacked",),
             qualifiers=["strata"],
             kinds=_POINT,
-            cells=["strata_missing"],
+            cells=["robustness_contract/ate__strata_missing"],
         ),
         point_row(
             "C06.weighted_strata_missing_stacked",
@@ -2404,7 +2525,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             splitting=("stacked",),
             qualifiers=["strata"],
             kinds=_POINT,
-            cells=["weighted_strata_missing"],
+            cells=["robustness_contract/ate__weighted_strata_missing"],
         ),
         point_row(
             "C06.three_arm_missing",
@@ -2730,20 +2851,14 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
         # Roadmap: X8.
         "0.9289 to 0.9560 and SE ratio 0.7818 to 0.9387."
     ),
-    ("T16.dose_logit", "wald"): (
-        "Row T16.dose_logit is red for the logit slope at the smallest stratum: coverage "
-        # Roadmap: X8.
-        "0.9289 to 0.9560 and SE ratio 0.7818 to 0.9387."
-    ),
     # X40: the owner chose this label for the four red price_down cells of the five-node price
     # study (2026-10-16). To flip it to a stated limit, move each sentence to MEASURED_LIMITS
     # under the same row id, and change the four dispositions of ``mtp-pricing`` in
     # ``tests/studies/evidence/support_dispositions.py`` (see ``_X40_PRICE_DOWN`` there).
     ("D13", "wald"): (
-        "Row D13 is red for the smallest-stratum treated mean, a defect suspect pending Fix-3's "
-        # Roadmap: X8-drtmle-small-stratum.
-        "small-stratum correction: coverage 0.9073 and SE ratio 0.8820 (99% interval 0.8584 to "
-        "0.9079)."
+        "Row D13 passes the coverage gate, but the smallest-stratum treated mean has an "
+        "SE ratio of 0.9106 (99% interval 0.8862 to 0.9373). Wald intervals remain "
+        "experimental pending reassessment."
     ),
     ("G39.ltmle.tau5", "wald"): (
         "Row G39.ltmle.tau5 is red for the price_down contrast at five nodes and n = 5,000: "
@@ -2771,12 +2886,12 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
         "0.9119 to 0.9397 (default-simultaneous-bands, cde_z0; band-finite-sample). A plain band "
         "with band_reference='t' is supported on this row (band-t-reference)."
     ),
-    # strata-boundary-mean: canonical-stratified-tmle's strata band cell measures this
-    # configuration's default band. T13 licenses the t band alone (T_BAND_CELLS).
+    # The regenerated band passes. The X151 handoff keeps the old licence until review.
     ("T13", "band"): (
-        "Row T13 is red for the default band of its configuration: joint coverage 0.9196 to "
-        "0.9462 (canonical-stratified-tmle, strata; strata-boundary-mean). A plain band with "
-        "band_reference='t' is supported on this row (band-t-reference)."
+        "Row T13's default band remains experimental pending reassessment. Its registered "
+        "joint coverage is 0.9350 (99% interval 0.9209 to 0.9473), within the declared band "
+        "but below 0.95. A plain band with band_reference='t' is supported on this row "
+        "(band-t-reference)."
     ),
 }
 
@@ -2785,6 +2900,22 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 #: (``tests/studies/evidence/support_dispositions.py`` holds the decision of each cell). The
 #: row note prints each sentence after the limits of the row itself.
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
+    # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
+    "T-case-control.design-ii": (
+        "X151-F5: design II's interval is conservative after the sparse-arm leverage "
+        "correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 "
+        "and the risk ratio, past the 1.07 bound",
+    ),
+    "T26.three_arm": (
+        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-"
+        "arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for "
+        "the ATE and the risk ratio, past the 1.07 bound",
+    ),
+    "T10.fold_evaluated": (
+        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative "
+        "after the sparse-arm leverage correction: coverage 0.9593 to 0.9741, SE ratio "
+        "1.0486 to 1.1106",
+    ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
         "failures 1 of 2000 (worst case fails)",
@@ -2805,6 +2936,9 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "RM18-boundary: bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 0.9888",
     ),
     "D03": (
+        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess "
+        "bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
+        "difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "X8-drtmle-small-stratum: bias 0.0023 to 0.0112, coverage 0.9000, SE ratio 0.9388",
         "X8-drtmle-one-sided-bias: bias 0.0136 to 0.0185, margin 0.0067, SE ratio 0.9902",
         "X8-drtmle-one-sided-bias: bias 0.0094 to 0.0162, margin 0.0093, SE ratio 0.9505",
@@ -2870,6 +3004,14 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         ),
     ),
     "G29.g1": ("X45-finite-sample: coverage 0.9305 to 0.9552, SE ratio 0.9259 to 1.0000",),
+    "G68": (
+        "X94-stack-conservative-se: coverage 0.9548 to 0.9712, SE ratio 1.0277 to 1.0903",
+        "X94-stack-conservative-se: coverage 0.9520 to 0.9689, SE ratio 1.0234 to 1.0858",
+        "X94-stack-learner-remainder: bias 0.0044 to 0.0066, margin 0.0063",
+        "X94-stack-learner-remainder: bias 0.0026 to 0.0058, coverage 0.9530, SE ratio 1.0182",
+        "X94-stack-learner-remainder: bias 0.0036 to 0.0079, coverage 0.9350, SE ratio 0.9760",
+        "X94-stack-learner-remainder: bias 0.0015 to 0.0041, coverage 0.9440, SE ratio 1.0271",
+    ),
     "G40.tau2": (
         "mtp-pricing-learned-density: coverage 0.9445 to 0.9683, SE ratio 0.9878 to 1.0786",
     ),
@@ -2881,19 +3023,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             "X19-competing-calibration: coverage 0.9491 to 0.9681, SE ratio 1.0124 to 1.0830, "
             "empirical efficiency ratio 0.9239 to 0.9884, reported efficiency ratio 1.0005 to"
             " 1.0007"
-        ),
-    ),
-    "T13": (
-        (
-            "F3-normal-reference: coverage 0.950 under the shipped logit interval on the "
-            "committed estimates and standard errors (interval-audit.parquet); the identity "
-            "interval read bias -0.0027 to 0.000813, coverage 0.9170, SE ratio 0.9850"
-        ),
-        (
-            "F3-normal-reference: coverage 0.9496 under the shipped logit interval on the "
-            "committed estimates and standard errors (interval-audit.parquet); the identity "
-            "interval read coverage 0.9056 to 0.9344, SE ratio 0.9315 to 1.0094, empirical "
-            "efficiency ratio 0.9753 to 1.0552, reported efficiency ratio 0.9742 to 0.9931"
         ),
     ),
     "T17": (
@@ -2932,8 +3061,8 @@ DEFAULT_BAND_DRAWS: Final[int] = 10_000
 #: decision record).  A red cell that measures a row's default band without licensing it still
 #: binds the row as a band shortfall (:data:`SHORTFALLS`), which a listed ``t`` band does not
 #: read: ``G08.in_sample`` and ``T30`` carry the ``categorical_ltmle`` and ``cde_z0`` readings
-#: of default-simultaneous-bands, and ``T13`` the ``strata`` reading of
-#: canonical-stratified-tmle.  ``T30`` and ``T13`` license the ``t`` band alone
+#: of default-simultaneous-bands. The regenerated T13 cell passes and awaits review.
+#: ``T30`` and ``T13`` license the ``t`` band alone
 #: (:data:`T_BAND_CELLS`).  Any other multiplier or scale reads experimental with
 #: :data:`~cleverly._support.UNMEASURED_BAND_OPTION`.
 BAND_OPTION_DRAWS: Final[Mapping[str, int]] = {
@@ -3141,12 +3270,77 @@ ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 }
 
 
+#: The kinds of policy map each row's studies fitted, where the row covers fewer than every kind
+#: (:func:`cleverly._support.policy_map_kind`). A row not here is unrestricted. Each listed row's
+#: studies fitted additive shifts only: shift-policies (T21, capped and uncapped),
+#: point-shift-learned-density, point-mtp-tuning (a ``Shift`` with a tuned cap, and on ``.fitted``
+#: a ``FittedPolicy`` returning shifts), two-phase-tmle (an uncapped ``Shift(DELTA)``),
+#: mtp-tuning and mtp-tuning-extensions (G41: shifts with tuned caps, and a ``FittedPolicy``
+#: returning shifts on ``.ltmle_cross_fitted_fitted``), hazard-mtp (G61's continuous rows, beside
+#: an identity ``ModifiedPolicy``) and parametric-gformula (G29.g4: ``Shift(0.0)`` and
+#: ``Shift(0.5)``, which the simulation dispatches through ``policy_branches``). A shift's density
+#: ratio carries a Jacobian of one, so no cell of these rows measured the Jacobian term a scale
+#: map adds, or the branch code of a piecewise or declared policy (X156-F8). A ``Shift`` with any
+#: cap and the natural course read as shifts. ``tests/unit/test_policy_map_label.py`` checks the
+#: record against the rows.
+STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        **dict.fromkeys(
+            (
+                "T21",
+                "T-point-shift-learned-density",
+                "T-point-mtp-tuning",
+                "T-point-mtp-tuning.strata",
+                "T-point-mtp-tuning.missing",
+                "T-point-mtp-tuning.intermediate",
+                "T-point-mtp-tuning.atoms",
+                "T-two-phase-tmle.shift.declared",
+                "T-two-phase-tmle.shift.fitted",
+                "G41.ltmle",
+                "G41.sdr",
+                "G41.ltmle_cross_fitted",
+                "G41.ltmle_cross_fitted_classifier",
+                "G41.ltmle_atoms",
+                "G41.ltmle_cross_fitted_atoms",
+                "G41.ltmle_cross_fitted_stopping",
+                "G41.ltmle_repeated_classifier",
+                "G61.density",
+                "G61.classifier",
+                "G61.cross_fitted",
+                "G29.g4",
+            ),
+            frozenset({"shift"}),
+        ),
+        **dict.fromkeys(
+            ("T-point-mtp-tuning.fitted", "G41.ltmle_cross_fitted_fitted"),
+            frozenset({"shift", "fitted"}),
+        ),
+    }
+)
+
+#: The limit each row of :data:`STUDIED_POLICY_MAPS` states, by the kinds its studies fitted.
+_POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
+    frozenset({"shift"}): (
+        "Its studies fitted additive shifts only, so a Shift with any cap or the natural course "
+        "keeps the label, and a fit with a Scale, Piecewise or declared ModifiedPolicy reads "
+        "experimental."
+    ),
+    frozenset({"shift", "fitted"}): (
+        "Its studies fitted additive shifts only, and a FittedPolicy whose fitting step returned "
+        "shifts, so a Shift with any cap, the natural course or such a fitted policy keeps the "
+        "label, and a fit with a Scale, Piecewise or declared ModifiedPolicy, or a FittedPolicy "
+        "that returns one, reads experimental."
+    ),
+}
+
+
 def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the shortfall, limit, ``t`` band and band-draw tables to their rows.
 
     The tables are :data:`SHORTFALLS`, :data:`MEASURED_LIMITS`, :data:`T_BAND_CELLS`,
     :data:`BAND_OPTION_DRAWS`, :data:`POLICY_CELLS`, :data:`POLICY_NOTES`,
-    :data:`TAIL_NOTES` and :data:`ADAPTIVE_LEARNER_NOTES`. A ``t`` band cell measured the band at
+    :data:`TAIL_NOTES`, :data:`ADAPTIVE_LEARNER_NOTES` and the policy-map limit of each row of
+    :data:`STUDIED_POLICY_MAPS`. A ``t`` band cell measured the band at
     :data:`DEFAULT_BAND_DRAWS` draws.
     """
     out = []
@@ -3162,6 +3356,11 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *MEASURED_LIMITS.get(row.id, ()),
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
+                    *(
+                        (_POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]],)
+                        if row.id in STUDIED_POLICY_MAPS
+                        else ()
+                    ),
                 )
             )
         )
@@ -3190,6 +3389,7 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             if "band" in row.kinds
             else ()
         )
+        limits = (*limits, *pending_limits(row.evidence))
         out.append(replace(row, shortfalls=pairs, limits=limits, band_option_draws=draws))
     return tuple(out)
 
@@ -3203,6 +3403,8 @@ def _categorical_point_rows() -> tuple[SupportRow, ...]:
     slug = ["categorical-incremental"]
     point: dict[str, Any] = {
         "families": ("P9",),
+        # T_a and T_b of tests/discrete_law_categorical_incremental.py (X157-F3).
+        "tilt_ratio": 4.0,
         "outcome": ("gaussian", "bounded"),
         "treatment": ("arms3",),
     }
@@ -3683,7 +3885,12 @@ def _projection_rows() -> tuple[SupportRow, ...]:
     ]
     cells = {
         "": ["obs_1k", "obs_4k", "slow_1k", "slow_4k", "slow_16k", "noweight_dr_4k"],
-        "known": ["trial_2k", "null_2k", "power_4k"],
+        # The null_2k and power_4k groups feed only the heterogeneity test cells.
+        "known": [
+            "trial_2k",
+            "type_i_error/heterogeneity__sharp_null",
+            "power/heterogeneity__slope_0.10",
+        ],
         "arms3": ["multi_4k"],
         "weighted": ["weighted_sl_2k"],
         "clustered": ["clustered_4k"],
@@ -4812,6 +5019,8 @@ def long_row(
     stacked_score_learners: Mapping[str, type] | None = None,
     kind_families: Mapping[Kind, Iterable[str]] | None = None,
     replicate: tuple[str, str] | None = None,
+    tilt_ratio: float | None = None,
+    rr_delta: tuple[float, float] | None = None,
 ) -> SupportRow:
     """One support row of a longitudinal estimator, with the defaults of a censored two-node fit.
 
@@ -4913,6 +5122,11 @@ def long_row(
     replicate : tuple of str or None, default None
         The replicate type and route (``replicate_type``, ``replicate_variance``) of a row of a
         replicate-weight design (X2), which the fit key records as options.
+    tilt_ratio : float or None, default None
+        The largest odds-tilt factor ratio the row's study measured, on a row of tilt
+        regimens (X157-F3).
+    rr_delta : tuple of float or None, default None
+        The ``RiskRatioTilt`` delta range the row's study measured (X157-F10).
 
     Returns
     -------
@@ -4989,6 +5203,8 @@ def long_row(
                 if replicate is not None
                 else ()
             ),
+            *((("tilt_ratio", float(tilt_ratio)),) if tilt_ratio is not None else ()),
+            *((("rr_delta", tuple(float(d) for d in rr_delta)),) if rr_delta is not None else ()),
         ),
     )
     return SupportRow(
@@ -5021,7 +5237,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             ["canonical-ltmle-crossfit", boot],
             splitting=xf,
             kinds=_LONG_DERIVED,
-            cells=["interval_calibration", "simultaneous_coverage"],
+            cells=["interval_calibration"],
             # Roadmap: X20.
             limits=["The full-refit bootstrap reads an SE ratio of 1.17 to 1.33 here."],
         ),
@@ -5046,7 +5262,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             splitting=xf,
             dependence="clustered",
             kinds=_LONG_BAND,
-            cells=["interval_calibration", "simultaneous_coverage"],
+            cells=["clustered_inference", "simultaneous_coverage"],
         ),
         long_row(
             "G05.in_sample",
@@ -5064,7 +5280,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=("2",),
             dependence="t",
             kinds=_LONG_T,
-            cells=["interval_calibration"],
+            cells=["few_cluster_reference/ltmle_in_sample"],
         ),
         long_row(
             "G07",
@@ -5072,7 +5288,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             splitting=xf,
             dependence="t",
             kinds=_LONG_T,
-            cells=["interval_calibration"],
+            cells=["few_cluster_reference/ltmle_crossfit"],
         ),
     ]
     # Static and known stochastic categorical regimens share one key, so they are one row.
@@ -5133,6 +5349,9 @@ def _long_rows() -> tuple[SupportRow, ...]:
                 density_learner_family="known" if suffix == "continuous" else None,
                 density_learner="known" if suffix == "continuous_cross_fitted" else None,
                 density_bins=320 if suffix == "continuous_cross_fitted" else None,
+                # The study fits RiskRatioTilt(0.25) alone; delta in [0.25, 1] gives a policy
+                # ratio no larger than it does, and delta > 1 is unmeasured (X157-F10).
+                rr_delta=(0.25, 1.0) if suffix == "rr_tilt" else None,
             )
         )
     # A declared dose atom at any node is a key axis of its own (X75): only the B_atom law of
@@ -5326,7 +5545,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=held5,
             survival_model="hazard",
             kinds=_LONG_BAND,
-            cells=["survival_t5", "survival_t5_per_horizon"],
+            cells=["survival_t5"],
         ),
         long_row(
             "G30.competing",
@@ -5536,6 +5755,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             outcome=outcome,
             cells=cells,
             limits=ipsi_limits,
+            tilt_ratio=2.0,
         )
 
     rows += [
@@ -5594,7 +5814,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             missing=("complete",),
             treatment=("continuous", "continuous"),
             dose_atoms=True,
-            cells=["mtp"],
+            cells=["atom_sdr", "interval_calibration/p5_sdr"],
             density_learner_family="known",
         ),
         long_row(
@@ -5659,6 +5879,10 @@ def _long_rows() -> tuple[SupportRow, ...]:
         "regimens": ("tilt",),
         "outcome": ("gaussian", "bounded"),
         "treatment": ("2", "2", "2"),
+        # The nine_tilts band cell of G33.cross_fitted measured a superset grid on
+        # geomspace(0.25, 4); its pointwise reading is an expected-fail control, so no row
+        # reads ratios above 2 (X157-F3).
+        "tilt_ratio": 2.0,
     }
     ipsi_survival = {**ipsi, "outcome": BINARY}
     rows += [
@@ -5912,6 +6136,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             "G44.law_i",
             rep,
             regimens=("tilt",),
+            tilt_ratio=2.0,
             engine="ipsi",
             outcome=("gaussian", "bounded"),
             missing=("complete",),
@@ -6276,6 +6501,8 @@ def _gformula_rows() -> list[SupportRow]:
         long_row(
             "G29.g1",
             study,
+            # odds_x2 cells: Incremental(2.0) (X157-F3).
+            tilt_ratio=2.0,
             regimens=("static", "rule", "tilt"),
             engine="parametric_gformula",
             treatment=three,
@@ -6285,6 +6512,8 @@ def _gformula_rows() -> list[SupportRow]:
         long_row(
             "G29.g2_g5",
             study,
+            # odds_x2 cells: Incremental(2.0) (X157-F3).
+            tilt_ratio=2.0,
             regimens=("static", "rule", "stochastic", "tilt"),
             outcome=CONTINUOUS,
             missing=("complete",),
@@ -6416,6 +6645,8 @@ def _structural_rows() -> list[SupportRow]:
         "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
         "does not vanish at n = 512,000 in an earlier draft of the study.",
         "The EconML DynamicDML comparator runs are pending.",
+        "Single-split fits use five or more folds; two-fold single-split intervals "
+        "under-cover (measured).",
     )
 
     def row(
@@ -6657,6 +6888,8 @@ def _categorical_long_rows() -> tuple[SupportRow, ...]:
         "regimens": ("tilt",),
         "outcome": ("gaussian", "bounded"),
         "treatment": ("3", "3"),
+        # T_a and T_b of tests/discrete_law_categorical_incremental.py (X157-F3).
+        "tilt_ratio": 4.0,
         "splitting": ("cross_fitted",),
     }
     return (
@@ -7030,8 +7263,8 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #: ``IPSI`` (``G37``), the continuous-dose price and tuned-cap rows (``G39`` to ``G41``), the
 #: structural nested mean model (``G42``), the categorical tilt (``G43``) and the long-horizon
 #: studies of ``LTMLE`` and ``SDR`` at three to five decisions (``G46``) and the learned regimens
-#: at two and three nodes (``G47``, ``G66``), the eliminated competing event (``G48``), separable
-#: effects (``G49``),
+#: at two and three nodes (``G47``, ``G47.three_node``), the eliminated competing event
+#: (``G48``), separable effects (``G49``),
 #: collaborative TMLE of a risk curve (``G50``), the drift-corrected survival TMLE (``G51``),
 #: the working model over the hazard curve (``G60``), a modified treatment policy on the
 #: hazard path (``G61``), hazards with a treatment at several nodes (``G62``) and hazards with
@@ -7040,19 +7273,19 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #:
 def _learned_regimen_rows() -> tuple[SupportRow, ...]:
     """The learned regimens of ``learned-regimen-ltmle`` (X11 (b), X11 PR K): ``G47`` at two nodes,
-    and of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): ``G66`` at three.
+    and of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): ``G47.three_node`` at three.
 
     The row keys the regimen kind ``learned`` on the cross-fitted censored two-node fit with
     every option at its default. It was added because every declared verdict passed: the
     primary tests (bias leg, coverage floor, SE sanity), ``interval_calibration`` (the positive
     and both controls), ``conservative_coverage`` (the positive and its control),
     ``targeting_necessity`` (both labels) and ``fold_locality``. The numbers are the committed
-    results (``tests/canonical/learned_regimen_ltmle``). ``G66`` was added on the same rule, every
-    declared verdict of the three-node study passing, and its numbers are that study's committed
-    results (``tests/canonical/learned_regimen_ltmle_three_node``). Its evidence also holds
-    ``learned-regimen-ltmle-three-node-adaptive``, the same fit with every nuisance a data-adaptive
-    sieve, added on the same rule (its primary tests and ``interval_calibration``, the positive and
-    both controls, passing); its numbers are that study's committed results
+    results (``tests/canonical/learned_regimen_ltmle``). ``G47.three_node`` was added on the same
+    rule, every declared verdict of the three-node study passing, and its numbers are that
+    study's committed results (``tests/canonical/learned_regimen_ltmle_three_node``). Its evidence
+    also holds ``learned-regimen-ltmle-three-node-adaptive``, the same fit with every nuisance a
+    data-adaptive sieve, added on the same rule (its primary tests and ``interval_calibration``,
+    the positive and both controls, passing); its numbers are that study's committed results
     (``tests/canonical/learned_regimen_ltmle_three_node_adaptive``).
     """
     return (
@@ -7093,14 +7326,14 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "A continuous outcome with q_bounds=, declared node bounds, ratio_trim=, an "
                 "uncensored panel and a known mechanism are keyed apart and read experimental; a "
                 "stopping rule is keyed apart and reads experimental. More than two "
-                "nodes are keyed apart (G66 at three); repeats above 1, n_folds=1, weights and "
-                "clusters refuse. "
+                "nodes are keyed apart (G47.three_node at three); repeats above 1, n_folds=1, "
+                "weights and clusters refuse. "
                 "No comparator: "
                 "no maintained package fits a learned two-node regimen by cross-validated TMLE.",
             ],
         ),
         long_row(
-            "G66",
+            "G47.three_node",
             ["learned-regimen-ltmle-three-node", "learned-regimen-ltmle-three-node-adaptive"],
             regimens=("learned",),
             splitting=("cross_fitted",),
@@ -8178,12 +8411,56 @@ def _x76_markov_rows() -> tuple[SupportRow, ...]:
     )
 
 
+def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
+    """The stacked Deep LTMLE initial of ``deep-ltmle-stack`` (X94 part D): ``G68``.
+
+    It covers ``LTMLE(joint_learner=..., joint_initial="stack")``, cross-fitted, on a censored
+    five-node survival fit of static regimens, as :func:`cleverly._support.longitudinal_key`
+    keys it with the options ``("joint_learner", "deep_ltmle")`` and
+    ``("joint_initial", "stack")``. A joint fit with the network's initial alone keys no
+    ``joint_initial`` option, matches no row and stays experimental.
+    """
+    targets = ("risk_always_t3", "risk_never_t3", "ate_t3", "risk_always_t5", "risk_never_t5")
+    base = long_row(
+        "G68",
+        ["deep-ltmle-stack"],
+        outcome_kind="survival",
+        treatment=("2",) * 5,
+        splitting=("cross_fitted",),
+        kinds=_LONG_WALD,
+        cells=[
+            f"{family}/{target}__stacked_initial"
+            for family in ("interval_calibration", "standardized_bias")
+            for target in (*targets, "ate_t5")
+        ],
+        limits=[
+            "Measured on one censored five-node survival law at n = 2,000 with five outer "
+            "folds, the always-treat and never-treat regimens at horizons 3 and 5, the network "
+            "TDTransformer.full_path_ensemble() and a degree-2 quasibinomial recursion on the "
+            "baseline and the node's own covariate. The network and the recursion are the "
+            "analyst's, and the study validates the stacked construction, not either learner.",
+            "The interval is conservative at the always-treat risks: its standard error is "
+            "about 5 to 6% above the spread of the estimates (99% interval up to 9%), from the "
+            "estimated mechanism. The same fits with the true mechanism declared are "
+            "calibrated.",
+            "The estimate carries a learner-remainder bias of about 0.15 to 0.22 empirical SDs "
+            "on the always-treat risk by node 5 and on both risk differences at n = 2,000, from "
+            "the network the stack selected, and the interval does not account for it. The fit "
+            "with the true mechanism declared is unbiased on the same draws.",
+            "A joint fit with the network's initial alone (joint_initial='network') matches no "
+            "row and reads experimental.",
+        ],
+    )
+    joint = (("joint_learner", "deep_ltmle"), ("joint_initial", "stack"))
+    return (replace(base, key=replace(base.key, options=(*base.key.options, *joint))),)
+
+
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
 #: and its node count is the length of the treatment axis. The row ``G47`` of the
 #: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
-#: option at its default, and ``G66`` of ``learned-regimen-ltmle-three-node`` the same fit at
-#: three nodes; every other composition of that kind, four or more nodes included, matches no
-#: row and reads experimental.
+#: option at its default, and ``G47.three_node`` of ``learned-regimen-ltmle-three-node`` the same
+#: fit at three nodes; every other composition of that kind, four or more nodes included, matches
+#: no row and reads experimental.
 LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_long_rows(),
@@ -8207,6 +8484,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_markov_rows(),
         *_blip_rows(),
         *_riesz_regimen_rows(),
+        *_deep_ltmle_stack_rows(),
     )
 )
 
@@ -8357,6 +8635,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "row. cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
         "licenses."
     ),
+    "ep-outcome-types": (
+        "It measures the EP curve on a binary outcome and the EP coefficients of a declared "
+        "model on a continuous outcome, which carry no interval and are no fit of a point row. "
+        "cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
+        "licenses."
+    ),
     "ep-assessment": (
         "It measures the held-out readings of an EP curve. A reading is no estimate and carries "
         "no status."
@@ -8473,6 +8757,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "and of the over-time covariate-balance null bands, diagnostic readings of fitted "
         "factors. A reading is no estimate."
     ),
+    "inverse-weight-calibration-families": (
+        "It measures the size and power of the inverse-weight calibration families of a fit "
+        "that divides by more than one score, diagnostic readings of fitted members. A reading "
+        "is no estimate."
+    ),
     "refuter-calibration-longitudinal": (
         "It measures the size and power of refutation verdict rules. A verdict is no estimate, "
         "and VERDICT_EVIDENCE, not a support row, records what the study licenses."
@@ -8573,12 +8862,59 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.exposure_ranking.exposure_ranking_support, not a support row, records the "
         "configurations the study licenses."
     ),
+    "cumulative-bound-rate": (
+        "It measures LTMLE and SDR horizon intervals under the fixed and the rate-shrinking "
+        'cumulative bound to set the default g_bounds="auto" and the withholding rule, past '
+        "which an estimate takes truncated_cumulative_plugin and reports no interval. No support "
+        "row was declared before the run, so the study licenses none and moves no label (X164-F5)."
+    ),
 }
+
+#: The fixed treatment bound each row's studies ran, where it is narrower than the default
+#: threshold ``(0.01, 0.99)`` (:func:`cleverly._support.truncation_reason`). An entry is the
+#: narrowest bound any evidence cell of the row ran and passed at, since that cell measured the
+#: row's interval at that bound: T02.binary, D12 and C12.greedy ran ``(0.025, 0.975)`` in one
+#: cell and ``"auto"`` or the default in others. C11 has none: its ``bounds_active`` cell ran
+#: ``(0.05, 0.95)`` by ``g_bounds_by_cell`` and is measured against the clipped parameter, not
+#: the ATE. A row of a declared mechanism needs none, since ``g_bounds`` does not reach its
+#: estimate. ``tests/unit/test_truncation_label.py`` checks each entry against the manifests.
+STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
+    dict.fromkeys(
+        (
+            "T02.binary",
+            "T02.continuous",
+            "T03.binary",
+            "T03.continuous",
+            "T04",
+            "T05.binary",
+            "T05.continuous",
+            "T08",
+            "D02",
+            "C01.greedy",
+            "C01.ordered",
+            "C01.discrete",
+            "C03",
+            "C03.stacked",
+            "C04",
+            "C09.lasso",
+            "C09.learners",
+            "C10.in_sample",
+            "C10.stacked",
+            "C10.multi_arm",
+            "C10.missing_outcome",
+            "C10.clustered",
+            "C12.greedy",
+            "D12",
+        ),
+        (0.025, 0.975),
+    )
+)
 
 #: The constructor options that stay out of a key, each with a file that states the option. An
 #: option here changes how a nuisance is fitted or how a run is seeded and scheduled, and a
 #: study covers the target at every value. A row names a learner class only where it sets
-#: ``learners``.
+#: ``learners``. ``g_bounds`` is not here: a fixed bound narrower than the one a row's studies
+#: ran, and than ``"auto"``, makes the fit experimental through the truncation condition.
 OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "outcome_learner": "src/cleverly/estimators/tmle.py",
     "treatment_learner": "src/cleverly/estimators/tmle.py",
@@ -8587,7 +8923,6 @@ OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "reduced_outcome_learner": "src/cleverly/estimators/iptw.py",
     "pseudo_learner": "docs/technical-reference/longitudinal-tmle.md",
     "censoring_learner": "docs/technical-reference/longitudinal-tmle.md",
-    "g_bounds": "docs/technical-reference/point-treatment-tmle.md",
     "n_folds": "docs/technical-reference/cv-tmle.md",
     "learner_folds": "docs/technical-reference/longitudinal-tmle.md",
     "random_state": "src/cleverly/estimators/tmle.py",
@@ -8817,6 +9152,7 @@ BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     # cross-fitted SDR fit, so G23.in_sample has no band cell.
     "G23.cross_fitted": (_band("longitudinal_sdr", "six_regimens"),),
     # longitudinal_incremental_properties._band_rows: cross-fitted IPSI.
+    # The cell's grid is geomspace(0.25, 4): a superset of the row's tilt ratio of 2 (X157-F3).
     "G33.cross_fitted": (_band("npcausal_longitudinal_incremental", "nine_tilts"),),
     # longitudinal_incremental_dropout_properties._band_drawn: the band reads the five-fold
     # fit; the one-fold fit there gives a pointwise cell only.
@@ -8888,7 +9224,7 @@ UNMAPPED_BAND_CELLS: Final[Mapping[str, str]] = {
     # Rows that cite default-simultaneous-bands for a red reading of their own default band.
     _band("default_bands", "cde_z0"): (
         "It measures the default band of the configuration of row T30, which licenses the t band "
-        "alone, and it is red; the row carries the reading as a band shortfall."
+        "alone. The cell passed after regeneration. Its band shortfall remains under review."
     ),
     _band("default_bands", "categorical_ltmle"): (
         "It measures the default band of the configuration of row G08.in_sample and it is red; "
@@ -8902,6 +9238,6 @@ UNMAPPED_BAND_CELLS: Final[Mapping[str, str]] = {
     # canonical-stratified-tmle is cited by T14's band since its crossfit_strata cell licenses it.
     _band("tmle3_stratified", "strata"): (
         "It measures the default band of the configuration of row T13, which licenses the t band "
-        "alone, and it is red; the row carries the reading as a band shortfall."
+        "alone. The cell passed after regeneration. Its band shortfall remains under review."
     ),
 }

@@ -63,15 +63,21 @@ from __future__ import annotations
 
 import copy
 import warnings
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
 
 import numpy as np
 
 from .._assessment_cache import AssessmentCache
-from .._inference_status import InferenceStatus, precedent_status
+from .._cost_check import cost_checked, fit_threads, nested
+from .._inference_status import (
+    MINIMUM_T_REFERENCE_CLUSTERS,
+    InferenceStatus,
+    precedent_status,
+)
 from .._summary import Detail, Summary, check_detail
 from .._support import (
     Classification,
@@ -82,13 +88,20 @@ from .._support import (
     record_fit,
     support_for,
 )
-from .._typing import BoolArray, FloatArray, Learner
+from .._typing import BoolArray, CumulativeGBounds, FloatArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..inference.delta import Transform
-from ..inference.influence import ParameterEstimate, Scale, family_of, make_estimate
+from ..inference.influence import (
+    ParameterEstimate,
+    Scale,
+    family_of,
+    has_t_reference,
+    make_estimate,
+    restamp_cluster_reference,
+)
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -96,6 +109,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
     band_member,
+    check_band_draws,
     check_band_reference,
     simultaneous_bands,
 )
@@ -106,20 +120,21 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.library import _validate_learner
 from ..learners.super_learner import resolve_learner
 from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, resolve_cumulative_g_bounds
 from ._blip_features import _Node, _parse_blip_features, _phi
 from ._prefix import PrefixFit, PrefixRetention, fit_prefix_retention, target_prefix
 from .data import LongitudinalData, Repeated
 from .estimator import (
-    DEFAULT_LTMLE_G_BOUNDS,
     LTMLE,
     LongitudinalResult,
+    _cluster_reference,
     _fit_key,
     _index,
     _reference_df,
@@ -800,8 +815,12 @@ class BlipProjection:
         fits in sample.
     learner_folds : int, default=5
         The inner folds of a default Super Learner.
-    g_bounds : tuple of float, default=(0.01, 1.0)
-        The bounds of each cumulative treatment-and-censoring probability.
+    g_bounds : "auto", float or tuple of float, default="auto"
+        The bounds of each cumulative treatment-and-censoring probability. ``"auto"``
+        resolves once, at the Kish effective size of the sampling weights (the projection
+        weights do not enter), to ``(min(0.01, 5 / (sqrt(n) log n)), 1)``
+        (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`); every node's inner fit
+        and a refit use that pair.
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome.
     alpha : float, default=0.9995
@@ -813,7 +832,9 @@ class BlipProjection:
     alpha_sig : float, default=0.05
         The significance level of the intervals.
     simultaneous : bool, default=True
-        Whether to report simultaneous multiplier bands over every coefficient.
+        Whether to report simultaneous multiplier bands over every coefficient.  A fit with
+        fewer than 40 clusters of positive weight reads a Student t reference and reports
+        no band.
     n_multiplier : int, default=10_000
         The multiplier draws of the bands.
     multiplier_kind : str, default="mammen"
@@ -829,6 +850,11 @@ class BlipProjection:
         A label for the provenance record.
     n_jobs : int, default=1
         Workers for the outer folds.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     **refused : Any
         ``link``, ``msm`` and ``regimens`` are refused with their reasons; any other
         keyword is refused by name.
@@ -843,6 +869,18 @@ class BlipProjection:
     blip_projection : The one-call form.
     StructuralNestedMean : The linear structural nested mean model of the same blip.
     LongitudinalData.from_node : The sub-panel each node is fitted on.
+
+    Notes
+    -----
+    A node's sub-panel holds the node's full-history design as its baseline.  The fit keeps
+    one node's sub-panel alive at a time, and the result keeps none: reading
+    ``result.node_fits[k]`` rebuilds that node's sub-panel from the parent panel, which costs
+    one full-history design's time and memory on each read the caller does not hold.  The fit
+    itself is not slower for it: at 100,000 rows and 100 covariates it took about 110 s, where
+    holding every sub-panel took about 270 s.  The reports that read a sub-panel pay the
+    rebuilds instead: the nuisance report rebuilds each node once, and one ``assess()`` call
+    rebuilds each node about seven times (its learner checks and weight readings read them in
+    turn).  The score report and the fold count read the fits without their sub-panels.
 
     Examples
     --------
@@ -872,6 +910,12 @@ class BlipProjection:
     _frozen_folds: Folds | None = None
     #: The seed of a refit's split and default learners, in place of ``random_state``.
     _frozen_seed: int | None = None
+    #: The cumulative bound a parent fit resolved ``g_bounds="auto"`` to, which a refit
+    #: keeps instead of resolving at its own effective size.
+    _frozen_g_bounds: tuple[float, float] | None = None
+    #: Whether :meth:`fit` keeps :attr:`_frozen_g_bounds`: set on the copy :meth:`refit`
+    #: runs, so ``result.estimator.fit(other_data)`` resolves ``"auto"`` again.
+    _keeps_frozen_g_bounds: bool = False
     #: Run the pre-node stage at every node after the first, censored before it or not.
     _prefix_always: bool = False
 
@@ -891,7 +935,7 @@ class BlipProjection:
         competing_learner: Learner | None = None,
         n_folds: int = 10,
         learner_folds: int = 5,
-        g_bounds: tuple[float, float] = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
         alpha: float = 0.9995,
         max_iter: int = 20,
@@ -905,6 +949,7 @@ class BlipProjection:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         **refused: Any,
     ) -> None:
         link = refused.pop("link", None)
@@ -935,6 +980,7 @@ class BlipProjection:
             _validate_learner(learner, name)
         if not 0.0 < alpha_sig < 0.5:
             raise ValueError(f"alpha_sig must lie in (0, 0.5); got {alpha_sig}")
+        check_band_draws(n_multiplier, alpha_sig, draws="n_multiplier", level="alpha_sig")
         if n_folds < 1:
             raise ValueError(f"n_folds must be at least 1; got {n_folds}")
         check_band_reference(band_reference)
@@ -965,10 +1011,13 @@ class BlipProjection:
         self.random_state = random_state
         self.run_id = run_id
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
 
     # ------------------------------------------------------------------ fit
 
     @records_fit
+    @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -1078,6 +1127,7 @@ class BlipProjection:
         fit_seed = self._fit_seed()
         folds = self._folds(prepared, fit_seed)
         check_integrity(folds, cluster=prepared.cluster)
+        g_bounds = self._cumulative_bounds(prepared)
         prefixed = self._prefixed(prepared, nodes)
         classification = classify_blip_fit(
             self,
@@ -1100,7 +1150,7 @@ class BlipProjection:
                     random_state=fit_seed,
                     fallback=self.treatment_learner,
                 ),
-                g_bounds=tuple(self.g_bounds),  # type: ignore[arg-type]
+                g_bounds=g_bounds,
                 n_jobs=self.n_jobs,
                 competing_learner=resolve_learner(
                     self.competing_learner,
@@ -1135,6 +1185,10 @@ class BlipProjection:
                 else None
             )
             pieces.append(_read_node(node, prepared, rows, fit, phi, weight, kappa, stage))
+            # The sub-panel's baseline is a full-history design; the result rebuilds it on
+            # access, so only one node's is alive while the next node fits.
+            node_fits[-1] = _slim(fit)
+            del fit, stage
         status = precedent_status(tuple(fit.inference_status for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
@@ -1142,7 +1196,7 @@ class BlipProjection:
             references=references,
             weights_kind=self.weights_kind,
             n_folds=folds.n_folds,
-            g_bounds=tuple(self.g_bounds),  # type: ignore[arg-type]
+            g_bounds=g_bounds,
             q_bounds=self.q_bounds,
             alpha_sig=self.alpha_sig,
             family=prepared.family,
@@ -1155,14 +1209,14 @@ class BlipProjection:
             data=prepared,
             config=config,
             folds=folds,
-            node_fits=tuple(node_fits),
+            node_fits=NodeFits(prepared, tuple(node.time for node in nodes), tuple(node_fits)),
             coefficients=tuple(piece.beta for piece in pieces),
             reference_projection=tuple(piece.alpha for piece in pieces),
             prefix_fits=tuple(piece.prefix for piece in pieces),
             retention=retention,
             provenance=self._provenance(prepared, folds),
             simultaneous=self._bands(estimates, prepared, status, classification),
-            estimator=self._template(),
+            estimator=self._template(g_bounds),
             label=BLIP_LABEL,
         )
         record_fit(classification, result, source="BlipProjection.fit")
@@ -1369,6 +1423,9 @@ class BlipProjection:
         )
         inner._frozen_folds = (restricted,)
         inner._frozen_seeds = (seed,)
+        # The sub-panel is smaller than the panel: "auto" resolves at the panel's size.
+        inner._frozen_g_bounds = self._cumulative_bounds(data)
+        inner._keeps_frozen_g_bounds = True
         inner._fold_first = True
         inner._record_support = False
         return inner, sub
@@ -1464,7 +1521,15 @@ class BlipProjection:
                         outcome_family=family_of(data),
                         rule_widened=False,
                     )
-        return estimates
+        # The status is the strictest of the node fits', each at its own floor on its
+        # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
+        # three effective clusters and labels one whose dominance condition fails.
+        return restamp_cluster_reference(
+            estimates,
+            _cluster_reference(data),
+            lambda own, own_df: support_for(classification, own, own_df),
+            minimum=MINIMUM_T_REFERENCE_CLUSTERS,
+        )
 
     def _bands(
         self,
@@ -1475,7 +1540,9 @@ class BlipProjection:
     ) -> SimultaneousBands | None:
         """Joint multiplier bands over every reported coefficient."""
         chosen = {name: estimate for name, estimate in estimates.items() if band_member(estimate)}
-        if not self.simultaneous or len(chosen) < 2:
+        # A few-cluster fit reads a Student t reference, which the multiplier band does not
+        # cover (X165-F2): the fit reports no band, as the structural nested mean does.
+        if not self.simultaneous or len(chosen) < 2 or has_t_reference(chosen):
             return None
         bands = simultaneous_bands(
             chosen,
@@ -1499,12 +1566,29 @@ class BlipProjection:
             ),
         )
 
-    def _template(self) -> BlipProjection:
-        """The settings a result keeps: a copy that holds no frozen split or seed."""
+    def _template(self, g_bounds: tuple[float, float]) -> BlipProjection:
+        """The settings a result keeps: no frozen split or seed, and the resolved bound."""
         template = copy.copy(self)
         template._frozen_folds = None
         template._frozen_seed = None
+        template._frozen_g_bounds = g_bounds
+        template._keeps_frozen_g_bounds = False
         return template
+
+    def _cumulative_bounds(self, data: LongitudinalData) -> tuple[float, float]:
+        """The cumulative bound pair this projection fits ``data`` with.
+
+        ``"auto"`` resolves at the Kish effective size of ``data``'s sampling weights, unless
+        a parent fit froze its pair on the copy :meth:`refit` runs; an explicit bound is
+        validated as given.
+        """
+        if (
+            self._keeps_frozen_g_bounds
+            and self._frozen_g_bounds is not None
+            and isinstance(self.g_bounds, str)
+        ):
+            return self._frozen_g_bounds
+        return resolve_cumulative_g_bounds(self.g_bounds, data.effective_n)
 
     def _fit_seed(self) -> int:
         """The seed of the split and of the default learners of one fit."""
@@ -1523,6 +1607,8 @@ class BlipProjection:
             return Folds.single(data.n)
         return random_partition(data.n, self.n_folds, cluster=data.cluster, seed=seed)
 
+    @carries_threads
+    @nested
     def refit(
         self,
         data: LongitudinalData,
@@ -1576,6 +1662,7 @@ class BlipProjection:
         """The configured copy :meth:`refit` fits, after its argument checks."""
         settings = copy.copy(self)
         settings.simultaneous = False
+        settings._keeps_frozen_g_bounds = True
         if random_state is not None:
             settings.random_state = int(random_state)
         if g_bounds is not None:
@@ -1693,6 +1780,7 @@ class BlipProjection:
         ).eliminating(eliminate)
         return self._plan_prepared(prepared, nominal=nominal)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: LongitudinalData,
@@ -1713,7 +1801,7 @@ class BlipProjection:
 
     def _plan_prepared(self, prepared: LongitudinalData, *, nominal: bool) -> PlannedFits:
         """The record of :meth:`_planned_fits` on a prepared panel."""
-        from .._planned_fits import FitCounter, PlanBuilder
+        from .._planned_fits import FitCounter, PlanBuilder, history_shapes
         from .._summary._learners import learner_name
         from ._prefix import plan_prefix_retention, plan_target_prefix
 
@@ -1798,6 +1886,8 @@ class BlipProjection:
             )
             plan = _at_node(node, partial(inner._planned_fits, sub, nominal=nominal))
             builder.absorb(plan, partial(_stage_a_scope, node.time))
+            # One node's sub-panel at a time: the next node's is built after this one is freed.
+            del inner, sub, plan
             if node.time in prefixed:
                 learner = resolve_learner(
                     self.pseudo_learner,
@@ -1827,7 +1917,7 @@ class BlipProjection:
                     ),
                     min_fits=0,
                 )
-        return builder.build(fold_state)
+        return builder.build(fold_state, shape=history_shapes(prepared), threads=fit_threads(self))
 
     def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
         return provenance_build(
@@ -1902,6 +1992,70 @@ def _rows_at(data: LongitudinalData, time: int) -> BoolArray:
 # ------------------------------------------------------------------------ the result
 
 
+def _slim(fit: LongitudinalResult) -> LongitudinalResult:
+    """``fit`` without its sub-panel, which :class:`NodeFits` rebuilds on access."""
+    slim = copy.copy(fit)
+    object.__setattr__(slim, "data", None)
+    return slim
+
+
+@dataclass(frozen=True)
+class NodeFits(Sequence["LongitudinalResult"]):
+    """The node fits of a blip result, each with its sub-panel rebuilt when it is read.
+
+    A node's sub-panel (:meth:`~cleverly.longitudinal.LongitudinalData.from_node`) holds the
+    node's full-history design as its baseline, so holding every node's panel costs about one
+    design per node.  The fits are kept without it, and a read rebuilds it from the parent
+    panel, a pure function of it, bit for bit the panel the node fitted.  A rebuilt fit is
+    held weakly, so repeated reads of a fit the caller holds do not rebuild it.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The parent panel.
+    times : tuple of int
+        Each fit's node, counted from one.
+    slim : tuple of LongitudinalResult
+        The fits without their sub-panels.
+    """
+
+    data: LongitudinalData
+    times: tuple[int, ...]
+    slim: tuple[LongitudinalResult, ...]
+    _rebuilt: weakref.WeakValueDictionary[int, LongitudinalResult] = field(
+        default_factory=weakref.WeakValueDictionary, init=False, repr=False, compare=False
+    )
+
+    def __len__(self) -> int:
+        return len(self.slim)
+
+    @overload
+    def __getitem__(self, index: int) -> LongitudinalResult: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[LongitudinalResult, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> Any:
+        if isinstance(index, slice):
+            return tuple(self[k] for k in range(len(self))[index])
+        k = range(len(self))[index]
+        fit = self._rebuilt.get(k)
+        if fit is None:
+            fit = copy.copy(self.slim[k])
+            object.__setattr__(fit, "data", self.data.from_node(self.times[k])[0])
+            self._rebuilt[k] = fit
+        return fit
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = dict(self.__dict__)
+        del state["_rebuilt"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        object.__setattr__(self, "_rebuilt", weakref.WeakValueDictionary())
+
+
 @dataclass(frozen=True)
 class BlipProjectionResult:
     """The projection coefficients of each declared node's blip, with their joint covariance.
@@ -1921,8 +2075,10 @@ class BlipProjectionResult:
         The settings of the fit.
     folds : Folds
         The realized outer split, shared by every node.
-    node_fits : tuple of LongitudinalResult
-        Each declared node's working-model fit on its sub-panel, in node order.
+    node_fits : NodeFits
+        Each declared node's working-model fit on its sub-panel, in node order.  A sequence
+        that rebuilds a fit's sub-panel when the fit is read, so the result never holds
+        every node's panel at once.
     coefficients : tuple of ndarray
         Each node's ``(p_t, S_t (J_t - 1))`` coefficients: one row per feature and one column
         per slot and non-reference level, slot-major (:attr:`BlipNode.slots`; one slot on an
@@ -1939,7 +2095,9 @@ class BlipProjectionResult:
     label : str
         What the intervals are valid for.
     simultaneous : SimultaneousBands or None
-        Joint bands over every coefficient.
+        Joint bands over every coefficient. ``None`` when the fit asked for none, chose
+        fewer than two coefficients, or read a Student t reference (fewer than 40 clusters
+        of positive weight).
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order.
     prefix_fits : tuple of PrefixFit or None
@@ -1964,7 +2122,7 @@ class BlipProjectionResult:
     data: LongitudinalData
     config: BlipConfig
     folds: Folds
-    node_fits: tuple[LongitudinalResult, ...]
+    node_fits: NodeFits
     coefficients: tuple[FloatArray, ...]
     reference_projection: tuple[FloatArray, ...]
     provenance: Provenance
@@ -2338,6 +2496,7 @@ class BlipProjectionResult:
         """
         report: dict[str, Any] = {}
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
+        # The nuisance rows read each node's sub-panel, so it is rebuilt one node at a time.
         for declared, fit, stage in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
             record: dict[str, Any] = {}
             if stage is not None:
@@ -2434,7 +2593,10 @@ class BlipProjectionResult:
             rows["passed"].append(done and abs(score) <= tolerance)
 
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
-        for declared, fit, prefix in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
+        # The slim fits: the report reads no sub-panel, so none is rebuilt.
+        for declared, fit, prefix in zip(
+            self.config.nodes, self.node_fits.slim, prefixes, strict=True
+        ):
             for msm_fit in fit.msm_fits:
                 depth = len(msm_fit.nodes)
                 suffix = "" if msm_fit.cause is None else f" [{msm_fit.cause}]"
@@ -2491,6 +2653,14 @@ class BlipProjectionResult:
             raise _invalid(
                 f"estimands {unknown or names!r} name no coefficient this fit reported; choose "
                 f"from {list(self.estimates)}"
+            )
+        bounds = list(bounds)
+        if not bounds:
+            # An empty grid would return a frame the curve's summary and plot cannot read
+            # (X177-F2); the other sweeps refuse it the same way.
+            raise _invalid(
+                "the truncation curve needs at least one cumulative bound; the requested grid "
+                "is empty"
             )
         fitted = tuple(float(value) for value in self.config.g_bounds)
         rows: list[dict[str, Any]] = []

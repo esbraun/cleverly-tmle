@@ -41,6 +41,7 @@ from cleverly.inference import (
 )
 from cleverly.inference import influence as influence_module
 from cleverly.inference.influence import _range_logit_limits
+from tests.conftest import uncorrected_variance
 from tests.studies import canonical_stratified_tmle as stratified_tmle
 from tests.studies import stratified_law as l1
 from tests.unit._source_mutation import mutate
@@ -217,7 +218,11 @@ def test_a_fit_records_the_components_of_its_difference() -> None:
         one, zero = diff.components
         assert one.psi == pytest.approx(fit[f"ey[1]{tag}"].psi, rel=EXACT)
         assert zero.psi == pytest.approx(fit[f"ey[0]{tag}"].psi, rel=EXACT)
-        assert one.std_error == pytest.approx(fit[f"ey[1]{tag}"].std_error, rel=1e-10)
+        # The components are the raw arm curves; the published mean carries its own arm
+        # leverage multiplier (X151-F5), so the two agree before it.
+        assert one.std_error**2 == pytest.approx(
+            uncorrected_variance(fit[f"ey[1]{tag}"]), rel=1e-10
+        )
 
 
 def _frame(seed: int, n: int = 500, binary: bool = False) -> pd.DataFrame:
@@ -430,6 +435,7 @@ def test_the_summary_names_mover() -> None:
 # ------------------------------------------------------------------------ parity with study 2
 
 
+@pytest.mark.usefixtures("without_arm_leverage")  # study 2 predates X151-F5
 @pytest.mark.parametrize("label", ["student", "identity_msm", "boundary_2000", "ho_sparse_treat"])
 def test_the_default_is_the_interval_study_two_measured(label: str) -> None:
     from tests.studies import asymmetric_wald as study

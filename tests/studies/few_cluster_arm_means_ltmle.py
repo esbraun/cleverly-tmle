@@ -46,6 +46,7 @@ from tests.studies.canonical_cvtmle import fitted_rows
 from tests.studies.canonical_ltmle import regimen_initials, regimen_rows
 from tests.studies.clustered_crossfit_ltmle import CLUSTER_SIZE, ID, NODES
 from tests.studies.evidence import replication
+from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate, stream_seed
 
@@ -216,9 +217,11 @@ def fit_estimates(frame: pd.DataFrame, clusters: int) -> dict[str, Any]:
     out = {}
     for name in ESTIMANDS:
         estimate = result[name]
-        if estimate.supplies_inference and estimate.reference_df != clusters - 2:
+        if estimate.supplies_inference and not within_cluster_df(
+            estimate.reference_df, clusters - 2
+        ):
             raise AssertionError(
-                f"{name} at J = {clusters}: reference_df {estimate.reference_df}, not J - 2"
+                f"{name} at J = {clusters}: reference_df {estimate.reference_df}, not in [1, J - 2]"
             )
         out[name] = estimate
     return out

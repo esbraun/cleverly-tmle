@@ -76,22 +76,29 @@ def test_the_recorded_event_counts_redraw(
 
 @pytest.mark.parametrize("pipeline", ["P-mis", "P-ins"])
 def test_a_real_fit_records_the_cells_configuration(pipeline: str) -> None:
-    # The cells state the configuration by hand; a real fit of the same pipeline must agree on
-    # every axis the rows' scope reads, apart from n.
+    # The pilot predates the sparse-arm label. Keep the declared scope frozen
+    # and check the status of each current fit against its effective arm count.
+    from cleverly.estimators._arm_leverage import sparse_arm_floor
     from tests.studies import _learner_assessment_laws as laws
     from tests.studies import learner_assessment_reassignment as study
 
     arm = {"P-mis": "C-P-mis", "P-ins": "C-P-ins"}[pipeline]
     claimed = pilot.cells()[arm].configuration
     frame = laws.draw_law("L1", 400, 7)
-    actual = fit_configuration(study.fit("L1", pipeline, frame, 7), "ate")
+    result = study.fit("L1", pipeline, frame, 7)
+    actual = fit_configuration(result, "ate")
+    assert claimed.inference == "influence_curve"
+    leverage = result["ate"].leverage
+    assert leverage is not None
+    sparse = leverage.label_count < sparse_arm_floor(study.PIPELINES[pipeline].cross_fit)
+    assert sparse == (pipeline == "P-ins")
+    assert actual.inference == ("sparse_arm_plugin" if sparse else claimed.inference)
     for axis in (
         "method",
         "estimand_kind",
         "outcome_family",
         "treatment_kind",
         "cross_fitting",
-        "inference",
         "known_mechanism",
         "arms",
         "nodes",

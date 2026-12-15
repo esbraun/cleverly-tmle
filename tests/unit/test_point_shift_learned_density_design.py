@@ -327,9 +327,20 @@ def test_the_study_is_registered_after_its_declared_run() -> None:
 
 
 def test_the_registered_row_is_the_declared_row() -> None:
-    """The passing reading added :func:`support_row` verbatim to the shipped rows."""
+    """The passing reading added :func:`support_row` verbatim to the shipped rows.
+
+    The shared tables attach their notes to it as to every row, such as the limit of the
+    additive shifts its study fitted (``STUDIED_POLICY_MAPS``, X156-F8).
+    """
+    from cleverly._support_rows import _POLICY_MAP_LIMITS, _with_shortfalls
+
     rows = {row.id: row for row in registered_rows()}
-    assert rows["T-point-shift-learned-density"] == study.support_row()
+    (declared,) = _with_shortfalls((study.support_row(),))
+    assert rows["T-point-shift-learned-density"] == declared
+    assert declared.limits == (
+        *study.support_row().limits,
+        _POLICY_MAP_LIMITS[frozenset({"shift"})],
+    )
 
 
 def test_the_declared_reading_holds() -> None:

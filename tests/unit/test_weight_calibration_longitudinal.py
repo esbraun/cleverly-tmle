@@ -754,3 +754,30 @@ def test_clustered_cumulative_variance_adds_only_cross_unit_products() -> None:
     # Two clusters of one unit each: no cross-unit product at all.
     alone = wl.cluster_cross_products(x, code, units, units, 1)
     np.testing.assert_allclose(alone, [[0.0]], atol=1e-15)
+
+
+def test_a_cross_fitted_fit_cuts_every_learned_group_within_folds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every estimated member of a 2-fold fit keys its bins on a fold, and the per-node
+    members' folds are the units' own: a reading that drops or misaligns them fails here."""
+    from cleverly.validation import _weight_calibration as iw
+    from cleverly.validation import _weight_longitudinal as wl
+
+    fit = _fit("static")
+    seen: list[Any] = []
+    original = iw.fold_key
+
+    def spy(value: Any, fold: Any) -> Any:
+        seen.append(fold)
+        return original(value, fold)
+
+    monkeypatch.setattr(iw, "fold_key", spy)
+    monkeypatch.setattr(wl, "fold_key", spy)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        reading = inverse_weight_calibration(fit)
+    assert reading.evaluation != "in_sample"
+    assert seen and all(fold is not None for fold in seen)
+    units = set(np.unique(np.asarray(fit.folds.assignment)))
+    assert all(set(np.unique(fold)) <= units for fold in seen)

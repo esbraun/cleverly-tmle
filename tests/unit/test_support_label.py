@@ -15,6 +15,9 @@ Each class names a component that can vanish and a witness that fails when it do
 * ``TestAWithheldStatusWinsOverAShownOne`` pins the two-tier precedence.
 * ``TestAShownStatus`` and ``TestFewClusterT`` pin the shown statuses and the t reference.
 * ``TestRepeats`` pins the label of a median over fold draws.
+* ``TestAContinuousDoseMSMLicensesTheInterval`` pins X158-F2: the stratified continuous-dose
+  MSM rows license the Wald interval calibrated at n = 8,000, as the binary-arm twin of the
+  same study does.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered, make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import CapabilityError
+from cleverly.inference import cluster as cluster_module
 from cleverly.inference import results as results_module
 from cleverly.inference.delta import skew_widened_ci, wald_ci
 from cleverly.longitudinal import SDR, SequentialGComputation
@@ -271,7 +275,7 @@ def assert_golden_summary(result: Any, name: str) -> None:
     )
     # The old text printed the no-band line whether or not bands were asked for; these fits
     # ask for none, so the line now prints only where bands were asked for.
-    asked = bool(result.estimator.simultaneous)
+    asked = result.estimator.simultaneous is not False
     assert (NO_T_REFERENCE_BANDS in settings) == (golden["no_band"] and asked)
 
 
@@ -286,7 +290,10 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
             assert value == golden[key], key
 
 
+@pytest.mark.usefixtures("without_arm_leverage")
 class TestAGoldenCopy:
+    """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
+
     def test_a_supported_fit_is_unmarked(self) -> None:
         result = golden_fit("canonical")
         golden = GOLDEN["canonical"]
@@ -330,8 +337,17 @@ class TestAGoldenCopy:
         assert_repr_reads_the_golden(result["ate"], GOLDEN["canonical"]["repr"])
 
     @pytest.mark.parametrize("clusters", [10, 20, 39, 40])
-    def test_cluster_counts_from_ten_move_no_number(self, clusters: int) -> None:
-        """The few-cluster change touches no fit with 10 or more clusters, to the digit."""
+    def test_cluster_counts_from_ten_move_no_number(
+        self, clusters: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The few-cluster change touches no fit with 10 or more clusters, to the digit.
+
+        The golden copies also predate the delete-one-cluster jackknife (X151-F1), which moves
+        the ATT and ATC variances, whose centring masses differ by cluster. The patch restores
+        the de-meaned cluster sums those copies recorded; ``tests/unit/
+        test_cluster_ratio_variance.py`` tests the jackknife.
+        """
+        monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)
         result = golden_fit(f"clusters_{clusters}")
         golden = GOLDEN[f"clusters_{clusters}"]
         estimate = result["ate"]
@@ -715,6 +731,7 @@ class TestRepeats:
 class TestADerivedEstimate:
     """M5: a ratio takes the combination of its parents' labels."""
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_ratio_of_a_supported_fit_is_supported(self) -> None:
         frame = make_binary_outcome(n=300, seed=2)[0]
         result = (
@@ -727,7 +744,9 @@ class TestADerivedEstimate:
         assert ratio.support.label == "supported"
 
     def test_a_ratio_of_an_experimental_fit_is_experimental(self) -> None:
-        frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
+        # Clusters of 20 rows carry large_clusters, so no row covers the fit; clusters of 18
+        # rows or fewer at 40 clusters would match T12.
+        frame = make_clustered(n=800, cluster_size=20, seed=5, family="binomial")[0]
         result = (
             TMLE(**linear_in_sample(estimands=("ey1", "ey0")))
             .fit(frame, outcome="Y", treatment="A", id="cluster")
@@ -736,3 +755,65 @@ class TestADerivedEstimate:
         ratio = result.ratio("ey1", "ey0")
         assert ratio.support.label == "experimental"
         assert ratio.support == combine_support([result["ey1"].support, result["ey0"].support])
+
+
+class TestAContinuousDoseMSMLicensesTheInterval:
+    """X158-F2: the interval-calibration family measures the dose MSM interval, and every
+    n = 8,000 cell and control passes on both links, so each continuous-dose MSM coefficient
+    reads ``supported`` under its own row, with the calibration sample size in its limits.  The
+    binary-arm twin (row T17) pins that the dose fit resolves to the dose rows, not to T17."""
+
+    @staticmethod
+    def _fit(link: str, *, dose: bool) -> Any:
+        from cleverly import CausalStudy, MSMProjection, PointTreatment
+        from cleverly.msm import MSM
+
+        rng = np.random.default_rng(158)
+        n = 400
+        v = rng.integers(0, 3, n)
+        w = rng.normal(size=n)
+        a = 0.5 * w - 0.4 * v + rng.normal(size=n)
+        if not dose:
+            a = (a > 0).astype(float)
+        eta = 0.2 + 0.4 * a + 0.3 * w - 0.2 * v
+        y = rng.binomial(1, 1 / (1 + np.exp(-eta))) if link == "logit" else eta + rng.normal(size=n)
+        frame = pd.DataFrame({"V": v.astype(str), "W": w, "A": a, "Y": y})
+        design = PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=["W", "V"],
+            strata=["V"],
+            treatment_kind="continuous" if dose else "discrete",
+        )
+        model = MSM.linear(doses=(-1.0, 0.0, 1.0) if dose else (), link=link)
+        outcome = (
+            LogisticRegression(C=1e6, max_iter=5000) if link == "logit" else LinearRegression()
+        )
+        return CausalStudy(frame, design=design).estimate(
+            MSMProjection(model),
+            outcome_learner=outcome,
+            treatment_learner=LogisticRegression(C=1e6, max_iter=5000),
+            density_bins=5,
+            cross_fit=False,
+            random_state=0,
+        )
+
+    @pytest.mark.parametrize(
+        ("link", "row"), [("identity", "T16.dose_identity"), ("logit", "T16.dose_logit")]
+    )
+    def test_each_dose_coefficient_reads_supported(self, link: str, row: str) -> None:
+        result = self._fit(link, dose=True)
+        assert len(result) > 0
+        for name in result:
+            support = result[name].support
+            assert support.label == "supported", name
+            assert f"Row {row} covers this configuration" in support.reason
+            assert any(
+                "The interval is calibrated at n = 8,000" in limit for limit in support.limits
+            )
+
+    def test_the_binary_arm_twin_still_reads_supported(self) -> None:
+        result = self._fit("identity", dose=False)
+        for name in result:
+            assert result[name].support.label == "supported", name
+            assert "Row T17 covers this configuration" in result[name].support.reason

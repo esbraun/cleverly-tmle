@@ -1,0 +1,37 @@
+{
+  "key": {
+    "stage": "primary",
+    "code": {
+      "src": "26740ed3f0c48c97517a79cbba88976646032c49",
+      "tests/studies": "5543067c551a12592a13f0f3661dfe434c6ce93c"
+    },
+    "tree": "",
+    "libraries": {
+      "cleverly": "0.2.10",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "scikit-learn": "1.9.1",
+      "pandas": "3.1.1"
+    },
+    "smoke": false,
+    "laws": [
+      "r04",
+      "complement",
+      "three_level",
+      "product",
+      "additive",
+      "balanced"
+    ],
+    "records": [
+      500,
+      2000
+    ],
+    "kept": 0,
+    "tuning": "e22552d0986d2556eaadd391369c4582b69a6341d8bb56afe46e885743d624dc",
+    "replicates": 2400
+  },
+  "head": "c9da6c5af1646a32ca293e71c942146c028eeed8",
+  "started": 1796923094.2501922,
+  "cleverly_file": "/home/user/cleverly-tmle/src/cleverly/__init__.py",
+  "cleverly_version": "0.2.10"
+}

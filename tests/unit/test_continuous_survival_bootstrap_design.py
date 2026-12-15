@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -152,31 +151,28 @@ def test_the_failure_reading_follows_the_pilots_lost_fits() -> None:
 def test_a_declared_run_waits_for_the_declared_pilot(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.canonical.continuous_survival_bootstrap import regenerate
 
-    monkeypatch.setattr(sys, "argv", ["regenerate", "--output", "/tmp/x"])
     reasons = regenerate.pilot_refusals()
     if pilot.draws(PILOT, "in_sample") < study.PILOT_REPLICATES:
         assert any("short of the declared 400; extend it with --resume" in r for r in reasons)
     with pytest.raises(SystemExit):
         monkeypatch.setattr(pilot, "read", pd.DataFrame)
-        regenerate.refuse_undeclared()
+        regenerate.refuse_undeclared(["--output", "/tmp/x"])
     assert regenerate.pilot_refusals() == [
         f"{pilot.OUTPUT.name} is not committed; run the pilot first"
     ]
-    monkeypatch.setattr(sys, "argv", ["regenerate", "--replicates", "2", "--output", "/tmp/x"])
-    regenerate.refuse_undeclared()
+    regenerate.refuse_undeclared(["--replicates", "2", "--output", "/tmp/x"])
 
 
 def test_the_cross_fitted_run_waits_for_its_own_pilot(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.canonical.continuous_survival_bootstrap_cross_fitted import regenerate
 
-    monkeypatch.setattr(sys, "argv", ["regenerate", "--output", "/tmp/x"])
     reasons = regenerate.pilot_refusals()
     short = pilot.draws(PILOT, "cross_fitted") < cross_fitted.PILOT_REPLICATES
     assert any("short of the declared 50" in r for r in reasons) == short
     assert not any("in_sample" in r for r in reasons)
     monkeypatch.setattr(pilot, "read", pd.DataFrame)
     with pytest.raises(SystemExit):
-        regenerate.refuse_undeclared()
+        regenerate.refuse_undeclared(["--output", "/tmp/x"])
 
 
 # ------------------------------------------------------------ the readings on synthetic rows

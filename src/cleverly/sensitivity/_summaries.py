@@ -38,6 +38,7 @@ from .._summary import (
 )
 from .._summary._cells import number_cell
 from .._summary._estimates import plain_support_reason, without_roadmap
+from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -1074,18 +1075,22 @@ def evalue_repr(value: EValue) -> str:
 # ----------------------------------------------------------------- MarginalSensitivityBounds
 
 
-def _breakdown_row(name: str, gamma: float | None, grid: Sequence[float]) -> tuple[Cell, ...]:
+def _breakdown_row(
+    name: str, gamma: float | None, grid: Sequence[float], *, descriptive: bool = False
+) -> tuple[Cell, ...]:
     """The grid values around the first one whose range or interval includes the null.
 
     The smallest such gamma lies above the last grid value that excludes the null and at
-    or below the first that includes it, so the row prints both.
+    or below the first that includes it, so the row prints both. ``descriptive`` marks a
+    first value whose interval no study licenses.
     """
     if gamma is None:
         last = max(grid, default=1.0)
         return (_label(name), Cell(None, f"none up to {last:g}"), Cell(last, f"{last:g}"))
     earlier = [value for value in grid if value < gamma]
     before = Cell(max(earlier), f"{max(earlier):g}") if earlier else Cell(None, V.MISSING)
-    return (_label(name), Cell(gamma, f"{gamma:g}"), before)
+    shown = f"{gamma:g} (descriptive)" if descriptive else f"{gamma:g}"
+    return (_label(name), Cell(gamma, shown), before)
 
 
 def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summary:
@@ -1132,16 +1137,37 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
                 ("", f"first grid gamma that includes {null}", "last that excludes it"),
                 (
                     _breakdown_row("range", bounds.breakdown, grid),
-                    _breakdown_row(f"{level} interval", bounds.limit_breakdown, grid),
+                    _breakdown_row(
+                        f"{level} interval",
+                        bounds.limit_breakdown,
+                        grid,
+                        # On a grid the study licenses in part, an unlicensed breakdown says so.
+                        descriptive=not bounds.limit_breakdown_licensed
+                        and len(bounds.descriptive_gammas) < len(bounds.rows),
+                    ),
                 ),
                 title=f"Where the range reaches {null}",
             )
         )
     assumption = TEXTS["assumption_marginal"].format(estimand=bounds.estimand)
-    if not bounds.limit_descriptive:
+    descriptive = bounds.descriptive_gammas
+    licensed_any = len(descriptive) < len(bounds.rows)
+    if licensed_any:
         assumption += " " + TEXTS["marginal_interval"].format(level=level)
     notes = [note("sensitivity_assumption", assumption)]
-    if bounds.limit_descriptive:
+    if descriptive and licensed_any:
+        # The fit is one the study covers, but some grid values lie above the gamma it measured.
+        notes.append(
+            note(
+                "limits_descriptive_gamma",
+                TEXTS["limits_descriptive_gamma"].format(
+                    what="interval for the range",
+                    # Enough digits that a value just above a licensed one prints apart from it.
+                    gammas=", ".join(f"{value:.10g}" for value in descriptive),
+                ),
+            )
+        )
+    elif descriptive:
         notes.append(_descriptive("interval for the range"))
     sections: list[SummarySection] = []
     if detail == "full":
@@ -1159,11 +1185,14 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
             settings.append("The standard errors of the ends are on the log scale.")
         if bounds.reference_df is not None:
             settings.append(
-                f"Reference distribution of the interval: t, {bounds.reference_df} df, the "
-                "fit's own few-cluster rule."
+                "Reference distribution of the interval: t, "
+                f"{_df_text(bounds.reference_df)} df, the fit's own few-cluster rule."
             )
-        if bounds.limit_reading is not None:
-            settings.append(f"Evidence for the interval: {_formal(bounds.limit_reading.sentence)}")
+        sentences = dict.fromkeys(
+            row.limit_reading.sentence for row in bounds.rows if row.limit_reading is not None
+        )
+        for sentence in sentences:
+            settings.append(f"Evidence for the interval: {_formal(sentence)}")
         sections = [
             SummarySection(
                 V.SECTION_ASSUMPTIONS,

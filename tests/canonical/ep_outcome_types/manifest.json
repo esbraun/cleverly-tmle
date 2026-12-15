@@ -1,0 +1,143 @@
+{
+  "schema_version": 2,
+  "study": "EP learner on the outcome types its studies did not draw",
+  "slug": "ep-outcome-types",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-ep-outcome-types",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "f984d290c6186112b7909faf703f558b5224a764",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/3",
+        "commit": "f984d290c6186112b7909faf703f558b5224a764",
+        "seconds": 15596.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "2/3",
+        "commit": "f984d290c6186112b7909faf703f558b5224a764",
+        "seconds": 16426.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/3",
+        "commit": "f984d290c6186112b7909faf703f558b5224a764",
+        "seconds": 17189.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 2400,
+    "n": 4000,
+    "seed": 20261209,
+    "resampling_seed": 20261210,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-ep-outcome-types": 0.01
+    },
+    "scenarios": {
+      "continuous_obs_4k": [
+        "cate_projection[(intercept)]",
+        "cate_projection[W1]",
+        "cate_projection[W3]"
+      ]
+    },
+    "binary_d3_simple_moderate_1k": "binary_d3_simple_moderate law, n=1000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d3_simple_moderate_2k": "binary_d3_simple_moderate law, n=2000, R=100, descriptive, 5 outer folds, schedule k(n)",
+    "binary_d3_simple_moderate_4k": "binary_d3_simple_moderate law, n=4000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d3_simple_limited_1k": "binary_d3_simple_limited law, n=1000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d3_simple_limited_2k": "binary_d3_simple_limited law, n=2000, R=100, descriptive, 5 outer folds, schedule k(n)",
+    "binary_d3_simple_limited_4k": "binary_d3_simple_limited law, n=4000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d3_complex_moderate_1k": "binary_d3_complex_moderate law, n=1000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d3_complex_moderate_2k": "binary_d3_complex_moderate law, n=2000, R=100, descriptive, 5 outer folds, schedule k(n)",
+    "binary_d3_complex_moderate_4k": "binary_d3_complex_moderate law, n=4000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d3_complex_limited_1k": "binary_d3_complex_limited law, n=1000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d3_complex_limited_2k": "binary_d3_complex_limited law, n=2000, R=100, descriptive, 5 outer folds, schedule k(n)",
+    "binary_d3_complex_limited_4k": "binary_d3_complex_limited law, n=4000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d20_simple_1k": "binary_d20_simple law, n=1000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d20_simple_4k": "binary_d20_simple law, n=4000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d20_complex_1k": "binary_d20_complex law, n=1000, R=300, gated, 5 outer folds, schedule k(n)",
+    "binary_d20_complex_4k": "binary_d20_complex law, n=4000, R=300, gated, 5 outer folds, schedule k(n)",
+    "continuous_fixed_4k": "observational law, n=4000, R=2400, fixed",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/ep_outcome_types.py": "471d2585a907afe4636764aa0f06a2b4f519595c8b3dd68f7b71c4a63167a72c",
+    "tests/studies/ep_outcome_types_properties.py": "91aa6de337709253bb7dccf6a8c861b708a46ff0eaeac59c9099abc5b2cdbb95",
+    "tests/studies/ep_cate.py": "a423fd1bff8df251130313b0ad1587346fe7b087cf39bd49921d22fbca794271",
+    "tests/studies/ep_cate_properties.py": "ab1a07ab7d82284015fd99086499cf126f9c222a3557ebed861d03f487658b02",
+    "tests/studies/ep_crr.py": "41c3adc0d4ca2b34da42bdec3e725ac33dbd9899646942343c58ce3e399d39fb",
+    "tests/studies/conditional_projection.py": "3489973c21a9cd2fff6a627e555d0dcebc50c761a307064204bf3796350a5330",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "3a9bc71b39a698f7caa622a69a4fc9ac580d9da2e5318ecd94f967c7442926a5",
+    "summary.csv": "cfa9df6222e9b6388da962c46acdd6bd74800c075fd8566608ef58c55fac474b",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "fb4b9ffa11523f679c17cc12824dc2a0458abde2f231c2edf8224a8b74e81b62",
+    "property-replicates.parquet": "d4d105de6a0a607b1ae1a1a44e8206366bfc11a0948118e7f4b02861211bb382",
+    "properties.csv": "b86f7a826365e28e42c7185c8ff5bce354229717c6896a6f28017802e7df4794"
+  }
+}

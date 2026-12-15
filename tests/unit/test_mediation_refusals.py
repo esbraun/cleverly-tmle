@@ -279,3 +279,103 @@ def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
         outcome="binary", cross_fitted=True, scale="ratio", **keywords
     )
     assert ratio.label == "experimental"
+
+
+# X162 audit minors (F3, F4, F5, F7, F8): refusals and texts the audit found missing or wrong.
+
+
+def test_an_empty_adjustment_set_refuses_unless_randomized() -> None:
+    with pytest.raises(DataError, match="non-empty adjustment set or randomized=True"):
+        _design(adjustment=())
+    assert _design(adjustment=(), randomized=True).adjustment == ()
+
+
+@pytest.mark.parametrize("role", ["treatment", "outcome", "mediators", "adjustment"])
+def test_a_role_name_that_is_not_a_string_refuses(role: str) -> None:
+    value: Any = (0,) if role in ("mediators", "adjustment") else 0
+    with pytest.raises(DataError, match="are not strings"):
+        _design(**{role: value})
+
+
+def test_a_treatment_given_as_a_list_still_names_one_column() -> None:
+    with pytest.raises(DataError, match="takes one discrete treatment column"):
+        _design(treatment=["A", "B"])
+
+
+@pytest.mark.parametrize("value", [0, 1])
+def test_a_binary_outcome_with_one_class_refuses_before_any_learner(value: int) -> None:
+    frame = sweep._mediation_frame()
+    frame["Y"] = value
+    effect = CausalStudy(frame, design=_design()).identify(InterventionalMediation())
+    message = f"outcome {1 - value} appears in 0"
+    with pytest.raises(DataError, match=message):
+        effect.planned_fits(**sweep._mediation_learners(), n_folds=2)
+    with pytest.raises(DataError, match=message):
+        effect.estimate(**sweep._mediation_learners(), n_folds=2)
+
+
+def test_a_g_bounds_pair_with_its_own_cap_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.estimators import mediation
+    from cleverly.exceptions import MethodConfigurationError
+
+    def no_learner(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a learner was fitted before the refusal")
+
+    # Refused before any learner: a nuisance fit would raise AssertionError instead.
+    monkeypatch.setattr(mediation, "fit_nuisances", no_learner)
+    monkeypatch.setattr(mediation, "fit_incremental_pseudo", no_learner)
+    effect = _study().identify(InterventionalMediation())
+    learners = sweep._mediation_learners()
+    with pytest.raises(MethodConfigurationError, match="Pass g_bounds as one number"):
+        effect.planned_fits(**learners, n_folds=2, g_bounds=(0.001, 0.6))
+    with pytest.raises(MethodConfigurationError, match="Pass g_bounds as one number"):
+        effect.estimate(**learners, n_folds=2, g_bounds=(0.001, 0.6))
+
+
+def test_a_three_arm_incremental_effect_refuses_as_the_table_states() -> None:
+    from cleverly import IncrementalMediation
+    from cleverly.interventions import Incremental
+
+    frame = sweep._mediation_frame(arms=3, confounder=False)
+    study = CausalStudy(frame, design=_design(intermediate_confounder=None))
+    estimand = IncrementalMediation(interventions=(Incremental(2.0, name="up"),))
+    assert _raises(lambda: study.identify(estimand), CapabilityError) == (
+        "invalid_declaration",
+        None,
+    )
+
+
+def test_the_incremental_bound_reason_names_h_and_r() -> None:
+    from cleverly.estimators import mediation
+
+    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2, "n": 1000.0}
+    incremental = mediation.mediation_support(
+        functional="incremental", tilt_ratio=2.0, bound=0.05, **keywords
+    )
+    assert incremental.label == "experimental"
+    assert "given the mediators, h, and the confounder probability r are truncated" in (
+        incremental.reason
+    )
+    assert "treatment mechanism" not in incremental.reason
+    static = mediation.mediation_support(functional="interventional", bound=0.05, **keywords)
+    assert "The treatment mechanism is truncated at g_bounds=0.05" in static.reason
+
+
+def test_a_fold_whose_complement_holds_one_outcome_class_refuses() -> None:
+    """X162-F3 edge: two rows of a class can share a fold, as the split stratifies by treatment."""
+    from cleverly.estimators._mediation_nuisance import draw_folds
+
+    frame = sweep._mediation_frame()
+    frame["Y"] = 0
+    frame.loc[[3, 7], "Y"] = 1
+    study = CausalStudy(frame, design=_design())
+    data = study.data
+    assert isinstance(data, MediationData)
+    seed = next(
+        seed
+        for seed in range(200)
+        if len(set(draw_folds(data, 5, True, seed).assignment[[3, 7]])) == 1
+    )
+    effect = study.identify(InterventionalMediation())
+    with pytest.raises(DataError, match="every row with outcome 1 falls in fold"):
+        effect.planned_fits(**sweep._mediation_learners(), n_folds=5, random_state=seed)

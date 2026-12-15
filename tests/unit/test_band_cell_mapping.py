@@ -2,7 +2,10 @@
 
 ``cleverly._support_rows.BAND_CELLS`` names, for every row that licenses ``band``, the committed
 ``simultaneous_coverage/<setting>__simultaneous_band`` cells whose fits fall under the row's key
-(band-finite-sample plan, section 4.5). These checks tie the mapping to the rows and to the
+(band-finite-sample plan, section 4.5). One cell fits a superset grid: the ``nine_tilts`` cell of
+``G33.cross_fitted`` spans odds factors 0.25 to 4, wider than the row's measured tilt ratio of 2
+(X157-F3), so a band over that whole grid reads experimental while the cell still licenses the
+row's band. These checks tie the mapping to the rows and to the
 committed artifacts: a row cannot gain the band without a cell, a mapped cell must be a positive
 row of a study the row cites, and a band cell of a cited study cannot license nothing silently.
 The mutation controls at the end delete or redirect one entry and require a check to fail.
@@ -359,7 +362,8 @@ class TestTheTBandMapping:
         assert BAND_CELLS["T14"] == (cell,)
         assert positive_band_cells("tmle3_stratified")[cell] is True
         unmapped = "tmle3_stratified:simultaneous_coverage/strata__simultaneous_band"
-        assert positive_band_cells("tmle3_stratified")[unmapped] is False
+        # Both pass after X151. The in-sample configuration cannot license cross-fitting.
+        assert positive_band_cells("tmle3_stratified")[unmapped] is True
         assert unmapped in UNMAPPED_BAND_CELLS
 
 

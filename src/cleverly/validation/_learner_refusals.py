@@ -23,6 +23,7 @@ __all__ = [
     "family_ladder_refusal",
     "family_refusal",
     "learner_tools_refusal",
+    "with_article",
 ]
 
 #: The condition of every non-TMLE refusal.
@@ -44,6 +45,11 @@ _REDIRECTS: Final = {
 _LATER_PARTS: Final = {
     "dose_response": "D",
 }
+
+
+def with_article(name: str) -> str:
+    """``name`` after "a" or "an" by its first letter ("an adaptive_iptw", "a gcomp")."""
+    return f"{'an' if name[:1].lower() in 'aeiou' else 'a'} {name}"
 
 
 def _fitted_method(result: Any) -> str:
@@ -110,15 +116,24 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
         treatment or of a continuous dose (alone or as a component of a vector), and on a
         longitudinal ``LTMLE``, ``SDR``, ``IPSI`` or ``RieszLTMLE`` fit and the collaborative
         and drift-corrected survival variants, with or without a sampling design (two-phase,
-        case-control or replicate weights; X130 Part D plan, 1.2.7).
+        case-control or replicate weights; X130 Part D plan, 1.2.7). A point fit of the
+        complete-outcome natural-course mean alone ran no learner, and is refused.
     """
+    from ..targets.population_intervention import (
+        OBSERVED_LAW_NUISANCE_REFUSAL,
+        is_observed_law_fit,
+    )
+
     family = str(getattr(result, "assessment_family", "point"))
+    if family == "point" and is_observed_law_fit(result):
+        # The complete-outcome natural-course mean ran no learner to assess.
+        return OBSERVED_LAW_NUISANCE_REFUSAL
     method = _fitted_method(result)
     redirect = _REDIRECTS.get((family, method))
     if redirect is not None:
         return Refusal(
             RefusalReason.API_REDIRECTION,
-            f"{what} refuses a {method} fit: {NON_TMLE_CONDITION}",
+            f"{what} refuses {with_article(method)} fit: {NON_TMLE_CONDITION}",
             alternative=redirect,
         )
     part = _LATER_PARTS.get(family)

@@ -1,10 +1,14 @@
 # Replicate weights
 
 `replicates=` (`cleverly.ReplicateDesign`) declares the replicate weight columns $w_r$,
-$r=1,\dots,R$, that a survey agency publishes beside the full-sample weight $w$. The point
-estimate is unchanged. Only the variance, the interval, the p-value and the bands come from the
-replicate columns. This page states what that interval estimates, what it rests on, and when to
-choose each of the two variances. [Inference](inference.md#replicate-weights) gives the operator,
+$r=1,\dots,R$, that a survey agency publishes beside the full-sample weight $w$. An in-sample
+point estimate is unchanged. A cross-fitted fit with `strata=` draws its folds as whole PSUs dealt
+within strata, $V=\min(n_\text{folds},\min_h n_h)$ (2 for BRR), so its point estimate is that
+split's, and the summary states the fold count when it falls.
+
+Only the variance, the interval, the p-value and the bands come from the replicate columns. This
+page states what that interval estimates, what it rests on, and when to choose each of the two
+variances. [Inference](inference.md#replicate-weights) gives the operator,
 the constants of each type and the design degrees of freedom.
 [Replicate-weight designs](../user-guide/data-design.md#replicate-weight-designs) shows a
 declaration.
@@ -46,6 +50,13 @@ leading term is the stack's influence curve with every nuisance-estimation term.
 relative $J^{-1}$ for the delete-one-PSU types and $J^{-1/2}$ for the half-sample types, with $J$
 the number of PSUs. This is the one-step expansion of the
 [cluster jackknife](inference.md#cluster-jackknife) with replicate weights in place of deletion.
+
+On an inverse-propensity estimate, both routes take only the cap on the degrees of freedom of
+the [arm leverage](inference.md#arm-leverage-correction) correction, not its factor, and an
+estimate below the arm floor keeps its interval under the `sparse_arm_plugin` label. The refit
+already reads the leverage. The linearized variance reads a Student $t$ at the design's degrees of
+freedom, and in the replicate-weight study it was calibrated without the factor, which widened its
+intervals by 12% to 29%.
 
 ### When to choose the refit
 
@@ -102,7 +113,7 @@ it and is never dropped. `planned_fits()` and the memory guard count one refit p
 No df floor applies to the longitudinal refit. The point-TMLE floor rests on the point
 jackknife's measured shortfall, and [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
 found the in-sample LTMLE delete-one-cluster jackknife non-inferior to the influence-curve
-interval at 4 to 19 clusters, on one node and by deletion.
+interval at 4 to 19 clusters, on one node and by deletion. **Rerun pending** for the clustered interval floors.
 
 An iterated-mean targeted curve has mean $t_0=\sum_t\bar\epsilon_t$, the sum of the node scores
 the targeting left, which the replicate operator reads uncentred. A converged node under the
@@ -150,11 +161,14 @@ witness control failed its paired positive as declared. The support rows `T59` c
 configurations, with the outcome regression fitted per arm and a design df at or above
 `REPLICATE_DF_FLOOR`:
 
-| route | splitting | types |
-| --- | --- | --- |
-| linearized | in sample | BRR, Fay, JKn, bootstrap |
-| linearized | cross-fitted | BRR, Fay, JKn, JK1, bootstrap |
-| refit | in sample | BRR, Fay, JKn |
+| route | splitting | outcome | types |
+| --- | --- | --- | --- |
+| linearized | in sample | continuous, unbounded | BRR, Fay, JKn, bootstrap |
+| linearized | cross-fitted | continuous, declared `q_bounds` | BRR, Fay, JKn, JK1, bootstrap |
+| refit | in sample | continuous, unbounded | BRR, Fay, JKn |
+
+The study's law has a continuous outcome, so no row covers a binary outcome: its fit reads
+experimental, and its variance rests on the exact-law tests alone.
 
 Every row has fixed weights. In sample, JKn was measured only at two PSUs per stratum, where it
 rescales the half-sample arithmetic. JKn at three PSUs per stratum was measured cross-fitted
@@ -200,7 +214,16 @@ outcomes read experimental. An R comparison is pending.
 ## Conditions
 
 - PSUs independent, with bounded size, and a number of PSUs that grows. Within a PSU, rows may
-  depend on each other in any way.
+  depend on each other in any way. The bounded-size condition is checked through the effective
+  number of PSUs among the rows an estimate's curve reads, the Kish count of their squared-weight
+  masses ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). When the PSUs
+  differ in weight mass and that count rounds below the default interval floor of the fit's kind
+  (10 point, 20 longitudinal), the estimate takes `"concentrated_psu_plugin"`: it keeps the
+  replicate variance and the design df under the experimental label; the design df is not
+  replaced by the effective count, because the replicate variance is R survey's and its df the
+  design's. Any difference in PSU weight mass counts, including the scatter of random weights
+  around equal masses: uniform random weights over 6, 7, 9 or 16 PSUs already take the status
+  at those floors. The check reads the count alone, with no tolerance for small differences.
 - A first stage treated as with replacement (see [the estimand](#the-estimand)).
 - Karim's (C4): the learners do not memorize the finite population. No fit can check it.
 - Replicate columns built by the declared type's construction. The package reads the PSU groups

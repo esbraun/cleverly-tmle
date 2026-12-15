@@ -102,8 +102,10 @@ TARGET = 2.0
 
 
 def _estimator(frame: pd.DataFrame, unit: int, arm: int, at: float, jumps: Any) -> Any:
+    # The cause fits read the events up to the last target time only (Fix-21).
+    window = frame["time"].to_numpy() <= TARGET
     event = frame["event"].to_numpy()
-    counts = (int(np.sum(event == 1)), int(np.sum(event == 2)))
+    counts = (int(np.sum(window & (event == 1))), int(np.sum(window & (event == 2))))
     assert counts[0] != counts[1]
     spiked = Spiked(float(frame["X3"].iloc[unit]), arm, at, counts, tuple(jumps))
     return ContinuousSurvivalTMLE(

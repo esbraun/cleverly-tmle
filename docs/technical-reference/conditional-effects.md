@@ -215,11 +215,13 @@ pointwise control whose joint coverage fell below 0.95. That band reads `support
 keys, and any other multiplier kind, draw count or key reads `experimental`.
 
 `heterogeneity_test()` tests $\beta_j = 0$ for every term except the intercept, a Wald
-chi-square on as many degrees of freedom $q$. A clustered fit with $J < 40$ clusters, whose
-coefficients read $t$ on $\nu = J - 2$ degrees of freedom, reads the statistic $T$ by the
+chi-square on as many degrees of freedom $q$. A clustered fit below 40 effective clusters, whose
+coefficients read $t$ on $\nu$ degrees of freedom ($J - 2$ at equal cluster masses,
+[the effective number of clusters](inference.md#the-effective-number-of-clusters)), reads the statistic $T$ by the
 Hotelling law instead: $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$, the square of
-that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused. The test is of
-the absence of variation along the basis, not the absence of heterogeneity.
+that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused, and so is a
+joint covariance of rank below $q$, as when the outcome is constant within each arm. The test is
+of the absence of variation along the basis, not the absence of heterogeneity.
 
 ## The EP learner
 
@@ -291,12 +293,25 @@ declared baseline column, and a projection on the subgroup indicators with no in
 gives each subgroup's average as a coefficient. A subgroup of a continuous modifier needs a
 derived column.
 
-An EP fit reads `supported` only in a composition a
-registered study measured (`EP_MEASURED` in `cleverly/estimators/ep.py`): a declared schedule
-with `model=None` on either scale (`ep-cate`, `ep-crr`), or a fixed size with `model=` declared
-on the difference scale (`ep-cate`'s `ep_fixed_obs_4k` cells), each with one outcome regression
-per arm, two arms, an estimated mechanism and no weights, clusters or missing outcomes. The
-label carries no interval. A size chosen by cross-validation (the default) or a declared
+An EP fit reads `supported` only in a composition a registered study measured on the fit's
+outcome type (`EP_MEASURED` in `cleverly/estimators/ep.py`, which names the study for each
+outcome type): the declared schedule the studies ran,
+$k(n) = 3 + \lfloor\log_2(n/1000)\rfloor$ (`measured_schedule`; a schedule reads it when it gives
+the same size at $n = 1{,}000$, $2{,}000$, $4{,}000$ and at the fit's $n$), with `model=None` on
+the difference scale on a continuous outcome (`ep-cate`) or a binary one
+([`ep-outcome-types`](method-evidence/ep-outcome-types.md)), or on the log-ratio scale on a
+binary outcome (`ep-crr`); or a fixed size with `model=` declared on the difference scale on a
+binary outcome (`ep-cate`'s `ep_fixed_obs_4k` cells) or a continuous one (`ep-outcome-types`).
+Each runs one outcome regression per arm, two arms, an estimated mechanism and no weights,
+clusters or missing outcomes. The studies ran `Sieve.default`'s additive cosines (and `Linear`
+at a fixed size) on continuous modifiers at 1,000 to 4,000 rows. As in the projection's rows,
+the sieve family, the modifiers, the law and $n$ are not in the key: another family (`BSpline`,
+`Tensor`, `Indicators`), law or $n$ reads `supported` and rests on the theory alone, and the
+reason says so.
+
+A continuous outcome on the log-ratio scale reads `experimental`: `ep-outcome-types` declared and
+piloted it and did not run it, because its pilot read EP well above the oracle on the complex laws
+with the regression ensemble. The label carries no interval. A size chosen by cross-validation (the default) or a declared
 `final_learner` lies outside EPL's theorems and stays `experimental` after any study, and
 [F42](../roadmap.md#f42-ep-learner-theory) keeps both claims. So
 do a pooled outcome regression, a fixed size with `model=None`, the log-ratio fixed size (its
@@ -305,6 +320,11 @@ treatment probabilities. Weights, clusters and missing outcomes are implemented 
 law, the cluster as the unit with grouped folds, the $\Delta/(g\Pi)$ weight) without a study
 and read `experimental`. `diagnostics.score_equations()` reports each debiasing feature's weighted mean
 score before and after the regression.
+
+A fixed `g_bounds` narrower than `(0.01, 0.99)` and than `"auto"` at the fit's effective sample
+size reads `experimental` too: the pseudo-outcomes divide by the truncated propensity, and a bound
+inside its range leaves a first-order remainder that no study measured. The same rule labels
+`assess_score`, whose scores read the ATE fit's truncated propensity.
 
 ## External scores
 
@@ -554,8 +574,9 @@ covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 [arm-indexed contract](scope-and-refusals.md#missing-outcome-arm-indexed-contract).
 
 `assess_score` inherits all three from its ATE fit, without a study. A clustered assessment
-follows the library's few-cluster rule: with fewer than 40 clusters the interval takes a $t$
-reference on $J - 2$ degrees of freedom, from 3 to 9 clusters it is labelled
+follows the library's few-cluster rule: with fewer than 40 effective clusters the interval takes a
+$t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
+effective clusters it is labelled
 `few_cluster_plugin`, and below 3 only the point estimate is reported.
 
 ## Missing treatments
@@ -609,14 +630,16 @@ $\operatorname{median}_r \sigma_{j,r}$, the rule with $d_r = 0$, published besid
 | consumer | what it reads on a repeated fit |
 | --- | --- |
 | point, standard error, interval | the median and the scalar rule, per name |
-| `covariance(names)` | the matrix rule over projection names; other names keep the repeated point-fit refusal |
+| `covariance(names)` | the matrix rule, over projection names and every other reported name, as on any repeated point fit ([CV-TMLE](cv-tmle.md)) |
 | `heterogeneity_test()` | $\tilde\beta' \tilde\Sigma^{-1} \tilde\beta$ over the tested coefficients, with $\tilde\Sigma$ the matrix rule |
 | `effect_curve().predict(v, interval=True)` | the median over repeats of $\phi(v)'\beta_r$, with the median rule's variance |
 | the simultaneous band | the median over repeats of each repeat's critical value, around the median-rule curve and standard error (the construction of `median_bands`); the Rademacher band with 1,000 draws reads supported on row `T49.repeats`, where `projection-evidence` measured it at `repeats=3`, and experimental elsewhere |
 
-A repeat that withholds inference in one coefficient withholds it in the report: `covariance()`,
+A repeat that withholds inference in one coefficient withholds it in the report:
 `heterogeneity_test()`, the curve's standard error and its band refuse with that repeat's status,
-and the points stay available.
+and the points stay available. `covariance()` then returns the matrix rule over the repeats'
+plug-in matrices, a diagnostic that licenses no interval, as on a single-split fit and on a
+repeated longitudinal fit.
 
 ## Bootstrap
 
@@ -834,6 +857,8 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `Sieve(basis)` with its size chosen by cross-validation | no reviewed result covers inference after the selection | `invalid_declaration` |
 | `scale="log_ratio"` with `q_bounds` not starting at 0 | a ratio of means is not invariant to a shift | `invalid_declaration` |
 | a modifier outside the adjustment set | the contrast given $V$ is identified only when $V \subseteq W$ | `invalid_declaration` |
+| a modifier the fit dropped from the adjustment set as constant, or as an exact duplicate | a constant modifier carries no variation; a duplicate's twin is the column to declare, and the refusal names it | `invalid_declaration` |
+| a basis that names two terms alike (a modifier column named like a generated product, such as `a:b`) | each coefficient is reported under its term's name, so two terms with one name would collapse into one estimate | `invalid_declaration` |
 | a continuous or vector treatment | a conditional contrast compares two arms, and a dose has none; the effect of two fixed doses is not pathwise differentiable in a nonparametric model | `invalid_declaration` |
 | a bare `ConditionalContrast` on a design with an intermediate | the projection of the total effect would ignore the intermediate the design declares; wrap the contrast in `ControlledDirectEffect(intermediate=z, contrast=...)` | `invalid_declaration` |
 | `strata=` with an intermediate | the stratified projection's clever covariate with the intermediate mechanism has no exact-law test and no study cell | `implementation_gap`, roadmap X63 |
@@ -1160,6 +1185,19 @@ with hte3 `Lrnr_crr_EP` on the same draws and nuisance estimates. In all six cel
 bound of $D$ is at most 0.081, below $\log 1.25$, the cells are similar within $\pm\log 1.25$,
 and the mutation control that sets the propensity to 0.5 fails as required
 ([comparison with hte3](method-evidence/ep-crr.md#comparison-with-hte3)).
+
+The [`ep-outcome-types` study](method-evidence/ep-outcome-types.md)
+(`tests/studies/ep_outcome_types.py`) carries `ep-cate`'s gates to the outcome types `ep-cate` did
+not draw, and passed all 21 gated cells and its 3 primary rows. On a binary outcome at the declared
+schedule, EP's mean log ISE ratio against the oracle at $n = 4{,}000$ is at most 0.004 on every law
+(upper bounds $-0.023$ to $0.0085$, against $\log 1.5$), and no growth bound from 1,000 to 4,000
+exceeds 0.0089. On a continuous outcome every fixed-size EP coefficient's standardized bias is
+below 0.03, with the spline learner and with the rescue learner. Both controls fail as declared:
+the T-learner on the offset learner reads 1.11 (lower bound 1.09), and the rescue learner's plug-in
+W3 slope reads 146 error SDs off its truth. The log ratio on a continuous outcome was declared and
+piloted but not run: the pilot read EP well above the oracle on the complex laws, which the
+diagnosis traced to the ensemble's slow outcome-regression rate through the log contrast's
+second-order term, not to a defect in the fit, so that composition stays `experimental`.
 
 The [`ep-assessment` study](method-evidence/ep-assessment.md) (`tests/studies/ep_assessment.py`)
 passed its three gated cells: the calibration slope reads 0.986 (99% interval 0.985 to 0.987),

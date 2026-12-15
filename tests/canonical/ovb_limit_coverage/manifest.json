@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-ovb-limit",
-      "cleverly_version": "0.1.5",
-      "cleverly_commit": "9baf8d16a7b29f67f203a1332ac70141f917776e",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "79a81893dcdccd33999cc1701daac175355c0706",
       "cleverly_worktree_clean": true,
-      "python": "3.13.17",
-      "numpy": "2.5.4",
+      "python": "3.13.14",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.1.0",
-      "scikit_learn": "1.9.1"
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -87,7 +89,7 @@
         "rho": 1.0
       }
     },
-    "primary_row": "estimate = one end of the bound; std_error = (lower - ci_lower) / z_0.95 for a lower end and (ci_upper - upper) / z_0.95 for an upper end; interval = estimate +/- 1.959964 std_error",
+    "primary_row": "estimate = one end of the bound; std_error = the influence standard error of that end's curve, which reproduces the reported one-sided limit under the estimate's interval rule; interval = estimate +/- 1.959964 std_error",
     "truth": "closed forms of the law tables (sensitivity_limit_laws)",
     "property_failure_bound": 0.01,
     "margins": {
@@ -117,23 +119,23 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/ovb_limit_coverage.py": "c221b0c82a5fe055a9abf19ebfe3c81fc2a11d1cd6a3ededa86f9ec1b19192a0",
+    "tests/studies/ovb_limit_coverage.py": "7f9fffccbc1de1dede5d332d3ffb6f41d8ef27987ad416ab982327f462daec95",
     "tests/studies/ovb_limit_coverage_properties.py": "8689fce13a6c357f29015624cdc8b67e21fac55d770666c65265c373e8fbb79f",
     "tests/studies/sensitivity_limit_laws.py": "bfec639e0eddde2a2c4fb536ac4fec2a21e26b89b66b2b0685c08e17f4566c04",
-    "tests/discrete_law_shift.py": "9eb066ad0eb9e38133976b8c64ae6ea7dd3bb5f1079196828563fdc9cfb50c87",
-    "tests/studies/evidence/properties.py": "a800fadfd065dec524bc75f758252b4e0d41b81c52237e4a84fb08e845f69ef5",
-    "tests/studies/evidence/property_verdicts.py": "74b9219b9144541fdfb09c407a1a583784159debf0e83fe95072f9d88bd59a4c",
-    "tests/studies/evidence/schema.py": "2a8898e18e7553953a96d6f18a7709947bba599a16831b7cd5ef8cb6afdc682f",
+    "tests/discrete_law_shift.py": "be1945bc5d73e047351f6bdcb72ac1a0e816362955344f75e4487d7321f78dd9",
+    "tests/studies/evidence/properties.py": "6c4f58258d6741b733cbfab29567aeb099d762a75a16ae12624332b617c025cd",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "8c4741a75a12a58465af54fcb318de90ac32ebcad4d00961901f4ca8d11d7c6f",
-    "summary.csv": "0fec54d3292b35db05046952f25abb2b5777220d463360758b5c2c7d318c75cb",
+    "replicates.parquet": "aa0d47ca5439b93a233eb978ef4bac7c9c6dffcec15cba9642935cb9c768e6c3",
+    "summary.csv": "eec35adc05e91edf682ed3febd2681d1525c675eced9febd7aaaf8bb11d91064",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "261fbd08cb26c4d3bc0723acce6e977438a07f23230fad33175769900bbe42da",
-    "property-replicates.parquet": "27b10d0b115e0b2ef2f4d734360f06a2df953d822128a2379d264746d21c1239",
-    "properties.csv": "1a648e71a5e52b8d73051b85bddfad43569ce497f54d7c0db9d5ae19038c1037",
-    "cells.csv": "c188fce837149d37fe8f1db2a61abf01f8aa5d57b6969ece6d4788b96b848b34"
+    "performance-tests.csv": "13c258cd2a9b7d118790be037cccfb6b0c99c679e86dbb3bd6d70e5368233b00",
+    "property-replicates.parquet": "e315a6c5752a056eb629a05a3cac808edd848b27586ff132cef4b259e0b27321",
+    "properties.csv": "98eb289b99239ae70ce54fa3f017933b1a237d608ed8c7cf084e438b62171a7b",
+    "cells.csv": "234cb8b8be9e2fccebd94d740683ec1490aee35619b7d37aa2b7d4814de26954"
   }
 }

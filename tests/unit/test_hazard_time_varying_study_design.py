@@ -25,7 +25,7 @@ from scipy.stats import norm
 import cleverly.longitudinal.estimator as estimator_module
 from cleverly import _support
 from cleverly._support_rows import LONGITUDINAL_ROWS
-from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP
 from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_time_varying as study
 from tests.studies import hazard_time_varying_law as law
@@ -229,7 +229,7 @@ class TestTheTruths:
         }
         for name, values in expected.items():
             reading = law.positivity(law.LAWS[name])
-            assert reading["cumulative_min"] > 2.0 * DEFAULT_LTMLE_G_BOUNDS[0]
+            assert reading["cumulative_min"] > 2.0 * CUMULATIVE_BOUND_CAP
             for key, value in values.items():
                 assert reading[key] == pytest.approx(value, abs=1e-4), (name, key)
 

@@ -52,7 +52,7 @@ from ..estimators._point_summary import (
     _study,
     _warning_notes,
 )
-from ..inference.cluster import fewest_clusters, positive_mass_clause
+from ..inference.cluster import clusters_text, positive_mass_clause
 from ..inference.cluster_jackknife import jackknife_summary_line
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
 from ..inference.replicate import replicate_reference_note, replicate_summary_line
@@ -1066,16 +1066,17 @@ def _bound_target(result: LongitudinalResult) -> str:
 
 
 def _settings(result: LongitudinalResult) -> SummarySection:
-    from .estimator import DEFAULT_LTMLE_G_BOUNDS, NO_ISOTONIC_REPEAT_BANDS
+    from .estimator import NO_ISOTONIC_REPEAT_BANDS
 
     config = result.config
     data = result.data
     lines: list[str] = []
     if config.estimator not in ("gcomp", "parametric_gformula") and not _learns_weights(result):
         low, high = config.g_bounds
-        default = " (the default)" if config.g_bounds == DEFAULT_LTMLE_G_BOUNDS else ""
+        # "auto" names the rule, so a reader sees the pair was resolved at this sample size.
+        rule = "auto -> " if config.g_bounds_spec == "auto" else ""
         lines.append(
-            f"Probability limits [{low:.4g}, {high:.4g}]{default} on {_bound_target(result)}."
+            f"Probability limits {rule}[{low:.4g}, {high:.4g}] on {_bound_target(result)}."
         )
     if config.known_factors:
         lines.append(
@@ -1178,7 +1179,7 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     elif t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
-                clusters=fewest_clusters(
+                clusters=clusters_text(
                     data.cluster, weights=data.weights if data.is_weighted else None
                 ),
                 stratum="",

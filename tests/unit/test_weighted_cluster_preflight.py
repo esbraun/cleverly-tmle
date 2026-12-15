@@ -81,6 +81,9 @@ def test_generated_fold_counts_positive_mass_before_any_learner(
             estimands=("ey1",),
             simultaneous=False,
             random_state=0,
+            # One cluster keeps weight, a Kish size of 4, where g_bounds="auto" saturates
+            # and refuses first (X150-F2); an explicit bound leaves the fold guard to answer.
+            g_bounds=(0.01, 0.99),
         ).fit(frame, outcome="Y", treatment="A", covariates=["W"], id="cluster", weights="w")
     assert NeverFit.calls == 0
 

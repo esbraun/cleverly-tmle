@@ -262,8 +262,14 @@ Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three 
 five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md),
 [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
+Each gives the chances of treatment and of staying in the data (`treatment_probabilities=` and
+`censoring_probabilities=`) and measures an outcome at the end. A plan that sets the treatment at
+three or more decisions, with those chances fitted instead, has no study of its own, so it reads
+experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
+have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
 as [Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)
@@ -271,7 +277,9 @@ describes. `times=` cannot coarsen a grid. To model fewer decisions, aggregate t
 coarser decision times before you read it.
 
 Long panels, many regimens and parallel workers also need memory. Before it fits any model,
-`LTMLE`, `SDR` or `IPSI` estimates how much memory the whole fit will need and stops with an error
+`LTMLE`, `SDR`, `IPSI`, the drift-corrected survival fit `SurvivalDRTMLE` or the collaborative
+survival fit `SurvivalCTMLE` estimates how much
+memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
@@ -391,13 +399,14 @@ for variance in ("influence_curve", "jackknife"):
 The default standard error gives an interval from 0.165 to 0.504 for the difference between
 treating at both time points and at neither, and it reads `supported`. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
-with the cluster count minus 2 degrees of freedom, which widens it. Below 3 clusters the fit
+with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
+weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 clusters the fit
 reports no interval.
 
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
-at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
-the two plans, which `RegimeMean` reports, from 9 clusters. With a flexible learner (anything but a
+at every count from 4 clusters, and from 5 every count passed, so it reads `supported` here. They measured the mean under each of
+the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
 other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
 because no study measured it with fewer. [Few
@@ -524,8 +533,8 @@ for everyone still in the study, with a declared chance of 1.
 The fit checks the chances against the data. It refuses a declared chance of zero for the treatment
 a person took, and a plan that needs a treatment whose declared chance is zero for people it covers.
 It also stops when the product of a person's declared chances over time points falls outside
-`g_bounds`, the limits it puts on each person's chance of following the plan; the lower end is 0.01
-by default. With many time points the product falls fast, so pass a lower end below the smallest
+`g_bounds`, the limits it puts on each person's chance of following the plan. By default the
+lower end is 0.01 up to about 3,700 people and shrinks slowly with more. With many time points the product falls fast, so pass a lower end below the smallest
 product, such as `g_bounds=(1e-8, 1.0)`. Beside weights that differ between people, also pass
 `mechanism_law=`, as [Known chances beside weights](data-design.md#known-chances-beside-weights)
 explains, and

@@ -1,0 +1,785 @@
+{
+  "schema_version": 2,
+  "study": "inverse-weight calibration of the remaining families",
+  "slug": "inverse-weight-calibration-families",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-inverse-weight-calibration-families",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/4",
+        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
+        "seconds": 9803.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "2/4",
+        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
+        "seconds": 8109.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
+        "seconds": 11540.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
+        "seconds": 10671.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 2026120901,
+    "resampling_seed": 2026120902,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-inverse-weight-calibration-families": 0.01
+    },
+    "scenarios": {
+      "S": [
+        "ide"
+      ]
+    },
+    "fit": "mediation (static, incremental), continuous-time survival and longitudinal, adaptive TMLE and EP fits; oracle groups declare the law's mechanisms, learned groups fit correctly specified learners, detection groups a declared misspecification",
+    "groups": {
+      "O-S": {
+        "family": "mediation",
+        "kind": "oracle",
+        "law": "S",
+        "learner": "oracle",
+        "n": 2000,
+        "replicates": 2800,
+        "seams": false
+      },
+      "F-S": {
+        "family": "mediation",
+        "kind": "fit",
+        "law": "S",
+        "learner": "ok",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": true
+      },
+      "D-S-h": {
+        "family": "mediation",
+        "kind": "fit",
+        "law": "S",
+        "learner": "h-sharp",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "D-S-r": {
+        "family": "mediation",
+        "kind": "fit",
+        "law": "S",
+        "learner": "r-sharp",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "D-S-g": {
+        "family": "mediation",
+        "kind": "fit",
+        "law": "S",
+        "learner": "g-sharp",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "D-S-c": {
+        "family": "mediation",
+        "kind": "fit",
+        "law": "S",
+        "learner": "h-dropW",
+        "n": 4000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "R-S-g": {
+        "family": "mediation",
+        "kind": "fit",
+        "law": "S",
+        "learner": "g-drop",
+        "n": 2000,
+        "replicates": 400,
+        "seams": false
+      },
+      "O-SI": {
+        "family": "incremental",
+        "kind": "oracle",
+        "law": "S",
+        "learner": "oracle",
+        "n": 2000,
+        "replicates": 2800,
+        "seams": false
+      },
+      "F-SI": {
+        "family": "incremental",
+        "kind": "fit",
+        "law": "S",
+        "learner": "ok",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "O-CS": {
+        "family": "survival",
+        "kind": "oracle",
+        "law": "ties",
+        "learner": "oracle",
+        "n": 2000,
+        "replicates": 7200,
+        "seams": false
+      },
+      "T-CS": {
+        "family": "survival",
+        "kind": "oracle",
+        "law": "coarse",
+        "learner": "oracle",
+        "n": 12000,
+        "replicates": 1000,
+        "seams": true
+      },
+      "F-CS": {
+        "family": "survival",
+        "kind": "fit",
+        "law": "ties",
+        "learner": "ok",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "D-CS": {
+        "family": "survival",
+        "kind": "fit",
+        "law": "ties",
+        "learner": "censoring-sharp",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "B-CS": {
+        "family": "survival",
+        "kind": "balance",
+        "law": "ties",
+        "learner": "oracle",
+        "n": 2000,
+        "replicates": 2400,
+        "seams": false
+      },
+      "B-F-CS": {
+        "family": "survival",
+        "kind": "balance",
+        "law": "ties",
+        "learner": "ok",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "B-D-CS": {
+        "family": "survival",
+        "kind": "balance",
+        "law": "ties",
+        "learner": "propensity-drop",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "R-CL": {
+        "family": "longitudinal",
+        "kind": "fit",
+        "law": "ct_day",
+        "learner": "default",
+        "n": 1000,
+        "replicates": 400,
+        "seams": false
+      },
+      "F-CL": {
+        "family": "longitudinal",
+        "kind": "fit",
+        "law": "ct_day",
+        "learner": "ok",
+        "n": 1000,
+        "replicates": 2000,
+        "seams": false
+      },
+      "D-CL-a": {
+        "family": "longitudinal",
+        "kind": "fit",
+        "law": "ct_day",
+        "learner": "treatment-drop",
+        "n": 1000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "D-CL-c": {
+        "family": "longitudinal",
+        "kind": "fit",
+        "law": "ct_day",
+        "learner": "censoring-sharp6",
+        "n": 1000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "F-AT": {
+        "family": "atmle",
+        "kind": "fit",
+        "law": "a5",
+        "learner": "ok",
+        "n": 2000,
+        "replicates": 3200,
+        "seams": false
+      },
+      "F-AT-pooled": {
+        "family": "atmle",
+        "kind": "fit",
+        "law": "a5",
+        "learner": "pooled-form",
+        "n": 2000,
+        "replicates": 2400,
+        "seams": false
+      },
+      "F-AT-c": {
+        "family": "atmle",
+        "kind": "fit",
+        "law": "a4",
+        "learner": "ok",
+        "n": 2000,
+        "replicates": 2400,
+        "seams": false
+      },
+      "D-AT-g": {
+        "family": "atmle",
+        "kind": "fit",
+        "law": "a5",
+        "learner": "treatment-sharp",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "D-AT-m": {
+        "family": "atmle",
+        "kind": "fit",
+        "law": "a5",
+        "learner": "missingness-sharp",
+        "n": 2000,
+        "replicates": 1000,
+        "seams": false
+      },
+      "R-AT": {
+        "family": "atmle",
+        "kind": "fit",
+        "law": "a5",
+        "learner": "spline",
+        "n": 2000,
+        "replicates": 400,
+        "seams": false
+      },
+      "R-AT-c": {
+        "family": "atmle",
+        "kind": "fit",
+        "law": "a4",
+        "learner": "spline",
+        "n": 2000,
+        "replicates": 400,
+        "seams": false
+      },
+      "F-EP": {
+        "family": "ep",
+        "kind": "fit",
+        "law": "L0",
+        "learner": "ok",
+        "n": 2000,
+        "replicates": 1200,
+        "seams": false
+      }
+    },
+    "cells": {
+      "S-S__any": {
+        "group": "O-S",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__treatment_0": {
+        "group": "O-S",
+        "column": "p05__treatment_0",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__treatment_1": {
+        "group": "O-S",
+        "column": "p05__treatment_1",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__mediated_treatment_1": {
+        "group": "O-S",
+        "column": "p05__mediated_treatment_1",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__mediated_intermediate_0_0": {
+        "group": "O-S",
+        "column": "p05__mediated_intermediate_0_0",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__mediated_intermediate_0_1": {
+        "group": "O-S",
+        "column": "p05__mediated_intermediate_0_1",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__mediated_intermediate_1_0": {
+        "group": "O-S",
+        "column": "p05__mediated_intermediate_1_0",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__mediated_intermediate_1_1": {
+        "group": "O-S",
+        "column": "p05__mediated_intermediate_1_1",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-S__compatibility_0": {
+        "group": "O-S",
+        "column": "p05__compatibility_0",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__any": {
+        "group": "O-SI",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__treatment_tilt_delta_0_5": {
+        "group": "O-SI",
+        "column": "p05__treatment_tilt_delta_0_5",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_treatment_0_delta_0_5": {
+        "group": "O-SI",
+        "column": "p05__mediated_treatment_0_delta_0_5",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_treatment_1_delta_0_5": {
+        "group": "O-SI",
+        "column": "p05__mediated_treatment_1_delta_0_5",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__treatment_tilt_delta_2": {
+        "group": "O-SI",
+        "column": "p05__treatment_tilt_delta_2",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_treatment_0_delta_2": {
+        "group": "O-SI",
+        "column": "p05__mediated_treatment_0_delta_2",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_treatment_1_delta_2": {
+        "group": "O-SI",
+        "column": "p05__mediated_treatment_1_delta_2",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_intermediate_0_0": {
+        "group": "O-SI",
+        "column": "p05__mediated_intermediate_0_0",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_intermediate_0_1": {
+        "group": "O-SI",
+        "column": "p05__mediated_intermediate_0_1",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_intermediate_1_0": {
+        "group": "O-SI",
+        "column": "p05__mediated_intermediate_1_0",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-SI__mediated_intermediate_1_1": {
+        "group": "O-SI",
+        "column": "p05__mediated_intermediate_1_1",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-CS__any": {
+        "group": "O-CS",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-CS__propensity_control": {
+        "group": "O-CS",
+        "column": "p05__propensity_control",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-CS__propensity_treated": {
+        "group": "O-CS",
+        "column": "p05__propensity_treated",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-CS__cumulative_control": {
+        "group": "O-CS",
+        "column": "p05__cumulative_control",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "S-CS__cumulative_treated": {
+        "group": "O-CS",
+        "column": "p05__cumulative_treated",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "F-S__any": {
+        "group": "F-S",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "M-S": {
+        "group": "F-S",
+        "column": "seam",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-S-h": {
+        "group": "D-S-h",
+        "column": "mediated_treatment",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-S-h__any": {
+        "group": "D-S-h",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "D-S-r": {
+        "group": "D-S-r",
+        "column": "mediated_intermediate",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-S-r__any": {
+        "group": "D-S-r",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "D-S-g": {
+        "group": "D-S-g",
+        "column": "treatment",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-S-c": {
+        "group": "D-S-c",
+        "column": "compatibility",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-S-c__treatment": {
+        "group": "D-S-c",
+        "column": "treatment",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-S-g": {
+        "group": "R-S-g",
+        "column": "treatment",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-SI__any": {
+        "group": "F-SI",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "M-CS-tie": {
+        "group": "T-CS",
+        "column": "seam",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "T-CS__any": {
+        "group": "T-CS",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-CS__any": {
+        "group": "F-CS",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "D-CS": {
+        "group": "D-CS",
+        "column": "cumulative",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-CS__any": {
+        "group": "D-CS",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-CL__any": {
+        "group": "F-CL",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "F-CL__cumulative": {
+        "group": "F-CL",
+        "column": "cumulative",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-CL__any": {
+        "group": "R-CL",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "D-CL-a": {
+        "group": "D-CL-a",
+        "column": "treatment",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-CL-c": {
+        "group": "D-CL-c",
+        "column": "cumulative",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "F-AT__any": {
+        "group": "F-AT",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "F-AT-pooled__any": {
+        "group": "F-AT-pooled",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "F-AT-c__any": {
+        "group": "F-AT-c",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "D-AT-g": {
+        "group": "D-AT-g",
+        "column": "treatment",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "D-AT-m": {
+        "group": "D-AT-m",
+        "column": "missingness",
+        "rule": "floor",
+        "bound": 0.8
+      },
+      "R-AT__any": {
+        "group": "R-AT",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-AT__missingness": {
+        "group": "R-AT",
+        "column": "missingness",
+        "rule": "reading",
+        "bound": null
+      },
+      "R-AT-c__any": {
+        "group": "R-AT-c",
+        "column": "any",
+        "rule": "reading",
+        "bound": null
+      },
+      "F-EP__any": {
+        "group": "F-EP",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.05
+      },
+      "B-CS": {
+        "group": "B-CS",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B-F-CS": {
+        "group": "B-F-CS",
+        "column": "any",
+        "rule": "ceiling",
+        "bound": 0.075
+      },
+      "B-D-CS": {
+        "group": "B-D-CS",
+        "column": "confounding",
+        "rule": "floor",
+        "bound": 0.8
+      }
+    },
+    "gates": "one-sided 99% Clopper-Pearson",
+    "unreadable": "a rejection under a ceiling, none under a floor",
+    "streams": {
+      "O-S": "x132c-O-S",
+      "F-S": "x132c-F-S",
+      "D-S-h": "x132c-D-S-h",
+      "D-S-r": "x132c-D-S-r",
+      "D-S-g": "x132c-D-S-g",
+      "D-S-c": "x132c-D-S-c",
+      "R-S-g": "x132c-R-S-g",
+      "O-SI": "x132c-O-SI",
+      "F-SI": "x132c-F-SI",
+      "O-CS": "x132c-O-CS",
+      "T-CS": "x132c-T-CS",
+      "F-CS": "x132c-F-CS",
+      "D-CS": "x132c-D-CS",
+      "B-CS": "x132c-B-CS",
+      "B-F-CS": "x132c-B-F-CS",
+      "B-D-CS": "x132c-B-D-CS",
+      "R-CL": "x132c-R-CL",
+      "F-CL": "x132c-F-CL",
+      "D-CL-a": "x132c-D-CL-a",
+      "D-CL-c": "x132c-D-CL-c",
+      "F-AT": "x132c-F-AT",
+      "F-AT-pooled": "x132c-F-AT-pooled",
+      "F-AT-c": "x132c-F-AT-c",
+      "D-AT-g": "x132c-D-AT-g",
+      "D-AT-m": "x132c-D-AT-m",
+      "R-AT": "x132c-R-AT",
+      "R-AT-c": "x132c-R-AT-c",
+      "F-EP": "x132c-F-EP"
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/inverse_weight_calibration_families.py": "8e940acc4aad344be2e4034ea7054e20c50d07291928235e1f394ae5bb732475",
+    "tests/studies/inverse_weight_calibration_families_properties.py": "b1e40e661abc6e1cb3b15f1191c46378b1548f1797916e8d5ec8f980cf653cb2",
+    "tests/studies/inverse_weight_calibration_families_pilot.py": "ae5feb8ab01cbd55c332c645001e01ebaa03ce0827ed5b5bfc5db5ea2dc3df6c",
+    "tests/studies/_inverse_weight_families_laws.py": "21ec84e8593b81e2e72475c795f016a85f66e98d94678eb19a8619ec33b1beef",
+    "tests/studies/_inverse_weight_laws.py": "a80eb46555b1b1ed072d0ada019b6d8646045133b620f6c00843fb63ba16b361",
+    "tests/studies/_learner_assessment_families_laws.py": "13d84eb9719132292a04fc35680de279ad276a386f31f9bb4ec29a58f2d9d6f8",
+    "tests/studies/_learner_assessment_dose_laws.py": "f0a7bc65e1431cbd4cae3eefee72c26a3df501189a57787161bb11357e875814",
+    "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
+    "tests/studies/_learner_assessment_longitudinal_laws.py": "444eb5e3f0a5a81d5d8fecccabfb8126927f963581797637566f807c7dc301be",
+    "tests/studies/continuous_time_longitudinal_readings.py": "3766265bf2a9e9cabceb8f389f2d6ab4b92ba8f3c07dc301367b16b449cf6581",
+    "tests/studies/_mediation_static_law.py": "104c60cbcdb63ac953d6656415548475668e8c4a873da28d5c4238ce040f9580",
+    "tests/studies/_mediation_incremental_law.py": "18f268b57665b8ea0a4e7a3741802e109c794a45f4daf026d6a0ef15b2a3c15c",
+    "tests/studies/_atmle_laws.py": "04311fe3a4871211e44652d5787283cbe5eb07a84122120e7c2b59fcb343140d",
+    "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
+    "tests/studies/continuous_time_longitudinal.py": "a5188a9e618dabd166cca9cbbbd031162b8baaadde826facce6b3a45a6f555ff",
+    "tests/studies/continuous_time_longitudinal_law.py": "8c43fa06fb00d4fa8435d6ced96b1265f9eb952729c94c0e202ff0af09750bb4",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "521b06cc4dffbb85068626d8b5afa4562abf137454fbe59e3ba27323226deb88",
+    "summary.csv": "0f05df27c28390554bff9bf5445ff0dcbde8a12e93fb8756c73c360db089b79c",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "feb23059167445e1f146e93170ccca3ac110196b30424f66318892c13beb2384",
+    "property-replicates.parquet": "96a90b595784e07cb28788ac6828c300fa385203b63aaa3a6a8a8f1e16e45aac",
+    "properties.csv": "8d54efc23210063636a2713c5498a31bf0c5d2cf4ae16b8d723c370f254632ac",
+    "gates.csv": "8491fb9cd14dccf01b6246995a6466f07fa46ba8d317cf4e799e2187a4ac86a1"
+  }
+}

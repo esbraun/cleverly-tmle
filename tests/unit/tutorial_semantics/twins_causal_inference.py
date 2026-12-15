@@ -42,7 +42,7 @@ UNPRINTED_DECIMALS: dict[str, str] = {
 #: Decimals a reading derives from a printed number: by "cell: literal", the code cell, the
 #: printed text, and the derivation (tests.unit.tutorial_semantics.derived_mismatches).
 DERIVED_DECIMALS = {
-    "refute-reading: 0.08": ("refute", "-0.0818", "magnitude"),
+    "refute-reading: 0.08": ("refute", "-0.0815", "magnitude"),
 }
 
 
@@ -50,8 +50,6 @@ DERIVED_DECIMALS = {
 #: literal, then the code cell that prints it (tests.unit.tutorial_semantics.narration_scopes).
 NARRATION_SOURCES: dict[str, dict[str, str]] = {
     "assessment-heading": {"0.975": "att-fit"},
-    # The plasmode keeps its treatment model inside the fit's probability limits.
-    "refute-generated-heading": {"0.025": "att-fit", "0.975": "att-fit"},
 }
 
 #: A printed residual such as 3.79e-13 is machine noise that changes between machines.
@@ -372,9 +370,9 @@ def check_stored() -> None:
     after = _number(balance, r"above 0\.1, after weighting: (\d+) of 71")
     assert before > 0 and after == 0
     assert _number(balance, r"largest difference after weighting: (\S+)") < 0.1
-    # "Two columns fall outside": the normal null form at the 71-column family level flags the
+    # "Two columns fall outside": the redraw reference at the 71-column family level flags the
     # two region-0 levels.
-    assert "null bands at 99.9%, reference: normal_large" in balance
+    assert "null bands at 99.9%, reference: randomization" in balance
     flagged = re.search(r"columns outside their null band: 2 of 71 (.+)", balance)
     assert flagged and flagged[1].strip() == "mother_birth_region = 0 residence_region = 0"
 

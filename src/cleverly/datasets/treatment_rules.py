@@ -46,6 +46,7 @@ import numpy as np
 from .._typing import Backend
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -267,8 +268,7 @@ def make_treatment_rules(
     >>> round(truth["ey_best_rule"] - truth["ey_all"], 4)
     0.0434
     """
-    if n < 1:
-        raise ValueError("n must be positive")
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     need = rng.uniform(-1.0, 1.0, n)
     alone = rng.binomial(1, _LAW["lives_alone"], n).astype(float)

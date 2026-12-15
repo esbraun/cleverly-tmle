@@ -138,6 +138,8 @@ class TestTheAdmittedValues:
         curves = _oat_stack.corrected_curves(stack.problem, stack.theta).curves
         for j, name in enumerate(("ey0", "ey1")):
             expected = np.std(curves[:, j], ddof=1) / np.sqrt(crossfit.n)
+            # The arm leverage correction (X151-F5) scales the curve's variance.
+            expected *= np.sqrt(crossfit[name].leverage.multiplier)
             assert crossfit[name].std_error == pytest.approx(expected, rel=1e-9)
 
     def test_a_pipeline_fit_keeps_the_generated_design_status(self) -> None:
@@ -494,7 +496,12 @@ class TestRetarget:
             fit = estimator.fit(data).single()
             again, _ = estimator.retarget(data, fit.nuisance, estimands=("ate",))
         assert again["ate"].inference == "influence_curve"
-        assert again["ate"].std_error == pytest.approx(fit["ate"].std_error, rel=1e-12)
+        # A retarget comes before the arm leverage correction (X151-F5) that the fit applies.
+        assert again["ate"].leverage is None
+        multiplier = fit["ate"].leverage.multiplier
+        assert again["ate"].std_error * np.sqrt(multiplier) == pytest.approx(
+            fit["ate"].std_error, rel=1e-12
+        )
 
     def test_a_retarget_without_the_record_fails_every_arm(self) -> None:
         from dataclasses import replace

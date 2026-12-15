@@ -1267,3 +1267,94 @@ def test_t14i_the_sweep_runs_the_row_on_both_continuous_kinds() -> None:
 
     for kind in ("continuous_survival", "continuous_survival+restricted"):
         assert "simulated_confounding" in KINDS[kind].must_run
+
+
+def test_the_treatment_calibration_fits_once_for_every_covariate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X143: the treatment's separation test and fit run once for two covariates."""
+    import importlib
+
+    surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
+    calls = {"separate": 0}
+    original = surface_module._classes_separate
+
+    def counted(*args: Any) -> bool:
+        calls["separate"] += 1
+        return original(*args)
+
+    monkeypatch.setattr(surface_module, "_classes_separate", counted)
+    law = _constant_law(600, 21, censored=True)
+    noise = np.random.default_rng(31).normal(size=law["time"].size)
+    frame = pd.DataFrame(
+        {
+            "time": law["time"],
+            "event": law["cause_index"] + 1,
+            "A": law["a"],
+            "W": law["w"],
+            "N": noise,
+        }
+    )
+    result = _quiet(
+        lambda: ContinuousSurvivalTMLE(
+            [1.0],
+            cross_fit=False,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+            random_state=0,
+        ).fit(frame, time="time", event="event", treatment="A", baseline=["W", "N"])
+    )
+    name = next(iter(result.estimates))
+    surface = _surface(
+        result, name, ConfounderStrengthGrid((0.0,), (0.0,)), benchmark_covariates=("W", "N")
+    )
+    assert calls["separate"] == 1
+    treatment = [row for row in surface.calibrations if row.role == "treatment"]
+    assert len(treatment) == 2 and all(np.isfinite(row.strength) for row in treatment)
+
+
+# ---------------------------------------------------------------------- the end of follow-up
+
+
+def _ended_law(n: int = 4000, seed: int = 1, *, censoring: bool = True) -> tuple[Any, ...]:
+    """One cause, censoring proportional in L (0.6, or none before the end), ended at day 30."""
+    rng = np.random.default_rng(seed)
+    L = rng.normal(size=n)
+    A = (rng.random(n) < 0.5).astype(float)
+    death = rng.exponential(1 / (0.02 * np.exp(0.3 * A + 0.3 * L)), n)
+    censor = rng.exponential(1 / (0.02 * np.exp(0.6 * L)), n) if censoring else np.full(n, np.inf)
+    time = np.minimum.reduce([death, censor, np.full(n, 30.0)])
+    code = np.where(time == death, 1, 0)
+    return time, code, A.astype(int), L[:, None]
+
+
+def test_the_replay_censoring_model_leaves_out_the_end_of_follow_up() -> None:
+    """Fix-21: censorings at the end are the end itself, which the replay draws on its own."""
+    time, code, coded, baseline = _ended_law()
+    end = time == 30.0
+    assert np.mean(end & (code == 0)) > 0.2
+    models = cc.fit_replay_models(time, code, coded, baseline, [1], ["1"])
+    assert models.failure is None and models.censoring is not None
+    slope = float(models.censoring.model.coef_[1])
+    assert slope == pytest.approx(0.6 * np.std(baseline), abs=0.12)
+    # Witness: the same fit with the end's mass kept bends to about 0.3.
+    moved = np.where(code > 0, time - cc.censoring_shift(time), time)
+    kept = cc._fit_cox("censoring hazard", models.design, moved, (code == 0).astype(float))
+    assert float(kept.model.coef_[1]) < 0.42
+    # The zero-strength replay still reproduces the data, the end's censorings included.
+    state = cc._drawn_state(models, time, np.where(code > 0, 0, -1), coded, 1, 0, preflight=True)
+    assert state.error is None
+
+
+def test_a_replay_with_every_censoring_at_the_end_has_no_censoring_model() -> None:
+    time, code, coded, baseline = _ended_law(800, censoring=False)
+    assert np.all(time[code == 0] == 30.0) and np.any(code == 0)
+    models = cc.fit_replay_models(time, code, coded, baseline, [1], ["1"])
+    assert models.failure is None and models.censoring is None
+    cause_index = np.where(code > 0, 0, -1)
+    state = cc._drawn_state(models, time, cause_index, coded, 1, 0, preflight=True)
+    assert state.error is None
+    replay = cc.replay_cell(
+        models, state.levels, time, cause_index, coded, coded, np.zeros(time.size), np.zeros(1)
+    )
+    assert replay.censoring_redrawn_share is None

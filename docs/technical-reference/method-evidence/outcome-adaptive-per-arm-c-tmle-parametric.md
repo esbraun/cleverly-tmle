@@ -1,5 +1,9 @@
 # Outcome-adaptive per-arm C-TMLE with a parametric outcome
 
+**Rerun pending.** The reported standard errors and coverage predate the arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study measures the interval of `CTMLE(strategy="oat", oat_design="per_arm", cross_fit=False)`
 with `ParametricOutcome` and `ParametricMechanism`. The fit is a stacked Z-estimator. Its outcome
 GLM, each arm's mechanism, each arm's fluctuation and each arm's mean solve one system. The section

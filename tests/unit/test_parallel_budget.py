@@ -1,8 +1,9 @@
 r"""The core budget, and that no tier quietly asks for more than the box has.
 
 Concurrency here is a product of three terms -- **outer × inner × threads-per-fit** -- and
-the third is pinned to one on purpose (:func:`cleverly.learners.set_thread_limit`, "keeps
-each fit single-threaded so the parallelism happens across folds and candidates instead").
+the test harness pins the third to one (``tests/__init__.py`` sets ``CLEVERLY_THREAD_LIMIT``,
+which every process it starts inherits), so the parallelism happens across folds and
+candidates instead.
 So the whole question is how the first two divide a budget, and the failure mode is that
 nobody multiplies them: a tier raises its inner ``n_jobs`` for a good local reason while the
 outer layer is already saturating the machine, and the run gets slower while looking

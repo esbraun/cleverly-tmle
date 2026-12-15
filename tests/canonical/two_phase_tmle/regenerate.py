@@ -7,8 +7,9 @@ the arms, the counts and the reading declared before the run are those of
 :mod:`tests.studies.two_phase_tmle` and :mod:`tests.studies.two_phase_tmle_properties`. Run the
 sizing pilot (:mod:`tests.studies.two_phase_tmle_pilot`) first.
 
-The R ``txshift`` comparator is pending (``STUDY.pending_reference``): a declared run starts no
-reference process. ``--reference-only`` (with ``--reference-prefix N`` for a smoke) runs
+The R ``txshift`` comparator (:data:`REFERENCE`) is registered. A declared run fits the subject,
+then runs ``txshift`` on the declared shift prefix, re-drawn from its seeds by the study's
+``reference_sample`` hook. ``--reference-only`` (with ``--reference-prefix N`` for a smoke) runs
 :data:`REFERENCE` alone on the shift draws through :func:`tests.canonical.regenerate.main`, as X7
 study S3 (:mod:`tests.studies.two_phase_txshift_reference`); ``declared_run`` refuses that flag.
 """

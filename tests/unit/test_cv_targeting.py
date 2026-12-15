@@ -15,9 +15,11 @@ actually exists to make -- that it keeps nominal coverage where a pooled fit doe
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import replace
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from cleverly._summary import vocabulary
@@ -28,11 +30,15 @@ from cleverly.fluctuation import restrict, stitch
 from cleverly.fluctuation.submodel import atc_submodel, att_submodel, mean_submodel
 from cleverly.inference import (
     cross_validated_variance,
+    curve_acceleration,
     influence_covariance,
     influence_variance,
+    satterthwaite_df,
 )
+from cleverly.inference.cluster import fold_evaluated_variance
+from cleverly.inference.results import estimate_covariance
 from cleverly.learners.crossfit import Folds, make_folds
-from tests.conftest import FAST_KWARGS, mean_one_weights
+from tests.conftest import FAST_KWARGS, mean_one_weights, uncorrected_variance
 
 #: Every estimand the binary-outcome fixture supports: the three that are linear in
 #: the targeted predictions and the four that are not.
@@ -333,7 +339,7 @@ class TestCrossValidatedVariance:
         # so a gap of more than a percent would mean something is wrong with one of them.
         cv = cv_fit.cv_targeting
         for name, estimate in cv_fit.estimates.items():
-            assert cv.variance[name] == pytest.approx(estimate.variance, rel=0.01)
+            assert cv.variance[name] == pytest.approx(uncorrected_variance(estimate), rel=0.01)
 
     def test_it_rejects_folds_that_do_not_partition_the_sample(self) -> None:
         ic = np.arange(10, dtype=float)
@@ -509,9 +515,12 @@ class TestCanonicalEvaluation:
     def test_the_canonical_standard_error_is_the_cross_validated_one(
         self, canonical_report
     ) -> None:
+        # The headline is the cross-validated variance times the arm leverage multiplier
+        # (X151-F5), which every estimate here carries.
         cv = canonical_report.cv_targeting
         for name, estimate in canonical_report.estimates.items():
-            assert estimate.variance == cv.variance[name]
+            assert estimate.leverage is not None, name
+            assert uncorrected_variance(estimate) == pytest.approx(cv.variance[name], rel=1e-12)
 
     def test_both_reports_are_kept_whichever_one_is_headline(
         self, pooled_report, canonical_report
@@ -593,7 +602,7 @@ class TestWhichVarianceIsTheInferentialOne:
     def test_the_pooled_report_uses_the_stitched_influence_curve(self, pooled_report) -> None:
         for name, estimate in pooled_report.estimates.items():
             expected = influence_variance(estimate.influence_curve, pooled_report.data.cluster)
-            assert estimate.variance == pytest.approx(expected, rel=1e-12), name
+            assert uncorrected_variance(estimate) == pytest.approx(expected, rel=1e-12), name
 
     def test_the_canonical_report_uses_the_cross_validated_variance(self, canonical_report) -> None:
         folds = [test for _, test in canonical_report.nuisance.folds]
@@ -602,7 +611,7 @@ class TestWhichVarianceIsTheInferentialOne:
             expected = cross_validated_variance(
                 estimate.influence_curve, folds, canonical_report.data.cluster
             )
-            assert estimate.variance == pytest.approx(expected, rel=1e-12), name
+            assert uncorrected_variance(estimate) == pytest.approx(expected, rel=1e-12), name
 
     def test_the_two_variances_are_not_interchangeable(
         self, pooled_report, canonical_report
@@ -629,7 +638,7 @@ class TestWhichVarianceIsTheInferentialOne:
         cv = canonical_report.cv_targeting
         for name in CANONICAL:
             estimate = pooled_report[name]
-            assert estimate.variance == pytest.approx(
+            assert uncorrected_variance(estimate) == pytest.approx(
                 influence_variance(estimate.influence_curve, pooled_report.data.cluster),
                 rel=1e-12,
             )
@@ -686,7 +695,9 @@ class TestRepeatedDraws:
     def test_the_cross_validated_variance_is_reported_for_every_estimand(self, repeated) -> None:
         assert set(repeated.cv_targeting.variance) == set(repeated.estimates)
         for name, estimate in repeated.estimates.items():
-            assert repeated.cv_targeting.variance[name] == estimate.variance
+            assert repeated.cv_targeting.variance[name] == pytest.approx(
+                uncorrected_variance(estimate), rel=1e-12
+            )
 
 
 class TestCVTargetingReport:
@@ -805,34 +816,138 @@ def test_influence_variance_is_unchanged_by_the_new_helper() -> None:
 
 
 class TestTheFoldEvaluatedCovarianceRule:
-    """A fold-evaluated fit keeps the centred covariance rule at every selection size.
+    """A fold-evaluated fit declares the ``"fold_evaluated"`` covariance rule (X148-F7).
 
-    Its stored variance is the cross-validated one, and the covariance and contrasts read
-    the curve instead. A rule that returned the stored variance for a one-name selection
-    would make ``covariance(["ate"])`` disagree with the diagonal of a joint selection.
+    Its stored variance is the cross-validated one, and its covariance is the matrix that
+    variance is the diagonal of, so ``covariance()``, ``contrast()`` and ``ratio()`` agree
+    with the stored variances at every selection size, unclustered and clustered.
     """
 
-    def test_one_name_and_a_joint_selection_share_the_diagonal(self, canonical_report) -> None:
-        cluster = canonical_report.data.cluster
-        curves = np.column_stack(
-            [canonical_report[name].influence_curve for name in ("ate", "ey1")]
-        )
+    def test_the_diagonal_is_the_stored_variance(self, canonical_report) -> None:
+        names = ("ate", "ey1", "ey0")
+        joint = canonical_report.covariance(list(names))
+        for index, name in enumerate(names):
+            assert canonical_report[name].covariance_rule == "fold_evaluated"
+            assert joint[index, index] == pytest.approx(canonical_report[name].variance, rel=1e-12)
         single = canonical_report.covariance(["ate"])
-        joint = canonical_report.covariance(["ate", "ey1"])
-        np.testing.assert_array_equal(joint, influence_covariance(curves, cluster))
-        assert single[0, 0] == influence_covariance(curves[:, :1], cluster)[0, 0]
-        # ``np.cov`` over one column and over two can differ in the last bit.
-        assert single[0, 0] == pytest.approx(joint[0, 0], rel=1e-12)
-        assert canonical_report["ate"].covariance_rule == "centered"
-        # The witness: the stored cross-validated variance is a different number.
-        assert single[0, 0] != pytest.approx(canonical_report["ate"].variance, rel=1e-6)
+        assert single[0, 0] == pytest.approx(canonical_report["ate"].variance, rel=1e-12)
+        # The witness: the centred covariance of the same curves is a different number.
+        curves = np.column_stack([canonical_report[name].influence_curve for name in names])
+        centred = influence_covariance(curves, canonical_report.data.cluster)
+        assert centred[0, 0] != pytest.approx(canonical_report["ate"].variance, rel=1e-6)
 
-    def test_a_one_input_contrast_uses_its_own_curve(self, canonical_report) -> None:
+    def test_a_difference_of_the_means_is_the_stored_effect(self, canonical_report) -> None:
+        difference = canonical_report.contrast(
+            lambda point: point[0] - point[1],
+            ["ey1", "ey0"],
+            gradient=lambda point: np.array([1.0, -1.0]),
+        )
+        ate = canonical_report["ate"]
+        assert difference.covariance_rule == "fold_evaluated"
+        assert difference.psi == pytest.approx(ate.psi, abs=1e-12)
+        assert difference.variance == pytest.approx(ate.variance, rel=1e-12)
+
+    def test_a_one_input_contrast_scales_the_stored_variance(self, canonical_report) -> None:
         estimate = canonical_report["ate"]
         doubled = canonical_report.contrast(
             lambda point: 2.0 * point[0], ["ate"], gradient=lambda point: np.array([2.0])
         )
-        expected = influence_variance(doubled.influence_curve, canonical_report.data.cluster)
-        assert doubled.variance == expected
-        assert doubled.covariance_rule == "centered"
-        assert doubled.variance != 4.0 * estimate.variance
+        assert doubled.covariance_rule == "fold_evaluated"
+        assert doubled.variance == pytest.approx(4.0 * estimate.variance, rel=1e-12)
+
+    def test_the_small_sample_terms_read_the_curve_uncentred(self) -> None:
+        # A witness with a fold mean far from zero: the uncentred rule reads the raw squares,
+        # the centred rule the deviations, and the two degrees of freedom differ.
+        indices = [np.arange(5), np.arange(5, 10)]
+        raw = [np.array([3.0, 2.0, 2.5, 1.5, 2.0]), np.array([-1.0, 0.5, 1.0, -0.5, 2.0])]
+        per_fold = [
+            {"ey1": _fake_estimate("ey1", psi, curve)}
+            for psi, curve in zip((0.3, 0.5), raw, strict=True)
+        ]
+        estimate = _average_over_folds(per_fold, ("ey1",), indices, n=10, cluster=None, alpha=0.05)[
+            "ey1"
+        ]
+        curve = estimate.influence_curve
+        assert estimate.covariance_rule == "fold_evaluated"
+        assert estimate.small_sample_df == satterthwaite_df(
+            curve, rows=curve != 0.0, centered=False
+        )
+        assert estimate.small_sample_df != satterthwaite_df(curve, rows=curve != 0.0, centered=True)
+        assert estimate.acceleration == curve_acceleration(curve, rows=curve != 0.0, centered=False)
+
+
+@pytest.fixture(scope="module")
+def clustered_report() -> object:
+    """A fold-evaluated fit on 40 equal clusters of 10 rows, with a cluster effect."""
+    rng = np.random.default_rng(3)
+    clusters, size = 40, 10
+    cluster = np.repeat(np.arange(clusters), size)
+    effect = rng.normal(size=clusters)[cluster]
+    w1 = rng.normal(size=cluster.size)
+    w2 = rng.normal(size=cluster.size)
+    a = rng.binomial(1, 1.0 / (1.0 + np.exp(-0.4 * w1)))
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(0.5 * a + w1 + effect))))
+    frame = pd.DataFrame({"Y": y, "A": a, "W1": w1, "W2": w2, "cluster": cluster})
+    settings = {
+        **FAST_KWARGS,
+        "cv_evaluation": True,
+        "n_folds": 4,
+        "estimands": ("ate", "ey1", "ey0"),
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            TMLE(**settings)
+            .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"], id="cluster")
+            .single()
+        )
+
+
+class TestTheClusteredFoldEvaluatedCovariance:
+    """On clusters the matrix sums each validation fold's cluster-robust covariance.
+
+    Before X148-F7 the centred cluster covariance of the stored curves was read instead:
+    its diagonal was off by -2 % to +19 % and ``contrast(ey1 - ey0)`` reported 1.133 times
+    the ATE's variance on a design like this one.
+    """
+
+    def test_the_estimates_carry_one_partition(self, clustered_report) -> None:
+        partition = clustered_report["ate"].partition
+        assert partition is not None
+        assert partition.cluster is not None
+        assert partition.form == "second_moment"
+        for name in ("ey1", "ey0"):
+            assert clustered_report[name].partition._cache_token() == partition._cache_token()
+
+    def test_the_diagonal_is_the_stored_variance(self, clustered_report) -> None:
+        names = ["ate", "ey1", "ey0"]
+        joint = clustered_report.covariance(names)
+        for index, name in enumerate(names):
+            assert joint[index, index] == pytest.approx(clustered_report[name].variance, rel=1e-12)
+        # The witness: the centred cluster covariance of the same curves misses it.
+        curves = np.column_stack([clustered_report[name].influence_curve for name in names])
+        centred = influence_covariance(curves, clustered_report.data.cluster)
+        assert centred[0, 0] != pytest.approx(clustered_report["ate"].variance, rel=1e-3)
+
+    def test_a_difference_of_the_means_is_the_stored_effect(self, clustered_report) -> None:
+        difference = clustered_report.contrast(
+            lambda point: point[0] - point[1],
+            ["ey1", "ey0"],
+            gradient=lambda point: np.array([1.0, -1.0]),
+        )
+        assert difference.variance == pytest.approx(clustered_report["ate"].variance, rel=1e-12)
+
+    def test_a_ratio_of_the_means_is_the_stored_ratio(self, clustered_report) -> None:
+        ratio = clustered_report.ratio("ey1", "ey0")
+        assert ratio.covariance_rule == "fold_evaluated"
+        # The log-ratio curve's variance under the fit's partition: the fold-wise cluster sums.
+        partition = clustered_report["ate"].partition
+        expected = fold_evaluated_variance(ratio.influence_curve, partition)
+        assert uncorrected_variance(ratio) == pytest.approx(expected, rel=1e-12)
+
+    def test_an_estimate_without_its_partition_is_refused(self, clustered_report) -> None:
+        stripped = {
+            name: replace(clustered_report[name], partition=None) for name in ("ey1", "ey0")
+        }
+        with pytest.raises(ValueError, match="validation partition"):
+            estimate_covariance(stripped, ["ey1", "ey0"], cluster=clustered_report.data.cluster)

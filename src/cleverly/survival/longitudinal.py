@@ -35,7 +35,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
 from typing import Any, Final, Literal
@@ -48,6 +48,7 @@ from .._warnings import records_fit
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError, PositivityWarning
 from ..learners._fitting import seed_unset
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
 from . import _chunked
@@ -62,12 +63,15 @@ from ._longitudinal_nuisance import (
 )
 from ._longitudinal_targeting import NodeProblem, NodeState, NodeWalk
 from ._memory import check_longitudinal_memory, design_width, longitudinal_memory
+from ._step_runs import RunRecorder, StepRuns
 from ._targeting import default_cutoff
 from .cox import CoxHazard, HazardSelection, StratifiedNelsonAalen, default_library
 from .engine import PropensitySelection
 from .longitudinal_result import FEW_FOLLOWERS, PAST_CAP_SHARE, build_result
 
 _LOG = logging.getLogger(__name__)
+#: The exit code the nuisance fits give a segment cut at the last target time: no event.
+_NO_EXIT: Final = -2
 
 __all__ = ["ContinuousLongitudinalRecord", "ContinuousLongitudinalTMLE"]
 
@@ -236,6 +240,9 @@ class ContinuousLongitudinalRecord:
     treatment_rows : TreatmentRows or None
         The decision-visit rows of the treatment model at the largest cap, with each row's
         out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
+    step_runs : tuple of StepRuns
+        Per regime, each unit's decision and censoring steps, which the inverse-weight
+        calibration's members read (:mod:`cleverly.survival._step_runs`).
     """
 
     hazards: tuple[HazardSelection, ...]
@@ -262,6 +269,7 @@ class ContinuousLongitudinalRecord:
     n_folds: int
     grid_size: int
     dropped_visits: int
+    step_runs: tuple[StepRuns, ...] = field(repr=False, compare=False)
     treatment_rows: TreatmentRows | None = None
 
 
@@ -461,7 +469,7 @@ class _Regime:
     rule: Callable[[Any], Any] | None = None
 
 
-def _read_regimes(regimes: Any) -> list[_Regime]:
+def _read_regimens(regimens: Any) -> list[_Regime]:
     """The regimes as static levels or declared rules; C7 for any other policy.
 
     A rule is a :class:`~cleverly.interventions.Rule` declared ``rule_kind="known"``, as
@@ -481,13 +489,13 @@ def _read_regimes(regimes: Any) -> list[_Regime]:
     )
     from ..interventions.base import _RULE_DECLARATION, refuse_regime_densities
 
-    if not isinstance(regimes, Mapping) or len(regimes) < 2:
-        raise ValueError(
-            "regimes is a mapping of at least two labels to a static level or a rule, such as "
+    if not isinstance(regimens, Mapping) or len(regimens) < 2:
+        raise MethodConfigurationError(
+            "regimens is a mapping of at least two labels to a static level or a rule, such as "
             "{'always': 1, 'never': 0}"
         )
     out = []
-    for label, value in regimes.items():
+    for label, value in regimens.items():
         if isinstance(value, Static):
             out.append(_Regime(str(label), level=value.level))
         elif isinstance(value, Stochastic):
@@ -558,7 +566,7 @@ class ContinuousLongitudinalTMLE:
     ----------
     horizons : sequence of float
         The target times :math:`\tau_1 < \dots < \tau_K`.
-    regimes : mapping of str to level, Static or Rule
+    regimens : mapping of str to level, Static or Rule
         Each regime: a treatment level held at every decision visit, or a
         :class:`~cleverly.interventions.Rule` declared ``rule_kind="known"`` whose function
         takes a frame of the decision visits (``time``, ``visit``, the covariates by name and
@@ -576,17 +584,19 @@ class ContinuousLongitudinalTMLE:
         Folds of each library's cross-validation, drawn per unit.
     hazard_library : sequence or None
         Learners for every cause's hazard; ``None`` takes three Cox models.  Each fits on the
-        segment rows with ``entry=``.
+        segment rows with ``entry=``, cut at the last target time: a segment that runs past it
+        ends there with no event, for every hazard.
     visit_library : sequence or None
         Learners for the visit intensity; ``None`` takes the same three.
     censoring_library : sequence or None
-        Learners for the censoring hazard; ``None`` takes the same three.
+        Learners for the censoring hazard; ``None`` takes the same three.  The fit stops
+        short of the last target time: a censoring at it is no event of the fit.
     treatment_learner : classifier or None
         The treatment model at baseline and the decision visits; ``None`` selects among a
         main-terms and three L1 logistic models by cross-validated log loss, each on the
-        treatment design with a baseline indicator interacted with every column, so baseline
-        and visit decisions have their own coefficients.  A supplied classifier reads the design
-        as it is.
+        treatment design with the first-visit indicator interacted with ``W``, ``L`` and
+        ``s_k``, so baseline and visit decisions have their own coefficients.  A supplied
+        classifier reads the design as it is.
     continuation_learner : regressor or None
         The regression of each bin's soft event fraction on the window, the visit time and the
         bin, with ``fit(X, y, sample_weight)`` and ``predict(X)``; ``None`` selects between a
@@ -616,6 +626,11 @@ class ContinuousLongitudinalTMLE:
         on it.
     n_jobs : int or None
         Threads that build and walk each node's row blocks; results do not depend on it.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
 
     See Also
     --------
@@ -647,7 +662,7 @@ class ContinuousLongitudinalTMLE:
         >>> cox = [CoxHazard("main")]
         >>> fit = ContinuousLongitudinalTMLE(
         ...     [2.0, 6.0],
-        ...     regimes={"always": 1, "never": 0},
+        ...     regimens={"always": 1, "never": 0},
         ...     reference="never",
         ...     cross_fit=False,
         ...     hazard_library=cox,
@@ -676,7 +691,7 @@ class ContinuousLongitudinalTMLE:
         self,
         horizons: Sequence[float],
         *,
-        regimes: Mapping[str, Any],
+        regimens: Mapping[str, Any],
         reference: str | None = None,
         causes: Mapping[int, str] | None = None,
         cross_fit: bool = True,
@@ -697,21 +712,26 @@ class ContinuousLongitudinalTMLE:
         simultaneous: bool = False,
         max_memory_bytes: int | None = None,
         n_jobs: int | None = None,
+        threads_per_fit: int | None = None,
     ) -> None:
         times = tuple(float(t) for t in horizons)
         if not times or any(not np.isfinite(t) or t <= 0 for t in times):
-            raise ValueError("horizons are positive finite target times, at least one")
+            raise MethodConfigurationError(
+                "horizons are positive finite target times, at least one"
+            )
         if any(b <= a for a, b in pairwise(times)):
-            raise ValueError("horizons are strictly increasing")
+            raise MethodConfigurationError("horizons are strictly increasing")
         if norm not in ("covariance", "variance", "euclidean"):
-            raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
+            raise MethodConfigurationError("norm is 'covariance', 'variance' or 'euclidean'")
         self.horizons = times
-        self._regimes = _read_regimes(regimes)
-        self.regimes = dict(regimes)
-        labels = [r.label for r in self._regimes]
+        self._regimens = _read_regimens(regimens)
+        self.regimens = dict(regimens)
+        labels = [r.label for r in self._regimens]
         self.reference = labels[0] if reference is None else str(reference)
         if self.reference not in labels:
-            raise ValueError(f"reference {self.reference!r} is not one of the regimes {labels}")
+            raise MethodConfigurationError(
+                f"reference {self.reference!r} is not one of the regimens {labels}"
+            )
         self.causes = None if causes is None else {int(k): str(v) for k, v in causes.items()}
         self.cross_fit = bool(cross_fit)
         self.n_folds = int(n_folds)
@@ -733,6 +753,7 @@ class ContinuousLongitudinalTMLE:
         self.simultaneous = bool(simultaneous)
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.n_jobs = 1 if n_jobs is None else int(n_jobs)
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         _user_learners_in_sample(self)
 
     def _default_nuisances_only(self) -> bool:
@@ -748,6 +769,7 @@ class ContinuousLongitudinalTMLE:
     # ------------------------------------------------------------------ fit
 
     @records_fit
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -836,6 +858,7 @@ class ContinuousLongitudinalTMLE:
         )
         return _Fit(self, container).plan()
 
+    @carries_threads
     def refit(self, data: Any, *, random_state: int | None = None) -> Any:
         """Refuse: no adapter refits the node passes of this engine.
 
@@ -861,6 +884,7 @@ class ContinuousLongitudinalTMLE:
 
         raise CapabilityError.from_refusal(replay_refusal("refit()"))
 
+    @carries_threads
     def _planned_refit(
         self, data: Any, *, random_state: int | None = None, nominal: bool = False
     ) -> Any:
@@ -1246,11 +1270,11 @@ class _Fit:
         self.followed: list[np.ndarray] = []
         heads = data.visit_index == 0
         unit_start = np.flatnonzero(heads)
-        for regime in self.est._regimes:
+        for regime in self.est._regimens:
             out = np.full(V, -1, dtype=int)
             if regime.rule is None:
                 if regime.level not in self.level_index:
-                    raise ValueError(
+                    raise DataError(
                         f"regime {regime.label!r} sets the treatment to {regime.level!r}, which "
                         f"is not one of its levels {self.levels}"
                     )
@@ -1259,7 +1283,7 @@ class _Fit:
                 at = np.flatnonzero(decision)
                 given = np.asarray(regime.rule(rule_frame(data, at)), dtype=object).reshape(-1)
                 if given.size != at.size:
-                    raise ValueError(
+                    raise DataError(
                         f"rule {regime.label!r} returned {given.size} values for {at.size} visits"
                     )
                 bad = [
@@ -1294,7 +1318,7 @@ class _Fit:
         data = self.data
         first = data.first_visit
         tau0, last = self.est.horizons[0], self.est.horizons[-1]
-        for r, regime in enumerate(self.est._regimes):
+        for r, regime in enumerate(self.est._regimens):
             follow = self.followed[r][first]
             T, D = data.time[follow], data.event[follow]
             for code, label in self.causes.items():
@@ -1319,7 +1343,7 @@ class _Fit:
         data = self.data
         last = self.est.horizons[-1]
         self.caps: list[int] = []
-        for r, regime in enumerate(self.est._regimes):
+        for r, regime in enumerate(self.est._regimens):
             cap, fold, count = nuisance.visit_cap(
                 data, self.followed[r], self.folds, last, self.est.cross_fit
             )
@@ -1347,8 +1371,17 @@ class _Fit:
         est, data = self.est, self.data
         last = est.horizons[-1]
         seg = nuisance.segments(data, cap, last)
-        X = nuisance.design(data, self.coded, seg.visit)
+        # The segment design's rows are built as the hazard fits read them (X171-F8).
+        X = nuisance.DesignRows(data, self.coded, seg.visit)
         delta = nuisance.shift(data)
+        # Follow-up after the last target time is not read, so every nuisance is fitted on the
+        # window up to it: a segment that runs past it ends there with no event. Read through,
+        # an administrative end after it would enter the censoring fit as a mass of censorings
+        # at one time and bend a proportional hazards fit on the window.
+        beyond = seg.stop > last
+        stop = np.where(beyond, last, seg.stop)
+        exit_code = np.where(beyond, _NO_EXIT, seg.exit)
+        censored = (exit_code == 0) & (stop < last)
         seed = self.seed
         hazard_library = tuple(seed_unset(m, seed) for m in est.hazard_library)
         visit_library = tuple(seed_unset(m, seed) for m in est.visit_library)
@@ -1359,30 +1392,38 @@ class _Fit:
         decide = np.zeros(data.visit_time.size, dtype=bool)
         decide[seg.visit] = True
         decide &= np.asarray(data.decision, dtype=bool)
-        TX = nuisance.treatment_design(data, self.coded, np.arange(data.visit_time.size))
         weight = data._weight
         row_weight = None if weight is None else weight[seg.unit]
         visit_weight = None if weight is None else weight[data.unit]
         has_visit = cap > 0
         visit_rows = seg.k < cap
+        stop_v = np.where(exit_code > 0, stop - delta, stop)
+        stop_c = np.where((exit_code != 0) & (exit_code != _NO_EXIT), stop - delta, stop)
         labels = np.unique(self.folds) if est.cross_fit else np.array([0])
         hazards, visits, censors, p1s = [], [], [], []
         records: dict[str, Any] = {}
+        # The hazards of every fold are fitted first, reading the rows of the segment design in
+        # place, so the design is freed before the treatment fits build theirs (X171-F8). The
+        # inner labels are drawn in the same order as fold by fold.
+        inners = []
         for position, fold in enumerate(labels):
             train_units = self.folds != fold if est.cross_fit else np.ones(data.n, dtype=bool)
             inner = self._inner(np.flatnonzero(train_units))
+            inners.append((train_units, inner))
             train = by_unit(train_units, seg.unit)
+            train_rows = np.flatnonzero(train)
             inner_rows = by_unit(inner, seg.unit)
             fold_hazards = []
             for code in self.codes:
                 selection = nuisance.fit_hazard(
                     hazard_library,
-                    X[train],
-                    seg.stop[train],
-                    (seg.exit[train] == code).astype(float),
+                    X,
+                    stop[train],
+                    (exit_code[train] == code).astype(float),
                     seg.entry[train],
                     inner_rows[train],
                     None if row_weight is None else row_weight[train],
+                    rows=train_rows,
                 )
                 fold_hazards.append(selection.model)
                 if position == 0:
@@ -1390,41 +1431,47 @@ class _Fit:
             hazards.append(fold_hazards)
             if has_visit:
                 rows = train & visit_rows
-                stop_v = np.where(seg.exit > 0, seg.stop - delta, seg.stop)
                 selection = nuisance.fit_hazard(
                     visit_library,
-                    X[rows],
+                    X,
                     stop_v[rows],
-                    (seg.exit[rows] == -1).astype(float),
+                    (exit_code[rows] == -1).astype(float),
                     seg.entry[rows],
                     inner_rows[rows],
                     None if row_weight is None else row_weight[rows],
+                    rows=np.flatnonzero(rows),
                 )
                 visits.append(selection.model)
                 if position == 0:
                     records["visit"] = selection
             else:
                 visits.append(None)
-            stop_c = np.where(seg.exit != 0, seg.stop - delta, seg.stop)
             selection = nuisance.fit_hazard(
                 censoring_library,
-                X[train],
+                X,
                 stop_c[train],
-                (seg.exit[train] == 0).astype(float),
+                censored[train].astype(float),
                 seg.entry[train] - delta,
                 inner_rows[train],
                 None if row_weight is None else row_weight[train],
+                rows=train_rows,
             )
             censors.append(selection.model)
             if position == 0:
                 records["censoring"] = selection
+        del X
+        predict = np.zeros(data.visit_time.size, dtype=bool)
+        predict[seg.visit] = True
+
+        def window(visits: IntArray, interacted: bool) -> FloatArray:
+            return nuisance.treatment_rows(data, self.coded, visits, interacted)
+
+        for position, (train_units, inner) in enumerate(inners):
             train_visits = decide & by_unit(train_units, data.unit)
-            predict = np.zeros(data.visit_time.size, dtype=bool)
-            predict[seg.visit] = True
             p1 = np.full(data.visit_time.size, np.nan)
             values, chosen = nuisance.fit_treatment(
                 est.treatment_learner,
-                TX,
+                window,
                 self.coded,
                 train_visits,
                 predict,
@@ -1438,7 +1485,6 @@ class _Fit:
             if position == 0:
                 records["propensity"] = chosen
         records["decide"] = decide
-        records["window"] = TX
         return _CapFits(cap, seg, segment_of_visit, hazards, visits, censors, p1s, labels, records)
 
     # .......................................................... nodes
@@ -1833,7 +1879,7 @@ class _Fit:
                 )
         passes = labels.size if est.cross_fit else 2
         folds = max(2, inner)
-        for r in range(len(est._regimes)):
+        for r in range(len(est._regimens)):
             for _ in range(passes * self.caps[r] * len(self.codes)):
                 if est.continuation_learner is not None:
                     count = count_learner(seed_unset(est.continuation_learner, seed), None)
@@ -1849,7 +1895,7 @@ class _Fit:
                     count,
                     upper=why + "; a node no unit reaches fits no continuation",
                 )
-        builder.multiply("regimes", len(est._regimes))
+        builder.multiply("regimes", len(est._regimens))
         builder.defer("check_longitudinal_memory")
         return builder.build("realized" if est.random_state is not None else "one draw")
 
@@ -1889,7 +1935,7 @@ class _Fit:
             visit_times=self.visit_grid.size,
             targets=len(self.targets),
             bins=len(est.horizons),
-            units=n * len(est._regimes),
+            units=n * len(est._regimens),
             covariates=covariates,
             block_cells=targeting.NODE_CELLS,
             jobs=est.n_jobs,
@@ -1898,12 +1944,15 @@ class _Fit:
             design_width=design_width(libraries, covariates),
             generic_continuation=est.continuation_learner is not None,
             stratified=any(isinstance(m, StratifiedNelsonAalen) for m in libraries),
+            regimes=len(est._regimens),
+            step_pairs=self._segment_cells(visits_kept),
+            folds=est.n_folds if est.cross_fit else 1,
         )
         check_longitudinal_memory(memory.streamed, est.max_memory_bytes)
         self.resident, self.predicted = memory.resident(est.max_memory_bytes)
         if self.forced is not None:
             self.resident = self.forced[0]
-        cells = sum(node_rows) * self.grid.size * len(est._regimes)
+        cells = sum(node_rows) * self.grid.size * len(est._regimens)
         _LOG.info(
             "continuous-time longitudinal fit: about %d walked cells per pass over the nodes "
             "(about %.0f s per pass at 5 us a cell), predicted peak %.2f GiB, %s",
@@ -1923,10 +1972,11 @@ class _Fit:
         cutoff = default_cutoff(n) if est.tol is None else float(est.tol)
         everyone = np.ones(n, dtype=bool)
         psis, curves, initial_psi, node_scores, steps = [], [], [], [], []
+        runs: list[StepRuns] = []
         converged = True
         totals: list[FloatArray] = []
         death_rows = visit_rows = total_rows = underflow_rows = 0
-        for r, _regime in enumerate(est._regimes):
+        for r, _regime in enumerate(est._regimens):
             fit = fits[self.caps[r]]
             if est.cross_fit:
                 stitched: list[list[Any]] = [[None] * fit.labels.size for _ in range(fit.cap + 1)]
@@ -1942,6 +1992,7 @@ class _Fit:
                 source = "fit"
             prefix = self._prefix(fit, r, everyone, None)
             bases = [self._node_base(fit, r, k, everyone, None, prefix) for k in range(fit.cap + 1)]
+            runs.append(self._step_runs(fit, bases, prefix))
             initial = self._pass(fit, r, everyone, None, source, walk=False, bases=bases)
             psi0, curve0, _ = self._influence(initial)
             _check_finite(initial, _regime.label)
@@ -2002,7 +2053,7 @@ class _Fit:
             visit=first.records.get("visit"),
             censoring=first.records["censoring"],
             propensity=first.records.get("propensity"),
-            regimes=tuple(r.label for r in est._regimes),
+            regimes=tuple(r.label for r in est._regimens),
             caps=tuple(self.caps),
             past_cap_share=shares,
             followers_at_last=at_last,
@@ -2023,6 +2074,7 @@ class _Fit:
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
             treatment_rows=self._treatment_rows(fits[max(self.caps)]),
+            step_runs=tuple(runs),
         )
         _LOG.info(
             "continuous-time longitudinal fit: %d walk passes, %d steps replayed on rebuilt blocks",
@@ -2037,6 +2089,66 @@ class _Fit:
             jump_bounded=bool(death_rows or visit_rows),
         )
 
+    def _segment_cells(self, kept: np.ndarray) -> int:
+        """The grid times in every kept visit's segment, which bound a regime's steps."""
+        data, grid = self.data, self.grid
+        unit = np.asarray(data.unit)
+        entry = np.asarray(data.visit_time, dtype=float)
+        same = np.r_[unit[1:] == unit[:-1], False]
+        stop = np.where(same, np.r_[entry[1:], np.inf], np.asarray(data.time, dtype=float)[unit])
+        cells = np.searchsorted(grid, stop, side="right") - np.searchsorted(grid, entry)
+        return int(np.clip(cells[kept], 0, None).sum())
+
+    def _step_runs(
+        self, fits: _CapFits, bases: list[_NodeBase | None], prefix: FloatArray
+    ) -> StepRuns:
+        """One regime's decision and censoring steps over its nodes (X132 plan C 2.4)."""
+        data, grid = self.data, self.grid
+        recorder = RunRecorder(
+            data.n,
+            grid,
+            self.floor,
+            self.est.horizons[-1],
+            fold=self.folds if self.est.cross_fit else None,
+        )
+        decision = np.asarray(data.decision, dtype=bool)
+        masks: list[np.ndarray | None] = []
+        for base in bases:
+            if base is None:
+                masks.append(None)
+                continue
+            source, at_k = base.source, base.visits
+            p1 = np.array(
+                [fits.p1[i][v] for i, v in zip(source.model_index, at_k, strict=True)],
+                dtype=float,
+            )
+            pi = np.where(decision[at_k], np.where(base.slot == 1, p1, 1.0 - p1), 1.0)
+            with np.errstate(divide="ignore"):
+                before = 1.0 / prefix[at_k]
+            go = recorder.decisions(base.units, base.k, before, pi, source.follow, decision[at_k])
+            masks.append(go)
+            self._censoring_steps(recorder, source, go)
+        recorder.set_edges()
+        for base, mask in zip(bases, masks, strict=True):
+            if base is not None and mask is not None:
+                self._censoring_steps(recorder, base.source, mask)
+        return recorder.build()
+
+    def _censoring_steps(self, recorder: RunRecorder, source: _NodeSource, go: np.ndarray) -> None:
+        for lo, hi in source.bounds:
+            jumps = stream.jumps(
+                source.censoring.cumulative(lo, hi), self.grid, source.entry[lo:hi], closed=True
+            )
+            recorder.censoring(
+                source.units[lo:hi],
+                source.entry[lo:hi],
+                source.stop[lo:hi],
+                source.exit_code[lo:hi],
+                source.factor[lo:hi],
+                go[lo:hi],
+                jumps,
+            )
+
     def _treatment_rows(self, fits: _CapFits) -> TreatmentRows:
         """The decision-visit rows at ``fits``' cap and their out-of-fold ``p1``."""
         data = self.data
@@ -2050,7 +2162,7 @@ class _Fit:
             treatment=self.coded[rows].astype(int),
             p1=p1,
             fold=fold.astype(int),
-            window=np.asarray(fits.records["window"][rows], dtype=float),
+            window=nuisance.treatment_design(data, self.coded, rows),
         )
 
     def _followers_at_last(self) -> tuple[int, ...]:
@@ -2058,7 +2170,7 @@ class _Fit:
         last = est.horizons[-1]
         out = []
         kept = nuisance.kept_visits(data, last)
-        for r, regime in enumerate(est._regimes):
+        for r, regime in enumerate(est._regimens):
             ok = np.ones(data.n, dtype=bool)
             np.logical_and.at(ok, data.unit[kept], self.followed[r][kept])
             count = int(np.count_nonzero(ok & (data.time >= last)))
@@ -2077,7 +2189,7 @@ class _Fit:
         r"""Per regime and target time, :math:`\hat P^{G_r}(N^v(\tau) > K^*)` (W2)."""
         data, est = self.data, self.est
         out = []
-        for r, regime in enumerate(est._regimes):
+        for r, regime in enumerate(est._regimens):
             fit = fits[self.caps[r]]
             K = fit.cap
             prefix = self._prefix(fit, r, np.ones(data.n, dtype=bool), None)

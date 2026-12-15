@@ -42,38 +42,38 @@ def _check_estimate(namespace: dict[str, Any]) -> None:
     assert estimates.loc["weighting only", ["ci_lower", "ci_upper"]].isna().all()
     assert estimates.loc["TMLE", ["ci_lower", "ci_upper"]].notna().all()
     assert weighting["ate"].support.label == "experimental"
+    # The overlap is mild enough that the main fit reads as supported.
+    assert result["ate"].support.label == "supported"
     assert figure_title(namespace["forest_fig"]) == "Estimates and intervals"
 
 
 def _check_overlap_and_balance(namespace: dict[str, Any]) -> None:
-    """Offered patients have high chances, the capped share is small, and weighting balances."""
+    """The groups' chances overlap, almost nothing is capped, and weighting balances."""
     chances = namespace["chances"]
-    assert chances.loc["5%", "offered"] > 0.1, "few offered patients have a low chance"
-    assert chances.loc["50%", "not offered"] < 0.4 < 0.6 < chances.loc["50%", "offered"]
+    assert chances.loc["5%", "offered"] > 0.2, "few offered patients have a low chance"
+    assert chances.loc["95%", "not offered"] < 0.8, "few not-offered patients have a high chance"
+    assert chances.loc["50%", "not offered"] < chances.loc["50%", "offered"]
     support = namespace["support"]
-    assert 0.02 < support.truncated["fraction"] < 0.05
+    assert support.truncated["fraction"] < 0.002
     low, high = support.bounds
     assert abs(low - 0.018) < 0.002 and abs(high - 0.982) < 0.002
     assert figure_title(namespace["overlap_fig"]) == "Predicted probability of treatment, by group"
     differences = namespace["differences"].set_index("covariate")
     before, after = differences["smd_unweighted"], differences["smd_weighted"]
-    assert after["discharge_risk"] < 0.1 < before["discharge_risk"], "the main difference is gone"
-    assert after["discharge_risk"] < 0.1 < after["prior_utilization"] < before["prior_utilization"]
-    assert before["medication_burden"] < 0.1 and after["medication_burden"] < 0.1
-    # The true chances leave about the same prior-utilization gap as the fitted ones, so the gap
-    # is noise from large weights rather than a wrong treatment model.
+    assert before["discharge_risk"] > 0.1 and before["prior_utilization"] > 0.1
+    assert abs(before["medication_burden"]) < 0.1
+    assert (after.abs() < 0.1).all(), "weighting removes the differences"
+    # The true chances, which only simulated data supply, leave gaps as small as the fitted ones.
     true_chances = differences["smd_true_chances"]
-    assert abs(true_chances["prior_utilization"] - after["prior_utilization"]) < 0.05
-    assert true_chances["prior_utilization"] > 0.1
+    assert (true_chances.abs() < 0.1).all()
     assert figure_title(namespace["balance_fig"]) == "Covariate balance before and after weighting"
 
 
 def _check_truncation(namespace: dict[str, Any]) -> None:
-    """The estimate drifts by about a tenth across the caps and stays well above zero."""
+    """The estimate barely moves across the caps and stays well above zero."""
     frame = namespace["truncation"].to_frame()
     assert frame["bound"].is_monotonic_increasing
-    assert frame["psi"].is_monotonic_decreasing, "a tighter cap lowers this estimate"
-    assert 0.05 < frame["psi"].iloc[0] - frame["psi"].iloc[-1] < 0.2
+    assert frame["psi"].max() - frame["psi"].min() < 0.01, "the caps hardly change the estimate"
     assert (frame["ci_lower"] > 0.5).all()
     fitted = frame[frame["is_fitted_bound"]]
     assert len(fitted) == 1
@@ -82,7 +82,7 @@ def _check_truncation(namespace: dict[str, Any]) -> None:
         abs(fitted["truncated_fraction"].iloc[0] - namespace["support"].truncated["fraction"])
         < 0.002
     )
-    assert frame["truncated_fraction"].iloc[-1] > 0.3
+    assert 0.0 < frame["truncated_fraction"].iloc[-1] < 0.05, "even the tightest cap binds rarely"
     title = figure_title(namespace["truncation_fig"])
     assert title == "Estimate across probability limits"
 
@@ -100,19 +100,20 @@ def _check_policy(namespace: dict[str, Any]) -> None:
 def _check_bound(namespace: dict[str, Any]) -> None:
     """The robustness value is a small floor, and the contour marks it."""
     robustness = namespace["robustness"]
-    assert 0.15 < robustness["rv"] < 0.4
+    assert 0.2 < robustness["rv"] < 0.5
     assert robustness["rva"] < robustness["rv"]
     assert figure_title(namespace["contour_fig"]) == "Sensitivity to hidden confounding"
 
 
 def _check_models(namespace: dict[str, Any]) -> None:
-    """Every calibration group lies near the diagonal, and few rows carry the uncertainty."""
+    """Every calibration group lies near the diagonal, and a few hundred rows carry the
+    uncertainty."""
     bins = namespace["calibration_bins"]
     assert len(bins) == 10
     assert (bins["mean_predicted"] - bins["mean_observed"]).abs().max() < 0.07
     assert figure_title(namespace["calibration_fig"]) == "Calibration of predicted probabilities"
     row = namespace["influence_row"]
-    assert row["n"] == 1500 and 20 < row["kish"] < 50, "a few dozen rows carry the uncertainty"
+    assert row["n"] == 1500 and 250 < row["kish"] < 450, "a few hundred rows carry it"
     assert figure_title(namespace["influence_fig"]) == "Concentration of the uncertainty"
 
 
@@ -126,12 +127,12 @@ def _check_learners(namespace: dict[str, Any]) -> None:
 
 
 def _check_bootstrap(namespace: dict[str, Any]) -> None:
-    """The bootstrap, a refit cell the slow tier runs, spreads a little wider."""
+    """The bootstrap, a refit cell the slow tier runs, spreads about as wide."""
     result = namespace["bootstrap_result"]
     assert result.bootstrap.n_failed == 0 and namespace["spread"]["n_replicates"] == 200
     row = namespace["row"]
     assert row["bootstrap_ci_lower"] < row["psi"] < row["bootstrap_ci_upper"]
-    assert row["std_err"] < namespace["spread"]["sd"] < 1.25 * row["std_err"]
+    assert 0.8 * row["std_err"] < namespace["spread"]["sd"] < 1.25 * row["std_err"]
     assert row["bootstrap_support"] == "experimental"
     assert figure_title(namespace["bootstrap_fig"]) == "Bootstrap replicates"
 
@@ -170,13 +171,17 @@ def _check_evalue(namespace: dict[str, Any]) -> None:
 
 
 def _check_gamma(namespace: dict[str, Any]) -> None:
-    """The range is one point at gamma 1, widens with gamma, and stays above zero up to 3."""
+    """The range is one point at gamma 1 and widens with gamma; its interval limit stays above
+    zero at 2 and reaches zero at 3."""
     frame = namespace["gamma_bounds"].to_frame()
     first, last = frame.iloc[0], frame.iloc[-1]
     assert first["gamma"] == 1.0 and abs(first["upper"] - first["lower"]) < 1e-9
     width = frame["upper"] - frame["lower"]
     assert width.is_monotonic_increasing
-    assert last["gamma"] == 3.0 and 0.0 < last["lower_limit"] < last["lower"] < 0.5
+    two = frame[frame["gamma"] == 2.0].iloc[0]
+    assert two["lower_limit"] > 0.2
+    assert last["gamma"] == 3.0 and 0.0 < last["lower"] < 0.5
+    assert abs(last["lower_limit"]) < 0.05, "the limit reaches zero at gamma 3"
     assert last["upper"] > 1.5
     assert figure_title(namespace["gamma_fig"]) == "Bounds under hidden confounding"
 
@@ -289,8 +294,9 @@ def check(namespace: dict[str, Any]) -> None:
 
 
 def check_refits(namespace: dict[str, Any]) -> None:
-    """The offer drivers pass the floor; the invented confounder never reverses the estimate; the
-    bootstrap spreads a little wider; the zipper's intervals miss below the truth."""
+    """A confounder as strong as either offer driver would not explain the estimate away; the
+    invented confounder never reverses the estimate; the bootstrap spreads about as wide; the
+    zipper's intervals miss below the truth."""
     _check_bootstrap(namespace)
     _check_zipper(namespace)
     floor = namespace["robustness"]["rv"]
@@ -300,9 +306,11 @@ def check_refits(namespace: dict[str, Any]) -> None:
     sensitivity = namespace["sensitivity"]
     for name in ("discharge_risk", "prior_utilization"):
         row = rows[name]
-        assert row["score side"] > floor and row["weight side"] > floor
-        # The weight-side share prints 1.0 because the raw gain reaches 1 or more.
-        assert sensitivity.benchmark(covariates=(name,)).gain_d >= 1.0
+        assert row["score side"] > floor > row["weight side"]
+        # The bound at that strength stays above zero, so it does not explain the estimate away.
+        assert row["lowest if one as strong is missing"] > 0.0
+        bound = sensitivity.omitted_confounding(benchmark=sensitivity.benchmark(covariates=(name,)))
+        assert abs(bound.lower - row["lowest if one as strong is missing"]) < 1e-9
         assert abs(row["estimate without it"] - psi) > 5 * std_error
     # The witness the contrast needs: a characteristic below the floor on both sides moves the
     # estimate by less than one standard error.

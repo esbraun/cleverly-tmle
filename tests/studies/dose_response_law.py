@@ -267,8 +267,11 @@ def expected_kish(h: float, a0: float, n: int, *, kernel: str = "epanechnikov") 
 
     With :math:`H = w(A)/g_0(A \mid W)`, :math:`E|H| = \int_D |w|` and
     :math:`E H^2 = \int_D w(a)^2 E_W\{1/g_0(a \mid W)\}\,da`, so the Kish size
-    :math:`(\sum_i |H_i|)^2 / \sum_i H_i^2` is :math:`n (E|H|)^2 / E H^2` to first order.  The
-    fit reports the same quantity with its own binned density in place of :math:`g_0`.
+    :math:`(\sum_i |H_i|)^2 / \sum_i H_i^2` is :math:`n (E|H|)^2 / E H^2` to first order.  It is
+    also the population node Kish size the fit labels by (X158-F6),
+    :math:`n (\sum_k |W_k|)^2 / E_W \sum_k W_k w(a_k) / g_0(a_k \mid W)`, whose denominator is
+    the same :math:`\int_D w^2 E_W\{1/g_0\}`: the fit reads it with its own binned density at
+    the quadrature nodes in place of :math:`g_0`, so a heavy-tailed sample cannot inflate it.
     """
     w_nodes, w_mass = _w_rule()
     a, a_mass = _dose_rule((h, a0))

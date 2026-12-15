@@ -1,0 +1,2 @@
+implementation,scenario,estimand,n,replicates,truth,mean_estimate,bias,bias_se,root_n_bias,rmse,empirical_se,mean_std_error,se_ratio,coverage,coverage_se,inference_bias,standardized_bias
+cleverly-cumulative-bound-rate,law5_32k_ref_ltmle,ey_regimen[never @ t=5],32000,400,0.5611915527797882,0.5615378536685225,0.00034630088873432996,0.0011780135764643581,0.06194818623028423,0.023533350863252412,0.023560271529287163,0.02273629357236674,0.965026805574114,0.9325,0.0125442965127583,0.00034630088873432996,0.014698510087366876

@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any, ClassVar
 
 from ._summary import Detail, Summary, check_detail
+from .exceptions import DataError
 
 __all__ = ["StudyProtocol"]
 
@@ -17,17 +18,17 @@ _DIGEST_BYTES = 8
 
 def _text(name: str, value: str) -> None:
     if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{name} must be non-blank text")
+        raise DataError(f"{name} must be non-blank text")
 
 
 def _text_tuple(name: str, values: Sequence[str]) -> tuple[str, ...]:
     if isinstance(values, (str, bytes)):
-        raise TypeError(f"{name} must be a sequence of text entries, not one text value")
+        raise DataError(f"{name} must be a sequence of text entries, not one text value")
     if not isinstance(values, Sequence):
-        raise TypeError(f"{name} must be an ordered sequence of text entries")
+        raise DataError(f"{name} must be an ordered sequence of text entries")
     normalized = tuple(values)
     if not normalized:
-        raise ValueError(f"{name} must contain at least one entry")
+        raise DataError(f"{name} must contain at least one entry")
     for index, value in enumerate(normalized):
         _text(f"{name}[{index}]", value)
     return normalized
@@ -118,7 +119,7 @@ class StudyProtocol:  # numpydoc ignore=PR02
         ):
             object.__setattr__(self, name, _text_tuple(name, getattr(self, name)))
         if len(self.treatment_strategies) != len(self.treatment_versions):
-            raise ValueError(
+            raise DataError(
                 "treatment_strategies and treatment_versions must contain the same number "
                 "of entries"
             )
@@ -161,11 +162,17 @@ class StudyProtocol:  # numpydoc ignore=PR02
         """
         values = dict(payload)
         if "schema_version" not in values:
-            raise ValueError("schema_version is required in a protocol mapping")
+            raise DataError("schema_version is required in a protocol mapping")
         schema_version = values.pop("schema_version")
         if schema_version != cls.CURRENT_SCHEMA_VERSION:
-            raise ValueError(
+            raise DataError(
                 f"schema_version must be {cls.CURRENT_SCHEMA_VERSION}; got {schema_version}"
+            )
+        known = {item.name for item in fields(cls) if item.init}
+        unknown = sorted(set(values) - known)
+        if unknown:
+            raise DataError(
+                f"a protocol mapping has no field {unknown}; its fields are {sorted(known)}"
             )
         return cls(**values)
 

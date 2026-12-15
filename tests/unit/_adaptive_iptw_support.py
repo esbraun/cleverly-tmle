@@ -268,7 +268,7 @@ class LogitGLM(BaseEstimator, ClassifierMixin):
     def fit(self, x: Any, y: Any, sample_weight: Any = None) -> LogitGLM:
         from sklearn.linear_model import LogisticRegression
 
-        self.model_ = LogisticRegression(penalty=None, tol=1e-12, max_iter=2000)
+        self.model_ = LogisticRegression(C=np.inf, tol=1e-12, max_iter=2000)
         self.model_.fit(logit(np.asarray(x, dtype=float)[:, :1]), y, sample_weight=sample_weight)
         self.classes_ = self.model_.classes_
         return self

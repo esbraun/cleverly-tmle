@@ -567,7 +567,12 @@ def test_t2_on_a_requested_classifier_route_the_swap_is_refused_with_the_estimat
     check = learner_assessment(
         result,
         checks=("swaps",),
-        alternatives={"binned": {"treatment": _BinIndexLogit()}, "glm": LogisticRegression()},
+        # A bare classifier would also take the continuous outcome's slot, which the engine
+        # refuses (X156-F6), so the alternative that runs names its roles.
+        alternatives={
+            "binned": {"treatment": _BinIndexLogit()},
+            "glm": {"outcome": LinearRegression(), "treatment": LogisticRegression()},
+        },
     )["swaps"]
     assert "binned: refused by the estimator: ratio='classifier' estimates the policy ratio" in (
         check.reading
@@ -594,6 +599,9 @@ NOT_DECLARATIONS = frozenset(
         "fit",
         "steps",
         "_estimator_type",
+        # A SuperLearner's own task, read by the outcome-classifier refusal on the learner as
+        # passed, before any fit (``learners._fitting.only_classifies``), never through a share.
+        "task",
         # Read by the sparse route after ``type(learner) is LogisticRegression``.
         "solver",
         # Estimator settings and result members, not learner attributes.

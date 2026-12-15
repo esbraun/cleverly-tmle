@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleverly._inference_status import ARM_LEVERAGE_ALLOWANCE
+from cleverly.inference.influence import LeverageCorrection, arm_variance_share
 from tests.studies import canonical_weighted_tmle as study
 from tests.studies import weighted_point_common as law
 from tests.studies import weighted_tmle_properties as properties
@@ -246,31 +248,43 @@ def _scaled_standard_errors() -> pd.DataFrame:
     return summary.set_index(["implementation", "estimand"])
 
 
-def test_cleverly_reports_the_exact_efficiency_bound_for_all_three_contrasts() -> None:
-    """The bound decides the study's one standard-error disagreement.
+def _variance_factor(replicate: int) -> float:
+    """Recover the common two-arm factor from the selected sample without refitting."""
+    frame, _ = study.draw_scenario(study.SCENARIO, study.PRIMARY_N, replicate)
+    g = law.G[frame["W"].to_numpy(dtype=int)]
+    weight = frame["obs_weight"].to_numpy()
+    treated = frame["A"].to_numpy(dtype=bool)
+    count = min(
+        arm_variance_share(weight[treated] / g[treated]),
+        arm_variance_share(weight[~treated] / (1 - g[~treated])),
+    )
+    return LeverageCorrection(count, count, ARM_LEVERAGE_ALLOWANCE).multiplier
 
-    The two implementations agree to about 1e-11 on every point estimate and on the ``ate``,
-    ``ey0``, ``ey1`` and ``rr`` standard errors.  They disagree on ``or``, and the paired
-    comparison cannot say which is right: it asks whether two implementations are similar,
-    and both are inside the shared calibration margin.  The exact efficient influence curve
-    of the tilted law can say, so this reads it off the committed summary.
-    """
-    shares = _scaled_standard_errors()
-    for estimand in study.STUDY.efficiency_bounds:
-        share = float(shares.loc[(study.STUDY.implementation, estimand), "bound_share"])
+
+def test_the_unscaled_standard_errors_match_the_three_exact_efficiency_bounds() -> None:
+    """The bound measures the influence curve before the X151-F5 variance correction."""
+    rows = pd.read_parquet(study.STUDY.artifact("replicates.parquet"))
+    own = rows.loc[rows["implementation"] == study.STUDY.implementation]
+    factors = pd.Series([_variance_factor(i) for i in range(study.PRIMARY_REPLICATES)])
+    assert (factors > 1).all()
+    # The record carries only scaled SEs. Check the reconstruction against one actual fit.
+    frame, _ = study.draw_scenario(study.SCENARIO, study.PRIMARY_N, 0)
+    result = study.fit_cleverly(frame)
+    for estimand, bound in study.STUDY.efficiency_bounds.items():
+        leverage = result[estimand].leverage
+        assert leverage.scales_variance and leverage.multiplier == pytest.approx(factors[0])
+        errors = own.loc[own["estimand"] == estimand].set_index("replicate")["std_error"]
+        assert errors.index.sort_values().equals(factors.index)
+        raw = errors / np.sqrt(factors)
+        assert np.isfinite(raw).all()
+        share = raw.mean() * np.sqrt(study.PRIMARY_N) / bound
         assert share == pytest.approx(1.0, abs=BOUND_TOLERANCE), (
-            f"{estimand} reports {share:.6f} of its exact bound"
+            f"{estimand} before leverage scaling reports {share:.6f} of its exact bound"
         )
 
 
 def test_the_reference_under_reports_the_marginal_log_odds_ratio_standard_error() -> None:
-    """The departure this study records, and the margin that lets it publish `equivalent`.
-
-    R ``tmle`` 2.1.1 matches the bound on ``ate`` and ``rr`` and sits below it on ``or``.
-    The paired verdict stays `equivalent`, because the two SE ratios differ by less than the
-    shared `calibration_noninferiority` margin.  That is the margin working as declared, and
-    it is also why the disagreement needs recording here rather than in a verdict column.
-    """
+    """R tmle 2.1.1 matches the ate and rr bounds and sits below the or bound."""
     shares = _scaled_standard_errors()
     reference = study.STUDY.reference
     assert reference is not None
@@ -287,7 +301,8 @@ def test_the_reference_under_reports_the_marginal_log_odds_ratio_standard_error(
     )
     row = equivalence.loc[(study.SCENARIO, "or")]
     assert bool(row["se_comparable"])
-    assert row["comparison_conclusion"] == "equivalent"
+    assert row["comparison_conclusion"] == "superior"
+    assert bool(row["coverage_superior"]) and float(row["coverage_difference_lower"]) > 0
     assert 0.0 < float(row["se_ratio_difference"]) < study.STUDY.margins.calibration_noninferiority
 
 

@@ -16,6 +16,7 @@ status text names the admitted per-arm fit and the sequential fits beside ``DRTM
 from __future__ import annotations
 
 import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -39,6 +40,25 @@ from tests.unit._inference_status_support import (
 )
 
 pytestmark = pytest.mark.xdist_group("estimated_weight_status")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _without_sparse_arm_label() -> Iterator[None]:
+    """Set the arm support floors to zero for the whole module, module-scoped fits included.
+
+    The subject here is the estimated-weight status; the sparse-arm label (X151-F5) would otherwise mask
+    the status of the 500-row test fits. ``tests/unit/test_arm_leverage.py`` tests the
+    sparse-arm floors, and the ``without_sparse_arm_label`` fixture in ``tests/conftest.py`` does
+    the same for one test.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        patch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
+        yield
+
 
 STATUS = "estimated_weight_plugin"
 RECORD = STATUS_RECORDS[STATUS]

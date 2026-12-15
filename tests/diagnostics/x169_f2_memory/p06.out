@@ -1,0 +1,4 @@
+RESULT n=8000 p=5 w=7 T=20 H=1 stack_rows=89834 wall=384s start=246MB above=196.0MB units=76.6
+RESULT n=8000 p=5 w=7 T=20 H=2 stack_rows=89834 wall=722s start=246MB above=242.9MB units=94.9
+RESULT n=30000 p=5 w=7 T=20 H=1 stack_rows=333904 wall=1905s start=266MB above=710.6MB units=74.0
+RESULT n=8000 p=20 w=20 T=20 H=1 stack_rows=89617 wall=2416s start=252MB above=206.7MB units=80.7

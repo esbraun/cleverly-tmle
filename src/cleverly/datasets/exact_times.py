@@ -47,6 +47,7 @@ from scipy import integrate, stats
 from .._typing import Backend
 from ..protocol import StudyProtocol
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 from .navigation import longitudinal_navigation_protocol
 
 __all__ = [
@@ -249,8 +250,7 @@ def make_exact_readmission(
     >>> round(truth["cif_regimen[not offered, readmission @ t=3]"], 4)
     0.4251
     """
-    if n < 1:
-        raise ValueError("n must be positive")
+    n = check_size(n)
     times, restricted = _check_times(horizons, restricted_horizons)
     rng = np.random.default_rng(seed)
     risk_score = rng.normal(size=n)

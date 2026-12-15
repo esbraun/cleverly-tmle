@@ -66,7 +66,8 @@ TOLERANT: dict[str, tuple[int, int, dict[str, Any], float | None]] = {
 #: Fixtures the golden file does not record: small ones for blocks of one to seven rows, and
 #: one whose walk accepts a step with pairs held.
 EXTRA: dict[str, tuple[int, int, dict[str, Any], float | None]] = {
-    "small, two causes": (240, 2, {"cross_fit": False}, None),
+    # A larger first step keeps two accepted steps on the window's fits (Fix-21).
+    "small, two causes": (240, 2, {"cross_fit": False, "step_size": 0.5}, None),
     "small, restricted mean": (240, 1, {"restricted_horizons": (2.0,)}, None),
     "accepted hold": (600, 2, {"cross_fit": False, "step_size": 1.0}, 0.9),
 }

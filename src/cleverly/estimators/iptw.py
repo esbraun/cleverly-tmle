@@ -107,7 +107,7 @@ from ._strata import (
     embed_stratum_curve,
     stratum_probabilities,
 )
-from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
+from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands, treatment_arms
 from .composite import composite_state, composite_view
 from .reduced import _reduced_column
 from .tmle import TMLE, _in_report_order, _is_natural_course
@@ -387,6 +387,10 @@ def settings_refusal(setting: Callable[[str], Any]) -> tuple[type[Exception], Re
         return CapabilityError, target_refusal("an MSM")
     if setting("intermediate_learner") is not None:
         return CapabilityError, R4
+    if setting("max_memory_bytes") is not None:
+        from ..methods import memory_budget_refusal
+
+        return MethodConfigurationError, memory_budget_refusal("AdaptiveIPTW")
     for keyword in _OUTCOME_KEYWORDS:
         if setting(keyword) != _DEFAULTS[keyword]:
             return MethodConfigurationError, keyword_refusal(keyword)
@@ -979,7 +983,8 @@ class AdaptiveIPTW(TMLE):
         (``fluctuation``, ``q_bounds``, ``alpha``, ``target_weights``, ``step_size``,
         ``targeting``, ``outcome_by_arm``, ``iterate``, ``stopping``, ``step_bound``,
         ``step_search``, ``ratio`` and ``density_bins``) raise
-        :class:`~cleverly.exceptions.MethodConfigurationError` at a non-default value.
+        :class:`~cleverly.exceptions.MethodConfigurationError` at a non-default value, and so
+        does ``max_memory_bytes``, since this estimator runs no memory guard.
 
     Examples
     --------
@@ -1809,6 +1814,7 @@ class AdaptiveIPTW(TMLE):
                 weights=data.weights if data.is_weighted else None,
                 strata=data.strata,
                 stratum_of=stratum_of,
+                arms=treatment_arms(data),
             )
         )
         ordered = stamp_inference(

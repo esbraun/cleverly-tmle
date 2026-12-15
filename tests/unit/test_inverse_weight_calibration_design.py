@@ -333,12 +333,20 @@ def test_the_statistic_alone_is_the_shipped_member() -> None:
 
 
 def test_the_large_cells_need_the_patched_cap() -> None:
-    """B2N sits below the shipped threshold (``n m^2`` of 1.6e6 and 4e7), so it reaches the
-    fallback only through the patched work cap, as the plan declares."""
+    """B2N's binary ATE calls of ``m = 4`` and ``m = 20`` rows at ``n = 10^5`` are priced
+    within the shipped point cap at no fewer than ``200 m`` draws, so they reach the fallback
+    only through the patched work cap, as the plan declares."""
+    rng = np.random.default_rng(0)
+    score = np.full((laws.LARGE_N, 2), 0.5)
     for m in (4, 20):
-        fake = SimpleNamespace(n=laws.LARGE_N, rows=m)
-        assert bands.default_draws(fake, m) is not None  # type: ignore[arg-type]
-    assert laws.LARGE_N * 4**2 == 1.6e6 and laws.LARGE_N * 20**2 == 4e7
+        lay = bands.layout(
+            score,
+            score,
+            np.ones(laws.LARGE_N),
+            rng.normal(size=(laws.LARGE_N, m)),
+            (bands.Contrast(1, (0,), None, (0, 1)),),
+        )
+        assert bands.default_draws(lay, m) is not None
     assert [len(c) + 2 for _, c, _ in study.LARGE_FITS] == [4, 20, 4]
     assert [b for _, _, b in study.LARGE_FITS] == ["auto", "auto", study.FIXED_BOUND]
 

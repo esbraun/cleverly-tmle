@@ -56,7 +56,12 @@ from tests.studies.clustered_unequal_cvtmle import (
     tmle_settings,
 )
 from tests.studies.evidence import property_failures, property_verdicts
-from tests.studies.evidence.properties import PropertyCell, control_row, replicate_row
+from tests.studies.evidence.properties import (
+    PropertyCell,
+    control_row,
+    replicate_row,
+    within_cluster_df,
+)
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
     apply_shared_verdicts,
@@ -231,7 +236,7 @@ def _covariate_fit(frame: pd.DataFrame) -> tuple[Any, float]:
         .single()
     )
     estimate = result[COVARIATE_TARGET]
-    if estimate.reference_df != COVARIATE_CLUSTERS - COVARIATE_FOLDS:
+    if not within_cluster_df(estimate.reference_df, COVARIATE_CLUSTERS - COVARIATE_FOLDS):
         raise AssertionError(f"the covariate fit reports reference_df {estimate.reference_df}")
     return estimate, laws.covariate_truth()[COVARIATE_TARGET]
 

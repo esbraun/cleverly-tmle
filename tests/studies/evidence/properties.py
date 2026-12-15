@@ -612,7 +612,15 @@ def small_sample_columns(
     curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
     rows = curve != 0.0
     carrying = int(rows.sum())
-    count = kish_count(curve, rows=rows, centered=estimate.covariance_rule == "centered")
+    # The terms the estimate's own df reads: centred under the centred rule, uncentred under
+    # the second-moment and fold-evaluated rules, each row's deviation from its fold's mean
+    # under the fold-centred form (X148-F7, F11).
+    terms = estimate._carrying_curve()
+    count = (
+        kish_count(curve, rows=rows, centered=estimate.covariance_rule == "centered")
+        if terms is None
+        else kish_count(terms[0], rows=terms[1], centered=terms[2])
+    )
     effective = declared.effective_df
     return {
         "df": math.inf if effective is None else float(effective),
@@ -1798,3 +1806,17 @@ def rate_draws(
             out[filled:stop] = np.log(resampled.mean(axis=1))
         filled = stop
     return out
+
+
+def within_cluster_df(reported: float | None, structural: int) -> bool:
+    r"""Whether a clustered estimate's ``reported`` t df is one the few-cluster rule can give.
+
+    Since X151 F1 the rule (:func:`cleverly.inference.cluster.cluster_reference_df`) reads
+    :math:`\max(K_{df} - 2, 1)` from the estimate's own effective cluster counts, with
+    :math:`K_{df} \le J`, so on unequal cluster masses the df lies below ``structural``
+    (:math:`J - 2`, or :math:`J - V` when fold-evaluated); the F5 leverage cap can only lower it
+    further. The df must lie in ``[1, structural]``; ``None``, the normal reference, fails. The
+    exact value is the library's to compute, and the study's own unit tests pin it on
+    designed draws.
+    """
+    return reported is not None and 1.0 <= float(reported) <= float(structural)

@@ -42,7 +42,12 @@ from tests.unit._inference_status_support import longitudinal_learners as learne
 from tests.unit.test_longitudinal_cluster_status import one_node_panel
 from tests.unit.test_sequential_design import COLUMNS, panel
 
-pytestmark = pytest.mark.xdist_group("cluster_interval_floors")
+# The subject is the cluster floors, so the arm support floors are zero: a few-cluster in-sample
+# fit's arms sit under the sparse-arm floor (X151-F5), whose label would mask the one read here.
+pytestmark = [
+    pytest.mark.xdist_group("cluster_interval_floors"),
+    pytest.mark.usefixtures("without_sparse_arm_label"),
+]
 
 FEW = "few_cluster_plugin"
 #: The lowered floor of the witnesses: a count every family keeps labelled on its kind's default
@@ -50,6 +55,9 @@ FEW = "few_cluster_plugin"
 LOWERED = 6
 #: Rows per cluster of the point frames.
 SIZE = 30
+#: Rows per cluster of the in-sample T-tier witness: within the 18 rows the in-sample clustered
+#: rows T11 and T12 measured, so the fit carries no ``large_clusters`` qualifier (X182-F8).
+IN_SAMPLE_SIZE = 15
 #: The longitudinal panel's rows, spread over the requested cluster count.
 PANEL_ROWS = 600
 
@@ -398,9 +406,12 @@ class TestTheSupportKeyReadsTheFamily:
         lowered(tmle_in_sample=LOWERED)
 
         def label() -> str:
-            frame = make_clustered(n=LOWERED * SIZE, cluster_size=SIZE, seed=11, family="binomial")[
-                0
-            ]
+            frame = make_clustered(
+                n=LOWERED * IN_SAMPLE_SIZE,
+                cluster_size=IN_SAMPLE_SIZE,
+                seed=11,
+                family="binomial",
+            )[0]
             settings = linear_in_sample(
                 estimands=("ate",), outcome_learner=LogisticRegression(max_iter=1000)
             )

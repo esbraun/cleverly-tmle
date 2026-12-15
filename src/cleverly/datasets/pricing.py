@@ -36,6 +36,7 @@ from ..longitudinal import DynamicRegimen
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_nodes, check_size
 
 __all__ = [
     "PRICE_BANDS",
@@ -249,10 +250,16 @@ def price_rise(factor: float, label: str | None = None) -> DynamicRegimen:
     >>> len(plan.plan)
     3
     """
+    factor = _rise_factor(factor)
+    return _regimen("up", factor, label or _rise_label(factor))
+
+
+def _rise_factor(factor: float) -> float:
+    """``factor`` as a float if it is above 1, the domain of a price rise, else ``ValueError``."""
     factor = float(factor)
     if not factor > 1.0:
         raise ValueError(f"a price rise needs a factor above 1, got {factor!r}")
-    return _regimen("up", factor, label or _rise_label(factor))
+    return factor
 
 
 def _band(column: str) -> Support:
@@ -492,8 +499,8 @@ def pricing_truth(
     >>> truth["ate_regimen[price_down vs natural_prices]"] > 0.1
     True
     """
-    orders = (int(nodes[0]), int(nodes[1]))
-    return dict(_truth_table(tuple(float(factor) for factor in factors), orders))
+    orders = (check_nodes(nodes[0], "nodes[0]"), check_nodes(nodes[1], "nodes[1]"))
+    return dict(_truth_table(tuple(_rise_factor(factor) for factor in factors), orders))
 
 
 # ------------------------------------------------------------------------------------ the data
@@ -571,6 +578,7 @@ def make_sequential_pricing(
     >>> round(truth["ate_regimen[price_up vs natural_prices]"], 4)
     -0.1003
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     bound = _LAW["usage_bound"]
     usage = np.asarray(

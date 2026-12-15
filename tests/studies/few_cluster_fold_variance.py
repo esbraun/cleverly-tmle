@@ -98,6 +98,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import clustered_unequal_laws as laws
 from tests.studies.canonical_cvtmle import fitted_rows
 from tests.studies.evidence import replication
+from tests.studies.evidence.properties import within_cluster_df
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate
 from tests.studies.point_study_helpers import initial_estimates, primary_rows
@@ -514,9 +515,10 @@ def jensen_factor(k: int) -> float:
 
 def _checked(result: Any, cell: Cell) -> Any:
     estimate = result[TARGETS[cell.law]]
-    if estimate.reference_df != cell.df:
+    # A withheld estimate (X151 F1: fewer than three effective clusters) reports no df.
+    if estimate.supplies_inference and not within_cluster_df(estimate.reference_df, cell.df):
         raise AssertionError(
-            f"{cell.name}: the fit reports reference_df {estimate.reference_df}, not J - V"
+            f"{cell.name}: the fit reports reference_df {estimate.reference_df}, not in [1, J - V]"
         )
     return estimate
 
@@ -527,7 +529,8 @@ def draw_arms(frame: pd.DataFrame, cell: Cell, truth: float) -> dict[str, dict[s
     The first six read the study's fit; ``known_propensity`` and ``known_deflated_control`` read
     a second fit of the same draw with the law's true propensity declared known. Each arm holds its point, standard error, interval,
     ``withheld`` (the status of an estimate that withholds its interval, else ``""``),
-    ``reference_df``, ``covered`` (0 when withheld) and ``rejected``.
+    ``reference_df`` (0 when the estimate reports none), ``covered`` (0 when withheld) and
+    ``rejected``.
     """
     target = TARGETS[cell.law]
     result = fit(frame, cell.folds, (target,))
@@ -560,7 +563,7 @@ def draw_arms(frame: pd.DataFrame, cell: Cell, truth: float) -> dict[str, dict[s
             "low": float(low),
             "high": float(high),
             "withheld": "" if shown else str(version.inference),
-            "reference_df": int(version.reference_df),
+            "reference_df": 0 if version.reference_df is None else int(version.reference_df),
             "covered": int(shown and low <= truth <= high),
             "rejected": int(shown and not low <= 0.0 <= high),
         }

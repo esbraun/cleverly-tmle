@@ -7,9 +7,13 @@ and Greiner 2020, App. B.5, eqs 21-23, with a step curve's jump spread instead o
 end). The censoring run swaps the roles: an observed censoring contributes
 :math:`[G(\\tilde T), G(\\tilde T^-)]` and an event row :math:`[0, G(\\tilde T^-)]`, since its
 censoring time is at least :math:`\\tilde T`. A row followed past the grid's end :math:`u_M` is
-censored there in both runs, at :math:`[0, S(u_M)]` and :math:`[0, G(u_M)]`. Under a calibrated
-curve and censoring independent of the event times given the covariates, every bin of
-:math:`[0, 1]` has expected mass equal to its width, whatever steps or ties the law has.
+censored there in both runs, at :math:`[0, S(u_M)]` and :math:`[0, G(u_M)]`. Given the fit's last
+time :math:`\\tau` (the ``last`` keyword), the censoring run reads every row with
+:math:`\\tilde T \\ge \\tau`, a censoring at :math:`\\tau` included, at
+:math:`[0, G(\\tau^-)]`, since the continuous-time censoring fit stops short of :math:`\\tau`.
+Under a calibrated curve and censoring independent of the event times given the covariates,
+every bin of :math:`[0, 1]` has expected mass equal to its width, whatever steps or ties the law
+has.
 
 The test merges the low bins until each group holds :data:`MERGE_EVENTS` observed occurrences
 and compares the group masses with their widths by a Wald statistic whose covariance is centred
@@ -62,7 +66,7 @@ Curve = Literal["survival", "censoring"]
 #: it; ``"censoring_through"`` reads an event row of the censoring run at
 #: :math:`G(\tilde T)`; ``"past_as_event"`` reads a row past :math:`u_M` as an occurrence at
 #: :math:`u_M`; ``"past_before"`` reads a row past :math:`u_M` at the curve just before
-#: :math:`u_M`.
+#: :math:`u_M` (in a censoring run given the last time, a row at or past it through it).
 Mutation = Literal[
     "point_event", "no_spreading", "censoring_through", "past_as_event", "past_before"
 ]
@@ -82,13 +86,13 @@ class PITReading:
     masses : ndarray
         ``(bins,)`` each bin's mean contribution over the rows.
     events_per_bin : ndarray
-        ``(bins,)`` the observed occurrences of the run (events in the survival run,
-        censorings in the censoring run) at or before :math:`u_M`, each counted in the bin of
-        its interval's lower end.
+        ``(bins,)`` the observed occurrences of the run (events in the survival run at or
+        before :math:`u_M`, censorings in the censoring run at or before :math:`u_M` and, given
+        the last time, before it), each counted in the bin of its interval's lower end.
     groups : tuple of tuple of int
         The merged groups as ``(first, stop)`` bin positions, ``stop`` excluded, lowest first.
     observed : int
-        The run's observed occurrences at or before :math:`u_M`.
+        The run's observed occurrences, counted as :attr:`events_per_bin` counts them.
     n : int
         The rows read.
     statistic : float or None
@@ -235,6 +239,7 @@ def _intervals(
     grid_end: float,
     curve: Curve,
     mutation: Mutation | None = None,
+    last: float | None = None,
 ) -> tuple[FloatArray, FloatArray, np.ndarray]:
     """Each row's interval in one run, and which rows are the run's observed occurrences."""
     if mutation is not None and mutation not in _MUTATIONS:
@@ -244,6 +249,14 @@ def _intervals(
     time = np.asarray(time, dtype=float)
     status = np.asarray(status)
     past = time > grid_end
+    # The censoring fit stops short of the last time (a censoring there is no event of it), so
+    # the censoring run coarsens every row at or after it to "C >= last" and reads it at
+    # G(last-): the curve just before a row's own time when the grid ends at the last time, the
+    # curve through the grid's end otherwise (no grid time lies between).
+    coarse = last is not None and curve == "censoring"
+    at_cut = before if coarse and grid_end >= float(last) else through  # type: ignore[arg-type]
+    if coarse:
+        past = past | (time >= float(last))  # type: ignore[arg-type]
     # The run's own occurrence: an event of any cause, or a censoring.
     occurred = status > 0 if curve == "survival" else status == 0
     if mutation == "past_as_event":
@@ -252,11 +265,16 @@ def _intervals(
     observed = occurred & ~past
     # Censored in this run, read at the curve: [0, S(T)] for a censored row of the survival
     # run, [0, G(T-)] for an event row of the censoring run (its censoring time is at least T),
-    # and [0, S(u_M)] or [0, G(u_M)] past the cut.
+    # and [0, S(u_M)] or [0, G(last-)] past the cut.
     reading = before if curve == "censoring" else through
     if mutation == "censoring_through" and curve == "censoring":
         reading = through
-    hi = np.where(past, before if mutation == "past_before" else through, reading)
+    # ``past_before`` reads the wrong curve at the cut: S(u_M-) in the survival run; in the
+    # censoring run, G through the cut (the jump the fit no longer models) or, with no last
+    # time, G(u_M-).
+    wrong = through if coarse else before
+    cut = wrong if mutation == "past_before" else at_cut
+    hi = np.where(past, cut, reading)
     lo = np.zeros_like(hi)
     if mutation == "no_spreading":
         lo = hi.copy()
@@ -276,6 +294,7 @@ def pit_reading(
     bins: int = DEFAULT_BINS,
     m: int = MERGE_EVENTS,
     *,
+    last: float | None = None,
     _mutation: Mutation | None = None,
 ) -> PITReading:
     """Run the censored PIT of one curve on each row's values.
@@ -299,6 +318,12 @@ def pit_reading(
         The number of equal bins of :math:`[0, 1]`.
     m : int, default=MERGE_EVENTS
         The occurrences a merged group needs.
+    last : float or None, default=None
+        The fit's last time :math:`\\tau` (last target time or restricted horizon). The
+        censoring fit stops short of it, so the censoring run reads every row with
+        :math:`\\tilde T \\ge \\tau` as censored at :math:`G(\\tau^-)`, a censoring at
+        :math:`\\tau` included. ``None`` reads a row past ``grid_end`` at :math:`G(u_M)`, and a
+        censoring at ``grid_end`` as an observed one.
     _mutation : str or None
         Private: a deliberate error (:data:`Mutation`) for a mutation control.
 
@@ -307,7 +332,7 @@ def pit_reading(
     PITReading
         The bin masses, the merged groups and the test.
     """
-    lo, hi, observed = _intervals(before, through, time, status, grid_end, curve, _mutation)
+    lo, hi, observed = _intervals(before, through, time, status, grid_end, curve, _mutation, last)
     contributions = interval_bins(lo, hi, bins)
     event_bins = _bin_of(lo[observed], bins)
     groups = merge_groups(event_bins, bins, m)

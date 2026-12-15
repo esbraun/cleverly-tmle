@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Sized
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import (
@@ -26,7 +26,13 @@ from ._typing import Family, FloatArray
 from ._warnings import records_fit
 from .bases import Constant, Modifiers, Sieve
 from .data import CausalData
-from .data.causal_data import _vector_components
+from .data.causal_data import (
+    _label_list,
+    _level_repr,
+    _level_text,
+    _require_string_labels,
+    _vector_components,
+)
 from .data.known_mechanism import (
     KNOWN_CTMLE_REFUSAL,
     KNOWN_POLICY_CLASSIFIER_REFUSAL,
@@ -743,8 +749,27 @@ class PointTreatment:
                 "beside weights, and this design declares no treatment_probabilities. Drop "
                 "mechanism_law=, or declare the probabilities."
             )
-        object.__setattr__(self, "adjustment", tuple(self.adjustment))
-        object.__setattr__(self, "strata", tuple(self.strata))
+        # A bare string names one column in every role that takes several, as
+        # ``phase_one=`` and ``continuous_treatment=`` already read it; ``tuple("W1")``
+        # would split it into characters.
+        object.__setattr__(self, "adjustment", tuple(_label_list(self.adjustment)))
+        object.__setattr__(self, "strata", tuple(_label_list(self.strata)))
+        _require_string_labels(
+            [
+                self.outcome,
+                *_label_list(self.treatment),
+                *self.adjustment,
+                *self.strata,
+                *_label_list(self.treatment_adjustment),
+                *_label_list(self.continuous_treatment),
+                self.missingness,
+                self.intermediate,
+                self.weights,
+                self.cluster,
+                self.treatment_missingness,
+            ],
+            "PointTreatment names",
+        )
         object.__setattr__(self, "dose_atoms", _point_atoms(self.dose_atoms))
         continuous = self.continuous_treatment
         object.__setattr__(
@@ -1177,13 +1202,27 @@ class MediatedTreatment:
                     roadmap="X5",
                 )
         if not isinstance(self.treatment, str):
+            if isinstance(self.treatment, Sequence) and not isinstance(self.treatment, bytes):
+                raise DataError(
+                    "MediatedTreatment(treatment=) takes one discrete treatment column",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+            _require_string_labels([self.treatment], "MediatedTreatment(treatment=)")
+        mediators = (self.mediators,) if isinstance(self.mediators, str) else self.mediators
+        mediators = tuple(mediators)
+        adjustment = tuple(_label_list(self.adjustment))
+        _require_string_labels(
+            [self.outcome, *mediators, *adjustment, self.intermediate_confounder],
+            "MediatedTreatment column names",
+        )
+        object.__setattr__(self, "mediators", mediators)
+        object.__setattr__(self, "adjustment", adjustment)
+        if not self.adjustment and not self.randomized:
             raise DataError(
-                "MediatedTreatment(treatment=) takes one discrete treatment column",
+                "MediatedTreatment: declare a non-empty adjustment set or randomized=True; an "
+                "empty set is an identification claim, not a nuisance-model default",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
-        mediators = (self.mediators,) if isinstance(self.mediators, str) else self.mediators
-        object.__setattr__(self, "mediators", tuple(map(str, mediators)))
-        object.__setattr__(self, "adjustment", tuple(map(str, self.adjustment)))
         if not self.mediators:
             raise DataError(
                 "MediatedTreatment(mediators=) names at least one mediator column",
@@ -1454,7 +1493,7 @@ class TrialWithExternalData:
                 raise CapabilityError.from_refusal(refusal)
         # An empty list of strata declares nothing; store it as the default.
         object.__setattr__(self, "strata", ())
-        object.__setattr__(self, "adjustment", tuple(self.adjustment))
+        object.__setattr__(self, "adjustment", tuple(_label_list(self.adjustment)))
         if not isinstance(self.treatment, str):
             raise CapabilityError.from_refusal(TRIAL_BINARY_TREATMENT_REFUSAL)
         if not self.outcome or not self.treatment or not self.source:
@@ -1849,13 +1888,13 @@ class LongitudinalTreatment:
             )
         if not isinstance(self.treatment, str):
             object.__setattr__(self, "treatment", tuple(self.treatment))
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         if self.time_varying is not None:
             object.__setattr__(
                 self, "time_varying", tuple(tuple(block) for block in self.time_varying)
             )
         if self.censoring is not None:
-            object.__setattr__(self, "censoring", tuple(self.censoring))
+            object.__setattr__(self, "censoring", tuple(_label_list(self.censoring)))
         if not self.treatment:
             raise DataError("a longitudinal design needs at least one treatment node")
 
@@ -2189,7 +2228,7 @@ class TimeToEvent:
                 "TimeToEvent takes one baseline treatment column; a treatment that changes "
                 "over time needs LongitudinalTreatment on the wide layout"
             )
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         if isinstance(self.grid, str):
             if self.grid != "continuous":
                 raise ValueError("TimeToEvent(grid=) is a sequence of times, 'continuous' or None")
@@ -2481,7 +2520,7 @@ class LongPanel:
             )
         if not isinstance(self.treatment, str):
             object.__setattr__(self, "treatment", tuple(self.treatment))
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         object.__setattr__(self, "time_varying", tuple(self.time_varying))
         if isinstance(self.event, Mapping):
             object.__setattr__(self, "event", tuple(self.event.items()))
@@ -2908,7 +2947,13 @@ class NaturalCourseMean:
     """Request the observed-course outcome mean.
 
     With complete outcomes this is the empirical mean of ``Y``. It reads the observed
-    law alone, so it estimates no nuisance and makes no exchangeability assumption.
+    law alone, so it estimates no nuisance and makes no exchangeability assumption. A
+    TMLE fit of this target alone, without baseline strata, runs no learner:
+    ``planned_fits()`` counts none, the estimate is the weighted mean of ``Y`` and its
+    influence curve is ``w (Y - psi)``. The diagnostics that read a nuisance
+    (``support()``, ``truncation_curve()``, ``learners()`` and ``nuisance_models()``) do
+    not apply to it. Requested beside an arm target, the same mean is
+    reported from a fit that does run the learners its other targets need.
 
     When some outcome is actually missing and ``missingness=`` is declared, the same
     target is ``E[m(A, W)]``, where ``m(A, W) = E(Y | Delta = 1, A, W)``. The
@@ -3053,6 +3098,7 @@ class RegimeMean:
     definition: str = field(default="mean outcome under each declared regime", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(self.regimens, type(self).__name__, "regimens", minimum=1)
         object.__setattr__(self, "restricted_horizons", _restricted_times(self.restricted_horizons))
 
 
@@ -3063,8 +3109,9 @@ class RegimeContrast:
     Parameters
     ----------
     regimens : Any
-        Point-treatment interventions or longitudinal regimens.  On a point-treatment
-        design, a sequence of treatment levels and regimes, such as ``(0, Static(1))``.
+        Point-treatment interventions or longitudinal regimens: at least two, since each is
+        compared with a reference regimen.  On a point-treatment design, a sequence of
+        treatment levels and regimes, such as ``(0, Static(1))``.
         ``CausalStudy.identify`` refuses a ``Shift`` or an ``Incremental`` here.
     reference : str or None
         Reference regimen label. ``None`` uses the first regimen.
@@ -3129,15 +3176,23 @@ class RegimeContrast:
     definition: str = field(default="contrast of each regime against the reference", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(
+            self.regimens, type(self).__name__, "regimens", minimum=2, mean="RegimeMean"
+        )
         object.__setattr__(self, "restricted_horizons", _restricted_times(self.restricted_horizons))
 
 
-def _check_learned_rule_level(owner: str, level: float | None) -> None:
-    """Refuse a held level of the intermediate other than ``None``, ``0.0`` or ``1.0``."""
-    if level is not None and level not in (0.0, 1.0):
+def _check_learned_rule_level(owner: str, level: Any) -> None:
+    """Refuse a held level of the intermediate that cannot be one value of a column.
+
+    Which values the column takes is known only once the data is read, so identification
+    maps the level onto its code and refuses a value the column does not take
+    (:meth:`cleverly.data.causal_data.CausalData.intermediate_code`).
+    """
+    if level is not None and (isinstance(level, (list, tuple, set, dict)) or np.ndim(level) > 0):
         raise DataError(
-            f"{owner}(intermediate=...) holds a binary intermediate at 0.0 or 1.0, or takes "
-            f"None for a design without one; got {level!r}"
+            f"{owner}(intermediate=...) holds a binary intermediate at one of its two values, "
+            f"or takes None for a design without one; got {level!r}"
         )
 
 
@@ -3170,9 +3225,10 @@ class LearnedRuleValue:
     ----------
     rule : LearnedRule
         The rule class, and the label the reported parameter carries.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held.
-        Required on a design with an intermediate and refused on one without.
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held: ``0``
+        or ``1`` on a 0/1 column, the value itself on any other coding. Required on a design
+        with an intermediate and refused on one without.
 
     See Also
     --------
@@ -3191,7 +3247,7 @@ class LearnedRuleValue:
     """
 
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ey_learned_rule", init=False)
     definition: str = field(
         default=(
@@ -3212,7 +3268,8 @@ class LearnedRuleValue:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -3251,8 +3308,9 @@ class OptimalRuleValue:
     rule : LearnedRule
         The rule class whose fold rules estimate the optimal rule, and the label the
         reported parameter carries.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held: the
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held (``0`` or
+        ``1`` on a 0/1 column, the value itself on any other coding): the
         target is :math:`E_0\\bar Q_0(d^z_0(W), z, W)` with
         :math:`d^z_0(w) = \\arg\\max_a \\bar Q_0(a, z, w)`.  Required on a design with an
         intermediate and refused on one without.
@@ -3271,7 +3329,7 @@ class OptimalRuleValue:
     """
 
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ey_optimal_rule", init=False)
     definition: str = field(
         default=(
@@ -3292,7 +3350,8 @@ class OptimalRuleValue:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -3362,9 +3421,10 @@ class LearnedRuleContrast:
         The comparators, at least one, as a tuple such as ``(0, NaturalCourse())``.
     rule : LearnedRule
         The rule class, and the label the reported parameters carry.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held in the
-        rule's value and in every known regime.  The natural course refuses it.
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held in the
+        rule's value and in every known regime (``0`` or ``1`` on a 0/1 column).  The natural
+        course refuses it.
 
     See Also
     --------
@@ -3384,7 +3444,7 @@ class LearnedRuleContrast:
 
     against: Any
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ate_learned_rule", init=False)
     definition: str = field(
         default=(
@@ -3406,7 +3466,8 @@ class LearnedRuleContrast:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -3434,9 +3495,9 @@ class OptimalRuleContrast:
     rule : LearnedRule
         The rule class whose fold rules estimate the optimal rule, and the label the
         reported parameters carry.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held.  The
-        natural course refuses it.
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held (``0`` or
+        ``1`` on a 0/1 column).  The natural course refuses it.
 
     See Also
     --------
@@ -3453,7 +3514,7 @@ class OptimalRuleContrast:
 
     against: Any
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ate_optimal_rule", init=False)
     definition: str = field(
         default="value of the optimal rule minus the value of each comparator",
@@ -3472,7 +3533,8 @@ class OptimalRuleContrast:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -3602,9 +3664,9 @@ class ModifiedTreatmentPolicy:
     Parameters
     ----------
     policies : sequence of Policy
-        Named policies to evaluate: ``Shift``, ``Scale``, ``Piecewise`` or
-        ``ModifiedPolicy``.  A ``RiskRatioTilt`` reports its own estimand, ``ey_rr_tilt``, which
-        has no typed request; this class refuses it.
+        Named policies to evaluate, at least one, with distinct names: ``Shift``, ``Scale``,
+        ``Piecewise`` or ``ModifiedPolicy``.  A ``RiskRatioTilt`` reports its own estimand,
+        ``ey_rr_tilt``, which has no typed request; this class refuses it.
     reference : str or None
         Policy label retained as the comparison reference.
 
@@ -3631,7 +3693,9 @@ class ModifiedTreatmentPolicy:
     definition: str = field(default="mean outcome under each modified treatment policy", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(self.policies, type(self).__name__, "policies", minimum=1)
         _refuse_typed_tilts(self.policies, type(self).__name__)
+        _refuse_repeated_names(self.policies, type(self).__name__)
 
 
 @dataclass(frozen=True)
@@ -3641,7 +3705,8 @@ class ModifiedTreatmentPolicyEffect:
     Parameters
     ----------
     policies : sequence of Policy
-        Named policies to compare.  A ``RiskRatioTilt`` is refused, as in
+        Named policies to compare: at least two, with distinct names, since each policy is
+        compared with a reference policy.  A ``RiskRatioTilt`` is refused, as in
         :class:`ModifiedTreatmentPolicy`.
     reference : str or None
         Reference policy label. ``None`` uses the first policy.
@@ -3653,7 +3718,75 @@ class ModifiedTreatmentPolicyEffect:
     definition: str = field(default="contrast of modified treatment policies", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(
+            self.policies,
+            type(self).__name__,
+            "policies",
+            minimum=2,
+            mean="ModifiedTreatmentPolicy",
+            natural="Shift(0.0, cap=None), the natural course",
+        )
         _refuse_typed_tilts(self.policies, type(self).__name__)
+        _refuse_repeated_names(self.policies, type(self).__name__)
+
+
+def _refuse_short_request(
+    items: Any,
+    holder: str,
+    field_name: str,
+    *,
+    minimum: int,
+    mean: str | None = None,
+    natural: str | None = None,
+) -> None:
+    """Refuse a request that names fewer items than it can estimate, before any data are read.
+
+    A mean needs one item. A contrast against a reference needs two: with one there is nothing
+    to compare, and the fit would run every nuisance model to return no estimate (X156-F1,
+    X157-F1). An argument that is not a sized collection, such as a longitudinal plan object,
+    is left to the fit's own checks.
+    """
+    if isinstance(items, (str, bytes)) or not isinstance(items, Sized):
+        return
+    try:
+        count = len(items)
+    except TypeError:  # a 0-d array is Sized but has no length; the fit's checks handle it
+        return
+    if count >= minimum:
+        return
+    if minimum == 1:
+        raise CapabilityError(
+            f"{holder}({field_name}=...) is empty, so there is no mean to estimate.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative=f"Declare at least one item in {field_name}=.",
+        )
+    fixes = [f"add the comparison to {field_name}= (the first item is the reference by default)"]
+    if natural is not None:
+        fixes[0] = f"add the comparison to {field_name}=, such as {natural}"
+    if mean is not None:
+        fixes.append(f"request {mean} for the mean under each item alone")
+    raise CapabilityError(
+        f"{holder} compares each item of {field_name}= with a reference item, so it needs at "
+        f"least two; got {count}.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(lambda text: text[0].upper() + text[1:] + ".")("; or ".join(fixes)),
+    )
+
+
+def _refuse_repeated_names(policies: Sequence[Any], holder: str) -> None:
+    """Refuse two policies with one name: each estimate is labelled by its policy's name.
+
+    A default name reads only the shift or factor, so ``Shift(0.5, cap=None)`` and
+    ``Shift(0.5, cap=1.5)`` share ``+0.5`` (X156-F3).
+    """
+    names = [str(getattr(policy, "name", "")) for policy in policies]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise DataError(
+            f"{holder}: policy names must be distinct, and {repeated} is used more than once. "
+            "A default name reads only the shift or the factor, not the cap; pass name= to "
+            "each policy that shares one, such as Shift(0.5, cap=1.5, name='+0.5 capped')."
+        )
 
 
 def _refuse_typed_tilts(policies: Sequence[Any], holder: str) -> None:
@@ -3697,6 +3830,9 @@ class IncrementalMean:
         default="mean under each incremental propensity intervention", init=False
     )
 
+    def __post_init__(self) -> None:
+        _refuse_short_request(self.interventions, type(self).__name__, "interventions", minimum=1)
+
 
 @dataclass(frozen=True)
 class IncrementalEffect:
@@ -3705,7 +3841,8 @@ class IncrementalEffect:
     Parameters
     ----------
     interventions : sequence of Incremental
-        Odds multipliers to compare.
+        Odds multipliers to compare: at least two, since each is compared with a reference
+        multiplier. ``Incremental(1.0)`` is the natural course.
     reference : str or None
         Reference intervention label. ``None`` uses the first intervention.
     horizons : sequence of int or None
@@ -3740,6 +3877,16 @@ class IncrementalEffect:
     horizons: Sequence[int] | None = None
     name: str = field(default="ate_ipsi", init=False)
     definition: str = field(default="contrast of incremental propensity interventions", init=False)
+
+    def __post_init__(self) -> None:
+        _refuse_short_request(
+            self.interventions,
+            type(self).__name__,
+            "interventions",
+            minimum=2,
+            mean="IncrementalMean",
+            natural="Incremental(1.0), the natural course",
+        )
 
 
 @dataclass(frozen=True)
@@ -3999,8 +4146,11 @@ class ControlledDirectEffect:
 
     Parameters
     ----------
-    intermediate : float
-        Fixed intermediate level. The evidenced implementation accepts zero or one.
+    intermediate : Any
+        The level at which the binary intermediate is held, as a value of its column: ``0``
+        or ``1`` on a 0/1 column, and the value itself on any other two-level column, such as
+        ``2`` on a 1/2 column or ``"yes"`` on a ``"no"``/``"yes"`` column. A value the column
+        does not take raises ``DataError`` when the effect is identified.
     contrast : ATE, ATT, ATC, RiskRatio, OddsRatio, or ConditionalContrast
         Arm contrast evaluated at the fixed intermediate level.  A
         :class:`ConditionalContrast` with ``model=`` declared is the projection of the
@@ -4020,7 +4170,7 @@ class ControlledDirectEffect:
     0.0
     """
 
-    intermediate: float
+    intermediate: Any
     contrast: ATE | ATT | ATC | RiskRatio | OddsRatio | ConditionalContrast = field(
         default_factory=ATE
     )
@@ -4336,7 +4486,7 @@ class BackdoorMeanContrast:
     effect_modification : EffectModification or None
         The declared projection of a conditional contrast, resolved to one basis.
     intermediate : float or None
-        Fixed intermediate level for a controlled direct effect.
+        The 0/1 code of the fixed intermediate level for a controlled direct effect.
     longitudinal : bool
         Whether the functional uses sequential identification.
     missingness : str or None
@@ -4345,6 +4495,9 @@ class BackdoorMeanContrast:
         Treatment-observation indicator used by the observed-data regression.
     intermediate_name : str or None
         Intermediate column fixed by a controlled direct effect.
+    intermediate_level : Any
+        The held level as a value of the intermediate column, as the estimand declared it.
+        :attr:`intermediate` holds its 0/1 code; the two differ on a column not coded 0/1.
     treatment_levels : tuple
         Declared treatment levels, in the data container's stable order.
     treatment_value : Any or None
@@ -4377,6 +4530,20 @@ class BackdoorMeanContrast:
     treatment_value: Any = None
     history: tuple[tuple[str, tuple[str, ...]], ...] = ()
     restricted_horizons: tuple[float, ...] = ()
+    intermediate_level: Any = None
+
+    @property
+    def intermediate_text(self) -> str:
+        """Return the held intermediate level as display text, in the column's own values.
+
+        ``intermediate_level`` is the value the estimand declared; a record built without
+        it falls back to the 0/1 code. Empty when no level is held.
+        """
+        if self.intermediate is None:
+            return ""
+        if self.intermediate_level is not None:
+            return _level_text(self.intermediate_level)
+        return f"{self.intermediate:g}"
 
     @property
     def reference_arm(self) -> Any:
@@ -4448,7 +4615,7 @@ class BackdoorMeanContrast:
             conditions = [f"{self.treatment}={arm}"]
             if self.intermediate is not None:
                 name = self.intermediate_name or "Z"
-                conditions.append(f"{name}={self.intermediate:g}")
+                conditions.append(f"{name}={self.intermediate_text}")
             if self.treatment_missingness is not None:
                 conditions.append(f"{self.treatment_missingness}=1")
             if self.missingness is not None:
@@ -5087,6 +5254,14 @@ def _point_identification(
     declared_level = functional.intermediate
     direct = declared_level is not None
     level = float(declared_level) if declared_level is not None else None
+    # The statements name the held level as the column's own value, not its 0/1 code.
+    shown = (
+        None
+        if level is None
+        else _level_text(functional.intermediate_level)
+        if functional.intermediate_level is not None
+        else f"{level:g}"
+    )
     resolved: tuple[_ArmScope, str, str] | None = None
 
     def arms() -> tuple[_ArmScope, str, str]:
@@ -5123,8 +5298,8 @@ def _point_identification(
         if direct and item.startswith(CONSISTENCY_PREFIX):
             assert level is not None
             assumptions.append(
-                f"consistency: {design.outcome} = {design.outcome}(a, {level:g}) when "
-                f"{design.treatment_name} = a and {design.intermediate} = {level:g}"
+                f"consistency: {design.outcome} = {design.outcome}(a, {shown}) when "
+                f"{design.treatment_name} = a and {design.intermediate} = {shown}"
             )
             continue
         if direct and item.startswith(NO_CONFOUNDING_PREFIX):
@@ -5142,8 +5317,8 @@ def _point_identification(
             if direct:
                 assert level is not None
                 assumptions.append(
-                    f"intermediate positivity at {design.intermediate} = {level:g}: "
-                    f"P({design.intermediate} = {level:g} | {design.treatment_name} = b, W) > 0 "
+                    f"intermediate positivity at {design.intermediate} = {shown}: "
+                    f"P({design.intermediate} = {shown} | {design.treatment_name} = b, W) > 0 "
                     f"{cells}"
                 )
             continue
@@ -5155,8 +5330,8 @@ def _point_identification(
         # the clever covariate divides by q(z | b, W) at both compared arms.
         assert level is not None
         assumptions.append(
-            f"intermediate positivity at {design.intermediate} = {level:g}: "
-            f"P({design.intermediate} = {level:g} | {design.treatment_name} = b, W) > 0 "
+            f"intermediate positivity at {design.intermediate} = {shown}: "
+            f"P({design.intermediate} = {shown} | {design.treatment_name} = b, W) > 0 "
             "almost surely for both compared arms b"
         )
     if direct and axis == "learned_rule":
@@ -5165,8 +5340,8 @@ def _point_identification(
         # level's clever covariate divides by q(z | a, W) at every arm a rule can choose.
         assert level is not None
         assumptions.append(
-            f"intermediate positivity at {design.intermediate} = {level:g}: "
-            f"P({design.intermediate} = {level:g} | {design.treatment_name} = a, W) >= delta > 0 "
+            f"intermediate positivity at {design.intermediate} = {shown}: "
+            f"P({design.intermediate} = {shown} | {design.treatment_name} = a, W) >= delta > 0 "
             "for every arm a almost surely"
         )
 
@@ -5491,6 +5666,19 @@ def _variant_roadmap(method: str, functional: Any, design: Any) -> str:
     return "X62"
 
 
+def _intermediate_code(data: CausalData, level: Any) -> float | None:
+    """The 0/1 code of a held intermediate level, or ``None`` when no level is held.
+
+    A design without an intermediate column has nothing to map, so the level passes through
+    as a float for the refusals downstream to name.
+    """
+    if level is None:
+        return None
+    if not data.has_intermediate:
+        return float(level)
+    return data.intermediate_code(level)
+
+
 def _point_functional(
     design: PointTreatment,
     data: CausalData,
@@ -5525,7 +5713,14 @@ def _point_functional(
         interventions=interventions,
         msm=msm,
         effect_modification=projection,
+        # The functional holds the engine's 0/1 code of the held level; the column's own
+        # value, which the reader asked for, stays on ``intermediate_level`` for display.
         intermediate=(
+            _intermediate_code(data, estimand.intermediate)
+            if isinstance(estimand, (ControlledDirectEffect, *LEARNED_RULE_ESTIMANDS))
+            else None
+        ),
+        intermediate_level=(
             estimand.intermediate
             if isinstance(estimand, (ControlledDirectEffect, *LEARNED_RULE_ESTIMANDS))
             else None
@@ -6611,7 +6806,7 @@ class ExplicitAdjustmentProvider:
                         natural_course_intermediate_refusal(
                             str(design.intermediate or "Z"),
                             holder=(
-                                f"{type(actual).__name__}(intermediate={actual.intermediate:g})"
+                                f"{type(actual).__name__}(intermediate={_level_repr(actual.intermediate)})"
                             ),
                             level=actual.intermediate,
                         )
@@ -6701,15 +6896,16 @@ class ExplicitAdjustmentProvider:
                     "ControlledDirectEffect needs PointTreatment(intermediate=...)",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
-            if estimand.intermediate not in (0.0, 1.0):
-                raise DataError("the evidenced binary intermediate must be fixed at 0 or 1")
+            # The level is a value of the intermediate column; the data maps it onto the
+            # 0/1 code the engine holds, and refuses a value the column does not take.
+            data.intermediate_code(estimand.intermediate)
         elif isinstance(actual, LEARNED_RULE_ESTIMANDS) and (
             design.intermediate is not None or actual.intermediate is not None
         ):
             if design.intermediate is None:
                 raise CapabilityError(
-                    f"{type(actual).__name__}(intermediate={actual.intermediate:g}) holds an "
-                    "intermediate at a level, and this design declares none",
+                    f"{type(actual).__name__}(intermediate={_level_repr(actual.intermediate)}) "
+                    "holds an intermediate at a level, and this design declares none",
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
                         "Declare the column with PointTreatment(intermediate=...), or drop "
@@ -6723,8 +6919,10 @@ class ExplicitAdjustmentProvider:
                     "of rules per level, from the outcome regression at (a, z)",
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
-                        f"Request {type(actual).__name__}(intermediate=0.0) or "
-                        f"{type(actual).__name__}(intermediate=1.0)."
+                        f"Request {type(actual).__name__}"
+                        f"(intermediate={_level_repr(data.intermediate_levels[0])}) or "
+                        f"{type(actual).__name__}"
+                        f"(intermediate={_level_repr(data.intermediate_levels[1])})."
                     ),
                 )
         elif design.intermediate is not None:
@@ -6897,7 +7095,8 @@ class CausalStudy:
     Parameters
     ----------
     data : dataframe, CausalData, or LongitudinalData
-        Observed study data. Pandas and Polars dataframes are supported.
+        Observed study data: a pandas (numpy- or Arrow-backed) or polars dataframe, or a
+        pyarrow Table.
     design : StudyDesign
         One of PointTreatment, MediatedTreatment, LongitudinalTreatment, TimeToEvent, LongPanel
         or TrialWithExternalData: the column roles and treatment-time structure.
@@ -6943,7 +7142,7 @@ class CausalStudy:
         protocol: StudyProtocol | None = None,
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
-            raise TypeError("protocol must be a StudyProtocol or None")
+            raise MethodConfigurationError("protocol must be a StudyProtocol or None")
         self._design = design
         self._data = design.prepare(data)
         self._protocol = protocol
@@ -7705,6 +7904,14 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         fold-evaluated report; ``CrossFitting(enabled=False)`` fits the value of the one rule
         learned on every row, a different target (experimental).
         """
+        records = self._listed_methods()
+        # Table output comes back in the study's backend (X147-F9).
+        return MethodAvailabilities(
+            records, question=records.question, backend=self._output_backend()
+        )
+
+    def _listed_methods(self) -> MethodAvailabilities:
+        """The records :meth:`available_methods` returns, before the output backend is set."""
         if self.functional.axis == "trial":
             return self._trial_methods()
         if self.functional.axis == "dose_response":
@@ -7829,8 +8036,17 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         iptw_reason = self._adaptive_iptw_refusal(design)
         if iptw_reason is None and estimated_declaration:
             iptw_reason = KNOWN_SAMPLE_ADAPTIVE_IPTW_REFUSAL
+        # The default fit is cross-fitted, and a cross-fitted fit of an outcome that is not
+        # binary refuses without a declared support (``TMLE._outcome_scale_refusal``), so
+        # the three engines that apply that rule name the setting they need (X150-F7).
+        data = getattr(self._study, "data", None)
+        scale_needed = (
+            "q_bounds=(lower, upper) or cross_fit=False"
+            if point and getattr(data, "family", "binomial") != "binomial"
+            else None
+        )
         records: tuple[MethodAvailability, ...] = (
-            MethodAvailability("tmle", tmle, tmle_reason),
+            MethodAvailability("tmle", tmle, tmle_reason, only=scale_needed if tmle else None),
             MethodAvailability("adaptive_iptw", iptw_reason is None, iptw_reason),
             MethodAvailability(
                 "collaborative_tmle",
@@ -7838,19 +8054,30 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 None if collaborative else collaborative_blocker,
                 # Every strategy but the derivative one refuses id= before its first learner.
                 only=(
-                    "strategy='derivative'"
-                    if collaborative
-                    and isinstance(design, PointTreatment)
-                    and design.cluster is not None
-                    else None
+                    None
+                    if not collaborative
+                    else "strategy='derivative'"
+                    + ("" if scale_needed is None else f" and either {scale_needed}")
+                    if isinstance(design, PointTreatment) and design.cluster is not None
+                    else scale_needed
                 ),
             ),
-            MethodAvailability("drtmle", drtmle, None if drtmle else drtmle_blocker),
+            MethodAvailability(
+                "drtmle",
+                drtmle,
+                None if drtmle else drtmle_blocker,
+                only=scale_needed if drtmle else None,
+            ),
             MethodAvailability("sdr", sdr, sdr_reason),
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
-            MethodAvailability("parametric_gformula", gformula, gformula_reason),
+            MethodAvailability(
+                "parametric_gformula",
+                gformula,
+                gformula_reason,
+                only=self._gformula_only() if gformula else None,
+            ),
             self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
@@ -7926,7 +8153,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
-            MethodAvailability("parametric_gformula", gformula, gformula_reason),
+            MethodAvailability(
+                "parametric_gformula",
+                gformula,
+                gformula_reason,
+                only=self._gformula_only() if gformula else None,
+            ),
             self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
@@ -8154,7 +8386,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             data.has_strata or data.has_missing_outcome or data.has_missing_treatment
         ):
             return MethodAvailability("collaborative_tmle", False, PROJECTION_DATA_REFUSAL)
-        return MethodAvailability("collaborative_tmle", True, None)
+        # Every other strategy refuses before any learner (R-ct-strategy, X147-F8).
+        return MethodAvailability(
+            "collaborative_tmle", True, None, only="strategy='oat', oat_design='per_arm'"
+        )
 
     def _drtmle_projection_record(self, scale: str) -> MethodAvailability:
         """The DR-TMLE projection on the difference scale (P1 PR 3).
@@ -8280,6 +8515,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 sdr, sdr_reason = False, _sequential.repeated_outcome_refusal("SDR")
             if "ipsi" not in kinds:
                 ipsi, ipsi_reason = False, _sequential.repeated_outcome_refusal("IPSI")
+        # A time-to-event design holds one baseline decision over every node, which IPSI
+        # refuses at every setting before any learner (X147-F8).
+        if getattr(data, "treatment_held", False):
+            ipsi, ipsi_reason = False, _sequential.IPSI_HELD_TREATMENT_REFUSAL
         return tmle, tmle_reason, sdr, sdr_reason, ipsi, ipsi_reason
 
     def _tilt_methods(
@@ -8345,6 +8584,46 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             if "parametric_gformula" not in kinds:
                 return False, _sequential.repeated_outcome_refusal("ParametricGFormula")
         return True, None
+
+    def _gformula_only(self) -> str | None:
+        """The declaration ``parametric_gformula`` needs on this data, or ``None``.
+
+        A time-varying column after the first node that is not coded 0/1 has no inferred
+        law, so the fit refuses it at the default ``covariate_types=None`` before any
+        learner; the listing names the declaration rather than offering a default that
+        refuses (X147-F8).
+        """
+        from .longitudinal.data import LongitudinalData
+        from .longitudinal.gformula import resolve_covariates
+
+        data = getattr(self._study, "data", None)
+        if not isinstance(data, LongitudinalData):
+            return None
+        names = [
+            name
+            for node in range(2, data.n_times + 1)
+            for name in data.time_varying_names[node - 1]
+        ]
+        if not names:
+            return None
+        try:
+            resolve_covariates(data, None)
+        except CapabilityError:
+            pass
+        else:
+            return None
+        # The columns with no inferred law: observed values outside {0, 1} at nodes 2..T.
+        unknown: list[str] = []
+        for node in range(2, data.n_times + 1):
+            block = data.time_varying[node - 1]
+            rows = data.uncensored_through(node - 1) & data.event_free_through(node - 1)
+            for position, name in enumerate(data.time_varying_names[node - 1]):
+                values = block[rows, position]
+                finite = values[np.isfinite(values)]
+                if finite.size and not np.all(np.isin(finite, (0.0, 1.0))):
+                    unknown.append(name)
+        listed = ", ".join(repr(name) for name in unknown) or "each time-varying column"
+        return f"covariate_types= declaring the law of {listed}"
 
     def _baseline_plan_methods(self) -> tuple[bool, Refusal | None, bool, Refusal | None]:
         """The two baselines' availability as the plan set allows."""
@@ -8611,6 +8890,16 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         >>> [(row.role, row.fits) for row in plan.rows]
         [('treatment_learner', 10), ('outcome_learner', 10)]
         """
+        plan = self._counted_fits(method, overrides)
+        # Table output comes back in the study's backend (X147-F9).
+        return replace(plan, backend=self._output_backend())
+
+    def _output_backend(self) -> str | None:
+        """The backend the study's data came from, or ``None`` with no study."""
+        return getattr(getattr(self._study, "data", None), "backend", None)
+
+    def _counted_fits(self, method: str | EstimationMethod | None, overrides: Any) -> PlannedFits:
+        """The record :meth:`planned_fits` returns, before the output backend is set."""
         normalized = self._checked_method(method, overrides)
         if self.functional.axis == "trial":
             from .estimators.atmle_result import plan_trial_effect

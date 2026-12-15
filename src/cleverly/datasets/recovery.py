@@ -63,6 +63,7 @@ from .._typing import Backend
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 from .navigation import longitudinal_navigation_protocol
 
 __all__ = [
@@ -376,8 +377,7 @@ def make_recovery_score(
     >>> round(truth["ate_regimen[always vs never]"], 4)
     11.215
     """
-    if n < 1:
-        raise ValueError("n must be positive")
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     alone = rng.binomial(1, _ALONE, n).astype(float)
     risk = rng.uniform(0.0, 1.0, n)

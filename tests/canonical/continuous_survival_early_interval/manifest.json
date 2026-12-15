@@ -6,12 +6,12 @@
     "subject": {
       "implementation": "cleverly-continuous-survival-curve-t",
       "cleverly_version": "0.2.10",
-      "cleverly_commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
+      "cleverly_commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
       "cleverly_worktree_clean": true,
-      "python": "3.13.18",
-      "numpy": "2.5.5",
+      "python": "3.13.14",
+      "numpy": "2.5.4",
       "scipy": "1.18.1",
-      "pandas": "3.1.2",
+      "pandas": "3.1.1",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
@@ -20,54 +20,54 @@
     "shards": [
       {
         "shard": "1/4",
-        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
-        "seconds": 6577.6,
+        "commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
+        "seconds": 25048.4,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.237.2 SkylakeX"
+            "openblas 0.3.34.106.0 SkylakeX"
           ],
-          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
         }
       },
       {
         "shard": "2/4",
-        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
-        "seconds": 17013.5,
+        "commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
+        "seconds": 24552.2,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.237.2 SkylakeX"
+            "openblas 0.3.34.106.0 SkylakeX"
           ],
-          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
         }
       },
       {
         "shard": "3/4",
-        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
-        "seconds": 4586.9,
+        "commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
+        "seconds": 21318.3,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.237.2 SkylakeX"
+            "openblas 0.3.34.106.0 SkylakeX"
           ],
           "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
         }
       },
       {
         "shard": "4/4",
-        "commit": "646e7bc4385d4c4b877702f20e3c7feb8472665a",
-        "seconds": 16859.2,
+        "commit": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
+        "seconds": 28749.6,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.237.2 SkylakeX"
+            "openblas 0.3.34.106.0 SkylakeX"
           ],
-          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
         }
       }
     ]
@@ -232,15 +232,15 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/continuous_survival_early_interval.py": "0f72c78530119939250d0ca8cd1000c1d1c85b72423aff5f604e06b3b6caf640",
+    "tests/studies/continuous_survival_early_interval.py": "b649f69692ddf04682d8cf43eda8a4a2696c8bad274b2e8d0b378cdb2dc70a74",
     "tests/studies/continuous_survival_early_interval_law.py": "9473526edc829273728077ce52a844aac89a24c07d6ec7af17c5ad8f2eb2ea3b",
     "tests/studies/continuous_survival_early_interval_properties.py": "8b7172540e6b20c39a30f80b628a26ac8a592b83272d89140bc040caa882638a",
     "tests/studies/continuous_survival_early_interval_readings.py": "9f026061eea82ddc931276bea3a4edff6d59d2fb9d0c86446e6d927f3337b415",
     "tests/studies/continuous_survival.py": "39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e",
     "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
-    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
-    "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
-    "tests/studies/evidence/inference.py": "d41bee2f4b470485fc48e9ce8fe206053fc30da376d463fbee76bc7e2b01ecc4",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
@@ -253,18 +253,18 @@
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "565f8f9568c91496d7d219b6ceaa0ac705e989a7844b4d8a3a3181a2da6c1a15",
-    "summary.csv": "d23754665b720f80ed98d24bb9fa00a3566dd592a91d51ac4b1cc88a1bd84d18",
+    "replicates.parquet": "93970d2c1bc5fb4b46356c4d2596a4a96ab39454979864fdbb6456b4d5cff5cd",
+    "summary.csv": "0daf00a4d7e2b3ccc29936597fd1bbaad9bd4e3384603787c4ddf4941fd667d5",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "ae64802830bedaa0150eb213c8f9197cc67ad7030811a33a0c57f0705b7b97a9",
+    "performance-tests.csv": "6fdf1db85420f00374f3d28647c7f28ff4ac51dd37097c56eeebfe24f42909a9",
     "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
     "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
-    "targeting-readings.csv": "39f12c900e456e6dc1d3ef77c04473ed0d6f5ff02d66ea1545d52d2aa162574c",
-    "interval-rows.csv.gz": "6880cce68df2c26096fde2e53f832503c30621af54197c41fb03c08b8504dc9e",
-    "variant-readings.csv": "93b78981da373fed50d20eed4d576dc92497bed0d4a21a1a808113aae668755e",
-    "ship-rule.csv": "a381c9fe10619573050e41d05c3afade2d553e07428be8fd01d1228680e88eaa",
-    "share-floor.csv": "79929d5ffc4b48d2b061621a959fb9f566d4e6ecbdf849dc9f9028a6a1ca19a1",
-    "failures.csv": "9879f600d42ad4fd732d1615a127846c367463abcb7a3ed3dd13961b0df6a3de",
-    "failure-accounting.csv": "338f4f0fe32ca5ee76995d654e8aa8a62538ffae8ec67d285d6576993226c61a"
+    "targeting-readings.csv": "9f9402abbadefc4064583ee9d8c554ca6841b9cc38c1ce467583b7b0d4026901",
+    "interval-rows.csv.gz": "91c1c69be7a4a22897435e35054326830ee7fc5a4d66731862ff1c30b8142d87",
+    "variant-readings.csv": "ebe9f3a074b5449a360547bf8cf9ff10dcaf674303a9fc24ae11e9563b2c168d",
+    "ship-rule.csv": "cc2e4fef13dd3b1ed3a7696cbf61da004aa207a609ce93164f36b8d9a70dca13",
+    "share-floor.csv": "cbbb60f98e59e7be2b44dd8bff317165a2b72fad7894b3ef005297c72c36bc90",
+    "failures.csv": "5c8eb59b94be994b067a5093ee32cb4fea87358acb78abf6bfa80f4c0148186b",
+    "failure-accounting.csv": "aade48e8a1d3e9b95174266a3aa620f050acaf5f2d5e891c812affab581528ba"
   }
 }

@@ -136,6 +136,40 @@ def test_a_large_row_file_written_through_its_spooled_text_has_the_same_bytes(
     ]
 
 
+def test_the_spooled_write_closes_every_mapped_column_before_removing_its_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Windows cannot delete a file that is still open: a column file whose memory map was left
+    # open made the temporary folder's removal fail (WinError 32) after a whole run's fits.
+    # Linux deletes it regardless, so the witness checks that every map is closed by then.
+    opened: list[Any] = []
+    memory_map = pa.memory_map
+
+    def recording_map(*args: Any, **kwargs: Any) -> Any:
+        source = memory_map(*args, **kwargs)
+        opened.append(source)
+        return source
+
+    removals: list[list[bool]] = []
+
+    class Checked(manifest.tempfile.TemporaryDirectory):
+        def cleanup(self) -> None:
+            removals.append([source.closed for source in opened])
+            super().cleanup()
+
+    monkeypatch.setattr(pa, "memory_map", recording_map)
+    monkeypatch.setattr(manifest.tempfile, "TemporaryDirectory", Checked)
+    monkeypatch.setattr(manifest, "SPOOL_CELLS", 0)
+    monkeypatch.setattr(manifest, "SPOOL_PASS_BYTES", 1)
+    frame = pd.DataFrame(
+        {"cell": ["a", "b", "c"], "estimate": [0.1, 0.2, 0.3], "replicate": [0, 1, 2]}
+    )
+    write_rows(frame, tmp_path / "rows.parquet")
+    assert len(opened) == 3
+    assert removals == [[True, True, True]]
+    pd.testing.assert_frame_equal(read_rows(tmp_path / "rows.parquet"), frame)
+
+
 def _cells_frame(cells: int, rows: int) -> pd.DataFrame:
     rng = np.random.default_rng(1)
     names = np.repeat([f"cell_{index:03d}" for index in range(cells)], rows)

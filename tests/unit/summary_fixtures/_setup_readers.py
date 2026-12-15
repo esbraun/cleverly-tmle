@@ -279,7 +279,10 @@ def _methods_check(text: str, records: Any, *, fitting_only: bool) -> None:
     for row, record in zip(rows, shown, strict=True):
         assert len(row) == (3 if with_fits else 2), row
         if with_fits:
-            assert row[1] == ("yes" if record.available else "no"), (row, record)
+            expected = "yes" if record.available else "no"
+            if record.available and record.only is not None:
+                expected = vocabulary.METHOD_FITS_WITH_SETTING
+            assert row[1] == expected, (row, record)
 
 
 #: The start of the identification statement that says how the mean as treated is read, a
@@ -422,7 +425,13 @@ def read_methods(methods: Any, text: str) -> None:
     _check_accounted(
         text,
         (),
-        [fitting, len(records), *(float(value) for value in _NUMBER.findall(question))],
+        [
+            fitting,
+            len(records),
+            *(float(value) for value in _NUMBER.findall(question)),
+            # The numbered notes, one per method that fits only with a named setting.
+            *range(1, 1 + sum(bool(r.available and r.only is not None) for r in records)),
+        ],
     )
 
 
@@ -468,7 +477,8 @@ def read_simulation(result: Any, text: str) -> None:
     assert sorted(rows) == sorted(result.summaries)
     from cleverly._summary._setup import BIAS_FLOOR, COVERAGE_FLOOR
 
-    expected: list[float] = [result.n, result.n_replicates, failed, level]
+    # The failure note counts out of every draw the study ran (X178-F5).
+    expected: list[float] = [result.n, result.n_replicates, result.n_declared, failed, level]
     expected += [100 * COVERAGE_FLOOR, 100 * BIAS_FLOOR]
     for name, summary in result.summaries.items():
         values = [
@@ -566,6 +576,23 @@ def read_planned_fits(plan: Any, text: str) -> None:
     expected = [plan.total_fits, plan.total_candidate_fits, plan.min_fits]
     expected += [value for row in plan.rows for value in (row.fits, row.candidate_fits)]
     expected += [value for _, fits, folds in plan.candidates for value in (fits, folds or 0)]
+    if plan.search_work:
+        rows = table_rows(text, vocabulary.PLANNED_SEARCH_TITLE)
+        shown = {cells[0]: cells[1] for cells in rows}
+        wanted: dict[str, tuple[int, int]] = {}
+        for work in plan.search_work:
+            search = work.name
+            wanted[vocabulary.PLANNED_SEARCH_PAIRS.format(search=search)] = (work.pairs,) * 2
+            wanted[vocabulary.PLANNED_SEARCH_SOLVES.format(search=search)] = work.solves
+            for name, low, high in work.mechanism_fits:
+                label = vocabulary.PLANNED_SEARCH_FITS.format(search=search, mechanism=name)
+                wanted[label] = (low, high)
+            learners |= {search} | {name for name, _, _ in work.mechanism_fits}
+        assert list(shown) == list(wanted), (shown, wanted)
+        for label, (low, high) in wanted.items():
+            text_range = vocabulary.PLANNED_RANGE.format(low=f"{low:,}", high=f"{high:,}")
+            assert shown[label] == (f"{low:,}" if low == high else text_range), (label, shown)
+            expected += [low, high]
     _check_accounted(text, learners, expected)
 
 

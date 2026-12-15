@@ -210,6 +210,39 @@ def _as_array(values: Any) -> FloatArray:
     return np.asarray(values)
 
 
+def _frame_by_level(frame: Any, levels: tuple[object, ...], *, label: str, name: str) -> Any:
+    """A density's dataframe as an ``(n, K)`` array in level order, or a ``DataError``.
+
+    The columns must be exactly the treatment's levels, matched by ``==`` on the analyst's
+    own labels.  A frame with any other column set is refused, because no order can be read
+    from a column the treatment does not have.  The point :class:`Stochastic` and the
+    longitudinal policy nodes share it: a permutation of the columns of an array is silent,
+    so a frame is read by its labels (X157-F2).
+    """
+    columns = list(frame.columns)
+    order: list[int] = []
+    for level in levels:
+        matches = [index for index, column in enumerate(columns) if _same_label(column, level)]
+        if len(matches) != 1:
+            break
+        order.append(matches[0])
+    if len(columns) != len(levels) or len(order) != len(levels) or len(set(order)) != len(levels):
+        raise DataError(
+            f"{label} returned columns {columns!r}. A frame must have exactly the levels "
+            f"{list(levels)!r} of treatment column {name!r}, or return an array in that "
+            "column order."
+        )
+    return np.column_stack([_as_array(frame[columns[index]]) for index in order])
+
+
+def _same_label(column: object, level: object) -> bool:
+    """Whether a frame column names a treatment level, by the label's own ``==``."""
+    try:
+        return bool(column == level)
+    except (TypeError, ValueError):
+        return False
+
+
 # ------------------------------------------------------------------- the kinds
 
 
@@ -363,7 +396,8 @@ class Stochastic:
 
     ``density_fn`` is handed the covariate frame and returns an ``(n, K)`` array whose
     columns are in :attr:`~cleverly.data.CausalData.arm_codes` order and whose rows sum
-    to one.
+    to one, or a dataframe whose columns are exactly the treatment's levels, which is read
+    by label.
 
     The same class is a node of a longitudinal plan, inside a
     :class:`~cleverly.longitudinal.DynamicRegimen`.  There the unit draws its arm at that
@@ -383,7 +417,8 @@ class Stochastic:
     Parameters
     ----------
     density_fn : callable
-        Maps the covariate frame to an ``(n, K)`` array of arm probabilities.  At a
+        Maps the covariate frame to an ``(n, K)`` array of arm probabilities in arm-code
+        order, or a dataframe whose columns are exactly the treatment's levels.  At a
         longitudinal node it is handed the policy frame
         (:meth:`~cleverly.longitudinal.LongitudinalData.policy_frame`): the history
         :math:`[W, L_1, \\ldots, L_t]` and the earlier treatments, as labels.  It returns
@@ -427,10 +462,14 @@ class Stochastic:
         modified regime can reach it directly with a declaration this version refuses.
         """
         refuse_regime_densities((self,))
-        values = np.asarray(_as_array(self.density_fn(_covariate_frame(data))), dtype=float)
-        check_regime_density(
-            values, label=f"stochastic regime {self.name!r}", shape=(data.n, data.n_arms)
-        )
+        label = f"stochastic regime {self.name!r}"
+        returned = self.density_fn(_covariate_frame(data))
+        if hasattr(returned, "columns") and not isinstance(returned, np.ndarray):
+            returned = _frame_by_level(
+                returned, tuple(data.treatment_levels), label=label, name=data.treatment_name
+            )
+        values = np.asarray(_as_array(returned), dtype=float)
+        check_regime_density(values, label=label, shape=(data.n, data.n_arms))
         return values
 
 
