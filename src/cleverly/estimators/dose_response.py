@@ -1133,7 +1133,9 @@ DOSE_RESPONSE_BAND_MEASURED: Final[tuple[str, str, bool]] = ("binary", "logistic
 DOSE_RESPONSE_BAND_DRAWS: Final[int] = DEFAULT_N_REPLICATES
 
 #: The one smoothing kernel the registered study measures: every scenario declares the default
-#: Epanechnikov kernel.  A curve that smooths with another kernel reads experimental.
+#: Epanechnikov kernel.  A curve that smooths with another kernel reads experimental.  The
+#: ``dose-response-npcausal`` comparator fits the triweight kernel, but on a law whose curve is a
+#: line, where kernel bias is zero by construction, so it measures nothing kernel-specific.
 DOSE_RESPONSE_KERNEL: Final[str] = "epanechnikov"
 
 
@@ -1154,8 +1156,9 @@ def dose_response_support(
     """The support of a dose-response fit's pointwise intervals and of its band.
 
     A fit's intervals read ``supported`` when its configuration is one of
-    :data:`DOSE_RESPONSE_MEASURED` and it is cross-fitted, unweighted and fits its dose density
-    on every adjustment column.  Its band reads ``supported`` when, in addition, the
+    :data:`DOSE_RESPONSE_MEASURED` and it is cross-fitted, unweighted, smooths with
+    :data:`DOSE_RESPONSE_KERNEL`, keeps a support floor of at least the default, and fits its
+    dose density on every adjustment column.  Its band reads ``supported`` when, in addition, the
     configuration is :data:`DOSE_RESPONSE_BAND_MEASURED` and the band is the Mammen multiplier
     band with the normal reference at at least :data:`DOSE_RESPONSE_BAND_DRAWS` draws.  Otherwise
     each reads ``experimental``, with every reason that applies.  A pair below the support
@@ -1185,9 +1188,9 @@ def dose_response_support(
     kernel : {"epanechnikov", "triweight", "uniform"}, default="epanechnikov"
         The smoothing kernel of the declaration.
     support_floor : float, default=60.0
-        The node-Kish and row-count floor below which a pair reads experimental.  A floor
-        below the default lets pairs the registered study never measured read ``supported``,
-        so it reads experimental; a higher floor is stricter and keeps the label.
+        The node-Kish and row-count floor below which a pair reads experimental.  The study
+        measured the ``supported`` label at the default floor only and validates no lower one,
+        so a lower floor reads experimental; a higher floor is stricter and keeps the label.
 
     Returns
     -------

@@ -284,7 +284,7 @@ class DoseResponse:
         The node Kish effective size (:func:`node_kish`), and the window row count, below which
         a pair's interval carries the ``"low_dose_support_plugin"`` label.  A floor below the
         default 60 makes every pair and the band read experimental, because the registered
-        study measured no pair below it.
+        study measured the ``supported`` label at the default floor only.
 
     Examples
     --------

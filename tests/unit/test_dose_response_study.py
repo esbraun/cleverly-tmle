@@ -186,7 +186,7 @@ def test_the_route_equals_the_direct_fit(name: str) -> None:
 
 
 def test_the_measured_configuration_reads_supported() -> None:
-    """The baseline of the label witnesses below: a floor of zero, every label supported."""
+    """The baseline of the label witnesses below: the default floor, every label supported."""
     result = _route(_frame(), _curve())
     assert _labels(result) == {"supported"}
     assert result.band.support.label == "supported"

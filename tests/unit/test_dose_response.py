@@ -30,6 +30,7 @@ from cleverly.estimators._nuisance import NodePredictions
 from cleverly.estimators.dose_response import (
     DOSE_RESPONSE_BAND_DRAWS,
     DOSE_RESPONSE_BAND_MEASURED,
+    DOSE_RESPONSE_KERNEL,
     DOSE_RESPONSE_MEASURED,
     DOSE_RESPONSE_STUDY,
     DoseResponseTMLE,
@@ -497,13 +498,28 @@ def test_a_floor_below_the_measured_one_reads_experimental(floor: float, label: 
 
 def test_the_fit_passes_its_kernel_and_floor_to_the_label() -> None:
     """End to end: a declared kernel or floor reaches the label of every pair and the band."""
+    frame = _sample(600, 4)
+    interior = dataclasses.replace(FIT_CURVE, doses=(2.0, 2.5, 3.0))
+    # The control: at the default kernel and floor every pair and the band read supported.
+    control = _fit(frame, interior)
+    assert {e.support.label for e in control.estimates.values()} == {"supported"}
+    assert control.band.support.label == "supported"
     for curve in (
-        dataclasses.replace(FIT_CURVE, kernel="uniform"),
-        dataclasses.replace(FIT_CURVE, support_floor=0.0),
+        dataclasses.replace(interior, kernel="uniform"),
+        dataclasses.replace(interior, support_floor=0.0),
     ):
-        result = _fit(_sample(600, 4), curve)
+        result = _fit(frame, curve)
         assert {e.support.label for e in result.estimates.values()} == {"experimental"}
         assert result.band.support.label == "experimental"
+
+
+def test_the_measured_kernel_is_the_study_kernel() -> None:
+    """Every scenario of the registered study declares the measured kernel and default floor."""
+    from tests.studies import dose_response as study
+
+    for spec in study.SCENARIOS.values():
+        assert spec.curve.kernel == DOSE_RESPONSE_KERNEL
+        assert spec.curve.support_floor == DEFAULT_SUPPORT_FLOOR
 
 
 def test_the_measuring_study_is_registered_and_exempt_from_support_rows() -> None:
