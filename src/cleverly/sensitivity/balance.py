@@ -432,14 +432,13 @@ def _group_moments(
     """Every column's :func:`_weighted_moments` on ``rows``, weighted by ``weights[rows]``.
 
     With ``means_only`` the variances are not formed (they come back NaN); the means are the
-    same, and a zero weight total raises where :func:`_weighted_moments` raises.
+    same, and a zero weight total warns on the means and then raises, as
+    :func:`_weighted_moments` does.
     """
     count = matrix.shape[1]
     means, variances = np.empty(count), np.full(count, np.nan)
     picked = np.asarray(weights[rows], dtype=float)
     total = float(picked.sum())
-    if means_only and count:
-        _ = total - float(np.sum(picked**2)) / total  # the per-column call's division
     width = max(1, _GROUP_ELEMENTS // max(rows.size, 1))
     block = np.empty((rows.size, min(width, count)), order="F")
     product = np.empty((rows.size, min(width, count)), order="F") if means_only else None
@@ -454,6 +453,10 @@ def _group_moments(
             weighted = product[:, : stop - start]
             np.multiply(picked[:, None], part, out=weighted)
             means[start:stop] = np.sum(weighted, axis=0) / total
+    if product is not None and count:
+        # The per-column call's spread division, after the means as there: a zero total warns
+        # on the mean (once per block, not per column) and then raises here.
+        _ = total - float(np.sum(picked**2)) / total
     return means, variances
 
 
@@ -991,8 +994,10 @@ def covariate_balance(
     )
     # The spread pass squares deviations in the layout's table and then writes it again from
     # the data's columns, so no second copy of the table is held.
-    assert lay.centre is not None
-    lay = replace(lay, refill=_refill(source, recorded, lay.centre))
+    centre = lay.centre
+    if centre is None:  # pragma: no cover - layout() always records its centre
+        raise RuntimeError("the balance layout recorded no centre")
+    lay = replace(lay, refill=_refill(source, recorded, centre))
     del matrix
     weighted_smd = smd(lay, observed_arm)[0]
     rows: list[BalanceRow] = []

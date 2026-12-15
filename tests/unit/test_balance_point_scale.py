@@ -111,6 +111,26 @@ def _fits() -> dict[str, Callable[[], Any]]:
 
         return make
 
+    def weighted(estimand: str, arms: int) -> Callable[[], Any]:
+        def make() -> Any:
+            if arms == 2:
+                frame = make_binary_outcome(n=900, seed=7)[0]
+                estimator = _tmle(estimand)
+            else:
+                frame = make_multi_arm(n=900, seed=8)[0]
+                estimator = TMLE(
+                    outcome_learner=LinearRegression(),
+                    treatment_learner=_logistic(),
+                    q_bounds=(-30.0, 30.0),
+                    n_folds=3,
+                    estimands=(estimand,),
+                    random_state=0,
+                )
+            frame["w"] = np.random.default_rng(arms).uniform(0.3, 2.5, len(frame))
+            return estimator.fit(frame, outcome="Y", treatment="A", weights="w").single()
+
+        return make
+
     def direct() -> Any:
         from tests.unit import _riesz_kinds
 
@@ -122,6 +142,8 @@ def _fits() -> dict[str, Callable[[], Any]]:
     fits["binary-large"] = binary("ate", n=9000, seed=8)
     fits.update({f"3arm-{e}": lambda e=e: _multi_arm(e, 900, 5) for e in ("ate", "att", "atc")})
     fits["3arm-large"] = lambda: _multi_arm("ate", 12000, 6)
+    fits["2arm-weighted-att"] = weighted("att", 2)
+    fits["3arm-weighted-ate"] = weighted("ate", 3)
     fits["missing"] = missing
     fits["cluster"] = clustered
     fits["replicate"] = designs("replicate")
@@ -244,6 +266,14 @@ def test_degenerate_groups_read_as_before() -> None:
         with pytest.raises(ZeroDivisionError), np.errstate(all="ignore"):
             live._group_moments(matrix, np.arange(10), zero, means_only=means_only)
     with pytest.raises(ZeroDivisionError), np.errstate(all="ignore"):
+        frozen._weighted_moments(matrix[:10, 0], zero[:10])
+    # The old call warned on the mean before it raised; under warnings as errors, so do both.
+    for means_only in (False, True):
+        with pytest.raises(RuntimeWarning), warnings.catch_warnings():
+            warnings.simplefilter("error")
+            live._group_moments(matrix, np.arange(10), zero, means_only=means_only)
+    with pytest.raises(RuntimeWarning), warnings.catch_warnings():
+        warnings.simplefilter("error")
         frozen._weighted_moments(matrix[:10, 0], zero[:10])
 
 
@@ -399,16 +429,43 @@ def test_a_refill_without_the_centre_is_seen(
     assert _differs(fitted)
 
 
+_REFILLS = {
+    "binary-ate": 2,
+    "binary-att": 1,
+    "binary-atc": 1,
+    "3arm-ate": 3,
+    "3arm-att": 2,
+    "3arm-atc": 1,
+    "replicate": 2,
+}
+
+
+@pytest.mark.parametrize(("name", "expected"), sorted(_REFILLS.items()))
 def test_spreads_are_computed_once_per_arm(
-    fitted: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    fitted: dict[str, Any], monkeypatch: pytest.MonkeyPatch, name: str, expected: int
 ) -> None:
-    """A three-arm ATE refills the table once per arm, not once per arm and contrast."""
-    lay = _layout_of(fitted["get"]("3arm-ate"))
-    assert lay.refill is not None
-    calls = []
-    counted = dataclasses.replace(lay, refill=lambda out: (calls.append(1), lay.refill(out)))
-    bb.null_form(counted, _observed(fitted["get"]("3arm-ate")))
-    assert len(calls) == 3
+    """One table refill per spread arm in a whole call, not one per arm and contrast.
+
+    A cache that recomputed a spread would give the same values, so this count is the only
+    witness that each arm's spread is formed once. An ATE spreads over every arm; an ATT's
+    contrasts each spread over their own focal arm and the reference; an ATC's over the
+    reference alone.
+    """
+    calls: list[int] = []
+    build = live._refill
+
+    def counted(*args: Any) -> Callable[[np.ndarray], None]:
+        fill = build(*args)
+
+        def refill(out: np.ndarray) -> None:
+            calls.append(1)
+            fill(out)
+
+        return refill
+
+    monkeypatch.setattr(live, "_refill", counted)
+    _quiet(lambda: live.covariate_balance(fitted["get"](name), random_state=1))
+    assert len(calls) == expected
 
 
 def test_the_frozen_bands_module_is_the_old_one() -> None:

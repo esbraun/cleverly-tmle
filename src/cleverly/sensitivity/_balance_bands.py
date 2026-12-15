@@ -174,7 +174,8 @@ class BalanceLayout:
         Writes the centred ``matrix`` again into the array it is given, from the same source
         and by the same operations that built it, so the bytes come back identical. With it,
         the spread pass squares deviations in ``matrix`` itself and then refills it, rather
-        than holding a second ``(n, p)`` array.
+        than holding a second ``(n, p)`` array. It is bound to this ``matrix``: a
+        :func:`dataclasses.replace` that swaps the matrix must drop or replace it too.
     centre : FloatArray or None, default=None
         The base-weighted means :func:`layout` subtracted, for a ``refill``.
     """
