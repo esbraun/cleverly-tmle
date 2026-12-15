@@ -390,6 +390,13 @@ AREAS: tuple[Area, ...] = (
         ),
     ),
     _area(
+        "point-treatment memory guard",
+        (S + "estimators/_memory.py",),
+        (TR + "point-treatment-tmle.md", UG + "run-time-and-memory.md"),
+        guards=("tests/unit/test_point_memory_guard.py",),
+        see=(UG + "settings.md", TR + "longitudinal-tmle.md"),
+    ),
+    _area(
         "population impact",
         (S + "targets/population_intervention.py",),
         see=(EX + "population-impact.ipynb",),

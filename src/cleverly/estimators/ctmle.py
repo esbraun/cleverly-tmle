@@ -336,7 +336,7 @@ import numbers
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
@@ -874,7 +874,7 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     "run_id": (_anything, "any value"),
     "max_memory_bytes": (
         lambda v: v is None,
-        "max_memory_bytes=None. The memory guard covers only a continuous-dose MSM",
+        "max_memory_bytes=None. CTMLE runs no memory guard",
     ),
     "n_jobs": (_anything, "any value"),
     "threads_per_fit": (_anything, "any value"),
@@ -2486,6 +2486,10 @@ default="greedy"
         if is_per_arm_oat(self):
             return False
         return super()._on_arm_indexed_stacked_surface(data, estimands)
+
+    #: The point-treatment memory check (X136 B3) does not cover this class: its selection
+    #: builds a treatment design per selection fold and per candidate.
+    _point_memory_guard: ClassVar[bool] = False
 
     def __init__(
         self,

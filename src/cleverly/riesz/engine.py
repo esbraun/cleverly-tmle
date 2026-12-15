@@ -28,7 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import numpy as np
 
@@ -209,6 +209,10 @@ class RieszTMLE(TMLE):
 
     _assessment_method = "riesz_tmle"
     simulated_confounding_replay = False
+
+    #: The point-treatment memory check (X136 B3) does not cover this class: its direct
+    #: representer holds one stacked design per level.
+    _point_memory_guard: ClassVar[bool] = False
 
     def __init__(
         self,

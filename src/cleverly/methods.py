@@ -1185,12 +1185,12 @@ class Runtime:
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
-        drift-corrected survival TMLE fit, the continuous-time TMLE and a continuous-dose MSM
-        run before any learner. ``None`` reads the memory available when the fit starts. The
-        budget sets how a fit runs, never what it returns; see
-        :class:`~cleverly.longitudinal.LTMLE`, :class:`~cleverly.survival.ContinuousSurvivalTMLE`
-        and :class:`~cleverly.MSM`. Every other fit runs no memory
-        guard and refuses a value. The ``max_memory_bytes=`` keyword of
+        drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
+        :class:`~cleverly.TMLE` fit of a scalar treatment run before any learner. ``None``
+        reads the memory available when the fit starts. The budget sets how a fit runs, never
+        what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
+        :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.TMLE`. Every
+        other fit runs no memory guard and refuses a value. The ``max_memory_bytes=`` keyword of
         :meth:`cleverly.IdentifiedEffect.targeting_curve` is a separate budget, for the curve.
     keep_learners : bool, default=False
         Keep each fold's fitted learner of every nuisance on the result, as
@@ -1547,9 +1547,8 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
-        "SurvivalDRTMLE and SurvivalCTMLE fits, of the continuous-time TMLE and of a "
-        "continuous-dose MSM "
-        "(TMLE(msm=...) with doses=). "
+        "SurvivalDRTMLE and SurvivalCTMLE fits, of the continuous-time TMLE and of the TMLE "
+        "point-treatment fit of a scalar treatment, a continuous-dose MSM's included. "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
         alternative="Remove it.",
@@ -2010,7 +2009,7 @@ class TMLEMethod:
                 "sampling_learner": models.sampling_learner,
                 "phase_one_learner": models.phase_one_learner,
                 "density_bins": models.density_bins,
-                # The continuous-dose MSM's guard reads it; TMLE refuses it on any other fit.
+                # The point fit's memory guard reads it; an engine without one refuses it.
                 "max_memory_bytes": runtime.max_memory_bytes,
                 "ratio": models.ratio,
                 "screen_treatment": models.screen_treatment,
