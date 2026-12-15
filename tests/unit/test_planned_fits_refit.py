@@ -438,7 +438,9 @@ BASELINE: dict[str, tuple[Callable[[], Any], list[tuple[Any, str]], dict[str, in
             make_linear_ate(n=200, seed=1)[0], **_COLUMNS
         ),
         _POINT,
-        {"_preflight_fit_configuration": 1, "_repeat_draws": 1},
+        # The cost check plans every C-TMLE fit, whatever its learners, to state a large
+        # search's fit count (X153-F2): one more call of each, from that plan step.
+        {"_preflight_fit_configuration": 2, "_repeat_draws": 2},
     ),
     "iptw": (
         lambda: AdaptiveIPTW(

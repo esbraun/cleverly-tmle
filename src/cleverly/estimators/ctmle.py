@@ -347,7 +347,7 @@ from .._inference_status import (
     precedent_status,
     status_record,
 )
-from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
+from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem, PlannedFits
 from .._summary._learners import learner_name
 from .._support import Preflight, record_refusal_site
 from .._typing import BoolArray, FloatArray, IntArray, Learner
@@ -2027,6 +2027,32 @@ class _Candidate:
     recipe: _Recipe | None = None
 
 
+#: The name of the C-TMLE search in a :class:`~cleverly._planned_fits.PlannedFits` record.
+_SEARCH_NAME = "C-TMLE candidate path positions"
+
+#: The top-level learner fits over which a C-TMLE search states its count before it runs
+#: (X153-F2). The default greedy search passes it at about 100 numeric covariates (126,275
+#: fits at the default folds), so it names the quadratic search at the width
+#: where it first matters. It says nothing about time: a slow learner takes hours below it.
+SEARCH_FIT_LINE = 100_000
+
+
+def _search_shape(strategy: str, p: int, branches: int) -> str:
+    """The plan note that states a covariate-set search's size per branch."""
+    if strategy == "greedy":
+        sets = p * (p + 1) // 2
+        return (
+            f"The greedy C-TMLE search fits {sets:,} covariate sets on each of its {branches} "
+            f"branches (p'(p'+1)/2 over p' = {p:,} encoded mechanism columns, plus the empty "
+            f"set); strategy='ordered' fits {p:,} per branch, plus a logistic preorder of one "
+            "fit per column and branch."
+        )
+    return (
+        f"The ordered C-TMLE search fits {p:,} covariate sets on each of its {branches} "
+        f"branches, one per encoded mechanism column, plus the empty set."
+    )
+
+
 class _PatienceCounter:
     """The ``patience`` counter of R ``ctmle``'s ``ctmleDiscrete``, one risk at a time.
 
@@ -3681,12 +3707,54 @@ default="greedy"
             )
         fits = candidates_full.fits + candidates_cv.fits
         builder.search(
-            "C-TMLE candidate path positions",
+            _SEARCH_NAME,
             length * (1 + len(branches)),
             early is not None,
             fits,
         )
+        if self.strategy in ("greedy", "ordered") and fits:
+            builder.note(_search_shape(self.strategy, p, 1 + len(branches)))
         return items
+
+    def _cost_search_statement(self, record: PlannedFits) -> str | None:
+        """The fit count of a large candidate search, stated before the fit (X153-F2).
+
+        :func:`cleverly._cost_check.check` calls this on every outermost C-TMLE fit, with the
+        fit's own plan, whatever its learners are and whether or not they are priced: the
+        default greedy search at 100,000 rows and 100 covariates plans about 1.6 million
+        top-level learner fits, which no price of the default library covered.
+
+        Parameters
+        ----------
+        record : PlannedFits
+            The fit's plan.
+
+        Returns
+        -------
+        str or None
+            The statement when the search plans more than :data:`SEARCH_FIT_LINE` top-level
+            learner fits, else ``None``.
+        """
+        entry = next((e for e in record.searches if e[0] == _SEARCH_NAME), None)
+        if entry is None or entry[3] <= SEARCH_FIT_LINE:
+            return None
+        _, _, stops_early, fits = entry
+        shape = [note for note in record.notes if " C-TMLE search fits " in note]
+        options = []
+        if self.strategy == "greedy":
+            options.append("strategy='ordered' fits one covariate set per column and branch")
+        if self.strategy != "lasso":
+            options.append("strategy='lasso' fits no treatment learner in its search")
+        if self.patience is None and self.strategy in ("greedy", "ordered", "discrete"):
+            options.append("patience= stops each path once its risk stops falling")
+        return (
+            f"This C-TMLE fit (strategy={self.strategy!r}) plans {'up to ' if stops_early else ''}"
+            f"{fits:,} top-level treatment-learner fits in its candidate search, over the "
+            f"{SEARCH_FIT_LINE:,} at which a search states its count. "
+            + "".join(f"{note} " for note in shape)
+            + (f"Cheaper options: {'; '.join(options)}. " if options else "")
+            + "study.planned_fits() gives the count, by role, before a fit."
+        )
 
     def _warn_unused_treatment_learner(self) -> None:
         """Warn when a declared ``treatment_learner`` fits no treatment mechanism.
