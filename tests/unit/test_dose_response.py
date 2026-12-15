@@ -467,6 +467,45 @@ def test_the_label_reads_the_measured_table(
     assert "weighted rows" in weighted.reason
 
 
+@pytest.mark.parametrize("kernel", ["triweight", "uniform"])
+def test_an_unmeasured_kernel_reads_experimental(kernel: str) -> None:
+    """The study declares the Epanechnikov kernel only (X158-F8)."""
+    measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
+    common = {"cross_fitted": True, "weighted": False}
+    pairs, band = dose_response_support(**measured, **common, kernel=kernel)
+    assert (pairs.label, band.label) == ("experimental", "experimental")
+    assert kernel in pairs.reason
+    # The control: the measured kernel keeps both labels.
+    pairs, band = dose_response_support(**measured, **common, kernel="epanechnikov")
+    assert (pairs.label, band.label) == ("supported", "supported")
+
+
+@pytest.mark.parametrize(
+    ("floor", "label"),
+    [(0.0, "experimental"), (59.0, "experimental"), (60.0, "supported"), (200.0, "supported")],
+)
+def test_a_floor_below_the_measured_one_reads_experimental(floor: float, label: str) -> None:
+    """A lower floor lets unmeasured low-support pairs through; a higher one is stricter (X158-F7)."""
+    measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
+    pairs, band = dose_response_support(
+        **measured, cross_fitted=True, weighted=False, support_floor=floor
+    )
+    assert (pairs.label, band.label) == (label, label)
+    if label == "experimental":
+        assert "support floor" in pairs.reason
+
+
+def test_the_fit_passes_its_kernel_and_floor_to_the_label() -> None:
+    """End to end: a declared kernel or floor reaches the label of every pair and the band."""
+    for curve in (
+        dataclasses.replace(FIT_CURVE, kernel="uniform"),
+        dataclasses.replace(FIT_CURVE, support_floor=0.0),
+    ):
+        result = _fit(_sample(600, 4), curve)
+        assert {e.support.label for e in result.estimates.values()} == {"experimental"}
+        assert result.band.support.label == "experimental"
+
+
 def test_the_measuring_study_is_registered_and_exempt_from_support_rows() -> None:
     from cleverly._support_rows import EXEMPT_STUDIES
     from tests.studies.evidence.registry import registered

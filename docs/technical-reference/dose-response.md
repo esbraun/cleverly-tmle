@@ -369,7 +369,11 @@ cross-fitted, on iid unweighted rows with complete outcomes.
 | continuous, with `q_bounds=` | `"linear"` | none | `supported` | `experimental` | `gaussian` |
 | any other combination | | | `experimental` | `experimental` | none |
 
-A declared treatment-mechanism subset reads `experimental` in every row of this table.
+A declared treatment-mechanism subset reads `experimental` in every row of this table. So does a
+declaration that smooths with a kernel other than `"epanechnikov"`, which is the only kernel the
+study declares (`DOSE_RESPONSE_KERNEL`), and one whose `support_floor` is below the default 60,
+which would let pairs with less node support than any measured pair read `supported`. A higher
+floor is stricter and keeps the label.
 
 The band reads `supported` only where the study's band cell measured it, on the 15 pairs of the
 binary declaration, with at least 10,000 Mammen draws and the normal reference; another
