@@ -1,0 +1,456 @@
+r"""The streamed plug-in :math:`\nu^2` path against the frozen path, on fitted results (X143 part 4).
+
+``tests/unit/_plugin_stack_frozen`` holds the plug-in path before X143 part 4: the unstreamed
+``_stacks``, the term, ``truncation_refusal`` and the dense engine.  Each whole-path test here
+reads :func:`~cleverly.sensitivity.omitted_variable.sensitivity_elements` once with the shipped
+path and once with the frozen ``plugin_mechanism_term`` in its place, and asserts equal refusal
+keys and texts and every value within :data:`PATH_RTOL`.
+
+**The results contract.**  The domain is a checkable quantity: :math:`\kappa`, the largest
+condition number of a fold's information.  At :math:`\kappa \le 10^4` the two paths agree to
+rounding.  Above it, the dense engine's eigendecomposition of the sandwich carries an error of
+order :math:`\epsilon\kappa`, and the block engine's Cholesky factor and its reduced
+eigenproblem do not: a rescaled covariate leaves the shipped correction unchanged.
+:class:`TestTheScaleInvariance` is that witness, and its control is the frozen path, whose
+correction moves.
+
+:class:`TestTheStacks` checks the pieces of ``_stacks`` that changed: the rank by a row-blocked
+QR, the route by condition number to Cholesky or to ``_pseudo_inverse``, the per-block design,
+and the gradient of the term.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import functools
+import warnings
+from collections.abc import Iterator
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+import cleverly.sensitivity._mechanism_stack as ms
+import cleverly.sensitivity.omitted_variable as ov
+import tests.unit._plugin_stack_frozen._mechanism_stack as frozen
+import tests.unit.test_omitted_variable_plugin_refusals as refusals
+import tests.unit.test_omitted_variable_plugin_second_order as w
+from cleverly.estimators import TMLE
+
+#: The tolerance of every value of the shipped path against the frozen one, inside the
+#: contract's domain: relative to the value, and for a curve relative to its largest entry.
+#: The largest deviation measured on the agreement cells was 9.4e-14.
+PATH_RTOL = 1e-10
+
+#: The contract's domain: the largest fold condition number at which the paths agree to rounding.
+KAPPA_DOMAIN = 1e4
+
+
+def frozen_term(*arguments: Any) -> Any:
+    """The frozen ``plugin_mechanism_term``, with its records in the package's classes."""
+    out = frozen.plugin_mechanism_term(*arguments)
+    if isinstance(out, frozen.MechanismRefusal):
+        return ms.MechanismRefusal(**dataclasses.asdict(out))
+    refusal = (
+        None if out.refusal is None else ms.MechanismRefusal(**dataclasses.asdict(out.refusal))
+    )
+    return ms.MechanismTerm(out.values, correction=out.correction, refusal=refusal)
+
+
+@contextlib.contextmanager
+def frozen_path() -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ov, "plugin_mechanism_term", frozen_term)
+        yield
+
+
+def both(result: Any, estimand: str) -> tuple[Any, Any]:
+    """The plug-in elements on the shipped path and on the frozen path."""
+    head = ov.sensitivity_elements(result, estimand, nu2_estimator="plugin")
+    with frozen_path():
+        main = ov.sensitivity_elements(result, estimand, nu2_estimator="plugin")
+    return head, main
+
+
+def _deviation(new: Any, old: Any) -> float:
+    if new is None or old is None:
+        assert new is None and old is None
+        return 0.0
+    new, old = np.asarray(new, dtype=float), np.asarray(old, dtype=float)
+    return float(np.max(np.abs(new - old))) / max(float(np.max(np.abs(old))), 1e-300)
+
+
+def assert_same_path(result: Any, estimand: str) -> Any:
+    """Equal refusal keys and texts, and every value within :data:`PATH_RTOL`."""
+    head, main = both(result, estimand)
+    assert (head.limit_refusal is None) == (main.limit_refusal is None)
+    if main.limit_refusal is not None:
+        assert head.limit_refusal == main.limit_refusal
+    for name in ("nu2", "nu2_correction", "psi_nu2", "psi_max_bias"):
+        assert _deviation(getattr(head, name), getattr(main, name)) <= PATH_RTOL, name
+    return head
+
+
+def largest_condition(result: Any) -> float:
+    """``kappa``: the largest condition number of a fold's information, as ``_stacks`` forms it."""
+    worst = 0.0
+    for fold in _fold_stacks(result):
+        values = np.linalg.eigvalsh(fold.information)
+        worst = max(worst, float(values[-1] / values[0]))
+    return worst
+
+
+# ------------------------------------------------------------------------------------ fits
+
+
+@functools.cache
+def three_arm_fit() -> Any:
+    """Two folds, three arms, every estimand group of both contrasts, all six corrected.
+
+    The bounds are wide, as the registered study's three-arm scenarios declare: at the
+    default bounds a fitted logit of this fit lies near one, and five of the six refuse.
+    """
+    return refusals.fit_three_arm(estimands=("ate", "att", "atc"), g_bounds=(0.005, 0.995))
+
+
+@functools.cache
+def clustered_fit() -> Any:
+    """The wiring frame in 100 clusters of 10 rows, cross-fitted on the clusters."""
+    frame = w.wiring_frame(1000, 3)
+    frame["cluster"] = np.arange(1000) // 10
+    return (
+        TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            cross_fit=True,
+            n_folds=5,
+            q_bounds=(-20.0, 20.0),
+            g_bounds=(0.01, 0.99),
+            estimands=("ate", "att"),
+            simultaneous=False,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A", id="cluster")
+        .single()
+    )
+
+
+@functools.cache
+def deficient_fit() -> Any:
+    """Unpenalized, with a covariate equal to the sum of two others: the QR rank is 3 of 4."""
+    frame = w.wiring_frame(1000, 3)
+    frame["W3"] = frame["W1"] + frame["W2"]
+    return (
+        TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            cross_fit=True,
+            n_folds=5,
+            q_bounds=(-20.0, 20.0),
+            g_bounds=(0.01, 0.99),
+            estimands=("ate", "att", "atc"),
+            simultaneous=False,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A")
+        .single()
+    )
+
+
+@functools.cache
+def separated_fit() -> Any:
+    """``test_singular``'s fit: a covariate that separates the arms, ``kappa`` about 1e133."""
+    rng = np.random.default_rng(0)
+    n = 200
+    x = rng.normal(size=n)
+    x = np.sign(x) * (np.abs(x) + 1.0)
+    z = rng.normal(size=n)
+    arm = (x > 0).astype(float)
+    frame = pd.DataFrame(
+        {"Y": 0.5 * arm + 0.3 * z + 0.5 * rng.normal(size=n), "A": arm, "X": 1000.0 * x, "Z": z}
+    )
+    return refusals.fit_binary(
+        LogisticRegression(C=1e12, max_iter=10000, tol=1e-14), frame, g_bounds=(0.01, 0.99)
+    )
+
+
+@functools.cache
+def scaled_fit(s: float, cross_fit: bool) -> Any:
+    """The wiring fit with ``W1`` multiplied by ``s``: the same model, so the same bias."""
+    frame = w.wiring_frame(1000, 3)
+    frame["W1"] = frame["W1"] * s
+    learner = LogisticRegression(C=np.inf, solver="newton-cholesky", tol=1e-12, max_iter=500)
+    return (
+        TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=learner,
+            cross_fit=cross_fit,
+            n_folds=5,
+            q_bounds=(-20.0, 20.0),
+            g_bounds=(0.01, 0.99),
+            estimands=("ate", "att"),
+            simultaneous=False,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A")
+        .single()
+    )
+
+
+CELL_BOUNDS = [(0.3, 0.7), (0.15, 0.85), (0.1, 0.9)]
+THREE_ARM = [f"{group}[{arm} vs 0.0]" for group in ("ate", "att", "atc") for arm in ("1.0", "2.0")]
+
+
+class TestTheWholePath:
+    """The shipped path against the frozen one, inside the contract's domain."""
+
+    @pytest.mark.parametrize("case", w.WIRING_CASES, ids=lambda c: f"{c[1]}-cf{int(c[0])}")
+    def test_the_wiring_fits(self, case: tuple[bool, str]) -> None:
+        result = w.wiring_fit(case[0])
+        assert largest_condition(result) <= KAPPA_DOMAIN
+        assert assert_same_path(result, case[1]).limit_refusal is None
+
+    @pytest.mark.parametrize("bounds", CELL_BOUNDS, ids=str)
+    def test_the_cell_fits(self, bounds: tuple[float, float]) -> None:
+        """Clipped, near a bound and far from it: the three truncation outcomes."""
+        assert_same_path(w.cell_fit(400, (0.2, 0.5), bounds), "ate")
+
+    @pytest.mark.parametrize("estimand", THREE_ARM)
+    def test_the_three_arm_fit(self, estimand: str) -> None:
+        result = three_arm_fit()
+        assert largest_condition(result) <= KAPPA_DOMAIN
+        assert assert_same_path(result, estimand).nu2_correction is not None
+
+    @pytest.mark.parametrize("estimand", ["ate", "att"])
+    def test_the_clustered_fit(self, estimand: str) -> None:
+        assert_same_path(clustered_fit(), estimand)
+
+    @pytest.mark.parametrize("estimand", ["ate", "att", "atc"])
+    def test_the_rank_deficient_fit(self, estimand: str) -> None:
+        """The QR rank (3 of 4) runs, and the fold's null direction is ``_pseudo_inverse``'s."""
+        assert_same_path(deficient_fit(), estimand)
+
+    def test_the_separated_fit_refuses_singular(self) -> None:
+        """C7: both paths refuse ``singular``, with the same condition number in the text."""
+        head = assert_same_path(separated_fit(), "ate")
+        assert head.limit_refusal.key == "singular"
+
+
+# ------------------------------------------------------------------------------ invariance
+
+#: The scales of ``W1``: inside the domain, and two above it where both paths still pass
+#: ``_stacks`` (``kappa`` about 9e8 and 3.7e9).
+SCALES = (3e4, 6e4)
+
+#: The largest drift of the shipped correction from its ``s = 1`` value.  Measured 1.4e-13.
+INVARIANCE_RTOL = 1e-10
+
+#: The floor of the frozen correction's drift at ``s = 6e4``.  Measured 6.2e-8 to 9.5e-7.
+EIGEN_DRIFT_FLOOR = 1e-8
+
+#: ``psi_nu2`` of a fold above ``ROUTE_LIMIT`` is formed from ``_pseudo_inverse``, as on main.
+#: Measured 3.5e-15.
+ROUTED_RTOL = 1e-12
+
+INVARIANCE_CASES = [(cf, estimand) for cf in (False, True) for estimand in ("ate", "att")]
+
+
+class TestTheScaleInvariance:
+    """D1: a covariate on another scale is the same model, so the correction is unchanged."""
+
+    @pytest.mark.parametrize("case", INVARIANCE_CASES, ids=lambda c: f"{c[1]}-cf{int(c[0])}")
+    def test_the_correction_does_not_move(self, case: tuple[bool, str]) -> None:
+        cross_fit, estimand = case
+        base = scaled_fit(1.0, cross_fit)
+        assert largest_condition(base) <= KAPPA_DOMAIN
+        head_base, main_base = both(base, estimand)
+        for s in SCALES:
+            result = scaled_fit(s, cross_fit)
+            kappa = largest_condition(result)
+            assert KAPPA_DOMAIN < kappa <= ms.CONDITION_LIMIT, (s, kappa)
+            head, main = both(result, estimand)
+            assert head.limit_refusal is None and main.limit_refusal is None
+            drift = abs(head.nu2_correction / head_base.nu2_correction - 1.0)
+            assert drift <= INVARIANCE_RTOL, (s, drift)
+            assert _deviation(head.psi_nu2, main.psi_nu2) <= ROUTED_RTOL, s
+        # The control: the eigen route's correction moves with the condition number.
+        main_drift = abs(main.nu2_correction / main_base.nu2_correction - 1.0)
+        assert main_drift > EIGEN_DRIFT_FLOOR
+
+
+# ---------------------------------------------------------------------------------- _stacks
+
+
+def _rank_design(kind: str, delta: float, rng: np.random.Generator) -> np.ndarray:
+    n, d = 6000, 40
+    x = np.column_stack([np.ones(n), rng.normal(size=(n, d - 1))])
+    if kind == "duplicate":
+        x[:, -1] = x[:, 1]
+    elif kind == "onehot":
+        x[:, -4:] = np.eye(4)[rng.integers(0, 4, n)]  # sums to the intercept
+    elif kind == "near":
+        x[:, -1] = x[:, 1] + delta * rng.normal(size=n)
+    return x
+
+
+#: The 14 rank designs: random, a duplicated column, a one-hot block beside the intercept, and
+#: one column near another at relative distances 1e-2 to 1e-14.
+RANK_CASES = [("random", 0.0), ("duplicate", 0.0), ("onehot", 0.0)] + [
+    ("near", 10.0**-e) for e in (2, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14)
+]
+
+
+@functools.cache
+def rank_designs() -> list[tuple[np.ndarray, np.ndarray]]:
+    rng = np.random.default_rng(3)
+    designs = [_rank_design(kind, delta, rng) for kind, delta in RANK_CASES]
+    weights = rng.uniform(0.2, 3.0, 6000)
+    return [(x, weights) for x in designs]
+
+
+def _gram_rank(a: np.ndarray) -> int:
+    """The rank of ``a' a``: the mutation of the QR rank."""
+    return int(np.linalg.matrix_rank(a.T @ a, hermitian=True))
+
+
+@contextlib.contextmanager
+def spied(name: str) -> Iterator[list[Any]]:
+    """Record each call of ``ms.<name>``."""
+    calls: list[Any] = []
+    original = getattr(ms, name)
+
+    def spy(*arguments: Any, **keywords: Any) -> Any:
+        calls.append(arguments)
+        return original(*arguments, **keywords)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ms, name, spy)
+        yield calls
+
+
+def _fold_stacks(result: Any) -> list[Any]:
+    nuisance = result.repeats[0].nuisance
+    folds = ms._stacks(nuisance.treatment_fits, nuisance, result.data)
+    assert isinstance(folds, list)
+    return folds
+
+
+def _frozen_stacks(result: Any) -> list[Any]:
+    nuisance = result.repeats[0].nuisance
+    folds = frozen._stacks(nuisance.treatment_fits, nuisance, result.data)
+    assert isinstance(folds, list)
+    return folds
+
+
+class TestTheStacks:
+    """The rank, the route to the inverse, the per-block design and the term's gradient."""
+
+    def test_the_qr_rank_is_matrix_rank(self) -> None:
+        """14 of 14 designs; the rank of the Gram matrix, as a mutation, misses five."""
+        gram_misses = 0
+        for x, weights in rank_designs():
+            train = np.arange(x.shape[0])
+            expected = int(np.linalg.matrix_rank(x * np.sqrt(weights)[:, None]))
+            assert ms._design_rank(x, train, weights, block=1024) == expected
+            gram_misses += _gram_rank(x * np.sqrt(weights)[:, None]) != expected
+        assert gram_misses >= GRAM_MISSES
+
+    def test_an_l2_penalty_skips_the_rank(self) -> None:
+        ridge = refusals.fit_binary(LogisticRegression(max_iter=1000))
+        with spied("_design_rank") as calls:
+            _fold_stacks(ridge)
+        assert calls == []
+        with spied("_design_rank") as calls:
+            _fold_stacks(w.wiring_fit(True))
+        assert len(calls) == 5
+
+    def test_a_well_conditioned_fold_uses_its_cholesky_factor(self) -> None:
+        """Condition and count equal ``_pseudo_inverse``'s; the inverse is the factor's."""
+        result = w.wiring_fit(True)
+        with spied("_pseudo_inverse") as calls:
+            folds = _fold_stacks(result)
+        assert calls == []
+        for fold, old in zip(folds, _frozen_stacks(result), strict=True):
+            assert isinstance(fold.inverse, ms.CholeskyInverse)
+            expected = fold.stack.dimension
+            _, condition, above = ms._pseudo_inverse(fold.information, expected)
+            values = np.linalg.eigvalsh(fold.information)
+            assert values[-1] / values[0] == pytest.approx(condition, rel=1e-10)
+            assert above == expected
+            np.testing.assert_allclose(
+                fold.inverse @ np.eye(expected), old.inverse, rtol=1e-10, atol=0
+            )
+
+    @pytest.mark.parametrize("route", ["condition", "rank", "cholesky"])
+    def test_the_other_folds_use_pseudo_inverse(self, route: str) -> None:
+        """Above ``ROUTE_LIMIT``, at deficient rank, or when Cholesky fails."""
+        result = {
+            "condition": lambda: scaled_fit(3e4, True),
+            "rank": deficient_fit,
+            "cholesky": lambda: w.wiring_fit(True),
+        }[route]()
+        with spied("_pseudo_inverse") as calls, pytest.MonkeyPatch.context() as patch:
+            if route == "cholesky":
+
+                def failing(matrix: Any) -> Any:
+                    raise np.linalg.LinAlgError("not positive definite")
+
+                patch.setattr(np.linalg, "cholesky", failing)
+            folds = _fold_stacks(result)
+        assert len(calls) == len(folds)
+        for fold, old in zip(folds, _frozen_stacks(result), strict=True):
+            assert fold.root is None
+            # Measured 1.3e-15 and 2.2e-15: J_k is summed in blocks, so not to the bit.
+            assert _deviation(fold.inverse, old.inverse) <= 1e-8
+            if old.null.size:
+                np.testing.assert_allclose(
+                    fold.null @ fold.null.T, old.null @ old.null.T, rtol=0, atol=1e-10
+                )
+
+    def test_the_fold_design_is_the_design(self) -> None:
+        result = refusals.fit_binary(LogisticRegression(max_iter=1000))
+        fit = result.repeats[0].nuisance.treatment_fits[0]
+        covariates = np.asarray(result.data.covariates, dtype=float)
+        design = ms.FoldDesign(fit, covariates)
+        full = ms._design(fit, covariates)
+        assert design.shape == full.shape
+        np.testing.assert_array_equal(np.asarray(design), full)
+        rows = np.array([3, 1, 4, 1, 5, 9, 2, 6])
+        np.testing.assert_array_equal(design[rows], full[rows])
+        np.testing.assert_array_equal(design[10:20], full[10:20])
+        np.testing.assert_array_equal(design[:, [1]], full[:, [1]])
+
+    @pytest.mark.parametrize("cross_fit", [False, True])
+    def test_the_gradient_is_the_one_pass_sum(self, cross_fit: bool) -> None:
+        """Summed in blocks of 7 rows, ``D_k`` equals the sum over every test row, bit for bit."""
+        result = w.wiring_fit(cross_fit)
+        data = result.data
+        weights = np.asarray(data.weights, dtype=float)
+        rng = np.random.default_rng(0)
+        alpha = rng.normal(size=data.n)
+        b = rng.normal(size=(data.n, 2))
+        for fold in _fold_stacks(result):
+            stack = fold.stack
+            g = stack.probabilities
+            inner = (b * g).sum(axis=1)
+            t = g[:, 1:] * (b[:, 1:] - inner[:, None])
+            test = fold.test
+            coefficient = (weights[test] * 2.0 * alpha[test])[:, None] * t[test]
+            design = np.asarray(stack.design)
+            one_pass = (coefficient[:, :, None] * design[test][:, None, :]).sum(axis=0) / data.n
+            blocked = ms._representer_gradient(stack, test, b, alpha, weights, block=7)
+            np.testing.assert_array_equal(blocked, one_pass)
+
+
+#: The rank designs the Gram rank misses: the five in the band of relative distances near
+#: sqrt(eps), where the squared singular values fall under the Gram matrix's tolerance.
+GRAM_MISSES = 5
+
+
+def test_no_warning_is_raised_on_the_wiring_path() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ov.sensitivity_elements(w.wiring_fit(True), "ate", nu2_estimator="plugin")

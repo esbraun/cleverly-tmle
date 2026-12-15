@@ -610,7 +610,9 @@ def _probabilities_and_score(
     return probabilities, score
 
 
-def _design_rank(design: FoldDesign, train: Any, weights: FloatArray) -> int:
+def _design_rank(
+    design: FoldDesign, train: Any, weights: FloatArray, *, block: int | None = None
+) -> int:
     """The rank of ``sqrt(w) X`` over the training rows, by a row-blocked Householder QR.
 
     The tolerance is ``numpy.linalg.matrix_rank``'s on the stacked rows,
@@ -619,7 +621,7 @@ def _design_rank(design: FoldDesign, train: Any, weights: FloatArray) -> int:
     train = np.asarray(train)
     d = design.shape[1]
     triangle = np.zeros((0, d))
-    block = max(rows_per_block(d), 2 * d)
+    block = max(rows_per_block(d), 2 * d) if block is None else int(block)
     for lo in range(0, train.size, block):
         rows = train[lo : lo + block]
         stacked = np.vstack([triangle, design[rows] * np.sqrt(weights[rows])[:, None]])
@@ -954,29 +956,13 @@ def plugin_mechanism_term(
         )
     moved: BoolArray = np.asarray(truncation.clipped, dtype=bool)
     b = np.where(moved, 0.0, d_alpha)
-    n = data.n
     weights = np.asarray(data.weights, dtype=float)
     treatment_index = np.searchsorted(np.asarray(arms), np.asarray(data.treatment, dtype=float))
     directions: list[FloatArray] = []
     shift = 0.0
     for fold in folds:
         stack = fold.stack
-        test = _index(fold.test)
-        block = rows_per_block(stack.dimension)
-        total = None
-        for lo in range(0, test.size, block):
-            rows = test[lo : lo + block]
-            g = stack.probabilities[rows]
-            # dalpha/dtheta_m = x * g_m (b_m - sum_c b_c g_c), with the reference column dropped.
-            inner = (b[rows] * g).sum(axis=1)
-            t = g[:, 1:] * (b[rows][:, 1:] - inner[:, None])
-            coefficient = (weights[rows] * 2.0 * alpha[rows])[:, None] * t
-            product = coefficient[:, :, None] * stack.design[rows][:, None, :]
-            # Carry the running sum as the first row: the rows are added in order.
-            if total is not None:
-                product = np.concatenate([total[None], product])
-            total = product.sum(axis=0)
-        gradient = (np.zeros_like(stack.theta) if total is None else total) / n
+        gradient = _representer_gradient(stack, fold.test, b, alpha, weights)
         direction = np.asarray(fold.inverse @ gradient.reshape(-1), dtype=float)
         directions.append(direction)
         shift += float(direction @ (stack.penalty @ stack.theta.reshape(-1)))
@@ -1000,6 +986,39 @@ def plugin_mechanism_term(
     if refusal is not None:
         return MechanismTerm(term.values(), refusal=refusal)
     return _corrected(term, engine)
+
+
+def _representer_gradient(
+    stack: LogisticStack,
+    test: Any,
+    b: FloatArray,
+    alpha: FloatArray,
+    weights: FloatArray,
+    *,
+    block: int | None = None,
+) -> FloatArray:
+    r"""``D_k = n^{-1} \sum_{j \in test} w_j \partial_\theta \alpha_j^2``, ``(K - 1, d)``.
+
+    The rows are summed in order, block by block, so the sum is the one a single pass over
+    every test row gives, bit for bit.
+    """
+    test = _index(test)
+    n = weights.shape[0]
+    block = rows_per_block(stack.dimension) if block is None else int(block)
+    total = None
+    for lo in range(0, test.size, block):
+        rows = test[lo : lo + block]
+        g = stack.probabilities[rows]
+        # dalpha/dtheta_m = x * g_m (b_m - sum_c b_c g_c), with the reference column dropped.
+        inner = (b[rows] * g).sum(axis=1)
+        t = g[:, 1:] * (b[rows][:, 1:] - inner[:, None])
+        coefficient = (weights[rows] * 2.0 * alpha[rows])[:, None] * t
+        product = coefficient[:, :, None] * stack.design[rows][:, None, :]
+        # Carry the running sum as the first row: numpy adds the rows of axis 0 in order.
+        if total is not None:
+            product = np.concatenate([total[None], product])
+        total = product.sum(axis=0)
+    return np.asarray((np.zeros_like(stack.theta) if total is None else total) / n, dtype=float)
 
 
 class _TermRows:
