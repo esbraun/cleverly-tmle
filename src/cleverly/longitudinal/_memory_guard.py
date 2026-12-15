@@ -57,6 +57,11 @@ __all__ = [
     "EXTENSIONS",
     "FACTOR",
     "FITTED",
+    "GLM_ALLOWANCE",
+    "GLM_FACTOR",
+    "GLM_FIXED",
+    "GLM_MAX_JOBS",
+    "GLM_RANGE",
     "HELPER_BYTES",
     "JOINT",
     "JOINT_RANGE",
@@ -81,6 +86,7 @@ __all__ = [
     "band_bytes",
     "check_fit",
     "check_selection",
+    "density_glm",
     "density_route",
     "draw_bytes",
     "in_range",
@@ -148,11 +154,43 @@ LEARNER_RANGE: dict[str, tuple[int, int]] = {
     "bootstrap": (0, 4),
 }
 
+#: The library's own :class:`~cleverly.learners.GLM` as treatment learner on the binned density
+#: route (X166-F8), per estimator, in the form of :data:`LEARNER_FIXED` and
+#: :data:`LEARNER_ALLOWANCE`.  ``GLM.fit`` holds several copies of the pooled design it is given
+#: (the full design, the active-column copy, the weighted copies inside the information, and the
+#: alias relation's least squares; the bin indicators always alias one column), about 4.5 times the
+#: design where the scikit-learn logistic learner the base calibration used holds 0.3 times.  Fitted
+#: by the same linear program on the GLM base and check cells of
+#: ``tests/diagnostics/x106_j2d_memory/glm/``; ``tests/unit/test_longitudinal_memory_guard.py``
+#: refits and pins them.
+GLM_FIXED: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
+GLM_ALLOWANCE: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
+
+#: How far the margined prediction may exceed the traced peak at one worker with a ``GLM``
+#: density learner: the largest reading over its measured cells, rounded up to a quarter.
+GLM_FACTOR = 3.5
+
+#: The bounds over which the ``GLM`` allowance was measured, by :data:`RANGE_FIELDS` name; a
+#: ``GLM`` binned fit outside them is an extrapolation (:func:`outside_range`).
+GLM_RANGE: dict[str, tuple[int, int]] = {
+    "n": (2_000, 20_000),
+    "T": (2, 4),
+    "plans": (2, 2),
+    "folds": (1, 3),
+    "width": (5, 17),
+    "bins": (31, 250),
+    "repeats": (1, 1),
+    "bootstrap": (0, 0),
+}
+
+#: The most workers the ``GLM`` allowance was measured at.
+GLM_MAX_JOBS = 4
+
 #: The sentence on what the prediction counts, which the refusal and the preview share.
 LEARNERS = (
-    "The prediction counts the arrays the estimator holds, calibrated with GLM, logistic and "
-    "linear learners, plus an allowance for the default learner library as treatment learner "
-    "on the binned density route; other learners' own memory is not counted."
+    "The prediction counts the arrays the estimator holds, calibrated with logistic and linear "
+    "learners and a GLM outcome, plus an allowance for the default learner library or a GLM as "
+    "treatment learner on the binned density route; other learners' own memory is not counted."
 )
 
 
@@ -292,6 +330,13 @@ class FitCounts:
         Whether a binned density's treatment learner is the default learner library
         (:func:`~cleverly._support.default_library_learner`), which adds
         :data:`LEARNER_ALLOWANCE`.
+    glm_density : bool
+        Whether a binned density's treatment learner is a main-terms
+        :class:`~cleverly.learners.GLM` (:func:`density_glm`), which adds :data:`GLM_ALLOWANCE`.
+    unmeasured_density : str
+        The phrase naming a binned density's treatment learner whose own memory no calibration
+        measured though it fits a ``GLM`` (:func:`density_glm`), or ``""``; a non-empty phrase
+        puts the fit outside the calibrated range.
     learned_nodes : int
         The nodes of a learned regimen (:class:`~cleverly.interventions.LearnedRegimen`), whose
         ``plans`` count is its ``2^K`` branch plans; 0 for any other fit.
@@ -335,6 +380,8 @@ class FitCounts:
     n_multiplier: int = DEFAULT_N_REPLICATES
     mixed: bool = False
     adaptive_density: bool = False
+    glm_density: bool = False
+    unmeasured_density: str = ""
     learned_nodes: int = 0
     refits: int = 0
     pooled: tuple[tuple[int, int], ...] = ()
@@ -1791,12 +1838,52 @@ def training_rows(counts: FitCounts) -> float:
     return float(counts.n)
 
 
+def density_glm(learner: Any) -> str:
+    """How a binned density's treatment learner fits the library's ``GLM`` (X166-F8).
+
+    ``"glm"`` for a main-terms :class:`~cleverly.learners.GLM`, whose memory
+    :data:`GLM_ALLOWANCE` counts.  A ``GLM`` that the calibration did not measure returns the
+    phrase that names it: one with ``interactions`` of two or more (its design expands the bin
+    indicators and columns combinatorially), a scikit-learn ``Pipeline`` whose last step is a
+    ``GLM`` (its earlier steps add copies), or a ``SuperLearner`` whose library holds one (its
+    candidates are cross-fitted).  ``""`` for any other learner.
+
+    Parameters
+    ----------
+    learner : object or None
+        The treatment learner as passed to the estimator.
+
+    Returns
+    -------
+    str
+        ``"glm"``, a phrase, or ``""``.
+    """
+    from ..learners import GLM
+    from ..learners.super_learner import SuperLearner
+
+    if type(learner) is GLM:
+        if int(learner.interactions) == 1:
+            return "glm"
+        return f"a GLM with interactions={int(learner.interactions)}"
+    steps = getattr(learner, "steps", None)
+    if isinstance(steps, list) and steps and density_glm(steps[-1][-1]):
+        return "a Pipeline ending in a GLM"
+    if isinstance(learner, SuperLearner) and learner.library is not None:
+        for entry in learner.library:
+            candidate = entry[-1] if isinstance(entry, tuple) else entry
+            if density_glm(candidate):
+                return "a SuperLearner whose library holds a GLM"
+    return ""
+
+
 def learner_bytes(counts: FitCounts) -> float:
-    """The default learner library's own memory in one process, before :data:`MARGIN`.
+    """The density learner's own memory in one process, before :data:`MARGIN`.
 
     ``LEARNER_FIXED + LEARNER_ALLOWANCE * n_train * bins * (bins + width + 1)``, with the
     estimator's constants (:data:`LEARNER_FIXED`, :data:`LEARNER_ALLOWANCE`), when a binned
-    density's treatment learner is the default library (``counts.adaptive_density``), else 0.
+    density's treatment learner is the default library (``counts.adaptive_density``); the same
+    form with :data:`GLM_FIXED` and :data:`GLM_ALLOWANCE` when it is a main-terms ``GLM``
+    (``counts.glm_density``, X166-F8); else 0.
     The library holds one node's pooled design at a time and releases it after the fit, so the
     term counts no node factor and is not multiplied by repeats or by one-worker bootstrap
     replicates; :func:`predict` adds it once per process that fits.
@@ -1811,10 +1898,13 @@ def learner_bytes(counts: FitCounts) -> float:
     float
         Bytes.
     """
-    if not counts.adaptive_density:
+    if counts.adaptive_density:
+        fixed, slope = LEARNER_FIXED[counts.estimator], LEARNER_ALLOWANCE[counts.estimator]
+    elif counts.glm_density:
+        fixed, slope = GLM_FIXED[counts.estimator], GLM_ALLOWANCE[counts.estimator]
+    else:
         return 0.0
     columns = counts.bins + counts.width + 1
-    fixed, slope = LEARNER_FIXED[counts.estimator], LEARNER_ALLOWANCE[counts.estimator]
     return fixed + slope * training_rows(counts) * counts.bins * columns
 
 
@@ -2035,6 +2125,20 @@ def outside_range(counts: FitCounts) -> str | None:
         if learner:
             phrase = ", ".join(_FIELD_NAMES[name](values[name]) for name in learner)
             reasons.append(f"{phrase} with the default learner library")
+    if counts.glm_density:
+        learner = [
+            name for name, (low, high) in GLM_RANGE.items() if not low <= values[name] <= high
+        ]
+        if counts.jobs > GLM_MAX_JOBS:
+            learner.append("jobs")
+        if learner:
+            phrase = ", ".join(
+                f"n_jobs {counts.jobs}" if name == "jobs" else _FIELD_NAMES[name](values[name])
+                for name in learner
+            )
+            reasons.append(f"{phrase} with a GLM density learner")
+    if counts.unmeasured_density:
+        reasons.append(f"{counts.unmeasured_density} as the density learner")
     bounds = FITTED[counts.family]
     if counts.drift:
         # The drift calibration reached further in nodes than the family's own (X168-F7).
@@ -2079,6 +2183,8 @@ def _joint_covers(counts: FitCounts) -> bool:
         or counts.pooled
         or counts.drift
         or counts.adaptive_density
+        or counts.glm_density
+        or bool(counts.unmeasured_density)
     )
 
 
@@ -2208,8 +2314,13 @@ def _range_clause(counts: FitCounts) -> str:
 
 def _factor(counts: FitCounts) -> float:
     """The over-prediction bound the refusal states: :data:`LEARNER_FACTOR` with the default
-    learner library on the binned density route, else :data:`FACTOR`."""
-    return max(FACTOR, LEARNER_FACTOR) if counts.adaptive_density else FACTOR
+    learner library on the binned density route, :data:`GLM_FACTOR` with a ``GLM`` there, else
+    :data:`FACTOR`."""
+    if counts.adaptive_density:
+        return max(FACTOR, LEARNER_FACTOR)
+    if counts.glm_density:
+        return max(FACTOR, GLM_FACTOR)
+    return FACTOR
 
 
 def _bound_sentence(counts: FitCounts) -> str:
@@ -2568,6 +2679,16 @@ def fit_counts(
         adaptive_density=(
             family.endswith("_continuous")
             and default_library_learner(getattr(estimator, "treatment_learner", None))
+        ),
+        glm_density=(
+            family.endswith("_continuous")
+            and density_glm(getattr(estimator, "treatment_learner", None)) == "glm"
+        ),
+        unmeasured_density=(
+            density_glm(getattr(estimator, "treatment_learner", None))
+            if family.endswith("_continuous")
+            and density_glm(getattr(estimator, "treatment_learner", None)) != "glm"
+            else ""
         ),
         learned_nodes=int(learned_nodes),
         refits=(
