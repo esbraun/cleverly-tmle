@@ -1400,3 +1400,65 @@ class TestTheWitnessHasTeeth:
         monkeypatch.setattr(ov, "plugin_mechanism_term", estimated)
         _fails(_exact_deviations(W9), M12_EXACT_FLOOR)
         _passes(_exact_deviations(W1), ATOL)
+
+    @pytest.mark.parametrize("cross_fit", [False, True], ids=["in-sample", "cross-fitted"])
+    def test_a_theta_edited_after_the_stacks_reaches_the_engine(self, cross_fit: bool) -> None:
+        """X143 part 4: the engine reuses a fold's information only for the fold ``_stacks`` built.
+
+        A ``_stacks`` wrapper shifts every fold's coefficients by 0.05 and recomputes their
+        probabilities, keeping the ``train`` and ``penalty`` objects.  The engine must form
+        ``J_k`` at the edited fold, as the frozen engine forms its Jacobian from the folds it
+        receives, so the corrections agree within :data:`THETA_EDIT_RTOL`.  The control marks the
+        edited fold as the checked one, so the engine reuses the information at the old
+        coefficients; the correction then misses by more than :data:`THETA_EDIT_FLOOR`.
+        """
+        import tests.unit._plugin_stack_frozen._mechanism_stack as frozen
+        import tests.unit.test_omitted_variable_plugin_second_order as second_order
+        import tests.unit.test_plugin_stack_scale as scale
+
+        def shifted(module: Any, stale: bool) -> Any:
+            original = module._stacks
+
+            def stacks(*arguments: Any) -> Any:
+                out = original(*arguments)
+                if isinstance(out, module.MechanismRefusal):
+                    return out
+                edited = []
+                for fold in out:
+                    theta = fold.stack.theta + 0.05
+                    design = np.asarray(fold.stack.design)
+                    probabilities = module._softmax_reference(design, theta)
+                    stack = replace(fold.stack, theta=theta, probabilities=probabilities)
+                    edited.append(
+                        replace(fold, stack=stack, checked_stack=stack)
+                        if stale
+                        else replace(fold, stack=stack)
+                    )
+                return edited
+
+            return stacks
+
+        result = second_order.wiring_fit(cross_fit)
+        for estimand in ("ate", "att"):
+            corrections = {}
+            for side in ("head", "stale", "frozen"):
+                with pytest.MonkeyPatch.context() as patch:
+                    if side == "frozen":
+                        patch.setattr(frozen, "_stacks", shifted(frozen, False))
+                        patch.setattr(ov, "plugin_mechanism_term", scale.frozen_term)
+                    else:
+                        patch.setattr(ms, "_stacks", shifted(ms, side == "stale"))
+                    elements = ov.sensitivity_elements(result, estimand, nu2_estimator="plugin")
+                assert elements.limit_refusal is None
+                corrections[side] = elements.nu2_correction
+            reference = corrections["frozen"]
+            assert abs(corrections["head"] - reference) <= THETA_EDIT_RTOL * abs(reference)
+            assert abs(corrections["stale"] - reference) > THETA_EDIT_FLOOR * abs(reference)
+
+
+#: The theta-edit control's tolerance, relative to the frozen correction.  Measured 1.2e-14.
+THETA_EDIT_RTOL = 1e-9
+
+#: The floor of the theta-edit control's miss when the stale information is reused, rounded
+#: down from the smallest of the four cells (measured 3.15e-2 to 7.43e-2).
+THETA_EDIT_FLOOR = 0.03
