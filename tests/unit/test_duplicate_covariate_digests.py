@@ -10,6 +10,7 @@ import tracemalloc
 import warnings
 
 import numpy as np
+import pytest
 
 from cleverly.data import validate
 from cleverly.data.validate import check_covariates
@@ -49,11 +50,14 @@ def test_a_constant_duplicate_is_dropped_as_a_constant() -> None:
     assert twins == {}  # a constant carries nothing, so it has no twin
 
 
-def test_stored_covariates_do_not_follow_the_callers_array() -> None:
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_stored_covariates_do_not_follow_the_callers_array(order: str) -> None:
     from cleverly.data import CausalData
 
     rng = np.random.default_rng(9)
-    covariates = rng.normal(size=(200, 3))
+    # A Fortran-ordered float array is the layout ``check_covariates`` keeps without a copy
+    # when it owns the array (X136 B1); a caller's array must still be copied.
+    covariates = np.asarray(rng.normal(size=(200, 3)), order=order)
     data = CausalData.from_arrays(
         outcome=rng.binomial(1, 0.5, 200).astype(float),
         treatment=rng.binomial(1, 0.5, 200).astype(float),

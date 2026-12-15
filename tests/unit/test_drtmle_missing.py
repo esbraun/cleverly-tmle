@@ -838,11 +838,12 @@ _PRE_F4_REPLICATE_0 = {
 }
 
 
+@pytest.mark.usefixtures("without_arm_leverage")
 def test_two_arm_missing_drtmle_matches_the_pre_f4_fit() -> None:
     """At two arms the shipped binary route runs unchanged: one shared tilt of ``g_1``.
 
     Two pins. The literal pin compares the registered study's replicate 0 with its pre-F4
-    values. The structural pin checks the route: the targeted treatment mechanism is the
+    values, which predate the arm leverage correction (X151-F5), so the fit runs without it. The structural pin checks the route: the targeted treatment mechanism is the
     ``(n,)`` upper-arm vector of one two-parameter tilt, where the armwise route would
     return ``(n, 2)``.
     """

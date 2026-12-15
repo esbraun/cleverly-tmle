@@ -40,10 +40,16 @@ from tests.unit.test_outcome_adaptive_per_arm import binary_frame
 
 SUPPORTED = Support(label="supported", reason="", evidence=(), row=None, limits=())
 
+#: 40 clusters of 20 rows: an in-sample clustered binary fit on the normal reference, which no
+#: registered row covers because its clusters exceed the 18 rows T12 measured (large_clusters).
+#: Clusters of 18 rows or fewer at 40 clusters match T12 and read supported.
+CLUSTER_SIZE = 20
+N_CLUSTERED = 40 * CLUSTER_SIZE
+
 
 def clustered_fit(estimands: tuple[str, ...] = ("ey1", "ey0", "ate")) -> Any:
-    """A clustered binary fit, which no registered row covers."""
-    frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
+    """A clustered binary fit with clusters past T12's sizes, which no registered row covers."""
+    frame = make_clustered(n=N_CLUSTERED, cluster_size=CLUSTER_SIZE, seed=5, family="binomial")[0]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -62,8 +68,12 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 
 
 @pytest.fixture
-def always_supported(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The mutation: every estimate and bootstrap summary reads as supported."""
+def always_supported(monkeypatch: pytest.MonkeyPatch, without_sparse_arm_label: None) -> None:
+    """The mutation: every estimate and bootstrap summary reads as supported.
+
+    The sparse-arm label (X151-F5) would keep these small clustered fits experimental through
+    their inference status, so the mutation also sets the arm support floors to zero.
+    """
     for module in (influence_module, results_module):
         monkeypatch.setattr(module, "support_for", lambda *args, **kwargs: SUPPORTED)
 
@@ -101,7 +111,9 @@ class TestEValue:
 class TestRankExposures:
     @staticmethod
     def ranking() -> Any:
-        frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
+        frame = make_clustered(n=N_CLUSTERED, cluster_size=CLUSTER_SIZE, seed=5, family="binomial")[
+            0
+        ]
         frame["B"] = (frame["W1"] > 0).astype(int) if "W1" in frame else frame["A"]
         covariates = [c for c in frame.columns if c.startswith("W")][:2]
         with warnings.catch_warnings():
@@ -130,6 +142,7 @@ class TestAssessmentItem:
         reason = clustered["ate"].support.reason
         assert f"experimental: {reason}" in item.detail
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_supported_fit_adds_no_clause(self) -> None:
         frame = make_binary_outcome(n=300, seed=2)[0]
         result = (
@@ -140,12 +153,16 @@ class TestAssessmentItem:
         item = nuisance_item(result)
         assert "experimental" not in item.detail
 
-    def test_a_label_dropped_at_the_estimate_fails(self, clustered: Any) -> None:
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    def test_a_label_dropped_at_the_estimate_fails(self) -> None:
+        # A fit of its own: under the sparse-arm label (X151-F5) the inference status would
+        # still name the experimental reason after the support is stripped.
+        fit = clustered_fit()
         stripped = replace(
-            clustered,
+            fit,
             estimates={
                 name: replace(estimate, support=SUPPORTED)
-                for name, estimate in clustered.estimates.items()
+                for name, estimate in fit.estimates.items()
             },
         )
         item = nuisance_item(stripped)
@@ -156,7 +173,7 @@ class TestCoverageStudy:
     @staticmethod
     def study() -> Any:
         def dgp(n: int, seed: int) -> Any:
-            frame = make_clustered(n=n, cluster_size=4, seed=seed, family="binomial")[0]
+            frame = make_clustered(n=n, cluster_size=CLUSTER_SIZE, seed=seed, family="binomial")[0]
             return frame, {"ate": 0.0}
 
         with warnings.catch_warnings():
@@ -164,7 +181,7 @@ class TestCoverageStudy:
             return CoverageStudy(
                 dgp=dgp,
                 estimator=lambda: TMLE(**linear_in_sample(estimands=("ate",))),
-                n=160,
+                n=N_CLUSTERED,
                 n_replicates=2,
                 fit_kwargs={"outcome": "Y", "treatment": "A", "id": "cluster"},
                 seed=1,
@@ -222,6 +239,7 @@ class TestBootstrapAndBand:
         with pytest.raises(AssertionError):
             self.check(self.weighted())
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_band_inherits_its_estimates_support(self) -> None:
         result = self.weighted()
         assert result.simultaneous.support == combine_support(
@@ -252,6 +270,7 @@ class TestPositivitySweep:
             self.check(clustered)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestCTMLEOutcomeAdaptive:
     @staticmethod
     def fit() -> Any:

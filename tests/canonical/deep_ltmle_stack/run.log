@@ -1,0 +1,21 @@
+=== deep-ltmle-stack declared run
+command: /home/user/sd-venv/bin/python tests/canonical/deep_ltmle_stack/regenerate.py --output /home/user/sd-merge-out --jobs 4
+commit: 336ce617d3909e755b963bc64b66fa67dee3cdc9; upstream 336ce617d3909e755b963bc64b66fa67dee3cdc9
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 142, sha256 191a8c7c7aa55da1bbdb6dbdb17fd181cd1c1a60629d746753e79e4b3ce7ace6
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-05T16:48:44+00:00
+finished: 2026-12-05T16:51:05+00:00
+wall seconds: 140.8
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 5ffcd686cd0604088d22d0f4e250ca46f9c60fff57563b68b41d01053ec73f1a
+sha256 performance-tests.csv: 589bae52e41e36e2cf176a0beece2c93fc94a71de5993443902b9412ea978d4f
+sha256 properties.csv: 92b3a25fe25889979db8848eb2108c8b60b6b94e88f740ae76e20d17557152bd
+sha256 property-replicates.parquet: b7a016604268f66f595b4ae9626026b9a721d836ec6d4c78de6ae89ac84c6472
+sha256 replicates.parquet: ccbb616eddd7edd9a4034dc7275c44ced20f7b4ca49057a6dba736ec0625562a
+sha256 summary.csv: abd4494f62d3cd65d0e725856671e6efdc54118aec6986d17dd23ebf728d8f72
+

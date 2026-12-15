@@ -126,15 +126,14 @@ def test_m2_the_survival_of_the_previous_node_breaks_the_influence_curve(
     monkeypatch: pytest.MonkeyPatch, targeting: str
 ) -> None:
     """The clever covariate divides by S(k-1) in place of S(k)."""
-    original = HazardState.__post_init__
+    original = hazard_module._state_arrays
 
-    def lagged(self: HazardState) -> None:
-        original(self)
-        survival = self.survival
+    def lagged(*args: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        hazards, survival, incidence = original(*args)
         before = np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
-        object.__setattr__(self, "survival", before)
+        return hazards, before, incidence
 
-    monkeypatch.setattr(HazardState, "__post_init__", lagged)
+    monkeypatch.setattr(hazard_module, "_state_arrays", lagged)
     result = _fit(ONE, targeting)
     assert _miss(ONE, result) > BROKEN
     saturated = _fit(ONE, targeting, learner=CellMeans())

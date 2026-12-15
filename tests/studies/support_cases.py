@@ -172,7 +172,9 @@ def capture(run: Callable[[], Any]) -> Observed:
     point = importlib.import_module("cleverly.estimators.tmle")
 
     def at_longitudinal(estimator: Any, data: Any, **settings: Any) -> None:
+        # The plans feed the policy-map condition, which the key does not read.
         settings.pop("source", None)
+        settings.pop("plans", None)
         raise _Reached(Observed(*longitudinal_key(estimator, data, **settings)))
 
     def at_structural(estimator: Any, data: Any, **settings: Any) -> None:
@@ -500,7 +502,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T03.binary",
             "fold-targeted-cvtmle",
-            "fold_evaluated_leg",
+            "binary",
             _ST + "fold_targeted_cvtmle.py:181",
             _tmle(cross_fit=True, n_folds=2, cv_evaluation=True),
             {"y": "binary"},
@@ -607,7 +609,7 @@ def _t_cases() -> tuple[RowCase, ...]:
                 "few_cluster_reference",
                 _ST + "clustered_few_cluster_properties.py:196",
                 _tmle(**settings),
-                {"clusters": 20, "n": 400},
+                {"clusters": 20, "n": 200},
                 ("ate",),
             )
         )
@@ -647,7 +649,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.logit_binary",
             "canonical-stratified-incremental-msm",
-            "stratified_l1_logit",
+            "interval_calibration/logit",
             _ST + "stratified_incremental_msm_properties.py:314",
             _msm(cross_fit=False),
             {"strata": True},
@@ -657,7 +659,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.dose_logit",
             "canonical-stratified-incremental-msm",
-            "stratified_l2_logit",
+            "double_robustness/continuous_logit",
             _ST + "stratified_incremental_msm_properties.py:364",
             _msm(cross_fit=False, density_bins=5),
             {"strata": True, "dose": True},
@@ -668,7 +670,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.dose_identity",
             "canonical-stratified-incremental-msm",
-            "stratified_l2_identity",
+            "double_robustness/continuous_identity",
             _ST + "stratified_incremental_msm_properties.py:364",
             _msm(cross_fit=False, density_bins=5),
             {"strata": True, "dose": True, "y": "continuous"},
@@ -679,7 +681,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.natural_course",
             "canonical-stratified-incremental-msm",
-            "stratified_natural_course",
+            "interval_calibration/natural",
             _ST + "stratified_incremental_msm_properties.py:337",
             _tmle(cross_fit=True, n_folds=5, estimands=("ey_obs",)),
             {"strata": True, "delta": True},
@@ -904,7 +906,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             "clustered",
             "binary_mar_attributable_clustered",
             {},
-            {"delta": True, "clusters": 100, "n": 1000},
+            {"delta": True, "clusters": 100, "n": 2000},
             ("ey_obs", "ey0", "par", "paf"),
         ),
     ):
@@ -956,7 +958,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T31.incremental",
             "known-treatment-mechanism",
-            "known_g__incremental",
+            "ey_ipsi__known_g__incremental",
             _ST + "canonical_known_mechanism.py:303",
             _tmle(cross_fit=False, incremental=[Incremental(2.0)]),
             {"known": True},
@@ -966,7 +968,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T32",
             "known-treatment-mechanism",
-            "known_g__cvtmle",
+            "ate__known_g__q_wrong__cv",
             _ST + "canonical_known_mechanism.py:303",
             _tmle(cross_fit=True, n_folds=5),
             {"known": True},
@@ -1422,7 +1424,7 @@ def _c_cases() -> tuple[RowCase, ...]:
     ):
         add(_case(row, "ctmle-derivative", cell, where, derived(**options), data, names))
     parametric = "canonical_ctmle_oat_per_arm_parametric"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:681"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:689"
     for row, cell, data in (
         ("C11.binary", "binary_active__ate__corrected", {}),
         ("C11.bounded", "bounded_outcome__ate__corrected", {"y": "bounded"}),
@@ -1442,7 +1444,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     crossfit = "canonical_ctmle_oat_per_arm_parametric_crossfit"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:625"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:634"
     for row, cell, repeats, names in (
         ("C11.stacked", "crossfit_1500__ate__corrected", 1, ("ey0", "ey1", "ate", "rr", "or")),
         ("C11.repeated", "repeats__ate__corrected", 3, ATE),
@@ -1461,7 +1463,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     extensions = "canonical_ctmle_oat_per_arm_parametric_extensions"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:895"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:906"
     # The configurations of X58b2. A case needs no reference arm: the key reads structure only,
     # and the generator labels the arms by number.
     for row, cell, fit, data, names in (
@@ -2862,7 +2864,7 @@ def _learned_regimen_cases() -> tuple[RowCase, ...]:
             lambda study, frame: study.fit(frame, "declared", 0),
         ),
         _observed(
-            "G66",
+            "G47.three_node",
             "learned-regimen-ltmle-three-node",
             "three_node",
             "_learned_regimen_k3_law.py:532",
@@ -2871,7 +2873,7 @@ def _learned_regimen_cases() -> tuple[RowCase, ...]:
             lambda study, frame: study.fit(frame, "declared", 0),
         ),
         _observed(
-            "G66",
+            "G47.three_node",
             "learned-regimen-ltmle-three-node-adaptive",
             "adaptive_three_node",
             "_learned_regimen_k3_law.py:532",
@@ -3892,7 +3894,9 @@ def _case_control_cases() -> tuple[RowCase, ...]:
             f"case_control_{design}_ate",
             f"{module}.py:290",
             module,
-            lambda law: law.draw(design, 300, 0),
+            # 600 cases: at 300 design II's matched sets weigh to fewer than 40 effective
+            # clusters (X151-F1), and the fit keys on the few-cluster t tier.
+            lambda law: law.draw(design, 600, 0),
             lambda law, frame: law.fit("case_control", design, frame, 0),
         )
 
@@ -4083,6 +4087,50 @@ def _riesz_smooth_fit(study: Any, frame: pd.DataFrame) -> Any:
     )
 
 
+def _deep_ltmle_stack_cases() -> tuple[RowCase, ...]:
+    """The case of ``deep-ltmle-stack`` (X94 part D): ``G68``.
+
+    It runs the study's own ``JS`` arm, the stacked joint initial, on a draw of its law up to
+    the classifier.
+    """
+    module = "deep_ltmle_stack"
+    return (
+        _observed(
+            "G68",
+            "deep-ltmle-stack",
+            "risk_always_t5__stacked_initial",
+            f"{module}.py:401",
+            module,
+            lambda study: study.draw_from_seed(study.SCENARIO, 400, 0)[0],
+            lambda study, frame: study.fit_arm("JS", frame, 0),
+        ),
+    )
+
+
+def _clustered_in_sample_cases() -> tuple[RowCase, ...]:
+    """The case of ``clustered-in-sample-tmle`` (X182-F8): ``T12``.
+
+    It runs the study's own fit, all five estimands, on a draw of 56 clusters of the primary
+    law. Since X151-F1 the key reads the effective cluster count, the fewest in an arm, and the
+    study's 40 drawn clusters weigh to about 32 there, the few-cluster t tier. 56 clusters
+    weigh to 44, past the 40-cluster threshold where the interval takes the normal reference.
+    The record measured that reference at 40 drawn clusters, fewer effective ones than any fit
+    the row covers. Its rerun at the F1 count is an X151 post-release item.
+    """
+    module = "clustered_in_sample_tmle"
+    return (
+        _observed(
+            "T12",
+            "clustered-in-sample-tmle",
+            "few_cluster_reference",
+            f"{module}.py:324",
+            module,
+            lambda study: study.draw(study.PRIMARY_LAW, 56, 0),
+            lambda study, frame: study.fit_result(frame),
+        ),
+    )
+
+
 def _riesz_cases() -> tuple[RowCase, ...]:
     """The Riesz rows ``RZ01`` to ``RZ05`` (R1 plan 6.4).
 
@@ -4217,4 +4265,6 @@ CASES: tuple[RowCase, ...] = (
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
     *_riesz_cases(),
+    *_deep_ltmle_stack_cases(),
+    *_clustered_in_sample_cases(),
 )

@@ -50,6 +50,7 @@ import joblib
 
 from .._saved_version import warn_on_version_mismatch
 from .._version import __version__
+from ..exceptions import CapabilityError
 from ..learners._keeping import load_kept
 
 __all__ = ["dumps", "load", "loads", "save"]
@@ -59,7 +60,14 @@ _FORMAT = "cleverly.result"
 _GZIP_MAGIC = b"\x1f\x8b"
 
 
-def _check_result(result: Any, *, operation: str) -> None:
+def _saved_result_classes() -> tuple[type, ...]:
+    """The fitted result classes :func:`dumps` and ``save()`` write.
+
+    Returns
+    -------
+    tuple of type
+        Every class a saved artifact may hold.
+    """
     from ..effect_curves import EffectCurveResult
     from ..longitudinal import (
         BlipProjectionResult,
@@ -73,7 +81,7 @@ def _check_result(result: Any, *, operation: str) -> None:
     from .dose_response import DoseResponseResult
     from .mediation import MediationResult
 
-    fitted = (
+    return (
         TMLEResult,
         LongitudinalResult,
         StructuralNestedMeanResult,
@@ -85,14 +93,32 @@ def _check_result(result: Any, *, operation: str) -> None:
         ContinuousLongitudinalResult,
         MediationResult,
     )
+
+
+def _check_result(result: Any, *, operation: str) -> None:
+    fitted = _saved_result_classes()
     if not isinstance(result, fitted):
         raise TypeError(f"{operation} expects a fitted causal result; got {type(result).__name__}")
+
+
+def _keeps_learners(result: Any) -> bool:
+    """Whether ``result`` holds fitted learners, in any draw of a repeated fit.
+
+    A repeated structural fit refuses ``fitted_learners``, whose learners belong to its
+    draws, so its draws are read instead.
+    """
+    try:
+        return bool(getattr(result, "fitted_learners", None))
+    except CapabilityError:
+        return any(
+            getattr(repeat, "fitted_learners", None) for repeat in getattr(result, "repeats", ())
+        )
 
 
 def _write(result: Any, destination: IO[bytes]) -> None:
     """Stream the version header and then ``result`` into one gzip stream."""
     header: dict[str, Any] = {"format": _FORMAT, "cleverly_version": __version__}
-    if getattr(result, "fitted_learners", None):
+    if _keeps_learners(result):
         # Only a result that keeps its learners writes the key, so a default artifact's
         # header is unchanged; a failed load reads it to say what needs the module.
         header["fitted_learners"] = True

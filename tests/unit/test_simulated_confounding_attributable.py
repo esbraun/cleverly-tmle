@@ -23,6 +23,7 @@ from cleverly.sensitivity._simulated_confounding_request import (
 )
 from cleverly.targets import TARGETS
 from cleverly.targets.base import parameter_name, stratum_alias
+from tests.unit._cache_answers import cache_lookups, from_cache, same_answer
 from tests.unit._confounding_support import (
     alias_for as _alias,
 )
@@ -158,13 +159,18 @@ def test_negative_fraction_uses_identity_movement_and_repeat_aggregation() -> No
     assert abs(surface.cells[-1].estimate - manual.repeats[0].psi[alias]) > 1e-3
     assert surface.cells[-1].displacement == manual[alias].psi - result[alias].psi
     assert surface.n_repeats == 3
-    assert result.sensitivity.simulated_confounding(**kwargs) is surface
+    assert same_answer(
+        from_cache(result, lambda: result.sensitivity.simulated_confounding(**kwargs)), surface
+    )
     restored = loads(dumps(result))
     assert restored.sensitivity.simulated_confounding(**kwargs) == surface
-    battery = result.assess(include_refits=True, arguments={"simulated_confounding": kwargs})
+    with cache_lookups(result) as seen:
+        battery = result.assess(include_refits=True, arguments={"simulated_confounding": kwargs})
+    # The battery reads the filed surface rather than drawing it again.
+    assert [hit for operation, hit in seen if "simulated_confounding" in operation] == [True]
     item = battery.sensitivity["simulated_confounding"]
     assert item.status is AssessmentStatus.COMPLETED
-    assert item._report is surface
+    assert same_answer(item._report, surface)
 
 
 def test_zero_observed_risk_retains_a_failed_fraction_cell() -> None:

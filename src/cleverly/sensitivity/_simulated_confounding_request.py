@@ -687,9 +687,14 @@ def _validate_binary_parameter_state(
     if type(typed_estimand) is ControlledDirectEffect:
         # A controlled direct effect wraps one arm contrast at a declared intermediate
         # level.  The level must agree across the declaration, the functional, and the fit.
-        if not (
-            typed_estimand.intermediate == functional.intermediate == result.intermediate_value
-        ):
+        # The estimand names a value of the intermediate column; the functional and the fit
+        # hold its 0/1 code, so the declaration is compared through the data's level map.
+        declared = (
+            result.data.intermediate_code(typed_estimand.intermediate)
+            if result.data.has_intermediate
+            else typed_estimand.intermediate
+        )
+        if not (declared == functional.intermediate == result.intermediate_value):
             raise CapabilityError(
                 "simulated_confounding found inconsistent controlled-direct-effect metadata: "
                 f"the estimand fixes the intermediate at {typed_estimand.intermediate!r}, the "
@@ -1097,9 +1102,20 @@ def _calibration_names(data: Any, benchmark_covariates: Any) -> tuple[str, ...]:
     if len(set(names)) != len(names):
         raise ValueError("benchmark_covariates contains duplicates")
     categorical = _categorical_names(data)
+    # A categorical copy is dropped indicator by indicator: key the pair by the caller's names.
+    sources = data.covariate_sources
+    twins = {
+        sources.get(copy, copy): sources.get(twin, twin) for copy, twin in data.duplicate_covariates
+    }
     for name in names:
         if not isinstance(name, str):
             raise TypeError("benchmark_covariates must contain only column names")
+        twin = twins.get(name)
+        if twin is not None:
+            raise ValueError(
+                f"benchmark covariate {name!r} was dropped at ingestion as an exact copy of "
+                f"{twin!r}; name {twin!r}, which carries the same values"
+            )
         if name not in categorical and name not in data.covariate_names:
             raise ValueError(
                 f"benchmark covariate {name!r} is unavailable; adjustment covariates are "

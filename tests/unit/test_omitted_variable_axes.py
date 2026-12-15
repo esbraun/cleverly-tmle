@@ -756,23 +756,28 @@ class TestTheProjectionAxis:
         """``Indicators(V, intercept=False)`` loads one column per row, so it admits
         ``target_weights=True``. The weighted form solves the same score equations along
         another submodel, so the estimates and ``sigma^2`` agree to second order. The bound
-        reads the same representer, so ``nu^2`` and its curve are equal.
+        reads the same representer, so ``nu^2`` and its curve are equal.  Both fits use the
+        law's own mechanisms, at which the two submodels' estimates agree to rounding.
         """
-        plain = projection_fit(_indicators(intercept=False), covariates=("W", "V"))
+        plain = projection_fit(_indicators(intercept=False), covariates=("W", "V"), oracle=True)
         weighted = projection_fit(
-            _indicators(intercept=False), covariates=("W", "V"), target_weights=True
+            _indicators(intercept=False), covariates=("W", "V"), target_weights=True, oracle=True
         )
         assert set(plain.estimates) == set(weighted.estimates)
         for name in plain.estimates:
             assert weighted.estimates[name].psi == pytest.approx(
-                plain.estimates[name].psi, abs=1e-3
+                plain.estimates[name].psi, abs=1e-10
             )
             mine = ov.sensitivity_elements(weighted, name)
             theirs = ov.sensitivity_elements(plain, name)
             assert mine.nu2 == pytest.approx(theirs.nu2, rel=1e-12), name
             assert mine.psi_nu2 is not None and theirs.psi_nu2 is not None
             np.testing.assert_allclose(mine.psi_nu2, theirs.psi_nu2, atol=1e-10)
-            assert mine.sigma2 == pytest.approx(theirs.sigma2, rel=1e-3), name
+            # The two forms target the outcome regression along different submodels, so
+            # sigma^2 agrees to second order only: 2.1e-3 relative on V = 0 at the law's
+            # mechanisms, as in the stratum bridge.  The 1e-3 this read before X150-F2 held
+            # only because the automatic bound had truncated every propensity to one half.
+            assert mine.sigma2 == pytest.approx(theirs.sigma2, rel=3e-3), name
 
     def test_target_weights_refuses_on_an_overlapping_basis(self) -> None:
         """A ``Linear`` basis loads both columns on every row, which the weighted form refuses."""

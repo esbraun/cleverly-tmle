@@ -252,6 +252,15 @@ def _read_statistics(
         if statistic is not None and not (isinstance(statistic, float) and math.isnan(statistic)):
             label = _label(str(record["statistic_name"]))
             expected.append((test.name, label, float(statistic), record["statistic_pvalue"]))
+        if test.empirical_pvalue is not None:
+            expected.append(
+                (
+                    test.name,
+                    _label("original estimate"),
+                    float(test.original),
+                    test.empirical_pvalue,
+                )
+            )
         expected.extend(
             (test.name, _label(name), float(value), None) for name, value in test.extras
         )

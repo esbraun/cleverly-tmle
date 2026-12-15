@@ -1,0 +1,11 @@
+{
+  "statuses": [
+    "crash",
+    "data_error",
+    "no_estimate"
+  ],
+  "gated_from": 5,
+  "worst_share": 0.005649717514124294,
+  "bound": 0.01,
+  "within_bound": true
+}

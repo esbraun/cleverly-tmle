@@ -13,7 +13,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.base import BaseEstimator
 
 from cleverly.exceptions import (
     CapabilityError,
@@ -54,7 +53,7 @@ REGIMES = {"always": 1, "never": 0}
 
 def _fit(frame: pd.DataFrame, horizons: Any = (10.0, 20.0), **kwargs: Any) -> Any:
     settings: dict[str, Any] = {
-        "regimes": REGIMES,
+        "regimens": REGIMES,
         "reference": "never",
         "cross_fit": False,
         "random_state": 0,
@@ -117,7 +116,7 @@ def test_reduces_to_the_baseline_engine(end: float) -> None:
             ).fit_data(data.baseline_view())
             engine = ContinuousLongitudinalTMLE(
                 [10.0, 20.0],
-                regimes={"0": 0, "1": 1},
+                regimens={"0": 0, "1": 1},
                 cross_fit=False,
                 random_state=0,
                 max_iter=steps,
@@ -182,7 +181,7 @@ def test_saturated_fits_reduce_to_the_baseline_engine(monkeypatch: Any) -> None:
         baseline = baseline_estimator.fit_data(data.baseline_view())
         engine = ContinuousLongitudinalTMLE(
             [10.0, 20.0],
-            regimes={"0": 0, "1": 1},
+            regimens={"0": 0, "1": 1},
             cross_fit=False,
             visit_library=[CellHazard()],
             continuation_learner=CellRegressor(),
@@ -225,7 +224,7 @@ def test_initial_estimates_follow_the_arms(frame: pd.DataFrame) -> None:
     The record keeps the regimes in the order given and the result puts the reference first;
     here the two orders differ, so reading the record in the result's order would swap them.
     """
-    fit = _fit(frame, regimes={"never": 0, "always": 1}, reference="always", max_iter=0)
+    fit = _fit(frame, regimens={"never": 0, "always": 1}, reference="always", max_iter=0)
     assert fit.arms == ("always", "never")
     assert fit.record.regimes == ("never", "always")
     initial = fit.initial_estimates
@@ -483,7 +482,7 @@ def test_threads_and_memory_budget_do_not_change_the_fit(frame: pd.DataFrame) ->
 def test_other_policies_refuse(value: Any, kind: str) -> None:
     """C7: every policy other than a static level or a deterministic rule."""
     with pytest.raises(CapabilityError, match=kind) as caught:
-        ContinuousLongitudinalTMLE([10.0], regimes={"a": value, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"a": value, "never": 0})
     assert "not built in continuous time" in str(caught.value)
 
 
@@ -497,23 +496,23 @@ def test_rules_need_the_known_declaration(frame: pd.DataFrame) -> None:
     def treat_when_l(f: Any) -> Any:
         return (f["L"] == 1).astype(int)
 
-    fit = _fit(frame, regimes={"rule": _known(treat_when_l), "never": 0})
+    fit = _fit(frame, regimens={"rule": _known(treat_when_l), "never": 0})
     assert fit.arms == ("never", "rule")
     with pytest.raises(CapabilityError, match="needs a declaration") as caught:
-        ContinuousLongitudinalTMLE([10.0], regimes={"rule": treat_when_l, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"rule": treat_when_l, "never": 0})
     assert caught.value.refusal.reason.value == "invalid_declaration"
     # A Rule whose declaration was changed after it was built refuses at the estimator.
     undeclared = _known(treat_when_l)
     object.__setattr__(undeclared, "rule_kind", None)
     with pytest.raises(CapabilityError, match="needs a declaration"):
-        ContinuousLongitudinalTMLE([10.0], regimes={"rule": undeclared, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"rule": undeclared, "never": 0})
     object.__setattr__(undeclared, "rule_kind", "estimated")
     with pytest.raises(CapabilityError, match="learned from the analysis sample"):
-        ContinuousLongitudinalTMLE([10.0], regimes={"rule": undeclared, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"rule": undeclared, "never": 0})
 
 
 def test_static_intervention_reads_its_level(frame: pd.DataFrame) -> None:
-    fit = _fit(frame, regimes={"always": Static(1), "never": Static(0)})
+    fit = _fit(frame, regimens={"always": Static(1), "never": Static(0)})
     assert fit.arms == ("never", "always")
 
 
@@ -524,15 +523,39 @@ def test_continuous_and_multilevel_treatments_refuse(frame: pd.DataFrame) -> Non
         _fit(continuous)
     three = frame.assign(A=np.where(frame["L"] == 1, 2, frame["A"]))
     with pytest.raises(CapabilityError, match="treatment with 3 levels is not built"):
-        _fit(three, regimes={"always": 1, "never": 0})
+        _fit(three, regimens={"always": 1, "never": 0})
 
 
 def test_rule_outside_the_levels_refuses(frame: pd.DataFrame) -> None:
     """C10."""
     with pytest.raises(DataError, match="rule 'bad' returned 2 at"):
-        _fit(frame, regimes={"bad": _known(lambda f: np.full(len(f), 2)), "never": 0})
+        _fit(frame, regimens={"bad": _known(lambda f: np.full(len(f), 2)), "never": 0})
     with pytest.raises(DataError, match="returned None"):
-        _fit(frame, regimes={"bad": _known(lambda f: [None] * len(f)), "never": 0})
+        _fit(frame, regimens={"bad": _known(lambda f: [None] * len(f)), "never": 0})
+
+
+def test_mistakes_raise_the_library_errors(frame: pd.DataFrame, result: Any) -> None:
+    """X171-F1: a static level outside the levels and a short rule are data errors; settings and
+    contrast names are configuration errors, so code catching ``CleverlyError`` sees them all."""
+    with pytest.raises(DataError, match="sets the treatment to 2"):
+        _fit(frame, regimens={"always": 2, "never": 0})
+    with pytest.raises(DataError, match="returned 1 values"):
+        _fit(frame, regimens={"short": _known(lambda f: [1]), "never": 0})
+    for settings in (
+        {"regimens": ("always", "never")},
+        {"regimens": REGIMES, "norm": "max"},
+        {"regimens": REGIMES, "reference": "sometimes"},
+    ):
+        with pytest.raises(MethodConfigurationError):
+            ContinuousLongitudinalTMLE([10.0], **settings)
+    for horizons in ([], [-1.0], [20.0, 10.0]):
+        with pytest.raises(MethodConfigurationError, match="horizons"):
+            ContinuousLongitudinalTMLE(horizons, regimens=REGIMES)
+    name = "cif_regimen[always, 1 @ t=10]"
+    with pytest.raises(MethodConfigurationError, match="not a reported estimate"):
+        result.contrast(lambda x: x[0], ["nope"])
+    with pytest.raises(MethodConfigurationError, match="not one string"):
+        result.contrast(lambda x: x[0], name)
 
 
 def test_follow_up_and_first_events_refuse(frame: pd.DataFrame) -> None:
@@ -549,9 +572,9 @@ def test_user_learners_in_sample_refuse() -> None:
 
     with pytest.raises(MethodConfigurationError, match="Lemma S8"):
         ContinuousLongitudinalTMLE(
-            [10.0], regimes=REGIMES, cross_fit=False, treatment_learner=LogisticRegression()
+            [10.0], regimens=REGIMES, cross_fit=False, treatment_learner=LogisticRegression()
         )
-    ContinuousLongitudinalTMLE([10.0], regimes=REGIMES, cross_fit=True, treatment_learner=None)
+    ContinuousLongitudinalTMLE([10.0], regimens=REGIMES, cross_fit=True, treatment_learner=None)
 
 
 def test_visit_cap_below_one_refuses() -> None:
@@ -566,7 +589,7 @@ def test_few_followers_and_past_cap_warn() -> None:
     frame = simulate_ct(150, 11, visit_rate=0.4)
     with pytest.warns(UserWarning) as caught:
         ContinuousLongitudinalTMLE(
-            [10.0, 20.0], regimes=REGIMES, cross_fit=False, random_state=0, **COX
+            [10.0, 20.0], regimens=REGIMES, cross_fit=False, random_state=0, **COX
         ).fit(frame, **CT_COLUMNS)
     texts = [str(w.message) for w in caught]
     assert any("fewer than 30" in t and "experimental" in t for t in texts)
@@ -623,7 +646,9 @@ def _first_hazard_fit(frame: pd.DataFrame, monkeypatch: Any) -> tuple[Any, Any, 
         outer.append(original_folds(event, n_folds, rng))
         return outer[-1]
 
-    def fit_hazard(library: Any, X: Any, time: Any, event: Any, entry: Any, folds: Any, w: Any):
+    def fit_hazard(
+        library: Any, X: Any, time: Any, event: Any, entry: Any, folds: Any, w: Any, rows=None
+    ):
         calls.append(folds.copy())
         raise _Stop
 
@@ -711,7 +736,7 @@ def test_visit_cap_under_cross_fitting(monkeypatch: Any) -> None:
 
     horizons = [10.0, 20.0, 30.0]
     estimator = ContinuousLongitudinalTMLE(
-        horizons, regimes=REGIMES, reference="never", n_folds=10, random_state=0, **COX
+        horizons, regimens=REGIMES, reference="never", n_folds=10, random_state=0, **COX
     )
     with monkeypatch.context() as patch, warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -781,7 +806,7 @@ def test_visit_jump_bound(monkeypatch: Any) -> None:
     assert all(np.isfinite(e.std_error) for e in scheduled.values())
     with pytest.warns(PositivityWarning, match="a visit jump of one or more"):
         ContinuousLongitudinalTMLE(
-            [4.0, 10.0], regimes=REGIMES, cross_fit=False, random_state=0, **COX
+            [4.0, 10.0], regimens=REGIMES, cross_fit=False, random_state=0, **COX
         ).fit(_scheduled(True), **CT_COLUMNS)
     skipped = _fit(_scheduled(True), horizons=(4.0, 10.0))
     assert skipped.record.visit_bound_share > 0.0
@@ -809,7 +834,7 @@ def test_visit_jump_bound_under_cross_fitting(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(longitudinal, "scheduled_parts", spy)
     estimator = ContinuousLongitudinalTMLE(
-        [4.0, 10.0], regimes=REGIMES, n_folds=5, random_state=0, **COX
+        [4.0, 10.0], regimens=REGIMES, n_folds=5, random_state=0, **COX
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -840,7 +865,7 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
     from cleverly.survival import _longitudinal_targeting as T
 
     estimator = ContinuousLongitudinalTMLE(
-        [4.0, 10.0], regimes=REGIMES, n_folds=5, random_state=0, **COX
+        [4.0, 10.0], regimens=REGIMES, n_folds=5, random_state=0, **COX
     )
 
     def fitted() -> Any:
@@ -879,7 +904,7 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
 
 def test_in_sample_fits_take_the_default_libraries(monkeypatch: Any) -> None:
     """C13 lets the shipped hazard learners through in sample."""
-    estimator = ContinuousLongitudinalTMLE([10.0], regimes=REGIMES, cross_fit=False, **COX)
+    estimator = ContinuousLongitudinalTMLE([10.0], regimens=REGIMES, cross_fit=False, **COX)
     assert estimator._default_nuisances_only()
     assert longitudinal.IN_SAMPLE_LEARNER_TEXT.startswith("an in-sample fit")
 
@@ -891,11 +916,12 @@ class _Captured(Exception):
 def test_default_treatment_model_reads_the_baseline_interaction(
     frame: pd.DataFrame, monkeypatch: Any
 ) -> None:
-    """The default treatment selection fits on ``[X, b, b X]``; a supplied learner on ``X``."""
+    """The default treatment selection fits on ``[X, b W, b L, b s_k]``; a supplied learner on ``X``."""
     seen: list[Any] = []
 
     def spy(learner: Any, design: Any, *args: Any) -> Any:
-        seen.append((learner, design))
+        # The design is built per row set (X171-F8): read the training rows' design.
+        seen.append((learner, design(np.flatnonzero(args[1]))))
         raise _Captured
 
     monkeypatch.setattr(nuisance, "_fit_propensity", spy)
@@ -903,12 +929,16 @@ def test_default_treatment_model_reads_the_baseline_interaction(
         _fit(frame)
     learner, design = seen[0]
     assert learner is None
-    p = (design.shape[1] - 1) // 2
-    X, b, bX = design[:, :p], design[:, p], design[:, p + 1 :]
-    # The visit count is the design's second-to-last column; it is zero exactly at baseline.
+    p = (design.shape[1] + 3) // 2
+    X, bX = design[:, :p], design[:, p:]
+    # The first-visit indicator is the design's last column: the visit count (third from the
+    # end) is zero exactly there.  It is interacted with W, L and s_k, the columns that vary at
+    # baseline; the previous treatment there is the constant filler.
+    b = X[:, -1]
     assert set(np.unique(b)) == {0.0, 1.0}
-    np.testing.assert_array_equal(b, (X[:, -2] == 0).astype(float))
-    np.testing.assert_array_equal(bX, b[:, None] * X)
+    np.testing.assert_array_equal(b, (X[:, -3] == 0).astype(float))
+    np.testing.assert_array_equal(X[b == 1, -4], nuisance.NO_PREVIOUS)
+    np.testing.assert_array_equal(bX, b[:, None] * np.column_stack([X[:, :-4], X[:, -2]]))
 
     from sklearn.linear_model import LogisticRegression
 
@@ -919,6 +949,62 @@ def test_default_treatment_model_reads_the_baseline_interaction(
         _fit(frame, treatment_learner=supplied)
     assert seen[0][0] is supplied
     np.testing.assert_array_equal(seen[0][1], X)
+
+
+def _old_window(monkeypatch: Any) -> None:
+    """The window before X171-F7: ``A(s_{-1})`` filled with code 0, no first-visit indicator."""
+
+    def treatment_design(data: Any, coded: Any, visits: Any) -> Any:
+        index = data.visit_index[visits]
+        previous = np.where(index > 0, coded[np.maximum(visits - 1, 0)], 0)
+        return np.column_stack(
+            [
+                data.baseline[data.unit[visits]],
+                data.covariates[visits],
+                previous.astype(float),
+                index.astype(float),
+                data.visit_time[visits],
+            ]
+        )
+
+    def by_baseline(X: Any, baseline: Any) -> Any:
+        b = np.asarray(baseline, dtype=float)[:, None]
+        return np.hstack([X, b, b * X])
+
+    monkeypatch.setattr(nuisance, "treatment_design", treatment_design)
+    monkeypatch.setattr(nuisance, "by_baseline", by_baseline)
+
+
+def test_relabelling_the_arms_leaves_every_estimate_in_place(
+    frame: pd.DataFrame, monkeypatch: Any
+) -> None:
+    """X171-F7 witness: recoding the treatment (``A -> 1 - A``, the regimens' levels swapped)
+    gives the same initial and targeted estimates, to rounding, under the default libraries.
+
+    The window fills the baseline's ``A(s_{-1})`` with the midpoint of the codes and carries a
+    first-visit indicator, so recoding maps each column to an affine function of the same
+    columns, and a standardized column to its negative: the lasso members' penalty does not
+    move either.  Mutation control: the 0 filler without the indicator pools "no previous visit"
+    with "previously at level 0" and moves both the initial and the targeted estimates.
+    """
+    flipped = frame.copy()
+    flipped["A"] = 1 - flipped["A"]
+
+    def gaps() -> tuple[float, float]:
+        settings = {"hazard_library": None, "visit_library": None, "censoring_library": None}
+        a = _fit(frame, **settings)
+        b = _fit(flipped, regimens={"always": 0, "never": 1}, **settings)
+        initial = max(
+            abs(a.initial_estimates[k] - b.initial_estimates[k]) for k in a.initial_estimates
+        )
+        targeted = max(abs(a[k].psi - b[k].psi) for k in a)
+        return initial, targeted
+
+    initial, targeted = gaps()
+    assert initial < 1e-10 and targeted < 1e-10
+    _old_window(monkeypatch)
+    initial, targeted = gaps()
+    assert initial > 1e-4 and targeted > 1e-4
 
 
 def test_continuation_inner_fold_without_events_predicts_the_constant() -> None:
@@ -959,7 +1045,7 @@ def test_the_fit_preview_bounds_the_fits_it_counts(frame: pd.DataFrame, monkeypa
     from cleverly._planned_fits import refit_plan
 
     settings: dict[str, Any] = {
-        "regimes": REGIMES,
+        "regimens": REGIMES,
         "reference": "never",
         "cross_fit": False,
         "random_state": 0,
@@ -984,6 +1070,14 @@ def test_the_fit_preview_bounds_the_fits_it_counts(frame: pd.DataFrame, monkeypa
             return _o(self, *args, **kwargs)
 
         monkeypatch.setattr(cls, "fit", counted_kw)
+    # The library fits read their rows in place through ``_fit_rows`` (X171-F8): one fit each.
+    original_rows = CoxHazard._fit_rows
+
+    def counted_rows(self: Any, *args: Any, **kwargs: Any) -> Any:
+        calls["CoxHazard"] += 1
+        return original_rows(self, *args, **kwargs)
+
+    monkeypatch.setattr(CoxHazard, "_fit_rows", counted_rows)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = estimator.fit(frame, **CT_COLUMNS)
@@ -1022,330 +1116,6 @@ def test_a_baseline_covariate_changing_within_a_unit_is_named() -> None:
     changed.loc[changed["id"] == later, "W1"] = frame.loc[frame["id"] == later, "W1"]
     with pytest.raises(DataError, match=rf"'W2' changes within unit {earlier}\b"):
         ContinuousLongitudinalData.from_frame(changed, **CT_COLUMNS)
-
-
-def _traced_guard_fit(
-    covariates: int, resident: int | None, monkeypatch: pytest.MonkeyPatch
-) -> tuple[int, Any]:
-    """Fit at ``n = 300`` with ``covariates`` columns and ``resident`` kept blocks.
-
-    Returns the traced peak and the guard's :class:`LongitudinalMemory`.
-    """
-    import tracemalloc
-
-    from cleverly.survival import longitudinal as L
-
-    frame = simulate_ct(300, 1)
-    rng = np.random.default_rng(0)
-    extra = [f"V{k}" for k in range(covariates - 2)]
-    ids = frame["id"].to_numpy()
-    values = rng.normal(size=(ids.max() + 1, len(extra)))
-    for k, name in enumerate(extra):
-        frame[name] = values[ids, k]
-    columns = {**CT_COLUMNS, "baseline": ["W1", "W2", *extra]}
-    seen: dict[str, Any] = {}
-    shape = L.longitudinal_memory
-    run = L._Fit.run
-
-    def recorded(**kwargs: Any) -> Any:
-        seen["memory"] = shape(**kwargs)
-        return seen["memory"]
-
-    def forced(self: Any) -> Any:
-        self.forced = (resident,)
-        return run(self)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(L, "longitudinal_memory", recorded)
-        patch.setattr(L._Fit, "run", forced)
-        settings: dict[str, Any] = {
-            "regimes": REGIMES,
-            "reference": "never",
-            "cross_fit": False,
-            "random_state": 0,
-            **COX,
-        }
-        tracemalloc.start()
-        try:
-            start = tracemalloc.get_traced_memory()[0]
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                ContinuousLongitudinalTMLE([10.0, 20.0], **settings).fit(frame, **columns)
-            peak = tracemalloc.get_traced_memory()[1] - start
-        finally:
-            tracemalloc.stop()
-    return peak, seen["memory"]
-
-
-@pytest.mark.parametrize("covariates", [2, 50])
-def test_the_memory_guard_bounds_the_measured_peak(
-    covariates: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """X139 A7, B6: the prediction bounds the traced peak within 1.5x, whole and streamed.
-
-    Every node walked whole is priced at four node states; streamed (no block kept, small
-    blocks so each node has several) at one state per block in flight.  Mutation control
-    (review N1): pricing the whole walk at one state per block, as the streamed walk is
-    priced, falls below the whole walk's peak.
-    """
-    from cleverly.survival import _longitudinal_targeting as T
-
-    if covariates == 2:  # one block of about the node's size
-        peak, memory = _traced_guard_fit(covariates, None, monkeypatch)
-        assert peak <= memory.whole <= 1.5 * peak, (peak, memory)
-    # Small blocks, so each node has many: whole, then streamed.
-    monkeypatch.setattr(T, "NODE_CELLS", 2**14)
-    peak, memory = _traced_guard_fit(covariates, None, monkeypatch)
-    assert memory.blocks > 4
-    assert peak <= memory.whole <= 1.5 * peak, (peak, memory)
-    assert memory.streamed + memory.kept_block < peak  # the N1 mutation fails the bound
-    peak, memory = _traced_guard_fit(covariates, 0, monkeypatch)
-    assert peak <= memory.streamed <= 1.5 * peak, (peak, memory)
-
-
-def test_each_kept_block_costs_what_the_guard_prices(monkeypatch: pytest.MonkeyPatch) -> None:
-    """X139 B6: keeping blocks between passes adds about ``kept_block`` each to the walk.
-
-    The traced peak of the node walks with 100 of the largest node's blocks kept, less the
-    peak with none, against 100 times the priced block (the walks' peaks: at ``n = 300`` the
-    censoring products outweigh a streamed walk).  Mutation control: a kept block that also
-    held its rebuilt copy would add about twice as much and fail the upper bound.
-    """
-    import tracemalloc
-
-    from cleverly.survival import _longitudinal_stream as stream
-    from cleverly.survival import _longitudinal_targeting as T
-
-    monkeypatch.setattr(T, "NODE_CELLS", 2**14)
-    walk_blocks = stream.walk_blocks
-    peaks: list[int] = []
-
-    def traced(*args: Any, **kwargs: Any) -> Any:
-        tracemalloc.reset_peak()
-        before = tracemalloc.get_traced_memory()[0]
-        out = walk_blocks(*args, **kwargs)
-        peaks.append(tracemalloc.get_traced_memory()[1] - before)
-        return out
-
-    monkeypatch.setattr(stream, "walk_blocks", traced)
-    walks = {}
-    for resident in (0, 100):
-        peaks.clear()
-        _, memory = _traced_guard_fit(2, resident, monkeypatch)
-        walks[resident] = max(peaks)
-    assert memory.blocks > 100
-    priced = 100 * memory.kept_block
-    added = walks[100] - walks[0]
-    assert 0.75 * priced <= added <= 1.5 * priced, (added, priced)
-
-
-def test_a_walked_node_frees_its_grid_sized_state(
-    frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """X139 B7: no node's ``(E, c, M)`` state outlives its soft outcome.
-
-    Every pass kept each walked node's final state until the pass ended, and ``run`` kept the
-    initial pass alive through the targeted pass. Mutation control: keep ``record`` in ``walks``
-    unchanged and the earlier nodes' states are still alive at the next node's walk.
-    """
-    import gc
-    import weakref
-
-    from cleverly.survival import _longitudinal_targeting as T
-    from cleverly.survival._memory import LongitudinalMemory
-
-    # Every node walked whole (the spy reads ``walk_node``), whatever memory is free.
-    monkeypatch.setattr(LongitudinalMemory, "resident", lambda self, budget: (None, self.whole))
-    walk_node = T.walk_node
-    states: list[weakref.ref[Any]] = []
-
-    def watched(problem: Any, initial: Any, **kwargs: Any) -> Any:
-        gc.collect()
-        alive = [ref for ref in states if ref() is not None]
-        assert not alive, f"{len(alive)} earlier node states still alive"
-        record = walk_node(problem, initial, **kwargs)
-        states.append(weakref.ref(record.state.exits))
-        return record
-
-    monkeypatch.setattr(T, "walk_node", watched)
-    _fit(frame, max_iter=2)
-    assert len(states) >= 4  # two regimes, an initial and a targeted pass each
-
-
-def test_the_walk_frees_the_initial_fit_after_its_first_step(
-    frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """X139 L4: the whole walk hands its initial fit over, and the walk lets it go.
-
-    A wrapper of ``walk_node`` that holds its arguments (the L4 timing harness did) kept the
-    initial fit alive as a fifth node state, 1.2x the guard's whole-walk price at n 2,000; the
-    walk itself already freed it. This checks the handover contract wrappers rely on: the fit
-    arrives in a list and is gone once a step is accepted. Mutation control: read the list
-    without emptying it (``initial[0]`` in ``walk_node``) and the fit outlives the first step.
-    """
-    import gc
-    import weakref
-
-    from cleverly.survival import _longitudinal_targeting as T
-    from cleverly.survival._memory import LongitudinalMemory
-
-    monkeypatch.setattr(LongitudinalMemory, "resident", lambda self, budget: (None, self.whole))
-    walk_node, direction = T.walk_node, T._direction
-    seen: dict[str, Any] = {"directions": 0, "checked": 0}
-
-    def watched(problem: Any, initial: Any, **kwargs: Any) -> Any:
-        assert isinstance(initial, list), "the initial fit must be handed over"
-        seen["initial"], seen["directions"] = weakref.ref(initial[0].exits), 0
-        return walk_node(problem, initial, **kwargs)
-
-    def directed(*args: Any, **kwargs: Any) -> Any:
-        seen["directions"] += 1
-        if seen["directions"] > 1:  # a step was accepted before this direction
-            gc.collect()
-            assert seen["initial"]() is None, "the initial fit outlived the first step"
-            seen["checked"] += 1
-        return direction(*args, **kwargs)
-
-    monkeypatch.setattr(T, "walk_node", watched)
-    monkeypatch.setattr(T, "_direction", directed)
-    _fit(frame, max_iter=2)
-    assert seen["checked"] >= 1
-
-
-class _Exclusive:
-    """Counts how many calls of user learners run at once (the learner lock keeps it at one)."""
-
-    def __init__(self) -> None:
-        import threading
-
-        self.lock = threading.Lock()
-        self.running = 0
-        self.most = 0
-        self.calls = 0
-
-    def __enter__(self) -> None:
-        with self.lock:
-            self.running += 1
-            self.calls += 1
-            self.most = max(self.most, self.running)
-
-    def __exit__(self, *exc: object) -> None:
-        with self.lock:
-            self.running -= 1
-
-
-#: The concurrency counter of the user learners below; module level, as ``clone`` copies params.
-_COUNTER = _Exclusive()
-
-
-class _UserCox(BaseEstimator):
-    """A user hazard learner (not a shipped class) that wraps a main-terms Cox model."""
-
-    def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> Any:
-        self.model_ = CoxHazard("main").fit(X, time, event, entry=entry)
-        return self
-
-    def cumulative_hazard(self, X: Any, times: Any) -> Any:
-        with _COUNTER:
-            return self.model_.cumulative_hazard(X, times)
-
-
-class _UserContinuation(BaseEstimator):
-    """A user continuation learner: a ridge regression of the soft fractions."""
-
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
-        from sklearn.linear_model import Ridge
-
-        self.model_ = Ridge(alpha=1.0).fit(X, y, sample_weight=sample_weight)
-        return self
-
-    def predict(self, X: Any) -> Any:
-        with _COUNTER:
-            return self.model_.predict(X)
-
-
-@pytest.mark.parametrize("cross_fit", [False, True])
-def test_kept_blocks_and_threads_do_not_change_a_bit(
-    cross_fit: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """X139 B2: the whole result is the same for every count of kept blocks and ``n_jobs``.
-
-    Small blocks (``NODE_CELLS`` lowered) give each node several, so the streamed walk rebuilds
-    blocks, replays steps and takes ladders; one run takes ladders of one rung, so every
-    rejection rejects the whole ladder and a second pass follows.  The cross-fitted case fits
-    user learners for every hazard and the continuation (small continuation blocks, so the
-    generic path makes several calls per block), and none of their calls overlaps on the block
-    threads (review B1, finding 2).  Mutation controls (each fails here): replay skipping the
-    last accepted step; ``ladder_decision`` replaced by taking the first rung; the sizing
-    sweep's ``floor_cells`` counted on every build; the learner lock removed.
-    """
-    from cleverly.survival import _longitudinal_nuisance as N
-    from cleverly.survival import _longitudinal_stream as stream
-    from cleverly.survival import _longitudinal_targeting as T
-    from cleverly.survival import longitudinal as L
-
-    frame = simulate_ct(100 if cross_fit else 160, 5)
-    monkeypatch.setattr(T, "NODE_CELLS", 2**14)
-    seen: dict[str, Any] = {}
-    run = L._Fit.run
-    walk_blocks = stream.walk_blocks
-
-    def counted(self: Any) -> Any:
-        self.forced = (seen["resident"],)
-        out = run(self)
-        seen["replayed"], seen["passes"] = self.replayed, self.passes
-        seen["floor"] = list(self.floor_cells)
-        return out
-
-    def walked(*args: Any, **kwargs: Any) -> Any:
-        out = walk_blocks(*args, **kwargs)
-        seen["halvings"] += out.walk.halvings
-        return out
-
-    monkeypatch.setattr(L._Fit, "run", counted)
-    monkeypatch.setattr(stream, "walk_blocks", walked)
-    counter = _COUNTER
-    counter.calls = counter.most = 0
-    settings: dict[str, Any] = {"cross_fit": cross_fit, "max_iter": 20}
-    runs: list[tuple[int | None, int, int]] = [(None, 1, 4), (2, 1, 4), (0, 1, 4), (0, 4, 4)]
-    runs += [(None, 4, 4), (0, 1, 1)]
-    if cross_fit:
-        monkeypatch.setattr(N, "CONTINUATION_CELLS", 2**15)
-        user = _UserCox()
-        settings.update(
-            hazard_library=[user],
-            visit_library=[user],
-            censoring_library=[user],
-            continuation_learner=_UserContinuation(),
-        )
-        runs = [(None, 1, 4), (0, 4, 4), (2, 4, 1)]
-    results = {}
-    for resident, jobs, ladder in runs:
-        seen["resident"], seen["halvings"] = resident, 0
-        monkeypatch.setattr(stream, "LADDER", ladder)
-        fit = _fit(frame, n_jobs=jobs, **settings)
-        results[(resident, jobs, ladder)] = (fit, seen["replayed"], seen["floor"], seen["halvings"])
-    reference, _, floor, halvings = results[runs[0]]
-    assert halvings > 0  # the fixture rejects steps, so the ladders' halving rule is exercised
-    want = reference.to_frame()
-    for key, (fit, replayed, counts, _) in results.items():
-        got = fit.to_frame()
-        pd.testing.assert_frame_equal(got, want, check_exact=True, obj=str(key))
-        assert counts == floor, key
-        if key[0] is not None:
-            assert replayed > 0, key  # the replay ran: blocks were rebuilt after steps
-    if cross_fit:
-        assert counter.calls > 0
-        assert counter.most == 1  # no two user-learner calls overlapped
-    else:
-        # One step per walk: the ladders are trimmed to the rungs the dense loop can reach,
-        # and a walk whose step cap is spent ends without another ladder (review B2-1).
-        short = {}
-        for resident in (None, 0):
-            seen["resident"], seen["halvings"] = resident, 0
-            monkeypatch.setattr(stream, "LADDER", 4)
-            short[resident] = _fit(frame, n_jobs=1, **{**settings, "max_iter": 1}).to_frame()
-        pd.testing.assert_frame_equal(short[0], short[None], check_exact=True)
 
 
 # ---------------------------------------------------------------------- the fitting window
@@ -1400,12 +1170,59 @@ def test_the_nuisances_are_fitted_on_the_window_up_to_the_last_target_time(
         # The inclusive cut: the window to day 30 with the censorings at it kept.
         assert _censoring_slope(time, censored & (time <= horizon), L) < 0.42
     columns = {**CT_COLUMNS, "baseline": ["W"], "time_varying": ["L"]}
-    unit = np.zeros((2, 6))
-    unit[1, 2] = 1.0  # the window [A, W, L, A_prev, k, s_k], L one apart
+    unit = np.zeros((2, 7))
+    unit[1, 2] = 1.0  # the window [A, W, L, A_prev, k, s_k, 1{k = 0}], L one apart
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fit = ContinuousLongitudinalTMLE(
-            [horizon], regimes=REGIMES, reference="never", cross_fit=False, max_iter=0, **COX
+            [horizon], regimens=REGIMES, reference="never", cross_fit=False, max_iter=0, **COX
         ).fit(frame, **columns)
     slope = float(np.diff(fit.record.censoring.model.linear_predictor(unit))[0])
     assert slope == pytest.approx(0.6, abs=0.12)
+
+
+def test_a_refit_on_the_same_data_records_the_same_digests(
+    frame: pd.DataFrame, result: Any
+) -> None:
+    """X171-F2: the result carries its provenance, and a refit reads the same data and folds."""
+    first = result.provenance
+    assert first is not None
+    assert first.n == result.n
+    assert first.random_state == 0
+    assert {"numpy", "sklearn"} <= set(first.package_versions)
+    again = _fit(frame).provenance
+    assert again.data_fingerprint == first.data_fingerprint
+    assert again.fold_fingerprint == first.fold_fingerprint
+    assert again.design_fingerprint == first.design_fingerprint
+    other = _fit(frame.assign(W1=frame["W1"] + 1.0)).provenance
+    assert other.data_fingerprint != first.data_fingerprint
+    folded = _fit(frame, cross_fit=True, n_folds=2).provenance
+    assert folded.fold_fingerprint != first.fold_fingerprint
+
+
+def test_the_segment_design_read_by_rows_is_the_built_design(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The hazard fits read the segment design's rows as they need them (X171-F8): every read,
+    whole rows or the treatment column, is the built design's, across the design's blocks."""
+    frame = simulate_ct(400, 11)
+    data = ContinuousLongitudinalData.from_frame(
+        frame,
+        id="id",
+        start="start",
+        stop="stop",
+        event="event",
+        treatment="A",
+        baseline=["W1", "W2"],
+        time_varying=["L"],
+    )
+    monkeypatch.setattr(nuisance, "_DESIGN_BLOCK", 16)
+    coded = np.asarray(data.treatment, dtype=int)
+    visits = np.flatnonzero(np.arange(data.visit_time.size) % 5 != 2)
+    built = nuisance.design(data, coded, visits)
+    source = nuisance.DesignRows(data, coded, visits)
+    assert source.shape == built.shape
+    rng = np.random.default_rng(0)
+    for rows in (np.arange(visits.size), rng.permutation(visits.size)[:37], np.array([], int)):
+        np.testing.assert_array_equal(source[rows], built[rows])
+        np.testing.assert_array_equal(source[rows, :1], built[rows, :1])

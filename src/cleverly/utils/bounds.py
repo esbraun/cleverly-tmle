@@ -15,10 +15,10 @@ from typing import cast
 import numpy as np
 
 from .._typing import CumulativeGBounds, FloatArray, GBounds
-from ..exceptions import MethodConfigurationError, RefusalReason
+from ..exceptions import DataError, MethodConfigurationError, RefusalReason
 
 __all__ = [
-    "DEFAULT_LTMLE_G_BOUNDS",
+    "CUMULATIVE_BOUND_CAP",
     "OutcomeScaler",
     "bound",
     "expit",
@@ -32,10 +32,10 @@ __all__ = [
 # Largest magnitude passed to ``exp`` before ``expit`` saturates anyway.
 _EXP_CLIP = 709.0
 
-#: Fixed heuristic used by R ``ltmle`` for estimated cumulative treatment-and-
-#: censoring probabilities.  This is a visible value, not an automatic selection
-#: procedure: it does not depend on sample size, follow-up depth, or the fitted data.
-DEFAULT_LTMLE_G_BOUNDS: tuple[float, float] = (0.01, 1.0)
+#: Largest lower bound ``g_bounds="auto"`` sets on a cumulative longitudinal mechanism
+#: probability.  It is R ``ltmle``'s fixed ``gbounds`` lower value, which the rate rule
+#: crosses at an effective size of 3,702.8: up to 3,702 the rule resolves to exactly this cap.
+CUMULATIVE_BOUND_CAP: float = 0.01
 
 
 def policy_scale_refusal(outcome: str) -> str:
@@ -95,7 +95,7 @@ def shrink_probabilities(p: FloatArray, alpha: float) -> FloatArray:
     fluctuation step degenerate.
     """
     if not 0.5 < alpha < 1.0:
-        raise ValueError(f"alpha must lie in (0.5, 1); got {alpha}")
+        raise MethodConfigurationError(f"alpha must lie in (0.5, 1); got {alpha}")
     return bound(p, 1.0 - alpha, alpha)
 
 
@@ -140,59 +140,148 @@ def resolve_g_bounds(spec: GBounds, n: float, *, for_att: bool = False) -> tuple
     """
     if isinstance(spec, str):
         if spec != "auto":
-            raise ValueError(f"g_bounds must be 'auto', a float, or a pair; got {spec!r}")
-        if for_att:
-            lower = 0.025
-        else:
-            if n < 3:
-                raise ValueError("g_bounds='auto' needs at least 3 observations")
-            lower = 5.0 / (np.sqrt(n) * np.log(n))
+            raise MethodConfigurationError(
+                f"g_bounds must be 'auto', a float, or a pair; got {spec!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        lower = 0.025 if for_att else _auto_rate(n)
         lower = float(min(lower, 0.5 - 1e-9))
         return lower, 1.0 - lower
 
     if isinstance(spec, (int, float)) and not isinstance(spec, bool):
         lower = float(spec)
         if not 0.0 < lower < 0.5:
-            raise ValueError(f"scalar g_bounds must lie in (0, 0.5); got {lower}")
+            raise MethodConfigurationError(
+                f"scalar g_bounds must lie in (0, 0.5); got {lower}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         return lower, 1.0 - lower
 
-    lower, upper = (float(v) for v in cast("tuple[float, float]", spec))
+    lower, upper = _bounds_pair(spec, "g_bounds")
     if not 0.0 < lower < upper < 1.0:
-        raise ValueError(f"g_bounds pair must satisfy 0 < lower < upper < 1; got {(lower, upper)}")
+        raise MethodConfigurationError(
+            f"g_bounds pair must satisfy 0 < lower < upper < 1; got {(lower, upper)}",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
     return lower, upper
 
 
-def resolve_cumulative_g_bounds(spec: CumulativeGBounds) -> tuple[float, float]:
-    """Validate bounds on a cumulative longitudinal mechanism probability.
+def _auto_rate(n: float) -> float:
+    """The ``g_bounds="auto"`` rate ``5 / (sqrt(n) * log(n))``, refused below ``n = 3``."""
+    if n < 3:
+        raise DataError(
+            "g_bounds='auto' needs an effective sample size of at least 3; got "
+            f"{n:.3g}. With sampling weights the effective size is the Kish size "
+            "(sum w)^2 / sum w^2, which one dominant weight drives toward 1.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative="Trim the weights, or pass an explicit g_bounds=.",
+        )
+    return float(5.0 / (np.sqrt(n) * np.log(n)))
+
+
+def _bounds_pair(spec: object, name: str) -> tuple[float, float]:
+    """``spec`` as a pair of two finite floats, or a refusal that names the argument."""
+    try:
+        values = [float(value) for value in cast("tuple[float, float]", spec)]
+    except (TypeError, ValueError):
+        values = []
+    if len(values) != 2 or not all(np.isfinite(values)):
+        raise MethodConfigurationError(
+            f"{name} must be a pair (lower, upper) of finite numbers; got {spec!r}",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    return values[0], values[1]
+
+
+def auto_g_bounds_saturated(n: float) -> bool:
+    """Whether ``g_bounds="auto"`` at sample size ``n`` truncates every propensity to 0.5.
+
+    The rule ``5 / (sqrt(n) * log(n))`` reaches its cap of one half near ``n = 15``, so a
+    weighted fit whose Kish effective size falls there or below would discard the treatment
+    mechanism.  Below 3 the rule is undefined.
+
+    Parameters
+    ----------
+    n : float
+        The (effective) sample size the bound is resolved at.
+
+    Returns
+    -------
+    bool
+        ``True`` when the rule is undefined or saturated at ``n``.
+    """
+    return bool(n < 3 or 5.0 / (np.sqrt(n) * np.log(n)) >= 0.5 - 1e-9)
+
+
+def resolve_cumulative_g_bounds(
+    spec: CumulativeGBounds, n: float | None = None
+) -> tuple[float, float]:
+    """Turn a cumulative longitudinal ``g_bounds`` specification into an explicit pair.
+
+    ``"auto"`` gives ``(min(0.01, 5 / (sqrt(n) * log(n))), 1.0)``: the point-treatment
+    rate of :func:`resolve_g_bounds`, capped at R ``ltmle``'s fixed lower value. The two
+    cross at an effective size of 3,702.8, so up to 3,702 the rule returns exactly ``0.01``.
+    Above it the bound shrinks with ``n``, and no R comparator exists. The rate removes the
+    truncation bias and its omitted term ``(1 - g / g_b) (Q* - Q0)`` only once it falls
+    below the smallest cumulative probability. A law with no floor on that probability
+    stays in the binding regime, and the rule gives no double-robustness guarantee.
+
+    The rate is the sample-size rule of Gruber et al. (2022, *Am J Epidemiol*
+    191(9):1640-1651, p. 1642) for a marginal point-treatment effect, at the plain sample
+    size. Its use on a cumulative probability and its reading of the Kish size are this
+    package's extensions, which no published rule or theorem covers.
 
     A scalar is lower-only shorthand: unlike a point-treatment propensity, the
     regimen-specific cumulative probability is already for the selected path and no
-    complementary arm is constructed from it.  An upper value of one is therefore both
-    meaningful and the package default.
+    complementary arm is constructed from it, so the upper value is one.
 
-    There is intentionally no ``"auto"`` case.  The package has no data-adaptive or
-    depth-adaptive cumulative-bound selection procedure; callers who want R ``ltmle``'s
-    fixed heuristic can pass :data:`DEFAULT_LTMLE_G_BOUNDS` explicitly (and LTMLE uses
-    that pair as its default).
+    Parameters
+    ----------
+    spec : float, tuple of float, or "auto"
+        The ``g_bounds`` argument of a longitudinal estimator.
+    n : float, optional
+        The effective sample size: the Kish size ``(sum w)^2 / sum w^2`` of the sampling
+        weights, or the row count without them. ``"auto"`` needs it; an explicit bound
+        ignores it.
+
+    Returns
+    -------
+    tuple of float
+        The ``(lower, upper)`` pair, with ``0 < lower < upper <= 1``.
+
+    Raises
+    ------
+    MethodConfigurationError
+        When ``spec`` is a string other than ``"auto"``, ``"auto"`` comes without ``n``,
+        or a bound lies outside ``(0, 1]``.
+    DataError
+        When ``"auto"`` meets an effective size below 3, where the rate is undefined.
     """
     if isinstance(spec, str):
-        raise MethodConfigurationError(
-            "LTMLE has no automatic cumulative-bound selection procedure; its package "
-            "default is the fixed heuristic (0.01, 1.0).",
-            reason=RefusalReason.IMPLEMENTATION_GAP,
-            alternative="Pass a scalar lower bound or an explicit (lower, upper) pair.",
-            roadmap="F33",
-        )
+        if spec != "auto":
+            raise MethodConfigurationError(
+                f"cumulative g_bounds must be 'auto', a float, or a pair; got {spec!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if n is None:
+            raise MethodConfigurationError(
+                "g_bounds='auto' resolves at the effective sample size, and none was given.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative="Pass n=, or an explicit (lower, upper) pair.",
+            )
+        return min(CUMULATIVE_BOUND_CAP, _auto_rate(n)), 1.0
 
     if isinstance(spec, (int, float)) and not isinstance(spec, bool):
         lower = float(spec)
         if not 0.0 < lower < 1.0:
-            raise ValueError(f"scalar cumulative g_bounds must lie in (0, 1); got {lower}")
+            raise MethodConfigurationError(
+                f"scalar cumulative g_bounds must lie in (0, 1); got {lower}"
+            )
         return lower, 1.0
 
     lower, upper = (float(v) for v in cast("tuple[float, float]", spec))
     if not 0.0 < lower < upper <= 1.0:
-        raise ValueError(
+        raise MethodConfigurationError(
             f"cumulative g_bounds pair must satisfy 0 < lower < upper <= 1; got {(lower, upper)}"
         )
     return lower, upper
@@ -242,17 +331,22 @@ class OutcomeScaler:
         finite = np.asarray(y, dtype=float)
         finite = finite[np.isfinite(finite)]
         if finite.size == 0:
-            raise ValueError("cannot derive outcome bounds: no finite outcome values")
+            raise DataError("cannot derive outcome bounds: no finite outcome values")
 
         if bounds is not None:
-            lower, upper = (float(v) for v in bounds)
+            lower, upper = _bounds_pair(bounds, "q_bounds")
             if upper <= lower:
-                raise ValueError(f"q_bounds must satisfy lower < upper; got {(lower, upper)}")
+                raise MethodConfigurationError(
+                    f"q_bounds must satisfy lower < upper; got {(lower, upper)}",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
             if finite.min() < lower or finite.max() > upper:
-                raise ValueError(
+                raise DataError(
                     "observed outcomes fall outside q_bounds "
                     f"{(lower, upper)}: observed range "
-                    f"{(float(finite.min()), float(finite.max()))}"
+                    f"{(float(finite.min()), float(finite.max()))}",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                    alternative="Declare q_bounds that contain every observed outcome.",
                 )
             return cls(lower, upper)
 

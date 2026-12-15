@@ -95,8 +95,10 @@ def _treated_two(frame: pd.DataFrame) -> pd.DataFrame:
 
 CASES = {
     "treatment": (_treated_two, {}, "arm 1"),
+    # One respondent in each arm: an arm without a respondent meets the identification
+    # refusal (X152-F4) before any fold check.
     "outcome observation": (
-        lambda f: _rare(f, "Delta", [3, 50], 1.0),
+        lambda f: _rare(f, "Delta", [4, 50], 1.0),
         {"delta": "Delta"},
         "Delta = 1",
     ),

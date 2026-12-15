@@ -26,7 +26,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from cleverly.interventions import ModifiedPolicy, Randomizer
 from cleverly.learners.density import bin_edges
 from cleverly.longitudinal import LTMLE
-from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP
 from tests.pilot_rows import Pilot
 from tests.studies import canonical_hazard_mtp as study
 from tests.studies import hazard_mtp_law as law
@@ -313,7 +313,7 @@ class TestTheTruths:
         """
         smallest = self._smallest_cumulative(law.LEVELS_LAW)
         assert smallest == pytest.approx(0.0281, abs=1e-4)
-        assert smallest > 2.0 * DEFAULT_LTMLE_G_BOUNDS[0]
+        assert smallest > 2.0 * CUMULATIVE_BOUND_CAP
         for name, expected in {
             "levels": {"ratio_max": 3.117, "g_min": 0.0353, "retained_min": 0.716},
             "gaussian": {"ratio_max": 7.181, "retained_min": 0.637},

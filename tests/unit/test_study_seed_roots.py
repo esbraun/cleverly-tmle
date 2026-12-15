@@ -170,6 +170,10 @@ INLINE_RESAMPLING = ("resampling_seed",)
 PILOT = "tests.studies."
 WITNESS = "tests.canonical.ctmle_derivative_witness.regenerate"
 
+#: Nine ``reseed`` pins name the X151 F1+F5 regeneration's commit (2026-12-10 to 12-13), not the
+#: run they first pinned: that regeneration re-measured each study on its declared seed, so its
+#: rows replace the record they are compared with draw for draw, and the fresh seed still moves at
+#: the owner's next declared run (X151 handoff, 0.2.12).
 SHARED_ROOTS: dict[int, SharedRoot] = {
     0: SharedRoot(
         _holders(
@@ -183,7 +187,7 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         _holders(_study("canonical-ctmle-selector", *SEED), _study("fold-targeted-cvtmle", *SEED)),
         "legacy: fold-targeted-cvtmle (2026-08-31) took canonical-ctmle-selector's seed "
         "(2026-08-21)",
-        reseed={"fold-targeted-cvtmle": _run("zepid_cvtmle", "d546049f76b8")},
+        reseed={"fold-targeted-cvtmle": _run("zepid_cvtmle", "48b65a74d3d1")},
     ),
     20260824: SharedRoot(
         _holders(
@@ -216,7 +220,7 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "cross-fit study's seed (2026-08-25)",
         reseed={
             "canonical-categorical-ltmle": _run("categorical_ltmle", "50b808f4c9bf"),
-            "canonical-multi-arm-tmle": _run("multi_arm_tmle3", "a5e160288f4c"),
+            "canonical-multi-arm-tmle": _run("multi_arm_tmle3", "48b65a74d3d1"),
         },
     ),
     20260828: SharedRoot(
@@ -233,7 +237,7 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
             "canonical-categorical-ltmle-crossfit": _run(
                 "categorical_ltmle_crossfit", "fbf0c5c40eb0"
             ),
-            "canonical-multi-arm-ctmle-oat": _run("multi_arm_ctmle3_oat", "a01177b6ce7f"),
+            "canonical-multi-arm-ctmle-oat": _run("multi_arm_ctmle3_oat", "8bf9a1a91f6f"),
         },
     ),
     20260829: SharedRoot(
@@ -243,7 +247,7 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "legacy: canonical-multi-arm-ctmle-selector (2026-08-27) took longitudinal-msm's seed "
         "(2026-08-26)",
         reseed={
-            "canonical-multi-arm-ctmle-selector": _run("multi_arm_ctmle_selector", "474cda363b12")
+            "canonical-multi-arm-ctmle-selector": _run("multi_arm_ctmle_selector", "692839d89d88")
         },
     ),
     20260830: SharedRoot(
@@ -262,7 +266,7 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         _holders(_study("mar-drtmle", *INLINE_RESAMPLING), _study("repeated-crossfit-tmle", *SEED)),
         "legacy: repeated-crossfit-tmle's seed (2026-08-28) is mar-drtmle's resampling root "
         "(2026-08-27)",
-        reseed={"repeated-crossfit-tmle": _run("repeated_crossfit", "b545a579945a")},
+        reseed={"repeated-crossfit-tmle": _run("repeated_crossfit", "0a690d440dc6")},
     ),
     20261001: SharedRoot(
         _holders(
@@ -270,7 +274,7 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         ),
         "legacy: weighted-tmle's seed (2026-08-29) is canonical-multi-arm-tmle's resampling root "
         "(2026-08-27)",
-        reseed={"weighted-tmle": _run("tmle_weighted", "a10d1a4a24c1")},
+        reseed={"weighted-tmle": _run("tmle_weighted", "b47d5024c4d7")},
     ),
     20261002: SharedRoot(
         _holders(
@@ -395,12 +399,12 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         ),
         "legacy: ovb-limit-coverage moved to fresh seeds on 2026-10-22 and landed on the seed "
         "marginal-bound-limit-coverage had declared 20 minutes earlier",
-        reseed={"ovb-limit-coverage": _run("ovb_limit_coverage", "9baf8d16a7b2")},
+        reseed={"ovb-limit-coverage": _run("ovb_limit_coverage", "79a81893dcdc")},
     ),
     20263001: SharedRoot(
         _holders(_study("learned-rule-cvtmle", *SEED), _study("ctmle-derivative", *SEED)),
         "legacy: ctmle-derivative (2026-10-12) took learned-rule-cvtmle's seed (2026-09-28)",
-        reseed={"ctmle-derivative": _run("ctmle_derivative", "553f01077b29")},
+        reseed={"ctmle-derivative": _run("ctmle_derivative", "daf64b255647")},
     ),
     20263002: SharedRoot(
         _holders(_study("learned-rule-cvtmle", *RESAMPLING), _module(WITNESS, "SEED")),
@@ -463,7 +467,51 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         _holders(_study("drtmle-foldwise-n1500", *SEED), _study("small-sample-wald", *SEED)),
         "legacy: small-sample-wald (2026-11-12 23:55 UTC) declared drtmle-foldwise-n1500's seed "
         "(21:10 UTC the same day)",
-        reseed={"small-sample-wald": _run("small_sample_wald", "34ed36672fb2")},
+        reseed={"small-sample-wald": _run("small_sample_wald", "9029c60edcc1")},
+    ),
+    2026120901: SharedRoot(
+        _holders(
+            _study("inverse-weight-calibration-families", *SEED),
+            _module(f"{PILOT}snmm_cell_floor", "TUNE_SEED"),
+        ),
+        "legacy: inverse-weight-calibration-families (2026-12-10) declared the SNMM cell-floor "
+        "study's tuning root (2026-12-09) as its seed",
+        reseed={
+            "inverse-weight-calibration-families": _run(
+                "inverse_weight_calibration_families", "7f60fe2863cb"
+            )
+        },
+    ),
+    2026120902: SharedRoot(
+        _holders(
+            _study("inverse-weight-calibration-families", *RESAMPLING),
+            _module(f"{PILOT}snmm_cell_floor", "PILOT_SEED"),
+        ),
+        "legacy: inverse-weight-calibration-families (2026-12-10) declared the SNMM cell-floor "
+        "study's pilot root (2026-12-09) as its resampling seed",
+        reseed={
+            "inverse-weight-calibration-families": _run(
+                "inverse_weight_calibration_families", "7f60fe2863cb"
+            )
+        },
+    ),
+    20261209: SharedRoot(
+        _holders(
+            _study("ep-outcome-types", *SEED),
+            _module(f"{PILOT}cluster_mass_concentration", "POWER_SEED"),
+        ),
+        "auxiliary: cluster_mass_concentration's power forecast seeds default_rng([POWER_SEED, "
+        "crc32(cell)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) draw "
+        "of ep-outcome-types reproduces, and draws no study sample",
+    ),
+    20261210: SharedRoot(
+        _holders(
+            _study("ep-outcome-types", *RESAMPLING),
+            _module(f"{PILOT}sparse_arm_support", "POWER_SEED"),
+        ),
+        "auxiliary: sparse_arm_support's power forecast seeds default_rng([POWER_SEED, "
+        "crc32(estimand)]), an entropy pair that no SeedSequence(entropy=root, spawn_key=...) "
+        "draw of ep-outcome-types reproduces, and draws no study sample",
     ),
 }
 

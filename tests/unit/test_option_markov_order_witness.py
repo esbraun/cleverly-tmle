@@ -161,11 +161,11 @@ class TestTheWindowWitness:
         check_double_robustness_witness()
         late = mutated(
             LongitudinalData,
-            "history_design",
+            "_arm_blocks",
             "first = self.window_arm_start(time)",
             "first = self.window_start(time)",
         )
-        monkeypatch.setattr(LongitudinalData, "history_design", late)
+        monkeypatch.setattr(LongitudinalData, "_arm_blocks", late)
         with pytest.raises(AssertionError):
             check_double_robustness_witness()
 

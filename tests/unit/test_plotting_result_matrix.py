@@ -381,7 +381,7 @@ def _structural_nested_mean() -> Any:
         {"always": 1, "never": 0},
         outcome_learner=GLM(family="binomial"),
         treatment_learner=GLM(family="binomial"),
-        n_folds=2,
+        n_folds=5,
         random_state=0,
     ).fit(
         frame,
@@ -1287,7 +1287,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "balance": "CapabilityError: covariate_balance weighs the covariates by",
         "learners": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
         "calibration": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
-        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
     "blip_projection": {
@@ -2088,6 +2088,47 @@ def test_influence_says_the_curve_is_not_the_jackknife_variance(fits: Any, famil
         for note in plotting.notes(figure)
     )
     plt.close(figure)
+
+
+@_SHARED
+@pytest.mark.parametrize(
+    ("family", "reason"),
+    [
+        ("continuous_survival", "the switched variance"),
+        ("point_tmle_replicate", "the variance across its replicate weights"),
+        ("ltmle_policy_weighted_study", "the policy-weighted variance"),
+        ("adaptive_tmle", "the mean of its validation folds' variances"),
+    ],
+)
+def test_influence_names_a_reported_variance_that_is_not_the_curves(
+    fits: Any, family: str, reason: str
+) -> None:
+    """X181-F1: the four rules whose reported variance is not the stored curve's."""
+    from cleverly.inference.cluster import influence_variance
+
+    result = fits(family)
+    estimates = getattr(result, "estimates", result)
+    phrase = "so this curve is not the reported variance"
+    seen = []
+    for name in estimates:
+        estimate = estimates[name]
+        if not estimate.supplies_inference:
+            continue
+        cluster = None if estimate.n_clusters == estimate.n else result.data.cluster
+        gap = not np.isclose(
+            influence_variance(estimate.influence_curve, cluster), estimate.variance, rtol=1e-6
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            figure = plotting.influence(result, name=name)
+        said = [note for note in plotting.notes(figure) if phrase in note]
+        plt.close(figure)
+        # exactly the estimates with a gap carry the note, each naming its rule
+        assert bool(said) == gap, (name, said)
+        if gap:
+            assert reason in said[0]
+            seen.append(name)
+    assert seen  # the family has at least one estimate whose variance is not the curve's
 
 
 @_SHARED

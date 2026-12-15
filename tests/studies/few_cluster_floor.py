@@ -1603,8 +1603,8 @@ COMMITTED_CELLS: Final[dict[str, Counterpart]] = {
     ),
     "ltmle_crossfit__equal40__j20__iid_t_control": Counterpart(
         "few-cluster-cross-fitted-ltmle",
-        ratio=0.6546786399021827,
-        ratio_low=0.6509957529909383,
+        ratio=0.6546786399021828,
+        ratio_low=0.6509957529909381,
         ratio_high=0.6584282441966791,
     ),
     "ltmle_crossfit__equal40__j20__t_reference": Counterpart(
@@ -1613,7 +1613,7 @@ COMMITTED_CELLS: Final[dict[str, Counterpart]] = {
     "ltmle_crossfit__equal40__j30__iid_t_control": Counterpart(
         "few-cluster-cross-fitted-ltmle",
         ratio=0.6509862800563911,
-        ratio_low=0.6479423316124039,
+        ratio_low=0.6479423316124038,
         ratio_high=0.6540562900134884,
     ),
     "ltmle_crossfit__equal40__j30__t_reference": Counterpart(
@@ -1621,21 +1621,21 @@ COMMITTED_CELLS: Final[dict[str, Counterpart]] = {
     ),
     "ltmle_crossfit__unequal40__j20__iid_t_control": Counterpart(
         "few-cluster-cross-fitted-ltmle",
-        ratio=0.6328463221146452,
-        ratio_low=0.6285451106301871,
-        ratio_high=0.6371704430410732,
+        ratio=0.6240716243503287,
+        ratio_low=0.6197896292223903,
+        ratio_high=0.6283975230845857,
     ),
     "ltmle_crossfit__unequal40__j20__t_reference": Counterpart(
-        "few-cluster-cross-fitted-ltmle", hits=3756, draws=4000
+        "few-cluster-cross-fitted-ltmle", hits=3778, draws=4000
     ),
     "ltmle_crossfit__unequal40__j30__iid_t_control": Counterpart(
         "few-cluster-cross-fitted-ltmle",
-        ratio=0.6226054143210805,
-        ratio_low=0.6192238198241798,
-        ratio_high=0.6260680055177177,
+        ratio=0.6167639257166941,
+        ratio_low=0.6133997406956517,
+        ratio_high=0.6202455055719596,
     ),
     "ltmle_crossfit__unequal40__j30__t_reference": Counterpart(
-        "few-cluster-cross-fitted-ltmle", hits=3770, draws=4000
+        "few-cluster-cross-fitted-ltmle", hits=3786, draws=4000
     ),
 }
 #: Each floor-study fit and the committed fit of the same family it is compared with at and

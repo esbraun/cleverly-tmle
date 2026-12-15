@@ -4,6 +4,13 @@ Use these functions after estimation to look at a result. Each draws numbers the
 already holds and returns the matplotlib `Figure`, so you can save it, restyle it, or add to it.
 A plot never draws an interval or band the fit did not compute.
 
+The figure is made through `matplotlib.pyplot`, as `plt.subplots()` makes one, so a notebook
+shows it and `plt.show()` displays it. It stays open, and holds its memory, until you close it.
+A script or loop that draws many figures closes each with `plt.close(fig)` after saving it. A
+plot that refuses closes any figure it had started. A `$` in a column, arm or regimen name is
+drawn as a dollar sign; matplotlib's math text in words you pass yourself, such as `title=` or
+`outcome_label=`, is kept.
+
 The figure itself carries no notes. `cleverly.plotting.notes(fig)` returns what a reader of that
 fit may need, such as why an interval is missing or which quantities are descriptive. It also
 says whether the estimate or its band is

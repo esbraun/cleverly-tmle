@@ -30,6 +30,8 @@ from typing import Any
 
 import numpy as np
 
+from cleverly._inference_status import SPARSE_ARM_STATUS
+from cleverly.exceptions import DataError
 from tests.studies.evidence.schema import reported_inference
 
 #: The contrasts whose transcription divides by an arm mean, so the arms have to be strictly
@@ -177,3 +179,23 @@ def primary_rows(
             }
         )
     return rows
+
+
+#: The stack statuses a per-arm stacked-curve study admits: the stacked curve, bare or under the
+#: X151-F5 sparse-arm label, which keeps the curve and shows its interval.
+ADMITTED_STATUSES = frozenset({"influence_curve", SPARSE_ARM_STATUS})
+
+
+def require_admitted(result: Any, names: Any) -> None:
+    """Raise ``DataError`` when an estimate of ``names`` reports a status outside the admitted set."""
+    for name in names:
+        status = result[name].inference
+        if status not in ADMITTED_STATUSES:
+            raise DataError(
+                f"{name} reports the inference status {status!r}, not the stacked curve"
+            )
+
+
+def sparse_arm(estimate: Any) -> int:
+    """``1`` when ``estimate`` carries the sparse-arm label, else ``0``."""
+    return int(estimate.inference == SPARSE_ARM_STATUS)

@@ -277,11 +277,13 @@ class TestPackageSuperLearner:
             _super_learner_fit(frame)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestPerArmInSample:
     """In sample, a per-arm regression whose arm holds one outcome value is that value.
 
     One is the maximum-likelihood probability of the value, as in a training fold.  The
-    estimate reads a constant arm cell, so its interval is withheld.
+    estimate reads a constant arm cell, so its interval is withheld. The fit sits below the
+    in-sample sparse-arm floor (X151-F5), whose label these tests do not study.
     """
 
     @staticmethod

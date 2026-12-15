@@ -476,20 +476,35 @@ class TestTheEstimandRows:
             assert row.passed == (abs(estimate.score) <= row.threshold)
 
 
+def _leverage_root(estimate: Any) -> float:
+    """``sqrt`` of ``estimate``'s arm leverage multiplier, ``1`` where none scales it (X151-F5).
+
+    The rule's thresholds are ``c`` times the curve's own standard error, and the reported
+    standard error carries the multiplier on top, so the bound over the reported error is the
+    unit-scale value over this root.
+    """
+    leverage = estimate.leverage
+    if leverage is None or not leverage.scales_variance:
+        return 1.0
+    return float(np.sqrt(leverage.multiplier))
+
+
 class TestTheRuleBound:
     def test_a_unit_weight_arm_row_equals_c(self) -> None:
         result = one_step("scaled_var")
         c = unit_scale(result.data.n)
         rows = {r.name: r for r in score_check(result).rows if r.kind == "diagnostic"}
         for name in ("ey1", "ey0"):
-            assert rows[name].rule_bound_se == pytest.approx(c, abs=1e-12)
+            root = _leverage_root(result.estimates[name])
+            assert rows[name].rule_bound_se * root == pytest.approx(c, abs=1e-12)
 
     def test_a_score_column_arm_row_is_about_c(self) -> None:
         result = one_step("scaled_var")
         c = unit_scale(result.data.n)
         rows = {r.name: r for r in score_check(result).rows if r.kind == "diagnostic"}
         for name in ("att", "atc"):
-            assert rows[name].rule_bound_se == pytest.approx(c, rel=0.01)
+            root = _leverage_root(result.estimates[name])
+            assert rows[name].rule_bound_se * root == pytest.approx(c, rel=0.01)
 
     def test_the_bound_is_not_asserted_for_sample_size(self) -> None:
         rows = score_check(one_step("sample_size")).rows
@@ -513,7 +528,11 @@ class TestTheRuleBound:
         se1 = result.estimates["ey1"].plugin_std_error
         se0 = result.estimates["ey0"].plugin_std_error
         se_ate = result.estimates["ate"].plugin_std_error
-        ratio = (se1 + se0) / se_ate
+        # The arm thresholds are c times the arm curves' own errors, before the leverage.
+        ratio = (
+            se1 / _leverage_root(result.estimates["ey1"])
+            + se0 / _leverage_root(result.estimates["ey0"])
+        ) / se_ate
         # The witness: the arm curves are large and the contrast cancels them.
         assert ratio > 3.0
         rows = {r.name: r for r in score_check(result).rows if r.kind == "diagnostic"}
@@ -525,7 +544,8 @@ class TestTheRuleBound:
             rel=1e-12,
         )
         for name in ("ey1", "ey0"):
-            assert rows[name].rule_bound_se == pytest.approx(c, abs=1e-12)
+            root = _leverage_root(result.estimates[name])
+            assert rows[name].rule_bound_se * root == pytest.approx(c, abs=1e-12)
 
     def test_the_sqrt_2_c_mutation_fails_the_contrast_test(
         self, monkeypatch: pytest.MonkeyPatch

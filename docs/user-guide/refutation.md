@@ -87,7 +87,7 @@ long as one fit on a large one.
   On a mediation law with 2,000 rows that ladder rejected, at 70%, a pipeline whose standard
   error was about 11% too small on 50.5% of data sets, and a cross-fitted one on 5.5%, each with
   $\rho > 1$. On a continuous-time survival law with 1,000 rows and five folds it rejected a
-  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, against 8.0% to 9.5% for the subset
+  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5%, against 7.6% to 9.3% for the subset
   rule with ten folds and the default learners
   ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
 
@@ -200,13 +200,23 @@ between 0.88 and 0.99. Here all three are inside, so the test passed: on outcome
 way, the analysis recovers the effect, its standard error matches the real spread, and its
 intervals cover about 95% of the time.
 
-A sound analysis still fails one of the three numbers by chance in roughly one run of fifteen,
-usually a bias just past its band edge. Before you read a failure as a problem, run the test again
-with another `random_state` and see whether it repeats.
+The test keeps your rows and redraws only the outcome, so its numbers describe your analysis on
+these rows. With a Gaussian outcome and an outcome model that can fit the simulated mean, a sound
+analysis still fails one of the three numbers by chance in roughly one run of fifteen, usually a
+bias just past its band edge. An outcome model that cannot fit the simulated mean can fail the bias
+in most runs, even though the estimate is right on average over new samples. A yes/no or bounded
+outcome that reads the standard-error ratio fails by chance a little more often. In the
+configurations a study measured, a yes/no outcome without cross-fitting failed in one run in
+fifteen to one in thirteen, and cross-fitted yes/no and bounded analyses failed in up to about one
+run in eleven (the rates are under "Verdicts and evidence" in
+[refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
+Before you read a failure as a problem, run the test again with another `random_state` and see
+whether it repeats.
 
-`outcome_bands=` sets other bands (an `EquivalenceBands` object, one band per number). Each test
-makes 400 draws by default; fewer print the numbers with no pass or fail, and fewer than 10 are
-refused. Each row in `draws` records one draw: its seed, the estimate and standard error, the kind
+`outcome_bands=` sets other bands (an `EquivalenceBands` object, one band per number). Only the
+default bands were calibrated, so other bands print the numbers against your bands with no pass or
+fail. Each test makes 400 draws by default; fewer also print the numbers with no pass or fail, and
+fewer than 10 are refused. Each row in `draws` records one draw: its seed, the estimate and standard error, the kind
 of simulated outcome that drew it (`family`), or the refit failure. The result holds only for the
 simulated outcome you declared, which is not your real outcome.
 
@@ -227,7 +237,8 @@ settings record it in `result.method.targeting.q_bounds`, and `None` means you d
 | competing events over time | `MultinomialHazardOutcome` | the same with every effect 0 and `adjustment_scale=0` |
 
 A fit that declares `q_bounds` takes only the bounded outcome, which draws inside those bounds with
-its mean strictly inside them, and a fit without them refuses the bounded outcome. On a yes/no
+its mean strictly inside them. Its mean is a logistic curve in a weighted sum of the covariates, so
+pick an outcome learner that can fit that shape. A fit without them refuses the bounded outcome. On a yes/no
 outcome, `simulated_outcome` with the default `BernoulliAdjustmentOutcome` reports the bias only. A
 nonzero effect then differs from row to row, and because the test keeps your rows and redraws only
 the outcome, the spread of its estimates leaves out the uncertainty from which rows were sampled,
@@ -274,7 +285,11 @@ share your outcome's confounding. The test cannot say which, and a zero estimate
 that nothing is missing.
 
 The test needs that array, so it is not one of the defaults, and a fit of the time to an event
-(survival or competing risks) refuses it. `negative_control_kind="pre_treatment"` declares a control
+(survival or competing risks) refuses it. A control that the covariates you adjust for fully
+determine is refused, or reported without a test statistic, because its estimate is 0 whatever the
+bias. If your outcome model is a classifier and the control is continuous, pass a regression model
+for the control with `negative_control_learner=`, for example
+`negative_control_learner=LinearRegression()`. `negative_control_kind="pre_treatment"` declares a control
 measured before the treatment. The call then refuses a control equal to a covariate you adjust for,
 or one the covariates predict so well that less than `negative_control_floor` of its variance is
 left (by default 0.01, so 1%). The "Negative controls" part of [refutation
@@ -354,6 +369,11 @@ pass or fail has `passed` equal to `None`, and so does `report.passed` unless an
 against `True` and `False`. Without `random_state`, the call uses the fit's seed, or draws one for
 an unseeded fit, and records it in the report under `random_state`; passing that value back repeats
 the report.
+
+Each refit can repeat a warning of the original fit, such as a positivity warning when a placebo
+draw pushes treatment probabilities to their bounds. The call shows one warning for each kind
+instead, with its count and first message, and keeps every message with its count in
+`report.refit_warnings`.
 
 `seed_spread=True` adds as many `random_common_cause` refits at fresh seeds without the noise
 column. On a cross-fitted fit, which splits the rows into folds and predicts each row from models
@@ -491,7 +511,9 @@ change acts on the original variable and rebuilds all of its indicator columns, 
 `categorical_change_probability` on the declaration sets how often it happens. The test stays out of
 the defaults (`DEFAULT_TESTS`) because every draw resamples, perturbs, and refits. Plain bootstrap
 inference does not add measurement error. `measurement_error_rule=EmpiricalInclusionRule()` adds a
-tail probability to the report, and it needs at least 40 draws.
+tail probability to the statistics table of `summary()`: where the original estimate falls among the
+estimates of the perturbed refits. The rule needs at least 40 draws (`n_replicates=40`), and the whole test is
+refused with fewer.
 
 ### Save the draws as they finish
 
@@ -499,8 +521,10 @@ A 400-draw generated-outcome test refits 400 times, which takes tens of minutes 
 `checkpoint=RefutationCheckpoint("refute-draws")` (from `cleverly.validation`) and each finished
 draw is saved as a file in that folder. If the call stops, run the same call again with the same
 folder: it loads the saved draws, refits only the rest, and returns the report an uninterrupted call
-returns. This covers `dummy_outcome`, `simulated_outcome`, `plasmode`, `bootstrap_stability` and
-`bootstrap_measurement_error`, the tests with long draw counts.
+returns. This covers the default tests (`placebo`, `subset` and `random_common_cause`), whose 20
+refits of a large longitudinal fit can take hours, and `dummy_outcome`, `simulated_outcome`,
+`plasmode`, `reassignment`, `bootstrap_stability` and `bootstrap_measurement_error`, the tests with
+long draw counts.
 
 A call that changes the fit, the data, the seed or the test's settings refuses the folder and names
 what changed. A fit with no seed draws one at the first call, and the refusal of a second call names
@@ -559,7 +583,7 @@ which fits get a pass or fail.
 | `placebo_mode` | shuffle (`"permute"`), draw (`"draw"`), or draw a treatment history (`"markov"`) |
 | `seed_spread` | extra `random_common_cause` refits at fresh seeds |
 | `noise_nodes` | a noise column at every time point of a fit over time |
-| `negative_control_outcome`, `negative_control_kind`, `negative_control_floor` | the control outcome, when it was measured, and the least share of its variance the covariates must leave |
+| `negative_control_outcome`, `negative_control_kind`, `negative_control_floor`, `negative_control_learner` | the control outcome, when it was measured, the least share of its variance the covariates must leave, and a regression model for a continuous control when the outcome model is a classifier |
 | `future_treatment_control`, `future_treatment_node` | the control of `future_treatment` and the node before the later treatment |
 | `dummy_outcome`, `simulated_outcome` | the simulated outcomes the tests draw |
 | `outcome_bands` | the bands the generated-outcome numbers must fall in |
@@ -573,7 +597,8 @@ which fits get a pass or fail.
 
 `refute` does not run on a [mediation fit](mediation.md) yet. The placebo, common-cause and subset
 checks are written for a contrast of a set treatment, and a mediation result keeps no estimator to
-refit. Its row in `result.assess()` reads `unavailable` with that reason, and roadmap item
+refit. `cleverly.validation.refute` and `result.diagnostics.refute` both refuse it with that
+reason, its row in `result.assess()` reads `unavailable`, and roadmap item
 [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L tracks it.
 
 ### Refutation of a fit over time
@@ -596,9 +621,10 @@ Each default test refits the whole analysis 20 times, so on a long panel a refut
 time. Pass the key of the estimate you test as `estimand=`, such as
 `estimand="ate_regimen[never vs always]"`, because the default `"ate"` is not a longitudinal key.
 `planned_refits(estimand=...)` then counts the refits before you run them, and `sample_limit=` runs
-the tests on a random sample of people. On the tests that run hundreds of draws, such as
-`dummy_outcome`, `plasmode` and `bootstrap_stability`, `checkpoint=RefutationCheckpoint(folder)`
-from `cleverly.validation` saves each draw as it finishes, so a stopped run resumes.
+the tests on a random sample of people. `checkpoint=RefutationCheckpoint(folder)` from
+`cleverly.validation` saves each draw as it finishes, on the default tests and on the tests that
+run hundreds of draws, such as `dummy_outcome`, `plasmode` and `bootstrap_stability`, so a stopped
+run resumes.
 [Count the refits before a long test](#count-the-refits-before-a-long-test),
 [Refute a sample of a large fit](#refute-a-sample-of-a-large-fit) and
 [Save the draws as they finish](#save-the-draws-as-they-finish) show each one.

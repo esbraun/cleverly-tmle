@@ -188,7 +188,7 @@ def bound_standard_errors(result: Any, name: str) -> dict[str, tuple[float, floa
 
     ``"reported"`` is the influence standard error of each end's own curve, the package's
     curve plus the signed strength times its curve of the maximal bias.  The limit reads the
-    estimate's interval rule about the end at that standard error
+    estimate's interval rule about the end after scaling that error for arm leverage
     (:func:`~cleverly.inference.interval_reference`), the skew-widened t on this continuous
     outcome, so the read must reproduce the reported one-sided limit.  ``"without_share_term"``
     rebuilds the same curve after removing
@@ -226,6 +226,10 @@ def bound_standard_errors(result: Any, name: str) -> dict[str, tuple[float, floa
     if conditioning is None and not np.array_equal(psi_bias, elements.psi_max_bias):
         raise RuntimeError(f"the control curve of {name!r} is not the package's curve")
     estimate = result[name]
+    # The study records the unscaled influence SE. The package applies arm leverage
+    # to the variance when it constructs a limit (X151-F5).
+    leverage = estimate.leverage
+    factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     reported: dict[str, tuple[float, float]] = {}
     for end, sign, point, limit in (
         ("lower", -1.0, bounds.lower, bounds.ci_lower),
@@ -238,7 +242,7 @@ def bound_standard_errors(result: Any, name: str) -> dict[str, tuple[float, floa
             level=bounds.level,
             sided="one",
             psi=point,
-            std_error=rebuilt_se,
+            std_error=rebuilt_se * np.sqrt(factor),
             influence_curve=end_curve,
         )
         got = read.lower if sign < 0 else read.upper

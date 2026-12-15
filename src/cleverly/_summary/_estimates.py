@@ -33,6 +33,34 @@ def _names(names: list[str]) -> str:
     return ", ".join(names)
 
 
+#: The statuses a summary follows with each estimate's own effective cluster count, the number
+#: the status read (X151-F1).
+_CLUSTER_COUNT_STATUSES = frozenset({"no_cluster_variance_plugin", "few_cluster_plugin"})
+
+
+def _cluster_counts(names: list[str], estimates: Mapping[str, Any]) -> str:
+    """The effective cluster count each named estimate's status read, one sentence per count.
+
+    Empty when no named estimate records a count (an unclustered or replicate fit).
+    """
+    groups: dict[tuple[float, int], list[str]] = {}
+    for name in names:
+        effective = getattr(estimates[name], "effective_clusters", None)
+        if effective is not None:
+            key = (round(float(effective), 2), int(estimates[name].n_clusters))
+            groups.setdefault(key, []).append(name)
+    sentences = []
+    for (effective, count), group in groups.items():
+        verb = "reads" if len(group) == 1 else "read"
+        template = (
+            vocabulary.CLUSTERS_CONCENTRATED if effective < count else vocabulary.CLUSTERS_EFFECTIVE
+        )
+        sentences.append(
+            template.format(names=_names(group), verb=verb, count=count, effective=effective)
+        )
+    return "".join(f" {sentence}" for sentence in sentences)
+
+
 def _spread_label(status: str) -> str:
     """The label of the diagnostic spread an estimate with this status prints."""
     return vocabulary.SPREAD_LABELS[spread_name("std_err", cast("InferenceStatus", status))]
@@ -126,6 +154,14 @@ def plain_support_reason(reason: str) -> str:
         if options is not None:
             # Keep the differing settings by name, so the reader can find the keyword to change.
             return f"{vocabulary.SUPPORT_AXES['options']} ({options[1]})"
+        missing = re.fullmatch(r"missing \(([^)]*)\)", axis)
+        if missing is not None:
+            structures = [
+                vocabulary.SUPPORT_MISSING.get(name.strip(), name.strip())
+                for name in missing[1].split(" and ")
+                if name.strip()
+            ]
+            return " and ".join(structures) or vocabulary.SUPPORT_AXES["missing"]
         named = re.fullmatch(r"qualifiers \(([^)]*)\)", axis)
         if named is None:
             return vocabulary.SUPPORT_AXES.get(axis, axis)
@@ -156,9 +192,10 @@ DF_SHOWN_BELOW: float = 250.0
 def df_cell(estimate: ParameterEstimate) -> Cell:
     """The df cell of one estimate's row.
 
-    The t reference's degrees of freedom on a clustered estimate, the skew-widened t's
-    degrees of freedom to one decimal (``250+`` from 250 up) on an unclustered estimate of a
-    continuous outcome, and ``normal`` otherwise.
+    The t reference's degrees of freedom on a clustered estimate (capped by the leverage
+    correction when the estimate carries one), the skew-widened or curve t's degrees of
+    freedom to one decimal (``250+`` from 250 up) on an unclustered estimate of a continuous
+    outcome or under the leverage correction, and ``normal`` otherwise.
 
     Parameters
     ----------
@@ -170,10 +207,15 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     Cell
         The cell.
     """
-    if estimate.reference_df is not None:
-        return Cell(estimate.reference_df, str(estimate.reference_df))
+    reference = estimate._capped_reference()
+    if reference is not None:
+        # A whole reference df prints as an integer; a leverage cap below it, to one decimal.
+        df = float(reference)
+        return Cell(reference, str(int(df)) if df.is_integer() else f"{df:.1f}")
     if (
-        estimate.interval_scale == "skew_t" or estimate.curve_t_reference
+        estimate.interval_scale == "skew_t"
+        or estimate.curve_t_reference
+        or estimate.leverage is not None
     ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
@@ -220,7 +262,9 @@ def estimates_table(
     curve_t = [
         name
         for name, estimate in items
-        if inferential[name] and estimate.curve_t_reference and estimate.effective_df is not None
+        if inferential[name]
+        and (estimate.curve_t_reference or estimate.leverage is not None)
+        and estimate.effective_df is not None
     ]
     items_by_name = dict(items)
     # The df column shows when a df is small enough to matter: a t reference, or a
@@ -322,13 +366,16 @@ def estimates_table(
         sentences = []
         for status, names in withheld.items():
             record = status_record(status)
+            reason = record.plain_reason
+            if status in _CLUSTER_COUNT_STATUSES:
+                reason += _cluster_counts(names, estimates)
             label = vocabulary.SPREAD_LABELS[
                 spread_name("std_err", cast("InferenceStatus", status))
             ]
             if whole_diagnostic:
                 sentences.append(
                     vocabulary.NOTE_TEXTS["no_inference"].format(
-                        names=_names(names), reason=record.plain_reason, label=label
+                        names=_names(names), reason=reason, label=label
                     )
                 )
             else:
@@ -339,7 +386,7 @@ def estimates_table(
                 sentences.append(
                     vocabulary.NOTE_TEXTS["no_inference_row"].format(
                         names=_names(names),
-                        reason=record.plain_reason,
+                        reason=reason,
                         label=label,
                         spreads=listed,
                     )
@@ -357,7 +404,10 @@ def estimates_table(
                 generic.append(name)
         for status, names in shown.items():
             if status not in ESTIMAND_FLOOR_STATUSES:
-                sentences.append(f"{_names(names)}: {status_record(status).plain_reason}")
+                counts = (
+                    _cluster_counts(names, estimates) if status in _CLUSTER_COUNT_STATUSES else ""
+                )
+                sentences.append(f"{_names(names)}: {status_record(status).plain_reason}{counts}")
                 continue
             # Each estimate's own floor and, when no study measured it, the reason (X54 (l)).
             floors: dict[tuple[int | None, str | None], list[str]] = {}

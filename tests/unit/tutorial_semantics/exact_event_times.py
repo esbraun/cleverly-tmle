@@ -41,19 +41,19 @@ _SUMMARY = "reviews/notebook-review/probes/exact-event-times/summary.log"
 
 #: Decimals the readings write that no stored output prints, each with its source.
 UNPRINTED_DECIMALS = {
-    "0.0338": f"mean SE of the month-3 readmission difference, 100 draws: {_SUMMARY}",
-    "0.0327": f"SD of the month-3 readmission difference, 100 draws: {_SUMMARY}",
+    "0.0339": f"mean SE of the month-3 readmission difference, 100 draws: {_SUMMARY}",
+    "0.0326": f"SD of the month-3 readmission difference, 100 draws: {_SUMMARY}",
 }
 
 #: The lines of the probe summary the readings quote.
 _QUOTED = (
     "two ate_regimen[offered vs not offered, readmission @ t=3]: truth -0.2125, bias 0.0007",
-    "emp SD 0.0327, mean SE 0.0338, SE/SD 1.04",
+    "emp SD 0.0326, mean SE 0.0339, SE/SD 1.04",
     "one risk_regimen[offered @ t=3]: truth 0.2357",
 )
 
-#: The probe row whose coverage the deaths reading quotes ("96 times"), and that coverage.
-_ONE_OFFERED = ("one risk_regimen[offered @ t=3]:", "coverage 0.960")
+#: The probe row whose coverage the deaths reading quotes ("97 times"), and that coverage.
+_ONE_OFFERED = ("one risk_regimen[offered @ t=3]:", "coverage 0.970")
 
 #: Decimals a reading quotes from a code cell outside its own section, by reading cell, then
 #: literal, then the code cell that prints it.
@@ -151,7 +151,7 @@ def _check_deaths(namespace: dict[str, Any]) -> None:
             death_free[f"risk_regimen[{plan} @ t=3]"]
             > truth[f"cif_regimen[{plan}, readmission @ t=3]"]
         )
-    # "the lower end ... sits at its true value": within a hundredth, whichever side it falls.
+    # "the lower end ... sits just above its true value": within a hundredth, whichever side it falls.
     assert (
         abs(one["risk_regimen[offered @ t=3]"].ci[0] - death_free["risk_regimen[offered @ t=3]"])
         < 0.01

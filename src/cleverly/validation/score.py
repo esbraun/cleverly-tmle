@@ -650,14 +650,18 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
     for index, repeat in enumerate(result.repeats):
         span = repeat.nuisance.scaler.range
         for group, fluctuation in repeat.fluctuations.items():
-            score = fluctuation.score_norm
-            # The default bar, byte for byte, unless the fit declared a rule.  Under a rule
-            # the row is held to the threshold the solver stopped at, in the outcome's units,
-            # and it passes when the largest score over its threshold is at most one.
+            # The solver's score is on the outcome rescaled to [0, 1] by the span, and the
+            # threshold is in the outcome's units, so the row reads the score times the span
+            # (X178-F3).  The score of ``(Y - a) / span`` is the outcome-unit score over the
+            # span; the shift cancels in the residual.  A binary outcome's span is one.
+            score = float(fluctuation.score_norm) * span
+            # The default bar unless the fit declared a rule.  Under a rule the row is held to
+            # the threshold the solver stopped at, in the outcome's units, and it passes when
+            # the largest score over its threshold is at most one.
             bar, passes, before, judged_by = (
                 float(threshold),
                 bool(score <= threshold),
-                fluctuation.initial_score_norm,
+                fluctuation.initial_score_norm * span,
                 "relative",
             )
             if _judged_by_rule(fluctuation):
@@ -693,7 +697,10 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
             # both are solved, but a failure there does not say which. This row does.
             if fluctuation.mechanism is not None:
                 mechanism = fluctuation.mechanism
-                score = float(np.max(np.abs(mechanism.score))) if mechanism.score.size else 0.0
+                # In the outcome's units, as the fluctuation row above.
+                score = (
+                    float(np.max(np.abs(mechanism.score))) * span if mechanism.score.size else 0.0
+                )
                 stem = f"{group} (mechanism)"
                 rows.append(
                     ScoreCheckRow(
@@ -707,7 +714,7 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
                         n_iter=len(mechanism.trace),
                         method=fluctuation.method,
                         score_initial=(
-                            float(np.max(np.abs(mechanism.score_initial)))
+                            float(np.max(np.abs(mechanism.score_initial))) * span
                             if mechanism.score_initial.size
                             else float("nan")
                         ),
@@ -729,9 +736,10 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
             # by the record's own rule ratio.
             reduction = fluctuation.reduction
             if reduction is not None and np.asarray(reduction.score).size:
-                score = float(np.max(np.abs(reduction.score)))
+                # In the outcome's units, as the fluctuation row above.
+                score = float(np.max(np.abs(reduction.score))) * span
                 initial = (
-                    float(np.max(np.abs(reduction.score_initial)))
+                    float(np.max(np.abs(reduction.score_initial))) * span
                     if np.asarray(reduction.score_initial).size
                     else float("nan")
                 )
@@ -741,7 +749,6 @@ def score_check(result: TMLEResult, *, tolerance: float = DEFAULT_TOLERANCE) -> 
                         reduction.score, reduction.thresholds, reduction.rule_ratio, span
                     )
                     passes = bool(reduction.rule_ratio <= 1.0)
-                    initial = initial * span
                     judged_by = rule
                 stem = f"{group} (reduced)"
                 rows.append(

@@ -8,7 +8,7 @@ import pytest
 from cleverly.fluctuation.submodel import SUBMODEL_BUILDERS
 from cleverly.utils.bounds import (
     CONDITIONAL_GROUPS,
-    DEFAULT_LTMLE_G_BOUNDS,
+    CUMULATIVE_BOUND_CAP,
     OutcomeScaler,
     bound,
     expit,
@@ -97,9 +97,11 @@ class TestResolveGBounds:
 
 
 class TestResolveCumulativeGBounds:
-    def test_the_ltmle_default_is_a_visible_fixed_pair(self) -> None:
-        assert DEFAULT_LTMLE_G_BOUNDS == (0.01, 1.0)
-        assert resolve_cumulative_g_bounds(DEFAULT_LTMLE_G_BOUNDS) == (0.01, 1.0)
+    def test_auto_is_the_rate_capped_at_the_studied_bound(self) -> None:
+        assert CUMULATIVE_BOUND_CAP == 0.01
+        assert resolve_cumulative_g_bounds("auto", 2000) == (0.01, 1.0)
+        rate = 5 / (np.sqrt(32000) * np.log(32000))
+        assert resolve_cumulative_g_bounds("auto", 32000) == (pytest.approx(rate), 1.0)
 
     def test_a_scalar_is_lower_only(self) -> None:
         assert resolve_cumulative_g_bounds(0.02) == (0.02, 1.0)
@@ -121,9 +123,17 @@ class TestResolveCumulativeGBounds:
         with pytest.raises(ValueError, match="0 < lower < upper <= 1"):
             resolve_cumulative_g_bounds(spec)
 
-    def test_auto_is_rejected_as_a_procedure_the_estimator_does_not_have(self) -> None:
-        with pytest.raises(ValueError, match="no automatic cumulative-bound selection"):
-            resolve_cumulative_g_bounds("auto")  # type: ignore[arg-type]
+    def test_auto_needs_the_effective_size(self) -> None:
+        with pytest.raises(ValueError, match="resolves at the effective sample size"):
+            resolve_cumulative_g_bounds("auto")
+
+    def test_auto_refuses_an_effective_size_below_three(self) -> None:
+        with pytest.raises(ValueError, match="at least 3"):
+            resolve_cumulative_g_bounds("auto", 2.5)
+
+    def test_rejects_an_unknown_string(self) -> None:
+        with pytest.raises(ValueError, match="must be 'auto', a float, or a pair"):
+            resolve_cumulative_g_bounds("tight")  # type: ignore[arg-type]
 
 
 class TestWhichBoundAGroupGets:

@@ -382,13 +382,16 @@ class TestALinkChangesTheParameterAndNotTheMachinery:
         result, _ = fitted
         assert result.fluctuations["msm"].projection is None
 
+    @pytest.mark.usefixtures("without_arm_leverage")
     def test_a_two_armed_logit_msm_is_the_odds_ratio(self) -> None:
         """The saturated case in the form a reader can check by eye, and the README's.
 
         Two arms and two terms is saturated, so ``exp(beta_a)`` is not an approximation of
         the marginal odds ratio -- it *is* it, interval and all. A link that was subtly
         wrong in its Jacobian, its covariate or its scale would still produce a plausible
-        number here and would not produce this one.
+        number here and would not produce this one. The plain odds ratio's interval takes the
+        arm leverage multiplier (X151-F5) and the MSM's coefficients do not yet (owned by
+        X151-F5 for 0.2.12), so the comparison is of the uncorrected fits.
         """
         frame, _ = make_binary_outcome(n=N, seed=SEED)
         model = (

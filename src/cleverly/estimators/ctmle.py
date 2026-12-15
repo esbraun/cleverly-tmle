@@ -339,7 +339,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 
 from .._inference_status import (
     STACK_FAILURE_STATUS,
@@ -356,13 +355,14 @@ from ..data.causal_data import CausalData
 from ..data.known_mechanism import known_score_engine_refusal
 from ..exceptions import (
     CapabilityError,
+    DataError,
     DataWarning,
     MethodConfigurationError,
     Refusal,
     RefusalReason,
 )
 from ..fluctuation.iterative import InitialFit, apply_logistic, check_matching_arms
-from ..fluctuation.submodel import Submodel, restrict, weighted_form
+from ..fluctuation.submodel import Submodel, fitting_form, restrict
 from ..inference.cluster import influence_variance
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence, wald_ci
 from ..inference.influence import counterfactual_means
@@ -376,6 +376,7 @@ from ..learners._l1_logistic import (
     nearest_neighbour,
     penalty_path,
 )
+from ..learners._sklearn_logistic import logistic_regression
 from ..learners.crossfit import _POST_DRAW_REMEDY, Folds, check_integrity, make_folds
 from ..learners.parametric import ParametricMechanism, ParametricOutcome
 from ..learners.super_learner import resolve_learner
@@ -517,6 +518,33 @@ def declares_no_selection(
     return len(covariate_names) > 0 and sorted(candidates[0]) == sorted(covariate_names)
 
 
+def _refuse_dropped_copies(data: CausalData, argument: str, names: Sequence[str]) -> None:
+    """Refuse a candidate or an ordering name that ingestion dropped as a copy of another column.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    argument : str
+        The estimator argument that holds the names, for the message.
+    names : sequence of str
+        The names the argument holds.
+
+    Raises
+    ------
+    ValueError
+        If a name is a covariate dropped as an exact copy of a retained one.
+    """
+    twin_of = dict(data.duplicate_covariates)
+    copies = list(dict.fromkeys(name for name in names if name in twin_of))
+    if copies:
+        pairs = ", ".join(f"{name!r} copies {twin_of[name]!r}" for name in copies)
+        raise ValueError(
+            f"{argument} names {copies}, dropped at ingestion as exact copies ({pairs}); "
+            "name the retained column instead"
+        )
+
+
 def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[str]) -> None:
     """Refuse a candidate or an ordering name that lies outside the treatment-mechanism covariates.
 
@@ -534,7 +562,7 @@ def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[
 
     Raises
     ------
-    ValueError
+    MethodConfigurationError
         If a name is a covariate of the design that the treatment mechanism does not read.
     """
     if data.treatment_covariate_names is None:
@@ -542,7 +570,7 @@ def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[
     pool = set(data.mechanism_covariate_names)
     outside = list(dict.fromkeys(name for name in names if name not in pool))
     if outside:
-        raise ValueError(f"{argument} names {outside} outside treatment_adjustment=")
+        raise MethodConfigurationError(f"{argument} names {outside} outside treatment_adjustment=")
 
 
 @dataclass(frozen=True, eq=False)
@@ -579,7 +607,7 @@ class PropensityArrays:
     def resolved(
         self, index: int, n: int, arms: Sequence[float], labels: Sequence[Any]
     ) -> tuple[FloatArray, FloatArray]:
-        """Both arrays as ``(n, K)`` probabilities, or ``ValueError`` on a wrong shape.
+        """Both arrays as ``(n, K)`` probabilities, or ``DataError`` on a wrong shape.
 
         Parameters
         ----------
@@ -613,7 +641,7 @@ class PropensityArrays:
             for array in out
         )
         if not valid:
-            raise ValueError(
+            raise DataError(
                 f"PropensityArrays entry {index}: full and cv must each hold {n} rows of "
                 f"probabilities over the {k} arms in arm order {list(labels)}; a vector of "
                 f"P(A = {labels[1]}) is accepted at two arms; got shapes {shapes[0]} and "
@@ -622,7 +650,7 @@ class PropensityArrays:
         for name, array in zip(("full", "cv"), out, strict=True):
             gap = float(np.max(np.abs(np.sum(array, axis=1) - 1.0)))
             if gap > _SIMPLEX_TOLERANCE:
-                raise ValueError(
+                raise DataError(
                     f"PropensityArrays entry {index}: each row of {name} must sum to 1 over "
                     f"the {k} arms, and the largest gap from 1 is {gap:.3g}, above "
                     f"{_SIMPLEX_TOLERANCE:g}. A row that does not sum to 1 is not a "
@@ -743,7 +771,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         _anything,
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
-    "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "learner_folds": (
+        _anything,
+        "any value CrossFitting accepts; the parametric learners have no inner folds",
+    ),
     "sampling_learner": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
     "phase_one_learner": (
         _anything,
@@ -841,7 +872,12 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     ),
     "random_state": (_anything, "any value"),
     "run_id": (_anything, "any value"),
+    "max_memory_bytes": (
+        lambda v: v is None,
+        "max_memory_bytes=None. The memory guard covers only a continuous-dose MSM",
+    ),
     "n_jobs": (_anything, "any value"),
+    "threads_per_fit": (_anything, "any value"),
     "preorder": (lambda v: v is None, "preorder=None"),
     "ordering": (lambda v: v is None, "ordering=None"),
     "candidates": (lambda v: v is None, "candidates=None"),
@@ -1205,7 +1241,11 @@ PROJECTION_STRATEGY_REFUSAL = Refusal(
     "projection, as a point estimate. A selector path chooses its treatment model by the loss "
     "of the arm means, and the shared design's vector mechanism has no derivation for a "
     "weighted target.",
-    alternative="Use CTMLE(strategy='oat', oat_design='per_arm'), or method='tmle' with model=.",
+    alternative=(
+        "Use CollaborativeTMLEMethod(strategy='oat', oat_design='per_arm') in a study "
+        "(CTMLE(strategy='oat', oat_design='per_arm') on the engine), or method='tmle' with "
+        "model=."
+    ),
     roadmap="F5",
 )
 
@@ -2601,7 +2641,12 @@ default="greedy"
         if self.strategy != "oat" and self.oat_design is not None:
             raise ValueError(f"oat_design= only applies to strategy='oat', not {self.strategy!r}")
         if self.selection_folds < 2:
-            raise ValueError(f"selection_folds must be at least 2; got {self.selection_folds}")
+            raise MethodConfigurationError(
+                f"selection_folds must be at least 2; got {self.selection_folds}.",
+                alternative=(
+                    "Pass selection_folds=5 (the default) or another integer of at least 2."
+                ),
+            )
         if self.selection_inner_folds < 2:
             raise ValueError(
                 f"selection_inner_folds must be at least 2; got {self.selection_inner_folds}"
@@ -2793,10 +2838,11 @@ default="greedy"
             )
         declared = _declared_fold_count(self.selection_split)
         if declared is not None and declared != self.selection_folds:
-            raise ValueError(
+            raise MethodConfigurationError(
                 f"selection_split= declares {declared} folds, and selection_folds= is "
                 f"{self.selection_folds}. The two must agree, so that the fit records the "
-                f"number of folds it used. Pass selection_folds={declared} with this split"
+                "number of folds it used.",
+                alternative=f"Pass selection_folds={declared} with this split.",
             )
 
     def _has_arrays(self) -> bool:
@@ -3523,7 +3569,7 @@ default="greedy"
         )
         if self.strategy == "ordered" and self.ordering is None and self.preorder == "logistic":
             # The logistic preorder fits each covariate alone on every branch, eagerly.
-            logistic = LogisticRegression(C=1e6, max_iter=1000, random_state=seed_value)
+            logistic = logistic_regression(C=1e6, max_iter=1000, random_state=seed_value)
             preorder = one_set(logistic, folds, None, counter).scaled(p)
             for branch, mask in branches:
                 preorder.add(one_set(logistic, branch, mask, inner_counter), p)
@@ -4302,8 +4348,15 @@ default="greedy"
         CapabilityError
             For ``strategy="oat"`` beside a declared subset.
         ValueError
-            For a candidate or an ordering that names a covariate outside the subset.
+            For a candidate or an ordering that names a covariate outside the subset, or a
+            column dropped at ingestion as a copy of another.
         """
+        if self.candidates is not None:
+            _refuse_dropped_copies(
+                data, "candidates", [name for names in self.candidates for name in names]
+            )
+        if self.ordering is not None:
+            _refuse_dropped_copies(data, "ordering", self.ordering)
         if data.treatment_covariate_names is None:
             return
         if self.strategy == "oat":
@@ -4619,7 +4672,7 @@ class _Selector:
     def apply(self, initial: InitialFit, submodel: Submodel, epsilon: FloatArray) -> InitialFit:
         """Move the predictions along the submodel by a fitted ``epsilon``."""
         est = self.est
-        moved = weighted_form(submodel, self.data.weights)[0] if est.target_weights else submodel
+        moved = fitting_form(submodel, self.data.weights, target_weights=est.target_weights)[0]
         if est.fluctuation == "linear":
             check_matching_arms(initial, moved)
             return InitialFit(
@@ -5085,7 +5138,7 @@ class _Selector:
 
         if self.est.preorder == "logistic":
             score_values = []
-            logistic = LogisticRegression(C=1e6, max_iter=1000, random_state=self.seed)
+            logistic = logistic_regression(C=1e6, max_iter=1000, random_state=self.seed)
             for name in pool:
                 propensity = self._fit_propensity_with(logistic, (name,), train)
                 submodel = self.submodel(propensity)
@@ -6017,7 +6070,9 @@ def logistic_plugin(result: TMLEResult) -> dict[str, LogisticPlugin]:
         if corrected and projection is not None:
             term1 = (design * pieces[name][:, None]).mean(axis=0)
             curve = curve + projection @ term1
-        variance = influence_variance(curve, data.cluster)
+        variance = influence_variance(
+            curve, data.cluster, centring=data.weights if data.is_weighted else None
+        )
         std_error = float(np.sqrt(variance)) if np.isfinite(variance) else float("nan")
         out[name] = LogisticPlugin(
             name=name,

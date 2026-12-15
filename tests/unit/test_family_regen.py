@@ -1,7 +1,7 @@
-"""The targeted rerun of the slope cells a grown calibration family moves (X132 Part B).
+"""The targeted reruns of the slope cells a grown calibration family moves (X132 Parts B, C).
 
-The plan must name the keys the specs select today, an installed composite must validate, and
-the replay rule must free exactly the moved cells' flag fields.
+Each stage's plan must name the keys its specs select today, an installed composite must
+validate, and the replay rule must free exactly the moved cells' flag fields.
 """
 
 from __future__ import annotations
@@ -14,33 +14,40 @@ import pytest
 
 from tests.studies.evidence import family_regen as regen
 
-
-def _plan() -> dict[str, Any]:
-    if not regen.PLAN_PATH.exists():
-        pytest.skip("no targeted family regeneration is planned")
-    return regen.read_plan()
+STAGED = [(stage, slug) for stage, s in sorted(regen.STAGES.items()) for slug in sorted(s.specs)]
+SPECS_B = regen.STAGES["B"].specs
 
 
-@pytest.mark.parametrize("slug", sorted(regen.SPECS))
-def test_the_plan_names_the_keys_the_specs_select(slug: str) -> None:
-    entry = _plan()["studies"][slug]
-    spec = regen.SPECS[slug]
+def _plan(stage: str) -> dict[str, Any]:
+    if not regen.STAGES[stage].plan_path.exists():
+        pytest.skip(f"no stage {stage} targeted family regeneration is planned")
+    return regen.STAGES[stage].read_plan()
+
+
+@pytest.mark.parametrize(("stage", "slug"), STAGED)
+def test_the_plan_names_the_keys_the_specs_select(stage: str, slug: str) -> None:
+    entry = _plan(stage)["studies"][slug]
+    spec = regen.STAGES[stage].specs[slug]
     assert entry["selection"]["keys_sha256"] == regen.keys_digest(regen.selected_keys(spec))
     assert entry["witnesses"]["keys_sha256"] == regen.keys_digest(regen.witness_keys(spec))
     assert entry["printed"] == {"recomputed": list(spec.recomputed), "moving": list(spec.moving)}
     assert set(spec.moving) <= set(spec.recomputed)
 
 
-@pytest.mark.parametrize("slug", sorted(regen.SPECS))
-def test_a_study_is_its_plan_baseline_or_its_validated_composite(slug: str) -> None:
-    """A composite validates; the baseline producer still holds the baseline bytes. A later
-    complete rerun names another producer, and then no targeted sidecar may outlive it."""
-    entry = _plan()["studies"][slug]
-    spec = regen.SPECS[slug]
+@pytest.mark.parametrize(("stage", "slug"), STAGED)
+def test_a_study_is_its_plan_baseline_or_its_validated_composite(stage: str, slug: str) -> None:
+    """A composite validates; a stage not yet installed still finds its baseline's bytes. A
+    later complete rerun names another producer, and then no targeted sidecar may outlive it."""
+    entry = _plan(stage)["studies"][slug]
+    spec = regen.STAGES[stage].specs[slug]
     manifest_bytes = (spec.path / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes)
     if manifest.get("generation_mode") == regen.MODE:
         assert regen.validate(slug) == []
+        if stage not in regen._composites(manifest):
+            assert regen.digest(manifest_bytes) == entry["baseline"]["manifest_sha256"], (
+                f"{slug} changed after the stage {stage} plan without its regeneration"
+            )
         return
     assert not (spec.path / "family_regen").exists(), (
         f"{slug} was rerun in full: delete its stale family_regen/ directory"
@@ -62,7 +69,7 @@ def _entry(spec: regen.Spec, key: regen.Key, committed: pd.DataFrame) -> dict[st
 
 
 def test_the_replay_frees_only_the_moved_cells_flags() -> None:
-    spec = regen.SPECS["learner-assessment-longitudinal"]
+    spec = SPECS_B["learner-assessment-longitudinal"]
     committed = regen._committed_rows(spec)
     key = next(k for k in regen.selected_keys(spec) if k[0] == "history" and k[1] == "P-gdrop")
     clean = _entry(spec, key, committed)
@@ -86,7 +93,7 @@ def test_the_replay_frees_only_the_moved_cells_flags() -> None:
 
 
 def test_the_splice_moves_only_the_moved_cells() -> None:
-    spec = regen.SPECS["learner-assessment-longitudinal"]
+    spec = SPECS_B["learner-assessment-longitudinal"]
     committed = regen._committed_rows(spec)
     key = next(k for k in regen.selected_keys(spec) if k[0] == "slope" and k[1] == "P-overfit")
     entry = _entry(spec, key, committed)
@@ -99,7 +106,7 @@ def test_the_splice_moves_only_the_moved_cells() -> None:
 
 
 def test_the_old_family_replay_catches_a_flag_the_old_rule_did_not_set() -> None:
-    spec = regen.SPECS["learner-assessment-longitudinal"]
+    spec = SPECS_B["learner-assessment-longitudinal"]
     committed = regen._committed_rows(spec)
     key = next(k for k in regen.selected_keys(spec) if k[0] == "slope" and k[1] == "P-ok-SL")
     entry = _entry(spec, key, committed)

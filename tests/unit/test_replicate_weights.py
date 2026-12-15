@@ -63,6 +63,7 @@ from cleverly.inference.replicate import (
     replicate_variance,
     uncentred_estimates,
 )
+from cleverly.inference.results import leverage_scaled, median_covariance
 from cleverly.learners.crossfit import psu_balanced_folds
 
 MUTATION_FLOOR = 1e-6
@@ -200,6 +201,12 @@ def _fit(estimator: TMLE, data: CausalData) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator.fit(data).single()
+
+
+def _multiplier(estimate: Any) -> float:
+    """The arm leverage factor (X151-F5) the estimate's stored variance carries, or 1."""
+    record = estimate.leverage
+    return 1.0 if record is None or not record.scales_variance else record.multiplier
 
 
 def _relative(a: float, b: float) -> float:
@@ -473,6 +480,16 @@ def test_t2b_the_stamping_check_flags_a_shifted_curve() -> None:
 # ---- T3: JK1 is the cluster influence-curve variance -----------------------------------------
 
 
+def _equal_share_variance(curve: np.ndarray, psu: np.ndarray) -> float:
+    """The cluster variance with every PSU holding the same centring share.
+
+    JK1 rescales the kept PSUs by ``J / (J - 1)`` whatever their mass, so its linearized
+    variance is the delete-one-cluster jackknife at equal shares, not the cluster variance on
+    the rows' own shares, which differs when PSU sizes do.
+    """
+    return influence_variance(curve, psu, centring=1.0 / np.bincount(psu)[psu])
+
+
 @pytest.mark.parametrize("shift", [0.0, 0.37])
 def test_t3_jk1_equals_the_cluster_variance(shift: float) -> None:
     rng = np.random.default_rng(4)
@@ -480,7 +497,9 @@ def test_t3_jk1_equals_the_cluster_variance(shift: float) -> None:
     curve = rng.normal(size=psu.size)
     curve = curve - curve.mean() + shift
     rw = _resolve(_jk1(psu), "JK1")
-    assert replicate_variance(curve, rw) == pytest.approx(influence_variance(curve, psu), rel=1e-12)
+    assert replicate_variance(curve, rw) == pytest.approx(
+        _equal_share_variance(curve, psu), rel=1e-12
+    )
 
 
 def test_t3_mutation_centre_at_zero(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -489,7 +508,9 @@ def test_t3_mutation_centre_at_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     curve = rng.normal(size=psu.size) + 0.37
     monkeypatch.setattr(replicate_module, "_centre", lambda values, full, rw: values)
     rw = _resolve(_jk1(psu), "JK1")
-    assert _relative(replicate_variance(curve, rw), influence_variance(curve, psu)) > MUTATION_FLOOR
+    assert (
+        _relative(replicate_variance(curve, rw), _equal_share_variance(curve, psu)) > MUTATION_FLOOR
+    )
 
 
 # ---- T4: the bootstrap -----------------------------------------------------------------------
@@ -756,6 +777,98 @@ def test_t8c_a_certainty_stratum_needs_id() -> None:
     assert np.unique(rw.groups).size == np.unique(psu).size
 
 
+@pytest.mark.parametrize("strata", [True, False])
+def test_t8e_delete_one_columns_declared_brr_refuse(strata: bool) -> None:
+    """X151-F2: JK1 columns read as BRR gave a variance 1/(R - 1) of the right one."""
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="type='BRR' builds each replicate from half-samples"):
+        _resolve(_jk1(psu), "BRR", cluster=psu, strata=stratum if strata else None)
+    with pytest.raises(CapabilityError, match="type='BRR' builds each replicate from half-samples"):
+        _resolve(_jk1(psu), "BRR", strata=stratum if strata else None)
+
+
+def test_t8e_half_sample_columns_declared_jk1_refuse() -> None:
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="column r0 deletes 4 groups"):
+        _resolve(_brr(psu, stratum, 4), "JK1", cluster=psu)
+
+
+def test_t8e_brr_refuses_a_group_deleted_in_too_few_columns() -> None:
+    """Half-samples mixed with delete-one columns: groups deleted in one column of eight."""
+    psu, stratum, _ = _paired(L=4)
+    m = np.column_stack([_brr(psu, stratum, 4)[:, :4], _jk1(psu)[:, 4:8]])
+    m[np.isin(psu, [4, 5, 6, 7]), :4] = 1.0
+    with pytest.raises(CapabilityError, match=r"PSU group \d is deleted in [12] of the 8 columns"):
+        _resolve(m, "BRR", cluster=psu)
+
+
+@pytest.mark.parametrize("kind", ["BRR", "JK1"])
+def test_t8e_a_domain_subset_that_drops_a_psu_still_resolves(kind: str) -> None:
+    """The checks count deletions per column and per group, so a subset of the rows that drops a
+    PSU (and with it every deletion of that PSU) keeps a valid design."""
+    psu, stratum, curve = _paired(L=4)
+    m = _brr(psu, stratum, 4) if kind == "BRR" else _jk1(psu)
+    keep = psu != 7
+    full = _resolve(m, kind, cluster=psu, strata=stratum if kind == "BRR" else None)
+    sub = _resolve(
+        m[keep], kind, cluster=psu[keep], strata=stratum[keep] if kind == "BRR" else None
+    )
+    assert np.unique(sub.groups).size == np.unique(full.groups).size - 1
+    assert np.isfinite(replicate_variance(curve[keep] - curve[keep].mean(), sub))
+
+
+def test_t8e_a_domain_subset_fits_end_to_end() -> None:
+    frame, design = _brr_frame(L=16, per=4)
+    frame = frame[frame["psu"] != 31]
+    result = _fit(_tmle(), _data(frame, replicates=design, id="psu"))
+    assert np.isfinite(result["ate"].std_error)
+
+
+def test_t8e_a_delete_two_jackknife_declared_brr_refuses() -> None:
+    """A cyclic delete-2-of-8 jackknife deletes each group in a quarter of the columns."""
+    psu, _, _ = _paired(L=4)
+    m = np.column_stack([np.where((psu == r) | (psu == (r + 1) % 8), 0.0, 8 / 6) for r in range(8)])
+    with pytest.raises(CapabilityError, match="is deleted in 2 of the 8 columns"):
+        _resolve(m, "BRR", cluster=psu)
+
+
+def test_t8e_a_jk1_group_deleted_twice_refuses() -> None:
+    psu, _, _ = _paired(L=4)
+    m = _jk1(psu)
+    m = np.column_stack([m, m[:, 0]])
+    with pytest.raises(CapabilityError, match="is deleted in 2 columns"):
+        _resolve(m, "JK1", cluster=psu)
+
+
+def test_t8e_brr_columns_that_delete_nothing_refuse() -> None:
+    """Fay columns (no zeros) declared BRR with id= would take the BRR constants."""
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="no replicate column sets a positive-weight row"):
+        _resolve(_brr(psu, stratum, 4, low=0.5), "BRR", cluster=psu)
+
+
+def test_t8e_a_group_split_by_strata_names_the_split() -> None:
+    psu, stratum, _ = _paired(L=4)
+    split = stratum.copy()
+    split[np.flatnonzero(psu == 0)[0]] = 3
+    with pytest.raises(CapabilityError, match="more than one design stratum"):
+        _resolve(_brr(psu, stratum, 4), "BRR", cluster=psu, strata=split)
+
+
+def test_t8e_mutation_without_the_check_the_variance_collapses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witness: with the check removed, JK1 columns read as BRR give the JK1 variance over
+    R - 1, the anti-conservative interval X151-F2 found."""
+    psu, _stratum, curve = _paired(L=4)
+    jk1 = replicate_variance(curve, _resolve(_jk1(psu), "JK1", cluster=psu))
+    monkeypatch.setattr(replicates_module, "check_type_pattern", lambda *args: None)
+    as_brr = replicate_variance(curve, _resolve(_jk1(psu), "BRR", cluster=psu))
+    R = np.unique(psu).size
+    assert as_brr == pytest.approx(jk1 / (R - 1), rel=1e-9)
+    assert as_brr < 0.2 * jk1
+
+
 def test_t8d_a_finer_id_refuses_and_a_coarser_one_passes() -> None:
     psu, stratum, _ = _paired(L=4)
     finer = psu * 2 + (np.arange(psu.size) % 2)
@@ -809,6 +922,23 @@ def test_t9_the_qualifier_attaches_only_where_balance_fails() -> None:
     assert not unbalanced_psu_folds(TMLE(cross_fit=False), unbalanced)
 
 
+def test_the_summary_names_strata_as_what_reduced_the_folds() -> None:
+    """X151-F9: two PSUs per stratum split a requested 5 folds into 2, and the note says why.
+
+    The same declaration without ``strata=`` keeps 5 folds and prints no such note, so the
+    note cannot be printed for a fold count the strata did not reduce.
+    """
+    frame, design = _brr_frame(L=16, per=10)
+    stratified = ReplicateDesign(design.columns, "BRR", strata="st")
+    reduced = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=stratified))
+    assert (reduced.config.crossfit.n_folds, reduced.config.n_folds) == (5, 2)
+    text = str(reduced.summary(detail="full"))
+    assert "smallest stratum holds 2 PSUs with positive weight" in " ".join(text.split())
+    kept = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=design))
+    assert kept.config.n_folds == 5
+    assert "folds_reduced" not in kept.summary(detail="full").note_codes
+
+
 def test_t9_a_declared_split_plan_is_read_for_balance_within_strata() -> None:
     """M3: the split-plan case of unbalanced_psu_folds, on BRR with its design strata."""
     from cleverly.learners.crossfit import SplitPlan
@@ -850,12 +980,18 @@ def jk1_fits() -> tuple[Any, Any]:
 
 def test_t10_jk1_replicates_reproduce_the_cluster_fit(jk1_fits: tuple[Any, Any]) -> None:
     replicate, clustered = jk1_fits
+    psu = clustered.data.cluster
     for name in ("ate", "ey1", "ey0", "rr"):
         mine, theirs = replicate[name], clustered[name]
         assert mine.psi == theirs.psi
-        assert mine.std_error == pytest.approx(theirs.std_error, rel=1e-10)
+        # The cluster fit's variance reads the PSUs' weight shares; JK1 reads equal shares.
+        expected = _equal_share_variance(theirs.influence_curve, psu) * _multiplier(mine)
+        assert mine.variance == pytest.approx(expected, rel=1e-10)
         assert mine.variance_source == "replicate"
         assert mine.reference_df == 6
+    # The witness that the two shares differ here: the cluster fit's own variance is not JK1's.
+    ate = clustered["ate"]
+    assert _relative(ate.variance, _equal_share_variance(ate.influence_curve, psu)) > 1e-3
     assert replicate["ate"].interval_scale == "identity"
 
 
@@ -874,11 +1010,15 @@ def test_t11_linearity_delta_method_and_band(jk1_fits: tuple[Any, Any]) -> None:
     names = ["ey1", "ey0", "ate"]
     curves = np.column_stack([replicate[name].influence_curve for name in names])
     sigma = replicate_covariance(curves, rw)
-    np.testing.assert_allclose(replicate.covariance(names), sigma, rtol=1e-12)
+    np.testing.assert_allclose(
+        replicate.covariance(names), leverage_scaled(sigma, replicate.estimates, names), rtol=1e-12
+    )
     units = replicate_band_units(curves, rw)
     np.testing.assert_allclose(units.T @ units, sigma, rtol=1e-12, atol=1e-18)
     rr = replicate["rr"]
-    assert rr.variance == pytest.approx(replicate_variance(rr.influence_curve, rw), rel=1e-12)
+    assert rr.variance == pytest.approx(
+        replicate_variance(rr.influence_curve, rw) * _multiplier(rr), rel=1e-12
+    )
     assert (
         _relative(replicate_variance(rr.influence_curve * rr.psi, rw), rr.variance) > MUTATION_FLOOR
     )
@@ -959,8 +1099,13 @@ def test_t11b_the_marginal_bound_se_is_the_replicate_variance_of_its_curve(
     lower, upper = spy.curves[0], spy.curves[1]
     _apart(lower, brr_point)
     rw = brr_point.data.replicates
-    assert row.lower_std_error == pytest.approx(np.sqrt(replicate_variance(lower, rw)), rel=1e-12)
-    assert row.upper_std_error == pytest.approx(np.sqrt(replicate_variance(upper, rw)), rel=1e-12)
+    # The bound carries the reported estimate's arm leverage factor, so gamma = 1 reproduces
+    # its interval.
+    factor = _multiplier(brr_point["ate"])
+    lower_se = np.sqrt(replicate_variance(lower, rw) * factor)
+    upper_se = np.sqrt(replicate_variance(upper, rw) * factor)
+    assert row.lower_std_error == pytest.approx(lower_se, rel=1e-12)
+    assert row.upper_std_error == pytest.approx(upper_se, rel=1e-12)
     monkeypatch.setattr(marginal, "variance_operator", _Spy(cluster_only=True))
     mutated = marginal.marginal_sensitivity_bounds(brr_point, [1.5], estimand="ate").rows[0]
     assert _relative(mutated.lower_std_error, row.lower_std_error) > 0.02
@@ -1270,12 +1415,12 @@ def test_t13_the_summary_note_names_the_design_df_not_the_cluster_rule() -> None
     flat = " ".join(text.split())
     assert "replicate weights of BRR" in flat and "design degrees of freedom" in flat
     assert "df column (16)" in flat
-    assert "fewer than 40 clusters" not in flat
+    assert "fewer than 40 effective clusters" not in flat
     full = _fit(_tmle(), _data(frame, replicates=design)).summary(detail="full")
     assert NO_REPLICATE_T_BANDS in " ".join(str(full).split())
     # The control: the same frame clustered on its PSUs keeps the few-cluster note.
     plain = str(_fit(_tmle(), _data(frame, id="psu")).summary())
-    assert "fewer than 40 clusters" in " ".join(plain.split())
+    assert "fewer than 40 effective clusters" in " ".join(plain.split())
 
 
 # ---- T14: the refusal surface ----------------------------------------------------------------
@@ -1413,10 +1558,15 @@ def test_t17_the_median_rule_keeps_the_replicate_record() -> None:
     for estimate in result.estimates.values():
         assert estimate.replicate is not None
         assert estimate.variance_source == "replicate"
-    # The joint readers refuse median-combined repeats outright rather than fall back to the
-    # cluster variance of the PSU groups.
-    with pytest.raises(CapabilityError, match="median-combined repeats"):
-        result.covariance(["ey1", "ey0"])
+    # The joint readers apply the matrix rule over the draws, each draw's matrix read from
+    # its own replicate records, never the cluster variance of the PSU groups (X148-F7).
+    draws = [repeat.estimates for repeat in result.repeats]
+    np.testing.assert_allclose(
+        result.covariance(["ey1", "ey0"]),
+        leverage_scaled(median_covariance(draws, ["ey1", "ey0"]), result.estimates, ["ey1", "ey0"]),
+        rtol=1e-12,
+    )
+    assert result.covariance(["ey1"])[0, 0] == result["ey1"].variance
 
 
 def test_t11_the_effect_curve_band_reads_the_replicate_covariance_and_t() -> None:
@@ -1510,7 +1660,7 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
         cross_fit=True, n_folds=2, repeats=2, simultaneous=False, effect_modification=projection
     )
     result = _fit(estimator, data)
-    per_draw = [repeat.projection for repeat in result.repeats]
+    per_draw = [repeat.estimates for repeat in result.repeats]
     names = list(per_draw[0])
     combined = {name: result.estimates[name] for name in names}
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")
@@ -1550,6 +1700,32 @@ def jk1_refit() -> tuple[Any, CausalData]:
         estimands=["ate"],
     )
     return _fit(estimator, data), data
+
+
+def test_t11_both_replicate_routes_take_the_leverage_cap_only(
+    jk1_refit: tuple[Any, CausalData],
+) -> None:
+    """X151-F5: a replicate variance, linearized or refit, keeps its value and takes only the
+    arm leverage df cap. The linearized route reads a t at the design df, and the replicate-weight
+    study measured it calibrated without the multiplier, which widened it 12% to 29%. Mutation
+    control: the variance with the multiplier applied is another number."""
+    frame, design = _brr_frame()
+    result = _fit(_tmle(), _data(frame, replicates=design))
+    rw = result.data.replicates
+    for name in ("ey1", "ey0", "ate"):
+        estimate = result[name]
+        record = estimate.leverage
+        assert record is not None and not record.scales_variance, name
+        assert estimate.variance_source == "replicate", name
+        linearized = float(replicate_covariance(estimate.influence_curve[:, None], rw)[0, 0])
+        assert estimate.std_error**2 == pytest.approx(linearized, rel=1e-10)
+        # The mutation: the variance with the multiplier applied is another number.
+        assert _relative(linearized * record.multiplier, estimate.std_error**2) > MUTATION_FLOOR
+        assert estimate.effective_df == pytest.approx(min(16.0, record.df), rel=1e-12), name
+    refit, _ = jk1_refit
+    record = refit["ate"].leverage
+    assert record is not None and not record.scales_variance
+    assert refit["ate"].effective_df <= record.df
 
 
 def test_t18_jk1_refits_are_the_deletion_refits(jk1_refit: tuple[Any, CausalData]) -> None:
@@ -1962,7 +2138,9 @@ def test_t11_ratio_of_two_means_reads_the_replicate_covariance() -> None:
     gradient = np.array([1.0 / result["ey1"].psi, -1.0 / result["ey0"].psi])
     assert ratio.variance_source == "replicate"
     assert ratio.reference_df == 16
-    assert ratio.std_error == pytest.approx(float(np.sqrt(gradient @ sigma @ gradient)), rel=1e-10)
+    # The ratio takes the arm leverage factor at the smaller of its two arms' counts.
+    expected = float(np.sqrt(gradient @ sigma @ gradient * _multiplier(ratio)))
+    assert ratio.std_error == pytest.approx(expected, rel=1e-10)
     # The mutation: the PSU cluster variance of the same curve is another number.
     clustered = np.sqrt(influence_variance(ratio.influence_curve, frame["psu"].to_numpy()))
     assert _relative(float(clustered), ratio.std_error) > MUTATION_FLOOR

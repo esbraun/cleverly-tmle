@@ -7,7 +7,7 @@ the frequency :math:`c_i`.  This module computes that fit directly: no resample 
 materialized, and every quantity that does not depend on the counts is computed once.
 
 The replicate equals a materialized refit (``run_bootstrap`` on
-:meth:`~cleverly.longitudinal.LongitudinalData.subset`) to rounding.  The six cases where a
+:meth:`~cleverly.longitudinal.LongitudinalData.subset`) to rounding.  The seven cases where a
 frequency-weighted fit could differ from a materialized one are handled as follows.
 
 =====================================  ==========================================================
@@ -41,6 +41,12 @@ data-dependent transforms              the outcome scaler is recomputed from the
                                        in the replicate.  A continuous or mixed treatment node,
                                        whose density bins at quantiles of the sample, takes
                                        the materialized refit
+fit settings                           a ``ratio_trim`` fit, whose threshold is a quantile of
+                                       each resample's own ratios, and a stopping rule other
+                                       than the relative one take the materialized refit.  The
+                                       step rules reach each node's fluctuation.  The replicate
+                                       of the identity resample must return the fit's own
+                                       estimates before any draw, or the refit runs instead
 resample draw                          the replicate reads the row index that
                                        :func:`~cleverly.inference.bootstrap.run_bootstrap`
                                        draws for the same seed, and counts it through the
@@ -67,13 +73,14 @@ from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..estimators._nuisance import cross_fit_predictions
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
-from .data import LongitudinalData
+from .data import LongitudinalData, PlanRows
 from .regimen import Plan
 from .sdr import node_factors, partial_weights
 from .sequential import (
     _FILLER,
     _REGIMEN_ARM,
     Mechanism,
+    _arm_designs,
     _carried,
     _check_policy_arm_support,
     _clever_covariate,
@@ -258,7 +265,7 @@ class _Node:
     at_risk: BoolArray
     trained_on: BoolArray
     design: FloatArray
-    predict_designs: Mapping[str, FloatArray]
+    predict_designs: Mapping[str, FloatArray | PlanRows]
     #: The observed arm's code at a categorical policy node, ``None`` elsewhere.
     arm: IntArray | None
     policy: FloatArray | None
@@ -303,7 +310,9 @@ class FrequencyReplicate:
     q_bounds : tuple of float or None
         The declared outcome bounds of a continuous outcome.
     targeting : dict
-        The fluctuation settings ``alpha``, ``max_iter`` and ``tol`` of a targeted fit.
+        The fluctuation settings of a targeted fit: ``alpha``, ``max_iter``, ``tol`` and the
+        step rules ``step_bound``, ``step_search`` and ``iterate``.  The fast path runs under
+        the relative stopping rule only.
     """
 
     data: LongitudinalData
@@ -387,7 +396,7 @@ class FrequencyReplicate:
                 levels = range(plan.policy_at(time).shape[1] if policy_node else 0)
                 design = outcome_design(data, plan, time)
                 predict_designs = (
-                    {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
+                    _arm_designs(data, plan, time, design, levels)
                     if policy_node
                     else {"history": design}
                 )
@@ -547,7 +556,8 @@ class FrequencyReplicate:
                 Folds.single(response.size),
                 task=task,  # type: ignore[arg-type]
                 predict_designs={
-                    name: matrix[rows] for name, matrix in node.predict_designs.items()
+                    name: matrix.rows(rows) if isinstance(matrix, PlanRows) else matrix[rows]
+                    for name, matrix in node.predict_designs.items()
                 },
                 clip=clip,
                 constant_folds=[] if task == "classification" else None,
@@ -591,6 +601,9 @@ class FrequencyReplicate:
                 max_iter=self.targeting["max_iter"],
                 tol=self.targeting["tol"],
                 arms=by_arm,
+                step_bound=self.targeting.get("step_bound"),
+                step_search=self.targeting.get("step_search", True),
+                iterate=self.targeting.get("iterate", "last"),
             )
             targeted = fluctuation.targeted.arms[_REGIMEN_ARM]
             if node.policy is None:

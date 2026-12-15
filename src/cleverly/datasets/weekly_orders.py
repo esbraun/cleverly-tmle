@@ -29,6 +29,7 @@ from .._typing import Backend, FloatArray
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 from .offers import offers_protocol
 
 __all__ = [
@@ -354,6 +355,7 @@ def make_weekly_orders(
     >>> round(truth["ate_regimen[win_back vs never @ t=2]"], 3)
     0.089
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     tenure = rng.integers(0, len(_TENURE), size=n).astype(float)
     order = (rng.random(n) < _order_week0(tenure)).astype(float)

@@ -44,7 +44,7 @@ from cleverly.assessment import (
 )
 from cleverly.bases import Linear, Modifiers
 from cleverly.datasets import make_linear_ate
-from cleverly.exceptions import DataError
+from cleverly.exceptions import MethodConfigurationError
 from cleverly.utils import random as random_module
 from tests.unit._capability_sweep_support import KINDS, sweep_arguments
 
@@ -317,7 +317,9 @@ def test_unseeded_refits_survive_every_eviction() -> None:
     cache.evict()
     cache.max_bytes = 1
     assert set(refute_keys) <= set(cache)
-    assert _quiet(lambda: result.diagnostics.refute(n_replicates=1)) is refutation
+    # A copy of the one filed answer (X178-F7), not a fresh draw.
+    again = _quiet(lambda: result.diagnostics.refute(n_replicates=1))
+    assert pickle.dumps(again) == pickle.dumps(refutation)
 
 
 def test_an_unseeded_simulated_confounding_refit_survives_every_eviction() -> None:
@@ -330,7 +332,9 @@ def test_an_unseeded_simulated_confounding_refit_survives_every_eviction() -> No
     cache.evict()
     cache.max_bytes = 1
     assert set(keys) <= set(cache)
-    assert _quiet(lambda: result.sensitivity.simulated_confounding(grid=grid)) is report
+    # A copy of the one filed answer (X178-F7), not a fresh draw.
+    again = _quiet(lambda: result.sensitivity.simulated_confounding(grid=grid))
+    assert pickle.dumps(again) == pickle.dumps(report)
 
 
 @contextmanager
@@ -719,7 +723,7 @@ def test_pinned_answers_stay_above_the_budget() -> None:
 
 @pytest.mark.parametrize("value", [0, -1, 1.5, True, "1"])
 def test_the_budget_must_be_a_positive_integer(value: Any) -> None:
-    with pytest.raises(DataError, match="max_bytes must be a positive integer"):
+    with pytest.raises(MethodConfigurationError, match="max_bytes must be a positive integer"):
         AssessmentCache().max_bytes = value
 
 
@@ -905,7 +909,14 @@ _SAFE = {
         "the share draw's int seed, set by the drift check"
     ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
+    ("validation/refute.py", "_subset_draw(data, np.random.default_rng(0), fraction)[1:]"): (
+        "constant: only the unit and row counts are read, which depend on the data and the "
+        "fraction, not the draw"
+    ),
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
+    ("longitudinal/structural.py", "SeedSequence([int(self.random_state), _REDRAW_ENTROPY])"): (
+        "list seed: a seeded repeated fit's replacement splits, from random_state and a tag"
+    ),
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
     ("longitudinal/estimator.py", "SeedSequence([entropy"): "list seed",
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
@@ -922,6 +933,12 @@ _SAFE = {
     ),
     ("validation/_weight_calibration.py", "default_rng(sequence)"): (
         "the member's SeedSequence on the line above"
+    ),
+    ("learners/torch/transformer.py", "SeedSequence(seed).spawn(count)"): (
+        "the fit's seed from _joint_seed, which notes fresh entropy when random_state is unset"
+    ),
+    ("learners/torch/transformer.py", 'default_rng(getattr(self, "_split_seed", seed))'): (
+        "member 0's seed, or the fit's seed from _joint_seed on the line above"
     ),
     ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
         "multiplier_seed, validated as an integer by _check_adjustment"
@@ -1021,6 +1038,9 @@ def test_every_operation_is_classified() -> None:
         # A blip projection's inverse-weight members (X132 Part B), read by the calibration
         # check. It names no capability row, so the rule keeps it, never evicts it.
         "diagnostics.blip_weight_calibration",
+        # A family fit's inverse-weight members (X132 Part C), read by the calibration check
+        # and inverse_weight_calibration; kept, never evicted, for the same reason.
+        "diagnostics.family_weight_calibration",
     }
     literal = re.compile(r'_cached\(\s*[\w.]+,\s*"([^"]+)"')
     found = set()
@@ -1060,7 +1080,11 @@ _DIRECT_FITS = {
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
     "study.py": (7, "fit time, including the mediation fit"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
-    "survival/engine.py": (3, "fit time and the refit truncation curve"),
+    "survival/engine.py": (
+        7,
+        "fit time, the refit truncation curve, the treatment fits on a row set and the"
+        " block-wise scaler moments",
+    ),
     "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),
     "survival/longitudinal.py": (1, "fit time; the engine refuses every refit"),
     "datasets/two_decisions.py": (
@@ -1242,7 +1266,9 @@ def test_a_budget_drops_a_primary_answer_and_its_alias() -> None:
 
 
 def test_an_alias_of_an_answer_the_budget_refused_is_dropped_too() -> None:
-    result = KINDS[_QUICK].build()
+    # A derived ratio that retargets without a refit, so its E-value is evictable. The
+    # DR-TMLE kind's E-value refits and is pinned (X178-F2).
+    result = KINDS["known_score"].build()
     result.assessment_cache.max_bytes = 1
     _quiet(lambda: result.sensitivity.evalue())
     assert not any(_operation(key) == "sensitivity.evalue" for key in result.assessment_cache)

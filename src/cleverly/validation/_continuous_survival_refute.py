@@ -26,6 +26,7 @@ reading is descriptive: ``passed`` is ``None``.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -37,8 +38,10 @@ from ..exceptions import CapabilityError, CleverlyError
 from ..inference.influence import spread_name
 from ..utils.random import generator_state, replay
 from ._readings import paired_shift, placebo_reading
+from ._refute_checkpoint import SharedDraws, state_key
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from ._refute_checkpoint import CheckpointSession
     from .refute import RefutationResult, _RefuteRequest
 
 __all__ = ["continuous_survival_refute", "continuous_survival_rules"]
@@ -244,6 +247,7 @@ def continuous_survival_refute(
     seed: int,
     subset_fraction: float,
     seed_spread: bool,
+    session: CheckpointSession | None = None,
 ) -> RefutationResult:
     """Run the admitted refutation tests of ``request`` on a continuous-time fit.
 
@@ -262,6 +266,8 @@ def continuous_survival_refute(
     seed_spread : bool
         Whether ``random_common_cause`` also refits the data at fresh seeds and prints the
         spread of those refits.
+    session : CheckpointSession or None
+        The call's checkpoint and progress callback, which store and report each draw.
 
     Returns
     -------
@@ -296,6 +302,7 @@ def continuous_survival_refute(
     fit = _read_configuration(result, estimand)
     mean_kind: Literal["arithmetic", "geometric"] = "geometric" if is_ratio else "arithmetic"
     rng = np.random.default_rng(seed)
+    stored_fit = SharedDraws(session, rng)
     fit_seed = int(estimator.random_state)
     n = int(data.n)
     outcomes = []
@@ -352,15 +359,18 @@ def continuous_survival_refute(
             null = _NULLS[str(estimate.scale)]
             mode = request.placebo_mode or "permute"
             treatment = np.asarray(data.treatment)
-            fits = []
-            for index in range(1, count + 1):
-                placebo = _placebo_treatment(treatment, rng, mode)
-                fits.append(
-                    refit(
-                        replace(data, treatment=placebo),
-                        f"on placebo refit {index} of {count}",
-                    )
+            if session is not None:
+                session.test(name, {"draws": count, "draw": mode, "bands": None})
+            fits = [
+                stored_fit(
+                    name,
+                    index - 1,
+                    count,
+                    functools.partial(refit, label=f"on placebo refit {index} of {count}"),
+                    functools.partial(_placebo_data, data, rng, mode),
                 )
+                for index in range(1, count + 1)
+            ]
             values = [psi for psi, _ in fits]
             reading = (
                 None
@@ -408,16 +418,21 @@ def continuous_survival_refute(
         elif name == "random_common_cause":
             # Each noise refit keeps the fit's seed, so its folds and every learner's draws,
             # and the paired shift carries no fold or learner-seed noise.
-            noise_fits = []
-            for index in range(count):
-                noisy = replace(
-                    data,
-                    baseline=np.column_stack([data.baseline, rng.normal(size=n)]),
-                    names=(*data.names, f"_noise_{index}"),
+            total = count * (2 if seed_spread else 1)
+            if session is not None:
+                session.test(name, {"draws": count, "noise_nodes": False})
+            noise_fits = [
+                stored_fit(
+                    name,
+                    index,
+                    total,
+                    functools.partial(
+                        refit, label=f"on noise refit {index + 1} of {count}", at=fit_seed
+                    ),
+                    functools.partial(_noise_data, data, rng, index),
                 )
-                noise_fits.append(
-                    refit(noisy, f"on noise refit {index + 1} of {count}", at=fit_seed)
-                )
+                for index in range(count)
+            ]
             shift, shift_sd, _ = paired_shift(
                 [on_scale(psi) for psi, _ in noise_fits],
                 [on_scale(original)] * count,
@@ -426,8 +441,17 @@ def continuous_survival_refute(
             extras = [("spread of the paired differences (SE units)", shift_sd)]
             if seed_spread:
                 child = _generated_child_seeds(seed, name, count)
+                # The seed-only refits take no draw from ``rng``; each is keyed by its seed.
                 base = [
-                    refit(data, f"on seed refit {index + 1} of {count}", at=child[index])
+                    stored_fit(
+                        name,
+                        count + index,
+                        total,
+                        functools.partial(
+                            refit, data, f"on seed refit {index + 1} of {count}", at=child[index]
+                        ),
+                        key=f"seed {child[index]}",
+                    )
                     for index in range(count)
                 ]
                 _, _, seed_only = paired_shift(
@@ -450,17 +474,24 @@ def continuous_survival_refute(
             )
         else:  # subset; the rules admit no other test
             size = subset_size
-            fits = []
-            for index, state in enumerate(subset_states, start=1):
-                rows = subset_draw(replay(state))
-                fits.append(
-                    refit(
+            if session is not None:
+                session.test(name, {"draws": count, "fractions": [subset_fraction]})
+            fits = [
+                stored_fit(
+                    name,
+                    index - 1,
+                    count,
+                    functools.partial(
+                        refit,
                         _rows(data, rows),
                         f"on subset refit {index} of {count}",
                         folds=_frozen_folds(estimator, rows),
-                    )
+                    ),
+                    key=state_key(state),
                 )
-                del rows
+                for index, state in enumerate(subset_states, start=1)
+                for rows in (subset_draw(replay(state)),)
+            ]
             outcomes.append(
                 _subset_record(
                     estimand=estimand,
@@ -479,6 +510,20 @@ def continuous_survival_refute(
         estimand=estimand,
         backend=data.backend,
         random_state=seed,
+    )
+
+
+def _placebo_data(data: Any, rng: np.random.Generator, mode: str) -> Any:
+    """``data`` with a placebo treatment column drawn from ``rng``."""
+    return replace(data, treatment=_placebo_treatment(np.asarray(data.treatment), rng, mode))
+
+
+def _noise_data(data: Any, rng: np.random.Generator, index: int) -> Any:
+    """``data`` with one pure-noise baseline column, ``_noise_{index}``, drawn from ``rng``."""
+    return replace(
+        data,
+        baseline=np.column_stack([data.baseline, rng.normal(size=int(data.n))]),
+        names=(*data.names, f"_noise_{index}"),
     )
 
 

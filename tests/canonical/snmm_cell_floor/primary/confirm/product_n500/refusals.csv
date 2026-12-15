@@ -1,0 +1,3 @@
+law,n,arm,gen_band,status,error,count,draws,share
+product,500,glm_k1,2.5-5,cell_rule,DataError,127,8140,0.015601965601965601
+product,500,glm_k1,2.5-5,ok,,8013,8140,0.98439803439803442

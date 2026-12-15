@@ -149,7 +149,7 @@ def test_dropping_the_estimate_mask_fails(monkeypatch: pytest.MonkeyPatch) -> No
         influence_module,
         influence_module.ParameterEstimate,
         "_acceleration",
-        [("rows=curve != 0.0", "rows=None")],
+        [("curve_acceleration(curve, rows=rows,", "curve_acceleration(curve, rows=None,")],
     )
     expect_failure(test_the_estimate_reads_its_carrying_rows)
 
@@ -172,8 +172,8 @@ def test_centring_every_rule_fails_the_second_moment_witness(
         monkeypatch,
         influence_module,
         influence_module.ParameterEstimate,
-        "_acceleration",
-        [('centered=self.covariance_rule != "second_moment"', "centered=True")],
+        "_carrying_curve",
+        [('if self.covariance_rule == "second_moment":', "if False:")],
     )
     expect_failure(test_a_second_moment_estimate_reads_its_curve_uncentred)
 
@@ -442,7 +442,10 @@ def test_the_implied_correlation_is_the_curve_covariance() -> None:
 
 
 @pytest.fixture(scope="module")
-def l1_fit() -> Any:
+def l1_fit(module_without_arm_leverage: None) -> Any:
+    # The MOVER algebra these tests restate predates the arm leverage correction (X151-F5),
+    # under which a difference's raw arm curves take its own multiplier and t df, not the
+    # published arms'. ``tests/unit/test_arm_leverage.py`` tests the corrected MOVER.
     return stratified_tmle.fit_cleverly(l1.sample(1_500, 20261113))
 
 

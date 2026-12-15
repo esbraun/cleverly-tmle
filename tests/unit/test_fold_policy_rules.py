@@ -67,6 +67,15 @@ from tests.unit._natural_course_support import (
 BOUNDED_COVARIATES = ["W1", "W2", "W3"]
 
 
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off: its plan step repeats the draws and calls these tests count, so the
+    counts below are the fit's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
+
+
 def bounded_fit(**overrides: Any) -> TMLE:
     """A cross-fitted estimator on a law whose support the fit can declare."""
     settings: dict[str, Any] = {
@@ -883,8 +892,10 @@ class TestTheLongitudinalRefusals:
     def test_a_continuous_outcome_needs_a_declared_support(self) -> None:
         frame = longitudinal_frame()
         frame["Y"] = frame["Y"].to_numpy(dtype=float) + np.linspace(0.0, 3.0, len(frame))
+        # A regressor, as in the control below: a classifier on a continuous outcome is
+        # refused first, for a different reason.
         with pytest.raises(LongitudinalError, match="needs a declared q_bounds"):
-            sequential().fit(frame, **LONGITUDINAL_COLUMNS)
+            sequential(outcome_learner=LinearRegression()).fit(frame, **LONGITUDINAL_COLUMNS)
 
     def test_the_same_outcome_fits_in_sample(self) -> None:
         """The control for the refusal above: one fold has no held-out row to leak to."""
@@ -1900,5 +1911,5 @@ class TestRankExposuresRefusesBeforeItsFirstFit:
                 estimator=estimator, id="cluster",
             )  # fmt: skip
         assert str(raised.value).startswith("rank_exposures() is not defined here.")
-        assert "fewer than 3 clusters" in str(raised.value)
+        assert "fewer than 3 effective clusters" in str(raised.value)
         assert NeverFit.calls == 0

@@ -118,6 +118,15 @@ ENTRIES = longitudinal_entries()
 MODIFIED = modified_states(UNDECLARED, ESTIMATED)
 
 
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off: its plan step repeats the rule calls these tests count, so the
+    counts below are the fit's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
+
+
 def panel_rule() -> Counter:
     """``d_2(W1) = 1{W1 <= 0}`` on ``panel()``, a fixed rule that counts its calls."""
     return Counter(FixedThreshold(0.0, "W1"))

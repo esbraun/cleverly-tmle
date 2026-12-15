@@ -19,7 +19,7 @@ from sklearn.ensemble import (
     RandomForestClassifier,
     RandomForestRegressor,
 )
-from sklearn.linear_model import LassoCV, LogisticRegression, LogisticRegressionCV
+from sklearn.linear_model import LassoCV
 from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -27,6 +27,7 @@ from sklearn.preprocessing import StandardScaler
 from .._typing import Learner
 from ..exceptions import MethodConfigurationError
 from ._fitting import Task, _nested
+from ._sklearn_logistic import logistic_regression, logistic_regression_cv
 
 __all__ = ["DoseSecondOrder", "default_library", "ratio_library"]
 
@@ -79,7 +80,7 @@ def default_library(task: Task, *, random_state: int | None = None) -> list[Libr
                 ("scale", StandardScaler()),
                 (
                     "model",
-                    LogisticRegressionCV(
+                    logistic_regression_cv(
                         Cs=np.logspace(-3, 2, 8),
                         cv=5,
                         l1_ratios=(1.0,),
@@ -204,7 +205,7 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
         self.model_ = Pipeline(
             [
                 ("scale", StandardScaler()),
-                ("model", LogisticRegression(C=self.C, max_iter=self.max_iter)),
+                ("model", logistic_regression(C=self.C, max_iter=self.max_iter)),
             ]
         )
         self.model_.fit(self._features(x), np.asarray(y), model__sample_weight=sample_weight)
@@ -357,8 +358,19 @@ def ratio_library(
             )
         )
     out = clone(learner)
-    out.library = library
+    out.library = DefaultLibrary(library)
     return out
+
+
+class DefaultLibrary(list[Any]):
+    """A library built from the default one, which fits like the default library.
+
+    A :class:`~cleverly.learners.SuperLearner` whose library is ``None`` or one of these fits
+    the forests and cross-validated penalties of its candidates at the thread count of an
+    integer ``threads_per_fit`` (:func:`cleverly.learners._fitting.fit_learner`). A library
+    the user writes, even one equal to the default, keeps every candidate's own ``n_jobs``.
+    It is a list, so it compares, prints and fingerprints like one.
+    """
 
 
 def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
@@ -382,10 +394,11 @@ def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
     selector = _named_column_selector(value)
     if selector is not None:
         raise MethodConfigurationError(
-            f"{name} selects columns by name ({selector}), but a learner receives an unnamed "
-            "float matrix, so no name can be matched.",
+            f"{name} selects columns by name or declares categorical ones ({selector}), but a "
+            "learner receives an unnamed float matrix with every categorical covariate already "
+            "one-hot encoded, so neither a name nor a categorical column can be matched.",
             alternative=(
-                "Select columns by position. On a point-treatment fit, "
+                "Select columns by position and drop cat_features. On a point-treatment fit, "
                 "study.data.covariate_names names the columns in order (numeric covariates "
                 "first, then each categorical covariate one-hot encoded without its first sorted "
                 "level); a longitudinal learner's columns are LongitudinalData.history_names(t)."
@@ -413,11 +426,13 @@ def _names_columns(columns: Any) -> bool:
 
 
 def _named_column_selector(value: Any, depth: int = 0) -> str | None:
-    """The first column selection by name inside ``value``, described, or ``None``.
+    """The first column selection by name or categorical declaration inside ``value``, or ``None``.
 
-    The walk enters a column transformer's transformers, a Super Learner's library and every
-    learner-valued parameter of any other object, lists of (name, learner) pairs included
-    (pipelines, feature unions, stacking and voting ensembles), to a depth of eight.
+    A CatBoost learner's non-empty ``cat_features`` counts too: the float matrix a
+    learner receives holds no categorical column, by name or by position. The walk enters a
+    column transformer's transformers, a Super Learner's library and every learner-valued
+    parameter of any other object, lists of (name, learner) pairs included (pipelines, feature
+    unions, stacking and voting ensembles), to a depth of eight.
     """
     if value is None or isinstance(value, type) or depth > 8:
         return None
@@ -439,6 +454,10 @@ def _named_column_selector(value: Any, depth: int = 0) -> str | None:
             params = dict(get_params(deep=False))
         except Exception:  # a best-effort walk never fails the configuration
             params = {}
+        categorical = params.get("cat_features")
+        from_catboost = type(value).__module__.split(".")[0] == "catboost"
+        if from_catboost and categorical is not None and np.size(categorical) > 0:
+            return f"cat_features={categorical!r} of {type(value).__name__}"
         inner_learners += [inner for _, inner in _nested(params)]
     for inner in inner_learners:
         found = _named_column_selector(inner, depth + 1)

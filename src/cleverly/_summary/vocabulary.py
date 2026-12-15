@@ -368,6 +368,9 @@ QUESTION_PHRASES: Final[Mapping[str, str]] = MappingProxyType(
 
 #: The Question fact when a table reports several rows; the key table says what each is.
 SEVERAL_ROWS_QUESTION: Final = "effect of {A} on {Y}; each row is defined below"
+SEVERAL_ROWS_PAIR_QUESTION: Final = (
+    "effect of {A} on {Y} ({t} compared with {r}); each row is defined below"
+)
 #: The Question fact of a controlled direct effect.
 DIRECT_EFFECT_QUESTION: Final = "effect of {A} on {Y} with {Z} held at {z} for every unit"
 #: The meaning of a projection coefficient of a controlled direct effect (P1 PR 2), which the
@@ -466,13 +469,27 @@ SUPPORT_AXES: Final[Mapping[str, str]] = MappingProxyType(
         "engine": "the estimation method",
         "family": "the estimands",
         "outcome": "the outcome type or its declared range",
-        "missing": "missing data",
+        "missing": "missing data or a declared intermediate variable",
         "treatment": "the treatment type",
         "weighting": "observation weights",
         "splitting": "how the sample is split for the models",
         "dependence": "clustering or the number of clusters",
         "qualifiers": "strata or a known treatment mechanism",
         "options": "estimator options",
+    }
+)
+
+#: Plain names of the missing-data structures a support reason says the nearest validated fit
+#: differs on, keyed by the names of ``cleverly._support.SupportKey.missing``. A declared
+#: intermediate shares the axis but is not missing data. A reason that names none reads
+#: ``SUPPORT_AXES["missing"]``.
+SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "outcome": "missing outcomes",
+        "treatment": "missing treatments",
+        "intermediate": "a declared intermediate variable",
+        "censoring": "censoring",
+        "eliminated": "an eliminated competing event",
     }
 )
 
@@ -485,6 +502,7 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "large_clusters": "clusters larger than the measured ones",
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
@@ -641,10 +659,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "not the sample as drawn. result.data.weight_report() describes the weights."
         ),
         "t_reference": (
-            "A row based on fewer than {threshold} clusters with positive weight mass, in "
-            "the fit or in its stratum, or averaged over cross-fitting folds, takes its "
-            "interval and p-value from a t distribution with the degrees of freedom in the df "
-            "column, which widens them; a row marked "
+            "A row based on fewer than {threshold} effective clusters, in the fit or in its "
+            "stratum, or averaged over cross-fitting folds, takes its interval and p-value "
+            "from a t distribution with the degrees of freedom in the df column, which widens "
+            "them. The effective count is the number of clusters with positive weight mass "
+            "when their masses are equal, and fewer when the mass is concentrated in some of "
+            "them. A row marked "
             "normal uses the normal distribution. The full summary gives the rule and its "
             "sources."
         ),
@@ -735,6 +755,10 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "them experimental."
         ),
         "bands_leave_out": "The bands leave out {names}, which have no interval.",
+        "bands_outside_family": (
+            "The bands leave out {names}, which each have an interval but lie outside the "
+            "family the bands cover."
+        ),
         "bands_t_reference": (
             "Each band takes the critical value's tail probability on its own Student t "
             "reference, whose degrees of freedom the df column gives; a row with few large "
@@ -743,6 +767,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "folds_reduced": (
             "The fit asked for {declared} folds and used {used}, because the rarest group "
             "or the cluster count allowed no more."
+        ),
+        "folds_reduced_strata": (
+            "The fit asked for {declared} folds and used {used}: replicates= declares "
+            "strata, so the folds deal whole PSUs within each stratum, and the smallest "
+            "stratum holds {used} PSUs with positive weight. The cross-fitted estimate is "
+            "this split's, so it can differ from the same fit without replicates=."
         ),
         "fit_warning": "During the fit cleverly warned: {messages}",
         "fit_warning_more": (
@@ -1089,6 +1119,7 @@ STATISTIC_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "bias": "std. bias",
         "se_ratio": "SE ratio",
         "coverage": "coverage",
+        "original estimate": "original estimate, ranked among the draws",
     }
 )
 
@@ -1733,12 +1764,34 @@ WEIGHT_CHI_SQUARE: Final = (
     "The p-values use the chi-square reference with the within-cluster term, because "
     "independent redraws would ignore the dependence within a cluster."
 )
+WEIGHT_REPLICATE: Final = (
+    "The p-values use the replicate variance of the design and an F reference on its degrees "
+    "of freedom, because independent redraws would ignore the sampling design."
+)
+WEIGHT_TWO_PHASE: Final = (
+    "The p-values use the chi-square reference of the augmented two-phase moment, whose "
+    "variance adds the phase-two sampling term to the indicator's, because the phase-two rows "
+    "alone do not stand for the cohort."
+)
+WEIGHT_CASE_CONTROL_BOOTSTRAP: Final = (
+    "The p-values use a bootstrap-t reference that resamples within the outcome strata, or "
+    "whole matched sets, because the case-control rows were sampled on the outcome."
+)
+WEIGHT_CASE_CONTROL_SANDWICH: Final = (
+    "The p-values use the chi-square reference of the stratified case-control sandwich, "
+    "because the case-control rows were sampled on the outcome."
+)
 WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
 WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
     {
         "redraw": " by {draws} redraws",
         "chi_square_clustered": " by the chi-square reference",
         "chi_square_large": " by the chi-square reference above the redraw cap",
+        "endpoint_redraw": " by {draws} endpoint redraws",
+        "replicate_f": " by the replicate F reference",
+        "chi_square_two_phase": " by the two-phase chi-square reference",
+        "case_control_bootstrap": " by {draws} case-control bootstrap-t replicates",
+        "case_control_sandwich": " by the case-control sandwich chi-square reference",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1746,6 +1799,11 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "redraw": "redraws",
         "chi_square_clustered": "chi-square, clustered",
         "chi_square_large": "chi-square, above the cap",
+        "endpoint_redraw": "endpoint redraws",
+        "replicate_f": "replicate F",
+        "chi_square_two_phase": "chi-square, two-phase",
+        "case_control_bootstrap": "case-control bootstrap-t",
+        "case_control_sandwich": "chi-square, case-control sandwich",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
@@ -2253,6 +2311,11 @@ STAGE_READING: Final = (
     "Overlap is thinnest for {node}: {effective} effective rows of {rows} followed."
 )
 STAGE_READING_NONE: Final = "This fit reports no time point with weights."
+#: Added to the reading when the units at risk at a node mostly cannot follow the plan there.
+STAGE_AT_RISK: Final = (
+    "For {node}, {share} of the units still following the plan have almost no chance of doing "
+    "what it asks there."
+)
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (
     "{node}: {outside} of the regression targets fall outside [{zero}, {one}] (from {low} to "
@@ -2666,6 +2729,7 @@ T5_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "unbound_effect": "warning",
         "no_method": "warning",
         "other_methods": "note",
+        "methods_need": "note",
         "failed_replications": "warning",
         "measures_diagnostic": "warning",
         "mixed_statuses": "note",
@@ -2680,6 +2744,7 @@ T5_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The methods table lists the methods that fit. {count} other {methods} "
             "cannot estimate this question; the full summary says why."
         ),
+        "methods_need": "{methods} {fit} this question only with {setting}.",
         "further_conditions": (
             "The full summary states {count} further {conditions} the answer rests on."
         ),
@@ -2779,6 +2844,8 @@ ARMS_TITLE: Final = "Share of rows by treatment level"
 SHARE_COLUMN: Final = "share"
 HISTORY_TITLE: Final = "What each treatment time adjusts for"
 METHODS_TABLE_TITLE: Final = "Methods"
+#: The fits cell of a method that fits only with a setting; a note names the setting.
+METHOD_FITS_WITH_SETTING: Final = "yes, see note"
 STRATEGIES_TITLE: Final = "Treatment strategies"
 ELIGIBILITY_TITLE: Final = "Eligibility"
 WORKERS_TITLE: Final = "In parallel workers"
@@ -3551,14 +3618,18 @@ DIAGNOSTICS_NODE: Final = "treatment time"
 DIAGNOSTICS_TIME: Final = "time {time}"
 DIAGNOSTICS_EIGENVALUE: Final = "smallest eigenvalue"
 DIAGNOSTICS_EXTREME: Final = "near 0 or 1"
+DIAGNOSTICS_RATIO: Final = "identification ratio"
 DIAGNOSTICS_CONSTANT: Final = "Fits with a one-class fold"
 DIAGNOSTICS_READING: Final = (
     "smallest eigenvalue is the smallest standardized eigenvalue of the estimating "
     "equation's derivative at that time: near zero, the treatment varies little given the "
     "history, or the blip features are nearly collinear given it, so the coefficients are "
-    "weakly identified. near 0 or 1 is the share of rows whose estimated treatment "
-    "probability lies within the positivity margin of 0 or 1; a "
-    "dose has none."
+    "weakly identified. identification ratio is the smallest, over that time's "
+    "coefficients, of the out-of-fold treatment residual's mean square over the feature's "
+    "second moment times the treatment's own variance: near zero, the history nearly "
+    "determines the treatment where a blip feature is nonzero. near 0 or 1 is the share of "
+    "rows whose estimated treatment probability lies within the positivity margin of 0 or "
+    "1; a dose has none."
 )
 
 #: What one row of a longitudinal table estimates, keyed by the name's prefix and the
@@ -3736,6 +3807,16 @@ SUPPORT_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 EVERY_ROW: Final = "every row"
+
+#: The sentence a summary adds, after a cluster-count status's reason, for the estimates whose
+#: effective number of clusters falls below their clusters (X151-F1). Two decimals, so a count
+#: just below 3 never prints as 3.0.
+CLUSTERS_CONCENTRATED: Final = (
+    "{names} {verb} {count} clusters, but their mass is concentrated: the effective number of "
+    "clusters is {effective:.2f}."
+)
+#: The same sentence for estimates whose effective count equals their clusters.
+CLUSTERS_EFFECTIVE: Final = "{names} {verb} {effective:.2f} effective clusters."
 SECTION_HOW_TO_READ: Final = "How to read"
 
 #: The notes of the structural, g-formula and overlap summaries (X89 T2).
@@ -3749,6 +3830,7 @@ T2_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "score_load": "note",
         "score_load_rows": "note",
         "natural_course_no_weights": "note",
+        "degenerate_mechanism": "warning",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **T2_NOTE_CODES})
@@ -3768,6 +3850,12 @@ T2_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "their effective size read the estimated model before any limit. It counts the "
             "rows that effectively carry the estimating equation, of the rows the equation "
             "reads, so it is not the effective size of the ratios."
+        ),
+        "degenerate_mechanism": (
+            "The treatment mechanism puts all but {tolerance} of its probability on one level for "
+            "{share} of rows. At those rows a tilt barely moves the mechanism, so the estimate "
+            "there is close to the natural course. If the mechanism was estimated, check that "
+            "the treatment model is not overfit."
         ),
         "natural_course_no_weights": (
             "{name} has no row because it uses no treatment weights: its value is the mean of "
@@ -4339,6 +4427,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "no_inference_sensitivity": "warning",
         "limits_withheld": "warning",
         "limits_descriptive": "warning",
+        "limits_descriptive_gamma": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4704,6 +4793,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "limits_descriptive_gamma": (
+            "No validation study licenses the {what} at gamma {gammas}: the study of this "
+            "kind of fit measured smaller gamma only, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "
@@ -5278,8 +5371,40 @@ BALANCE_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "each arm indicator replaced by its score), with the null-form standard error; "
             "no draws or seed."
         ),
+        "replicate_t": (
+            "The reference is t on the replicate design's {df} degrees of freedom, centred at "
+            "the plug-in null mean (the difference with each arm indicator replaced by its "
+            "score), with the replicate variance of each row's residual from that mean; no "
+            "draws or seed."
+        ),
+        "normal_case_control": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score), with the case-control design's "
+            "stratified sandwich variance of each row's residual from that mean, over the "
+            "design's strata or matched sets; no draws or seed."
+        ),
+        "normal_two_phase": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score) moved by the phase-one augmentation, "
+            "with the two-phase variance: the cohort's null spread plus the phase-two sampling "
+            "variance; no draws or seed."
+        ),
     }
 )
+#: The family sentence of a table whose design band is descriptive.
+BALANCE_FAMILY_DESCRIPTIVE: Final = (
+    "Each band holds {level} of the design reference, a Bonferroni level of {alpha} over the "
+    "{family} rows with a finite difference and scale. No study has checked the band's size "
+    "under this design yet, so the band is descriptive and a difference outside it is not "
+    "called a finding."
+)
+#: The reading's added sentence on a table with descriptive design bands.
+BALANCE_DESCRIPTIVE_READING: Final = (
+    " {outside} of {family} differences after weighting lie outside their design bands, "
+    "which are descriptive."
+)
+#: The findings header cell of a table with descriptive design bands.
+BALANCE_FINDINGS_DESCRIPTIVE: Final = "none called (descriptive bands)"
 #: The reading's added sentence on a table with bands.
 BALANCE_TESTED_READING: Final = (
     " {findings} of {family} differences after weighting lie outside their null bands."
@@ -5399,6 +5524,13 @@ BALANCE_TIME_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "normal_large": (
             "The reference is normal, centred at the plug-in null mean, with the null-form "
             "standard error; no draws or seed."
+        ),
+        "randomization_ipcw": (
+            "The confounding rows' reference is {draws} redraws of the arm from the fitted "
+            "propensity, with the bounded weights and the difference recomputed; the p-values "
+            "move in steps of {resolution}. Pass random_state={seed} to replay these bands. "
+            "The joint and censoring rows' reference is normal, centred at the plug-in null "
+            "mean in inverse-probability-of-censoring form, with a linearized standard error."
         ),
     }
 )
@@ -5599,6 +5731,12 @@ PLANNED_LEARNERS_TITLE: Final = "Learners"
 PLANNED_LEARNER_COLUMNS: Final = ("model", "learner")
 PLANNED_CANDIDATES_TITLE: Final = "Fits by candidate"
 PLANNED_CANDIDATE_COLUMNS: Final = ("candidate", "fits", "own CV folds")
+PLANNED_SEARCH_TITLE: Final = "Search work outside the learners"
+PLANNED_SEARCH_COLUMNS: Final = ("work", "count")
+PLANNED_SEARCH_PAIRS: Final = "{search}: candidate pairs"
+PLANNED_SEARCH_SOLVES: Final = "{search}: targeting solves"
+PLANNED_SEARCH_FITS: Final = "{search}: {mechanism} Newton fits"
+PLANNED_RANGE: Final = "{low} to {high}"
 PLANNED_UPPER_MARK: Final = "at most {fits}"
 SECTION_MULTIPLIERS: Final = "Where the counts come from"
 SECTION_PLANNED_NOTES: Final = "What the counts include"
@@ -5609,6 +5747,9 @@ PLANNED_UNPREVIEWED_LEAD: Final = (
 PLANNED_NO_NOTES: Final = (
     "The correction step that follows the model fits fits no learner and is not counted."
 )
+PLANNED_COST: Final = "Default CPU"
+SECTION_PLANNED_COST: Final = "What the time estimate covers"
+PLANNED_SERIAL: Final = "Serial CPU"
 # ----------------------------------------------------------------- planned refits (X106 G2)
 
 PLANNED_REFITS_TITLE: Final = "Planned refutation refits"
@@ -5631,6 +5772,8 @@ HEADER_LABELS = HEADER_LABELS | {
     PLANNED_CANDIDATE_TOTAL,
     PLANNED_BOUND,
     PLANNED_FOLDS,
+    PLANNED_COST,
+    PLANNED_SERIAL,
 }
 
 # ----------------------------------------------------------------- dose-response curve (X123)

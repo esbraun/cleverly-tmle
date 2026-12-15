@@ -23,6 +23,7 @@ import pytest
 
 from cleverly.sensitivity.marginal import MSM_BOUND_INSTRUMENT
 from cleverly.validation._interpretation import (
+    _SH_GAMMA,
     VERDICT_EVIDENCE,
     FitConfiguration,
     VerdictEvidence,
@@ -54,6 +55,8 @@ def _configurations() -> dict[str, FitConfiguration]:
             min_event_count=None if row.min_event_count == "" else int(float(row.min_event_count)),
             clusters=None,
             arms=int(row.arms),
+            # The cells read each end at the study's declared Gamma (cells.csv records none).
+            strength=study.GAMMA,
         )
     return configurations
 
@@ -134,6 +137,28 @@ def test_a_smaller_fit_or_an_in_sample_fit_stays_descriptive(row: VerdictEvidenc
     assert row.scope.mismatch(in_sample) == "cross-fitting 'off'"
     arm_mean = replace(configuration, estimand_kind="ey1")
     assert row.scope.mismatch(arm_mean) is not None
+
+
+def test_the_rows_cap_gamma_at_the_measured_value() -> None:
+    # X176-F1: the cells measured the study's declared Gamma, so the registry's cap is that value.
+    assert _SH_GAMMA == study.GAMMA
+    assert all(row.scope.strength_max == study.GAMMA for row in _rows())
+
+
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: row.rule)
+def test_a_larger_gamma_stays_descriptive(row: VerdictEvidence) -> None:
+    # Boundary witness (X176-F1): Gamma up to the measured value is covered, the wrong-gamma
+    # control's 1.25 included; anything above it is not. Mutation control: without the cap,
+    # 1.5 + 1e-6 and 2 would be covered and this test fails on both rows.
+    (cell,) = _cells(row)
+    configuration = _configurations()[cell]
+    if row.scope.min_event_count_min is not None:
+        configuration = replace(configuration, min_event_count=row.scope.min_event_count_min)
+    for gamma in (1.0, study.CONTROL_GAMMA, study.GAMMA):
+        assert row.scope.mismatch(replace(configuration, strength=gamma)) is None, gamma
+    for gamma in (study.GAMMA + 1e-6, 2.0, 6.0):
+        assert row.scope.mismatch(replace(configuration, strength=gamma)) is not None, gamma
+    assert row.scope.mismatch(replace(configuration, strength=None)) is not None
 
 
 def test_a_composition_rule_has_no_row() -> None:

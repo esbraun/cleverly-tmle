@@ -80,3 +80,13 @@ def test_the_quota_caps_the_affinity_and_rounds_up(
     assert parallel.available_cpus() == 2
     monkeypatch.setattr(parallel.os, "sched_getaffinity", lambda pid: {0}, raising=False)
     assert parallel.available_cpus() == 1
+
+
+@pytest.mark.parametrize(("reported", "expected"), [(6, 6), (None, 1)])
+def test_no_affinity_api_uses_the_system_count(
+    monkeypatch: pytest.MonkeyPatch, reported: int | None, expected: int
+) -> None:
+    monkeypatch.delattr(parallel.os, "sched_getaffinity", raising=False)
+    monkeypatch.setattr(parallel.os, "cpu_count", lambda: reported)
+    monkeypatch.setattr(parallel, "_cgroup_cpus", lambda *args: None)
+    assert parallel.available_cpus() == expected

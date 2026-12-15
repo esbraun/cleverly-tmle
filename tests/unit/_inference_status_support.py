@@ -221,12 +221,18 @@ def assert_keeps_inference(result: Any) -> None:
     assert set(result.to_frame().columns) >= INFERENTIAL_COLUMNS
 
 
-def assert_shows_interval(result: Any, status: str, reference_df: int | None) -> None:
+def assert_shows_interval(
+    result: Any, status: str, reference_df: float | None, *, df_tolerance: float = 0.0
+) -> None:
     """The witness for a shown status: its interval is the plug-in Wald interval.
+
+    ``df_tolerance`` admits estimates whose effective cluster count sits a little below ``J``
+    on unequal cluster masses (X151-F1); each interval is then checked on its own df.
 
     Every estimate of a level or a difference answers ``ci`` with
     ``psi +- q * plugin_std_error``, where ``q`` is the normal quantile for ``reference_df``
-    ``None`` and the Student quantile otherwise, or with the logit, MOVER or skew-widened
+    ``None`` and the Student quantile otherwise (at ``effective_df`` under an arm leverage
+    correction), or with the logit, MOVER or skew-widened
     interval its ``interval_scale`` names, from the same plug-in standard error. The label is experimental, and the frame
     carries the inferential columns and the status.
     """
@@ -238,15 +244,18 @@ def assert_shows_interval(result: Any, status: str, reference_df: int | None) ->
         if not estimate.supplies_inference:
             continue
         assert estimate.inference == status
-        assert estimate.reference_df == reference_df
+        if df_tolerance and reference_df is not None:
+            assert estimate.reference_df == pytest.approx(reference_df, abs=df_tolerance)
+        else:
+            assert estimate.reference_df == reference_df
         assert estimate.support.label == "experimental"
         assert estimate.std_error == estimate.plugin_std_error
         if estimate.log_psi is not None or estimate.transform is not None:
             continue
         level = 1.0 - estimate.alpha / 2.0
-        quantile = (
-            stats.norm.ppf(level) if reference_df is None else stats.t.ppf(level, reference_df)
-        )
+        # Under the arm leverage correction (X151-F5) the interval reads its capped df.
+        df = estimate.effective_df if estimate.leverage is not None else estimate.reference_df
+        quantile = stats.norm.ppf(level) if df is None else stats.t.ppf(level, df)
         low, high = estimate.ci
         if estimate.interval_scale == "range_logit":
             # A bounded unclustered mean: the Wald interval on the logit scale, mapped back.
@@ -260,14 +269,32 @@ def assert_shows_interval(result: Any, status: str, reference_df: int | None) ->
             from cleverly.inference import implied_correlation, mover_ci
 
             minuend, subtrahend = estimate.components
+            if estimate.leverage is None:
+                limits = [minuend.ci, subtrahend.ci]
+                variances = [minuend.variance, subtrahend.variance]
+            else:
+                # Under the arm leverage correction (X151-F5) each arm's logit interval takes
+                # the difference's multiplier and reads the t at the capped df, floored at 5.
+                limits, variances = [], []
+                for arm in (minuend, subtrahend):
+                    raw = arm.variance / (1.0 if arm.leverage is None else arm.leverage.multiplier)
+                    variance = raw * estimate.leverage.multiplier
+                    cap = estimate.leverage.df
+                    if arm.curve_t_reference and arm.small_sample_df is not None:
+                        cap = min(cap, float(arm.small_sample_df))
+                    q = stats.t.ppf(level, max(cap, 5.0))
+                    centre = np.log(arm.psi / (1.0 - arm.psi))
+                    half = q * np.sqrt(variance) / (arm.psi * (1.0 - arm.psi))
+                    limits.append(
+                        tuple(1.0 / (1.0 + np.exp(-(centre + side * half))) for side in (-1, 1))
+                    )
+                    variances.append(variance)
             expected = mover_ci(
                 minuend.psi,
-                minuend.ci,
+                limits[0],
                 subtrahend.psi,
-                subtrahend.ci,
-                correlation=implied_correlation(
-                    estimate.variance, minuend.variance, subtrahend.variance
-                ),
+                limits[1],
+                correlation=implied_correlation(estimate.variance, *variances),
             )
             assert (low, high) == pytest.approx(expected, rel=1e-9)
         elif estimate.interval_scale == "skew_t":
@@ -346,11 +373,11 @@ def stamp_headline_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(TMLE, "_retarget_detailed", headline_only)
 
 
-def at_or_below(cluster: Any, **settings: Any) -> str:
-    """The mutant that compares the cluster count with ``<=`` rather than ``<``."""
-    status = cluster_inference_status(cluster, **settings)
+def at_or_below(effective: Any, **settings: Any) -> str:
+    """The mutant that compares the effective cluster count with ``<=`` rather than ``<``."""
+    status = cluster_inference_status(effective, **settings)
     floor = settings.get("minimum") or DEFAULT_POINT_INTERVAL_CLUSTERS
-    at_threshold = np.unique(cluster).size == floor
+    at_threshold = effective is not None and effective.rounded == floor
     return "few_cluster_plugin" if status == "influence_curve" and at_threshold else status
 
 

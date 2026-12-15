@@ -58,10 +58,12 @@ class LearnerKey:
         The round of a nuisance refitted in every round of an iteration, from ``0``: the
         reduced regressions of DR-TMLE and adaptive IPTW.
     term : int or None, default=None
-        The basis term of a reduced regression weighted by each term of a projection.
+        The basis term of a reduced regression weighted by each term of a projection, or the
+        basis curve of a two-phase fit's ``"phase_one"`` regression.
     scope : str or None, default=None
         Tells apart two fits of one nuisance on the same rows: ``"training-fold"`` for an
-        outer fold's own mechanism, ``"g-formula"`` for a parametric g-formula's models.
+        outer fold's own mechanism, ``"g-formula"`` for a parametric g-formula's models,
+        ``"first-pass"`` for a two-phase fit's first pass.
     """
 
     nuisance: str

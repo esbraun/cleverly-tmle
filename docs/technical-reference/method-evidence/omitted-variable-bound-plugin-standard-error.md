@@ -32,9 +32,10 @@ package value. The exact-law witnesses in `tests/unit/test_omitted_variable_plug
 check it. The subtraction of $\hat B$ leaves the curve unchanged, so the variance is the plain
 influence variance.
 
-The reported standard error of a bound is the root of the influence variance of the combined
-curve of the estimate and the bound's bias term. The study rebuilds that variance and compares it
-with the reported value.
+The study measures the square root of the influence variance of the combined curve of the
+estimate and the bound's bias term. It compares this with the standard error recovered from the
+reported limit after removing any arm leverage correction. The study therefore measures the
+unscaled influence standard error.
 
 ## What was tested
 

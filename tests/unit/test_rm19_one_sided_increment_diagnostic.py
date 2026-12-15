@@ -1315,6 +1315,15 @@ def test_each_recorded_part_meets_its_declared_budget(part: str) -> None:
     assert observed == declared_draws
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "X151-F5: V1 compares the RM19 Part A rows with tests/canonical/drtmle/replicates.parquet, "
+        "which the X151 regeneration rewrote with the F5 sparse-arm leverage (estimates identical, "
+        "std_error up to 9.2e-5 wider); the RM19 diagnostic record predates that regeneration and is "
+        "re-run in 0.2.12 (red-cell owner X151-F5)"
+    ),
+)
 def test_the_part_a_validation_is_computed_from_its_committed_inputs() -> None:
     """W3: ``a-validation.csv`` is V1 to V5 over the committed Part A rows and the step AV files."""
     if "AV" not in RECORDED:

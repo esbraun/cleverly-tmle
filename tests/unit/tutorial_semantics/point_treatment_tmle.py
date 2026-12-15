@@ -281,8 +281,10 @@ def _check_odds_bounds(namespace: dict[str, Any]) -> None:
     # "no simulation study backs these limits for this fit. The study behind them used at least
     # 8,000 patients, while this fit uses 3,000".
     assert bounds.limit_descriptive
-    sentence = bounds.limit_reading.sentence
-    assert "This fit differs on n = 3000 (below 8000)." in sentence
+    # "and it checked gamma up to 1.5 only": the reading at gamma = 4 names both differences.
+    sentence = bounds.rows[-1].limit_reading.sentence
+    assert "n = 3000 (below 8000)" in sentence
+    assert "strength 4 (above 1.5)" in sentence
 
 
 def _check_surface(namespace: dict[str, Any]) -> None:

@@ -220,7 +220,7 @@ def _check_teams(namespace: dict[str, Any]) -> None:
 
 def _check_few_teams(namespace: dict[str, Any]) -> None:
     """ "With fewer than 40 teams the interval widens ..., and with very few teams `cleverly`
-    labels it experimental or reports none".  On this contrast the floor is 4 teams, and the
+    labels it experimental or reports none".  On this contrast the floor is 5 teams, and the
     t reference starts at 3; refits on the first 2 and 3 teams show both ends."""
     from dataclasses import replace
 
@@ -233,7 +233,7 @@ def _check_few_teams(namespace: dict[str, Any]) -> None:
     from cleverly.exceptions import CapabilityError
 
     assert FEW_CLUSTER_THRESHOLD == 40 and MINIMUM_T_REFERENCE_CLUSTERS == 3
-    assert CLUSTER_INTERVAL_FLOORS["ltmle_cross_fitted"] == 4
+    assert CLUSTER_INTERVAL_FLOORS["ltmle_cross_fitted"] == 5
     teams, target = namespace["teams"], namespace["target"]
     estimates = {}
     for count in (2, 3):
@@ -243,7 +243,7 @@ def _check_few_teams(namespace: dict[str, Any]) -> None:
             .identify(RegimeContrast(namespace["schedules"], reference="neither"))
             .estimate(method=method)[target]
         )
-    with pytest.raises(CapabilityError, match="fewer than 3 clusters"):
+    with pytest.raises(CapabilityError, match="fewer than 3 effective clusters"):
         estimates[2].std_error  # noqa: B018
     assert estimates[3].support.label == "experimental" and estimates[3].std_error > 0
 
@@ -343,9 +343,12 @@ def _check_team_models(namespace: dict[str, Any]) -> None:
     """Out-of-fold model checks of the team fit, the unpenalized witness, and the team count."""
     models = namespace["team_models"]
     assert set(models["evaluation"]) == {"out_of_fold"}
-    slopes = models.set_index(["role", "time"])["calibration_slope"]
+    # One treatment row per decision time; (role, time) alone is not unique, because the
+    # outcome has a row per regimen at time 2.
+    slopes = models[models["role"].eq("treatment")].set_index("time")["calibration_slope"]
     # "The treatment models calibrate (slopes 1.00 at both decisions)".
-    assert all(round(float(slopes["treatment", t]), 2) == 1.00 for t in (1, 2))
+    assert slopes.index.is_unique
+    assert all(round(float(slopes[t]), 2) == 1.00 for t in (1, 2))
     # "the censoring slopes ... sit within about one standard error of 1".
     censoring = models[models["role"].eq("censoring")]
     gap = (censoring["calibration_slope"] - 1).abs() / censoring["calibration_slope_se"]
@@ -374,11 +377,11 @@ def _check_restricted(namespace: dict[str, Any]) -> None:
     grid = [grid_days.rmst(plan, 90.0).psi for plan in plans]
     exact = [exact_days.rmst(plan, 90.0).psi for plan in plans]
     assert [round(v, 2) for v in grid] == [73.53, 65.78]
-    assert [round(v, 2) for v in exact] == [68.25, 58.31]
+    assert [round(v, 2) for v in exact] == [68.28, 58.32]
     # The grid adds days to each plan, more to the plan with more readmissions, so the gain shrinks.
     assert grid[0] > exact[0] and grid[1] > exact[1]
     assert grid[1] - exact[1] > grid[0] - exact[0]
-    assert round(grid[0] - grid[1], 2) == 7.75 and round(exact[0] - exact[1], 2) == 9.94
+    assert round(grid[0] - grid[1], 2) == 7.75 and round(exact[0] - exact[1], 2) == 9.96
     # Each grid mean exceeds the exact one by less than the longest gap between checks (30 days).
     assert all(0 < g - e < 30 for g, e in zip(grid, exact, strict=True))
     for days_fit in (grid_days, exact_days):
@@ -492,9 +495,9 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert generated["dummy_outcome"].declared_effect == 0.0
     # "A verdict needs at least 400 refits, and no simulation study yet backs one for a fit with
     # several checks, so even 400 would read `descriptive`".
-    from cleverly.validation import EquivalenceBands
+    from cleverly.validation._readings import DEFAULT_BAND_REPLICATES
 
-    assert EquivalenceBands().minimum_draws == 400
+    assert DEFAULT_BAND_REPLICATES == 400
     for test in generated.values():
         assert "no simulation study backs a verdict for this kind of fit" in test.evidence
 

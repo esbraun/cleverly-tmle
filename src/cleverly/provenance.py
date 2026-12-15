@@ -19,9 +19,12 @@ What it deliberately does not record:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
+import inspect
 import platform
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -29,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
     from .data.causal_data import CausalData
     from .learners.crossfit import Folds
@@ -38,6 +41,7 @@ __all__ = [
     "Provenance",
     "build",
     "data_fingerprint",
+    "design_fingerprint",
     "fingerprint_array",
     "fold_fingerprint",
     "record",
@@ -48,23 +52,55 @@ __all__ = [
 _DIGEST_BYTES = 8
 
 
+#: The most bytes :func:`fingerprint_array` copies at once from an array that is not
+#: C-contiguous: it digests such an array in blocks of rows of about this size.
+_DIGEST_BLOCK_BYTES = 8 * 1024 * 1024
+
+
 def fingerprint_array(*arrays: Any) -> str:
     """A stable digest of one or more arrays' contents.
 
     Stable across processes and platforms of the same endianness, which is what
     makes it usable as an equality check between runs.  Shape is folded in so that
     the same values in a different layout do not collide.
+
+    Each array contributes its shape, its dtype and its values' bytes in C order, which is
+    what ``np.ascontiguousarray(array).tobytes()`` gives.  The bytes are read without a
+    copy of the array: a C-contiguous array is read in place, and any other layout (the
+    covariates of :class:`~cleverly.data.CausalData` are Fortran-ordered) in blocks of
+    whole rows, as many as fit in ``_DIGEST_BLOCK_BYTES`` and at least one, whose bytes
+    concatenate to the same C-order stream.  The digest is therefore the one a whole-array
+    copy gives.
     """
     hasher = hashlib.blake2b(digest_size=_DIGEST_BYTES)
     for array in arrays:
         if array is None:
             hasher.update(b"<none>")
             continue
-        values = np.ascontiguousarray(array)
+        values = np.asarray(array)
+        if values.ndim == 0 or values.dtype.kind not in "biufcmM":
+            # A 0-d array digests as shape ``(1,)``, which ``ascontiguousarray`` gives it.
+            values = np.ascontiguousarray(values)
+            hasher.update(str(values.shape).encode())
+            hasher.update(str(values.dtype).encode())
+            hasher.update(values.tobytes())
+            continue
         hasher.update(str(values.shape).encode())
         hasher.update(str(values.dtype).encode())
-        hasher.update(values.tobytes())
+        _update_c_order(hasher, values)
     return hasher.hexdigest()
+
+
+def _update_c_order(hasher: Any, values: np.ndarray) -> None:
+    """Feed a numeric array's C-order bytes to ``hasher``, one block of rows at a time."""
+    if values.flags.c_contiguous:
+        hasher.update(values.reshape(-1).view(np.uint8))
+        return
+    row_bytes = max(1, values[:1].nbytes)
+    step = max(1, _DIGEST_BLOCK_BYTES // row_bytes)
+    for start in range(0, values.shape[0], step):
+        # Each block is dropped before the next is copied, so one block is held at a time.
+        hasher.update(np.ascontiguousarray(values[start : start + step]).reshape(-1).view(np.uint8))
 
 
 def fold_fingerprint(draws: Iterable[Any]) -> str:
@@ -99,6 +135,8 @@ def data_fingerprint(data: CausalData) -> str:
     The one place the data digest is defined, so that
     :attr:`Provenance.data_fingerprint` and the source a :class:`~cleverly.SplitPlan`
     binds itself to are the same number rather than two computations of it.
+    Every array is digested by its C-order bytes (:func:`fingerprint_array`), read without
+    a copy of the covariates.
 
     Parameters
     ----------
@@ -129,6 +167,156 @@ def data_fingerprint(data: CausalData) -> str:
     )
     values = () if data.treatment_components is None else (data.treatment_components,)
     return fingerprint_array(data.outcome, data.treatment, data.covariates, declared, *values)
+
+
+def design_fingerprint(data: Any) -> str:
+    """A stable digest of every array a fitted data container holds.
+
+    :func:`data_fingerprint` digests the arrays that define a point-treatment fit's data,
+    and a :class:`~cleverly.SplitPlan` binds to it, so it leaves out the declared design:
+    weights, clusters, strata, observation masks, a known mechanism, replicate weights and
+    the two-phase and case-control records. This digest reads every array field of the
+    container by name, walking nested records, so two fits with equal data and design
+    fingerprints read the same arrays.
+
+    Parameters
+    ----------
+    data : object
+        A prepared data container, such as :class:`~cleverly.data.CausalData`.
+
+    Returns
+    -------
+    str
+        The hex digest of each array field's name, shape, dtype and values.
+    """
+    hasher = hashlib.blake2b(digest_size=_DIGEST_BYTES)
+    _digest_fields(hasher, "data", data, seen=set())
+    return hasher.hexdigest()
+
+
+def _digest_fields(hasher: Any, path: str, value: Any, *, seen: set[int]) -> None:
+    if isinstance(value, np.ndarray):
+        hasher.update(path.encode())
+        if value.dtype.kind in "OUS":
+            # An object array's bytes are pointers, which move between runs: digest the
+            # labels it holds (unit ids from a long panel, for one) by their text.
+            hasher.update(f"{value.dtype}{value.shape}".encode())
+            labels = [repr(item) for item in value.ravel().tolist()]
+            hasher.update("\x1f".join(labels).encode())
+        else:
+            hasher.update(fingerprint_array(value).encode())
+        return
+    if value is None or isinstance(value, (str, bytes, int, float, bool, np.generic)):
+        return
+    if id(value) in seen:
+        return
+    seen.add(id(value))
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        for item in dataclasses.fields(value):
+            _digest_fields(hasher, f"{path}.{item.name}", getattr(value, item.name), seen=seen)
+    elif isinstance(value, Mapping):
+        for key in sorted(value, key=str):
+            _digest_fields(hasher, f"{path}[{key!s}]", value[key], seen=seen)
+    elif isinstance(value, (tuple, list)):
+        for index, item in enumerate(_items(value)):
+            _digest_fields(hasher, f"{path}[{index}]", item, seen=seen)
+
+
+def _items(value: tuple[Any, ...] | list[Any]) -> Iterator[Any]:
+    """The stored items, through the base class: a subclass such as a vector treatment's
+    level tuple refuses its own iteration."""
+    return tuple.__iter__(value) if isinstance(value, tuple) else list.__iter__(value)
+
+
+#: Roots whose versions every record already names, or that name no installed library.
+_NOT_LIBRARIES = frozenset({"builtins", "__main__", "cleverly", "abc", "functools", "typing"})
+
+
+def learner_versions(*settings: Any) -> dict[str, str]:
+    """The versions of the libraries a fit's learners and settings come from.
+
+    Walks each settings object's attributes, the parameters of every object with
+    ``get_params`` (so a stacked learner's candidates and a pipeline's steps), dataclass
+    fields and containers, and names the top-level package of each object it meets.
+    Packages that publish no ``__version__`` are left out.
+
+    Parameters
+    ----------
+    *settings : object
+        The estimator, method or learner objects of one fit.
+
+    Returns
+    -------
+    dict of str to str
+        Version by top-level package name.
+    """
+    found: dict[str, str] = {}
+    seen: set[int] = set()
+
+    def note(obj: Any) -> None:
+        if inspect.isclass(obj) or inspect.isroutine(obj):
+            module = getattr(obj, "__module__", None)
+        else:
+            module = type(obj).__module__
+        if not isinstance(module, str):
+            return
+        root = module.split(".")[0]
+        if root in _NOT_LIBRARIES or root in found:
+            return
+        version = getattr(sys.modules.get(root), "__version__", None)
+        if version is not None:
+            found[root] = str(version)
+
+    def walk(value: Any, depth: int) -> None:
+        if depth > 12 or value is None:
+            return
+        if isinstance(value, (str, bytes, int, float, bool, np.ndarray, np.generic)):
+            return
+        if id(value) in seen:
+            return
+        seen.add(id(value))
+        if isinstance(value, Mapping):
+            for item in value.values():
+                walk(item, depth + 1)
+            return
+        if isinstance(value, (tuple, list)):
+            for item in _items(value):
+                walk(item, depth + 1)
+            return
+        if isinstance(value, (set, frozenset)):
+            for item in value:
+                walk(item, depth + 1)
+            return
+        note(value)
+        if inspect.isclass(value) or inspect.isroutine(value):
+            return
+        # Recording versions never fails a fit: an object that refuses to describe itself
+        # is skipped.
+        try:
+            children = _children(value, depth)
+        except Exception:
+            return
+        for child in children:
+            walk(child, depth + 1)
+
+    def _children(value: Any, depth: int) -> list[Any]:
+        get_params = getattr(value, "get_params", None)
+        if callable(get_params):
+            try:
+                params = get_params(deep=False)
+            except TypeError:
+                params = get_params()
+            return [params]
+        if dataclasses.is_dataclass(value):
+            return [getattr(value, item.name, None) for item in dataclasses.fields(value)]
+        if depth == 0 and hasattr(value, "__dict__"):
+            # A settings object such as an estimator: its attributes hold its learners.
+            return [dict(vars(value))]
+        return []
+
+    for item in settings:
+        walk(item, 0)
+    return dict(sorted(found.items()))
 
 
 def _version(name: str) -> str:
@@ -178,9 +366,19 @@ class Provenance:
     run_id : str or None
         Identifier the caller supplied.
     package_versions : dict of str to str
-        Versions of the learner libraries used.
+        Versions of the numerical libraries every fit uses, and of each library the fit's
+        learners and settings come from (:func:`learner_versions`).
     protocol_fingerprint : str or None
         Digest of the causal study protocol. ``None`` means the fit carried no record.
+    design_fingerprint : str or None
+        Digest of every array the fit's data container holds (:func:`design_fingerprint`),
+        so it moves with weights, clusters, strata and the other declared design arrays
+        that ``data_fingerprint`` leaves out. Equal data and design fingerprints mean the
+        fit read the same arrays.
+    threads_per_fit : int or None
+        The native threads each nuisance-model fit was limited to
+        (:func:`cleverly.learners.thread_limit`), or ``None`` for no limit, when each
+        library's own thread count, and so the machine, can move the last digits.
     """
 
     cleverly_version: str
@@ -196,6 +394,8 @@ class Provenance:
     run_id: str | None = None
     package_versions: dict[str, str] = field(default_factory=dict)
     protocol_fingerprint: str | None = None
+    design_fingerprint: str | None = None
+    threads_per_fit: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation.
@@ -268,6 +468,8 @@ def build(
     fold_fingerprint: str,
     random_state: int | None = None,
     run_id: str | None = None,
+    design_fingerprint: str | None = None,
+    learners: Sequence[Any] = (),
 ) -> Provenance:
     """Stamp the environment onto a record whose data fields the caller has computed.
 
@@ -279,6 +481,7 @@ def build(
     quietly ship a record with the package versions missing.
     """
     from ._version import __version__
+    from .learners._threads import get_thread_limit
 
     return Provenance(
         cleverly_version=__version__,
@@ -293,8 +496,11 @@ def build(
         random_state=random_state,
         run_id=run_id,
         package_versions={
-            name: _version(name) for name in ("numpy", "scipy", "sklearn", "narwhals")
+            **learner_versions(*learners),
+            **{name: _version(name) for name in ("numpy", "scipy", "sklearn", "narwhals")},
         },
+        design_fingerprint=design_fingerprint,
+        threads_per_fit=get_thread_limit(),
     )
 
 
@@ -304,6 +510,7 @@ def record(
     *,
     random_state: int | None = None,
     run_id: str | None = None,
+    learners: Sequence[Any] = (),
 ) -> Provenance:
     """Build the provenance record for one fit.
 
@@ -322,4 +529,6 @@ def record(
         fold_fingerprint=fold_fingerprint(draw.assignment for draw in draws),
         random_state=random_state,
         run_id=run_id,
+        design_fingerprint=design_fingerprint(data),
+        learners=learners,
     )

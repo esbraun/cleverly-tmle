@@ -145,10 +145,16 @@ def _mirror(
     return top
 
 
+def _absolute_percent_label(value: float, _position: Any) -> str:
+    """A tick on the mirrored share axis, as a positive percent."""
+    return f"{round(abs(value) * 100, 2):g}%"
+
+
 def _absolute_percent() -> Any:
     from matplotlib.ticker import FuncFormatter
 
-    return FuncFormatter(lambda value, _: f"{round(abs(value) * 100, 2):g}%")
+    # A module-level function, not a lambda, so a figure that holds it pickles.
+    return FuncFormatter(_absolute_percent_label)
 
 
 @_core.labelled
@@ -246,8 +252,8 @@ def overlap(
     title : str, False or None, default=None
         The title; a short description of the figure when omitted, and none when ``False``.
     subtitle : str, False or None, default=None
-        The line under the title; the plot's own, which names the estimate and its headline
-        number, when omitted, and none when ``False``.
+        The line under the title; the plot's own, which says what is drawn and gives its
+        headline figure where it has one, when omitted, and none when ``False``.
     xlabel : str, sequence of str or None, default=None
         The x-axis label. A string replaces the first labelled panel's label and the same
         label wherever it repeats; a sequence gives each labelled panel its own, in reading
@@ -287,9 +293,9 @@ def overlap(
 
     Notes
     -----
-    The figure carries no note text. It does not mark an experimental fit or band, one whose
-    interval has no checked coverage because no registered study covers it or a stated
-    condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
+    The figure carries no note text. It draws the fit's models or weights, not an estimate,
+    so it shows no support label: whether an estimate is experimental, with no checked
+    coverage, is in the result's ``summary()``. Read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes say which cross-fitting repeat
     is drawn and that the share of units beyond each limit is printed at its foot. For a fit
     over time they also say which regimen and horizon are drawn, which units each panel

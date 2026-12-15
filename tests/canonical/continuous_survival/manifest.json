@@ -1,126 +1,73 @@
 {
-  "composite": {
-    "analysis": {
-      "cleverly_commit": "42f4cb5187626bca7493e9fad886e79cf47db5c5",
-      "cleverly_worktree_clean": true
+  "schema_version": 2,
+  "study": "continuous-time survival TMLE",
+  "slug": "continuous-time-survival",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-continuous-survival-tmle",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
-    "artifact_attribution": {
-      "early-time.csv": "baseline",
-      "equivalence.csv": "baseline",
-      "performance-tests.csv": "baseline",
-      "properties.csv": "baseline",
-      "property-replicates.parquet": "baseline",
-      "replicates.parquet": "baseline",
-      "reported-cells.csv": "analysis",
-      "reported-replicates.csv": "composite_rows",
-      "summary.csv": "baseline",
-      "targeting-readings.csv": "baseline"
-    },
-    "baseline": {
-      "commit": "249ed4ce9710435f5010d6ee30b220bd7d507e80",
-      "manifest_sha256": "65092e321d6fc5541bc0ab9f1c5dd870f519b7d3f074017e336500a936ca11de",
-      "manifest_utf8": "{\n  \"schema_version\": 2,\n  \"study\": \"continuous-time survival TMLE\",\n  \"slug\": \"continuous-time-survival\",\n  \"generated_with\": {\n    \"subject\": {\n      \"implementation\": \"cleverly-continuous-survival-tmle\",\n      \"cleverly_version\": \"0.2.6\",\n      \"cleverly_commit\": \"01c425bde50c2e119caddb67f7757811cbd4d730\",\n      \"cleverly_worktree_clean\": true,\n      \"python\": \"3.13.16\",\n      \"numpy\": \"2.5.4\",\n      \"scipy\": \"1.18.1\",\n      \"pandas\": \"3.1.1\",\n      \"scikit_learn\": \"1.9.1\",\n      \"joblib\": \"1.6.0\",\n      \"dependency_lock_sha256\": \"97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22\"\n    },\n    \"reference\": null\n  },\n  \"configuration\": {\n    \"replicates\": 7600,\n    \"n\": 1000,\n    \"seed\": 2026911961,\n    \"resampling_seed\": 2026911962,\n    \"publication_policy\": \"gated\",\n    \"failure_bound\": {\n      \"cleverly-continuous-survival-tmle\": 0.01\n    },\n    \"scenarios\": {\n      \"both_cf_1k\": [\n        \"cif_regimen[treated, cause1 @ t=1.12]\",\n        \"cif_regimen[treated, cause1 @ t=2.32]\",\n        \"cif_regimen[treated, cause2 @ t=1.12]\",\n        \"cif_regimen[treated, cause2 @ t=2.32]\",\n        \"cif_regimen[control, cause1 @ t=1.12]\",\n        \"cif_regimen[control, cause1 @ t=2.32]\",\n        \"cif_regimen[control, cause2 @ t=1.12]\",\n        \"cif_regimen[control, cause2 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause1 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause1 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause2 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause2 @ t=2.32]\"\n      ]\n    },\n    \"construction\": \"Rytgaard and van der Laan (2024) one-step TMLE, both arms tilted\",\n    \"law\": \"Hage et al. (2025) scenario 1 with departures (tests/studies/continuous_survival_law.py)\",\n    \"times\": [\n      0.46,\n      1.12,\n      2.32\n    ],\n    \"beta\": 1.0,\n    \"n_folds\": 10,\n    \"learner_folds\": 5,\n    \"learners\": {\n      \"default\": \"cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)\",\n      \"hazard_wrong\": \"CoxHazard('treatment')\",\n      \"propensity_wrong\": \"unpenalized logistic on X1, X2\",\n      \"censoring_wrong\": \"CoxHazard('treatment') on the dependent-censoring law\"\n    },\n    \"sizes\": {\n      \"both_cf_1k\": 1000\n    },\n    \"variance_method\": \"switched (influence curve raised to predictable variation)\",\n    \"property_failure_bound\": 0.01,\n    \"margins\": {\n      \"confidence_level\": 0.99,\n      \"alpha\": 0.05,\n      \"bootstrap_replicates\": 10000,\n      \"standardized_bias_margin\": 0.2,\n      \"coverage_floor\": 0.9,\n      \"over_coverage_ceiling\": 0.99,\n      \"se_ratio_sanity_band\": [\n        0.8,\n        1.2\n      ],\n      \"calibration_se_ratio_band\": [\n        0.93,\n        1.07\n      ],\n      \"calibration_coverage_band\": [\n        0.92,\n        0.98\n      ],\n      \"type_i_margin\": 0.05,\n      \"paired_difference_margin_sd\": 0.15,\n      \"rmse_ratio_noninferiority_margin\": 1.1,\n      \"coverage_difference_noninferiority_margin\": -0.025,\n      \"calibration_excess_noninferiority_margin\": 0.05\n    }\n  },\n  \"study_module_sha256\": {\n    \"tests/studies/continuous_survival.py\": \"78ebe244f7cfb224165515d38cd127ba99a2dec43a29fbc3d6d447a8350cca8b\",\n    \"tests/studies/continuous_survival_law.py\": \"0b022895d8115269d5e5324d0ed1be969134d538c8df0f142778a32cff5f1b7b\",\n    \"tests/studies/continuous_survival_properties.py\": \"1c6d479184f04a4b7ca67419e1bb17c98815f441e17a023d9d170bd05fc9c61d\",\n    \"tests/studies/evidence/properties.py\": \"c290ba1046338aeed9f5c44ba307ab0a495afa0592496c906c4bbbd09c148cea\",\n    \"tests/studies/evidence/property_verdicts.py\": \"ab39b3bd5a0b9ebc20aa585586f8ae20840cc7b4d0370d8e509f8223ed01720f\",\n    \"tests/studies/evidence/inference.py\": \"a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d\",\n    \"tests/studies/evidence/performance.py\": \"b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b\",\n    \"tests/studies/evidence/schema.py\": \"049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6\",\n    \"tests/studies/evidence/seeds.py\": \"6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5\",\n    \"tests/studies/stratified_incremental_msm_properties.py\": \"628403ef4caf95d465f20c8d44e510a405eaa95ab66db9a8478aa6bba42482d6\",\n    \"tests/studies/canonical_stratified_incremental_msm.py\": \"c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04\",\n    \"tests/studies/stratified_alternating_law.py\": \"06dd359ac9b20bbbedad07080baeca51b5d35f4940a9e3bb750e54c86620f276\",\n    \"tests/studies/stratified_law.py\": \"0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828\",\n    \"tests/studies/point_study_helpers.py\": \"f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd\",\n    \"tests/discrete_law.py\": \"71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af\"\n  },\n  \"reference_sha256\": {},\n  \"sha256\": {\n    \"replicates.parquet\": \"b435539101426ee06c33ef9be31b1a8086fbf6a56cd794d8612d581523955d29\",\n    \"summary.csv\": \"bb9fce99252db7c2439e87ea2009680ac17f42170bf5038ee296e4b59a83fff5\",\n    \"equivalence.csv\": \"83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67\",\n    \"performance-tests.csv\": \"91c35992ba580e3d90a6e6c2fb1e7ef860f336d8c6f86d93be323fa3c836c57b\",\n    \"property-replicates.parquet\": \"58497b643b90aee871f718ec26292a003b1854020a62bb3d9481c4ee7c3826e7\",\n    \"properties.csv\": \"d8b5fa2762abfe154f241c988cefa89a9330c3feb6841e98c760dadd716c1058\",\n    \"targeting-readings.csv\": \"4cee306b8906919e9682a67e60513eb6a18e15430c8f0fa00e489f6ea186676f\",\n    \"early-time.csv\": \"1ef16793cbeec18ae777ddc8b8911a2142401330269e0d8a0afca76262a7b42f\",\n    \"reported-cells.csv\": \"82e7a222668840fbe2de6323cb62ed2aeab1a6afb52e151cdc8de10d2b45d5b5\",\n    \"reported-replicates.csv\": \"d9f6191d4c78106e65ca136dac5c983f116a22ed065e244aa61082590eae1f56\"\n  }\n}\n"
-    },
-    "carried_rows_sha256": "800821197ad6b37615080a155f543eb63a883d415183c8a8b58c86053fd71cce",
-    "operation_plan": {
-      "path": "tests/canonical/underflow-rerun-plan.json",
-      "sha256": "f91db11a452cdb78bee0d960aae6efabec76bc4b10609477a43b13421c6e031c"
-    },
-    "replacement": {
-      "keys": [
-        [
-          "positivity_4k",
-          283
-        ],
-        [
-          "positivity_4k",
-          292
-        ]
-      ],
-      "producers": {
-        "bootstrap": {
-          "cleverly_worktree_clean": true,
-          "commit": "6e4c3ee061036ce6a7fd6832f343e116cf47b8ad",
-          "joblib": "1.6.0",
-          "numpy": "2.5.4",
-          "pandas": "3.1.1",
-          "python": "3.13.14",
-          "required_commit": "5947e94d4d7c6c99aaf75ebc282d7a07509eb090",
-          "scikit-learn": "1.9.1",
-          "scipy": "1.18.1",
-          "threads": {
-            "MKL_NUM_THREADS": "1",
-            "NUMEXPR_NUM_THREADS": "1",
-            "OMP_NUM_THREADS": "1",
-            "OPENBLAS_NUM_THREADS": "1",
-            "VECLIB_MAXIMUM_THREADS": "1"
-          }
-        },
-        "primary": {
-          "cleverly_worktree_clean": false,
-          "commit": "04f068f2eba4a8195ee28eb7c59569c59240f4ae",
-          "numpy": "2.5.5",
-          "pandas": "3.1.2",
-          "python": "3.13.14",
-          "scikit-learn": "1.9.1",
-          "scipy": "1.18.1",
-          "worktree_note": "the fits ran at 04f068f2e with this rerun module uncommitted: tests/studies/continuous_survival_underflow_rerun.py did not exist at that commit; its fit path calls each study's own draw and fit, and the library source at 04f068f2e equals the head's"
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/3",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 13261.1,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
         }
       },
-      "reason": "the underflow refusal narrowed to the received arm by the unit's own time (X131); the replaced keys were recorded failures of that refusal",
-      "record": {
-        "path": "tests/studies/continuous_survival_underflow_rerun.json",
-        "sha256": "eeb206d2a986b5ca2387f3f1cc3caf29686edb0cadc3c3ee1ead6194bc33c70f"
+      {
+        "shard": "2/3",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 9430.0,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
       },
-      "replay_tolerance": 1e-09,
-      "witness_misses": []
-    }
+      {
+        "shard": "3/3",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 11534.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
   },
   "configuration": {
-    "beta": 1.0,
-    "construction": "Rytgaard and van der Laan (2024) one-step TMLE, both arms tilted",
+    "replicates": 7600,
+    "n": 1000,
+    "seed": 2026911961,
+    "resampling_seed": 2026911962,
+    "publication_policy": "gated",
     "failure_bound": {
       "cleverly-continuous-survival-tmle": 0.01
     },
-    "law": "Hage et al. (2025) scenario 1 with departures (tests/studies/continuous_survival_law.py)",
-    "learner_folds": 5,
-    "learners": {
-      "censoring_wrong": "CoxHazard('treatment') on the dependent-censoring law",
-      "default": "cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)",
-      "hazard_wrong": "CoxHazard('treatment')",
-      "propensity_wrong": "unpenalized logistic on X1, X2"
-    },
-    "margins": {
-      "alpha": 0.05,
-      "bootstrap_replicates": 10000,
-      "calibration_coverage_band": [
-        0.92,
-        0.98
-      ],
-      "calibration_excess_noninferiority_margin": 0.05,
-      "calibration_se_ratio_band": [
-        0.93,
-        1.07
-      ],
-      "confidence_level": 0.99,
-      "coverage_difference_noninferiority_margin": -0.025,
-      "coverage_floor": 0.9,
-      "over_coverage_ceiling": 0.99,
-      "paired_difference_margin_sd": 0.15,
-      "rmse_ratio_noninferiority_margin": 1.1,
-      "se_ratio_sanity_band": [
-        0.8,
-        1.2
-      ],
-      "standardized_bias_margin": 0.2,
-      "type_i_margin": 0.05
-    },
-    "n": 1000,
-    "n_folds": 10,
-    "property_failure_bound": 0.01,
-    "publication_policy": "gated",
-    "replicates": 7600,
-    "resampling_seed": 2026911962,
     "scenarios": {
       "both_cf_1k": [
         "cif_regimen[treated, cause1 @ t=1.12]",
@@ -137,65 +84,81 @@
         "ate_regimen[treated vs control, cause2 @ t=2.32]"
       ]
     },
-    "seed": 2026911961,
-    "sizes": {
-      "both_cf_1k": 1000
-    },
+    "construction": "Rytgaard and van der Laan (2024) one-step TMLE, both arms tilted",
+    "law": "Hage et al. (2025) scenario 1 with departures (tests/studies/continuous_survival_law.py)",
     "times": [
       0.46,
       1.12,
       2.32
     ],
-    "variance_method": "switched (influence curve raised to predictable variation)"
-  },
-  "generated_with": {
-    "reference": null,
-    "subject": {
-      "cleverly_commit": "01c425bde50c2e119caddb67f7757811cbd4d730",
-      "cleverly_version": "0.2.6",
-      "cleverly_worktree_clean": true,
-      "dependency_lock_sha256": "97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22",
-      "implementation": "cleverly-continuous-survival-tmle",
-      "joblib": "1.6.0",
-      "numpy": "2.5.4",
-      "pandas": "3.1.1",
-      "python": "3.13.16",
-      "scikit_learn": "1.9.1",
-      "scipy": "1.18.1"
+    "beta": 1.0,
+    "n_folds": 10,
+    "learner_folds": 5,
+    "learners": {
+      "default": "cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)",
+      "hazard_wrong": "CoxHazard('treatment')",
+      "propensity_wrong": "unpenalized logistic on X1, X2",
+      "censoring_wrong": "CoxHazard('treatment') on the dependent-censoring law"
+    },
+    "sizes": {
+      "both_cf_1k": 1000
+    },
+    "variance_method": "switched (influence curve raised to predictable variation)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.2,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
     }
   },
-  "generation_mode": "targeted_underflow_rerun",
-  "reference_sha256": {},
-  "schema_version": 2,
-  "sha256": {
-    "early-time.csv": "1ef16793cbeec18ae777ddc8b8911a2142401330269e0d8a0afca76262a7b42f",
-    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "91c35992ba580e3d90a6e6c2fb1e7ef860f336d8c6f86d93be323fa3c836c57b",
-    "properties.csv": "d8b5fa2762abfe154f241c988cefa89a9330c3feb6841e98c760dadd716c1058",
-    "property-replicates.parquet": "58497b643b90aee871f718ec26292a003b1854020a62bb3d9481c4ee7c3826e7",
-    "replicates.parquet": "b435539101426ee06c33ef9be31b1a8086fbf6a56cd794d8612d581523955d29",
-    "reported-cells.csv": "3e257695edabf72f8cd0bc44727011ef5c080e31e25e22c5681d2e0d01c11d54",
-    "reported-replicates.csv": "c407d2803ecb83c83b3914401b0d4d670d0ade21c06dd10ffb15cb52dc289400",
-    "summary.csv": "bb9fce99252db7c2439e87ea2009680ac17f42170bf5038ee296e4b59a83fff5",
-    "targeting-readings.csv": "4cee306b8906919e9682a67e60513eb6a18e15430c8f0fa00e489f6ea186676f"
-  },
-  "slug": "continuous-time-survival",
-  "study": "continuous-time survival TMLE",
   "study_module_sha256": {
-    "tests/discrete_law.py": "71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af",
-    "tests/studies/canonical_stratified_incremental_msm.py": "c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04",
-    "tests/studies/continuous_survival.py": "78ebe244f7cfb224165515d38cd127ba99a2dec43a29fbc3d6d447a8350cca8b",
-    "tests/studies/continuous_survival_law.py": "0b022895d8115269d5e5324d0ed1be969134d538c8df0f142778a32cff5f1b7b",
-    "tests/studies/continuous_survival_properties.py": "1c6d479184f04a4b7ca67419e1bb17c98815f441e17a023d9d170bd05fc9c61d",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/continuous_survival.py": "95746884064a4bf4ce360d7c13fd7b851e6d930a75fa2523e3055c2efdcdfc54",
+    "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
+    "tests/studies/continuous_survival_properties.py": "436176709b8c98ee9303f4744766b7d51a41ab2df9110687be92e08e2768c7d0",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "c290ba1046338aeed9f5c44ba307ab0a495afa0592496c906c4bbbd09c148cea",
-    "tests/studies/evidence/property_verdicts.py": "ab39b3bd5a0b9ebc20aa585586f8ae20840cc7b4d0370d8e509f8223ed01720f",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/studies/stratified_incremental_msm_properties.py": "1e3890eea046c2f2013ef8706e5893c76a5af9c6bce177dff3c15570faeffaea",
+    "tests/studies/canonical_stratified_incremental_msm.py": "b6ec6c2745bd75be81c0058a3741c85a5d9f8b286a5e3a0a89a4168f750c0d33",
     "tests/studies/stratified_alternating_law.py": "06dd359ac9b20bbbedad07080baeca51b5d35f4940a9e3bb750e54c86620f276",
-    "tests/studies/stratified_incremental_msm_properties.py": "628403ef4caf95d465f20c8d44e510a405eaa95ab66db9a8478aa6bba42482d6",
-    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828"
+    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/discrete_law.py": "60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "6b2e408dcae9c17b631d9a4dc593d4b46ca64b81b951f718da823aec64f9f273",
+    "summary.csv": "b192a04d260fe720f70f3601a6f3e4de4a2e75abe76886b74f3b5f8f5624dcd4",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "90186472b55c39129d1c22c16f8419c1c0f82822440942aec3f36b194d2a0286",
+    "property-replicates.parquet": "51064b16e0ef880ac88835d81263accb2815a1d6060ea5d8fced3bca40db7171",
+    "properties.csv": "b15fd5a75faafedca24caffc122436a6939e2ee60c8b0a8e87cd3358a192f7fb",
+    "targeting-readings.csv": "e82d137ecaf75944fdc125f1efbdb2e2cfa68299cfa47f45ba6e284dbe3aabbc",
+    "early-time.csv": "1f01b2340b2dd40ccf2c47264e4af2fc7f4178f9f5eb2e343084882bf5845923",
+    "reported-cells.csv": "65e4be5a2fab47d47f5599ec83cef4e79f784762fa659dd0cb2f077b1e538acb",
+    "reported-replicates.csv": "10550fb0331b90649c70179a7795c29cd276cedadf5ad9f85de3bb9453bf884a"
   }
 }

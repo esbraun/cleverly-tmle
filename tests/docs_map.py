@@ -145,6 +145,7 @@ INTERNAL: dict[str, str] = {
     S + "utils/memory.py": "reads available memory for the guards that are mapped",
     S + "utils/random.py": "seed conventions of assessment draws",
     S + "utils/quantiles.py": "beta quantiles checked against the cdf, read by the bounds",
+    S + "utils/grids.py": "reads a grid argument; the sweeps that call it document their grids",
     S + "_summary/_cells.py": "a comparable number cell",
     S + "_summary/_render.py": "text and HTML rendering of summaries",
     S + "longitudinal/_fit_cache.py": "array sharing inside one fit",
@@ -279,8 +280,13 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "planned fits, timing and parallel jobs",
-        (S + "_planned_fits.py", S + "utils/phases.py", S + "utils/parallel.py"),
-        (UG + "methods-learners.md",),
+        (
+            S + "_planned_fits.py",
+            S + "_cost_check.py",
+            S + "utils/phases.py",
+            S + "utils/parallel.py",
+        ),
+        (UG + "methods-learners.md", UG + "run-time-and-memory.md"),
         see=(UG + "settings.md",),
     ),
     # ---- results, labels, refusals ----------------------------------------------------------
@@ -310,10 +316,15 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "support labels",
-        (S + "_support.py", S + "_support_rows.py", S + "_adaptive_evidence.py"),
+        (
+            S + "_support.py",
+            S + "_support_rows.py",
+            S + "_adaptive_evidence.py",
+            S + "_reruns_pending.py",
+        ),
         (TR + "index.md",),
         see=(UG + "reading-output.md", TR + "scope-and-refusals.md"),
-        guards=("tests/unit/test_method_evidence.py",),
+        guards=("tests/unit/test_method_evidence.py", "tests/unit/test_reruns_pending.py"),
     ),
     _area(
         "refusals and exceptions",
@@ -326,6 +337,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_inference_status.py",
             S + "inference/*",
+            S + "estimators/_arm_leverage.py",
             S + "estimators/_estimand_kinds.py",
             S + "longitudinal/_estimand_kinds.py",
         ),
@@ -637,6 +649,9 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_weight_calibration.py",
             S + "validation/_weight_refusals.py",
             S + "validation/_weight_longitudinal.py",
+            S + "validation/_weight_families.py",
+            S + "validation/_weight_survival.py",
+            S + "validation/_weight_cl.py",
         ),
         (UG + "assessment.md",),
         see=(TR + "validation-methods.md", API + "sensitivity-validation.md"),
@@ -701,6 +716,7 @@ AREAS: tuple[Area, ...] = (
             S + "sensitivity/_balance_bands.py",
             S + "sensitivity/balance_time.py",
             S + "sensitivity/_balance_time_bands.py",
+            S + "sensitivity/_balance_time_ipcw.py",
             S + "sensitivity/positivity.py",
             S + "sensitivity/_positivity_summary.py",
             S + "interventions/support.py",

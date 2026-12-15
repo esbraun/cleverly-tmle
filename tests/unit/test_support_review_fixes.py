@@ -120,6 +120,7 @@ class TestTheBootstrapBelowTheClusterFloor:
                 .single()
             )
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_an_unmeasured_point_estimate_reads_the_default_floor(self) -> None:
         """B2: in-sample TMLE at 9 clusters is at its family's floor. Its ATE keeps a
         percentile CI; ``ey1`` reads its arm-mean floor of 15, so its bootstrap is a range."""
@@ -170,6 +171,7 @@ class TestTheBootstrapBelowTheClusterFloor:
         assert derived.bootstrap is not None and derived.bootstrap.below_floor
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestTheDerivedKind:
     """A derived estimate needs the ``derived`` kind of its row, beside its parents' support."""
 

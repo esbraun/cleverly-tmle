@@ -50,6 +50,25 @@ the same sample is not a fixed rule, because its inference must account for the 
 it as a learned plan, `LearnedRegimen`, which [Declare a dynamic rule](longitudinal-plans.md#declare-a-dynamic-rule)
 describes.
 
+### Text and category columns
+
+A covariate stored as text or as a pandas or polars category becomes 0/1 indicator columns, as in a
+single-decision study. The levels are sorted, the first is the reference, and every other level
+gets a column named `f"{column}__{level}"`, such as `segment__retail`. A category of numbers, such
+as region codes 10 to 50, is read as labels, not as amounts. A missing value counts as missing in
+every indicator, so it follows the usual rule: recorded while the unit is in the study, missing
+after it leaves. A column with more than 50 levels is refused; encode it yourself first.
+
+`data.encodings` lists each expanded column and its levels, and `data.source_names(names)` reads
+indicator names back as the columns you passed. The study and result summaries list
+the column you passed, and an error about an indicator names that column too. A dynamic rule reads
+the indicator columns, so a rule on a segment at node 2 of a long panel reads
+`segment__retail@2`. The parametric g-formula
+[refuses](../technical-reference/parametric-gformula.md#refusals) a time-varying column of three or more
+levels from node 2 on, and the plasmode check refuses one at any node, because each would draw the
+indicators one at a time and could put a unit in two levels at once. Recode such a column as
+integer codes and declare it `"categorical"` in `covariate_types=` to fit the g-formula.
+
 ## Read a long panel
 
 Customer data usually arrives as one row per customer and decision time. Each row holds the
@@ -202,13 +221,14 @@ back = long_study.data.to_long_panel()
 print(back.head(3))
 ```
 
-The result differs from the input in three ways.
+The result differs from the input in four ways.
 
 | difference | reason |
 | --- | --- |
 | the weights have mean one | the container normalizes the weights |
 | a covariate screened out at a node is missing at that node | the node holds no column for it |
 | the known probability columns are not returned | the container keeps them as mechanisms, not as covariates |
+| a text or category column comes back as its indicator columns | the container keeps the indicators, not the labels |
 
 `to_long_panel` raises `DataError` on a container built from a wide frame.
 
@@ -227,6 +247,8 @@ Each refusal raises `DataError` before any learner. A message about one unit nam
 | an `outcome` that varies within a customer | an end-of-study outcome holds one value per unit. A per-row event indicator is `event=` |
 | `outcome=Repeated([...])` | a long panel takes one outcome column. Declare a repeated outcome on a wide frame |
 | one column in two roles, or a covariate that equals the outcome or the row's event | a rule could read the outcome under another name |
+| a declared column whose name is a number, such as an integer column `1` | the reader names each time point's column by joining the name with the time, so a column name must be text. Rename the columns first, as in `frame.columns = [str(c) for c in frame.columns]` |
+| weights whose effective sample size is below three rows | the estimate would be one or two customers' outcome, with no defined standard error. [Observation weights](data-design.md#observation-weights-are-not-estimand-weights) gives the rule |
 | a time-varying column with no value at a node after its first recorded node | the column would leave that node's adjustment set |
 | `baseline=` with no column | the package fits no intercept-only nuisance design. The refusal has code `implementation_gap`, and [X63](../roadmap.md#x63-missing-data-intermediates-and-designs) part (c) tracks it. The wide layout refuses the same declaration |
 | a treatment that never changes within a customer | that is one baseline decision held over every node. Build the wide frame and declare `treatment="A"` |
@@ -240,8 +262,14 @@ Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three 
 five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md),
 [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
+Each gives the chances of treatment and of staying in the data (`treatment_probabilities=` and
+`censoring_probabilities=`) and measures an outcome at the end. A plan that sets the treatment at
+three or more decisions, with those chances fitted instead, has no study of its own, so it reads
+experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
+have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
 as [Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)
@@ -249,7 +277,9 @@ describes. `times=` cannot coarsen a grid. To model fewer decisions, aggregate t
 coarser decision times before you read it.
 
 Long panels, many regimens and parallel workers also need memory. Before it fits any model,
-`LTMLE`, `SDR` or `IPSI` estimates how much memory the whole fit will need and stops with an error
+`LTMLE`, `SDR`, `IPSI`, the drift-corrected survival fit `SurvivalDRTMLE` or the collaborative
+survival fit `SurvivalCTMLE` estimates how much
+memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
@@ -369,13 +399,14 @@ for variance in ("influence_curve", "jackknife"):
 The default standard error gives an interval from 0.165 to 0.504 for the difference between
 treating at both time points and at neither, and it reads `supported`. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
-with the cluster count minus 2 degrees of freedom, which widens it. Below 3 clusters the fit
+with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
+weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 clusters the fit
 reports no interval.
 
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
-at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
-the two plans, which `RegimeMean` reports, from 9 clusters. With a flexible learner (anything but a
+at every count from 4 clusters, and from 5 every count passed, so it reads `supported` here. They measured the mean under each of
+the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
 other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
 because no study measured it with fewer. [Few
@@ -502,8 +533,8 @@ for everyone still in the study, with a declared chance of 1.
 The fit checks the chances against the data. It refuses a declared chance of zero for the treatment
 a person took, and a plan that needs a treatment whose declared chance is zero for people it covers.
 It also stops when the product of a person's declared chances over time points falls outside
-`g_bounds`, the limits it puts on each person's chance of following the plan; the lower end is 0.01
-by default. With many time points the product falls fast, so pass a lower end below the smallest
+`g_bounds`, the limits it puts on each person's chance of following the plan. By default the
+lower end is 0.01 up to about 3,700 people and shrinks slowly with more. With many time points the product falls fast, so pass a lower end below the smallest
 product, such as `g_bounds=(1e-8, 1.0)`. Beside weights that differ between people, also pass
 `mechanism_law=`, as [Known chances beside weights](data-design.md#known-chances-beside-weights)
 explains, and

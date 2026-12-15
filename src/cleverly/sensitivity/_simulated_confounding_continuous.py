@@ -953,17 +953,24 @@ def _calibrate(
     labels: Sequence[str],
 ) -> tuple[Any, ...]:
     """The treatment row and the outcome rows of each benchmark covariate."""
-    from .simulated_confounding import ObservedConfounderCalibration, _binary_calibration
+    from .simulated_confounding import (
+        ObservedConfounderCalibration,
+        _binary_model,
+        _block_strength,
+    )
 
     if not request.calibration_names:
         return ()
     data = result.data
     standardized = standardized_baseline(data.baseline)
     weights = np.ones(data.n)
+    # The separation test, the fit and the baseline prediction do not read the covariate,
+    # so they run once for every name.
+    fitted = _binary_model(standardized, coded.astype(float), weights)
     rows = []
     for name in request.calibration_names:
         index = list(data.baseline_names).index(name)
-        strength, method = _binary_calibration(standardized, coded.astype(float), [index], weights)
+        strength, method = _block_strength(fitted, standardized, [index], weights)
         rows.append(
             ObservedConfounderCalibration(
                 covariate=name,

@@ -118,7 +118,12 @@ def _check_fidelity(result: Any, text: str) -> None:
                 if shown == "normal":
                     assert value is None or math.isnan(float(value)), (name, shown)
                 elif value is not None and not math.isnan(float(value)):
-                    assert int(shown) == int(value), (name, shown)
+                    # The arm leverage correction caps a clustered reference (X151-F5); the
+                    # cell prints the capped df, whole or to one decimal.
+                    cap = record.get("leverage_df")
+                    known = cap is not None and not math.isnan(float(cap))
+                    capped = min(float(value), float(cap)) if known else float(value)
+                    assert _close(shown, capped), (name, shown, value, cap)
                 elif shown.endswith("+"):
                     # A skew-widened t at or above the shown ceiling prints its floor.
                     assert float(skewed) >= float(shown[:-1]), (name, shown)
@@ -427,9 +432,12 @@ PILOT_CODES = {
     "score_unsolved",
     "stopping_rule",
     "folds_reduced",
+    "fit_warning_data",
     "fit_warning_other",
 }
-LITERAL_CODES = {"score_unsolved"}
+#: Fired by literal checks: ``score_unsolved`` below, ``fit_warning_other`` in
+#: ``test_fit_warnings.py`` (no compact fixture raises a warning of an unmapped class).
+LITERAL_CODES = {"score_unsolved", "fit_warning_other"}
 
 
 def test_every_pilot_note_fires() -> None:

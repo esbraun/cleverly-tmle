@@ -124,7 +124,8 @@ def test_a_dropped_column_is_quoted_and_left_out_of_the_adjustment() -> None:
     study = setup.study_dropped_column()
     summary = study.summary()
     assert dict(summary.header)[vocabulary.ADJUSTED_FOR] == "W1, W2"
-    (item,) = [item for item in summary.notes if item.code == "fit_warning_other"]
+    # A dropped covariate is a DataWarning, so it prints under the data note (X147-F7).
+    (item,) = [item for item in summary.notes if item.code == "fit_warning_data"]
     assert "'K'" in item.text
     effect = study.identify(ATE())
     assert dict(effect.summary().header)[vocabulary.ADJUSTED_FOR] == "W1, W2"

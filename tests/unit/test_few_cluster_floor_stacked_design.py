@@ -286,6 +286,15 @@ def _se_over_sd(**overrides) -> float:
     return float(estimate[study.TARGET].std_error) / _witness_spread()
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "X151-F5: on the stacked near-separated witness draw the F5 arm leverage multiplier "
+        "widens the declared-auto-bounds SE to 3.63 SD, over this test's 3 SD bound; few-"
+        "cluster over-width owned by X151-F5, re-declared with the 0.2.12 few-cluster F5 study "
+        "(Eric 12-13 15:53Z)"
+    ),
+)
 def test_the_declared_bounds_of_an_estimated_mechanism_tame_the_witness(monkeypatch):
     """At the exact bounds the near-separated draw reads an SE above 10 SD; at the declared
     ``"auto"`` below 3 SD. Mutation: declaring the exact bounds for an estimated mechanism

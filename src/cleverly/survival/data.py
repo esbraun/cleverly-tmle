@@ -100,7 +100,7 @@ class ContinuousSurvivalData:
         ContinuousSurvivalData
             The container.
         """
-        from ..utils.frames import as_frame, backend_of, is_dataframe
+        from ..utils.frames import as_frame, backend_of, is_dataframe, refuse_non_numeric
 
         if not is_dataframe(data):
             raise DataError("TimeToEvent(grid='continuous') expects a pandas or polars DataFrame")
@@ -111,6 +111,7 @@ class ContinuousSurvivalData:
             raise DataError(f"columns {missing} are not in the data")
         if len(names) < 4:
             raise DataError("TimeToEvent names at least one baseline covariate")
+        refuse_non_numeric(frame, names[3:], "a continuous-time survival fit")
         T = frame[names[0]].to_numpy().astype(float)
         D = frame[names[1]].to_numpy().astype(float)
         if not np.all(np.isfinite(T)) or np.any(T <= 0):
@@ -211,6 +212,7 @@ _READ: Final = frozenset(
         ("runtime", "random_state"),
         ("runtime", "run_id"),
         ("runtime", "n_jobs"),
+        ("runtime", "threads_per_fit"),
         ("runtime", "max_memory_bytes"),
     }
 )
@@ -331,6 +333,7 @@ def continuous_kwargs(method: Any) -> dict[str, Any]:
         # The walk's threads, and the bootstrap's worker processes; a study driver's processes
         # multiply them.
         "n_jobs": method.runtime.n_jobs,
+        "threads_per_fit": method.runtime.threads_per_fit,
         "n_bootstrap": int(inference.n_bootstrap),
         "bootstrap_interval": inference.bootstrap_interval,
         "max_memory_bytes": method.runtime.max_memory_bytes,

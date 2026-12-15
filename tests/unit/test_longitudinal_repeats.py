@@ -10,9 +10,9 @@ scale, and the variance ``median_r(var_r + (t_r - t_med)^2)``.  What is checked 
 * every combination rule, each with a nonzero witness that a wrong rule would miss (4.2);
 * every refusal, and a registry that maps each longitudinal surface to its witness (4.4).
 
-Every fixture fits saturated cell means, so a draw differs from another draw only through its
-fold assignment.  Floats are compared at ``rtol=1e-12`` with the named floor :data:`ATOL`;
-seeds, digests and text are compared by equality.
+Fixtures use saturated cell means or known probabilities. Draws differ only through their
+fold assignments. Floats are compared at ``rtol=1e-12`` with the named floor :data:`ATOL`.
+Seeds, digests and text are compared by equality.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import inspect
+import itertools
 import typing
 import warnings
 from dataclasses import replace
@@ -51,6 +52,7 @@ from cleverly.learners.crossfit import CrossFitPlan, check_integrity, random_par
 from cleverly.longitudinal import IPSI, LTMLE, SDR, LongitudinalData, LongitudinalResult
 from cleverly.provenance import fold_fingerprint
 from cleverly.study import LongPanel
+from tests.conftest import ConstantProbability
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities, survival_law
 from tests.unit import _longitudinal_repeats_support as support
 from tests.unit._longitudinal_repeats_golden import GOLDEN
@@ -64,6 +66,15 @@ LEVEL_A = "ey_regimen[treat_if_l2]"
 LEVEL_B = "ey_regimen[always]"
 REF = "ey_regimen[never]"
 PAIRED = "ate_regimen[treat_if_l2 vs never]"
+
+
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off: its plan step repeats the draws and calls these tests count, so the
+    counts below are the fit's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
 
 
 def _close(left: Any, right: Any) -> None:
@@ -188,36 +199,82 @@ def _record_learner_seeds(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return seen
 
 
+def _unseeded_band_inputs() -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Keep the entire band eligible for every random partition.
+
+    Each observed Y class occupies 1/8 of the rows and each treatment or censoring
+    class at least 1/4. A test fold removes only 1/10. The known regressions predict
+    1/2 even at histories absent from training. Targeting pools the held-out rows,
+    so every regimen sees both outcomes equally and its cumulative probability is
+    1/16. The contrasts have distinct followers and nonzero influence curves.
+    """
+    rows = pd.DataFrame(
+        list(itertools.product((0.0, 1.0), repeat=7)) * 20,
+        columns=["W", "A1", "C1", "L2", "A2", "C2", "Y"],
+    )
+    rows.loc[rows.C1 == 0, ["L2", "A2", "C2", "Y"]] = np.nan
+    rows.loc[rows.C2 == 0, "Y"] = np.nan
+    return rows, {
+        "n_folds": 10,
+        "random_state": None,
+        # Every untargeted pseudo-outcome is 1/2. Keep CellMeans for that slot.
+        # Its cell means and its fallback for unseen histories are all 1/2.
+        **support.cells(),
+        "outcome_learner": ConstantProbability(0.5),
+        "treatment_learner": ConstantProbability(0.5),
+        "censoring_learner": ConstantProbability(0.5),
+        # Continuous multipliers avoid ties in the different-seed control.
+        "multiplier_kind": "normal",
+    }
+
+
+def _assert_multiplier_replay(result: Any) -> None:
+    """One recorded seed reproduces every draw and the band over the entire family."""
+    assert result.simultaneous is not None
+    assert set(result.simultaneous.bands) == set(result.estimates)
+    seed = result.config.multiplier_seed
+    assert isinstance(seed, int)
+    family = {name: result[name] for name in result.simultaneous.bands}
+
+    def replay(multiplier_seed: int) -> Any:
+        return median_bands(
+            [draw.estimates for draw in result.repeats],
+            family,
+            alpha=result.simultaneous.alpha,
+            n_replicates=result.simultaneous.n_replicates,
+            kind=result.simultaneous.kind,
+            band_scale=result.simultaneous.band_scale,
+            random_state=multiplier_seed,
+        )
+
+    expected = replay(seed)
+    other = replay(seed + 1)
+    assert other.critical_value != expected.critical_value
+    assert other.draw_critical_values != expected.draw_critical_values
+    assert result.simultaneous.draw_critical_values == expected.draw_critical_values
+    assert result.simultaneous.critical_value == expected.critical_value
+    assert result.simultaneous.bands == expected.bands
+
+
 def test_none_seed_draws_fresh_concrete_seeds(monkeypatch: pytest.MonkeyPatch) -> None:
     """Under ``random_state=None`` every draw gets a recorded concrete seed (review m11)."""
     seen = _record_learner_seeds(monkeypatch)
-    rows = _rows("ltmle")
-    result = _quiet(support.ltmle, rows, repeats=3, random_state=None)
+    rows, settings = _unseeded_band_inputs()
+    result = _quiet(support.ltmle, rows, repeats=3, **settings)
     seeds = [draw.seed for draw in result.repeats]
     assert all(isinstance(seed, int) for seed in seeds)
     assert len(set(seeds)) == 3
     for draw in result.repeats:
-        expected = random_partition(result.n, 5, cluster=None, seed=draw.seed)
+        expected = random_partition(result.n, settings["n_folds"], cluster=None, seed=draw.seed)
         np.testing.assert_array_equal(draw.folds.assignment, expected.assignment)
     # Four resolved slots per draw: outcome, pseudo, treatment, censoring.
     assert seen == [seed for seed in seeds for _ in range(4)]
-    # One multiplier seed for the fit, used by every draw's critical value.
-    seed = result.config.multiplier_seed
-    assert isinstance(seed, int)
+    _assert_multiplier_replay(result)
     # The seed is recorded for replay; the summary prints no seed.
-    assert str(seed) not in str(result.summary(detail="full"))
-    rebuilt = median_bands(
-        [draw.estimates for draw in result.repeats],
-        {name: result[name] for name in result.simultaneous.bands},
-        alpha=result.simultaneous.alpha,
-        n_replicates=result.simultaneous.n_replicates,
-        kind=result.simultaneous.kind,
-        random_state=seed,
-    )
-    assert rebuilt.draw_critical_values == result.simultaneous.draw_critical_values
+    assert str(result.config.multiplier_seed) not in str(result.summary(detail="full"))
     # At one draw the learners keep ``None``, unchanged.
     seen.clear()
-    single = _quiet(support.ltmle, rows, random_state=None)
+    single = _quiet(support.ltmle, rows, **settings)
     assert seen == [None] * 4
     assert single.config.multiplier_seed is None
 
@@ -647,7 +704,11 @@ def test_t_band_maps_the_median_critical_value_with_the_combined_curves() -> Non
 
 
 def _study_result(repeats: int, random_state: int | None = 11) -> Any:
-    rows = _rows("ltmle")
+    if random_state is None:
+        rows, settings = _unseeded_band_inputs()
+    else:
+        rows = _rows("ltmle")
+        settings = dict(support.cells(), n_folds=5, random_state=random_state)
     study = CausalStudy(
         rows,
         design=LongitudinalTreatment(
@@ -661,11 +722,9 @@ def _study_result(repeats: int, random_state: int | None = 11) -> Any:
     effect = study.identify(RegimeContrast(support.REGIMENS, reference=support.REFERENCE))
     return _quiet(
         effect.estimate,
-        **support.cells(),
-        n_folds=5,
+        **settings,
         learner_folds=2,
         g_bounds=support.G_BOUNDS,
-        random_state=random_state,
         repeats=repeats,
     )
 
@@ -1486,8 +1545,13 @@ def test_a_later_draw_truncation_reaches_the_warning_and_assess() -> None:
     for draw, share in zip(result.repeats, shares, strict=True):
         single = _fit("ltmle", g_bounds=LATE_TRUNCATION["g_bounds"], random_state=draw.seed)
         assert share == max(single.diagnostics.support().to_frame()["share_truncated"])
-    truncation = [str(w.message) for w in caught if "truncat" in str(w.message)]
+    messages = [str(w.message) for w in caught]
+    truncation = [text for text in messages if text.startswith("Cumulative mechanism truncation")]
     assert truncation and all("in draw(s) 3 of 3" in text for text in truncation), truncation
+    # The breach in one draw withholds the interval of the estimates that read the regimen.
+    assert any("take the 'truncated_cumulative_plugin' status" in text for text in messages)
+    assert result.estimates["ey_regimen[always]"].inference == "truncated_cumulative_plugin"
+    assert result.estimates["ey_regimen[never]"].inference == "influence_curve"
     item = next(i for i in result.validate().items if i.name == "support")
     assert item.status.value == "warning"
     assert "exceeds 5% at one or more nodes in draw 3 of 3" in item.detail
@@ -1497,28 +1561,7 @@ def test_a_later_draw_truncation_reaches_the_warning_and_assess() -> None:
 def test_causal_study_band_without_a_seed_reads_the_recorded_multiplier_seed() -> None:
     """Under ``random_state=None`` the narrowed band reproduces from the recorded seed."""
     result = _study_result(3, random_state=None)
-    seed = result.config.multiplier_seed
-    assert isinstance(seed, int)
-    family = {name: result[name] for name in result.simultaneous.bands}
-    expected = median_bands(
-        [draw.estimates for draw in result.repeats],
-        family,
-        alpha=result.simultaneous.alpha,
-        n_replicates=result.simultaneous.n_replicates,
-        kind=result.simultaneous.kind,
-        random_state=seed,
-    )
-    other = median_bands(
-        [draw.estimates for draw in result.repeats],
-        family,
-        alpha=result.simultaneous.alpha,
-        n_replicates=result.simultaneous.n_replicates,
-        kind=result.simultaneous.kind,
-        random_state=seed + 1,
-    )
-    assert other.critical_value != expected.critical_value
-    assert result.simultaneous.critical_value == expected.critical_value
-    assert result.simultaneous.bands == expected.bands
+    _assert_multiplier_replay(result)
 
 
 def test_repeated_outcome_curve_is_the_median_of_draws() -> None:
@@ -1614,9 +1657,15 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "random_state": _witness("test_none_seed_draws_fresh_concrete_seeds"),
     "run_id": _witness(EACH_DRAW, "settings"),
     "n_jobs": _witness(EACH_DRAW, "settings"),
+    "threads_per_fit": _witness(EACH_DRAW, "settings"),
     "joint_learner": (
         "tests.unit.test_joint_seam",
         "test_each_draw_of_a_repeated_fit_trains_its_own_networks",
+        None,
+    ),
+    "joint_initial": (
+        "tests.unit.test_joint_stack",
+        "test_each_draw_of_a_repeated_stacked_fit_stacks_on_its_own_folds",
         None,
     ),
     "keep_learners": (

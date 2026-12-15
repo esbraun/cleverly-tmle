@@ -2,13 +2,17 @@
 
 The power law and the stale-row defect are sized here from the exact law, and checked against
 the committed pilot (``tests/studies/refuter_calibration_continuous_survival_pilot.csv.gz``,
-on its own seed stream). The predictive family pass of the eight size cells is computed from the
-pilot's per-cell rejections and the correlation of its readings. The shared-refit cache, the
-stale-row patch and the configuration record are checked on a small fit.
+on its own seed stream). The predictive family pass of the eight size cells is computed from a
+pilot's per-cell rejections and the correlation of its readings: the 200-trial pilot sized the
+first declared run at 600 trials, and that run's 600 size trials
+(``tests/studies/refuter_calibration_continuous_survival_run_pilot.csv.gz``) size the Fix-21
+rerun at 1,000. The shared-refit cache, the stale-row patch and the configuration record are
+checked on a small fit.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import warnings
@@ -27,12 +31,29 @@ from tests.studies import refuter_calibration_continuous_survival as study
 from tests.studies import refuter_calibration_continuous_survival_pilot as pilot
 from tests.studies import refuter_calibration_continuous_survival_properties as properties
 from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.manifest import read_rows
 
 PILOT = pilot.read()
+#: The first declared run's size trials, the pilot of the Fix-21 rerun.
+RUN_PILOT = pilot.read(pilot.RUN_PILOT)
 #: The predictive family pass the size cells must reach before the declaration (plan 5).
 FAMILY_PASS_FLOOR = 0.90
 #: The per-trial power the stale-row share must buy on every estimand (plan 5).
 STALE_POWER_FLOOR = 0.95
+#: The plan's sizes step in multiples of the first pilot's 200 trials.
+SIZE_STEP = 200
+#: The ceiling every size count keeps: midway between the 99% Clopper-Pearson upper endpoints
+#: at 17 and 18 rejections of 200, the X82 rule.
+X82_CEILING = 0.5 * (
+    clopper_pearson(17, 200, confidence_level=0.99).high
+    + clopper_pearson(18, 200, confidence_level=0.99).high
+)
+
+
+def _family_pass(rows: pd.DataFrame, trials: int) -> float:
+    """The predictive family pass at ``trials``, at the largest count under the X82 ceiling."""
+    count = pilot.count_ceiling(trials, X82_CEILING)
+    return pilot.family_pass(pilot.signed_scores(rows), trials=trials, max_rejections=count)
 
 
 def _z(*, power: bool, beta: float | None = None) -> dict[str, float]:
@@ -144,11 +165,48 @@ class TestDefectSizing:
 class TestFamily:
     def test_the_size_cells_pass_together_with_probability_0_90(self) -> None:
         """Plan 5: the declaration waits for a family pass of 0.90; pending says why."""
-        value = pilot.family_pass(pilot.signed_scores(PILOT))
+        value = pilot.family_pass(pilot.signed_scores(RUN_PILOT))
         if study.DECLARATION_PENDING:
             assert value < FAMILY_PASS_FLOOR
         else:
             assert value >= FAMILY_PASS_FLOOR
+
+    def test_the_declared_size_is_the_smallest_multiple_of_200_that_reaches_0_90(self) -> None:
+        """The first run's 600 trials resize the cells: 0.72 at 600, 0.86 at 800, 0.91 at 1,000."""
+        assert study.SIZE_TRIALS % SIZE_STEP == 0
+        assert _family_pass(RUN_PILOT, study.SIZE_TRIALS) >= FAMILY_PASS_FLOOR
+        assert _family_pass(RUN_PILOT, study.SIZE_TRIALS - SIZE_STEP) < FAMILY_PASS_FLOOR
+
+    def test_the_first_run_is_short_at_its_own_size(self) -> None:
+        """The run read 0.72 at its 600 trials, so its size cells could not keep 600."""
+        assert _family_pass(RUN_PILOT, 600) < FAMILY_PASS_FLOOR
+
+    def test_the_first_pilot_sized_the_first_run_at_600(self) -> None:
+        """The 200-trial pilot's rule gave 600 trials, 0.92, against 0.82 at 400."""
+        assert _family_pass(PILOT, 600) >= FAMILY_PASS_FLOOR
+        assert _family_pass(PILOT, 400) < FAMILY_PASS_FLOOR
+
+    def test_the_run_pilot_holds_the_first_runs_size_readings(self) -> None:
+        """Read from the committed run while its manifest is the one the pilot names."""
+        manifest = study.STUDY.artifacts / "manifest.json"
+        if hashlib.sha256(manifest.read_bytes()).hexdigest() != pilot.RUN_PILOT_MANIFEST_SHA256:
+            pytest.skip("the committed run is no longer the one the run pilot was read from")
+        replicates = read_rows(study.STUDY.artifacts / "property-replicates.parquet")
+        expected = pilot.run_pilot_rows(replicates)
+        pd.testing.assert_frame_equal(
+            RUN_PILOT.assign(refusal=RUN_PILOT["refusal"].fillna("")), expected, check_dtype=False
+        )
+        assert RUN_PILOT["trial"].nunique() == 600
+        assert RUN_PILOT.groupby(["estimand", "reading"])["rejected"].sum().tolist() == [
+            28,
+            57,
+            27,
+            48,
+            34,
+            55,
+            33,
+            52,
+        ]
 
     def test_the_family_rule_reads_0_907_at_exact_size_and_independence(self) -> None:
         """The plan's check of the rule, at the X82 count (17 of 200)."""
@@ -157,16 +215,10 @@ class TestFamily:
         value = pilot.family_pass(scores, trials=200, max_rejections=17, draws=2_000)
         assert value == pytest.approx(0.907, abs=0.02)
 
-    def test_a_smaller_size_falls_short(self) -> None:
-        """600 is the smallest multiple of 200 at which the pilot's family pass reaches 0.90."""
-        scores = pilot.signed_scores(PILOT)
-        ceiling = properties.SIZE_CEILING
-        count = pilot.count_ceiling(400, ceiling)
-        assert pilot.family_pass(scores, trials=400, max_rejections=count) < FAMILY_PASS_FLOOR
-
-    def test_the_scores_reproduce_the_recorded_rejections(self) -> None:
-        scores = pilot.signed_scores(PILOT)
-        size = PILOT.loc[(PILOT["group"] == "size") & PILOT["reading"].isin(study.SIZE_READINGS)]
+    @pytest.mark.parametrize("rows", [PILOT, RUN_PILOT], ids=["pilot", "run_pilot"])
+    def test_the_scores_reproduce_the_recorded_rejections(self, rows: pd.DataFrame) -> None:
+        scores = pilot.signed_scores(rows)
+        size = rows.loc[(rows["group"] == "size") & rows["reading"].isin(study.SIZE_READINGS)]
         recorded = size.assign(cell=size["estimand"] + "__" + size["reading"]).pivot(
             index="trial", columns="cell", values="rejected"
         )
@@ -192,14 +244,19 @@ class TestCountRules:
 
     def test_the_count_keeps_the_x82_ceiling(self) -> None:
         """The resized count is the largest under the ceiling of the X82 rule, 17 of 200."""
-        x82 = 0.5 * (
-            clopper_pearson(17, 200, confidence_level=0.99).high
-            + clopper_pearson(18, 200, confidence_level=0.99).high
+        assert pilot.count_ceiling(study.SIZE_TRIALS, X82_CEILING) == study.SIZE_MAX_REJECTIONS
+        assert (
+            clopper_pearson(
+                study.SIZE_MAX_REJECTIONS, study.SIZE_TRIALS, confidence_level=0.99
+            ).high
+            <= X82_CEILING
+            < clopper_pearson(
+                study.SIZE_MAX_REJECTIONS + 1, study.SIZE_TRIALS, confidence_level=0.99
+            ).high
         )
-        assert pilot.count_ceiling(study.SIZE_TRIALS, x82) == study.SIZE_MAX_REJECTIONS
 
     @pytest.mark.parametrize(
-        ("size", "expected"), [(0.05, 1.0), (0.08, 0.9983), (0.10, 0.8752), (0.15, 0.0056)]
+        ("size", "expected"), [(0.05, 1.0), (0.08, 1.0), (0.10, 0.9896), (0.15, 0.0064)]
     )
     def test_the_size_rule_operating_characteristic(self, size: float, expected: float) -> None:
         passed = stats.binom.cdf(study.SIZE_MAX_REJECTIONS, study.SIZE_TRIALS, size)
@@ -223,6 +280,32 @@ class TestCells:
 
     def test_every_rescaled_subset_trial_is_a_size_trial(self) -> None:
         assert study.POWER_TRIALS <= study.SIZE_TRIALS
+
+    def test_the_resized_trials_extend_the_first_runs(self) -> None:
+        """Trials 0 to 599 keep their payloads, so their seeds; the new trials only extend them."""
+        first, now = properties.payloads(600), properties.payloads()
+        assert set(first) <= set(now)
+        added = [key for key in now if key not in set(first)]
+        assert added == [("size", r) for r in range(600, study.SIZE_TRIALS)]
+
+    def test_no_two_trials_share_a_seed(self) -> None:
+        """Every seed of every declared and pilot trial, on every label, is distinct."""
+        trials = [
+            (study.STREAM, "size", study.SIZE_TRIALS),
+            (study.POWER_STREAM, "power", study.POWER_TRIALS),
+            *(
+                (study.REPORTING_STREAM, cell, study.REPORTING_TRIALS)
+                for cell in study.REPORTING_CELLS
+            ),
+            *((study.PILOT_STREAM, group, count) for group, count in pilot.PILOTS.items()),
+        ]
+        seeds = [
+            study.trial_seed(stream, label, group, r)
+            for stream, group, count in trials
+            for label in ("sample", "fit", "refute")
+            for r in range(count)
+        ]
+        assert len(set(seeds)) == len(seeds)
 
     def test_the_streams_are_distinct(self) -> None:
         streams = (study.STREAM, study.POWER_STREAM, study.REPORTING_STREAM, study.PILOT_STREAM)

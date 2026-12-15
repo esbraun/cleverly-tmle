@@ -27,9 +27,11 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.linear_model import LinearRegression
 
 from ..data.validate import MIN_OBSERVATIONS
+from ..exceptions import CapabilityError, RefusalReason
+from ..learners._sklearn_logistic import logistic_regression
 from .outcome_processes import GaussianAdjustmentOutcome, standardized_sum
 
 #: The largest number of histories per support point that the truth enumerates. A law with
@@ -46,6 +48,39 @@ PILOT_DRAWS = 64
 MAX_DRAWS = 2048
 
 
+def _refuse_encoded_categoricals(data: Any) -> None:
+    """Refuse a text or category covariate of three or more levels measured after baseline.
+
+    The law models each time-varying column on its own, so the indicators of one column
+    would be drawn as independent binaries and a unit could hold two levels at once.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted panel.
+
+    Raises
+    ------
+    CapabilityError
+        For such a covariate.
+    """
+    modelled = {name for names in data.time_varying_names for name in names}
+    modelled |= {name.rpartition("@")[0] for name in modelled if "@" in name}
+    for encoding in getattr(data, "encodings", ()):
+        if len(encoding.generated) >= 2 and modelled & set(encoding.generated):
+            raise CapabilityError(
+                f"the time-varying covariate {encoding.column!r} has {len(encoding.levels)} "
+                "levels, which the data expanded into indicators. The plasmode law draws "
+                "each time-varying column from its own model, so it would draw them as "
+                "independent binaries and a unit could hold two levels at once.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative=(
+                    f"Measure {encoding.column!r} at baseline only, or recode it with two "
+                    "levels or as a number."
+                ),
+            )
+
+
 @dataclass(frozen=True)
 class _Logistic:
     """A frozen logistic model; ``constant`` holds the rate of a column with one class."""
@@ -60,7 +95,7 @@ class _Logistic:
         rate = float(np.mean(values)) if values.size else 0.0
         if values.size == 0 or rate in (0.0, 1.0):
             return cls(np.zeros(design.shape[1]), 0.0, constant=rate)
-        model = LogisticRegression(C=1e4, max_iter=5000).fit(design, values.astype(int))
+        model = logistic_regression(C=1e4, max_iter=5000).fit(design, values.astype(int))
         return cls(np.asarray(model.coef_[0], dtype=float), float(model.intercept_[0]))
 
     def probability(self, design: np.ndarray) -> np.ndarray:
@@ -154,6 +189,7 @@ class LongitudinalPlasmodeLaw:
             The frozen law.
         """
         data = result.data
+        _refuse_encoded_categoricals(data)
         nodes = int(data.n_times)
         baseline = np.asarray(data.baseline, dtype=float)
         blocks = [np.asarray(block, dtype=float) for block in data.time_varying]
@@ -190,7 +226,9 @@ class LongitudinalPlasmodeLaw:
             else:
                 censoring.append(None)
         flat = np.column_stack(blocks) if any(b.shape[1] for b in blocks) else np.zeros((data.n, 0))
-        bounds = getattr(result.estimator, "g_bounds", None)
+        # The pair the fit ran at: ``result.config`` records ``g_bounds="auto"`` resolved
+        # at the fit's effective size, where the estimator keeps the unresolved spec.
+        bounds = getattr(getattr(result, "config", None), "g_bounds", None)
         lower = 0.0 if bounds is None else float(bounds[0])
         return cls(
             support=data,

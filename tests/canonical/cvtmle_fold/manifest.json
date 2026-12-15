@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-fold-evaluated-cvtmle",
-      "cleverly_version": "0.1.2",
-      "cleverly_commit": "d546049f76b8f914638fc9ea6b3bda14553c99d5",
-      "cleverly_worktree_clean": false,
-      "python": "3.11.13",
-      "numpy": "2.4.6",
-      "scipy": "1.17.1",
-      "pandas": "3.0.5",
-      "scikit_learn": "1.9.0"
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "48b65a74d3d1ff1fed1462f187cd9fccb1260963",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -21,6 +23,9 @@
     "n": 1000,
     "seed": 20240821,
     "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-fold-evaluated-cvtmle": 0.01
+    },
     "scenarios": {
       "binary": [
         "ey1",
@@ -50,6 +55,7 @@
     "q_bounds": "declared [0.0, 1.0] on the continuous law, whose outcome is a proportion; none on the binary law, whose scaler is already the identity",
     "folds": "unstratified ten-fold assignments drawn from the estimator's own seed",
     "fold_aggregation": "equal 1/V plug-in average with cross-validated variance",
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -77,30 +83,30 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/fold_evaluated_cvtmle.py": "968b6ffa210dfd8fb59a9d56ace2c592dd19ada6bfb345b18b16c5194489bbe3",
-    "tests/studies/canonical_tmle.py": "6f97ea926151ce8b36abfa364e539636787abce34c6677a3cb5a618c44999536",
-    "tests/studies/canonical_cvtmle.py": "156ad2e10eeaa407f10ab4f75d524edd07f2076b9bf41cdb63c6e1b1201e3aa0",
-    "tests/studies/canonical_properties.py": "9dc6a724cfa2694efe83f3270c18b2cc5c65a2b8a0e6aee40f6c027f55330286",
-    "tests/studies/bounded_cv_laws.py": "3ad6d753e0cf7f1db135c6172502cc671e2e6f5197506fd7f9ead01347129e8a",
-    "tests/studies/cvtmle_properties.py": "f3d55a2c753101860bf4d8ffd16645547d7b27621a0efa4f33497a871c000335",
-    "tests/studies/fold_cvtmle_properties.py": "a45c964d49a867dd4827172ea5406a4cd5328487ae1d6deef4a36b45166d686b",
-    "tests/studies/fractional_glm.py": "5570ff1756acad859e627be9d155e1b43f789ffb8626ac3c53a049bb0662488e",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
-    "tests/conftest.py": "139b7eb55e16cd474d4b45cbe645ed7a01c80832b07b78b4bc45e03ed1c73a50",
-    "tests/studies/evidence/inference.py": "357f9f45cc32c0de2fda7fb06d13283086eb2abe66c3a24348f334cfdcec689d",
-    "tests/studies/evidence/performance.py": "571183d18985b44bb432488961cde3e586eaf0483a99755e82b9e6fe0306bf00",
-    "tests/studies/evidence/properties.py": "9c8e6a923bb16fd6637dbec77492c43aef29d9a5f825799a20ce5002ca5e9590",
-    "tests/studies/evidence/property_verdicts.py": "ce47dc8e94409019689cd2e412f7043232e4b305b9f0428ea3c45e918b2bfe9b",
-    "tests/studies/evidence/schema.py": "dea170330603d86ba9244da23c71aea209a73d8f202e5a09cc8c3857ea7e58e9",
-    "tests/studies/evidence/seeds.py": "34abef03afd187540b6f9c163beb261b7a71eb1a1ff545de6a2dcc1ec8c3a1b9"
+    "tests/studies/fold_evaluated_cvtmle.py": "0e79046304d182fe36f3bdf0230449558fddd4e17c02dc6cf3e3e1ce41ded28f",
+    "tests/studies/canonical_tmle.py": "47243f46f3cdbb833897e0d07fcfae4ca75d9f92b8955154f4494a50013f6368",
+    "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
+    "tests/studies/canonical_properties.py": "6f890306a2ddf9ea219ef0db818dbe426a7d38a87bd01dd99a6b5a6f2ee6f15b",
+    "tests/studies/bounded_cv_laws.py": "3b203e01801af646a778c120896b215e3d71d9e2589864ac66f5a2545d4b2360",
+    "tests/studies/cvtmle_properties.py": "081f6eed97c1286b0a82f3e5b8c1d3dc4041e95f686e198c6467d2cdd0acd3ae",
+    "tests/studies/fold_cvtmle_properties.py": "6c04e0eda08020dbb833b5f1edda812c9719b6732aa5ae18312ba3fdd00c727e",
+    "tests/studies/fractional_glm.py": "c16719dfc25afcd6dcfefafae9941bbcce277f95f6097c1dec9936fd0999b2a1",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "tests/conftest.py": "ff221421ec039b56d77085200cfd09b8727774beb8ebf7c6a410c6201f6312fe",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "6e857fd9dd18879fce429dd802f503552ff721705ad805a1bfbfb7bc49026247",
-    "summary.csv": "2ba7b4ecaaa36c710f3800228b94f65c32804f8b78ad2c72d0781186f87c5b39",
+    "replicates.parquet": "8cb8c9603f46007c8c15546811e59e9155743d33fc72890f6467e9cb8695bef7",
+    "summary.csv": "40c5e0a0adf96cc5afb703d019825afe424b5221107a43881d3e4aa38c4b97a3",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "b82a1e4ef48a7dc01014ffe0786e375fa0ddf2ed4899cca607b5ca527510f5d7",
-    "property-replicates.parquet": "0da55baf70c3510fa974aaed6a62e6e19dcf6900b54341376efd6683ce17c8bd",
-    "properties.csv": "ea0db43d21ec2039eee350583d527fcba179f1c6c7f6c106eef87da168549970"
+    "performance-tests.csv": "7139fd64141a0b18b131ecb88819f4f5ccf574a6e6cf9b68002193d477e7e0e7",
+    "property-replicates.parquet": "611b3fde1f64e74115a762441a31df30c62cc4a222c4c6b518c4cef102aa8d8b",
+    "properties.csv": "72d55a84d68b81acf97ad3d04a773b093d165a2fb7def3d5d3c2b984e106914f"
   }
 }

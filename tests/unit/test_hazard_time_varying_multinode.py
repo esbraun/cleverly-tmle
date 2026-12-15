@@ -574,7 +574,7 @@ def test_the_slot_hazards_are_the_current_level_predictions() -> None:
         )
 
 
-def _level_plan_designs(data: Any, time: int) -> dict[str, np.ndarray]:
+def _level_plan_designs(data: Any, time: int, design: Any = None) -> dict[str, np.ndarray]:
     """Mutation: every node of the prediction design set to the level, the level plan of (a)."""
     out = {}
     for code in range(len(data.treatment_levels[time - 1])):
@@ -965,6 +965,9 @@ def test_a_continuous_covariate_after_baseline_covers_the_truth() -> None:
             pseudo_learner=ClippedLinear(),
             treatment_learner=Logistic(),
             censoring_learner=Logistic(),
+            # The fixed floor of the coverage cells beside it: under the default "auto" floor
+            # (0.0036 at this n) the fit withholds its interval (X164-F5).
+            g_bounds=(0.01, 1.0),
         ).fit(frame, **columns)
     for label in regimens:
         for t in (1, 2, 3):

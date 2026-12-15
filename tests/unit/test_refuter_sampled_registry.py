@@ -3,7 +3,7 @@
 ``trials.csv`` holds every trial's readings and printed verdicts. These tests rebuild each gated
 verdict in ``properties.csv`` from it, check that it agrees with the replicate table, and check
 the declared verdict scope: every trial on the registered configuration (``I2``) prints a verdict
-for each rule, and every trial below it (``I1``) or on clusters prints none. The study adds no
+for placebo and negative control, and every trial below it (``I1``) or on clusters prints none. The study adds no
 verdict-registry row: a sampled call reads the registry at its sampled baseline's configuration.
 """
 
@@ -122,6 +122,13 @@ def test_the_printed_verdicts_keep_the_declared_scope() -> None:
     assert all(properties.scope_problems(record) == [] for record in _shares())
 
 
+def test_a_subset_verdict_would_break_the_scope() -> None:
+    record = next(record for record in _shares() if record["cell"] == "I2-F")
+    assert properties.scope_problems({**record, "subset_verdict_share": 1.0}) == [
+        "subset printed a verdict on 1.000 of trials"
+    ]
+
+
 def test_a_clustered_verdict_would_break_the_scope() -> None:
     # Deliberate-mutation control on the scope check.
     record = next(record for record in _shares() if record["cell"] == "C-T")
@@ -134,6 +141,9 @@ def test_a_clustered_verdict_would_break_the_scope() -> None:
 def test_each_printed_verdict_matches_its_rejection(name: str) -> None:
     own = _trials().loc[_trials()["cell"] == name]
     for reading in study.READINGS:
+        if reading == "subset":
+            assert (own["subset_verdict"] == "").all()
+            continue
         verdict = own[f"{reading}_verdict"].map({"True": True, "False": False})
         assert (verdict == (own[f"{reading}_rejected"].astype(int) == 0)).all(), reading
 

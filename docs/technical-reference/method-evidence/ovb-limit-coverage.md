@@ -26,7 +26,7 @@ zero-row equivalence artifact records the absence of a comparator.
 | parameters | O1 `ate` and `ey1`. O2 the `ate` at `Z = 0` and at `Z = 1`. O3 `ey_regime[coin]` and `ate_regime[coin vs always]`. O4 `msm[W2]` and `msm[a:W2]` of `MSM.linear(modifiers=("W2",))`. O5 `ey_policy[+1]` and `ate_policy[+1 vs natural course]` |
 | strength | $c_Y = 0.3$, $c_D = 0.2$, $\rho = 1$ |
 | primary estimands | the lower and the upper bound of each parameter, 20 rows |
-| primary standard error | the influence standard error of the end's own curve: the estimate's curve plus the signed strength times the curve of the maximal bias. The harness checks that the estimate's interval rule reproduces the reported limit at this standard error |
+| primary standard error | the influence standard error of the end's own curve: the estimate's curve plus the signed strength times the curve of the maximal bias. The harness applies the estimate's arm leverage correction, when present, to check the reported limit. The study records the unscaled standard error |
 | primary interval | the bound plus or minus 1.959964 standard errors |
 | truth | closed forms of $\psi$, $\sigma^2$ and $\nu^2$ from the law tables. The design test checks each one against the package bound on the weighted exact frame, to 1e-5 |
 | size | 1,600 replications at $n = 2000$ per cell, and 4,000 property draws per cell |

@@ -123,6 +123,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "ConditionalContrast",
         "ControlledDirectEffect",
         "ConvergenceWarning",
+        "CostWarning",
         "CounterfactualMean",
         "CrossFitting",
         "DRTMLEMethod",

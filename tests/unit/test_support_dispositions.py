@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -32,6 +32,50 @@ def positive(
 ) -> sd.PositiveRow:
     red = RedRow(RedKey(slug, kind, key), role, "its own rule", measured)
     return sd.PositiveRow(red, owner, legs)
+
+
+def _cited_calibration_cells(
+    licenses: Callable[[frozenset[str]], bool],
+) -> list[tuple[str, str, str, tuple[str, ...]]]:
+    """``(row, study, key, kinds_of)`` of each positive Wald calibration cell a row cites.
+
+    A ``boot_`` cell calibrates a bootstrap interval, not a Wald one, and is left out.
+
+    Only the rows whose kinds ``licenses`` accepts are read. A citation names a cell, or a stem
+    of one that ends at a ``_`` or ``/`` boundary, so ``clusters_20`` does not cite
+    ``clusters_200``.
+    """
+    import csv
+
+    from tests.studies.evidence.registry import registered
+
+    records = {record.slug: record for record in registered()}
+    out = []
+    for row in registered_rows():
+        if not licenses(row.kinds):
+            continue
+        for slug in row.evidence:
+            path = records[slug].artifacts / "properties.csv"
+            if not path.exists():
+                continue
+            with path.open(newline="") as handle:
+                keys = [
+                    f"{line['property']}/{line['cell']}"
+                    for line in csv.DictReader(handle)
+                    if line["role"] == "positive"
+                    and line["property"] in sd._WALD_CALIBRATION_FAMILIES
+                    and not line["cell"].startswith("boot_")
+                ]
+            for key in keys:
+                names = (key, key.partition("/")[2])
+                if any(
+                    name == c or (name.startswith(c) and name[len(c)] in "_/")
+                    for name in names
+                    for c in row.cells
+                    if len(name) >= len(c)
+                ):
+                    out.append((row.id, slug, key, sd.kinds_of(positive(slug, "property", key))))
+    return out
 
 
 ROWS = [
@@ -69,6 +113,45 @@ class TestKinds:
     def test_a_t_reference_study_reads_its_wald_cell_as_wald_t(self) -> None:
         row = positive("few-cluster-cross-fitted-ltmle", "property", "interval_calibration/j20")
         assert sd.kinds_of(row) == ("wald_t",)
+
+    @pytest.mark.parametrize(
+        ("slug", "key", "expected"),
+        [
+            ("replicate-weight-tmle", "replicate_variance/A31__refit_brr", ("wald_t",)),
+            ("replicate-weight-ltmle", "replicate_variance/L31__linearized_jkn", ("wald_t",)),
+            ("learned-rule-compositions", "interval_calibration/clustered__declared", ("wald_t",)),
+            (
+                "learned-rule-compositions",
+                "interval_calibration/clustered_few__declared",
+                ("wald_t",),
+            ),
+            ("learned-rule-compositions", "interval_calibration/weighted__declared", ("wald",)),
+            ("longitudinal-sdr", "clustered_calibration/clusters_20__known_ratio", ("wald_t",)),
+            ("longitudinal-sdr", "clustered_calibration/clusters_200__known_ratio", ("wald",)),
+        ],
+    )
+    def test_a_t_reference_cell_reads_as_wald_t(
+        self, slug: str, key: str, expected: tuple[str, ...]
+    ) -> None:
+        # The cells of the rows that license ``wald_t`` read it; a normal-reference cell of the
+        # same study stays ``wald``.
+        assert sd.kinds_of(positive(slug, "property", key)) == expected
+
+    def test_each_t_only_row_reads_its_cited_calibration_cells_as_wald_t(self) -> None:
+        # A row that licenses ``wald_t`` and not ``wald`` must have each positive Wald
+        # calibration cell it cites read as ``wald_t``, so a red cell there demotes that kind.
+        cited = _cited_calibration_cells(lambda kinds: "wald_t" in kinds and "wald" not in kinds)
+        assert cited, "no cited calibration cell was checked"
+        wrong = [entry for entry in cited if entry[3] != ("wald_t",)]
+        assert not wrong, wrong
+
+    def test_no_normal_only_row_cites_a_t_reference_cell(self) -> None:
+        # The reverse: a row that licenses ``wald`` and not ``wald_t`` never cites a cell that
+        # reads ``wald_t``, so a red cell there cannot pass over the kind the row licenses.
+        cited = _cited_calibration_cells(lambda kinds: "wald" in kinds and "wald_t" not in kinds)
+        assert cited, "no cited calibration cell was checked"
+        wrong = [entry for entry in cited if entry[3] != ("wald",)]
+        assert not wrong, wrong
 
     def test_a_paired_row_is_a_wald_row(self) -> None:
         assert sd.kinds_of(positive("study-a", "paired", "s/ate", role="paired")) == ("wald",)
@@ -167,8 +250,14 @@ class TestDefaults:
         assert {entry.row for entry in lines.values()} == {"D03"}
         assert {entry.disposition for entry in lines.values()} == {"supported with a stated limit"}
 
-    def test_the_foldwise_small_stratum_row_marks_d13_wald_experimental(self) -> None:
-        """S1: a defect suspect, so a Wald shortfall on D13 rather than a stated limit."""
+    def test_the_foldwise_small_stratum_row_keeps_d13_wald_experimental(self) -> None:
+        """S1 passes, with a remaining Wald SE shortfall on D13.
+
+        The X151 F1+F5 regeneration (2026-12-12) turned the cell green, so it holds no
+        disposition. The shortfall stays until the X151 0.2.12 follow-up re-reads the row:
+        the label stays experimental, the conservative reading, and this test fails once the
+        cell is red again without a decision.
+        """
         from cleverly._support_rows import SHORTFALLS
 
         key = RedKey(
@@ -176,11 +265,9 @@ class TestDefaults:
             "truth",
             "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
         )
-        entry = sd.DISPOSITIONS[key]
-        assert (entry.row, entry.kinds) == ("D13", ("wald",))
-        assert (entry.disposition, entry.limit) == ("experimental", "")
-        assert key not in sd.NO_SHORTFALL
-        assert "defect suspect" in SHORTFALLS["D13", "wald"]
+        assert key not in sd.DISPOSITIONS
+        assert key not in {positive.red.key for positive in sd.positive_red_rows()}
+        assert "SE ratio of 0.9106" in SHORTFALLS["D13", "wald"]
 
     def test_the_x20_crossfit_cell_is_experimental_and_the_clustered_cell_is_flagged(self) -> None:
         crossfit, clustered = self.draft(
@@ -380,7 +467,7 @@ class TestCommittedDecisions:
 
     def test_dropping_an_entry_fails_the_check(self, keys: set[RedKey]) -> None:
         table = dict(sd.DISPOSITIONS)
-        table.pop(next(iter(table)))
+        table.pop(next(key for key, entry in table.items() if not entry.flag))
         assert any("no decision for" in text for text in problems(table, sd.DECISIONS, keys))
 
     def test_a_control_role_row_fails_the_check(self, keys: set[RedKey]) -> None:

@@ -36,8 +36,8 @@ from ..interventions.learned import (
     OPTIMAL_RULE_TARGET,
     LearnedRule,
     LearnedRuleRecord,
-    freeze_learned_rule,
     frozen_rule_replay,
+    frozen_rules_in_place,
     reports_optimal_rule,
 )
 from ..study import _matches_registered_point_identification
@@ -296,7 +296,7 @@ def validate_learned_rule_replay(
         np.all((values == 0.0) | (values == 1.0))
     ):
         raise replay_error(error)
-    replay = frozen_rule_replay(_freeze_comparators(result, error), freeze_learned_rule(result))
+    replay = frozen_rule_replay(_freeze_comparators(result, error), frozen_rules_in_place(result))
     return replay, (result.nuisance.folds,), "frozen"
 
 

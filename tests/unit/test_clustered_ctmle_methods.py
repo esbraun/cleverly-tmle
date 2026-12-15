@@ -34,8 +34,13 @@ def _record(question: Any) -> Any:
 def test_a_clustered_study_lists_only_the_derivative_strategy() -> None:
     question = _question("cluster")
     record = _record(question)
-    assert record.available and record.only == "strategy='derivative'"
-    assert "only with strategy='derivative'" in str(question.available_methods().summary())
+    # The outcome is continuous, so the cross-fitted default also needs its support (X150-F7).
+    assert record.available and record.only == (
+        "strategy='derivative' and either q_bounds=(lower, upper) or cross_fit=False"
+    )
+    assert "only with strategy='derivative'" in " ".join(
+        str(question.available_methods().summary()).split()
+    )
     with warnings.catch_warnings(), pytest.raises(CapabilityError, match="no clustered result"):
         warnings.simplefilter("ignore")
         question.estimate(method="collaborative_tmle")
@@ -52,5 +57,6 @@ def test_a_clustered_study_lists_only_the_derivative_strategy() -> None:
     assert "ate" in result.estimates
 
 
-def test_an_unclustered_study_names_no_configuration() -> None:
-    assert _record(_question(None)).only is None
+def test_an_unclustered_study_names_no_strategy() -> None:
+    # Only the continuous outcome's support is named (X150-F7), not a strategy.
+    assert _record(_question(None)).only == "q_bounds=(lower, upper) or cross_fit=False"

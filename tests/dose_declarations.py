@@ -14,7 +14,17 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 
 class NeverFit:
-    """A learner that raises if fitted, the witness that a refusal precedes every learner."""
+    """A learner that raises if fitted, the witness that a refusal precedes every learner.
+
+    It stands in for any role, so it declares no estimator type: read as a classifier, it would
+    meet the outcome-classifier refusal of a continuous outcome (X156-F6) before the refusal a
+    test asks for.
+    """
+
+    def __sklearn_tags__(self) -> Any:
+        from sklearn.utils import Tags, TargetTags
+
+        return Tags(estimator_type=None, target_tags=TargetTags(required=True))
 
     def get_params(self, deep: bool = True) -> dict[str, Any]:
         return {}

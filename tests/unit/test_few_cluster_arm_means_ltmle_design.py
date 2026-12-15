@@ -156,11 +156,11 @@ def _summary(red: frozenset[str] = frozenset(), weak: frozenset[str] = frozenset
 
 
 def test_the_floor_gates_clause_one_on_both_laws():
-    """Every count passing gives the contrast floor 4; a control failing clause 1 alone at 20 on
+    """Every count passing gives the contrast floor 5; a control failing clause 1 alone at 20 on
     either law turns that count red and raises the floor to 30, held below it; a red at 30
     leaves no certified count."""
     found = properties.route(_summary())
-    assert (found.floor, found.route) == (4, "lowered: 4")
+    assert (found.floor, found.route) == (5, "lowered: 5")
     for sizes in study.SIZE_LAWS:
         weak = study.cell_name("ey_regimen[never]", sizes, 20, "iid_t_control")
         found = properties.route(_summary(weak=frozenset({weak})))
@@ -174,7 +174,7 @@ def test_the_pilot_sizing_reads_both_clauses_on_both_laws():
     weak = study.cell_name("ey_regimen[always]", "equal40", 12, "iid_t_control")
     result = properties.family_sizing(_summary(weak=frozenset({weak})))
     assert result["reds"] == {f"{floor.FAMILY}/{weak}": floor.CONTROL_READING}
-    assert result["predicted_floor"] == 13 and result["expected_floor"] == 4
+    assert result["predicted_floor"] == 13 and result["expected_floor"] == 5
     # The weak control lies above the expected floor, so M5 sizes it and stops at the cap.
     assert result["replicates"] == floor.R_CAP and not result["target_met"]
     assert properties.family_sizing(_summary())["replicates"] == 4_000

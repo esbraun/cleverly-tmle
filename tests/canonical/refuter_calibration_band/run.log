@@ -1,19 +1,19 @@
 === refuter-calibration-band declared run
-command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/refuter_calibration_band/regenerate.py --output /root/fix7-d-refuter_calibration_band-run-1 --jobs 4
-commit: 8090f1bf8a2c88402a3ea92f64fed8373f65a480; upstream 8090f1bf8a2c88402a3ea92f64fed8373f65a480
+command: /home/user/cleverly-tmle/.venv/bin/python /tmp/claude-0/x151-regen-S3/tests/canonical/refuter_calibration_band/regenerate.py --output /tmp/claude-0/x151-regen-S3-out-refuter_calibration_band --jobs 4
+commit: dfbb07470bac07bcbfeab18dc42584f3a861934c; upstream dfbb07470bac07bcbfeab18dc42584f3a861934c
 clean tree: True
-cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
-python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 117, sha256 bb9eb63db07dc0b627f7b98803baea54f200738789af9d71a5472283fef5aafc
+cleverly 0.2.10 from /tmp/claude-0/x151-regen-S3/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 ce76a784be4e4a3761e03e974616343fb33642708726cf963b0cec09c5f56191
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-11-29T09:53:05+00:00
-finished: 2026-11-29T10:11:17+00:00
-wall seconds: 1092.5
+started: 2026-12-13T07:31:18+00:00
+finished: 2026-12-13T07:44:00+00:00
+wall seconds: 762.6
 exit code: 0
-sha256 cells.csv: 458b237d9adfcbf88229e938e9adf001c156ccf4b61e5fac91deeeb79b103a59
+sha256 cells.csv: 3108f72a91babdac1442a1a751fe37836a29494b80160ef9c21b8d5c7dd2da69
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: 946f68fd7c077a9e2aafa3efff3468ed351e817f3a9278b939a13eb2f609389a
+sha256 manifest.json: aa0bf698ce44ea1ee5685ef62e4cc34b399569456bc8278f82600041d0a0da03
 sha256 performance-tests.csv: 274b0e896dfc8ed9c2e1be191514f7ab2cb76620aa16e9992b8da7441c60b3dd
 sha256 properties.csv: 8eac356fe57d33ff6c1c50b9207186fe4832f0676fb61020fdcb47a970052f81
 sha256 property-replicates.parquet: 7a919ad8c2f70de096df38ecd01e2e4121f3d999f23d5a0db5080fc933352d0e

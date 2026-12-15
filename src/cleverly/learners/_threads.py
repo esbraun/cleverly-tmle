@@ -1,24 +1,37 @@
-"""Thread limits for nuisance-model fits.
+"""Threads per nuisance-model fit: the user's setting, carried to every fit.
 
-Cross-fitting and the Super Learner already provide parallelism at the level that
-matters: independent fits across folds and candidates, dispatched with joblib.  The
-native thread pools inside individual learners (OpenMP in LightGBM and scikit-learn's
-histogram gradient boosting, BLAS in the linear models) then add a *second* layer of
-parallelism over the same cores.
+Two settings decide how a fit uses the cores, and both are the user's. ``n_jobs`` is how many
+fits run at once (joblib, across folds, candidates and replicates). The thread setting here is
+how many native threads each fit's numerical libraries may use: the BLAS pools of linear
+models, the OpenMP pools of scikit-learn's histogram gradient boosting, and
+torch's intra-op pool. A common choice is one fit at a time over every core (``n_jobs=1`` and
+no limit); another is many single-threaded fits side by side (``n_jobs=k`` and a limit of 1).
+CatBoost (``thread_count``) and LightGBM (``n_jobs``, which it applies to OpenMP itself on every
+call) set their own counts, which this setting does not reach: measured at a limit of one, both
+used about 3.8 cores of 4 (audit finding X146-F4).
 
-Nested parallelism is redundant at best.  Each joblib worker spawns as many native
-threads as there are visible cores, so with ``n_jobs=4`` on four cores the process asks
-for sixteen threads' worth of work; they contend rather than progress.  The nuisance
-models TMLE fits are also small -- a few thousand rows -- which is the regime where
-thread startup and synchronisation cost more than the arithmetic saved.  A single
-gradient-boosting fit on 600 rows measured 0.24s with default threading and 0.16s
-limited to one thread here: the native threads were a net loss even before any
-oversubscription.
+The default is ``None``: the package sets no limit, and every library keeps its own setting
+(its environment variables, or its own default). In a joblib worker process that is joblib's
+own cap, ``cpu_count // n_jobs`` threads per worker, and a task on one of ``n_jobs`` threads
+gets the same share from :func:`cleverly.utils.parallel.map_parallel`, which keeps parallel
+fits from oversubscribing the machine. An estimator's ``threads_per_fit`` opens a block for an
+integer (:func:`carries_threads`) and inherits for ``None``. An integer caps every fit at that
+many threads, in this process, in its threads and in the worker processes ``n_jobs`` starts.
+Fits at an integer limit give the same numbers at any ``n_jobs``; with ``None`` a library whose
+reductions depend on its thread count can differ in the last digits between ``n_jobs`` values.
 
-The default is therefore to run each individual fit single-threaded and to parallelise
-across fits.  Call :func:`set_thread_limit` to change it -- ``None`` leaves the native
-pools untouched, which is the right choice if you are fitting one very large model
-rather than many small ones.
+The setting resolves as the innermost open :func:`thread_limit` block (a ``ContextVar``), else
+the process default that :func:`set_thread_limit` writes, which starts from the
+``CLEVERLY_THREAD_LIMIT`` environment variable (unset: no limit). Each fit and predict enters
+``thread_limit()`` with no argument, which applies the resolved setting, so a user's outer
+block reaches every fit inside it. :func:`cleverly.utils.parallel.map_parallel` hands the
+resolved setting to each task, and the task enters a block with it, because neither a worker
+process nor a joblib thread sees the caller's context or process default.
+
+Oversubscription is the cost to know about. Several fits that each start every core's worth
+of OpenMP threads spin against each other: two processes of four OpenMP threads each on four
+cores ran a gradient-boosting loop more than 80 times slower than at one thread each, which is
+why no task ever inherits the parent's pool sizes.
 
 The controller is built once, and that is a performance fix
 -----------------------------------------------------------
@@ -81,7 +94,7 @@ loaded, applying ``limits=1`` in the main thread and reading the pools from anot
 OpenMP's thread count is an ICV that ``omp_set_num_threads`` sets for the *calling* thread,
 so a second thread that took a reference on the first thread's block instead of applying
 would run its OpenMP regions unlimited -- silently, and only for the backends that use
-OpenMP, which here is LightGBM and scikit-learn's histogram gradient boosting.  It is also
+OpenMP, which here is scikit-learn's histogram gradient boosting.  It is also
 why "apply one outer limit from the coordinating thread" is not the fix it sounds like: the
 coordinating thread's ICV is not the workers'.  Re-applying is cheap in any case -- the
 walk is what the cache removed, and setting the counts on already-discovered libraries is
@@ -111,11 +124,16 @@ is no owner and the claim does nothing.
 from __future__ import annotations
 
 import contextlib
+import functools
+import numbers
 import os
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
+
+R = TypeVar("R")
 
 __all__ = [
     "get_thread_limit",
@@ -124,7 +142,34 @@ __all__ = [
     "thread_limit",
 ]
 
-_LIMIT: int | None = 1
+#: The environment variable that sets the process default at import: a positive integer,
+#: or empty for no limit.  Child processes inherit it, so a harness can pin every process.
+ENVIRONMENT = "CLEVERLY_THREAD_LIMIT"
+
+
+def _from_environment() -> int | None:
+    text = os.environ.get(ENVIRONMENT, "").strip()
+    if not text or text.lower() == "none":
+        return None
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise ValueError(
+            f"the environment variable {ENVIRONMENT} must be a positive integer, or empty for "
+            f"no limit; got {text!r}"
+        )
+    return value
+
+
+#: The process default, which :func:`set_thread_limit` writes: ``None`` sets no limit.
+_LIMIT: int | None = _from_environment()
+#: The innermost open :func:`thread_limit` block's setting, when one is open in this context.
+_UNSET = object()
+#: ``thread_limit()`` with no argument: apply the setting already in force.
+_IN_FORCE: Any = object()
+_CURRENT: ContextVar[Any] = ContextVar("cleverly_thread_limit", default=_UNSET)
 
 try:  # pragma: no cover - threadpoolctl ships with scikit-learn
     from threadpoolctl import ThreadpoolController as _ThreadpoolController
@@ -170,38 +215,39 @@ _STATE_LOCK = threading.Lock()
 
 
 def set_thread_limit(limit: int | None) -> None:
-    """Set the native thread limit applied around each nuisance-model fit.
+    """Set the process default for the native threads each nuisance-model fit may use.
 
     Parameters
     ----------
     limit : int or None
-        Threads per fit.  ``1`` (the default) keeps each fit single-threaded so the
-        parallelism happens across folds and candidates instead.  ``None`` disables the
-        limiting entirely and leaves each library's own defaults in place.
+        Threads per fit.  ``None`` (the default) sets no limit: each library keeps its own
+        setting.  An integer caps every fit's BLAS, OpenMP and torch pools at that count,
+        here and in the worker processes ``n_jobs`` starts.  A :func:`thread_limit` block
+        overrides it inside the block.
     """
     global _LIMIT
-    if limit is not None and limit < 1:
-        raise ValueError(f"thread limit must be a positive integer or None; got {limit}")
-    _LIMIT = limit
+    _LIMIT = check_threads_per_fit(limit, name="thread limit")
 
 
 def get_thread_limit() -> int | None:
-    """The thread limit currently applied around each fit.
+    """The thread limit a fit started here would use.
 
     Returns
     -------
     int or None
-        Threads allowed per fit, or ``None`` when limiting is disabled.
+        The innermost open :func:`thread_limit` block's setting, else the process default;
+        ``None`` when no limit is set.
     """
-    return _LIMIT
+    current = _CURRENT.get()
+    return _LIMIT if current is _UNSET else current
 
 
 def refresh_thread_pools() -> None:
     """Discard the cached controller, so the next limit re-scans the loaded libraries.
 
     Call this after loading a native library whose thread pool should be limited --
-    importing a learner backend, or ``dlopen``-ing something directly.  The package calls
-    it itself where it imports LightGBM.  It is cheap: the cost is one deferred walk, on
+    importing a learner backend, or ``dlopen``-ing something directly.  The package calls it
+    itself only in a forked child.  It is cheap: the cost is one deferred walk, on
     the next :func:`thread_limit` entry rather than on this call.
 
     It deliberately leaves ``_STACK`` and ``_ROOT`` alone.  Blocks that are already open
@@ -328,33 +374,141 @@ def _release(controller: Any, entry: _Entry) -> None:
 
 
 @contextlib.contextmanager
-def thread_limit(limit: int | None = -1) -> Iterator[None]:
-    """Limit native thread pools for the duration of the block.
+def thread_limit(limit: Any = _IN_FORCE) -> Iterator[None]:
+    """Use ``limit`` native threads per fit for the duration of the block.
 
     Parameters
     ----------
-    limit : int or None
-        Threads per fit inside the block.  ``-1`` (the default) means "use the configured
-        default"; pass an explicit value to override it for one call.
+    limit : int or None, optional
+        Threads per fit inside the block, or ``None`` for no limit.  Omitted, the block
+        applies the setting already in force, which is what each fit and predict enters.
 
     Yields
     ------
     None
-        The block runs with the limit applied, and the previous limit is restored on exit.
+        The block runs with the setting in force; the previous one returns on exit.
 
     Notes
     -----
-    The controller doing the limiting is process-wide and built once.  See the module
-    docstring for why, for what refcounting the blocks buys when two of them overlap, and
-    :func:`refresh_thread_pools` for when the cache has to be discarded.
+    An explicit ``limit`` becomes the setting of every fit inside the block, including
+    the fits :func:`~cleverly.utils.parallel.map_parallel` runs in other threads or
+    processes.  The controller doing the limiting is process-wide and built once.  See the
+    module docstring for why, for what refcounting the blocks buys when two of them overlap,
+    and :func:`refresh_thread_pools` for when the cache has to be discarded.
     """
-    resolved = _LIMIT if limit == -1 else limit
-    controller = _controller()
-    if resolved is None or controller is None:
-        yield
-        return
-    entry = _acquire(controller, resolved)
+    explicit = limit is not _IN_FORCE
+    if explicit:
+        limit = check_threads_per_fit(limit, name="thread limit")
+    token = _CURRENT.set(limit) if explicit else None
     try:
-        yield
+        resolved = get_thread_limit()
+        controller = _controller()
+        if resolved is None or controller is None:
+            yield
+            return
+        entry = _acquire(controller, resolved)
+        try:
+            yield
+        finally:
+            _release(controller, entry)
     finally:
-        _release(controller, entry)
+        if token is not None:
+            _CURRENT.reset(token)
+
+
+def check_threads_per_fit(value: Any, *, name: str = "threads_per_fit") -> int | None:
+    """Return an estimator's ``threads_per_fit``: a positive integer, or ``None`` to inherit.
+
+    Parameters
+    ----------
+    value : Any
+        The value the caller passed.
+    name : str
+        The setting's name, for the error.
+
+    Returns
+    -------
+    int or None
+        The value, unchanged.
+
+    Raises
+    ------
+    ValueError
+        If it is neither ``None`` nor a positive integer.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral) or value < 1:
+        raise ValueError(f"{name} must be a positive integer or None; got {value!r}")
+    return int(value)
+
+
+def carries_threads(method: Callable[..., R]) -> Callable[..., R]:
+    """Run an estimator method under the estimator's ``threads_per_fit``.
+
+    An integer opens a :func:`thread_limit` block around the call, so every fit inside it,
+    including those of the jobs it starts, takes that count. ``None`` opens none and the
+    setting in force applies: an estimator built with the default never overrides the
+    process default or an enclosing block.
+
+    Parameters
+    ----------
+    method : callable
+        A method of an estimator that has a ``threads_per_fit`` attribute.
+
+    Returns
+    -------
+    callable
+        The method, wrapped.
+    """
+
+    @functools.wraps(method)
+    def carried(self: Any, *args: Any, **kwargs: Any) -> R:
+        with carried_threads(getattr(self, "threads_per_fit", None)):
+            return method(self, *args, **kwargs)
+
+    carried.carries_threads = True  # type: ignore[attr-defined]
+    return carried
+
+
+def carries_result_threads(function: Callable[..., R]) -> Callable[..., R]:
+    """Run a function of a fitted result under its estimator's ``threads_per_fit``.
+
+    For the fits a result's tools make after the fit returned (a sensitivity bound's extra
+    regressions), whose first argument is the result.
+
+    Parameters
+    ----------
+    function : callable
+        Takes the result first.
+
+    Returns
+    -------
+    callable
+        The function, wrapped.
+    """
+
+    @functools.wraps(function)
+    def carried(result: Any, *args: Any, **kwargs: Any) -> R:
+        estimator = getattr(result, "estimator", None)
+        with carried_threads(getattr(estimator, "threads_per_fit", None)):
+            return function(result, *args, **kwargs)
+
+    carried.carries_threads = True  # type: ignore[attr-defined]
+    return carried
+
+
+def carried_threads(limit: int | None) -> contextlib.AbstractContextManager[None]:
+    """Open :func:`thread_limit` for an integer ``threads_per_fit``; ``None`` opens nothing.
+
+    Parameters
+    ----------
+    limit : int or None
+        A fit's ``threads_per_fit``.
+
+    Returns
+    -------
+    contextlib.AbstractContextManager
+        The block to run the fit in.
+    """
+    return contextlib.nullcontext() if limit is None else thread_limit(limit)

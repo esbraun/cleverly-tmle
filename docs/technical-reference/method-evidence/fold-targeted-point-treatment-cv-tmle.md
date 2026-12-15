@@ -36,7 +36,7 @@ the outcome scaler is the identity on both sides and neither implementation decl
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law | `ate` | average treatment effect | `cleverly` fold-targeted CV-TMLE | -0.0012 to 0.0027 | 0.9569 | 1.0030 | pass |
+| binary-outcome law | `ate` | average treatment effect | `cleverly` fold-targeted CV-TMLE | -0.0012 to 0.0027 | 0.9581 | 1.0067 | pass |
 | binary-outcome law | `ate` | average treatment effect | Python `zEpid` single-crossfit TMLE | -0.0012 to 0.0027 | 0.9575 | 1.0039 | pass |
 <!-- /generated -->
 
@@ -47,7 +47,7 @@ Comparator-backed: a paired comparison with `zepid-single-crossfit-tmle` on the 
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law | `ate` | average treatment effect | 3.689e-07 | 0.000081 | 1.0000 | -0.000625 | matching implementation | 0.0019 vs 0.0500 | equivalent |
+| binary-outcome law | `ate` | average treatment effect | 3.689e-07 | 0.000081 | 1.0000 | 0.000625 | matching implementation | 0.000202 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Theory properties
@@ -76,19 +76,19 @@ both nuisances are correctly specified there.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `crossfit_overfitting` | `fold_targeted_cvtmle` | positive | fold-targeted CV-TMLE with a flexible learner | SE ratio clears the overfitting floor and stays inside the sanity band | SE ratio 0.9224 to 1.1045 | pass |
-| `crossfit_overfitting` | `in_sample_control` | control | the same flexible learner fitted in sample, with no cross-fitting | SE ratio must fall below the overfitting ceiling | SE ratio 0.4534 to 0.5416 | pass |
-| `double_robustness` | `both_correct` | positive | both the outcome regression and the treatment mechanism are correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000576 to 0.0011, margin 0.0029, SE ratio 0.9647 | pass |
-| `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias -0.0361 to -0.0337, margin 0.0041, SE ratio 0.9891 | pass |
-| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000865 to 0.000707, margin 0.0026, SE ratio 1.0572 | pass |
-| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0011 to 0.000388, margin 0.0025, SE ratio 0.9687 | pass |
-| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9365 to 0.9600, SE ratio 0.9637 to 1.0374 | pass |
+| `crossfit_overfitting` | `fold_targeted_cvtmle` | positive | fold-targeted CV-TMLE with a flexible learner | SE ratio clears the overfitting floor and stays inside the sanity band | SE ratio 0.9294 to 1.1157 | pass |
+| `crossfit_overfitting` | `in_sample_control` | control | the same flexible learner fitted in sample, with no cross-fitting | SE ratio must fall below the overfitting ceiling | SE ratio 0.4570 to 0.5459 | pass |
+| `double_robustness` | `both_correct` | positive | both the outcome regression and the treatment mechanism are correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000576 to 0.0011, margin 0.0029, SE ratio 0.9746 | pass |
+| `double_robustness` | `both_wrong` | control | both nuisances are misspecified | bias interval must fall entirely outside the margin, with the reported standard error still on the scale of the empirical spread | bias -0.0361 to -0.0337, margin 0.0041, SE ratio 0.9957 | pass |
+| `double_robustness` | `outcome_correct` | positive | only the outcome regression is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.000865 to 0.000707, margin 0.0026, SE ratio 1.0642 | pass |
+| `double_robustness` | `treatment_correct` | positive | only the treatment mechanism is correctly specified | bias interval inside the equivalence margin, with the reported standard error on the scale of the empirical spread | bias -0.0011 to 0.000388, margin 0.0025, SE ratio 0.9723 | pass |
+| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9374 to 0.9608, SE ratio 0.9649 to 1.0387 | pass |
 | `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 1, 0.9868 to 1 | pass |
-| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000085, coverage 0.9179 to 0.9616, SE ratio 0.9720 | pass |
-| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.000140, coverage 0.9297 to 0.9698, SE ratio 1.0009 | pass |
-| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000054, coverage 0.9223 to 0.9647, SE ratio 1.0018 | pass |
+| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000085, coverage 0.9179 to 0.9616, SE ratio 0.9732 | pass |
+| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.000140, coverage 0.9326 to 0.9717, SE ratio 1.0073 | pass |
+| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000054, coverage 0.9223 to 0.9647, SE ratio 1.0021 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5446 to -0.4823 | pass |
-| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5146 to -0.5116 | pass |
+| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5168 to -0.5137 | pass |
 | `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0400, 0.0191 to 0.0725 | pass |
 <!-- /generated -->
 
@@ -108,24 +108,24 @@ committed results and is checked at the precision shown.
 | `property_cells_total` | 14 | repeated-sampling property cells |
 | `property_cells_passed` | 14 | of those, passing |
 | `max_standardized_bias` | 0.0256 | largest absolute bias in empirical standard deviations |
-| `min_coverage` | 0.9569 | lowest measured primary-study coverage |
+| `min_coverage` | 0.9575 | lowest measured primary-study coverage |
 | `max_margin_utilization` | 0.000081 | largest share of a paired similarity margin used |
 | `max_rmse_ratio_upper` | 1.0000 | largest one-sided RMSE-ratio bound |
-| `min_coverage_difference_lower` | -0.0025 | smallest one-sided coverage-difference bound |
-| `max_calibration_excess_upper` | 0.000966 | largest SE-calibration-excess bound |
+| `min_coverage_difference_lower` | 0 | smallest one-sided coverage-difference bound |
+| `max_calibration_excess_upper` | 0.0030 | largest SE-calibration-excess bound |
 | `properties[double_robustness/outcome_correct]:bias` | -0.000079 | bias with only the outcome nuisance correct |
 | `properties[double_robustness/treatment_correct]:bias` | -0.000355 | bias with only the treatment nuisance correct |
 | `properties[double_robustness/both_wrong]:bias` | -0.0349 | both-wrong negative control |
 | `properties[root_n_rate/empirical_sd]:slope` | -0.5134 | fitted log-log sampling-spread rate |
-| `properties[root_n_rate/reported_se]:slope` | -0.5131 | fitted reported-SE rate |
-| `properties[interval_calibration/correctly_specified]:se_ratio` | 0.9987 | SE calibration where both nuisances are correct |
+| `properties[root_n_rate/reported_se]:slope` | -0.5152 | fitted reported-SE rate |
+| `properties[interval_calibration/correctly_specified]:se_ratio` | 1.0000 | SE calibration where both nuisances are correct |
 | `properties[type_i_error/sharp_null]:rejection_rate` | 0.0400 | rejection under the confounded sharp null |
 | `properties[power/alternative]:rejection_rate` | 1 | rejection under the positive control |
-| `properties[crossfit_overfitting/fold_targeted_cvtmle]:coverage` | 0.9275 | coverage with cross-fitted tree predictions |
-| `properties[crossfit_overfitting/fold_targeted_cvtmle]:se_ratio` | 1.0033 | SE calibration with cross-fitting |
-| `properties[crossfit_overfitting/in_sample_control]:coverage` | 0.5225 | coverage with the in-sample tree control |
-| `properties[crossfit_overfitting/in_sample_control]:se_ratio` | 0.4916 | SE calibration of that control |
-| `properties[crossfit_overfitting/fold_targeted_cvtmle]:coverage_gain_ci_lower` | 0.3400 | paired lower bound for coverage gained over the control |
+| `properties[crossfit_overfitting/fold_targeted_cvtmle]:coverage` | 0.9325 | coverage with cross-fitted tree predictions |
+| `properties[crossfit_overfitting/fold_targeted_cvtmle]:se_ratio` | 1.0113 | SE calibration with cross-fitting |
+| `properties[crossfit_overfitting/in_sample_control]:coverage` | 0.5350 | coverage with the in-sample tree control |
+| `properties[crossfit_overfitting/in_sample_control]:se_ratio` | 0.4956 | SE calibration of that control |
+| `properties[crossfit_overfitting/fold_targeted_cvtmle]:coverage_gain_ci_lower` | 0.3300 | paired lower bound for coverage gained over the control |
 | `margin:confidence_level` | 0.9900 | confidence level for Monte Carlo intervals |
 | `margin:alpha` | 0.0500 | nominal size of the estimator intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage of those intervals |
@@ -154,6 +154,10 @@ committed results and is checked at the precision shown.
 | `margin:overfit_se_floor` | 0.8500 | SE ratio the cross-fit arm must restore |
 | `margin:overfit_control_ceiling` | 0.7500 | ceiling for the in-sample control |
 | `margin:overfit_coverage_gain` | 0.1500 | required coverage gain over the control |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 16 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 16 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

@@ -1,7 +1,7 @@
 """The :class:`CausalData` container.
 
 A single validated, numpy-backed view of a causal dataset that every estimator
-consumes.  Users hand in a pandas or polars dataframe (or raw arrays); the
+consumes.  Users hand in a pandas or polars dataframe or a pyarrow Table (or raw arrays); the
 container records which backend it came from so results can be returned in the
 same one.
 
@@ -41,9 +41,10 @@ clustered fold rule and refusal applies to them (:mod:`cleverly.data.replicates`
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 import narwhals as nw
 import numpy as np
@@ -97,6 +98,7 @@ from .weighting import (
     _prepare_weights,
     describe_weights,
     effective_sample_size,
+    refuse_if_degenerate,
 )
 
 __all__ = [
@@ -244,6 +246,10 @@ class CategoricalEncoding:
     generated: tuple[str, ...]
 
 
+#: Bytes of covariate rows :meth:`RowDesign.rows` copies at a time.
+_GATHER_BYTES = 8 << 20
+
+
 class RowDesign:
     """A counterfactual design matrix that is built for the rows asked, not held whole.
 
@@ -259,13 +265,17 @@ class RowDesign:
         ``(n, k)`` treatment block, already encoded and validated.
     covariates : ndarray
         ``(n, p)`` covariates, shared with the data and never written.
-    level : float or None
-        The intermediate level of the last column, or ``None`` for no such column.
+    level : float, ndarray or None
+        The intermediate variable's last column: one level for every row, the ``(n,)``
+        observed values (the observed design of :meth:`CausalData.observed_rows`), or
+        ``None`` for no such column.
     """
 
     __slots__ = ("covariates", "level", "treatment")
 
-    def __init__(self, treatment: FloatArray, covariates: FloatArray, level: float | None):
+    def __init__(
+        self, treatment: FloatArray, covariates: FloatArray, level: float | FloatArray | None
+    ):
         self.treatment = treatment
         self.covariates = covariates
         self.level = level
@@ -309,24 +319,93 @@ class RowDesign:
             ``counterfactual_design(...)[index]`` (C order for an index; for ``None`` the
             order of the full design, which follows the covariates').
         """
-        if index is None:
-            # A broadcast block (one value for everybody) is materialized first, so the
-            # stacked design takes the memory order the full block would have given it.
-            treatment = (
-                np.array(self.treatment, order="C")
-                if self.treatment.strides[0] == 0
-                else self.treatment
-            )
-            blocks = [treatment, self.covariates]
-        else:
-            blocks = [self.treatment[index], self.covariates[index]]
-        if self.level is not None:
+        if index is not None:
+            positions = np.asarray(index)
+            if positions.dtype == bool:
+                if positions.shape != (self.shape[0],):
+                    raise IndexError(
+                        f"a boolean row index needs {self.shape[0]} entries, got {positions.shape}"
+                    )
+                positions = np.flatnonzero(positions)
+            return self._gather(positions)
+        # A broadcast block (one value for everybody) is materialized first, so the
+        # stacked design takes the memory order the full block would have given it.
+        treatment = self.treatment
+        if treatment.strides[0] == 0:
+            treatment = np.array(treatment, order="C")
+        blocks = [treatment, self.covariates]
+        if isinstance(self.level, np.ndarray):
+            column = self.level if index is None else self.level[index]
+            blocks.append(column.reshape(-1, 1))
+        elif self.level is not None:
             blocks.append(np.full((blocks[0].shape[0], 1), float(self.level)))
         return np.hstack(blocks)
 
+    def block(self, start: int, stop: int) -> FloatArray:
+        """The design's rows ``start`` to ``stop``, in the memory order of :meth:`rows` for
+        ``None``.
+
+        A contiguous range is built from views of each block, about as fast per row as the
+        whole design, where a gathered index (:meth:`rows`) reorders the covariates into C
+        order. A plug-in rule's fold workers predict at every row this way, one chunk at a
+        time (X161-F1).
+
+        Parameters
+        ----------
+        start, stop : int
+            The first row and one past the last.
+
+        Returns
+        -------
+        ndarray
+            ``(stop - start, width)`` float matrix, equal to ``rows(None)[start:stop]``.
+        """
+        treatment = self.treatment[start:stop]
+        if treatment.strides[0] == 0:
+            # As in ``rows(None)``: a broadcast block is materialized first, so the stacked
+            # block takes the memory order the whole design has.
+            treatment = np.array(treatment, order="C")
+        blocks = [treatment, self.covariates[start:stop]]
+        if isinstance(self.level, np.ndarray):
+            blocks.append(self.level[start:stop].reshape(-1, 1))
+        elif self.level is not None:
+            blocks.append(np.full((stop - start, 1), float(self.level)))
+        return np.hstack(blocks)
+
+    def _gather(self, index: IntArray) -> FloatArray:
+        """``rows(index)``, written block by block into one C-ordered array.
+
+        ``np.hstack`` of the gathered blocks would hold the gathered covariates and the
+        stacked result at once, about twice the rows' bytes; a fold's training rows are most
+        of the sample, so that transient is a design's worth per concurrent fit.  Copying
+        the covariates in row chunks bounds it.  The bytes are those of
+        ``np.hstack([treatment[index], covariates[index], level])``: the same values, its
+        dtype and its C order.
+        """
+        level = self.level
+        parts: list[np.ndarray] = [self.treatment[:0], self.covariates[:0]]
+        if isinstance(level, np.ndarray):
+            parts.append(level[:0].reshape(-1, 1))
+        elif level is not None:
+            parts.append(np.full((0, 1), float(level)))
+        dtype = np.hstack(parts).dtype
+        k = self.treatment.shape[1]
+        p = self.covariates.shape[1]
+        out = np.empty((index.shape[0], k + p + (level is not None)), dtype=dtype)
+        out[:, :k] = self.treatment[index]
+        step = max(1, _GATHER_BYTES // max(1, p * self.covariates.itemsize))
+        for start in range(0, index.shape[0], step):
+            chunk = index[start : start + step]
+            out[start : start + chunk.shape[0], k : k + p] = self.covariates[chunk]
+        if isinstance(level, np.ndarray):
+            out[:, k + p] = level[index]
+        elif level is not None:
+            out[:, k + p] = float(level)
+        return out
+
 
 def _broadcast_row_design(
-    row: FloatArray, n: int, covariates: FloatArray, level: float | None
+    row: FloatArray, n: int, covariates: FloatArray, level: float | FloatArray | None
 ) -> RowDesign:
     """Rebuild a pickled :class:`RowDesign` whose treatment block is one row for everybody."""
     return RowDesign(np.broadcast_to(row, (n, row.shape[1])), covariates, level)
@@ -363,6 +442,11 @@ class CausalData:
     cluster_name: str | None = None
     intermediate: FloatArray | None = None
     intermediate_name: str | None = None
+    #: The intermediate column's two values in the order of their codes: :attr:`intermediate`
+    #: holds 0.0 where the column takes ``intermediate_levels[0]`` and 1.0 where it takes
+    #: ``intermediate_levels[1]``. A 0/1 column keeps ``(0, 1)``; any other two-level column
+    #: is coded by its sorted values. :meth:`intermediate_code` maps a held level onto its code.
+    intermediate_levels: tuple[Any, Any] = (0, 1)
     weights_name: str | None = None
     weight_spec: WeightSpec = field(default_factory=WeightSpec)
     dropped_covariates: tuple[str, ...] = ()
@@ -494,17 +578,20 @@ class CausalData:
         trial: Any = 1,
         replicates: ReplicateDesign | None = None,
     ) -> CausalData:
-        """Build from a pandas or polars dataframe by column name.
+        """Build from a pandas or polars dataframe or a pyarrow Table by column name.
 
         ``covariates=None`` uses every column that has not been claimed by
         another role.  Non-numeric covariate columns are one-hot encoded with the
         first (sorted) level dropped, which keeps the design matrix full rank for
-        linear learners; the encoding is recorded on :attr:`encodings`.
+        linear learners; the encoding is recorded on :attr:`encodings`.  Indicators are
+        named ``<column>__<level>``; a boolean column stays one column; a column of one
+        value is dropped with a :class:`~cleverly.exceptions.DataWarning`, as a constant
+        numeric column is; more than 50 levels are refused.  Column names are strings.
 
         Parameters
         ----------
         data : Any
-            A pandas or polars dataframe.
+            A pandas (numpy- or Arrow-backed) or polars dataframe, or a pyarrow Table.
         outcome : str
             The outcome column.
         treatment : str or Sequence[str]
@@ -521,7 +608,8 @@ class CausalData:
             The 0/1 column that is 1 where the outcome is observed, which declares an
             outcome missing at random.
         weights : str or None
-            The weight column.
+            The weight column.  Weights whose Kish effective sample size is below three are
+            refused (:func:`~cleverly.data.weighting.refuse_if_degenerate`).
         weights_type : str
             How to read ``weights``.  ``"probability"`` (also ``"sampling"``,
             ``"survey"``, ``"design"``) is the supported reading: the weights encode a
@@ -604,13 +692,26 @@ class CausalData:
             The validated inputs.
         """
         if not is_dataframe(data):
-            raise DataError(
-                "from_frame expects a pandas or polars DataFrame.",
-                reason=RefusalReason.API_REDIRECTION,
-                alternative="Use CausalData.from_arrays for numpy input.",
-            )
+            _refuse_frame(data)
         frame = as_frame(data)
         columns = list(frame.columns)
+        _require_string_labels(
+            [
+                outcome,
+                *_label_list(treatment),
+                delta,
+                weights,
+                id,
+                intermediate,
+                treatment_delta,
+                source,
+                *_label_list(strata),
+                *_label_list(covariates),
+                *_label_list(treatment_covariates),
+                *_label_list(continuous_treatment),
+            ],
+            "the column names",
+        )
 
         components = _vector_components(treatment, continuous_treatment, treatment_kind)
         treatment_name = "+".join(components) if components else str(treatment)
@@ -633,7 +734,7 @@ class CausalData:
             roles.update({f"replicate column {name!r}": name for name in replicates.columns})
             if replicates.strata is not None:
                 roles["replicate strata"] = replicates.strata
-        strata_names = tuple(strata or ())
+        strata_names = tuple(_label_list(strata))
         absent_strata = [name for name in strata_names if name not in columns]
         if absent_strata:
             raise DataError(f"strata columns not found: {absent_strata}; available: {columns}")
@@ -655,12 +756,13 @@ class CausalData:
         claimed = set(roles.values()) | {name for _, name in (probability_names or ())}
         if covariates is None:
             covariate_names = [name for name in columns if name not in claimed]
+            _require_string_labels(covariate_names, "the unclaimed columns read as covariates")
             if not covariate_names:
                 raise DataError(
                     "no covariate columns left after assigning roles; pass covariates=[...]"
                 )
         else:
-            covariate_names = list(covariates)
+            covariate_names = _label_list(covariates)
             overlap = claimed.intersection(covariate_names)
             if overlap:
                 raise DataError(
@@ -680,7 +782,7 @@ class CausalData:
 
         strata_codes, strata_levels = _encode_strata(frame, strata_names)
 
-        w_matrix, w_names, encodings = _encode_covariates(frame, covariate_names)
+        w_matrix, w_names, encodings = _encode_covariates(frame, covariate_names, order="F")
 
         for role, name in roles.items():
             # A declared missing treatment reads the column's nulls as unrecorded rows, so
@@ -699,6 +801,7 @@ class CausalData:
                 else frame[treatment_name].to_numpy()
             ),
             covariates=w_matrix,
+            covariates_owned=True,
             covariate_names=w_names,
             delta=column_array(frame, delta) if delta is not None else None,
             weights=column_array(frame, weights) if weights is not None else None,
@@ -732,7 +835,7 @@ class CausalData:
             mechanism_law=mechanism_law,
             treatment_covariates=treatment_covariates,
             component_names=components,
-            continuous_components=tuple(str(name) for name in continuous_treatment),
+            continuous_components=tuple(str(name) for name in _label_list(continuous_treatment)),
             replicates=replicates,
             replicate_data=(
                 None
@@ -846,7 +949,7 @@ class CausalData:
             mechanism_law=mechanism_law,
             treatment_covariates=treatment_covariates,
             component_names=components,
-            continuous_components=tuple(str(name) for name in continuous_treatment),
+            continuous_components=tuple(str(name) for name in _label_list(continuous_treatment)),
             replicates=replicates,
             replicate_data=replicate_data,
         )
@@ -888,6 +991,7 @@ class CausalData:
         continuous_components: Sequence[str] = (),
         replicates: ReplicateDesign | None = None,
         replicate_data: Mapping[str, Any] | None = None,
+        covariates_owned: bool = False,
     ) -> CausalData:
         check_mechanism_law(mechanism_law)
         if mechanism_law is not None and treatment_probabilities is None:
@@ -949,7 +1053,9 @@ class CausalData:
         y = check_outcome(outcome, outcome_name, None if delta is None else observed)
         resolved_family = resolve_family(y, observed, family)
 
-        w, w_names, dropped, twin_of = check_covariates(covariates, list(covariate_names))
+        w, w_names, dropped, twin_of = check_covariates(
+            covariates, list(covariate_names), owned=covariates_owned
+        )
         mechanism_names = _mechanism_covariate_names(
             treatment_covariates,
             input_names=list(covariate_names),
@@ -983,8 +1089,9 @@ class CausalData:
             )
             codes = resolved_replicates.groups
         z = None
+        z_levels: tuple[Any, Any] = (0, 1)
         if intermediate is not None:
-            z, _ = encode_binary(intermediate, intermediate_name or "Z")
+            z, z_levels = encode_binary(intermediate, intermediate_name or "Z")
 
         strata_codes: IntArray | None = None
         resolved_strata_levels: tuple[tuple[Any, ...], ...] = tuple(strata_levels)
@@ -1062,6 +1169,7 @@ class CausalData:
             cluster_name=cluster_name,
             intermediate=z,
             intermediate_name=intermediate_name,
+            intermediate_levels=z_levels,
             weights_name=weights_name,
             weight_spec=spec,
             dropped_covariates=tuple(dropped),
@@ -1161,6 +1269,18 @@ class CausalData:
         return tuple(dict.fromkeys(sources.get(name, name) for name in self.dropped_covariates))
 
     @property
+    def strata_covariates(self) -> tuple[str, ...]:
+        """The strata names, then the caller's names of the retained covariates that carry them.
+
+        A stratum column dropped from the adjustment set as an exact duplicate is carried by
+        the retained column it copies: the fit reads the stratum's values through that twin,
+        so the twin's name follows the strata names.
+        """
+        sources = self.covariate_sources
+        carried = (sources.get(name, name) for name in self.columns_carrying(self.strata_names))
+        return tuple(dict.fromkeys((*self.strata_names, *carried)))
+
+    @property
     def indicator_sources(self) -> dict[str, str]:
         """Each generated indicator column, mapped to the covariate it encodes.
 
@@ -1193,6 +1313,51 @@ class CausalData:
     @property
     def has_intermediate(self) -> bool:
         return self.intermediate is not None
+
+    def intermediate_code(self, level: Any) -> float:
+        """Map a held level of the intermediate, in the column's own values, onto its code.
+
+        Parameters
+        ----------
+        level : Any
+            One of the intermediate column's two values, such as ``1`` on a 0/1 column, ``2``
+            on a 1/2 column or ``"yes"`` on a ``"no"``/``"yes"`` column.
+
+        Returns
+        -------
+        float
+            ``0.0`` or ``1.0``, the code :attr:`intermediate` holds for that value.
+
+        Raises
+        ------
+        DataError
+            When ``level`` is not one of the column's two values. A code is never read in
+            place of a value: on a 1/2 column, ``0`` is refused, not read as the code of 1.
+        """
+        for code, value in enumerate(self.intermediate_levels):
+            if _same_level(level, value):
+                return float(code)
+        name = self.intermediate_name or "Z"
+        low, high = (_level_repr(value) for value in self.intermediate_levels)
+        raise DataError(
+            f"the intermediate {name} takes the values {low} and {high}, and the requested "
+            f"level {level!r} is neither. Hold it at one of those two values"
+        )
+
+    def intermediate_label(self, code: float) -> str:
+        """Return the intermediate column's own value for a code, as display text.
+
+        Parameters
+        ----------
+        code : float
+            ``0.0`` or ``1.0``, a code of :attr:`intermediate`.
+
+        Returns
+        -------
+        str
+            The column value that code stands for, such as ``"1"``, ``"2"`` or ``"yes"``.
+        """
+        return _level_text(self.intermediate_levels[round(float(code))])
 
     @property
     def has_strata(self) -> bool:
@@ -1649,6 +1814,47 @@ class CausalData:
         level = None if intermediate_value is None else float(intermediate_value)
         return RowDesign(blocks[0], blocks[1], level)
 
+    def observed_rows(
+        self, *, include_intermediate: bool = False, missing_as: float | None = None
+    ) -> RowDesign | FloatArray:
+        """:meth:`treatment_design`, built for the rows a fit or a prediction asks for.
+
+        The same validation runs here and now.  What comes back holds the treatment block
+        and a reference to the covariates (and to the intermediate variable) rather than an
+        ``(n, width)`` copy, and :meth:`RowDesign.rows` returns exactly the rows of
+        :meth:`treatment_design`, with the same memory order.  A cross-fitted outcome
+        regression then builds each fold's training rows from the blocks, so the fit never
+        holds the whole observed design, and a worker process is sent the covariates once
+        rather than inside both the observed and the counterfactual designs.  A vector
+        treatment gets the full design itself, as :meth:`counterfactual_rows` does.
+
+        Parameters
+        ----------
+        include_intermediate : bool
+            As :meth:`treatment_design`.
+        missing_as : float or None
+            As :meth:`treatment_design`.
+
+        Returns
+        -------
+        RowDesign or ndarray
+            The design, built on demand; the full design for a vector treatment.
+        """
+        if self.treatment_kind == "vector":
+            return self.treatment_design(
+                include_intermediate=include_intermediate, missing_as=missing_as
+            )
+        codes = self.treatment
+        if missing_as is not None:
+            self.arm_label(float(missing_as))  # validates the code against the support
+            codes = np.where(np.isfinite(codes), codes, float(missing_as))
+        level: FloatArray | None = None
+        if include_intermediate:
+            if self.intermediate is None:
+                raise DataError("no intermediate variable was supplied")
+            level = self.intermediate
+        return RowDesign(self.treatment_block(codes), self.covariates, level)
+
     def missingness_design(self) -> FloatArray:
         """``[A, W]`` -- the conditioning set for ``P(Delta = 1 | A, W)``.
 
@@ -1761,7 +1967,8 @@ class CausalData:
         Parameters
         ----------
         weights : array-like
-            ``(n,)`` the new weights, before normalisation.  Zero weights are kept.
+            ``(n,)`` the new weights, before normalisation.  Zero weights are kept; weights
+            whose Kish effective sample size is below three are refused.
         estimated : bool
             What :attr:`WeightSpec.estimated` records.
 
@@ -1771,6 +1978,7 @@ class CausalData:
             The copy.
         """
         values = check_weights(np.asarray(weights, dtype=float), self.n, "weights")
+        refuse_if_degenerate(values, self.weight_spec.name or "weights")
         spec = self.weight_spec
         return replace(
             self,
@@ -2240,6 +2448,16 @@ class CausalData:
         if values.ndim == 0 or values.reshape(-1).size != self.n:
             actual = 1 if values.ndim == 0 else values.reshape(-1).size
             raise DataError(f"{name} has length {actual}, expected {self.n}")
+        if not self.has_missing_outcome:
+            # Without this, the shared check would blame a missingness indicator the fit
+            # never declared.
+            absent = int(np.isnan(np.asarray(values, dtype=float)).sum())
+            if absent:
+                raise DataError(
+                    f"{name} has {absent} missing value(s), and every outcome of the fit is "
+                    "observed; a replacement outcome may be missing only where the fit's "
+                    "outcome is missing"
+                )
         cleaned = check_outcome(values, name, self.observed)
         resolved = infer_family(cleaned, self.observed) if family == "auto" else family
         if resolved not in ("binomial", "gaussian"):
@@ -2809,6 +3027,62 @@ def _continuous_component(values: Any, name: str) -> FloatArray:
     return dose
 
 
+def _refuse_frame(data: Any) -> NoReturn:
+    """Refuse input that is not an eager dataframe, saying what it is when that is known.
+
+    A duplicated column label and a lazy frame are both dataframes to the caller, so a
+    refusal that says "expects a DataFrame" names the wrong problem.
+    """
+    try:
+        nw.from_native(data, eager_only=True)
+    except nw.exceptions.DuplicateError as error:
+        raise DataError(
+            f"the frame repeats a column label ({error}). Each role names one column, so "
+            "rename or drop the repeated columns first."
+        ) from None
+    except TypeError:
+        pass
+    try:
+        lazy = not isinstance(data, np.ndarray) and isinstance(nw.from_native(data), nw.LazyFrame)
+    except (TypeError, ValueError):
+        lazy = False
+    if lazy:
+        raise DataError(
+            "this is a lazy frame, and the data are read eagerly: call .collect() on it first."
+        )
+    raise DataError(
+        "from_frame expects a pandas or polars DataFrame or a pyarrow Table.",
+        reason=RefusalReason.API_REDIRECTION,
+        alternative="Use CausalData.from_arrays for numpy input.",
+    )
+
+
+def _label_list(value: Any) -> list[Any]:
+    """The labels a role argument names: one label, a sequence of them, or none."""
+    if value is None:
+        return []
+    if isinstance(value, str) or not isinstance(value, Iterable):
+        return [value]
+    return list(value)
+
+
+def _require_string_labels(names: Iterable[Any], where: str) -> None:
+    """Refuse a column label that is not a string, before any column is read.
+
+    narwhals reads an integer key as a row position, so ``frame[0]`` is a row, not the
+    column labelled ``0``; and a label turned into a string no longer names the column.
+    A frame built as ``pd.DataFrame(array)`` has integer labels, so this is a likely
+    input, and the fix is one line.
+    """
+    bad = [name for name in names if name is not None and not isinstance(name, str)]
+    if bad:
+        raise DataError(
+            f"{where} {bad!r} are not strings. Column names are read as strings; a frame "
+            "built as pd.DataFrame(array) has integer labels. Rename the columns first, for "
+            "example frame.columns = frame.columns.astype(str), and name them as strings."
+        )
+
+
 def _reject_null_labels(frame: nw.DataFrame[Any], name: str, role: str) -> None:
     """Refuse a null in a column that will not be cast to float.
 
@@ -2958,13 +3232,26 @@ def _carrying_columns(
     return tuple(name for name in retained if name in carried)
 
 
+#: The most levels a non-numeric covariate may have and still be one-hot encoded.
+MAX_COVARIATE_LEVELS = 50
+
+
 def _encode_covariates(
-    frame: nw.DataFrame[Any], names: Sequence[str]
+    frame: nw.DataFrame[Any], names: Sequence[str], *, order: Literal["C", "F"] = "C"
 ) -> tuple[FloatArray, list[str], tuple[CategoricalEncoding, ...]]:
-    """Expand non-numeric covariate columns into 0/1 indicators."""
+    """Expand non-numeric covariate columns into 0/1 indicators.
+
+    The design is written into one array of the given memory ``order``: the numeric
+    columns first, then each boolean, constant or categorical column's block, in the order
+    of ``names``. Nothing larger than one column's indicators is held beside it.
+    :meth:`CausalData.from_frame` asks for Fortran order, the layout its covariates have
+    always had, so :func:`~cleverly.data.validate.check_covariates` can keep the array
+    instead of copying it; the other callers keep C order, which their learners read.
+    """
     numeric: list[str] = []
-    blocks: list[FloatArray] = []
-    out_names: list[str] = []
+    # Each non-numeric column's block: its kind, its generated names and, for a
+    # categorical, the sorted levels the codes are read against.
+    pending: list[tuple[str, str, list[str], np.ndarray | None]] = []
     encodings: list[CategoricalEncoding] = []
 
     schema = frame.schema
@@ -2981,8 +3268,7 @@ def _encode_covariates(
         # the thing actually being asked about, and not depending on narwhals' dtype
         # inference is the whole point of the cast in ``column_array``.
         if dtype == nw.Boolean:
-            blocks.append(column_array(frame, name).reshape(-1, 1))
-            out_names.append(name)
+            pending.append(("boolean", name, [name], None))
             encodings.append(
                 CategoricalEncoding(
                     column=name,
@@ -2993,29 +3279,102 @@ def _encode_covariates(
             )
             continue
         values = frame[name].to_numpy()
-        levels = tuple(np.unique(values).tolist())
-        if len(levels) < 2:
-            raise DataError(f"covariate {name!r} is constant")
-        if len(levels) > 50:
+        # Levels from a hash-based ``unique`` and codes from ``searchsorted``: one sort of
+        # the levels and one pass over the rows, where ``np.unique`` on the rows sorts
+        # every Python object and ``values == level`` scans the rows once per level (15 s
+        # against 2 s on ten such columns at a million rows, X147-F12).  The levels are
+        # still sorted, so names and the dropped level do not change.
+        try:
+            level_array = np.sort(np.asarray(frame[name].unique().to_numpy(), dtype=values.dtype))
+        except TypeError as error:
             raise DataError(
-                f"covariate {name!r} has {len(levels)} levels; encode it yourself "
-                "(target/frequency encoding) before handing it to CausalData"
+                f"covariate {name!r} holds values of more than one type (for example numbers "
+                "and strings, as a CSV column with a stray entry does), so its levels have no "
+                "order. Convert it to one type: a numeric dtype for a quantity, strings for "
+                "categories."
+            ) from error
+        levels = tuple(level_array.tolist())
+        if len(levels) < 2:
+            # Constant, as a constant numeric column is: one zero column that
+            # ``check_covariates`` drops with the same warning.
+            pending.append(("constant", name, [name], None))
+            continue
+        if len(levels) > MAX_COVARIATE_LEVELS:
+            raise DataError(
+                f"covariate {name!r} is not numeric, so it is read as categorical, and it has "
+                f"{len(levels)} levels (at most {MAX_COVARIATE_LEVELS} are one-hot encoded). If "
+                "it holds a quantity stored as text, objects or dates, convert it to a numeric "
+                "dtype. If it is a categorical with many levels, group its rare levels or "
+                "encode it yourself without reading the outcome."
             )
         dropped, kept = levels[0], levels[1:]
         generated = tuple(f"{name}__{level}" for level in kept)
-        indicators = np.column_stack([np.asarray(values == level, dtype=float) for level in kept])
-        blocks.append(indicators)
-        out_names.extend(generated)
+        pending.append(("categorical", name, list(generated), level_array))
         encodings.append(
             CategoricalEncoding(
                 column=name, levels=levels, dropped_level=dropped, generated=generated
             )
         )
 
-    if numeric:
-        blocks.insert(0, matrix_from_columns(frame, numeric))
-        out_names = numeric + out_names
-
-    if not blocks:
+    if not numeric and not pending:
         raise DataError("no usable covariate columns")
-    return np.hstack(blocks), out_names, tuple(encodings)
+    out_names = numeric + [generated for _, _, block, _ in pending for generated in block]
+    out = _allocate_design(frame.shape[0], len(out_names), order)
+    for j, name in enumerate(numeric):
+        out[:, j] = column_array(frame, name).reshape(-1)
+
+    collisions = sorted(name for name, count in Counter(out_names).items() if count > 1)
+    if collisions:
+        raise DataError(
+            f"covariate names {collisions} occur twice: a categorical column's indicators are "
+            "named <column>__<level>, and a covariate column already has that name. Rename "
+            "one of them so each design column has its own name."
+        )
+
+    j = len(numeric)
+    for kind, name, block, sorted_levels in pending:
+        if kind == "boolean":
+            out[:, j] = column_array(frame, name).reshape(-1)
+        elif kind == "constant":
+            out[:, j] = 0.0
+        else:
+            assert sorted_levels is not None
+            codes = np.searchsorted(sorted_levels, frame[name].to_numpy())
+            out[:, j : j + len(block)] = codes[:, None] == np.arange(1, len(block) + 1)
+        j += len(block)
+    return out, out_names, tuple(encodings)
+
+
+def _allocate_design(rows: int, columns: int, order: Literal["C", "F"]) -> FloatArray:
+    """The uninitialised design :func:`_encode_covariates` writes every cell of."""
+    return np.empty((rows, columns), dtype=float, order=order)
+
+
+def _same_level(level: Any, value: Any) -> bool:
+    """Whether a requested intermediate level names the column value ``value``.
+
+    Numbers (booleans included) compare by value, so ``1``, ``1.0`` and ``True`` name the
+    same value; anything else compares by equality with the value itself.
+    """
+    numbers = (bool, int, float, np.bool_, np.integer, np.floating)
+    if isinstance(level, numbers) and isinstance(value, numbers):
+        return bool(float(level) == float(value))
+    if isinstance(level, numbers) or isinstance(value, numbers):
+        return False
+    return bool(level == value)
+
+
+def _level_text(value: Any) -> str:
+    """Display text of one intermediate value: numbers in ``g`` format, else ``str``."""
+    if isinstance(value, (bool, np.bool_)):
+        return str(bool(value))
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        return f"{float(value):g}"
+    return str(value)
+
+
+def _level_repr(value: Any) -> str:
+    """An intermediate value as a message names it: numbers in ``g`` format, else quoted."""
+    if isinstance(value, (bool, np.bool_, int, float, np.integer, np.floating)):
+        return _level_text(value)
+    return repr(str(value))

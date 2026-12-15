@@ -25,6 +25,7 @@ from cleverly.interventions import Incremental, Static, Stochastic
 from cleverly.msm import MSMSet
 from cleverly.sensitivity import _simulated_confounding_fixed as fixed_replay
 from cleverly.sensitivity import simulated_confounding
+from tests.unit._cache_answers import cache_lookups, from_cache, same_answer
 from tests.unit._confounding_support import (
     Counter,
     with_estimator,
@@ -186,12 +187,17 @@ def test_policy_surface_cache_persistence_and_assessment(msm: bool) -> None:
         kwargs["estimand"] = _alias(result)
     surface = result.sensitivity.simulated_confounding(**kwargs)
     assert surface.estimand == _alias(result)
-    assert result.sensitivity.simulated_confounding(**kwargs) is surface
+    assert same_answer(
+        from_cache(result, lambda: result.sensitivity.simulated_confounding(**kwargs)), surface
+    )
     assert loads(dumps(result)).sensitivity.simulated_confounding(**kwargs) == surface
-    battery = result.assess(include_refits=True, arguments={"simulated_confounding": kwargs})
+    with cache_lookups(result) as seen:
+        battery = result.assess(include_refits=True, arguments={"simulated_confounding": kwargs})
+    # The battery reads the filed surface rather than drawing it again.
+    assert [hit for operation, hit in seen if "simulated_confounding" in operation] == [True]
     item = battery.sensitivity["simulated_confounding"]
     assert item.status is AssessmentStatus.COMPLETED
-    assert item._report is surface
+    assert same_answer(item._report, surface)
 
 
 def test_msm_surface_requires_unambiguous_coefficient() -> None:

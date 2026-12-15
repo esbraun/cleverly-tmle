@@ -33,6 +33,7 @@ from typing import Any, ParamSpec, TypeVar
 __all__ = [
     "FitWarning",
     "attach",
+    "collected",
     "merge",
     "muted",
     "recording",
@@ -107,6 +108,10 @@ _SUPPRESSED: ContextVar[tuple[type[Warning], ...]] = ContextVar(
 )
 
 
+#: The recorder of :func:`collected`, which every record reaches whatever recorder is nested
+#: inside it.
+_COLLECTOR: ContextVar[_Recorder | None] = ContextVar("cleverly_collected_warnings", default=None)
+
 #: Whether :func:`warn` records without showing, inside :func:`muted`.
 _MUTED: ContextVar[bool] = ContextVar("cleverly_muted_warnings", default=False)
 
@@ -139,9 +144,13 @@ def warn(
         version warning.
     """
     if record and not _is_suppressed(category):
+        made = FitWarning(category.__name__, str(message), category)
         recorder = _RECORDER.get()
         if recorder is not None:
-            recorder.add(FitWarning(category.__name__, str(message), category))
+            recorder.add(made)
+        collector = _COLLECTOR.get()
+        if collector is not None:
+            collector.add(made)
     if not _MUTED.get():
         warnings.warn(message, category, stacklevel=stacklevel + 1)
 
@@ -166,7 +175,28 @@ def recording() -> Iterator[list[FitWarning]]:
         _RECORDER.reset(token)
 
 
-def merge(records: Iterable[FitWarning]) -> None:
+@contextmanager
+def collected() -> Iterator[list[FitWarning]]:
+    """Collect every package warning raised in the block, nested fits' included.
+
+    A fit decorated with :func:`records_fit` keeps its warnings on its own result, which
+    :func:`recording` alone never sees. Work that runs fits and discards their results, such
+    as a refutation's refits, reads what they raised here.
+
+    Yields
+    ------
+    list of FitWarning
+        The records, filled as the block runs.
+    """
+    collector = _Recorder()
+    token = _COLLECTOR.set(collector)
+    try:
+        yield collector.records
+    finally:
+        _COLLECTOR.reset(token)
+
+
+def merge(records: Iterable[FitWarning], *, foreign: bool = False) -> None:
     """Add records made elsewhere, such as in a worker process, to the active recorder.
 
     A category the current block suppresses is dropped, as it would have been had the
@@ -176,14 +206,19 @@ def merge(records: Iterable[FitWarning]) -> None:
     ----------
     records : iterable of FitWarning
         The records.
+    foreign : bool
+        ``True`` for records a worker made outside this context, which no :func:`collected`
+        block saw, so they reach it here. A task run in this context reached it as it warned.
     """
     recorder = _RECORDER.get()
-    if recorder is None:
-        return
+    collector = _COLLECTOR.get() if foreign else None
     for record in records:
         if record.kind is not None and _is_suppressed(record.kind):
             continue
-        recorder.add(record)
+        if recorder is not None:
+            recorder.add(record)
+        if collector is not None:
+            collector.add(record)
 
 
 def run_recorded(func: Callable[..., T], *args: Any) -> tuple[T, tuple[FitWarning, ...]]:

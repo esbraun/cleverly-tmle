@@ -236,6 +236,21 @@ def separable_data_refusal(data: LongitudinalData) -> Refusal | None:
 _FIT_ITERATIONS = 100
 _FIT_CHANGE = 1e-9
 
+#: Cells of one row block, ``rows * T * L``.  The walk keeps only the factor logits at full
+#: size; the hazards, the survival and every covariate are formed one block of units at a time,
+#: so its peak does not grow with the number of targets.  Every per-unit quantity is a function
+#: of that unit's row alone, and every sum over units runs on a full-length array, so the result
+#: does not depend on the block size.
+_BLOCK_CELLS = 1 << 19
+
+
+def _blocks(shape: tuple[int, ...]) -> list[slice]:
+    """The row blocks of an ``(n, T, L, ...)`` array, each of about :data:`_BLOCK_CELLS`
+    cells of its first three axes."""
+    n, cells = shape[0], int(np.prod(shape[1:3], dtype=np.int64))
+    rows = max(1, _BLOCK_CELLS // max(1, cells))
+    return [slice(start, min(start + rows, n)) for start in range(0, n, rows)]
+
 
 @dataclass(frozen=True)
 class SeparableTarget:
@@ -458,21 +473,41 @@ class SeparableState:
 
     beta_d: FloatArray
     beta_y: FloatArray
-    lam_d: FloatArray = field(init=False, repr=False)
-    h_y: FloatArray = field(init=False, repr=False)
-    survival: FloatArray = field(init=False, repr=False)
     #: Per-state memo of the covariates for one inputs object (held under ``"inputs"`` and
     #: checked by identity), so the scores and the walk direction at one state compute
-    #: them once.
+    #: them once.  The walk fills it only on row blocks of a state.
     cache: dict[Any, Any] = field(init=False, repr=False, compare=False)
+    #: The hazards and the survival, formed on first read.
+    _derived: dict[str, FloatArray] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        lam_d = expit(np.asarray(self.beta_d, dtype=float))
-        h_y = expit(np.asarray(self.beta_y, dtype=float))
-        object.__setattr__(self, "lam_d", lam_d)
-        object.__setattr__(self, "h_y", h_y)
         object.__setattr__(self, "cache", {})
-        object.__setattr__(self, "survival", np.cumprod((1.0 - lam_d) * (1.0 - h_y), axis=1))
+        object.__setattr__(self, "_derived", {})
+
+    @property
+    def lam_d(self) -> FloatArray:
+        """``(n, T, L)`` :math:`\\lambda_D(k \\mid a, W)`."""
+        if "lam_d" not in self._derived:
+            self._derived["lam_d"] = expit(np.asarray(self.beta_d, dtype=float))
+        return self._derived["lam_d"]
+
+    @property
+    def h_y(self) -> FloatArray:
+        """``(n, T, L)`` :math:`h_Y(k \\mid a, W)`."""
+        if "h_y" not in self._derived:
+            self._derived["h_y"] = expit(np.asarray(self.beta_y, dtype=float))
+        return self._derived["h_y"]
+
+    @property
+    def survival(self) -> FloatArray:
+        """``(n, T, L)`` the factual survival through each node at every level."""
+        if "survival" not in self._derived:
+            self._derived["survival"] = np.cumprod((1.0 - self.lam_d) * (1.0 - self.h_y), axis=1)
+        return self._derived["survival"]
+
+    def block(self, rows: slice) -> SeparableState:
+        """The state of the units in ``rows``, sharing this state's logits."""
+        return SeparableState(self.beta_d[rows], self.beta_y[rows])
 
     @classmethod
     def from_hazards(
@@ -506,18 +541,25 @@ class SeparableState:
             The factors, with held cells at :math:`\\pm\\infty`.
         """
         lam = np.asarray(hazards, dtype=float)
-        lam_d = lam[..., first]
-        h_y = _per(lam[..., 1 - first], 1.0 - lam_d)
-        with np.errstate(divide="ignore"):
-            beta_d = np.clip(np.log(lam_d) - np.log1p(-lam_d), *bounds)
-            beta_y = np.clip(np.log(h_y) - np.log1p(-h_y), *bounds)
         empty_d, full_d, empty_y, full_y = (np.asarray(cell, dtype=bool)[None] for cell in held)
-        beta_d = np.where(empty_d, -np.inf, np.where(full_d, np.inf, beta_d))
-        beta_y = np.where(empty_y, -np.inf, np.where(full_y, np.inf, beta_y))
+        beta_d = np.empty(lam.shape[:3])
+        beta_y = np.empty(lam.shape[:3])
+        for rows in _blocks(lam.shape):
+            lam_d = lam[rows, ..., first]
+            h_y = _per(lam[rows, ..., 1 - first], 1.0 - lam_d)
+            with np.errstate(divide="ignore"):
+                part_d = np.clip(np.log(lam_d) - np.log1p(-lam_d), *bounds)
+                part_y = np.clip(np.log(h_y) - np.log1p(-h_y), *bounds)
+            beta_d[rows] = np.where(empty_d, -np.inf, np.where(full_d, np.inf, part_d))
+            beta_y[rows] = np.where(empty_y, -np.inf, np.where(full_y, np.inf, part_y))
         return cls(beta_d, beta_y)
 
     def moved(
-        self, delta_d: FloatArray, delta_y: FloatArray, bounds: tuple[float, float]
+        self,
+        delta_d: FloatArray,
+        delta_y: FloatArray,
+        bounds: tuple[float, float],
+        scale: float | None = None,
     ) -> SeparableState:
         """The state after adding each factor's increment, then clipping; held cells stay.
 
@@ -529,6 +571,8 @@ class SeparableState:
             ``(n, T, L)`` increment of :math:`\\beta_Y`.
         bounds : tuple of float
             The clip interval of every factor logit.
+        scale : float, optional
+            A step length each increment is multiplied by first, one row block at a time.
 
         Returns
         -------
@@ -537,7 +581,14 @@ class SeparableState:
         """
 
         def step(beta: FloatArray, delta: FloatArray) -> FloatArray:
-            return np.where(np.isinf(beta), beta, np.clip(beta + delta, *bounds))
+            beta = np.asarray(beta, dtype=float)
+            out = np.empty(beta.shape)
+            for rows in _blocks(beta.shape):
+                part = delta[rows] if scale is None else scale * delta[rows]
+                out[rows] = np.where(
+                    np.isinf(beta[rows]), beta[rows], np.clip(beta[rows] + part, *bounds)
+                )
+            return out
 
         return SeparableState(step(self.beta_d, delta_d), step(self.beta_y, delta_y))
 
@@ -620,6 +671,18 @@ class SeparableInputs:
         """``(n,)`` the unit index, for reading each unit's observed level."""
         return np.arange(self.n)
 
+    def block(self, rows: slice) -> SeparableInputs:
+        """The inputs of the units in ``rows``, as views."""
+        return SeparableInputs(
+            at_risk=self.at_risk[rows],
+            event_d=self.event_d[rows],
+            event_y=self.event_y[rows],
+            observed=self.observed[rows],
+            inverse=self.inverse[rows],
+            weights=self.weights[rows],
+            alpha=self.alpha,
+        )
+
     def rows_d(self) -> BoolArray:
         """``(n, T)`` the rows of the competing factor: at risk."""
         return self.at_risk
@@ -627,6 +690,16 @@ class SeparableInputs:
     def rows_y(self) -> BoolArray:
         """``(n, T)`` the rows of the event factor: at risk and free of the competing cause."""
         return self.at_risk & (self.event_d == 0.0)
+
+
+def _factual(state: SeparableState, level: int) -> FloatArray:
+    """``(n, T)`` the factual survival before each node at one level, :math:`S(k - 1 \\mid a)`.
+
+    The running product of one level's column is the same as that column of the running
+    product over every level, so it is formed alone.
+    """
+    survival = np.cumprod((1.0 - state.lam_d[:, :, level]) * (1.0 - state.h_y[:, :, level]), axis=1)
+    return np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
 
 
 def _level_block(
@@ -642,15 +715,14 @@ def _level_block(
     if key not in state.cache:
         a_d, a_y = levels
         survival, before, incidence = state.composed(levels)
-        factual = np.concatenate(
-            [np.ones_like(state.survival[:, :1]), state.survival[:, :-1]], axis=1
-        )  # (n, T, L): S(k - 1 | a)
         lam_d = state.lam_d
+        factual_d = _factual(state, a_d)  # (n, T): S(k - 1 | a_D)
+        factual_y = factual_d if a_y == a_d else _factual(state, a_y)
         weight_y = _per(
             before * (1.0 - lam_d[:, :, a_d]) * inputs.inverse[:, :, a_y],
-            factual[:, :, a_y] * (1.0 - lam_d[:, :, a_y]),
+            factual_y * (1.0 - lam_d[:, :, a_y]),
         )
-        weight_d = _per(before * inputs.inverse[:, :, a_d], factual[:, :, a_d])
+        weight_d = _per(before * inputs.inverse[:, :, a_d], factual_d)
         state.cache[key] = (survival, incidence, weight_y, weight_d)
     return state.cache[key]
 
@@ -695,28 +767,76 @@ def _residuals(state: SeparableState, inputs: SeparableInputs) -> tuple[FloatArr
 
 
 def _terms(
-    state: SeparableState, inputs: SeparableInputs, targets: Sequence[SeparableTarget]
+    state: SeparableState,
+    inputs: SeparableInputs,
+    targets: Sequence[SeparableTarget],
+    losses: tuple[FloatArray, FloatArray] | None = None,
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
     """``(2M, n)`` factor score terms, ``(2M,)`` scales and ``(M, n)`` plug-ins.
 
-    The factors of target ``m`` sit at rows ``2m`` (competing) and ``2m + 1`` (event).
+    The factors of target ``m`` sit at rows ``2m`` (competing) and ``2m + 1`` (event).  Given
+    two ``(n, T)`` buffers in ``losses``, the same pass fills each factor's log-likelihood
+    terms, which :func:`_summed_loss` reads as :func:`walk_loss`.
     """
-    residual_d, residual_y = _residuals(state, inputs)
-    rows_d, rows_y = inputs.rows_d(), inputs.rows_y()
-    weight = np.abs(inputs.weights)
     terms = np.zeros((2 * len(targets), inputs.n))
-    scale = np.zeros(2 * len(targets))
+    units = np.zeros((2 * len(targets), inputs.n))
     plug = np.zeros((len(targets), inputs.n))
-    for m, target in enumerate(targets):
-        h_d, h_y, plug[m] = _covariates(state, inputs, target)
-        a_d, a_y = target.levels
-        at_d = (inputs.observed == a_d)[:, None]
-        at_y = (inputs.observed == a_y)[:, None]
-        terms[2 * m] = np.where(at_d, h_d * residual_d, 0.0).sum(axis=1)
-        terms[2 * m + 1] = np.where(at_y, h_y * residual_y, 0.0).sum(axis=1)
-        scale[2 * m] = np.mean(weight * np.where(at_d & rows_d, np.abs(h_d), 0.0).sum(axis=1))
-        scale[2 * m + 1] = np.mean(weight * np.where(at_y & rows_y, np.abs(h_y), 0.0).sum(axis=1))
+    for rows in _blocks(state.beta_d.shape):
+        part, inputs_b = state.block(rows), inputs.block(rows)
+        residual_d, residual_y = _residuals(part, inputs_b)
+        rows_d, rows_y = inputs_b.rows_d(), inputs_b.rows_y()
+        weight = np.abs(inputs_b.weights)
+        if losses is not None:
+            losses[0][rows] = _loss_part(part, inputs_b, 0)
+            losses[1][rows] = _loss_part(part, inputs_b, 1)
+        for m, target in enumerate(targets):
+            h_d, h_y, plug[m, rows] = _covariates(part, inputs_b, target)
+            a_d, a_y = target.levels
+            at_d = (inputs_b.observed == a_d)[:, None]
+            at_y = (inputs_b.observed == a_y)[:, None]
+            terms[2 * m, rows] = np.where(at_d, h_d * residual_d, 0.0).sum(axis=1)
+            terms[2 * m + 1, rows] = np.where(at_y, h_y * residual_y, 0.0).sum(axis=1)
+            units[2 * m, rows] = weight * np.where(at_d & rows_d, np.abs(h_d), 0.0).sum(axis=1)
+            units[2 * m + 1, rows] = weight * np.where(at_y & rows_y, np.abs(h_y), 0.0).sum(axis=1)
+    scale = np.array([np.mean(row) for row in units]).reshape(2 * len(targets))
     return terms, scale, plug
+
+
+def _summed_loss(losses: tuple[FloatArray, FloatArray]) -> float:
+    """:func:`walk_loss` from the two filled buffers of :func:`_terms`."""
+    total = losses[0].sum()
+    total += losses[1].sum()
+    return -float(total)
+
+
+def _scored(
+    state: SeparableState,
+    inputs: SeparableInputs,
+    targets: Sequence[SeparableTarget],
+    losses: tuple[FloatArray, FloatArray],
+) -> tuple[FloatArray, FloatArray]:
+    """:func:`scores`, filling the loss buffers in the same pass."""
+    terms, scale, _ = _terms(state, inputs, targets, losses)
+    return np.asarray((terms * inputs.weights).mean(axis=-1), dtype=float), scale
+
+
+def _stepped(
+    state: SeparableState,
+    inputs: SeparableInputs,
+    targets: Sequence[SeparableTarget],
+    coefficients: FloatArray,
+    length: float,
+) -> SeparableState:
+    """``state`` moved ``length`` along :func:`separable_direction`, one row block at a time,
+    so the full increments are never held."""
+    beta_d = np.empty(np.shape(state.beta_d))
+    beta_y = np.empty(np.shape(state.beta_y))
+    for rows in _blocks(beta_d.shape):
+        part = state.block(rows)
+        delta_d, delta_y = separable_direction(part, inputs.block(rows), targets, coefficients)
+        moved = part.moved(delta_d, delta_y, inputs.bounds, scale=length)
+        beta_d[rows], beta_y[rows] = moved.beta_d, moved.beta_y
+    return SeparableState(beta_d, beta_y)
 
 
 def scores(
@@ -797,14 +917,31 @@ def separable_direction(
     tuple of FloatArray
         The increments of the two factor logits.
     """
-    delta_d = np.zeros_like(state.lam_d)
-    delta_y = np.zeros_like(state.h_y)
-    for m, target in enumerate(targets):
-        h_d, h_y, _ = _covariates(state, inputs, target)
-        a_d, a_y = target.levels
-        delta_d[:, :, a_d] += coefficients[2 * m] * h_d
-        delta_y[:, :, a_y] += coefficients[2 * m + 1] * h_y
+    delta_d = np.zeros(np.shape(state.beta_d))
+    delta_y = np.zeros(np.shape(state.beta_y))
+    for rows in _blocks(delta_d.shape):
+        part, inputs_b = state.block(rows), inputs.block(rows)
+        for m, target in enumerate(targets):
+            h_d, h_y, _ = _covariates(part, inputs_b, target)
+            a_d, a_y = target.levels
+            delta_d[rows, :, a_d] += coefficients[2 * m] * h_d
+            delta_y[rows, :, a_y] += coefficients[2 * m + 1] * h_y
     return delta_d, delta_y
+
+
+def _loss_part(state: SeparableState, inputs: SeparableInputs, factor: int) -> FloatArray:
+    """``(n, T)`` one factor's weighted log-likelihood terms on its rows, zero elsewhere."""
+    levels = inputs.observed
+    if factor == 0:
+        hazard = state.lam_d[inputs.rows, :, levels]
+        events, factor_rows = inputs.event_d, inputs.rows_d()
+    else:
+        hazard = state.h_y[inputs.rows, :, levels]
+        events, factor_rows = inputs.event_y, inputs.rows_y()
+    term = xlogy(events, hazard) + xlogy(1.0 - events, 1.0 - hazard)
+    weight = inputs.weights[:, None]
+    counted = (inputs.weights != 0.0)[:, None]
+    return np.asarray(np.where(factor_rows & counted, weight * term, 0.0), dtype=float)
 
 
 def walk_loss(state: SeparableState, inputs: SeparableInputs) -> float:
@@ -822,15 +959,14 @@ def walk_loss(state: SeparableState, inputs: SeparableInputs) -> float:
     float
         The loss.
     """
-    rows, levels = inputs.rows, inputs.observed
-    lam_d = state.lam_d[rows, :, levels]
-    h_y = state.h_y[rows, :, levels]
-    term_d = xlogy(inputs.event_d, lam_d) + xlogy(1.0 - inputs.event_d, 1.0 - lam_d)
-    term_y = xlogy(inputs.event_y, h_y) + xlogy(1.0 - inputs.event_y, 1.0 - h_y)
-    weight = inputs.weights[:, None]
-    counted = (inputs.weights != 0.0)[:, None]
-    total = np.where(inputs.rows_d() & counted, weight * term_d, 0.0).sum()
-    total += np.where(inputs.rows_y() & counted, weight * term_y, 0.0).sum()
+    # Each factor's (n, T) part is filled one row block at a time and summed whole, so the sum
+    # runs in the order of the unblocked loss.
+    part = np.empty(inputs.at_risk.shape)
+    total = np.float64(0.0)
+    for factor in (0, 1):
+        for rows in _blocks(np.shape(state.beta_d)):
+            part[rows] = _loss_part(state.block(rows), inputs.block(rows), factor)
+        total = part.sum() if factor == 0 else total + part.sum()
     return -float(total)
 
 
@@ -839,7 +975,6 @@ def _factor_fit(
     inputs: SeparableInputs,
     targets: Sequence[SeparableTarget],
     factor: int,
-    covariates: Sequence[tuple[FloatArray, FloatArray, FloatArray]],
 ) -> FloatArray:
     """The ``(n, T, L)`` increment of one factor's logits from its fluctuation fit at frozen
     covariates.
@@ -861,12 +996,14 @@ def _factor_fit(
     used = factor_rows & np.isfinite(offset) & (inputs.weights != 0.0)[:, None]
     offset = np.where(used, offset, 0.0)
     weight = np.where(used, inputs.weights[:, None], 0.0)
-    design = np.stack(
-        [
-            np.where((observed == target.levels[factor])[:, None], covariates[m][factor], 0.0)
-            for m, target in enumerate(targets)
-        ]
-    )  # (M, n, T)
+    blocks = _blocks(np.shape(beta))
+    design = np.zeros((len(targets), *inputs.at_risk.shape))  # (M, n, T)
+    for block in blocks:
+        part, inputs_b = state.block(block), inputs.block(block)
+        for m, target in enumerate(targets):
+            covariate = _covariates(part, inputs_b, target)[factor]
+            at = (inputs_b.observed == target.levels[factor])[:, None]
+            design[m, block] = np.where(at, covariate, 0.0)
     flat = design.reshape(len(targets), -1)
 
     def logits(coefficients: FloatArray) -> FloatArray:
@@ -902,9 +1039,12 @@ def _factor_fit(
         moved = np.abs(np.tensordot(step, design, axes=1))[used]
         if length == 1.0 and (moved.size == 0 or float(moved.max()) <= _FIT_CHANGE):
             break
-    delta = np.zeros_like(beta)
-    for m, target in enumerate(targets):
-        delta[:, :, target.levels[factor]] += coefficients[m] * covariates[m][factor]
+    delta = np.zeros(np.shape(beta))
+    for block in blocks:
+        part, inputs_b = state.block(block), inputs.block(block)
+        for m, target in enumerate(targets):
+            covariate = _covariates(part, inputs_b, target)[factor]
+            delta[block, :, target.levels[factor]] += coefficients[m] * covariate
     return delta
 
 
@@ -919,10 +1059,9 @@ def _iterative_direction(
     The two factors' fits are separate, because a coefficient of one factor does not move the
     other factor's likelihood.
     """
-    covariates = [_covariates(state, inputs, target) for target in targets]
     return (
-        _factor_fit(state, inputs, targets, 0, covariates),
-        _factor_fit(state, inputs, targets, 1, covariates),
+        _factor_fit(state, inputs, targets, 0),
+        _factor_fit(state, inputs, targets, 1),
     )
 
 
@@ -941,18 +1080,20 @@ def _jacobian_direction(
     down to ``rcond = 1e-10``; nearly collinear targets put the root along them.  It costs
     ``4M`` score evaluations, so the walk calls it only after the iterative TMLE stops short.
     """
-    covariates = [_covariates(state, inputs, target) for target in targets]
     directions: list[tuple[int, int]] = [
         (m, factor) for m in range(len(targets)) for factor in (0, 1)
     ]
 
     def increments(weights: FloatArray) -> tuple[FloatArray, FloatArray]:
-        delta_d = np.zeros_like(state.lam_d)
-        delta_y = np.zeros_like(state.h_y)
-        for weight, (m, factor) in zip(weights, directions, strict=True):
-            if weight != 0.0:
-                level = targets[m].levels[factor]
-                (delta_d if factor == 0 else delta_y)[:, :, level] += weight * covariates[m][factor]
+        delta_d = np.zeros(np.shape(state.beta_d))
+        delta_y = np.zeros(np.shape(state.beta_y))
+        for rows in _blocks(delta_d.shape):
+            part, inputs_b = state.block(rows), inputs.block(rows)
+            for weight, (m, factor) in zip(weights, directions, strict=True):
+                if weight != 0.0:
+                    level = targets[m].levels[factor]
+                    covariate = _covariates(part, inputs_b, targets[m])[factor]
+                    (delta_d if factor == 0 else delta_y)[rows, :, level] += weight * covariate
         return delta_d, delta_y
 
     jacobian = np.empty((score.size, len(directions)))
@@ -1000,17 +1141,20 @@ def _separated(
     if not (near_d.any() or near_y.any()):
         return False
     score, _ = scores(state, inputs, targets)
-    residual_d, residual_y = _residuals(state, inputs)
+    sums = np.zeros((score.size, inputs.n))
+    for block in _blocks(np.shape(state.beta_d)):
+        part, inputs_b = state.block(block), inputs.block(block)
+        residual_d, residual_y = _residuals(part, inputs_b)
+        for m, target in enumerate(targets):
+            h_d, h_y, _ = _covariates(part, inputs_b, target)
+            a_d, a_y = target.levels
+            at_d = (inputs_b.observed == a_d)[:, None] & near_d[block]
+            at_y = (inputs_b.observed == a_y)[:, None] & near_y[block]
+            sums[2 * m, block] = np.where(at_d, h_d * residual_d, 0.0).sum(axis=1)
+            sums[2 * m + 1, block] = np.where(at_y, h_y * residual_y, 0.0).sum(axis=1)
     pinned = np.zeros_like(score)
-    for m, target in enumerate(targets):
-        h_d, h_y, _ = _covariates(state, inputs, target)
-        a_d, a_y = target.levels
-        at_d = (observed == a_d)[:, None] & near_d
-        at_y = (observed == a_y)[:, None] & near_y
-        pinned[2 * m] = np.mean(inputs.weights * np.where(at_d, h_d * residual_d, 0.0).sum(axis=1))
-        pinned[2 * m + 1] = np.mean(
-            inputs.weights * np.where(at_y, h_y * residual_y, 0.0).sum(axis=1)
-        )
+    for k in range(score.size):
+        pinned[k] = np.mean(inputs.weights * sums[k])
     total = float(np.sqrt(np.sum(score**2 / sigma)))
     heading_part = float(np.sqrt(np.sum(pinned**2 / sigma)))
     return heading_part >= _BOUND_SHARE * total
@@ -1058,35 +1202,42 @@ def walk_separable(
     """
     bounds = inputs.bounds
     state = initial
-    levels, _ = influence(state, inputs, targets)
-    terms, _, _ = _terms(state, inputs, targets)
+    del initial
+    # One pass gives the initial levels, Sigma and scores: influence and scores read the same
+    # terms, scales and plug-ins.
+    losses_buffer = (np.empty(inputs.at_risk.shape), np.empty(inputs.at_risk.shape))
+    terms, scale, plug = _terms(state, inputs, targets, losses_buffer)
+    levels = np.asarray(np.average(plug, axis=1, weights=inputs.weights), dtype=float)
+    del plug
     weighted = terms * inputs.weights
     centred = weighted - weighted.mean(axis=1, keepdims=True)
     sigma = np.maximum(np.mean(centred**2, axis=1), SIGMA_FLOOR)
-    score, scale = scores(state, inputs, targets)
+    score = np.asarray(weighted.mean(axis=-1), dtype=float)
+    del terms, weighted, centred
     first = score.copy()
     norm = float(np.sqrt(np.sum(score**2 / sigma)))
     trace = [relative_score(score, scale)]
     norms = [norm]
-    losses = [walk_loss(state, inputs)]
+    losses = [_summed_loss(losses_buffer)]
     dx = float(step_size)
     steps = 0
     while trace[-1] > tol and steps < max_steps and norm > 0.0:
         coefficients = score / sigma / norm
-        delta_d, delta_y = separable_direction(state, inputs, targets, coefficients)
-        candidate = state.moved(dx * delta_d, dx * delta_y, bounds)
-        candidate_score, candidate_scale = scores(candidate, inputs, targets)
+        candidate = _stepped(state, inputs, targets, coefficients, dx)
+        candidate_score, candidate_scale = _scored(candidate, inputs, targets, losses_buffer)
         candidate_norm = float(np.sqrt(np.sum(candidate_score**2 / sigma)))
         if candidate_norm > norm:
+            del candidate
             dx *= 0.5
             if dx < _MIN_STEP:
                 break
             continue
         state, score, scale, norm = candidate, candidate_score, candidate_scale, candidate_norm
+        del candidate
         steps += 1
         trace.append(relative_score(score, scale))
         norms.append(norm)
-        losses.append(walk_loss(state, inputs))
+        losses.append(_summed_loss(losses_buffer))
         if steps >= _STALL and trace[-1] > 0.5 * trace[-1 - _STALL]:
             break
     # The fallbacks, each from the best state so far: the classical iterative TMLE, then Newton
@@ -1102,7 +1253,7 @@ def walk_separable(
         ("iterative", _iterative_direction, _ITERATIVE_STEPS),
         ("jacobian", _jacobian_direction, _JACOBIAN_STEPS),
     )
-    for name, direction, cap in fallbacks:
+    for name, fallback_direction, cap in fallbacks:
         if best[0] <= tol or spent >= max_steps or best[4] <= 0.0:
             break
         if fallback and _separated(best[1], inputs, targets, sigma):
@@ -1113,16 +1264,17 @@ def walk_separable(
         del trace[steps + 1 :], norms[steps + 1 :], losses[steps + 1 :]
         mark, since, taken = best[0], 0, 0
         while best[0] > tol and spent < max_steps and since < _PATIENCE and taken < cap:
-            delta_d, delta_y = direction(state, inputs, targets, score)
+            delta_d, delta_y = fallback_direction(state, inputs, targets, score)
             state = state.moved(delta_d, delta_y, bounds)
-            score, scale = scores(state, inputs, targets)
+            del delta_d, delta_y
+            score, scale = _scored(state, inputs, targets, losses_buffer)
             norm = float(np.sqrt(np.sum(score**2 / sigma)))
             steps += 1
             spent += 1
             taken += 1
             trace.append(relative_score(score, scale))
             norms.append(norm)
-            losses.append(walk_loss(state, inputs))
+            losses.append(_summed_loss(losses_buffer))
             if trace[-1] < best[0]:
                 best, best_steps, phase = (trace[-1], state, score, scale, norm), steps, name
             if trace[-1] < _PROGRESS * mark:
@@ -1320,27 +1472,39 @@ def target_separable(
         for j, cause in ((first, causes[first]), (second, causes[second])):
             role = FACTORS[0] if j == first else FACTORS[1]
             targets.extend(SeparableTarget(label, levels, role, cause, t) for t in kept)
-    start = SeparableState.from_hazards(hazards, first, inputs.bounds, held)
-    state, record = walk_separable(start, inputs, targets, step_size=step_size, tol=tol)
+    state, record = walk_separable(
+        SeparableState.from_hazards(hazards, first, inputs.bounds, held),
+        inputs,
+        targets,
+        step_size=step_size,
+        tol=tol,
+    )
     levels_out, curves = influence(state, inputs, targets)
     by_label = {label: spec for label, _, spec in regimens}
     out: dict[tuple[str, str | None, int], RegimenFit] = {}
-    factual = np.concatenate([np.ones_like(state.survival[:, :1]), state.survival[:, :-1]], axis=1)
     # The clever weight reads only the level pair and the final state, so the targets of one
     # pair (both roles, every horizon) share one read-only base and keep views of it.
     bases: dict[tuple[int, int], FloatArray] = {}
     for m, target in enumerate(targets):
         if target.levels not in bases:
             a_d, a_y = target.levels
-            _, before, _ = state.composed(target.levels)
-            reads = (observed == a_d) | (observed == a_y)
-            weight = _per(
-                before * inputs.inverse[inputs.rows, :, observed],
-                factual[inputs.rows, :, observed],
-            )
-            bases[target.levels] = frozen(
-                np.where(at_risk & reads[:, None] & (before > 0.0), weight, 0.0)
-            )
+            base = np.empty(at_risk.shape)
+            for rows in _blocks(np.shape(state.beta_d)):
+                part, inputs_b = state.block(rows), inputs.block(rows)
+                _, before, _ = part.composed(target.levels)
+                factual = np.concatenate(
+                    [np.ones_like(part.survival[:, :1]), part.survival[:, :-1]], axis=1
+                )
+                at = inputs_b.observed
+                reads = (at == a_d) | (at == a_y)
+                weight = _per(
+                    before * inputs_b.inverse[inputs_b.rows, :, at],
+                    factual[inputs_b.rows, :, at],
+                )
+                base[rows] = np.where(
+                    inputs_b.at_risk & reads[:, None] & (before > 0.0), weight, 0.0
+                )
+            bases[target.levels] = frozen(base)
         clever = bases[target.levels][:, : target.horizon]
         spec = by_label[target.label]
         regimen = spec.regimen if isinstance(spec, Plan) else spec
@@ -1359,6 +1523,9 @@ def target_separable(
             hazard=record,
             hazard_clever=clever,
             hazard_constant_nodes=_constant_nodes(held, target),
+            # The assignment above is the observed arm, so the at-risk positivity check
+            # reads each level's static arm instead: ``(a,)`` or ``(a_D, a_Y)``.
+            at_risk_levels=tuple(dict.fromkeys(target.levels)),
         )
     return out
 

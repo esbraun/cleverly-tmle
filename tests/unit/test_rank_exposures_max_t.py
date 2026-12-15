@@ -11,6 +11,7 @@ where every component changes the answer.
 from __future__ import annotations
 
 import importlib
+import itertools
 import warnings
 from dataclasses import replace
 from typing import Any
@@ -34,6 +35,7 @@ from cleverly.exposure_ranking import (
     AdjustmentKey,
     ExposureRankingResult,
     _bh_adjust,
+    _canonical_key,
     _max_t_statistics,
     _null_draws,
     _row_correlation,
@@ -42,6 +44,7 @@ from cleverly.exposure_ranking import (
 )
 from cleverly.inference import make_estimate
 from cleverly.inference.cluster import influence_covariance
+from tests.conftest import uncorrected_variance
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 
 # ------------------------------------------------------------------ the procedure
@@ -305,14 +308,17 @@ class TestTheRun:
     def test_the_adjusted_p_values_follow_the_procedure(
         self, ranked: ExposureRankingResult
     ) -> None:
-        # The draws are made in the order the rows were fitted: candidate by candidate, each
-        # candidate's parameters in its fit's order.
-        fitted = [
-            (candidate, name)
-            for candidate in ranked.facts.candidates
-            for name in ranked.fits[candidate].estimates
-            if name.startswith("ate")
-        ]
+        # The draws are made in the sorted order of the row labels (digit runs as numbers), so
+        # that the order of ``candidates=`` moves no adjusted p-value.
+        fitted = sorted(
+            (
+                (candidate, name)
+                for candidate in ranked.facts.candidates
+                for name in ranked.fits[candidate].estimates
+                if name.startswith("ate")
+            ),
+            key=lambda row: _canonical_key(f"{row[0]}: {row[1]}"),
+        )
         by_row = {(entry.candidate, entry.parameter): entry for entry in ranked}
         estimates = [by_row[row].estimate for row in fitted]
         pvalues = np.array([estimate.pvalue for estimate in estimates])
@@ -366,6 +372,48 @@ class TestTheRun:
         np.testing.assert_allclose([e.adjusted_pvalue for e in mutated], sidak, atol=0.01)
         assert mutated[0].adjusted_pvalue - shipped[0].adjusted_pvalue > 0.02
 
+    def test_the_canonical_order_reads_digit_runs_as_numbers(self) -> None:
+        labels = ["Z: ate[2.0 vs 0.0]", "X10: ate", "X01: ate", "X2: ate", "X1: ate"]
+        assert sorted(labels, key=_canonical_key) == [
+            "X01: ate",
+            "X1: ate",
+            "X2: ate",
+            "X10: ate",
+            "Z: ate[2.0 vs 0.0]",
+        ]
+
+    def test_the_candidate_order_moves_no_adjusted_p_value(
+        self, ranked: ExposureRankingResult, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every order of the candidates gives the same adjusted p-values. The control draws
+        in the order the rows were fitted, which hands the same normal vectors to other rows
+        under a permutation, and must fail the comparison."""
+
+        def adjusted(result: ExposureRankingResult) -> dict[tuple[str, str], float]:
+            return {(e.candidate, e.parameter): e.adjusted_pvalue for e in result}
+
+        reference = adjusted(ranked)
+        orders = list(itertools.permutations(("X1", "X2", "Z")))
+        for order in orders:
+            moved = adjusted(_run(candidates=order))
+            assert moved.keys() == reference.keys()
+            np.testing.assert_allclose(
+                [moved[row] for row in reference], list(reference.values()), rtol=0, atol=1e-12
+            )
+        module = importlib.import_module("cleverly.exposure_ranking")
+        monkeypatch.setattr(
+            module,
+            "_canonical_step_down",
+            lambda labels, pvalues, correlation, draws, seed: _step_down(
+                _max_t_statistics(pvalues), pvalues, _null_draws(correlation, draws, seed)
+            ),
+        )
+        mutated = [adjusted(_run(candidates=order)) for order in orders]
+        spread = max(
+            abs(one[row] - other[row]) for one in mutated for other in mutated for row in reference
+        )
+        assert spread > 1e-3
+
     def test_keep_fits_false_gives_the_same_adjustment(self, ranked: ExposureRankingResult) -> None:
         dropped = _run(keep_fits=False)
         assert [e.adjusted_pvalue for e in dropped] == [e.adjusted_pvalue for e in ranked]
@@ -385,14 +433,15 @@ class TestTheRun:
 
     def test_fixed_weight_curves_carry_their_weights(self) -> None:
         """The joint covariance reads each weighted curve unweighted, so each curve must
-        already carry its weights: its centred variance is the estimate's variance."""
+        already carry its weights: its centred variance is the estimate's variance before
+        the arm leverage multiplier (X151-F5)."""
         frame = _frame()
         frame["wt"] = np.random.default_rng(3).uniform(0.5, 2.0, len(frame))
         result = _run(frame, weights="wt")
         for entry in result:
             curve = entry.estimate.influence_curve[:, None]
             assert influence_covariance(curve)[0, 0] == pytest.approx(
-                entry.estimate.variance, rel=1e-2
+                uncorrected_variance(entry.estimate), rel=1e-2
             )
         assert result.adjustment_support.label == "experimental"
         assert "weights=" in result.adjustment_support.reason
@@ -450,6 +499,21 @@ class TestTheRefusals:
         with pytest.raises(TypeError, match="multiplier_seed must be an integer"):
             call(_frame(), outcome="Y", candidates=["X1"], covariates=["W"], multiplier_seed=True)
 
+    @pytest.mark.parametrize("adjustment", ["max_t", "bh"])
+    def test_a_negative_seed_before_any_fit(self, call: Any, adjustment: str) -> None:
+        """numpy reads the seed only after the last fit; the check must come first."""
+        with pytest.raises(ValueError, match="multiplier_seed must be a non-negative integer"):
+            call(
+                _frame(),
+                outcome="Y",
+                candidates=["X1", "X2"],
+                covariates=["W"],
+                estimator=_estimator(**never_fit_learners()),
+                adjustment=adjustment,
+                multiplier_seed=-1,
+            )
+        assert NeverFit.calls == 0
+
     def test_estimated_weights(self, call: Any) -> None:
         frame = _frame()
         frame["wt"] = 1.0 + frame["W"] ** 2
@@ -469,7 +533,9 @@ class TestTheRefusals:
         assert NeverFit.calls == 0
 
     def test_fewer_than_forty_clusters(self, call: Any) -> None:
-        with pytest.raises(CapabilityError, match="39 clusters, fewer than 40") as raised:
+        with pytest.raises(
+            CapabilityError, match=r"39\.0 effective clusters of 39, fewer than 40"
+        ) as raised:
             call(
                 _frame(clusters=39),
                 outcome="Y",
@@ -506,7 +572,8 @@ class TestTheRefusalsAfterTheFits:
 
         80 clusters of 15 share a cluster-level confounder, so the rows' curves correlate
         within a cluster. The correlation must be the cluster-sum one, whose diagonal is each
-        estimate's own variance; the row correlation differs from it by more than 0.2.
+        estimate's own variance before the arm leverage multiplier (X151-F5), which leaves the
+        correlation unchanged; the row correlation differs from it by more than 0.2.
         """
         rng = np.random.default_rng(0)
         clusters, size = 80, 15
@@ -522,7 +589,7 @@ class TestTheRefusalsAfterTheFits:
         entries = list(result)
         curves = np.column_stack([entry.estimate.influence_curve for entry in entries])
         clustered = influence_covariance(curves, cluster)
-        variances = np.array([entry.estimate.variance for entry in entries])
+        variances = np.array([uncorrected_variance(entry.estimate) for entry in entries])
         np.testing.assert_allclose(np.diag(clustered), variances, rtol=1e-8)
         scale = np.sqrt(np.diag(clustered))
         np.testing.assert_allclose(

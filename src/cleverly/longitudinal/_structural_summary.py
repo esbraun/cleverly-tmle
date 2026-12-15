@@ -36,7 +36,7 @@ from .._summary._estimates import estimates_table, plain_support_reason
 from .._summary._learners import is_parametric, learner_name
 from .._summary._render import decimals_for
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
-from ..inference.cluster import fewest_clusters
+from ..inference.cluster import clusters_text
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
 from ._summary import _covariates, _time_points, estimates_repr, population_facts
 from .structural import band_family
@@ -200,7 +200,10 @@ def _header(result: StructuralNestedMeanResult) -> tuple[list[tuple[str, str]], 
         (vocabulary.TIME_POINTS, _time_points(result)),  # type: ignore[arg-type]
         (
             vocabulary.OUT_OF_FOLD,
-            "no" if config.n_folds <= 1 else f"{config.n_folds} folds",
+            "no"
+            if config.n_folds <= 1
+            else f"{config.n_folds} folds"
+            + (f", median of {config.repeats} splits" if config.repeats > 1 else ""),
         ),
         (vocabulary.OUTCOME_MODEL, outcome),
         (vocabulary.TREATMENT_MODEL, learner_name(learners["treatment"])),
@@ -240,7 +243,13 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
     data = result.data
     diagnostics = result.structural_diagnostics
     lines: list[str] = []
-    if config.n_folds > 1:
+    if config.n_folds > 1 and config.repeats > 1:
+        replaced = sum(repeat.redraws for repeat in result.repeats)
+        lines.append(
+            f"Folds: {config.n_folds}, in each of {config.repeats} splits combined by the "
+            "median rule" + (f"; {replaced} drawn split(s) replaced." if replaced else ".")
+        )
+    elif config.n_folds > 1:
         lines.append(f"Folds: {config.n_folds}.")
     lines.append(
         vocabulary.STRUCTURAL_FAMILY.format(
@@ -276,7 +285,7 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
     if t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
-                clusters=fewest_clusters(
+                clusters=clusters_text(
                     data.cluster, weights=data.weights if data.is_weighted else None
                 ),
                 stratum="",

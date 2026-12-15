@@ -117,6 +117,12 @@ def _is_continuous(data: Any) -> bool:
     return isinstance(data, ContinuousSurvivalData)
 
 
+def _sources(data: Any, names: Any) -> tuple[str, ...]:
+    """``names``, with a text or category covariate's indicators read as the column itself."""
+    reader = getattr(data, "source_names", None)
+    return tuple(names) if reader is None else reader(names)
+
+
 def _continuous_header(design: Any, data: Any) -> tuple[list[tuple[str, str]], int]:
     left: list[tuple[str, str]] = [
         (vocabulary.DESIGN, vocabulary.CONTINUOUS_DESIGN),
@@ -265,7 +271,7 @@ def _longitudinal_header(design: Any, data: Any) -> tuple[list[tuple[str, str]],
         (vocabulary.OUTCOME, outcome),
         (vocabulary.TREATMENT, listed(treatment)),
     ]
-    baseline = tuple(data.baseline_names)
+    baseline = _sources(data, data.baseline_names)
     if baseline:
         left.append((vocabulary.BASELINE, listed(baseline)))
     censoring = (
@@ -350,10 +356,10 @@ def study_roles(study: CausalStudy) -> list[tuple[str, tuple[str, ...]]]:
         roles: list[tuple[str, tuple[str, ...]]] = [
             ("outcome", tuple(getattr(data, "event_names", ()) or ()) or (data.outcome_name,)),
             ("treatment", tuple(data.treatment_names)),
-            ("baseline", tuple(data.baseline_names)),
+            ("baseline", _sources(data, data.baseline_names)),
         ]
         for node, names in zip(data.treatment_names, data.time_varying_names, strict=False):
-            roles.append((f"measured before {node}", tuple(names)))
+            roles.append((f"measured before {node}", _sources(data, names)))
         roles.append(("censoring", tuple(getattr(data, "censoring_names", ()) or ())))
         roles.append(("clusters", _named(getattr(data, "cluster_name", None))))
         roles.append(("weights", _named(getattr(data, "weights_name", None))))
@@ -656,7 +662,7 @@ def question_text(effect: IdentifiedEffect) -> str:
             A=treatment,
             Y=functional.outcome,
             Z=functional.intermediate_name or "the held variable",
-            z=f"{functional.intermediate:g}",
+            z=functional.intermediate_text,
         )
     phrase = vocabulary.QUESTION_PHRASES.get(functional.target)
     if functional.longitudinal or functional.axis != "arm" or phrase is None:
@@ -690,7 +696,9 @@ def methods_table(records: Sequence[MethodAvailability], *, fits: bool = True) -
         if fits:
             fits_text = "no" if not record.available else "yes"
             if record.available and record.only is not None:
-                fits_text = f"only with {record.only}"
+                # The setting can run to fifty characters, which would push the table past
+                # the summary width; the note under the table names it.
+                fits_text = vocabulary.METHOD_FITS_WITH_SETTING
             cells.append(Cell(record.available, fits_text))
         cells.append(Cell(plain, plain))
         rows.append(tuple(cells))
@@ -770,7 +778,7 @@ def _question_header(effect: IdentifiedEffect) -> tuple[list[tuple[str, str]], i
     if data is not None and not _is_longitudinal(data):
         adjustment = covariate_sources(data)
     elif data is not None:
-        adjustment = tuple(data.baseline_names)
+        adjustment = _sources(data, data.baseline_names)
     if functional.longitudinal:
         if adjustment:
             left.append((vocabulary.BASELINE, listed(adjustment)))
@@ -890,6 +898,9 @@ def question_summary(effect: IdentifiedEffect, detail: Detail) -> Summary:
                 ),
             )
         )
+    # The short table lists names only, so a method whose default settings refuse this
+    # question says here which setting it needs (X150-F7).
+    notes.extend(_setting_notes(fitting))
     tables.append(methods_table(fitting or records, fits=not fitting))
     return Summary.build(
         title=vocabulary.QUESTION_TITLE.format(name=effect.estimand.name),
@@ -917,6 +928,24 @@ def question_repr(effect: IdentifiedEffect) -> str:
     )
 
 
+def _setting_notes(records: Sequence[MethodAvailability]) -> list[Note]:
+    """One note per setting that methods fitting this question need, naming the methods."""
+    needs: dict[str, list[str]] = {}
+    for record in records:
+        if record.available and record.only is not None:
+            needs.setdefault(record.only, []).append(record.name)
+    if not needs:
+        return []
+    # One note, a sentence per setting: a summary's note codes are unique.
+    text = " ".join(
+        vocabulary.NOTE_TEXTS["methods_need"].format(
+            methods=listed(names), fit="fits" if len(names) == 1 else "fit", setting=setting
+        )
+        for setting, names in needs.items()
+    )
+    return [note("methods_need", text)]
+
+
 def methods_summary(
     records: Sequence[MethodAvailability], question: str | None, detail: Detail
 ) -> Summary:
@@ -942,7 +971,7 @@ def methods_summary(
         header.append((vocabulary.QUESTION, question))
     split = len(header)
     header.append((vocabulary.METHODS_FIT, methods_fact(records)))
-    notes = []
+    notes = _setting_notes(records)
     if not any(record.available for record in records):
         notes.append(note("no_method", vocabulary.NOTE_TEXTS["no_method"]))
     return Summary.build(
@@ -1140,12 +1169,11 @@ def _simulation_notes(result: StudyResult) -> list[Note]:
     summaries = list(result.summaries.values())
     notes: list[Note] = []
     if result.n_failed:
+        # ``n_replicates`` counts the draws that succeeded; ``n_declared`` adds the failed.
         notes.append(
             note(
                 "failed_replications",
-                texts["failed_replications"].format(
-                    count=result.n_failed, total=result.n_replicates
-                ),
+                texts["failed_replications"].format(count=result.n_failed, total=result.n_declared),
             )
         )
     if result._diagnostic:
@@ -1374,6 +1402,13 @@ def _why_lines(plan: PlannedFits) -> tuple[str, ...]:
     return tuple(f"{', '.join(names)}: {why}" for why, names in roles.items())
 
 
+def _count_range(low: int, high: int) -> str:
+    """``low to high``, or the one count when they agree."""
+    if low == high:
+        return count_text(low)
+    return vocabulary.PLANNED_RANGE.format(low=count_text(low), high=count_text(high))
+
+
 def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
     """The summary of the learner fits an ``estimate`` call would make.
 
@@ -1400,6 +1435,18 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         ),
         (vocabulary.PLANNED_FOLDS, vocabulary.PLANNED_FOLDS_TEXT[plan.folds]),
     ]
+    cost_notes: tuple[str, ...] = ()
+    if plan.default_core_hours is not None or plan.unpriced_members:
+        from ..learners._cost import cost_lines
+
+        cpu, _, cost_notes = cost_lines(plan, None)
+        header.append((vocabulary.PLANNED_COST, cpu))
+    if plan.serial_core_hours is not None:
+        from ..learners._cost import serial_lines
+
+        serial_cpu, serial_notes = serial_lines(plan)
+        header.append((vocabulary.PLANNED_SERIAL, serial_cpu))
+        cost_notes = (*cost_notes, *serial_notes)
     rows = []
     for row in plan.rows:
         exact = row.bound == "exact"
@@ -1434,7 +1481,42 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
             title=vocabulary.PLANNED_CANDIDATES_TITLE,
         ),
     ]
+    if plan.search_work:
+        search_rows: list[tuple[Cell, Cell]] = []
+        for work in plan.search_work:
+            search = work.name
+            search_rows.append(
+                (
+                    Cell(search, vocabulary.PLANNED_SEARCH_PAIRS.format(search=search)),
+                    Cell(work.pairs, count_text(work.pairs)),
+                )
+            )
+            search_rows.append(
+                (
+                    Cell(search, vocabulary.PLANNED_SEARCH_SOLVES.format(search=search)),
+                    Cell(work.solves, _count_range(*work.solves)),
+                )
+            )
+            search_rows.extend(
+                (
+                    Cell(
+                        name,
+                        vocabulary.PLANNED_SEARCH_FITS.format(search=search, mechanism=name),
+                    ),
+                    Cell((low, high), _count_range(low, high)),
+                )
+                for name, low, high in work.mechanism_fits
+            )
+        tables.append(
+            SummaryTable(
+                vocabulary.PLANNED_SEARCH_COLUMNS,
+                tuple(search_rows),
+                title=vocabulary.PLANNED_SEARCH_TITLE,
+            )
+        )
     sections = []
+    if cost_notes:
+        sections.append(SummarySection(vocabulary.SECTION_PLANNED_COST, cost_notes))
     if detail == "full":
         sections.append(
             SummarySection(

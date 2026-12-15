@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LogisticRegression
@@ -61,7 +62,7 @@ def _replication(replicate: int, frame: Any) -> list[dict[str, Any]]:
             frame,
             censoring="estimated",
             treatment_learner=NoMechanismFit(),
-            censoring_learner=LogisticRegression(penalty=None, max_iter=10_000),
+            censoring_learner=LogisticRegression(C=np.inf, max_iter=10_000),
         ),
     }
     return [
