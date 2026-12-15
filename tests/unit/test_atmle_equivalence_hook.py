@@ -329,3 +329,45 @@ def test_a_second_copy_of_the_module_does_not_nest_the_hook(
     kinds = [call["kind"] for call in calls]
     assert kinds.count("dictionary") == 3 and kinds.count("selection") == 6
     assert len(seen) == len(calls) == 9
+
+
+def test_the_shards_partition_the_keys_by_replicate() -> None:
+    keys = [(scenario, replicate, 100) for replicate in range(10) for scenario in ("a", "b")]
+    shards = [[key for key in keys if hook.in_shard(key, i, 3)] for i in (1, 2, 3)]
+    assert sorted(key for shard in shards for key in shard) == sorted(keys)
+    assert all({key[0] for key in shard} == {"a", "b"} for shard in shards)
+    assert hook.parse_shard("2/3") == (2, 3)
+    for text in ("0/3", "4/3", "x"):
+        with pytest.raises(SystemExit, match="refused"):
+            hook.parse_shard(text)
+
+
+def test_the_summary_joins_every_shards_records(tmp_path: Path) -> None:
+    # Two machines can give their workers the same pid, so each shard keeps its own directory.
+    for name, key in (("one", [0]), ("two", [1])):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "7.jsonl").write_text(_line(key, True, 1) + "\n")
+    summary = hook.summarize([tmp_path / "one", tmp_path / "two"], expected=2)
+    assert summary["complete"] and summary["match"]
+
+
+def test_the_row_comparison_names_gaps_and_missing_keys() -> None:
+    import pandas as pd
+
+    committed = pd.DataFrame(
+        {
+            "scenario": ["a", "a", "b"],
+            "replicate": [0, 1, 0],
+            "estimate": [1.0, 2.0, 3.0],
+            "std_error": [0.1, 0.2, 0.3],
+            "ci_lower": [0.8, 1.6, 2.4],
+            "ci_upper": [1.2, 2.4, 3.6],
+        }
+    )
+    same = hook.compare_rows(committed.iloc[:2].copy(), committed)
+    assert same["identical"] and same["only_in_committed"] == 1 and same["joined"] == 2
+    moved = committed.copy()
+    moved.loc[1, "estimate"] = 2.0 * (1 + 1e-9)
+    report = hook.compare_rows(moved, committed)
+    assert not report["identical"]
+    assert report["largest_relative_gap"]["estimate"] == pytest.approx(1e-9, rel=1e-3)

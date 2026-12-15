@@ -9,7 +9,15 @@ call of ``select_working_model`` and ``WorkingDictionary.fit`` is also computed 
 candidate's result, or raises the candidate's error, and records one comparison per call, so
 the study's values are the candidate's; its timing columns include the reference's seconds.
 Records are JSON lines in ``DIR``, one file per worker process, one line per replicate.
-``python -m tests.canonical.atmle_equivalence summarize {trial,selective} DIR`` reads them back.
+``python -m tests.canonical.atmle_equivalence summarize {trial,selective} DIR [DIR ...]`` reads
+them back, from one directory or from every shard's.
+
+``python -m tests.canonical.atmle_equivalence shard {trial,selective} --record DIR --shard i/k
+--output OUT --jobs J`` fits only the primary replicates whose replicate number is ``i - 1``
+modulo ``k``, with the hook, so ``k`` machines share a study's records. It runs no declared run,
+properties or controls, writes nothing into the repository, and resumes from its checkpoints
+when run again. ``compare COMMITTED ROWS...`` diffs the shards' replicate rows against a
+committed ``replicates.parquet``.
 
 The workers are loky processes, so the hook travels with the replicate function: the study's
 ``_primary`` is replaced by :class:`HookedPrimary`, which pickles by reference to this module
@@ -486,8 +494,150 @@ def _run(study: str, record_dir: Path, arguments: list[str]) -> None:
     runpy.run_path(str(script), run_name="__main__")
 
 
+def parse_shard(text: str) -> tuple[int, int]:
+    """``"i/k"`` as ``(i, k)``, with ``1 <= i <= k``."""
+    try:
+        index, count = (int(part) for part in text.split("/"))
+    except ValueError:
+        raise SystemExit(f"refused: --shard takes i/k, not {text!r}") from None
+    if not 1 <= index <= count:
+        raise SystemExit(f"refused: --shard {text}: need 1 <= i <= k")
+    return index, count
+
+
+def in_shard(key: Any, index: int, count: int) -> bool:
+    """Whether the key ``(scenario, replicate, n)`` belongs to shard ``index`` of ``count``.
+
+    By replicate, so every shard holds every scenario's share and the shards cost alike.
+    """
+    return int(key[1]) % count == index - 1
+
+
+def _shard(study: str, record_dir: Path, shard: str, output: Path, jobs: int) -> None:
+    """Fit shard ``i/k`` of the study's declared primary replicates with the hook installed.
+
+    Only the primary loop runs: the hook records nothing in the study's other phases. Each
+    replicate is checkpointed under ``output/checkpoints``, so the same command resumes after a
+    stop; a reused replicate keeps the record line it wrote when it was fitted. ``output``
+    receives ``rows.parquet`` (the shard's replicate rows), ``failures.csv`` when a fit failed,
+    and ``shard.json`` (the shard, commit, stack and timings).
+    """
+    import subprocess
+
+    from tests.diagnostics.rm18_shared import _installed_digest
+    from tests.studies import adaptive_tmle_trial
+    from tests.studies.evidence import replication
+
+    index, count = parse_shard(shard)
+    unset = [name for name in THREADS if os.environ.get(name) != "1"]
+    if unset:
+        raise SystemExit(f"refused: set {', '.join(unset)} to 1, as the declared run does")
+    module = _study_module(study)
+    record_dir, output = record_dir.resolve(), output.resolve()
+    record_dir.mkdir(parents=True, exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
+    os.environ[ENVIRONMENT] = str(record_dir)
+    if not hasattr(adaptive_tmle_trial, "_unhooked_primary"):
+        adaptive_tmle_trial._unhooked_primary = adaptive_tmle_trial._primary  # type: ignore[attr-defined]
+    adaptive_tmle_trial._primary = HookedPrimary()
+    shipped = replication.fit_primary
+    kept: dict[str, int] = {}
+
+    def sharded(keys: Any, *args: Any, **kwargs: Any) -> Any:
+        mine = [key for key in keys if in_shard(key, index, count)]
+        kept["keys"] = len(mine)
+        return shipped(mine, *args, **kwargs)
+
+    replication.fit_primary = sharded
+    started = time.time()
+    try:
+        with replication.checkpoints(output / "checkpoints"):
+            phase = module.draw_and_fit(
+                replicates=int(module.STUDY.replicates), n=int(module.STUDY.n), n_jobs=jobs
+            )
+    finally:
+        replication.fit_primary = shipped
+    phase.rows.to_parquet(output / "rows.parquet", index=False)
+    if phase.failures is not None and len(phase.failures):
+        phase.failures.to_csv(output / "failures.csv", index=False)
+    digest, distributions = _installed_digest()
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+    ).stdout.strip()
+    note = {
+        "study": study,
+        "shard": [index, count],
+        "keys": kept.get("keys"),
+        "rows": len(phase.rows),
+        "failures": 0 if phase.failures is None else len(phase.failures),
+        "commit": commit,
+        "installed_distributions": [digest, distributions],
+        "jobs": jobs,
+        "wall_seconds": round(time.time() - started, 1),
+        "modules": module_hashes(),
+    }
+    (output / "shard.json").write_text(json.dumps(note, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps(note))
+
+
+#: The thread variables a declared run requires to be 1.
+THREADS = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
+
+
+def _study_module(study: str) -> Any:
+    if study == "trial":
+        from tests.studies import adaptive_tmle_trial as module
+    else:
+        from tests.studies import adaptive_tmle_selective as module  # type: ignore[no-redef]
+    return module
+
+
+def compare_rows(rows: Any, committed: Any) -> dict[str, Any]:
+    """The shards' replicate rows against a committed ``replicates.parquet``, by key.
+
+    End-to-end evidence beside the per-call rule: the largest relative gap in each inference
+    column, and the keys missing on either side.
+    """
+    columns = ["estimate", "std_error", "ci_lower", "ci_upper"]
+    key = ["scenario", "replicate"]
+    joined = rows.merge(committed, on=key, how="outer", suffixes=("", "_committed"), indicator=True)
+    both = joined[joined["_merge"] == "both"]
+    gaps: dict[str, float | None] = {}
+    absolute: dict[str, float | None] = {}
+    for column in columns:
+        left = both[column].to_numpy(dtype=float)
+        right = both[f"{column}_committed"].to_numpy(dtype=float)
+        scale = np.maximum(np.abs(right), 1e-300)
+        gaps[column] = float(np.max(np.abs(left - right) / scale)) if len(both) else None
+        absolute[column] = float(np.max(np.abs(left - right))) if len(both) else None
+    return {
+        "rows": len(rows),
+        "committed": len(committed),
+        "joined": len(both),
+        "only_in_rows": int((joined["_merge"] == "left_only").sum()),
+        "only_in_committed": int((joined["_merge"] == "right_only").sum()),
+        "largest_relative_gap": gaps,
+        "largest_absolute_gap": absolute,
+        "identical": all(
+            np.array_equal(
+                both[column].to_numpy(dtype=float),
+                both[f"{column}_committed"].to_numpy(dtype=float),
+            )
+            for column in columns
+        ),
+    }
+
+
 def records(
-    directory: Path, conflicts: list[Any] | None = None, broken: list[str] | None = None
+    directory: Path | list[Path],
+    conflicts: list[Any] | None = None,
+    broken: list[str] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Each replicate's latest record (a replicate rerun after a restart is written again).
 
@@ -495,8 +645,10 @@ def records(
     line that does not decode (one being written, or cut short by a crash) is skipped and its
     file named in ``broken``; its replicate then counts as missing unless written again.
     """
+    directories = [directory] if isinstance(directory, Path) else list(directory)
+    paths = [path for each in directories for path in sorted(each.glob("*.jsonl"))]
     latest: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for path in sorted(directory.glob("*.jsonl")):
+    for path in paths:
         for text in path.read_text(encoding="utf-8", errors="replace").splitlines():
             if not text.strip():
                 continue
@@ -517,14 +669,11 @@ def records(
 
 def expected_replicates(study: str) -> int:
     """The declared run's replicates: the study's replicates times its scenarios."""
-    if study == "trial":
-        from tests.studies import adaptive_tmle_trial as module
-    else:
-        from tests.studies import adaptive_tmle_selective as module  # type: ignore[no-redef]
+    module = _study_module(study)
     return int(module.STUDY.replicates) * len(module.STUDY.scenarios)
 
 
-def summarize(directory: Path, expected: int | None = None) -> dict[str, Any]:
+def summarize(directory: Path | list[Path], expected: int | None = None) -> dict[str, Any]:
     """The run's verdict: ``match`` needs every expected replicate recorded and matching."""
     conflicts: list[Any] = []
     broken: list[str] = []
@@ -585,23 +734,46 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--record", type=Path, required=True)
     summary = commands.add_parser("summarize")
     summary.add_argument("study", choices=sorted(STUDIES))
-    summary.add_argument("directory", type=Path)
+    summary.add_argument("directory", type=Path, nargs="+", help="record directories")
     summary.add_argument(
         "--expected", type=int, default=None, help="replicates expected (default: declared run)"
     )
     summary.add_argument("--output", type=Path, default=None, help="write UTF-8 JSON here")
+    shard = commands.add_parser("shard")
+    shard.add_argument("study", choices=sorted(STUDIES))
+    shard.add_argument("--record", type=Path, required=True)
+    shard.add_argument("--shard", required=True, help="i/k: shard i of k, by replicate")
+    shard.add_argument("--output", type=Path, required=True)
+    shard.add_argument("--jobs", type=int, required=True)
+    compare = commands.add_parser("compare")
+    compare.add_argument("committed", type=Path, help="a committed replicates.parquet")
+    compare.add_argument("rows", type=Path, nargs="+", help="the shards' rows.parquet files")
+    compare.add_argument("--output", type=Path, default=None, help="write UTF-8 JSON here")
     known, rest = parser.parse_known_args(argv)
     if known.command == "run":
         _run(known.study, known.record, rest)
         return
     if rest:
         parser.error(f"unrecognized arguments: {rest}")
+    if known.command == "shard":
+        _shard(known.study, known.record, known.shard, known.output, known.jobs)
+        return
+    if known.command == "compare":
+        import pandas as pd
+
+        rows = pd.concat([pd.read_parquet(path) for path in known.rows], ignore_index=True)
+        _emit(compare_rows(rows, pd.read_parquet(known.committed)), known.output)
+        return
     expected = expected_replicates(known.study) if known.expected is None else known.expected
-    text = json.dumps(summarize(known.directory, expected), indent=1)
-    if known.output is None:
+    _emit(summarize(known.directory, expected), known.output)
+
+
+def _emit(value: dict[str, Any], output: Path | None) -> None:
+    text = json.dumps(value, indent=1)
+    if output is None:
         print(text)
     else:
-        known.output.write_text(text + "\n", encoding="utf-8")
+        output.write_text(text + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
