@@ -43,7 +43,7 @@ from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
 from cleverly.datasets import make_longitudinal, make_point_survival
 from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.interventions import Incremental
-from cleverly.learners import SuperLearner
+from cleverly.learners import GLM, SuperLearner
 from cleverly.longitudinal import (
     IPSI,
     LTMLE,
@@ -1143,6 +1143,231 @@ def test_only_the_default_library_on_the_binned_route_takes_the_allowance(
     assert counts.adaptive_density is adaptive
 
 
+# ------------------------------------------------------------------ GLM density allowance
+# X166-F8 (plans ``rows/X166/fixes/F8/plan.md``): the records are in
+# ``tests/diagnostics/x106_j2d_memory/glm/`` and :func:`generate.glm_allowance_cells` reads them.
+
+_GLM_CELLS = generate.glm_allowance_cells()
+
+
+def _glm_readings(cells: list[dict[str, Any]]) -> list[tuple[float, float, dict[str, Any]]]:
+    """Each GLM cell's margined reading and its floor."""
+    out = []
+    for cell in cells:
+        floor = (
+            _memory_guard.MARGIN
+            if cell["kind"] == "traced"
+            else _memory_guard.LEARNER_RESIDENT_FLOOR
+        )
+        out.append((generate.allowance_reading(cell), floor, cell))
+    return out
+
+
+def _glm_one_worker_traced(readings: list[tuple[float, float, dict[str, Any]]]) -> float:
+    return max(
+        reading
+        for reading, _, cell in readings
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1
+    )
+
+
+def test_the_glm_records_hold_every_declared_set() -> None:
+    sets = {(cell["set"], cell["kind"]) for cell in _GLM_CELLS}
+    assert sets == {(s, k) for s in ("base", "check", "final") for k in ("traced", "rss")}
+    assert len(_GLM_CELLS) == 83
+    assert sum(cell["set"] == "final" for cell in _GLM_CELLS) == 4
+    assert {cell["counts"].estimator for cell in _GLM_CELLS} == {"LTMLE", "SDR"}
+    assert all(cell["counts"].glm_density for cell in _GLM_CELLS)
+    assert not any(cell["counts"].adaptive_density for cell in _GLM_CELLS)
+
+
+def test_every_glm_cell_shows_the_failure_without_the_term() -> None:
+    # The witness of X166-F8: with the term off, the one-worker cells read under their floor.
+    for cell in _GLM_CELLS:
+        if cell["counts"].jobs > 1:
+            continue
+        bare = replace(cell["counts"], glm_density=False)
+        floor = (
+            _memory_guard.MARGIN
+            if cell["kind"] == "traced"
+            else _memory_guard.LEARNER_RESIDENT_FLOOR
+        )
+        assert _memory_guard.predicted_bytes(bare) / cell["value"] < floor, cell["source"]
+
+
+def test_the_shipped_glm_constants_are_the_rounded_up_linear_program() -> None:
+    fitted = generate.glm_allowance_fit()
+    assert set(fitted) == set(_memory_guard.GLM_FIXED) == set(_memory_guard.GLM_ALLOWANCE)
+    for estimator, (fixed, slope) in fitted.items():
+        assert fixed <= _memory_guard.GLM_FIXED[estimator] <= fixed + 1e4
+        assert slope <= _memory_guard.GLM_ALLOWANCE[estimator] <= slope + 0.01
+
+
+@pytest.mark.parametrize("which", ["base", "check", "final"])
+def test_every_glm_cell_reads_its_floors_and_the_stated_bound(which: str) -> None:
+    for reading, floor, cell in _glm_readings([c for c in _GLM_CELLS if c["set"] == which]):
+        assert reading >= floor * (1 - 1e-9), cell["source"]
+        if cell["kind"] == "traced" and cell["counts"].jobs == 1:
+            assert reading <= _memory_guard.GLM_FACTOR, cell["source"]
+
+
+def test_the_glm_bound_is_the_largest_reading_rounded_up_to_a_quarter() -> None:
+    largest = _glm_one_worker_traced(_glm_readings(_GLM_CELLS))
+    assert math.ceil(largest * 4) / 4 == _memory_guard.GLM_FACTOR
+    # The refusal states the larger of the two bounds.
+    counts = _fixed(family="ltmle_continuous", estimator="LTMLE", jobs=1, folds=3, bins=40)
+    glm = replace(counts, glm_density=True)
+    assert _memory_guard._factor(glm) == max(_memory_guard.FACTOR, _memory_guard.GLM_FACTOR)
+
+
+def test_the_glm_range_is_the_box_of_its_fitted_cells() -> None:
+    fitted = [c["counts"] for c in _GLM_CELLS if c["set"] != "final"]
+    for name, (low, high) in _memory_guard.GLM_RANGE.items():
+        values = [_memory_guard.RANGE_FIELDS[name](counts) for counts in fitted]
+        if name == "width":
+            # The 50-column check cell lies outside the family's own fitted width.
+            values = [
+                v for v in values if v <= _memory_guard.FITTED["ltmle_continuous"]["width"][1]
+            ]
+        assert (low, high) == (min(values), max(values)), name
+    assert max(c.jobs for c in fitted) == _memory_guard.GLM_MAX_JOBS
+
+
+def _glm_constants(counts: FitCounts) -> tuple[float, float]:
+    return (
+        _memory_guard.GLM_FIXED[counts.estimator],
+        _memory_guard.GLM_ALLOWANCE[counts.estimator],
+    )
+
+
+@pytest.mark.parametrize("drop", ["allowance", "width"])
+def test_mutation_a_dropped_glm_term_part_fails_a_floor(
+    monkeypatch: pytest.MonkeyPatch, drop: str
+) -> None:
+    # Without the slope, or without the design width (the P 12 and P 14 cells), a cell reads
+    # below its floor.  The program puts nothing on the fixed part, so there is none to drop.
+    def bytes_of(counts: FitCounts) -> float:
+        fixed, slope = _glm_constants(counts)
+        if drop == "allowance":
+            return fixed
+        rows = _memory_guard.training_rows(counts)
+        return fixed + slope * rows * counts.bins * (counts.bins + 1)
+
+    monkeypatch.setattr(_memory_guard, "learner_bytes", bytes_of)
+    readings = _glm_readings(_GLM_CELLS)
+    assert min(reading / floor for reading, floor, _ in readings) < 0.98
+
+
+@pytest.mark.parametrize("mutation", ["units", "nodes", "repeats"])
+def test_mutation_a_glm_over_count_breaks_the_stated_bound(
+    monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    def bytes_of(counts: FitCounts) -> float:
+        fixed, slope = _glm_constants(counts)
+        design = _design(counts)
+        if mutation == "units":
+            design *= counts.n / _memory_guard.training_rows(counts)
+        if mutation == "nodes":
+            design *= counts.n_times
+        total = fixed + slope * design
+        return total * 3 if mutation == "repeats" else total
+
+    monkeypatch.setattr(_memory_guard, "learner_bytes", bytes_of)
+    assert _glm_one_worker_traced(_glm_readings(_GLM_CELLS)) > _memory_guard.GLM_FACTOR
+
+
+def test_the_glm_term_counts_training_rows_and_design_columns() -> None:
+    counts = _continuous("ltmle_continuous", 5_000, 2, 2, 3, width=5, bins=40, panel_bytes=290_000)
+    glm = replace(counts, glm_density=True)
+    fixed, slope = _glm_constants(glm)
+    assert _memory_guard.learner_bytes(glm) == pytest.approx(
+        fixed + slope * (5_000 * 2 / 3) * 40 * (40 + 5 + 1)
+    )
+    assert _memory_guard.predict(replace(glm, jobs=2)).learner == pytest.approx(
+        3 * _memory_guard.learner_bytes(glm)
+    )
+    assert _memory_guard.outside_range(glm) is None
+    clause = _memory_guard.outside_range(replace(glm, n=50_000))
+    assert clause is not None and "50,000 units with a GLM density learner" in clause
+    assert "n_jobs 8" in str(_memory_guard.outside_range(replace(glm, jobs=8)))
+
+
+@pytest.mark.parametrize("est", ["mtp", "sdr_mtp"])
+@pytest.mark.parametrize(
+    ("learner", "glm", "unmeasured"),
+    [
+        (GLM(), True, ""),
+        (LogisticRegression(max_iter=1000), False, ""),
+        (None, False, ""),
+        (GLM(interactions=2), False, "a GLM with interactions=2"),
+        (
+            SuperLearner([GLM()], task="classification"),
+            False,
+            "a SuperLearner whose library holds a GLM",
+        ),
+    ],
+    ids=["glm", "logistic", "default", "interactions", "stack"],
+)
+def test_only_a_main_terms_glm_on_the_binned_route_takes_the_glm_term(
+    est: str, learner: Any, glm: bool, unmeasured: str
+) -> None:
+    counts = _route_counts(est, overrides={"treatment_learner": learner})
+    assert counts.glm_density is glm
+    assert counts.unmeasured_density == unmeasured
+    assert not (counts.glm_density and counts.adaptive_density)
+    if unmeasured:
+        assert f"{unmeasured} as the density learner" in str(_memory_guard.outside_range(counts))
+
+
+def test_a_pipeline_ending_in_a_glm_is_named_unmeasured() -> None:
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    pipeline = make_pipeline(StandardScaler(), GLM())
+    assert _memory_guard.density_glm(pipeline) == "a Pipeline ending in a GLM"
+    assert _memory_guard.density_glm(GLM()) == "glm"
+    assert _memory_guard.density_glm(LogisticRegression()) == ""
+
+
+def test_the_reference_quotes_the_glm_readings() -> None:
+    # The "Memory" section's GLM paragraph quotes these ranges; a refit that moves one fails.
+    text = " ".join(
+        (Path(__file__).parents[2] / "docs/technical-reference/longitudinal-tmle.md")
+        .read_text()
+        .split()
+    )
+    readings = _glm_readings(_GLM_CELLS)
+
+    def span(values: list[float]) -> str:
+        return f"{min(values):.2f} to {max(values):.2f}"
+
+    fitted = [(r, c) for r, _, c in readings if c["set"] != "final" and c["counts"].jobs == 1]
+    traced = [r for r, c in fitted if c["kind"] == "traced"]
+    resident = [r for r, _, c in readings if c["set"] != "final" and c["kind"] == "rss"]
+    final = [r for r, _, c in readings if c["set"] == "final" and c["kind"] == "traced"]
+    bare = [
+        _memory_guard.predicted_bytes(replace(c["counts"], glm_density=False)) / c["value"]
+        for c in _GLM_CELLS
+        if c["counts"].jobs == 1
+    ]
+    for phrase in (
+        f"reads {span(traced)} times the traced peak at one worker",
+        f"{span(resident)} times the resident rise",
+        f"final cells read {span(final)} traced",
+        f"prediction read {span(bare)} times the peak",
+        f"{_memory_guard.GLM_ALLOWANCE['LTMLE']} bytes for `LTMLE` and "
+        f"{_memory_guard.GLM_ALLOWANCE['SDR']} for `SDR`",
+    ):
+        assert phrase in text, phrase
+
+
+def test_a_glm_on_the_classifier_route_takes_no_glm_term() -> None:
+    counts = _route_counts(
+        "mtp", overrides={"treatment_learner": GLM(), "ratio": "classifier"}, B=0
+    )
+    assert (counts.glm_density, counts.unmeasured_density) == (False, "")
+
+
 def test_a_bin_design_lost_on_cloning_keeps_the_binned_family() -> None:
     # The density step may receive a clone of the learner, which drops an instance attribute;
     # the guard then counts the binned route, which over-counts.
@@ -1836,7 +2061,7 @@ def test_the_preview_refuses_as_the_fit_does_and_notes_the_same_prediction(
     plan = make(**_learners())._planned_fits(data, **roles)
     note = next(text for text in plan.notes if "memory guard" in text)
     assert f"({predicted:,} bytes)" in note
-    assert "calibrated with GLM, logistic and linear learners" in note
+    assert "calibrated with logistic and linear learners and a GLM outcome" in note
     assert "worker count" in note
     with pytest.raises(LongitudinalMemoryError) as previewed:
         make(**_learners(), max_memory_bytes=predicted - 1)._planned_fits(data, **roles)

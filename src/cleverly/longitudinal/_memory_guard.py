@@ -163,12 +163,14 @@ LEARNER_RANGE: dict[str, tuple[int, int]] = {
 #: by the same linear program on the GLM base and check cells of
 #: ``tests/diagnostics/x106_j2d_memory/glm/``; ``tests/unit/test_longitudinal_memory_guard.py``
 #: refits and pins them.
+#: The program puts no weight on a fixed part: ``GLM`` holds no native state of its own.
 GLM_FIXED: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
-GLM_ALLOWANCE: dict[str, float] = {"LTMLE": 0.0, "SDR": 0.0}
+GLM_ALLOWANCE: dict[str, float] = {"LTMLE": 16.71, "SDR": 16.13}
 
 #: How far the margined prediction may exceed the traced peak at one worker with a ``GLM``
-#: density learner: the largest reading over its measured cells, rounded up to a quarter.
-GLM_FACTOR = 3.5
+#: density learner: the largest reading over its measured cells (1.80), rounded up to a quarter.
+#: It is under :data:`FACTOR`, which the refusal then states.
+GLM_FACTOR = 2.0
 
 #: The bounds over which the ``GLM`` allowance was measured, by :data:`RANGE_FIELDS` name; a
 #: ``GLM`` binned fit outside them is an extrapolation (:func:`outside_range`).
@@ -178,7 +180,7 @@ GLM_RANGE: dict[str, tuple[int, int]] = {
     "plans": (2, 2),
     "folds": (1, 3),
     "width": (5, 17),
-    "bins": (31, 250),
+    "bins": (31, 140),
     "repeats": (1, 1),
     "bootstrap": (0, 0),
 }

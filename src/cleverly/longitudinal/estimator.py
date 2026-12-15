@@ -11840,8 +11840,9 @@ class LTMLE(_SequentialEstimator):
         the budget.  With ``None`` it reads the memory available when the fit starts
         (:func:`~cleverly.utils.memory.available_memory`), and checks nothing where the
         platform does not report it, as on macOS.  The prediction counts the arrays the
-        estimator holds, calibrated with GLM, logistic and linear learners, plus an allowance
-        for the default learner library as treatment learner on the binned density route.
+        estimator holds, calibrated with logistic and linear learners and a GLM outcome, plus an
+        allowance for the default learner library or a ``GLM`` as treatment learner on the
+        binned density route.
         Other learners' own memory is not counted, so a fit with heavier learners can pass the
         check and still run out of memory.  Outside the calibrated ranges, which the "Memory"
         section of ``docs/technical-reference/longitudinal-tmle.md`` lists, the prediction is
@@ -12167,12 +12168,12 @@ class SDR(_SequentialEstimator):
         :class:`~cleverly.exceptions.MethodConfigurationError`, when the prediction exceeds
         the budget.  ``None`` reads the memory available when the fit starts and checks
         nothing where the platform does not report it.  The prediction counts the arrays the
-        estimator holds, calibrated with GLM, logistic and linear learners, plus an allowance
-        for the default learner library as treatment learner on the binned density route;
-        other learners' own memory is not counted.  Outside the calibrated ranges, which the
-        "Memory" section of ``docs/technical-reference/longitudinal-tmle.md`` lists, it is an
-        extrapolation.  The hazard path limit that :class:`LTMLE` also applies does not arise
-        here.
+        estimator holds, calibrated with logistic and linear learners and a GLM outcome, plus
+        an allowance for the default learner library or a ``GLM`` as treatment learner on the
+        binned density route; other learners' own memory is not counted.  Outside the
+        calibrated ranges, which the "Memory" section of
+        ``docs/technical-reference/longitudinal-tmle.md`` lists, it is an extrapolation.  The
+        hazard path limit that :class:`LTMLE` also applies does not arise here.
     restricted_horizons : sequence of float, default=()
         Restriction times :math:`\tau`, as for :class:`LTMLE`.  Each adds every regimen's
         restricted means and their differences, read from the SDR risks at the grid times
