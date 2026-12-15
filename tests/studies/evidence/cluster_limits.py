@@ -524,13 +524,14 @@ def _unequal40(clusters: int, seeds: Sequence[int], full_draw: Callable[[int], A
 
 
 def _g05_cross_fitted() -> Imbalance:
-    """G05.cross_fitted: ``clustered_inference`` and ``simultaneous_coverage``.
+    """G05.cross_fitted: the ``clustered_inference`` and ``simultaneous_coverage`` cells at equal40.
 
-    ``clustered-cross-fitted-ltmle``, 100 clusters per draw. ``clustered_inference``: 6,000
-    replicates each of the end-of-study law at ``equal40`` (the static and dynamic pairs),
-    of ``unequal40`` (sizes uniform on 10 to 70) and of the survival law at ``equal40``;
-    ``simultaneous_coverage``: 2,400 replicates at ``equal40``. Equal draws are read at
-    replicate 0.
+    ``clustered-cross-fitted-ltmle``, 100 clusters of 40 per draw: the end-of-study law's static
+    and dynamic pairs and the survival law (6,000 replicates each), and the band cell (2,400
+    replicates), read at replicate 0. The row licenses the band and the dynamic contrast, which
+    only equal40 cells measured, so the gated ``cluster_robust_unequal`` cell (``unequal40``,
+    sizes 10 to 70, the static Wald interval alone) does not widen it: a widening cell must gate
+    every kind and target the row licenses (X182-F13 plan, Limits).
     """
     from tests.studies import clustered_crossfit_ltmle as study
     from tests.studies import clustered_crossfit_ltmle_properties as properties
@@ -545,11 +546,6 @@ def _g05_cross_fitted() -> Imbalance:
         for kind in ("end_of_study", "survival")
     ]
     parts.append(_equal(properties._draw_band((0, 1))[0]["id"], clusters, size))
-    seeds = [
-        properties._seed(properties.CLUSTERED, "unequal", r)
-        for r in range(properties.CLUSTERED_REPLICATES)
-    ]
-    parts.append(_unequal40(clusters, seeds, lambda seed: properties.draw_kind("unequal", seed)[0]))
     return _largest(parts)
 
 

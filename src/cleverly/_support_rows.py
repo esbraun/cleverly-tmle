@@ -3353,7 +3353,7 @@ CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
         "AI.points_clustered": (2.06, 2.06),
         "T49.clustered": (1.0, 1.0),
         "T-case-control.design-ii": (1.0, 6.66),
-        "G05.cross_fitted": (2.11, 2.11),
+        "G05.cross_fitted": (1.0, 1.0),
         "G05.in_sample": (1.0, 1.0),
         "G07": (2.76, 2.76),
         "G16": (1.0, 1.0),
