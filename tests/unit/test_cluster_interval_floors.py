@@ -32,6 +32,7 @@ from cleverly._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
 )
+from cleverly._support_rows import CLUSTER_COUNTS
 from cleverly.datasets import make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.longitudinal import LTMLE, SDR
@@ -420,6 +421,14 @@ class TestTheSupportKeyReadsTheFamily:
                 result = TMLE(**settings).fit(frame, outcome="Y", treatment="A", id="cluster")
             return str(result.single().estimates["ate"].support.label)
 
+        # T11's cells drew no fewer than 10 clusters, so at 6 the row's own count keeps the fit
+        # off it (X182-F14). A lowered floor stands for a study that measured the row at 6
+        # clusters, which would lower that count too: read the fit at the row's count, so the
+        # floor alone decides.
+        assert label() == "experimental"
+        monkeypatch.setattr(
+            support_module, "_cluster_count", lambda _: CLUSTER_COUNTS["T11.in_sample"]
+        )
         assert label() == "supported"
         monkeypatch.setattr(support_module, "floor_family", lambda _: None)
         assert label() == "experimental"
