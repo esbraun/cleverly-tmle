@@ -194,13 +194,16 @@ class TestTheWitnesses:
         support = _tmle_fit((10,) * 200, cross_fit=True)
         assert support.label == "experimental"
 
-    def test_at_the_limit_the_row_holds_and_past_it_it_does_not(self) -> None:
-        # T10.unweighted measured up to 2.05: 20 rows over a mean of 10.05 is 1.99; 22 is 2.19.
-        within = (20,) + (10,) * 199
-        assert _support._half_up(cluster_imbalance(np.repeat(np.arange(200), within))[0]) <= 2.05
-        assert _tmle_fit(within, cross_fit=True).row == "T10.unweighted"
-        past = (22,) + (10,) * 199
-        assert _support._half_up(cluster_imbalance(np.repeat(np.arange(200), past))[0]) > 2.05
+    def test_at_the_limit_the_row_holds_and_one_step_past_it_does_not(self) -> None:
+        # T10.unweighted measured up to 2.05. One cluster of 19 beside 76 of 8 and 123 of 10
+        # reads 2.0463, which rounds to 2.05; one of 21 beside 23 of 11 and 176 of 10 reads
+        # 2.0649, which rounds to 2.06.
+        at = (19,) + (8,) * 76 + (10,) * 123
+        past = (21,) + (11,) * 23 + (10,) * 176
+        for sizes, rounded in ((at, 2.05), (past, 2.06)):
+            labels = np.repeat(np.arange(200), sizes)
+            assert _support._half_up(cluster_imbalance(labels)[0]) == rounded
+        assert _tmle_fit(at, cross_fit=True).row == "T10.unweighted"
         assert _tmle_fit(past, cross_fit=True).label == "experimental"
 
     def test_a_weight_imbalance_past_the_row_reads_experimental(self) -> None:
@@ -218,3 +221,24 @@ class TestTheWitnesses:
         heavy = _tmle_fit(sizes, cross_fit=True, weights=heavier)
         assert (fine.label, fine.row) == ("supported", "T10.cluster_average")
         assert heavy.label == "experimental"
+
+
+@pytest.mark.parametrize("row_id", ["G42.clustered", "G26.clusters_200", "G05.cross_fitted"])
+def test_a_longitudinal_or_structural_fit_past_its_limit_leaves_the_row(
+    row_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The case of the row reads it; the same fit read as more unequal than the row's limit
+    # (``longitudinal_key`` and ``structural_key`` hold the option too) reads no row, with the
+    # cluster sizes named.
+    from tests.studies.support_cases import CASES, classification
+
+    case = next(case for case in CASES if case.row == row_id)
+    assert classification(case).row is not None
+    assert classification(case).row.id == row_id
+    limit = CLUSTER_LIMITS[row_id]
+    past = (round(limit[0] + 0.5, 2), round(limit[1] + 0.5, 2))
+    monkeypatch.setattr(_support, "_cluster_imbalance", lambda data: past)
+    moved = classification(case)
+    assert moved.row is None
+    assert moved.nearest is not None and moved.nearest[0] == row_id
+    assert moved.nearest[1] == ("options",)

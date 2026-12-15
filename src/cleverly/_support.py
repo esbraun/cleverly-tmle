@@ -1053,9 +1053,9 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
         row_rows, row_weight = theirs[CLUSTER_SIZE]
         sentences.append(
             f"The fit's largest cluster is {float(by_rows):.2f} times the mean cluster size "
-            f"({float(by_weight):.2f} times the mean weight); the nearest row's study measured "
-            f"clusters up to {float(row_rows):.2f} times the mean ({float(row_weight):.2f} by "
-            "weight)."
+            f"({float(by_weight):.2f} times the mean cluster weight); the nearest row's study "
+            f"measured clusters up to {float(row_rows):.2f} times the mean "
+            f"({float(row_weight):.2f} by weight)."
         )
     return " ".join(sentences) or None
 
