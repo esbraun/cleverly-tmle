@@ -1,0 +1,15 @@
+=== longitudinal-calibration shard 2/3
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/longitudinal_calibration/regenerate.py --shard 2/3 --output /tmp/x131c-f7/s2 --jobs 4
+commit: 041cd884e695fef6777cb46475ace373a81328c4; upstream 041cd884e695fef6777cb46475ace373a81328c4
+clean tree: True
+cleverly 0.2.11 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0be3ad67115246ffbc7038350f6970eca23f16a1994a6f2ea92b749bf2f0e4f8
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-15T18:15:55+00:00
+finished: 2026-12-15T22:28:02+00:00
+wall seconds: 15127.4
+exit code: 0
+sha256 shard.json: 4d59df75bcd2090a95dc79a949d14cf6e195afd39a456bc47386773e0f1f6ca4
+
