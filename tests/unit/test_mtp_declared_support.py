@@ -75,12 +75,12 @@ def test_t_a1_a_policy_outside_the_declared_support_is_refused_before_any_learne
     first = int(np.flatnonzero(_assigned(frame, "A", 1.5, 0.5) > law.upper(frame))[0])
     dose = float(_assigned(frame, "A", 1.5, 0.5)[first])
     expected = (
-        "regimen 'binding' is not identified under the declared support: at node 'A' the "
-        f"policy 'binding' assigns {count} row(s) at risk a dose outside the declared support "
-        f"(first: dose {dose:g} against [0, 1]). Díaz et al. (2023), Assumption 1, needs the "
-        "assigned dose inside the support of A_t given the history. Cap the policy at the "
-        "support boundary, for example Shift(delta, cap=...) or a Piece bound that reads the "
-        "frame, or remove the regimen"
+        "policy 'binding' is not identified under the declared support: it assigns "
+        f"{count} row(s) a dose outside the declared support of 'A' (first: dose {dose:g} "
+        "against [0, 1]). Díaz et al. (2023), Assumption 1, needs the assigned dose inside the "
+        "support of A given the covariates. Cap the policy at the support boundary, for "
+        "example Shift(delta, cap=...) or a Piece bound that reads the frame, or remove the "
+        "policy"
     )
     with pytest.raises(DataError, match=re.escape(expected) + "$"):
         _point_fit(frame, [NATURAL, BINDING], treatment_support=Support(0.0, law.upper))
