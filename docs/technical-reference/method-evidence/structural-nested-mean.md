@@ -573,7 +573,7 @@ the committed results and checked at the precision printed.
 | the weak-positivity cells gate nothing | `positivity_reporting` reports the fit on `SP` and states no verdict |
 | six lost replications in the calibration of law `m` | each of the 12 cells of law `m` lost 6 of 8,000 replications to a singular `GLM` fit or a separated fit. The accounting holds every clause at its worst case |
 | no censoring, survival outcome, rule or policy | the estimator refuses them. A feature that reads a time-varying covariate reports the blips and `ey_reference` only |
-| clusters and weights at one setting each | `s2c` uses 200 clusters of ten and `s2w` uses known weights. The study covers no estimated weights and no fit below 40 clusters |
+| clusters and weights at one setting each | `s2c` uses 200 clusters of ten and `s2w` uses known weights. The study covers no estimated weights and no fit below 200 clusters or with unequal clusters |
 
 The causal interpretation requires consistency, sequential exchangeability and longitudinal
 positivity. The [model](../structural-dynamic-effects.md#the-model) section states the model

@@ -273,7 +273,7 @@ def run_history(
         cannot_show=cannot_show,
         values=values,
         # A family of numbers-only models alone sets no flag rule; no flag is never a pass.
-        flagged=bool(flagged_nodes) if family else None,
+        flagged=True if family and flagged_nodes else None,
         detail=(estimate_line, *detail),
     )
 

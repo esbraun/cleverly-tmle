@@ -5971,7 +5971,7 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
                         frame,
                         rows,
                         data.treatment_support,
-                        regimen=getattr(policy, "name", repr(policy)),
+                        regimen=None,
                         node=str(data.treatment_name),
                     )
         return

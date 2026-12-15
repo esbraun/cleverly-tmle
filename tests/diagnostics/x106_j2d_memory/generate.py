@@ -1058,17 +1058,38 @@ def allowance_cells() -> list[dict[str, Any]]:
     samples of one cell (same counts and kind) keep the largest value; the 11-28 rows name their
     set, and the earlier rows count as base when they have its shape, else as check.
     """
+    return _learner_cells(HERE / "part_d", ALLOWANCE_FILES, "adaptive_density")
+
+
+#: The ``GLM`` density records of X166-F8, ``glm/allowance.jsonl``: the 83 rows of the 2026-12-15
+#: grid (68 base, 11 check, 4 sealed final; traced and resident), measured with
+#: ``treatment_learner=GLM()`` on the binned density route of the X106 D law by plans
+#: ``rows/X166/fixes/F8/run/`` (cleverly-tmle ``85c8b395``).  None records ``glm_density``.
+GLM_ALLOWANCE_FILES = ("allowance.jsonl",)
+
+
+def glm_allowance_cells() -> list[dict[str, Any]]:
+    """Every ``GLM`` density cell of X166-F8, in the form of :func:`allowance_cells`.
+
+    ``counts`` carries ``glm_density``.  Every row names its set.
+    """
+    return _learner_cells(HERE / "glm", GLM_ALLOWANCE_FILES, "glm_density")
+
+
+def _learner_cells(directory: Path, files: tuple[str, ...], flag: str) -> list[dict[str, Any]]:
+    """The cells of one learner allowance's records, with ``flag`` set on their counts."""
     from dataclasses import astuple, replace
 
     from cleverly.longitudinal._memory_guard import FitCounts
 
     cells: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for name in ALLOWANCE_FILES:
-        for row in _jsonl(HERE / "part_d" / name):
+    for name in files:
+        for row in _jsonl(directory / name):
             raw = cast(dict[str, Any], row["counts"])
-            counts = replace(
-                FitCounts(**dict(raw, horizons=tuple(raw["horizons"]))), adaptive_density=True
-            )
+            fields = dict(raw, horizons=tuple(raw["horizons"]))
+            if "pooled" in fields:
+                fields["pooled"] = tuple(tuple(pair) for pair in fields["pooled"])
+            counts = replace(FitCounts(**fields), **{flag: True})
             kind = str(row.get("mode") or ("rss" if "rise" in row else "traced"))
             value = float(cast(int, row["rise"] if kind == "rss" else row["peak"]))
             label = str(row.get("set") or "")
@@ -1107,6 +1128,16 @@ def allowance_fit() -> dict[str, tuple[float, float]]:
     rise, over the fixed part and the slope of :func:`learner_bytes`.  The sealed final cells do
     not enter.  Returns ``{estimator: (fixed, slope)}``.
     """
+    return _learner_fit(allowance_cells(), "adaptive_density")
+
+
+def glm_allowance_fit() -> dict[str, tuple[float, float]]:
+    """:func:`allowance_fit` for the ``GLM`` density cells (:func:`glm_allowance_cells`)."""
+    return _learner_fit(glm_allowance_cells(), "glm_density")
+
+
+def _learner_fit(cells: list[dict[str, Any]], flag: str) -> dict[str, tuple[float, float]]:
+    """The linear program of one learner allowance, per estimator, on its base and check cells."""
     from dataclasses import replace
 
     import numpy as np
@@ -1115,14 +1146,14 @@ def allowance_fit() -> dict[str, tuple[float, float]]:
     from cleverly.longitudinal import _memory_guard as guard
 
     fitted: dict[str, tuple[float, float]] = {}
-    cells = [c for c in allowance_cells() if c["set"] != "final"]
+    cells = [c for c in cells if c["set"] != "final"]
     for estimator in ("LTMLE", "SDR"):
         rows, bounds, objective = [], [], np.zeros(2)
         for cell in cells:
             counts = cell["counts"]
             if counts.estimator != estimator:
                 continue
-            bare = guard.predicted_bytes(replace(counts, adaptive_density=False))
+            bare = guard.predicted_bytes(replace(counts, **{flag: False}))
             floor = guard.MARGIN if cell["kind"] == "traced" else guard.LEARNER_RESIDENT_FLOOR
             scale = guard.MARGIN * allowance_processes(counts)
             design = guard.training_rows(counts) * counts.bins * (counts.bins + counts.width + 1)
@@ -1363,6 +1394,8 @@ __all__ = [
     "constants",
     "constants_table",
     "extensions_table",
+    "glm_allowance_cells",
+    "glm_allowance_fit",
     "joint_ceiling",
     "joint_cells",
     "joint_constants",
