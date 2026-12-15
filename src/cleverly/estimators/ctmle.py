@@ -1988,13 +1988,35 @@ class _SearchWork:
 
 
 @dataclass(frozen=True)
+class _Recipe:
+    """How a covariate-set candidate's targeted fit was made, without its arrays (X153-F8).
+
+    The targeted fit is ``apply(initial, submodel(propensity), epsilon)``, where ``initial`` is
+    the base outcome fit when ``parent`` is ``None`` and otherwise the targeted fit that
+    ``parent`` rebuilds. ``apply`` solves nothing, so replaying the chain gives the search's
+    targeted fit bitwise and moves no work count. The propensity is the cached array the
+    search used, shared, not copied.
+    """
+
+    propensity: Propensity
+    epsilon: FloatArray
+    parent: _Recipe | None
+
+
+@dataclass(frozen=True)
 class _Candidate:
-    """One element of the candidate sequence: a propensity model and its targeted fit."""
+    """One element of the candidate sequence: a propensity model and its targeted fit.
+
+    An analysis-path candidate of a covariate-set strategy is kept slim once the search has
+    scored it: ``submodel`` and ``targeted`` are ``None`` and ``recipe`` rebuilds them
+    (:meth:`_Selector.materialize`). A path of 356 candidates held 3.1 GB at 100,000 rows
+    otherwise, and only the selected candidate's arrays are read after selection.
+    """
 
     covariates: tuple[str, ...]
     propensity: Propensity
-    submodel: Submodel
-    targeted: InitialFit
+    submodel: Submodel | None
+    targeted: InitialFit | None
     epsilon: FloatArray
     n_steps: int
     loss: float
@@ -2002,6 +2024,7 @@ class _Candidate:
     treatment_risk: float
     risk: float
     label: str = ""
+    recipe: _Recipe | None = None
 
 
 class _PatienceCounter:
@@ -3001,7 +3024,7 @@ default="greedy"
                 int(self.patience)
             )
         selected = int(np.argmin(cv_risk))
-        chosen = path[selected]
+        chosen = selector.materialize(path[selected])
         if self.strategy == "learners":
             _warn_on_unordered_candidates(path)
         final: int | None = None
@@ -3021,7 +3044,7 @@ default="greedy"
         nuisance = replace(
             base,
             propensity=chosen.propensity,
-            targeting_outcome=chosen.targeted,
+            targeting_outcome=_targeted(chosen),
             treatment_covariates=chosen.covariates,
         )
         indexed = self.strategy in _INDEXED_STRATEGIES
@@ -4840,24 +4863,39 @@ class _Selector:
             for arm in contrasts
         )
 
-    def score(self, candidate: _Candidate, rows: IntArray) -> float:
-        """The selection criterion for a candidate, evaluated on a set of rows.
-
-        The same quantity :attr:`_Candidate.risk` holds for the rows the candidate was
-        fit on; the point of computing it here is to evaluate it on held-out rows.
-        """
-        value = self.loss(candidate.targeted, rows)
-        if self.est.penalty:
-            value += self.penalty(candidate.targeted, candidate.submodel, rows)
-        return value
-
     # ------------------------------------------------------------- path search
+
+    def materialize(self, candidate: _Candidate) -> _Candidate:
+        """A slim candidate with its submodel and targeted fit rebuilt from its recipe.
+
+        Replays ``apply`` along the recipe chain from the base outcome fit, which is what
+        :meth:`target` returned for each link, so the rebuilt arrays are the search's own,
+        bitwise, and no solve is counted. A candidate that holds its arrays is returned as is.
+        """
+        if candidate.targeted is not None:
+            return candidate
+        assert candidate.recipe is not None
+        chain: list[_Recipe] = []
+        link: _Recipe | None = candidate.recipe
+        while link is not None:
+            chain.append(link)
+            link = link.parent
+        fit = self.base.outcome
+        submodel = None
+        for step in reversed(chain):
+            submodel = self.submodel(step.propensity)
+            fit = self.apply(fit, submodel, step.epsilon)
+        return replace(candidate, submodel=submodel, targeted=fit)
 
     def build_path(self, train: IntArray | None, tag: str) -> list[_Candidate]:
         """The candidate sequence, fit on ``train`` (or cross-fitted when ``None``)."""
         rows = self.all_rows if train is None else train
         if self.est.strategy in _INDEXED_STRATEGIES:
             return self._indexed_candidates_path(rows, train, tag)
+        if train is None:
+            # The analysis path keeps every position until selection, but only the selected
+            # one's arrays are read after it (X153-F8).
+            return [_slim(candidate) for candidate in self._lazy_path(rows, train, tag)]
         return list(self._lazy_path(rows, train, tag))
 
     def iter_path(self, train: IntArray | None, tag: str) -> Iterator[_Candidate]:
@@ -5081,7 +5119,7 @@ class _Selector:
             self._fluctuate(
                 covariates[index],
                 propensities[index],
-                start.targeted,
+                _targeted(start),
                 self.all_rows,
                 start.n_steps + 1,
                 labels[index],
@@ -5099,7 +5137,9 @@ class _Selector:
         assert self.est.candidates is not None
         for names in self.est.candidates:
             covariates = tuple(names)
-            yield self._candidate(covariates, self.base.outcome, rows, train, tag, 1)
+            yield _with_recipe(
+                self._candidate(covariates, self.base.outcome, rows, train, tag, 1), None
+            )
 
     def _forward_path(
         self,
@@ -5114,10 +5154,11 @@ class _Selector:
         one further targeted fit before forcing the best available addition.
         """
         pool = list(order) if order is not None else list(self.data.mechanism_covariate_names)
-        first = self._candidate((), self.base.outcome, rows, train, tag, 1)
+        first = _with_recipe(self._candidate((), self.base.outcome, rows, train, tag, 1), None)
         yield first
 
         base_fit = self.base.outcome
+        base_recipe: _Recipe | None = None
         current = first
         n_steps = 1
         stepped = False
@@ -5139,7 +5180,8 @@ class _Selector:
                 # search again from the targeted fit.  The next pass accepts its best
                 # addition even when the recorded penalized risk rises, matching the
                 # forced-addition construction of van der Laan & Gruber (2010).
-                base_fit = current.targeted
+                base_fit = _targeted(current)
+                base_recipe = current.recipe
                 n_steps += 1
                 stepped = True
                 continue
@@ -5150,6 +5192,12 @@ class _Selector:
             for name in trials:
                 if name != best.covariates[-1]:
                     self._cache.pop((tag, (*current.covariates, name)), None)
+            if tag != "full":
+                # A selection fold's path is scored and dropped, so the accepted set's entry
+                # is not read again either (X153-F8). The analysis path keeps it: its slim
+                # candidates share it as their propensity.
+                self._cache.pop((tag, current.covariates), None)
+            best = _with_recipe(best, base_recipe)
             yield best
             current = best
 
@@ -5301,9 +5349,9 @@ class _Selector:
                         f"full-sample search produced {len(path)}; the candidate sequence "
                         "must have the same length in every fold"
                     ) from None
-                loss[index] += fold_selector.loss(candidate.targeted, test)
+                loss[index] += fold_selector.loss(_targeted(candidate), test)
                 curve = np.asarray(
-                    fold_selector.influence(candidate.targeted, candidate.submodel, test),
+                    fold_selector.influence(_targeted(candidate), _submodel(candidate), test),
                     dtype=float,
                 )
                 influence[index, test] = curve.reshape(test.size, dimension)
@@ -5386,7 +5434,7 @@ class _Selector:
         stopped_at: int | None = None
         for candidate in full:
             index = len(path)
-            path.append(candidate)
+            path.append(_slim(candidate))
             loss = 0.0
             influence = np.zeros((data.n, dimension))
             for fold, (_, test) in enumerate(folds):
@@ -5399,9 +5447,11 @@ class _Selector:
                         f"full-sample search produced at least {index + 1}; the candidate "
                         "sequence must have the same length in every fold"
                     ) from None
-                loss += fold_selector.loss(fold_candidate.targeted, test)
+                loss += fold_selector.loss(_targeted(fold_candidate), test)
                 curve = np.asarray(
-                    fold_selector.influence(fold_candidate.targeted, fold_candidate.submodel, test),
+                    fold_selector.influence(
+                        _targeted(fold_candidate), _submodel(fold_candidate), test
+                    ),
                     dtype=float,
                 )
                 influence[test] = curve.reshape(test.size, dimension)
@@ -5508,6 +5558,30 @@ class _Selector:
         )
 
 
+def _targeted(candidate: _Candidate) -> InitialFit:
+    """The targeted fit of a candidate that holds it (not a slim one; see ``materialize``)."""
+    assert candidate.targeted is not None, "a slim candidate; materialize it first"
+    return candidate.targeted
+
+
+def _submodel(candidate: _Candidate) -> Submodel:
+    """The submodel of a candidate that holds it (not a slim one; see ``materialize``)."""
+    assert candidate.submodel is not None, "a slim candidate; materialize it first"
+    return candidate.submodel
+
+
+def _slim(candidate: _Candidate) -> _Candidate:
+    """``candidate`` without its arrays, when its recipe can rebuild them (X153-F8)."""
+    if getattr(candidate, "recipe", None) is None:
+        return candidate
+    return replace(candidate, submodel=None, targeted=None)
+
+
+def _with_recipe(candidate: _Candidate, parent: _Recipe | None) -> _Candidate:
+    """``candidate`` with the recipe that rebuilds its targeted fit from ``parent``'s."""
+    return replace(candidate, recipe=_Recipe(candidate.propensity, candidate.epsilon, parent))
+
+
 def _indexed_path(
     count: int,
     initial: InitialFit,
@@ -5586,7 +5660,7 @@ def _indexed_path_iter(
             break
         best = float(scores[choice])
         yield from tries[: choice + 1]
-        current = tries[choice].targeted
+        current = _targeted(tries[choice])
         start += choice + 1
         accepted += 1
         tries = []
