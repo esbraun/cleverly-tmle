@@ -5646,7 +5646,8 @@ def _learners_item(
         return AssessmentItem(
             "learners",
             AssessmentStatus.COMPLETED,
-            f"planned {report.planned_refits} refits; nothing was run",
+            f"planned {report.planned_refits} refits; nothing was run"
+            + (f". {report.cost}" if getattr(report, "cost", None) else ""),
         )
     flagged = [check.name for check in report.checks if check.flagged]
     unread = [
