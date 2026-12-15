@@ -2306,6 +2306,23 @@ class TestRefusals:
         assert result.psi("ey_regimen[a]") == value
         assert result["ey_regimen[a]"].inference == "constant_node_plugin"
 
+    def test_a_hazard_node_with_no_event_withholds_the_interval_through_it(self) -> None:
+        """X166-F7 review: a node whose hazard holds no event is the constant "no event"."""
+        frame = panel_s(400, seed=3)
+        frame.loc[frame["Y3"].notna(), "Y3"] = 0.0
+        result = quiet_fit(
+            ParametricGFormula({"a": Regimen("a", (1, 1, 1))}, random_state=0),
+            frame,
+            **roles_s(1),
+        )
+        statuses = {name: estimate.inference for name, estimate in result.estimates.items()}
+        reaching = [name for name in statuses if "t=3" in name]
+        assert reaching
+        assert all(statuses[name] == "constant_node_plugin" for name in reaching)
+        assert all(
+            status == "influence_curve" for name, status in statuses.items() if name not in reaching
+        )
+
     def test_the_outcome_learner_keeps_its_declared_family(self) -> None:
         """X166-F3: the outcome model is the one whose family a user may choose.
 

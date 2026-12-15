@@ -1055,7 +1055,9 @@ def _share_truncated(raw: FloatArray, bounded: FloatArray) -> float:
     """The share of rows whose cumulative probability the bounds moved.
 
     ``nan`` with no row, and when a mechanism that could not fit left a probability ``nan``:
-    ``nan != nan`` would count every such row as truncated (X166-F4).
+    ``nan != nan`` would count every such row as truncated (X166-F4).  One non-finite row makes
+    the share ``nan`` on purpose: a fitted mechanism leaves every trained row finite, so a
+    partial ``nan`` means the share is not defined.
     """
     if not raw.size or not (np.isfinite(raw).all() and np.isfinite(bounded).all()):
         return float("nan")

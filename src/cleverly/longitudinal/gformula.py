@@ -2453,6 +2453,17 @@ def monte_carlo_share(
 # ------------------------------------------------------------------------------------ driver
 
 
+def _constant_nodes(book: ModelBook, data: LongitudinalData) -> tuple[int, ...]:
+    """The nodes whose outcome or hazard model held one observed class (X166-F7).
+
+    An end-of-study outcome is the last node's model; a survival fit has a hazard model at each
+    node, and one with no event on its rows is the constant "no event".
+    """
+    if book.outcome is not None:
+        return (data.n_times,) if book.outcome.constant is not None else ()
+    return tuple(node for node, model in sorted(book.hazard.items()) if model.constant is not None)
+
+
 def _regimen_fit(
     data: LongitudinalData,
     plan: Plan,
@@ -2463,12 +2474,13 @@ def _regimen_fit(
     curve: FloatArray,
     simulation: FitSimulation,
     *,
-    constant_outcome: bool = False,
+    constant_nodes: tuple[int, ...] = (),
 ) -> RegimenFit:
     """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps.
 
-    A one-class outcome (``constant_outcome``) gives the last node's term as constant, so the
-    parameters read the ``"constant_node_plugin"`` status, as on the sequential baselines.
+    ``constant_nodes`` are the nodes whose outcome or hazard model held one observed class
+    (:func:`_constant_nodes`).  Their curve term is identically zero, so the parameters read the
+    ``"constant_node_plugin"`` status, as on the sequential baselines.
     """
     n = data.n
     masks = plan.masks(data)
@@ -2509,7 +2521,7 @@ def _regimen_fit(
         obs_weights=np.asarray(data.weights, dtype=float),
         policy=plan.policy,
         cumulative_numerator=numerator,
-        constant_terms=(cell.horizon,) if constant_outcome else (),
+        constant_terms=tuple(node for node in constant_nodes if node <= cell.horizon),
         simulation=simulation,
     )
 
@@ -2665,7 +2677,7 @@ def run_gformula(
                 float(psi[index]),
                 curve,
                 simulation,
-                constant_outcome=book.outcome is not None and book.outcome.constant is not None,
+                constant_nodes=_constant_nodes(book, data),
             )
     fits = {
         (plan.label, cell.cause, cell.horizon): built[(plan.label, cell.cause, cell.horizon)]

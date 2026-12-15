@@ -200,9 +200,17 @@ the registered study `parametric-gformula`, which includes cells at `n_draws = 1
 
 | fit | status | what the result reports |
 | --- | --- | --- |
-| every model that the estimate reads is a `GLM`, or a node with one observed class | `influence_curve` | the stacked curve, with an interval |
+| every model that the estimate reads is a `GLM`, or a covariate, hazard or treatment node with one observed class | `influence_curve` | the stacked curve, with an interval |
+| a binary outcome with one observed class | `constant_node_plugin` | the point estimate, that class. `std_error`, `ci` and `pvalue` raise `CapabilityError`. The plug-in standard error, zero, stays under `plugin_std_error` as a diagnostic |
 | a model that the estimate reads uses another learner | `adaptive_baseline_plugin` | the point estimate. `std_error`, `ci` and `pvalue` raise `CapabilityError`. A diagnostic curve stays under `plugin_std_error`, and it drops each non-`GLM` block |
 | `weights_estimated=True` | `estimated_weight_plugin` | the stacked curve as an interval under the `experimental` label. The interval conditions on the weights |
+
+A binary or categorical model whose fit rows hold one class predicts that class with probability
+one. So does a binary outcome model: when every observed outcome is 0, or every one is 1, the
+estimate is that value. Its curve term is then identically zero, so the parameters take the
+`"constant_node_plugin"` status and report no interval, as on the
+[sequential baselines](sequential-baselines.md).
+`test_a_one_class_outcome_is_the_constant_it_holds` checks it.
 
 The models that the estimate reads are every covariate model, the outcome model, every hazard
 model, and the natural-treatment model of each tilt node and each policy node $t \ge 2$. A node
@@ -303,13 +311,6 @@ of other columns, on its fit rows. When a simulated row departs from that relati
 that history follows the regimen, and the prediction would assume that the column has no effect.
 The fit refuses with `DataError` on either simulation stream.
 `test_an_aliased_column_the_regimen_leaves_is_refused` checks it.
-
-A binary or categorical model whose fit rows hold one class predicts that class with probability
-one. So does a binary outcome model: when every observed outcome is 0, or every one is 1, the
-estimate is that value. Its curve term is then identically zero, so the parameters take the
-`"constant_node_plugin"` status and report no interval, as on the
-[sequential baselines](sequential-baselines.md).
-`test_a_one_class_outcome_is_the_constant_it_holds` checks it.
 
 ## The order within a node
 

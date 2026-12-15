@@ -1714,7 +1714,10 @@ def _naming_fit(model: str) -> Iterator[None]:
     try:
         yield
     except DataError as error:
-        raise DataError(f"{model}: {error}") from error
+        # Keep the inner refusal's reason code and alternative (as the split plan's does).
+        raise DataError.from_refusal(
+            replace(error.refusal, condition=f"{model}: {error.refusal.condition}")
+        ) from error
 
 
 def fit_mechanism(
