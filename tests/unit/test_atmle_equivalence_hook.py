@@ -358,6 +358,7 @@ def test_the_row_comparison_names_gaps_and_missing_keys() -> None:
         {
             "scenario": ["a", "a", "b"],
             "replicate": [0, 1, 0],
+            "n": [10, 10, 10],
             "estimate": [1.0, 2.0, 3.0],
             "std_error": [0.1, 0.2, 0.3],
             "ci_lower": [0.8, 1.6, 2.4],
@@ -371,3 +372,89 @@ def test_the_row_comparison_names_gaps_and_missing_keys() -> None:
     report = hook.compare_rows(moved, committed)
     assert not report["identical"]
     assert report["largest_relative_gap"]["estimate"] == pytest.approx(1e-9, rel=1e-3)
+
+
+def test_a_shard_fits_the_declared_keys_of_its_replicates(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The study's own key layout: (scenario, replicate, n), every scenario of each replicate.
+    from tests.studies import adaptive_tmle_selective
+    from tests.studies.evidence import replication
+
+    seen: list[Any] = []
+
+    def capture(keys: Any, *args: Any, **kwargs: Any) -> Any:
+        seen.extend(keys)
+        raise StopIteration
+
+    monkeypatch.setattr(replication, "fit_primary", capture)
+    with pytest.raises(StopIteration):
+        adaptive_tmle_selective.draw_and_fit(replicates=4, n=100)
+    record = adaptive_tmle_selective.STUDY
+    shards = [[key for key in seen if hook.in_shard(key, i, 2)] for i in (1, 2)]
+    assert sorted(shards[0] + shards[1], key=str) == sorted(seen, key=str)
+    assert all({key[0] for key in shard} == set(record.scenarios) for shard in shards)
+    assert {key[1] for key in shards[0]} == {0, 2}
+    declared = hook.declared_keys("selective", (1, 2))
+    assert len(declared) == len(record.scenarios) * int(record.replicates) // 2
+    assert all(key[0] == record.slug and key[2] % 2 == 0 for key in declared)
+
+
+def test_the_summary_checks_the_declared_key_set(tmp_path: Path) -> None:
+    keys = hook.declared_keys("selective", (1, 1200))
+    lines = [
+        json.dumps(
+            {
+                "study": slug,
+                "key": [scenario, replicate, n],
+                "written_ns": 1,
+                "error": None,
+                "calls": [],
+                "match": True,
+            }
+        )
+        for slug, scenario, replicate, n in keys
+    ]
+    (tmp_path / "1.jsonl").write_text("\n".join(lines[:-1]) + "\n")
+    short = hook.summarize(tmp_path, study="selective", shard=(1, 1200))
+    assert not short["complete"] and short["missing_keys"] == [list(keys[-1])]
+    # A line of another n stands in for the missing one: the count matches, the keys do not.
+    other = json.loads(lines[-1])
+    other["key"][2] += 1
+    (tmp_path / "2.jsonl").write_text(json.dumps(other) + "\n")
+    swapped = hook.summarize(tmp_path, study="selective", shard=(1, 1200))
+    assert swapped["replicates"] == swapped["expected"] and not swapped["complete"]
+    assert swapped["unexpected_keys"] == [[other["study"], *other["key"]]]
+    (tmp_path / "2.jsonl").write_text(lines[-1] + "\n")
+    assert hook.summarize(tmp_path, study="selective", shard=(1, 1200))["match"]
+
+
+def test_a_checkpoint_without_its_record_is_dropped(tmp_path: Path) -> None:
+    from tests.studies import adaptive_tmle_selective
+    from tests.studies.evidence import replication
+
+    record = adaptive_tmle_selective.STUDY
+    scenario = next(iter(record.scenarios))
+    checkpoints, records = tmp_path / "checkpoints", tmp_path / "records"
+    records.mkdir()
+    paths = []
+    for replicate in (0, 1):
+        path = checkpoints / replication.checkpoint_file(
+            record.implementation, "primary", scenario, replicate
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        paths.append(path)
+    (records / "1.jsonl").write_text(
+        json.dumps(
+            {
+                "study": record.slug,
+                "key": [scenario, 0, 10],
+                "written_ns": 1,
+                "error": None,
+                "calls": [],
+                "match": True,
+            }
+        )
+        + "\n"
+    )
+    assert hook._drop_unrecorded("selective", records, checkpoints) == 1
+    assert paths[0].exists() and not paths[1].exists()

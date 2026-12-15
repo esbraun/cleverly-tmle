@@ -508,9 +508,60 @@ def parse_shard(text: str) -> tuple[int, int]:
 def in_shard(key: Any, index: int, count: int) -> bool:
     """Whether the key ``(scenario, replicate, n)`` belongs to shard ``index`` of ``count``.
 
-    By replicate, so every shard holds every scenario's share and the shards cost alike.
+    By replicate (:func:`tests.studies.evidence.replication.in_shard`), so every shard holds
+    every scenario's share and the shards cost alike.
     """
-    return int(key[1]) % count == index - 1
+    from tests.studies.evidence import replication
+
+    return replication.in_shard(int(key[1]), (index, count))
+
+
+def declared_keys(study: str, shard: tuple[int, int] | None = None) -> list[tuple[Any, ...]]:
+    """The declared run's primary keys ``(slug, scenario, replicate, n)``, or one shard's."""
+    module = _study_module(study)
+    record = module.STUDY
+    sizes = record.sizes(record.n)
+    return [
+        (record.slug, scenario, replicate, sizes[scenario])
+        for replicate in range(int(record.replicates))
+        for scenario in record.scenarios
+        if shard is None or in_shard((scenario, replicate), *shard)
+    ]
+
+
+def _commit() -> tuple[str, bool]:
+    import subprocess
+
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", *arguments], cwd=ROOT, capture_output=True, text=True, check=False
+        ).stdout.strip()
+
+    return git("rev-parse", "HEAD"), git("status", "--porcelain") == ""
+
+
+def _drop_unrecorded(study: str, record_dir: Path, checkpoints: Path) -> int:
+    """Delete each checkpoint whose replicate has no record line, so it is fitted again.
+
+    A checkpoint copied without its record (a snapshot taken between a replicate's record and
+    its checkpoint, or a torn record line) would otherwise be reused and never recorded.
+    """
+    from tests.studies.evidence import replication
+
+    record = _study_module(study).STUDY
+    recorded = {tuple(line["key"][:2]) for line in records(record_dir)}
+    dropped = 0
+    for scenario in record.scenarios:
+        for replicate in range(int(record.replicates)):
+            if (scenario, replicate) in recorded:
+                continue
+            path = checkpoints / replication.checkpoint_file(
+                record.implementation, "primary", scenario, replicate
+            )
+            if path.exists():
+                path.unlink()
+                dropped += 1
+    return dropped
 
 
 def _shard(study: str, record_dir: Path, shard: str, output: Path, jobs: int) -> None:
@@ -520,10 +571,12 @@ def _shard(study: str, record_dir: Path, shard: str, output: Path, jobs: int) ->
     replicate is checkpointed under ``output/checkpoints``, so the same command resumes after a
     stop; a reused replicate keeps the record line it wrote when it was fitted. ``output``
     receives ``rows.parquet`` (the shard's replicate rows), ``failures.csv`` when a fit failed,
-    and ``shard.json`` (the shard, commit, stack and timings).
-    """
-    import subprocess
+    and ``shard.json`` (the shard, commit, stack, timings and the shard's own summary).
 
+    The first launch writes ``shard-start.json`` with the commit; a relaunch on another commit or
+    a dirty tree is refused. Before fitting, a checkpoint whose replicate has no record line is
+    deleted, so the replicate is fitted and recorded again.
+    """
     from tests.diagnostics.rm18_shared import _installed_digest
     from tests.studies import adaptive_tmle_trial
     from tests.studies.evidence import replication
@@ -536,6 +589,25 @@ def _shard(study: str, record_dir: Path, shard: str, output: Path, jobs: int) ->
     record_dir, output = record_dir.resolve(), output.resolve()
     record_dir.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
+    commit, clean = _commit()
+    if not clean:
+        raise SystemExit("refused: the code checkout has uncommitted changes")
+    start = output / "shard-start.json"
+    if start.exists():
+        first = json.loads(start.read_text(encoding="utf-8"))
+        if first["commit"] != commit or first["shard"] != [index, count] or first["study"] != study:
+            raise SystemExit(
+                f"refused: {output} holds {first['study']} shard {first['shard']} at "
+                f"{first['commit']}, not {study} shard {[index, count]} at {commit}"
+            )
+    else:
+        start.write_text(
+            json.dumps({"study": study, "shard": [index, count], "commit": commit}) + "\n",
+            encoding="utf-8",
+        )
+    dropped = _drop_unrecorded(study, record_dir, output / "checkpoints")
+    if dropped:
+        print(f"X141 C1: refitting {dropped} checkpointed replicates that have no record line")
     os.environ[ENVIRONMENT] = str(record_dir)
     if not hasattr(adaptive_tmle_trial, "_unhooked_primary"):
         adaptive_tmle_trial._unhooked_primary = adaptive_tmle_trial._primary  # type: ignore[attr-defined]
@@ -561,9 +633,7 @@ def _shard(study: str, record_dir: Path, shard: str, output: Path, jobs: int) ->
     if phase.failures is not None and len(phase.failures):
         phase.failures.to_csv(output / "failures.csv", index=False)
     digest, distributions = _installed_digest()
-    commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
-    ).stdout.strip()
+    verdict = summarize(record_dir, study=study, shard=(index, count))
     note = {
         "study": study,
         "shard": [index, count],
@@ -575,6 +645,10 @@ def _shard(study: str, record_dir: Path, shard: str, output: Path, jobs: int) ->
         "jobs": jobs,
         "wall_seconds": round(time.time() - started, 1),
         "modules": module_hashes(),
+        "dropped_checkpoints": dropped,
+        "complete": verdict["complete"],
+        "match": verdict["match"],
+        "missing_keys": verdict["missing_keys"][:20],
     }
     (output / "shard.json").write_text(json.dumps(note, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(note))
@@ -605,7 +679,10 @@ def compare_rows(rows: Any, committed: Any) -> dict[str, Any]:
     column, and the keys missing on either side.
     """
     columns = ["estimate", "std_error", "ci_lower", "ci_upper"]
-    key = ["scenario", "replicate"]
+    key = ["scenario", "replicate", "n"]
+    for name, frame in (("rows", rows), ("committed", committed)):
+        if frame.duplicated(key).any():
+            raise SystemExit(f"refused: {name} repeat a (scenario, replicate, n) key")
     joined = rows.merge(committed, on=key, how="outer", suffixes=("", "_committed"), indicator=True)
     both = joined[joined["_merge"] == "both"]
     gaps: dict[str, float | None] = {}
@@ -667,14 +744,19 @@ def records(
     yield from latest.values()
 
 
-def expected_replicates(study: str) -> int:
-    """The declared run's replicates: the study's replicates times its scenarios."""
-    module = _study_module(study)
-    return int(module.STUDY.replicates) * len(module.STUDY.scenarios)
+def summarize(
+    directory: Path | list[Path],
+    expected: int | None = None,
+    *,
+    study: str | None = None,
+    shard: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    """The run's verdict: ``match`` needs every expected replicate recorded and matching.
 
-
-def summarize(directory: Path | list[Path], expected: int | None = None) -> dict[str, Any]:
-    """The run's verdict: ``match`` needs every expected replicate recorded and matching."""
+    With ``study``, the records must hold exactly the declared run's keys (or ``shard``'s), each
+    under the study's slug: ``missing_keys`` and ``unexpected_keys`` list the differences.
+    Without it, ``expected`` is a bare count, as the tests use.
+    """
     conflicts: list[Any] = []
     broken: list[str] = []
     lines = list(records(directory, conflicts, broken))
@@ -682,11 +764,21 @@ def summarize(directory: Path | list[Path], expected: int | None = None) -> dict
     calls = [call for line in lines for call in line["calls"]]
     selections = [call for call in calls if call["kind"] == "selection" and "index" in call]
     gaps = [c["risk_gap"][0] for c in selections if c["risk_gap"][0] is not None]
-    complete = expected is not None and len(lines) == expected
+    missing: list[list[Any]] = []
+    unexpected: list[list[Any]] = []
+    if study is not None:
+        declared = set(declared_keys(study, shard))
+        seen = {(line["study"], *line["key"]) for line in lines}
+        missing = [list(key) for key in sorted(declared - seen, key=str)]
+        unexpected = [list(key) for key in sorted(seen - declared, key=str)]
+        expected = len(declared)
+    complete = expected is not None and len(lines) == expected and not missing and not unexpected
     return {
         "replicates": len(lines),
         "expected": expected,
         "complete": complete,
+        "missing_keys": missing,
+        "unexpected_keys": unexpected,
         "replicates_failed": sum(line["error"] is not None for line in lines),
         "replicates_mismatched": len(mismatched),
         "match": complete and not mismatched,
@@ -736,9 +828,13 @@ def main(argv: list[str] | None = None) -> None:
     summary.add_argument("study", choices=sorted(STUDIES))
     summary.add_argument("directory", type=Path, nargs="+", help="record directories")
     summary.add_argument(
-        "--expected", type=int, default=None, help="replicates expected (default: declared run)"
+        "--expected",
+        type=int,
+        default=None,
+        help="a bare replicate count, for smokes (default: the declared keys)",
     )
     summary.add_argument("--output", type=Path, default=None, help="write UTF-8 JSON here")
+    summary.add_argument("--shard", default=None, help="i/k: check only that shard's declared keys")
     shard = commands.add_parser("shard")
     shard.add_argument("study", choices=sorted(STUDIES))
     shard.add_argument("--record", type=Path, required=True)
@@ -764,8 +860,11 @@ def main(argv: list[str] | None = None) -> None:
         rows = pd.concat([pd.read_parquet(path) for path in known.rows], ignore_index=True)
         _emit(compare_rows(rows, pd.read_parquet(known.committed)), known.output)
         return
-    expected = expected_replicates(known.study) if known.expected is None else known.expected
-    _emit(summarize(known.directory, expected), known.output)
+    if known.expected is not None:
+        _emit(summarize(known.directory, known.expected), known.output)
+        return
+    part = None if known.shard is None else parse_shard(known.shard)
+    _emit(summarize(known.directory, study=known.study, shard=part), known.output)
 
 
 def _emit(value: dict[str, Any], output: Path | None) -> None:
