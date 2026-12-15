@@ -68,6 +68,7 @@ ONCE: frozenset[str] = frozenset(
         "categorical_incremental_design",
         "categorical_ltmle_method_study",
         "cde_method_study",
+        "cluster_limits",
         "cluster_mass_concentration",
         "clustered_crossfit_ltmle_design",
         "clustered_in_sample_design",
