@@ -2031,8 +2031,8 @@ class _Candidate:
 _SEARCH_NAME = "C-TMLE candidate path positions"
 
 #: The top-level learner fits over which a C-TMLE search states its count before it runs
-#: (X153-F2). The default greedy search passes it at about 100 numeric covariates (126,275
-#: fits at the default folds), so it names the quadratic search at the width
+#: (X153-F2). The default greedy search passes it at about 90 numeric covariates (100,125
+#: fits at 89 with the default folds), so it names the quadratic search at the width
 #: where it first matters. It says nothing about time: a slow learner takes hours below it.
 SEARCH_FIT_LINE = 100_000
 
@@ -2043,13 +2043,13 @@ def _search_shape(strategy: str, p: int, branches: int) -> str:
         sets = p * (p + 1) // 2
         return (
             f"The greedy C-TMLE search fits {sets:,} covariate sets on each of its {branches} "
-            f"branches (p'(p'+1)/2 over p' = {p:,} encoded mechanism columns, plus the empty "
-            f"set); strategy='ordered' fits {p:,} per branch, plus a logistic preorder of one "
-            "fit per column and branch."
+            f"branches (p'(p'+1)/2 over p' = {p:,} encoded mechanism columns; the empty set "
+            f"fits none); strategy='ordered' fits {p:,} per branch, plus a logistic preorder of "
+            "one fit per column and branch."
         )
     return (
         f"The ordered C-TMLE search fits {p:,} covariate sets on each of its {branches} "
-        f"branches, one per encoded mechanism column, plus the empty set."
+        f"branches, one per encoded mechanism column."
     )
 
 
@@ -3749,8 +3749,8 @@ default="greedy"
             options.append("patience= stops each path once its risk stops falling")
         return (
             f"This C-TMLE fit (strategy={self.strategy!r}) plans {'up to ' if stops_early else ''}"
-            f"{fits:,} top-level treatment-learner fits in its candidate search, over the "
-            f"{SEARCH_FIT_LINE:,} at which a search states its count. "
+            f"{fits:,} top-level treatment-learner fits in its candidate search, above the "
+            f"{SEARCH_FIT_LINE:,}-fit line (SEARCH_FIT_LINE). "
             + "".join(f"{note} " for note in shape)
             + (f"Cheaper options: {'; '.join(options)}. " if options else "")
             + "study.planned_fits() gives the count, by role, before a fit."

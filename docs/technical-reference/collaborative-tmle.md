@@ -13,7 +13,7 @@ mechanism against the *target parameter* instead.
 
 | your situation | what this method buys | what it costs |
 | --- | --- | --- |
-| a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting. The greedy search fits $(p'(p'+1)/2 + 1) \times (V + S(V_{\text{inner}} + 1))$ top-level treatment models over $p'$ encoded mechanism columns, $V$ outer folds and $S$ selection folds: about 1.6 million at 100,000 rows and 100 covariates ([the search's cost](#the-searchs-cost)) |
+| a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting. The greedy search fits $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ top-level treatment models over $p'$ encoded mechanism columns, $V$ outer folds and $S$ selection folds: about 1.6 million at 100,000 rows and 100 covariates ([the search's cost](#the-searchs-cost)) |
 | near-positivity failure driven by strong treatment predictors | a less adaptive mechanism when the data says a less adaptive one estimates better | selection is data-dependent, and post-selection coverage has not been established |
 | the outcome regression is already good | the *empty* propensity model is a legitimate choice, and the selector will make it | that is not evidence the search discriminates. See the validation section |
 | a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: days per horizon at 100,000 rows and 100 covariates ([time-to-event outcomes](#time-to-event-outcomes)) |
@@ -106,20 +106,21 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 
 ### The search's cost
 
-The greedy search scores every remaining covariate at each step, so a branch fits
+The greedy search scores every remaining covariate at each step, so a branch scores
 $p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: a categorical covariate
-contributes one column per level. Each set is cross-fitted over the $V$ outer folds on the
-analysis sample and over $V_{\text{inner}} + 1$ fits in each of the $S$ selection folds, so the
-search fits $(p'(p'+1)/2 + 1) \times (V + S(V_{\text{inner}} + 1))$ treatment models. At
-100,000 rows and 100 covariates with 355 encoded columns and the defaults, that is
-$63{,}191 \times 25 = 1{,}579{,}775$ fits. `strategy="ordered"` fits $p' + 1$ sets per branch, plus
+contributes one column per level. The empty set is the intercept and fits no learner. Each other
+set is cross-fitted over the $V$ outer folds on the analysis sample and over $V_{\text{inner}} + 1$
+fits in each of the $S$ selection folds, so the search fits
+$p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ treatment models. At 100,000 rows and 100
+covariates with 355 encoded columns and the defaults, that is
+$63{,}190 \times 25 = 1{,}579{,}750$ fits. `strategy="ordered"` fits $p'$ sets per branch, plus
 a logistic preorder of one fit per column and branch. `strategy="lasso"` fits no treatment learner
 in its search, and `patience=` stops a path once its risk stops falling.
 
 A fit whose search plans more than 100,000 top-level treatment-learner fits
 (`cleverly.estimators.ctmle.SEARCH_FIT_LINE`) raises a `CostWarning` before its first learner,
 whatever its learners are. The line is a count, not a time: the default greedy search passes it at
-about 100 numeric covariates, and a slow learner can take hours below it. The message states the
+about 90 numeric covariates, and a slow learner can take hours below it. The message states the
 count, as an upper bound under `patience=`, the sets per branch and the cheaper strategies. When the
 default library's priced time also passes its line, the fit raises one warning that states both.
 Nested fits (refits, bootstrap replicates) do not warn again.
