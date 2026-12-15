@@ -367,11 +367,19 @@ def test_the_row_comparison_names_gaps_and_missing_keys() -> None:
     )
     same = hook.compare_rows(committed.iloc[:2].copy(), committed)
     assert same["identical"] and same["only_in_committed"] == 1 and same["joined"] == 2
+    assert same["over_tolerance"] == []
     moved = committed.copy()
-    moved.loc[1, "estimate"] = 2.0 * (1 + 1e-9)
+    moved.loc[1, "estimate"] += 0.2 * 1e-9  # 1e-9 standard errors
     report = hook.compare_rows(moved, committed)
     assert not report["identical"]
-    assert report["largest_relative_gap"]["estimate"] == pytest.approx(1e-9, rel=1e-3)
+    assert report["largest_gap_in_standard_errors"]["estimate"] == pytest.approx(1e-9, rel=1e-3)
+    assert [key[:3] for key in report["over_tolerance"]] == [["a", 1, 10]]
+    # A rounding-sized gap on a bound near zero stays under the tolerance.
+    near_zero = committed.copy()
+    near_zero.loc[0, "ci_lower"] = 1e-12
+    shifted = near_zero.copy()
+    shifted.loc[0, "ci_lower"] = 2e-12
+    assert hook.compare_rows(shifted, near_zero)["over_tolerance"] == []
 
 
 def test_a_shard_fits_the_declared_keys_of_its_replicates(monkeypatch: pytest.MonkeyPatch) -> None:

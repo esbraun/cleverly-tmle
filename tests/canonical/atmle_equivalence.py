@@ -672,11 +672,17 @@ def _study_module(study: str) -> Any:
     return module
 
 
-def compare_rows(rows: Any, committed: Any) -> dict[str, Any]:
+#: The end-to-end tolerance: a gap above this many committed standard errors flags a key.
+ROW_TOLERANCE = 1e-10
+
+
+def compare_rows(rows: Any, committed: Any, tolerance: float = ROW_TOLERANCE) -> dict[str, Any]:
     """The shards' replicate rows against a committed ``replicates.parquet``, by key.
 
-    End-to-end evidence beside the per-call rule: the largest relative gap in each inference
-    column, and the keys missing on either side.
+    End-to-end evidence beside the per-call rule. Each gap is scaled by the committed row's
+    ``std_error``, the scale on which an estimate or interval bound can move, so a bound near
+    zero does not turn rounding into a large relative gap. ``over_tolerance`` lists the keys
+    with a scaled gap above ``tolerance``, largest first, for attribution.
     """
     columns = ["estimate", "std_error", "ci_lower", "ci_upper"]
     key = ["scenario", "replicate", "n"]
@@ -684,30 +690,37 @@ def compare_rows(rows: Any, committed: Any) -> dict[str, Any]:
         if frame.duplicated(key).any():
             raise SystemExit(f"refused: {name} repeat a (scenario, replicate, n) key")
     joined = rows.merge(committed, on=key, how="outer", suffixes=("", "_committed"), indicator=True)
-    both = joined[joined["_merge"] == "both"]
-    gaps: dict[str, float | None] = {}
-    absolute: dict[str, float | None] = {}
+    both = joined[joined["_merge"] == "both"].reset_index(drop=True)
+    scale = np.maximum(np.abs(both["std_error_committed"].to_numpy(dtype=float)), 1e-300)
+    scaled = np.zeros(len(both))
+    largest: dict[str, float | None] = {}
     for column in columns:
-        left = both[column].to_numpy(dtype=float)
-        right = both[f"{column}_committed"].to_numpy(dtype=float)
-        scale = np.maximum(np.abs(right), 1e-300)
-        gaps[column] = float(np.max(np.abs(left - right) / scale)) if len(both) else None
-        absolute[column] = float(np.max(np.abs(left - right))) if len(both) else None
+        gap = np.abs(
+            both[column].to_numpy(dtype=float) - both[f"{column}_committed"].to_numpy(dtype=float)
+        )
+        largest[column] = float(np.max(gap / scale)) if len(both) else None
+        scaled = np.maximum(scaled, gap / scale)
+    order = np.argsort(-scaled, kind="stable")
+    over = [
+        [
+            str(both.loc[i, "scenario"]),
+            int(both.loc[i, "replicate"]),
+            int(both.loc[i, "n"]),
+            float(scaled[i]),
+        ]
+        for i in order
+        if scaled[i] > tolerance
+    ]
     return {
         "rows": len(rows),
         "committed": len(committed),
         "joined": len(both),
         "only_in_rows": int((joined["_merge"] == "left_only").sum()),
         "only_in_committed": int((joined["_merge"] == "right_only").sum()),
-        "largest_relative_gap": gaps,
-        "largest_absolute_gap": absolute,
-        "identical": all(
-            np.array_equal(
-                both[column].to_numpy(dtype=float),
-                both[f"{column}_committed"].to_numpy(dtype=float),
-            )
-            for column in columns
-        ),
+        "tolerance": tolerance,
+        "largest_gap_in_standard_errors": largest,
+        "over_tolerance": over,
+        "identical": bool(len(both)) and not scaled.any(),
     }
 
 
@@ -831,7 +844,7 @@ def main(argv: list[str] | None = None) -> None:
         "--expected",
         type=int,
         default=None,
-        help="a bare replicate count, for smokes (default: the declared keys)",
+        help="check a bare replicate count instead of the declared keys (tests, smokes)",
     )
     summary.add_argument("--output", type=Path, default=None, help="write UTF-8 JSON here")
     summary.add_argument("--shard", default=None, help="i/k: check only that shard's declared keys")
