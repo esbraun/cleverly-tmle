@@ -902,6 +902,40 @@ class FittedModel:
         mass = float(self.weights.sum()) / n
         return np.column_stack([projected, variance / mass])
 
+    def curve_terms(self, x: FloatArray, n: int, derivatives: FloatArray) -> FloatArray:
+        """``projection(x, n) @ derivatives`` without the ``(n, P)`` projection (X166-F1).
+
+        The information is symmetric, so ``S I^{-1} D`` is ``S (I^{-1} D)``: one ``(P, k)``
+        solve, then the score rows times it. The call holds the ``(n, P)`` scores once, not a
+        projection per stacked model for the whole run.
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The model's observed design.
+        n : int
+            The units.
+        derivatives : numpy.ndarray
+            ``(P, k)``: one derivative column per plan and cell.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n, k)`` curve terms.
+        """
+        glm = self.learner
+        derivatives = np.asarray(derivatives, dtype=float)
+        information = np.asarray(glm.information(x, self.weights), dtype=float) / n
+        scores = np.asarray(glm.score_contributions(x, self.target, self.weights), dtype=float)
+        width = scores.shape[1]
+        terms = scores @ _solve(information, derivatives[:width])
+        if self.response != "normal":
+            return np.asarray(terms, dtype=float)
+        residual = np.asarray(self.target, dtype=float) - glm.predict(x)
+        variance = self.weights * (residual * residual - self.sigma2)
+        mass = float(self.weights.sum()) / n
+        return np.asarray(terms + np.outer(variance / mass, derivatives[width]), dtype=float)
+
 
 def _instance(template: Learner | None, family: str) -> Learner:
     """A fresh learner for a response of ``family``: the template's GLM settings, or a copy."""
@@ -1337,7 +1371,6 @@ class ModelBook:
     treatment: dict[int, FittedModel]
     known: dict[int, FloatArray] = field(default_factory=dict)
     tilted: dict[int, FloatArray] = field(default_factory=dict)
-    _projection: dict[str, FloatArray] = field(default_factory=dict)
 
     def natural_law(self, node: int, units: IntArray, x: FloatArray) -> FloatArray:
         """``(N, K)`` natural-treatment law of a node at simulated histories ``x``.
@@ -1383,11 +1416,12 @@ class ModelBook:
         return all(model.parametric for model in self.models if model.stack)
 
     def projection(self, model: FittedModel) -> FloatArray:
-        """The cached ``(n, P)`` curve term of a stacked model."""
-        if model.key not in self._projection:
-            x = self.table[:, : model.prefix]
-            self._projection[model.key] = model.projection(x, self.data.n)
-        return self._projection[model.key]
+        """The ``(n, P)`` curve term of a stacked model, built afresh: nothing caches it."""
+        return model.projection(self.table[:, : model.prefix], self.data.n)
+
+    def curve_terms(self, model: FittedModel, derivatives: FloatArray) -> FloatArray:
+        """``(n, k)``: the stacked model's curve term for each derivative column."""
+        return model.curve_terms(self.table[:, : model.prefix], self.data.n, derivatives)
 
     def design(self, model: FittedModel) -> FloatArray:
         """The observed design a model was fitted on."""
@@ -2605,7 +2639,6 @@ def run_gformula(
     cells = _cells(data, horizons)
     weights = np.asarray(data.weights, dtype=float)
     mean_weight = float(np.mean(weights))
-    projections = {model.key: book.projection(model) for model in book.stacked}
     built: dict[tuple[str, str | None, int], RegimenFit] = {}
     support: list[SupportRow] = []
     set_doses = has_set_dose(data, plans)
@@ -2613,6 +2646,8 @@ def run_gformula(
     # The reference goes first, so that its copies are the only ones kept in memory: every
     # other plan reads the difference of its copies and the reference's, then drops them.
     reference_copies: FloatArray | None = None
+    simulated: list[tuple[Plan, _PlanResult, FloatArray, FloatArray, FloatArray | None]] = []
+    curves: dict[tuple[str, int], FloatArray] = {}
     for plan in sorted(plans, key=lambda candidate: candidate.label != reference):
         result = _simulate_plan(book, plan, cells, settings)
         support.extend(result.support)
@@ -2623,10 +2658,32 @@ def run_gformula(
         elif reference_copies is not None:
             contrast = (result.copy_values - reference_copies).var(axis=1, ddof=1)
         psi = (weights @ result.phi) / weights.sum()
+        for index in range(len(cells)):
+            curves[(plan.label, index)] = (
+                weights / mean_weight * (result.phi[:, index] - psi[index])
+            )
+        # The copies are read; the curve terms below need only phi's moments and the
+        # derivatives, so a non-reference plan keeps none of its copies.
+        simulated.append(
+            (plan, replace(result, copy_values=np.empty((0, 0, 0))), psi, variance, contrast)
+        )
+    # One stacked model at a time: its (n, P) scores live only while its terms are added to
+    # every plan's and cell's curve (X166-F1), so the peak is the widest model, not their sum.
+    for model in book.stacked:
+        columns = [
+            (plan.label, index, result.derivatives[model.key][index])
+            for plan, result, *_ in simulated
+            if model.key in result.derivatives
+            for index in range(len(cells))
+        ]
+        if not columns:
+            continue
+        terms = book.curve_terms(model, np.column_stack([column for *_, column in columns]))
+        for position, (label, index, _) in enumerate(columns):
+            curves[(label, index)] = curves[(label, index)] + terms[:, position]
+        del terms
+    for plan, result, psi, variance, contrast in simulated:
         for index, cell in enumerate(cells):
-            curve = weights / mean_weight * (result.phi[:, index] - psi[index])
-            for key, derivative in result.derivatives.items():
-                curve = curve + projections[key] @ derivative[index]
             simulation = FitSimulation(
                 n_draws=settings.n_draws,
                 n_derivative_draws=settings.n_derivative_draws,
@@ -2635,7 +2692,14 @@ def run_gformula(
                 exact=result.exact,
             )
             built[(plan.label, cell.cause, cell.horizon)] = _regimen_fit(
-                data, plan, mechanism, g_bounds, cell, float(psi[index]), curve, simulation
+                data,
+                plan,
+                mechanism,
+                g_bounds,
+                cell,
+                float(psi[index]),
+                curves[(plan.label, index)],
+                simulation,
             )
     fits = {
         (plan.label, cell.cause, cell.horizon): built[(plan.label, cell.cause, cell.horizon)]

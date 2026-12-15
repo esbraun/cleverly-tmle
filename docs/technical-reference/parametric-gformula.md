@@ -362,6 +362,14 @@ and [longitudinal refutation and sensitivity](longitudinal-tmle.md#refutation-an
 state. `CausalStudy.planned_fits` counts the learner fits before a run. The memory guard does not
 cover these estimators, so `max_memory_bytes=` raises `TypeError`.
 
+The simulation's chunk tables set most of the fit's peak memory, and a fixed element budget caps
+them at about 1 GB whatever the sample size. Beyond them the fit holds the history table and the
+score rows of one stacked model at a time. The curve adds each model's term and drops its rows
+before the next. On the audit's
+five-node panel with 100 baseline columns, 20,000 units peaked at 1.4 GB, against 4.0 GB when
+every model's term was held for the whole run. `TestCurveMemory` in
+`tests/unit/test_parametric_gformula.py` checks that a fit builds no model's full projection.
+
 ## How it differs from `gfoRmula` and `pygformula`
 
 McGrath et al. (2020) describe `gfoRmula`. `pygformula` 1.2.0 implements the same algorithm in
