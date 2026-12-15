@@ -1595,8 +1595,8 @@ def test_x182_f14_the_count_is_the_cell_draw() -> None:
     from cleverly.inference.cluster import fewest_clusters
     from tests.studies import score_assessment_compositions as study
 
-    # Equal clusters by construction: replicate 0 holds 800 clusters of 5 rows each, so every
-    # replicate holds 800.
+    # Equal clusters by construction: the draw at seed 0 holds 800 clusters of 5 rows each, and
+    # the law fixes the layout, so every replicate holds 800.
     frame, _ = study.draw_from_seed("assess_clustered_4k", 4_000, 0)
     cluster = np.asarray(frame["cluster"])
     assert set(np.unique(cluster, return_counts=True)[1]) == {5}

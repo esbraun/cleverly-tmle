@@ -254,7 +254,7 @@ coefficients answer a different question.
 The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
 [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
-covers known weights and 40 or more clusters. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
+covers known weights and 200 or more equal clusters, as many as its clustered law drew. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
 prints a `support` column and the reason.
 
 A cross-fitted fit that draws one split needs at least five realized folds. A request of two to

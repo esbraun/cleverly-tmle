@@ -406,7 +406,7 @@ class TestTheSupportKeyReadsTheFamily:
         mutation that keeps the single floor reads it below the floor, so experimental."""
         lowered(tmle_in_sample=LOWERED)
 
-        def label() -> str:
+        def support() -> Any:
             frame = make_clustered(
                 n=LOWERED * IN_SAMPLE_SIZE,
                 cluster_size=IN_SAMPLE_SIZE,
@@ -419,13 +419,18 @@ class TestTheSupportKeyReadsTheFamily:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 result = TMLE(**settings).fit(frame, outcome="Y", treatment="A", id="cluster")
-            return str(result.single().estimates["ate"].support.label)
+            return result.single().estimates["ate"].support
+
+        def label() -> str:
+            return str(support().label)
 
         # T11's cells drew no fewer than 10 clusters, so at 6 the row's own count keeps the fit
         # off it (X182-F14). A lowered floor stands for a study that measured the row at 6
         # clusters, which would lower that count too: read the fit at the row's count, so the
         # floor alone decides.
-        assert label() == "experimental"
+        below = support()
+        assert below.label == "experimental"
+        assert f"The fit has {LOWERED} clusters" in below.reason
         monkeypatch.setattr(
             support_module, "_cluster_count", lambda _: CLUSTER_COUNTS["T11.in_sample"]
         )

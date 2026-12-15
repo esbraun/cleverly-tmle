@@ -1172,8 +1172,9 @@ SCORE_CLUSTER_COUNT: Final[int] = 800
 #: ``((scale, outcome, mechanism), code)`` with ``code`` a key of :data:`SCORE_REASONS`, in the
 #: value form of :data:`SCORE_ASSESSMENT_MEASURED`.  A listed code is dropped from the single-score
 #: and paired rows of that configuration; ``"clusters"`` only at
-#: :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, and with the
-#: codes ``"cluster_sizes"`` and ``"cluster_count"`` left beside it outside the cell's draw.
+#: :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, and only within the
+#: cell's draw: outside it the codes ``"cluster_sizes"`` and ``"cluster_count"`` keep the row
+#: experimental.
 #: Each group measured one composition alone, so a fit with two listed codes keeps both.  The study
 #: ``score-assessment-compositions`` measured its weighted, clustered, missing-outcome,
 #: three-arm and in-sample groups on ``("difference", "binary", "estimated")``, every cell
