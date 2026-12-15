@@ -9,7 +9,7 @@ visits (Rytgaard, Gerds and van der Laan 2022).
 
 from ._longitudinal_data import ContinuousLongitudinalData
 from .cox import CoxHazard, HazardSelection, StratifiedNelsonAalen, select_hazard
-from .diagnostics import CensoredPIT, RiskCalibration
+from .diagnostics import CensoredPIT, LocalCalibration, RiskCalibration
 from .engine import ContinuousSurvivalRecord, ContinuousSurvivalTMLE
 from .longitudinal import ContinuousLongitudinalRecord, ContinuousLongitudinalTMLE
 from .longitudinal_result import ContinuousLongitudinalResult
@@ -26,6 +26,7 @@ __all__ = [
     "ContinuousSurvivalTMLE",
     "CoxHazard",
     "HazardSelection",
+    "LocalCalibration",
     "RiskCalibration",
     "StratifiedNelsonAalen",
     "select_hazard",
