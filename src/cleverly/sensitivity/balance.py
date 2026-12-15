@@ -1366,7 +1366,9 @@ def _table_columns(
     return names, matrix
 
 
-def _refill(columns: list[FloatArray], rows: np.ndarray, centre: FloatArray) -> Any:
+def _refill(
+    columns: list[FloatArray], rows: np.ndarray, centre: FloatArray
+) -> Callable[[FloatArray], None]:
     """A layout's ``refill``: the table again, centred as the layout centred it."""
 
     def refill(out: FloatArray) -> None:

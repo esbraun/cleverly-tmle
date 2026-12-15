@@ -321,12 +321,18 @@ def test_the_spread_pass_leaves_the_table_as_it_found_it(fitted: dict[str, Any])
         out = original(lay, *args, **kwargs)
         captured["same"] = lay.matrix.tobytes() == before.tobytes()
         captured["refill"] = lay.refill is not None
-        broken = dataclasses.replace(lay, base=np.full_like(lay.base, np.nan))
-        try:
-            with np.errstate(all="ignore"):
-                original(broken, *args, **kwargs)
-        except Exception:
-            pass
+
+        # An error after the in-place subtract (np.square fails) must still leave the table
+        # refilled: the subtract has already written into it.
+        def fail(*_: Any, **__: Any) -> Any:
+            raise RuntimeError("square failed")
+
+        with pytest.MonkeyPatch.context() as square:
+            square.setattr(np, "square", fail)
+            try:
+                original(lay, *args, **kwargs)
+            except RuntimeError as error:
+                captured["raised"] = str(error)
         captured["after_error"] = lay.matrix.tobytes() == before.tobytes()
         return out
 
@@ -339,7 +345,43 @@ def test_the_spread_pass_leaves_the_table_as_it_found_it(fitted: dict[str, Any])
         lay = _layout_of(result)
         captured.clear()
         spy(lay, np.asarray(_observed(result)))
-    assert captured == {"same": True, "refill": True, "after_error": True}
+    assert captured == {
+        "same": True,
+        "refill": True,
+        "raised": "square failed",
+        "after_error": True,
+    }
+
+
+def test_the_clip_check_runs_before_the_moments(
+    fitted: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A zero or unbounded clipped score is refused before any moment pass, as on main.
+
+    Main's first moment pass came after ``smd``'s clip check, so where a bad score and an empty
+    arm meet, main raised the clip check's error; the moment pass now runs before ``smd`` and
+    must not raise first.
+    """
+    order: list[str] = []
+
+    class Refused(Exception):
+        pass
+
+    def check(clipped: Any) -> None:
+        order.append("check")
+        raise Refused
+
+    moments = live._group_moments
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        order.append("moments")
+        return moments(*args, **kwargs)
+
+    monkeypatch.setattr(live, "check_clipped", check)
+    monkeypatch.setattr(live, "_group_moments", counted)
+    with pytest.raises(Refused):
+        _quiet(lambda: live.covariate_balance(fitted["get"]("binary-ate"), draws=0))
+    assert order == ["check"]
 
 
 def _observed(result: Any) -> Any:
