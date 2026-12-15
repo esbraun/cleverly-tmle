@@ -4648,7 +4648,7 @@ units keep their weights. The estimate and its variance are always computed on e
 
 On a continuous-time survival fit the hazard library's and the default propensity's selections rerun
 on the kept units, so drift includes their response; drift's 80 refits on a default-library fit
-take minutes, so run `plan_only=True` first. An augmented trial's refits hold the fit's working
+take minutes, so run `plan_only=True` first, which counts the library's fits in them. An augmented trial's refits hold the fit's working
 models fixed.
 
 **The ladder on these families** [derivation]. A mediation, continuous-time survival or blip fit

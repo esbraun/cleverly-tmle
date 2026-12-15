@@ -2829,7 +2829,8 @@ def learner_assessment(
         whose tilt is not all at ``delta = 1``.
     alternatives : mapping or None
         Name to learner (or role to learner mapping) for the swaps. ``None`` swaps to the
-        library default and to ``GLM`` where they differ from the fit's.
+        library default and to ``GLM`` where they differ from the fit's (on a continuous-time
+        survival fit, to main-terms Cox hazards and a GLM propensity).
     n_replicates : int or None
         The draws of the reassignment check. ``None`` is 400.
     reassignment : ReassignmentLaw or None
@@ -2838,7 +2839,8 @@ def learner_assessment(
         Root seed of the checks' draws. ``None`` uses the fit's own seed, or draws one for an
         unseeded fit; the assessment records it either way.
     plan_only : bool
-        Return the planned refits without fitting.
+        Return the planned refits without fitting, each refitting check with the default
+        library's fits it would make (and their time where priced).
     density_points : DataFrame, array_like or None
         The local coverage tests' evaluation points, as rows of the regressor set. Needs the
         ``"density"`` check.

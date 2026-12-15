@@ -107,7 +107,9 @@ print(report.summary())
 A flag says a model misses structure in its inputs. Its error reaches the estimate only multiplied
 by the outcome regression's error, so a flag is not a biased estimate, and no flag does not
 certify the model. Leave out `checks=` for the defaults, which add the overfit gap, the drift and
-the learner swaps, each a refit of the fit; `plan_only=True` counts those refits first. The
+the learner swaps, each a refit of the fit. The swaps refit the main-terms GLM and the default
+library in every role, and the library's refits take minutes where the GLM's take seconds, so run
+`plan_only=True` first: it counts the refits and the library's fits inside them. The
 [learner checks](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners) page
 lists what each check reads.
 

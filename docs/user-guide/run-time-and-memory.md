@@ -60,7 +60,8 @@ row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
 `result.diagnostics.learners(plan_only=True)` counts the refits of the learner checks the same
-way ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
+way, and the default library's fits inside them, which a swap to the library makes many times over
+([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ## Know what the default learners cost
 
