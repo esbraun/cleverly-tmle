@@ -21,6 +21,7 @@ from typing import Any, Final
 
 from ._reruns_pending import pending_limits
 from ._support import (
+    CLUSTER_SIZE,
     DEFAULT_BAND_OPTION,
     KEY_AXES,
     T_BAND_OPTION,
@@ -36,6 +37,7 @@ __all__ = [
     "ADAPTIVE_LEARNER_NOTES",
     "BAND_CELLS",
     "BAND_OPTION_DRAWS",
+    "CLUSTER_LIMITS",
     "DEFAULT_BAND_DRAWS",
     "EXEMPT_STUDIES",
     "FAMILY_THEORY",
@@ -488,9 +490,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "The fold-evaluated cells use equal cluster sizes only, because "
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
                 "count for att) differs.",
-                "The in-sample cells draw clusters of 2 to 18 rows; an in-sample fit whose "
-                "largest cluster holds more than 18 rows carries large_clusters and reads "
-                "experimental.",
+                "The in-sample cells draw clusters of 2 to 18 rows.",
             ],
         ),
         "splitting",
@@ -515,9 +515,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
                 "an estimated parametric (Donsker-class) propensity, measured with "
                 '`GLM(family="binomial")`.',
-                "A fit whose largest cluster holds more than 18 rows, or from 40 clusters more "
-                "than 7% of the rows, carries large_clusters and reads experimental: no draw "
-                "measured a cluster past 18 rows or 6.5% of the rows.",
                 "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
                 "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
                 "band is gated at 100 clusters only.",
@@ -1955,18 +1952,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
             False,
         ),
         ("weighted", {"weighting": "fixed"}, "binary_mar_attributable_weighted", True),
-        # The clustered cell measured 100 clusters of 20 rows, past the 18 rows of the in-sample
-        # clustered rows T11 and T12, so its fits carry large_clusters and the row declares it.
         (
             "clustered",
             {
                 "dependence": "clustered",
-                "qualifiers": ["large_clusters"],
-                "limits": [
-                    "Measured at 100 equal clusters of 20 rows; the row declares large_clusters "
-                    "because its clusters exceed 18 rows. A fit with clusters of 18 rows or "
-                    "fewer reads experimental, and unequal or dominant clusters are not measured."
-                ],
+                "limits": ["Measured at 100 equal clusters of 20 rows."],
             },
             "binary_mar_attributable_clustered",
             True,
@@ -3334,14 +3324,45 @@ _POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
 }
 
 
+#: The cluster imbalance each clustered row's licensing cells drew, ``(by_rows, by_weight)``:
+#: the largest cluster over the mean cluster, by rows with positive weight and by weight mass
+#: (:func:`cleverly._support.cluster_imbalance`), the realised maximum over every registered
+#: replicate rounded up to two decimals (:func:`cleverly._support.measured_imbalance`). A row
+#: covers a clustered fit only up to it (X182-F13); keyed by exact row id, and
+#: ``tests/unit/test_cluster_limits.py`` recomputes each entry from the cells' draws. Every
+#: row on the ``clustered`` or ``t`` tier has an entry.
+CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
+    {
+        # FILLED_BY_RECOMPUTE
+    }
+)
+
+
+def _cluster_limit_text(limit: tuple[float, float]) -> str:
+    """The limit sentence of a clustered row: the imbalance its cells drew."""
+    by_rows, by_weight = limit
+    if by_rows == 1.0 and by_weight == 1.0:
+        return (
+            "Measured on equal, equally weighted clusters only: a clustered fit reads this row "
+            "only while its largest cluster is at most 1.00 times the mean cluster size, by rows "
+            "and by weight (two decimals), so a fit with unequal clusters reads experimental."
+        )
+    return (
+        f"Measured clusters up to {by_rows:.2f} times the mean cluster size ({by_weight:.2f} "
+        "by weight): a clustered fit with a larger cluster relative to the mean reads "
+        "experimental."
+    )
+
+
 def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the shortfall, limit, ``t`` band and band-draw tables to their rows.
 
     The tables are :data:`SHORTFALLS`, :data:`MEASURED_LIMITS`, :data:`T_BAND_CELLS`,
     :data:`BAND_OPTION_DRAWS`, :data:`POLICY_CELLS`, :data:`POLICY_NOTES`,
-    :data:`TAIL_NOTES`, :data:`ADAPTIVE_LEARNER_NOTES` and the policy-map limit of each row of
-    :data:`STUDIED_POLICY_MAPS`. A ``t`` band cell measured the band at
-    :data:`DEFAULT_BAND_DRAWS` draws.
+    :data:`TAIL_NOTES`, :data:`ADAPTIVE_LEARNER_NOTES`, the policy-map limit of each row of
+    :data:`STUDIED_POLICY_MAPS` and the cluster imbalance of each row of
+    :data:`CLUSTER_LIMITS`, which also joins the row's key as the option ``cluster_size``. A
+    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws.
     """
     out = []
     for row in rows:
@@ -3361,9 +3382,17 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                         if row.id in STUDIED_POLICY_MAPS
                         else ()
                     ),
+                    *(
+                        (_cluster_limit_text(CLUSTER_LIMITS[row.id]),)
+                        if row.id in CLUSTER_LIMITS
+                        else ()
+                    ),
                 )
             )
         )
+        if row.id in CLUSTER_LIMITS:
+            options = {**dict(row.key.options), CLUSTER_SIZE: CLUSTER_LIMITS[row.id]}
+            row = replace(row, key=replace(row.key, options=tuple(sorted(options.items()))))
         if POLICY_CELLS.get(row.id):
             row = replace(
                 row,
