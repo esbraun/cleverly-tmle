@@ -35,7 +35,10 @@ uv run --extra dev python -m tests.canonical.longitudinal_calibration.regenerate
 The declared run took three shards and a merge (`--shard K/3`, then `--merge`). Its declaration is
 in `tests/studies/longitudinal_calibration.py` and
 `tests/studies/longitudinal_calibration_properties.py`. The X131 plan-C (rev 4), the study design
-review and pilot P0 fixed it before the run. The committed run is the declared run at `b07f56f7`.
+review and pilot P0 fixed it before the run. The first declared run was at `b07f56f7`. X171-F7 then changed the `ContinuousLongitudinalTMLE`
+window (baseline previous treatment 0.5 and a `1{k=0}` column), which moves every fitted CT cell.
+The committed run is the full rerun at `041cd884`, which pins the window and a plain-likelihood
+`LogisticRegression` mechanism; a design review chose the full rerun over a pilot.
 
 The reader-facing scope, measurements and limitations are in
 [`docs/technical-reference/method-evidence/longitudinal-calibration.md`](../../../docs/technical-reference/method-evidence/longitudinal-calibration.md).

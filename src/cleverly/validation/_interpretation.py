@@ -2066,10 +2066,10 @@ _PATH_READINGS: Final[
         (0.3095, 0.381),
         4000,
         _PATH_CT + "10 bins, deaths in 31% to 38% of the units. The study measured a "
-        "false-alarm rate of 0.007 on the fitted intensities at n = 2,000 (0.006 at n = 8,000) "
+        "false-alarm rate of 0.006 on the fitted intensities at n = 2,000 (0.006 at n = 8,000) "
         "and 0.054 to 0.057 on the true intensities, and detected a coefficient of the "
         "time-varying covariate in the death intensities that changes by 0.7 at day 10, "
-        "which a proportional fit averages, in 94.7% of fits at n = 4,000, the smallest n the "
+        "which a proportional fit averages, in 94.8% of fits at n = 4,000, the smallest n the "
         "verdict covers.",
     ),
     (
@@ -2080,11 +2080,11 @@ _PATH_READINGS: Final[
         (0.3095, 0.381),
         2000,
         _PATH_CT + "the default regressor, deaths in 31% to 38% of the units. The study "
-        "measured a false-alarm rate of 0.015 on the fitted intensities at n = 2,000 (0.016 at "
+        "measured a false-alarm rate of 0.014 on the fitted intensities at n = 2,000 (0.018 at "
         "n = 8,000) and 0.048 to 0.053 on the true intensities, and detected a time-varying "
-        "covariate that the death intensities omit in 89.9% of fits; given only the baseline "
+        "covariate that the death intensities omit in 88.8% of fits; given only the baseline "
         "history, or with its rows permuted, the regression rejected those fits in at most "
-        "4.5%.",
+        "4.4%.",
     ),
     (
         PATH_PIT_INSTRUMENT,
@@ -2097,7 +2097,7 @@ _PATH_READINGS: Final[
         "measured a false-alarm rate of 0.001 on the fitted intensities at n = 2,000 (0 of 500 "
         "at n = 8,000) and 0.050 to 0.052 on the true intensities, and detected a coefficient "
         "of the time-varying covariate in the censoring intensity that changes by 1.5 at day "
-        "10, which a proportional fit averages, in 96.9% of fits at n = 8,000, the smallest n "
+        "10, which a proportional fit averages, in 96.7% of fits at n = 8,000, the smallest n "
         "the verdict covers.",
     ),
     (
@@ -2108,11 +2108,11 @@ _PATH_READINGS: Final[
         (0.095, 0.1535),
         2000,
         _PATH_CT + "the default regressor, censorings in 10% to 15% of the units. The study "
-        "measured a false-alarm rate of 0.012 on the fitted intensities at n = 2,000 (0.018 at "
+        "measured a false-alarm rate of 0.013 on the fitted intensities at n = 2,000 (0.020 at "
         "n = 8,000) and 0.048 to 0.051 on the true intensities, and detected a time-varying "
-        "covariate that the censoring intensity omits in 85.8% of fits; given only the "
+        "covariate that the censoring intensity omits in 84.9% of fits; given only the "
         "baseline history, or with its rows permuted, the regression rejected those fits in at "
-        "most 4.0%.",
+        "most 3.9%.",
     ),
     (
         PATH_STEP_INSTRUMENT,
@@ -2122,9 +2122,9 @@ _PATH_READINGS: Final[
         (0.5027, 0.5552),
         2000,
         _PATH_CT + "the default regressor, a visit ending 50% to 56% of the gaps between "
-        "visits. The study measured a false-alarm rate of 0.016 on the fitted intensities at "
-        "n = 2,000 (0.014 at n = 8,000) and 0.048 to 0.050 on the true intensities, and "
-        "detected a time-varying covariate that the visit intensity omits in 90% of fits; "
+        "visits. The study measured a false-alarm rate of 0.013 on the fitted intensities at "
+        "n = 2,000 (0.024 at n = 8,000) and 0.048 to 0.050 on the true intensities, and "
+        "detected a time-varying covariate that the visit intensity omits in 89.1% of fits; "
         "given only the baseline history, or with its rows permuted, the regression rejected "
         "those fits in at most 4.6%.",
     ),
