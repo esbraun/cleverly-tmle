@@ -3,8 +3,8 @@
 A greedy step scores ``current + {name}`` for every covariate left; once the step is accepted,
 every later set extends the accepted one, so the step's other trials are never looked up
 again. The search drops their cached propensities, which held one ``(n, arms)`` array per
-candidate set tried and ran a default greedy fit out of memory at 100,000 rows and 100
-covariates. Dropping them changes no output: the selection record, the estimate and every
+candidate set tried and ran a default greedy fit out of memory at 100,000 rows and 355
+encoded covariate columns. Dropping them changes no output: the selection record, the estimate and every
 work count are bitwise those of a search that keeps every entry.
 """
 
@@ -37,18 +37,23 @@ def _frame(n: int = 600, seed: int = 11) -> pd.DataFrame:
     return frame
 
 
-Strategy = Literal["greedy", "ordered", "lasso"]
+Strategy = Literal["greedy", "ordered", "lasso", "discrete"]
 
 
 def _fit(frame: pd.DataFrame, strategy: Strategy) -> Any:
+    extra: dict[str, Any] = {}
+    if strategy != "lasso":  # lasso fits its own L1 mechanisms and warns on a learner
+        extra["treatment_learner"] = LogisticRegression(max_iter=1000)
+    if strategy == "discrete":
+        extra["candidates"] = (("W1",), ("W1", "W4"), ("W2", "W3"), tuple(COVARIATES))
     return (
         CTMLE(
             outcome_learner=GLM(family="binomial"),
-            treatment_learner=LogisticRegression(max_iter=1000),
             n_folds=2,
             random_state=5,
             estimands=("ate",),
             strategy=strategy,
+            **extra,
         )
         .fit(frame, outcome="Y", treatment="A")
         .single()
@@ -114,7 +119,7 @@ def test_dropping_entries_changes_no_output(
             assert a == b, field.name
 
 
-@pytest.mark.parametrize("strategy", ["greedy", "ordered", "lasso"])
+@pytest.mark.parametrize("strategy", ["greedy", "ordered", "lasso", "discrete"])
 def test_scoring_fold_candidates_lazily_changes_no_output(
     monkeypatch: pytest.MonkeyPatch, strategy: Strategy
 ) -> None:
@@ -138,3 +143,18 @@ def test_scoring_fold_candidates_lazily_changes_no_output(
             assert a.tobytes() == b.tobytes()
         else:
             assert a == b, field.name
+
+
+def test_a_tied_step_accepts_the_first_covariate_in_pool_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With every risk equal, each step keeps its first trial, as ``min`` did: the path adds
+    the covariates in pool order. Keeping the last of tied risks would reverse it."""
+    fluctuate = ctmle_module._Selector._fluctuate
+
+    def tied(self: Any, *args: Any, **kwargs: Any) -> Any:
+        return dataclasses.replace(fluctuate(self, *args, **kwargs), risk=0.0)
+
+    monkeypatch.setattr(ctmle_module._Selector, "_fluctuate", tied)
+    path = _fit(_frame(), "greedy").extra["ctmle"].path
+    assert path == tuple(tuple(COVARIATES[:k]) for k in range(len(COVARIATES) + 1))
