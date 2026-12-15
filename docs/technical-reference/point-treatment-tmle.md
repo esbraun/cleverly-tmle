@@ -3542,6 +3542,104 @@ the table states both facts. A bound that binds makes the two counts differ.
 `TestTheSupportTableStatesEachColumnsBasis` in `tests/unit/test_summary_and_message_accuracy.py`
 checks each count against its own mechanism at such a bound.
 
+## Memory
+
+A point-treatment `TMLE` fit predicts the peak memory of its arrays before any learner, and
+refuses a fit whose prediction exceeds its budget with `PointMemoryError`
+(`cleverly.estimators._memory`), a `MethodConfigurationError` with code `invalid_declaration`. The
+budget is `max_memory_bytes=`, or the memory available when the fit starts if it is `None`; where
+the platform reports none, as on macOS, nothing is checked. The prediction counts the arrays the
+fit holds. A learner's own working memory, the default learner library's included, is not
+counted, so a fit that passes can still run out of memory.
+
+The check runs once, in the outer `fit`, after every configuration refusal and the fold draw and
+before the first learner. A refit, a bootstrap replicate, a cluster-jackknife or replicate-weight
+refit, a refuter's or a learner check's refit and the replay slot of `assessment.replayability`
+never run it, so no refusal can turn into a failed refit, and an assessment answers the same on
+any machine. It sits outside the configuration preflight, reads only counts, and draws no random
+number, so an admitted fit returns what it returned before the check existed. `planned_fits`
+carries the prediction as a note and never refuses.
+
+### What the prediction counts
+
+With $D = 8nw$ the bytes of one design of $n$ rows and $w$ columns (the wider of the outcome
+design $[A \mid (Z) \mid W]$ and the treatment-mechanism covariates), $r$ the rows of the largest
+training fold ($n(F-1)/F$ with $F$ folds, $n$ in sample or with clusters, whose folds are unequal),
+$k = \min(j, F)$ the fold fits running at once on $j$ workers (1 in sample), and $c$ the kept
+vectors of $n$ doubles (twice each predicted key, three times each reported estimate, per draw,
+plus 16), the prediction is $\text{MARGIN}$ times the largest phase:
+
+| phase | bytes |
+| --- | --- |
+| nuisance fits | $h D + 8 k r w + s + \omega + 8nc + m$ |
+| simultaneous band | $\text{band} + 8nc + m$ |
+| bootstrap | $\min(j, B)(D + 8 k r w) + \omega + 8nc + m$ |
+| cluster jackknife, replicate refits | $\min(j, G)(D + 8 r w) + \omega + 8nc + m$ over $G$ clusters or weight columns |
+
+$h$ is 1 while a whole $[A, W]$ mechanism design is live (`delta=`, a missing treatment or an
+intermediate), else 0. With a process backend and $k > 1$, $s$ is the designs joblib memory-maps
+to the workers (one, three with a held design) and $\omega = j \cdot \text{WORKER\_BYTES} +
+\text{HELPER\_BYTES}$ the started workers (240 and 64 MiB, the longitudinal guard's measured
+constants); both are 0 under `joblib.parallel_config(backend="threading")`. The band is the
+multiplier buffer, twice `block x n` doubles (about 64 MiB from 16,000 to a million rows), counted
+whenever the fit may build a band. $m$ is a continuous-dose MSM's quadrature arrays
+([memory](msm-projections.md#the-algorithm-as-implemented)) times the draws and the bootstrap
+replicates running at once, added to every phase because the fit keeps them to the end.
+
+`MARGIN` = 1.35, the longitudinal guard's ratio of the cold resident set to the traced peak, which
+covers every reading below. `FACTOR` = 2.0, the largest margined prediction over a reading rounded
+up to a quarter, is the over-prediction the refusal states. A fit under about 100 MiB whose band
+the fit skips, such as a clustered fit with a Student t reference, is over-predicted by more,
+because the band is counted. `tests/diagnostics/x136_point_memory/generate.py` reads both
+constants off the readings, and `tests/unit/test_point_memory_guard.py` checks them, retraces the
+bound cells, pins hand-computed predictions and shows that dropping the held design, the training
+rows, the concurrent folds, the band or the shared copies breaks a prediction or a bound.
+
+### The calibration
+
+The records are the X136 A4 harness cells (route `point_tmle`, binary treatment and outcome, ten
+folds, 100 covariates encoded to 356 columns, a five-column logistic learner L0), copied to
+`tests/diagnostics/x136_point_memory/records.json`. A cell's peak is its largest fit-stage reading
+above the prepared data: the resident set at `n_jobs=1`, the proportional set over the process
+tree at `n_jobs > 1`.
+
+| cell | peak | prediction / peak |
+| --- | ---: | ---: |
+| n = 30,000, `n_jobs=1` | 75.7 MiB | 1.43 |
+| n = 100,000, `n_jobs=1` (two records) | 286.1, 290.1 MiB | 1.26, 1.24 |
+| n = 300,000, `n_jobs=1` | 770.9 MiB | 1.40 |
+| n = 100,000, `n_jobs=2` | 1,211.9 MiB | 1.48 |
+| n = 100,000, `n_jobs=4` | 2,103.2 MiB | 1.47 |
+| n = 300,000, `n_jobs=4` | 4,558.8 MiB | 1.43 |
+| n = 100,000, `delta=`, `n_jobs=1` | 554.4 MiB | 1.32 |
+| n = 100,000, `delta=`, `n_jobs=4` | 2,351.1 MiB | 1.79 |
+| n = 100,000, four bootstrap replicates, `n_jobs=4` | 6,823.0 MiB | 1.20 |
+| n = 100,000, CatBoost (L1), `n_jobs=1` | 516.7 MiB | 0.70 |
+
+The CatBoost cell is reported, not fitted: its own working memory is a learner's, which the guard
+does not count. It reads 0.70 of the prediction, so no allowance was added for a learner (one would
+be added above a ratio of 2). The traced cells are `tracemalloc` peaks at 20,000 rows on this
+library's own fit: at 400 columns with no band, a binary fit, three arms, in sample, `delta=`, an
+intermediate, `repeats=2`, baseline strata, clusters and two bootstrap replicates read 1.24 to
+1.47 of the prediction, and a 10-column fit whose band sets its peak reads 1.65
+(`tests/diagnostics/x136_point_memory/traced.json`).
+
+### What the check does not cover
+
+| fit | the check |
+| --- | --- |
+| `TMLE` on a scalar binary, categorical or continuous treatment, with or without cross-fitting, repeats, fold targeting, strata, clusters, `delta=`, an intermediate, a bootstrap or a jackknife | runs |
+| `TMLE` with a continuous-dose MSM | runs, with the MSM's arrays summed into one prediction and one refusal |
+| `TMLE` on a continuous treatment or a policy | runs for the gathers; the binned density's long table keeps its own check, which reads the memory available now and not `max_memory_bytes=` |
+| `TMLE` on a vector treatment, with `learned_rule=`, or on a two-phase or case-control sample | does not run; an explicit `max_memory_bytes=` is refused by name |
+| `CTMLE`, `DRTMLE`, `RieszTMLE`, `AdaptiveIPTW`, the EP learner | does not run; an explicit `max_memory_bytes=` is refused. Each builds whole designs the model does not count, and no calibration cell measured `DRTMLE` |
+| `DoseResponseTMLE`, mediation | keep their own guards, unchanged |
+
+Some hosts report less available memory than an allocation could reclaim (a ZFS cache, for
+example); pass `max_memory_bytes=` there. In a session whose earlier fit left loky workers running,
+the available memory already excludes them and the prediction counts them again, which errs on the
+side of refusing.
+
 ## Validation issues special to this method
 
 The generic instruments are described in

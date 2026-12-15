@@ -215,27 +215,36 @@ about three times as long on threads as in processes. Keep the default processes
 
 ## Set a memory limit
 
-Three kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
-`SDR`, `IPSI`, the drift-corrected survival fit `SurvivalDRTMLE`, and the collaborative survival
-fit `SurvivalCTMLE`), fits with exact event
-times, and a straight-line or other simple model of the effect over a continuous dose
-(`MSMProjection` with `doses=`). They estimate what the whole fit needs and stop
-with an error when that is more than the memory the machine has free. Pass `max_memory_bytes=` to
-`estimate` to set the limit yourself, higher or lower; where the system does not report free
-memory, as on macOS, only a limit you set is checked. Every other fit refuses the keyword, as the
-[settings reference](settings.md#seeds-run-labels-and-parallel-jobs-runtime) shows. The limit changes how a fit runs, never the number it
-returns.
+Four kinds of fit check their memory before they train anything: a single treatment fitted with
+`TMLE` (the default method), treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
+survival fit `SurvivalDRTMLE`, and the collaborative survival fit `SurvivalCTMLE`), fits with exact
+event times, and a straight-line or other simple model of the effect over a continuous dose
+(`MSMProjection` with `doses=`). They estimate what the whole fit needs and stop with an error when
+that is more than the memory the machine has free. Pass `max_memory_bytes=` to `estimate` to set
+the limit yourself, higher or lower; where the system does not report free memory, as on macOS,
+only a limit you set is checked. Some systems report less free memory than they could release, so
+a fit can be refused that would have run; a limit you set overrides the reading. The limit changes
+how a fit runs, never the number it returns.
+
+A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
+the Riesz-representer TMLE, adaptive IPTW, the EP learner, a treatment of several columns, a
+learned rule (`learned_rule=`) and a two-phase or case-control sample. The
+[settings reference](settings.md#seeds-run-labels-and-parallel-jobs-runtime) lists the fits that
+read it.
 
 | fit | what the limit controls | read more |
 | --- | --- | --- |
+| a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
-| a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the check, which counts the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
+| a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the single-treatment check, which adds the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
-Each check counts the arrays the fit itself holds. A learner's own working memory is not counted,
-so a fit that passes can still run out of memory.
+Each check counts the arrays the fit itself holds. A learner's own working memory, the default
+learner library's included, is not counted, so a fit that passes can still run out of memory. A
+continuous treatment's binned density has a check of its own, which reads the free memory and not
+`max_memory_bytes=`.
 
 A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the
 number of draws, folds and models. DR-TMLE and adaptive IPTW keep their reduced regressions
