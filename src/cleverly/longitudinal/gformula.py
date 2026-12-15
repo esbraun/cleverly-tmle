@@ -508,7 +508,8 @@ def resolve_covariates(
                         alternative=(
                             f"Pass covariate_types={{{name!r}: 'normal'}} for a Gaussian column, "
                             "'categorical' for a column of integer categories, or a tuple of "
-                            "one-hot columns mapped to 'categorical'."
+                            "one-hot columns mapped to 'categorical'. Through a study, pass "
+                            "method=ParametricGFormulaMethod(covariate_types=...)."
                         ),
                     )
             if kind == "binary" and distinct.size and not np.all(np.isin(distinct, (0.0, 1.0))):
@@ -1066,18 +1067,18 @@ def _fitted_response(
     values = np.where(use, y, 0.0)
     if task == "classification":
         values = as_target(values, "classification")
-        present = tuple(float(value) for value in np.unique(values[use]))
-        if len(present) == 1:
+        observed = tuple(float(value) for value in np.unique(values[use]))
+        if len(observed) == 1:
             # A one-class outcome has no finite binomial fit; it keeps the constant it
             # predicts, as a one-class covariate does (X166-F7).
-            file_fit(ConstantFit(present[0]))
+            file_fit(ConstantFit(observed[0]))
             return FittedModel(
                 **common,
                 learner=None,
                 present=(),
                 sigma2=0.0,
                 target=values,
-                constant=np.array([present[0]]),
+                constant=np.array([observed[0]]),
             )
     learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
     if isinstance(learner, GLM):

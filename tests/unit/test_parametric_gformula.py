@@ -2257,6 +2257,9 @@ class TestRefusals:
         with pytest.raises(CapabilityError, match=r"covariate_types=\{'L2': 'normal'\}") as raised:
             ParametricGFormula({"a": 1}, outcome_learner=NeverFit()).fit(frame, **ROLES_B)
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+        # A study refuses covariate_types= as an estimate() keyword (X182-F4), so the advice
+        # names the method object that carries it (X166).
+        assert "ParametricGFormulaMethod(covariate_types=...)" in str(raised.value)
 
     @pytest.mark.parametrize(
         ("declared", "match"),
@@ -2346,7 +2349,7 @@ class TestRefusals:
     def test_a_fluctuation_setting_is_refused(self, setting: Any) -> None:
         # X166-F2: the refusal names the g-formula, not the sequential estimators.
         with pytest.raises(
-            MethodConfigurationError, match="^ParametricGFormula fits no fluctuation"
+            MethodConfigurationError, match=r"^ParametricGFormula fits no fluctuation"
         ):
             ParametricGFormula({"a": 1}, **setting)
 
@@ -2715,7 +2718,7 @@ class TestSurface:
     def test_the_method_refuses_a_fluctuation_setting(self) -> None:
         method = cleverly.ParametricGFormulaMethod(targeting=cleverly.Targeting(max_iter=3))
         with pytest.raises(
-            MethodConfigurationError, match="^ParametricGFormula fits no fluctuation"
+            MethodConfigurationError, match=r"^ParametricGFormula fits no fluctuation"
         ):
             method.estimator_kwargs(longitudinal=True)
 
