@@ -1,0 +1,8 @@
+merging 3 shards through /root/.cache/cleverly/runs/longitudinal-calibration/8097b9fe35b1
+run scratch: /root/.cache/cleverly/runs/longitudinal-calibration/8097b9fe35b1
+regenerating path calibration of longitudinal hazards: 1000 x n=2000
+cleverly-path-calibration/primary: reusing 1000 checkpointed replicates
+cleverly-path-calibration/properties: reusing 49000 checkpointed replicates
+wrote 7 artefacts and a manifest to /tmp/x131c-f7/merged
+kept the host scratch /root/.cache/cleverly/runs/longitudinal-calibration/8097b9fe35b1 for audit
+copied 9 files from /tmp/x131c-f7/merged to /home/user/cleverly-tmle/tests/canonical/longitudinal_calibration
