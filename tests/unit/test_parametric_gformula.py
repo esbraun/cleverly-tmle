@@ -2294,6 +2294,27 @@ class TestRefusals:
             )
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
+    @pytest.mark.parametrize("value", [0.0, 1.0])
+    def test_a_one_class_outcome_is_the_constant_it_holds(self, value: float) -> None:
+        """X166-F7: a binomial fit on one label has no finite estimate; the model is the label."""
+        frame = small_b()
+        frame.loc[frame["Y"].notna(), "Y"] = value
+        result = quiet_fit(ParametricGFormula({"a": 1}, random_state=0), frame)
+        assert result.psi("ey_regimen[a]") == value
+        assert result["ey_regimen[a]"].inference == "constant_node_plugin"
+
+    def test_the_outcome_learner_keeps_its_declared_family(self) -> None:
+        """X166-F3: the outcome model is the one whose family a user may choose.
+
+        ``GLM(family="gaussian")`` on a binary outcome fits a linear-probability mean model, so
+        its estimate differs from the default logistic one.
+        """
+        default = ParametricGFormula({"a": 1}, random_state=0).fit(small_b(), **ROLES_B)
+        linear = ParametricGFormula(
+            {"a": 1}, outcome_learner=GLM(family="gaussian"), random_state=0
+        ).fit(small_b(), **ROLES_B)
+        assert linear.psi("ey_regimen[a]") != pytest.approx(default.psi("ey_regimen[a]"), abs=1e-6)
+
     def test_a_learner_that_nothing_reads_is_refused(self) -> None:
         frame = panel_s(200, seed=1)
         with pytest.raises(CapabilityError, match="nothing to fit on a survival outcome"):

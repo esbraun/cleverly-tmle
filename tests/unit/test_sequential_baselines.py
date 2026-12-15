@@ -1047,6 +1047,12 @@ def test_a_diagnostic_mechanism_that_cannot_fit_leaves_the_estimate() -> None:
     assert not any("classifier route" in str(w.message) for w in caught)
     assert np.isfinite(result.psi("ey_regimen[always]"))
     assert result.inference_status == "influence_curve"
+    # X166-F4: the diagnostics of the failed mechanism read nan, and so does the share the
+    # bounds moved: ``nan != nan`` must not count every row as truncated.
+    support = result.diagnostics.support().to_frame()
+    support = support.to_pandas() if hasattr(support, "to_pandas") else support
+    assert support["max_weight"].isna().all()
+    assert support["share_truncated"].isna().all()
 
 
 def test_a_prediction_through_an_aliased_column_is_refused() -> None:

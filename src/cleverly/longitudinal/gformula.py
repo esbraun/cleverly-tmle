@@ -779,6 +779,8 @@ class FittedModel:
 
     def mean(self, x: FloatArray) -> FloatArray:
         """``(N,)`` fitted mean of a Gaussian or outcome response."""
+        if self.constant is not None:
+            return np.full(x.shape[0], float(self.constant[0]))
         if self.is_glm:
             return np.asarray(self.learner.predict(x), dtype=float)
         return predict_mean(self.learner, x, self.task)  # type: ignore[arg-type]
@@ -1061,10 +1063,23 @@ def _fitted_response(
             sigma2=sigma2,
             target=np.where(use, y, 0.0),
         )
-    learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
     values = np.where(use, y, 0.0)
     if task == "classification":
         values = as_target(values, "classification")
+        present = tuple(float(value) for value in np.unique(values[use]))
+        if len(present) == 1:
+            # A one-class outcome has no finite binomial fit; it keeps the constant it
+            # predicts, as a one-class covariate does (X166-F7).
+            file_fit(ConstantFit(present[0]))
+            return FittedModel(
+                **common,
+                learner=None,
+                present=(),
+                sigma2=0.0,
+                target=values,
+                constant=np.array([present[0]]),
+            )
+    learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
     if isinstance(learner, GLM):
         with inside_learner():
             learner.fit(xs, values[use], ws)
@@ -2446,8 +2461,14 @@ def _regimen_fit(
     psi: float,
     curve: FloatArray,
     simulation: FitSimulation,
+    *,
+    constant_outcome: bool = False,
 ) -> RegimenFit:
-    """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps."""
+    """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps.
+
+    A one-class outcome (``constant_outcome``) gives the last node's term as constant, so the
+    parameters read the ``"constant_node_plugin"`` status, as on the sequential baselines.
+    """
     n = data.n
     masks = plan.masks(data)
     numerator = plan.cumulative_numerator(data)
@@ -2487,7 +2508,7 @@ def _regimen_fit(
         obs_weights=np.asarray(data.weights, dtype=float),
         policy=plan.policy,
         cumulative_numerator=numerator,
-        constant_terms=(),
+        constant_terms=(cell.horizon,) if constant_outcome else (),
         simulation=simulation,
     )
 
@@ -2635,7 +2656,15 @@ def run_gformula(
                 exact=result.exact,
             )
             built[(plan.label, cell.cause, cell.horizon)] = _regimen_fit(
-                data, plan, mechanism, g_bounds, cell, float(psi[index]), curve, simulation
+                data,
+                plan,
+                mechanism,
+                g_bounds,
+                cell,
+                float(psi[index]),
+                curve,
+                simulation,
+                constant_outcome=book.outcome is not None and book.outcome.constant is not None,
             )
     fits = {
         (plan.label, cell.cause, cell.horizon): built[(plan.label, cell.cause, cell.horizon)]

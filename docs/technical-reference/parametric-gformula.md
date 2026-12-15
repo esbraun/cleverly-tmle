@@ -304,6 +304,13 @@ that history follows the regimen, and the prediction would assume that the colum
 The fit refuses with `DataError` on either simulation stream.
 `test_an_aliased_column_the_regimen_leaves_is_refused` checks it.
 
+A binary or categorical model whose fit rows hold one class predicts that class with probability
+one. So does a binary outcome model: when every observed outcome is 0, or every one is 1, the
+estimate is that value. Its curve term is then identically zero, so the parameters take the
+`"constant_node_plugin"` status and report no interval, as on the
+[sequential baselines](sequential-baselines.md).
+`test_a_one_class_outcome_is_the_constant_it_holds` checks it.
+
 ## The order within a node
 
 Several covariates can share one node. The model of the second reads the first, and the model of
@@ -326,8 +333,10 @@ caveat. `TestOrderAndNodeOne` checks that the simulation uses the order of the f
 | `random_state=` | seeds the simulation. A fit repeats exactly |
 | `reference=`, `horizons=`, `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=`, `n_bootstrap=`, `bootstrap_resampling=`, `learner_folds=`, `n_jobs=`, `run_id=`, `keep_learners=` | as for the [sequential baselines](sequential-baselines.md#settings) |
 
-The default learner library is a `GLM`. A `GLM` family other than `"auto"` is refused, because the
-fit chooses the family of each model from its response.
+The default learner library is a `GLM`. A `GLM` family other than `"auto"` is refused for the
+covariate, hazard and treatment models, because the fit chooses the family of each of them from its
+response. The outcome model keeps a declared family: `GLM(family="gaussian")` fits a continuous
+outcome on its own scale, and a linear-probability model of a binary one.
 
 ## Refusals
 
