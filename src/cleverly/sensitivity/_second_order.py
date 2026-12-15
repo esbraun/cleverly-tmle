@@ -1022,7 +1022,7 @@ class PluginStack:
                     curve[rows] += np.einsum("bm,bm->b", c, along[:, 0])
                     if term is not None:
                         term[rows] += np.einsum("bm,bm->b", c, along[:, 2])
-                    units = self._meat_units(rows, starts, _kron_rows(c, x))[0]
+                    units = self._unit_sum(_kron_rows(c, x), starts)
                     if means is not None and self.strata is not None:
                         units = units - means[self.strata[rows]]
                     d_nu[self._ids(rows, starts)] += units @ nu_theta
