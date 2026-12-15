@@ -59,7 +59,7 @@ positivity, so the mechanism diagnostics of the fit stay the check on overlap.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
@@ -905,10 +905,6 @@ class FittedModel:
     def curve_terms(self, x: FloatArray, n: int, derivatives: FloatArray) -> FloatArray:
         """``projection(x, n) @ derivatives`` without the ``(n, P)`` projection (X166-F1).
 
-        The information is symmetric, so ``S I^{-1} D`` is ``S (I^{-1} D)``: one ``(P, k)``
-        solve, then the score rows times it. The call holds the ``(n, P)`` scores once, not a
-        projection per stacked model for the whole run.
-
         Parameters
         ----------
         x : numpy.ndarray
@@ -923,18 +919,51 @@ class FittedModel:
         numpy.ndarray
             ``(n, k)`` curve terms.
         """
+        return next(self.curve_blocks(x, n, [derivatives]))
+
+    def curve_blocks(
+        self, x: FloatArray, n: int, blocks: Sequence[FloatArray]
+    ) -> Iterator[FloatArray]:
+        """``projection(x, n) @ block`` for each block, one block at a time (X166-F1).
+
+        The information is symmetric, so ``S I^{-1} D`` is ``S (I^{-1} D)``: one ``(P, k)``
+        solve for every block together, then the score rows times one block's columns. The
+        generator holds the ``(n, P)`` scores and a single block's ``(n, k_b)`` terms, never a
+        projection, and never the terms of every block at once.
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The model's observed design.
+        n : int
+            The units.
+        blocks : sequence of numpy.ndarray
+            ``(P, k_b)`` derivative columns, such as one plan's cells.
+
+        Yields
+        ------
+        numpy.ndarray
+            ``(n, k_b)`` curve terms of each block in turn.
+        """
         glm = self.learner
-        derivatives = np.asarray(derivatives, dtype=float)
+        blocks = [np.asarray(block, dtype=float) for block in blocks]
         information = np.asarray(glm.information(x, self.weights), dtype=float) / n
         scores = np.asarray(glm.score_contributions(x, self.target, self.weights), dtype=float)
         width = scores.shape[1]
-        terms = scores @ _solve(information, derivatives[:width])
-        if self.response != "normal":
-            return np.asarray(terms, dtype=float)
-        residual = np.asarray(self.target, dtype=float) - glm.predict(x)
-        variance = self.weights * (residual * residual - self.sigma2)
-        mass = float(self.weights.sum()) / n
-        return np.asarray(terms + np.outer(variance / mass, derivatives[width]), dtype=float)
+        solved = _solve(information, np.concatenate([block[:width] for block in blocks], axis=1))
+        extra: FloatArray | None = None
+        if self.response == "normal":
+            residual = np.asarray(self.target, dtype=float) - glm.predict(x)
+            variance = self.weights * (residual * residual - self.sigma2)
+            extra = variance / (float(self.weights.sum()) / n)
+        start = 0
+        for block in blocks:
+            stop = start + block.shape[1]
+            terms = scores @ solved[:, start:stop]
+            if extra is not None:
+                terms = terms + np.outer(extra, block[width])
+            start = stop
+            yield np.asarray(terms, dtype=float)
 
 
 def _instance(template: Learner | None, family: str) -> Learner:
@@ -1422,6 +1451,12 @@ class ModelBook:
     def curve_terms(self, model: FittedModel, derivatives: FloatArray) -> FloatArray:
         """``(n, k)``: the stacked model's curve term for each derivative column."""
         return model.curve_terms(self.table[:, : model.prefix], self.data.n, derivatives)
+
+    def curve_blocks(
+        self, model: FittedModel, blocks: Sequence[FloatArray]
+    ) -> Iterator[FloatArray]:
+        """The stacked model's ``(n, k_b)`` curve terms for each block, one at a time."""
+        return model.curve_blocks(self.table[:, : model.prefix], self.data.n, blocks)
 
     def design(self, model: FittedModel) -> FloatArray:
         """The observed design a model was fitted on."""
@@ -2662,26 +2697,43 @@ def run_gformula(
             curves[(plan.label, index)] = (
                 weights / mean_weight * (result.phi[:, index] - psi[index])
             )
-        # The copies are read; the curve terms below need only phi's moments and the
-        # derivatives, so a non-reference plan keeps none of its copies.
+        # The copies and phi are read into the curves; the model terms below need only the
+        # derivatives, so no plan keeps its (n, draws, cells) copies or its (n, cells) phi.
         simulated.append(
-            (plan, replace(result, copy_values=np.empty((0, 0, 0))), psi, variance, contrast)
+            (
+                plan,
+                replace(result, copy_values=np.empty((0, 0, 0)), phi=np.empty((0, 0))),
+                psi,
+                variance,
+                contrast,
+            )
         )
-    # One stacked model at a time: its (n, P) scores live only while its terms are added to
-    # every plan's and cell's curve (X166-F1), so the peak is the widest model, not their sum.
+    stacked = {model.key for model in book.stacked}
+    for plan, result, *_ in simulated:
+        unknown = sorted(str(key) for key in result.derivatives if key not in stacked)
+        if unknown:
+            raise RuntimeError(
+                f"Plan {plan.label!r} has curve derivatives for models that are not stacked: "
+                f"{', '.join(unknown)}. Every derivative must belong to a stacked GLM, or its "
+                "term would be dropped from the curve."
+            )
+    # One stacked model at a time, and one plan at a time within it: the model's (n, P)
+    # scores and one plan's (n, cells) terms are all the curve step holds (X166-F1).
     for model in book.stacked:
-        columns = [
-            (plan.label, index, result.derivatives[model.key][index])
+        reading = [
+            (plan.label, result.derivatives[model.key])
             for plan, result, *_ in simulated
             if model.key in result.derivatives
-            for index in range(len(cells))
         ]
-        if not columns:
+        if not reading:
             continue
-        terms = book.curve_terms(model, np.column_stack([column for *_, column in columns]))
-        for position, (label, index, _) in enumerate(columns):
-            curves[(label, index)] = curves[(label, index)] + terms[:, position]
-        del terms
+        blocks = [
+            np.column_stack([derivative[index] for index in range(len(cells))])
+            for _, derivative in reading
+        ]
+        for (label, _), terms in zip(reading, book.curve_blocks(model, blocks), strict=True):
+            for index in range(len(cells)):
+                curves[(label, index)] = curves[(label, index)] + terms[:, index]
     for plan, result, psi, variance, contrast in simulated:
         for index, cell in enumerate(cells):
             simulation = FitSimulation(
