@@ -784,6 +784,18 @@ to 18, with largest clusters up to 3.33 and 2.61 times the mean. A fit past its 
 imbalance reads experimental, and the reason names the cluster sizes and both imbalances.
 **Rerun pending** for clustered in-sample TMLE.
 
+A clustered row also covers only fits with at least as many clusters as its licensing cells drew.
+At a fixed imbalance the largest cluster's share of the information grows as the cluster count
+falls, so a row measured only at 200 clusters says nothing about a fit at 40. The fit's key holds
+its fewest clusters with positive weight mass, over the whole fit and each baseline stratum
+(`fewest_clusters`), and each row declares the fewest clusters any registered draw of its cells
+held (`CLUSTER_COUNTS` in `cleverly._support_rows`, recomputed from the draws by
+`tests/unit/test_cluster_limits.py`). This bound sits on top of the library-wide floors: 40
+effective clusters for the `clustered` tier and the few-cluster $t$ rules below it. Rows measured
+only at large counts, such as `T10.unweighted` and `T42.clustered` at 200 clusters or `T49.clustered`
+and `G44.law_c` at 800, cover no fit with fewer. A fit with fewer clusters than its nearest row's
+study drew reads experimental, and the reason names both counts.
+
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with
 this package at unequal sizes.
 

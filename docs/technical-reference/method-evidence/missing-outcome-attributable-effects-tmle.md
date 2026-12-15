@@ -282,8 +282,9 @@ the stacked binary cell measures its construction, so the gate maps it to those 
   model.
 - No cross-fitted continuous, clustered or weighted fit is admitted, so none is measured.
 - The clustered cell measures 100 equal clusters of 20 rows, so row `T29.clustered` covers
-  equal clusters only ([unequal cluster sizes](../inference.md#unequal-cluster-sizes)): a fit
-  with unequal clusters reads experimental.
+  equal clusters only, and only from 100 clusters
+  ([unequal cluster sizes](../inference.md#unequal-cluster-sizes)): a fit with unequal clusters
+  or fewer clusters reads experimental.
 - Stacked strata, the bootstrap, DR-TMLE and C-TMLE are refused, so none is measured. The
   in-sample fit admits strata. `tests/unit/test_stratified_natural_course_exact.py` checks its
   stratum PAR against the stratum curves, and this study does not measure it.
