@@ -1,11 +1,14 @@
-"""The realised cluster imbalance of every clustered support row's licensing cells (X182-F13).
+"""The realised cluster imbalance and count of every clustered support row's cells (X182-F13, F14).
 
 A clustered or ``t``-tier support row covers a fit only up to the cluster imbalance its cells
-drew (``cleverly._support.CLUSTER_SIZE``). :data:`REALISED_IMBALANCE` maps each such row to a
-function that recomputes that imbalance, ``(by_rows, by_weight)`` unrounded, with
-:func:`cleverly._support.cluster_imbalance` on every dataset the row's licensing cells drew in
-their registered runs: every registered replicate, through the study's own seed scheme and
-draw. The row declares :func:`cleverly._support.measured_imbalance` of each number.
+drew (``cleverly._support.CLUSTER_SIZE``) and only down to the fewest clusters they drew
+(``cleverly._support.CLUSTER_COUNT``). :data:`REALISED` maps each such row to a function that
+recomputes both on every dataset the row's licensing cells drew in their registered runs:
+every registered replicate, through the study's own seed scheme and draw. The imbalance,
+``(by_rows, by_weight)`` unrounded, is the largest :func:`cleverly._support.cluster_imbalance`;
+the row declares :func:`cleverly._support.measured_imbalance` of each number. The count is the
+smallest :func:`cleverly.inference.cluster.fewest_clusters`, which the row declares as is. No
+licensing cell declares baseline strata, so each draw reads its whole sample.
 
 Two economies keep the recompute fast, and each is checked against the study's full draw at
 replicate 0:
@@ -14,7 +17,8 @@ replicate 0:
   reproduces only those first draws from the replicate's generator for every replicate, and
   requires the full draw at replicate 0 to hold the same sizes.
 * A law with equal sizes by construction is read at replicate 0 only (:func:`_equal`), which
-  checks the size rule (every cluster the declared size, the declared number of clusters).
+  checks the size rule (every cluster the declared size, the declared number of clusters), so
+  every replicate draws the same imbalance and the same count.
 
 A row's cells name scenarios or property families. Where a family name covers fits the row does
 not license (the few-cluster grids fit several estimators on one draw), the row reads the fits
@@ -25,13 +29,21 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from functools import cache, partial
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
 from cleverly._support import cluster_imbalance
+from cleverly.inference.cluster import fewest_clusters
 
 Imbalance = tuple[float, float]
+
+
+class Realised(NamedTuple):
+    """What a row's cells drew: the largest imbalance and the fewest clusters."""
+
+    imbalance: Imbalance
+    clusters: int
 
 
 def _labels(sizes: Any) -> np.ndarray:
@@ -39,10 +51,19 @@ def _labels(sizes: Any) -> np.ndarray:
     return np.repeat(np.arange(len(sizes)), np.asarray(sizes, dtype=int))
 
 
-def _largest(parts: Iterable[Imbalance]) -> Imbalance:
-    """The largest ``by_rows`` and the largest ``by_weight`` over ``parts``, each on its own."""
-    by_rows, by_weight = zip(*parts, strict=True)
-    return max(by_rows), max(by_weight)
+def _realised(cluster: Any, weights: Any = None) -> Realised:
+    """The imbalance and the positive-mass cluster count of one draw."""
+    labels = np.asarray(cluster)
+    return Realised(
+        cluster_imbalance(labels, weights=weights), fewest_clusters(labels, weights=weights)
+    )
+
+
+def _largest(parts: Iterable[Realised]) -> Realised:
+    """The largest ``by_rows``, the largest ``by_weight`` and the fewest clusters over ``parts``."""
+    parts = list(parts)
+    by_rows, by_weight = zip(*(part.imbalance for part in parts), strict=True)
+    return Realised((max(by_rows), max(by_weight)), min(part.clusters for part in parts))
 
 
 def _counts(cluster: Any) -> np.ndarray:
@@ -51,14 +72,14 @@ def _counts(cluster: Any) -> np.ndarray:
     return counts
 
 
-def _equal(cluster: Any, clusters: int, size: int) -> Imbalance:
-    """The imbalance of one draw of an equal-size law, after checking the size rule."""
+def _equal(cluster: Any, clusters: int, size: int) -> Realised:
+    """What one draw of an equal-size law drew, after checking the size rule."""
     counts = _counts(cluster)
     if counts.size != clusters or not np.all(counts == size):
         raise AssertionError(
             f"expected {clusters} clusters of {size}; drew {counts.size} of {sorted(set(counts))}"
         )
-    return cluster_imbalance(cluster)
+    return _realised(cluster)
 
 
 def _sizes_checked(
@@ -76,9 +97,9 @@ def _sizes_checked(
     return drawn
 
 
-def _by_sizes(drawn: Iterable[np.ndarray]) -> Imbalance:
-    """The largest imbalance over unweighted draws given by their cluster sizes."""
-    return _largest(cluster_imbalance(_labels(sizes)) for sizes in drawn)
+def _by_sizes(drawn: Iterable[np.ndarray]) -> Realised:
+    """What unweighted draws given by their cluster sizes drew, over all of them."""
+    return _largest(_realised(_labels(sizes)) for sizes in drawn)
 
 
 # ------------------------------------------------------------------ the informative law
@@ -108,7 +129,7 @@ def _unequal_cvtmle_primary(scenario: str) -> tuple[np.ndarray, ...]:
     )
 
 
-def _t10_unweighted() -> Imbalance:
+def _t10_unweighted() -> Realised:
     """T10.unweighted: ``clustered_binary``, ``unequal_noninformative``, ``unequal_informative``.
 
     ``clustered-tmle`` ``clustered_binary``: 800 replicates of ``clustered_dgp(cluster_size=10)``
@@ -127,7 +148,7 @@ def _t10_unweighted() -> Imbalance:
     return _largest(parts)
 
 
-def _t10_cluster_average() -> Imbalance:
+def _t10_cluster_average() -> Realised:
     """T10.cluster_average: the weighted fits, ``unequal_informative_cluster_average``.
 
     The row cites ``unequal_noninformative`` and ``unequal_informative``, but only the
@@ -143,11 +164,11 @@ def _t10_cluster_average() -> Imbalance:
     parts = []
     for sizes in _unequal_cvtmle_primary(study.INFORMATIVE):
         labels = _labels(sizes)
-        parts.append(cluster_imbalance(labels, weights=1.0 / sizes[labels]))
+        parts.append(_realised(labels, weights=1.0 / sizes[labels]))
     return _largest(parts)
 
 
-def _t10_fold_evaluated() -> Imbalance:
+def _t10_fold_evaluated() -> Realised:
     """T10.fold_evaluated: ``cluster_robust_fold_evaluated_cluster_covariate``.
 
     4,000 replicates of the cluster-level covariate law, 40 equal clusters of 30 (read at
@@ -161,7 +182,7 @@ def _t10_fold_evaluated() -> Imbalance:
     return _equal(frame["cluster"], properties.COVARIATE_CLUSTERS, laws.COVARIATE_LAW_ROWS)
 
 
-def _d04() -> Imbalance:
+def _d04() -> Realised:
     """D04: the cross-fitted DR-TMLE fits, ``clustered_inference/cluster_robust_drtmle``.
 
     The row cites ``unequal_informative``, a TMLE-only primary scenario; the study's DR-TMLE
@@ -188,7 +209,7 @@ def _d04() -> Imbalance:
 
 
 @cache
-def _few_cluster_draws(sizes: str, clusters: int) -> Imbalance:
+def _few_cluster_draws(sizes: str, clusters: int) -> Realised:
     """The largest imbalance over one ``(sizes, J)`` cell of ``clustered-few-cluster-tmle``."""
     from tests.studies import clustered_few_cluster_properties as properties
     from tests.studies.clustered_few_cluster_tmle import PROPERTY_REPLICATES
@@ -209,7 +230,7 @@ def _few_cluster_draws(sizes: str, clusters: int) -> Imbalance:
     )
 
 
-def _few_cluster(fit: str) -> Imbalance:
+def _few_cluster(fit: str) -> Realised:
     """The largest imbalance over every grid cell of ``clustered-few-cluster-tmle`` that fits ``fit``."""
     from tests.studies import clustered_few_cluster_tmle as study
 
@@ -221,7 +242,7 @@ def _few_cluster(fit: str) -> Imbalance:
     )
 
 
-def _t11_in_sample() -> Imbalance:
+def _t11_in_sample() -> Realised:
     """T11.in_sample: ``few_cluster_reference``, the ``tmle_in_sample`` fits.
 
     4,000 replicates per cell at J = 10, 20 and 30, on ``equal10`` and on the informative law
@@ -230,7 +251,7 @@ def _t11_in_sample() -> Imbalance:
     return _few_cluster("tmle_in_sample")
 
 
-def _t11_stacked() -> Imbalance:
+def _t11_stacked() -> Realised:
     """T11.stacked: ``few_cluster_reference``, the ``tmle_crossfit`` fits.
 
     4,000 replicates per cell at J = 10, 20 and 30, on ``equal10`` and on the informative law.
@@ -238,7 +259,7 @@ def _t11_stacked() -> Imbalance:
     return _few_cluster("tmle_crossfit")
 
 
-def _t11_fold_evaluated() -> Imbalance:
+def _t11_fold_evaluated() -> Realised:
     """T11.fold_evaluated: ``few_cluster_reference``, the ``tmle_cv_evaluation`` fits.
 
     4,000 replicates per cell at J = 10, 20 and 30 on ``equal10`` only: the package refuses
@@ -247,7 +268,7 @@ def _t11_fold_evaluated() -> Imbalance:
     return _few_cluster("tmle_cv_evaluation")
 
 
-def _d05() -> Imbalance:
+def _d05() -> Realised:
     """D05: ``few_cluster_reference``, the ``drtmle_crossfit`` fits.
 
     4,000 replicates per cell at J = 10, 20 and 30, on ``equal10`` and on the informative law.
@@ -255,7 +276,7 @@ def _d05() -> Imbalance:
     return _few_cluster("drtmle_crossfit")
 
 
-def _g06() -> Imbalance:
+def _g06() -> Realised:
     """G06: ``few_cluster_reference/ltmle_in_sample``.
 
     4,000 replicates per cell at J = 20 and 30 (``LTMLE_MINIMUM_CLUSTERS``), on ``equal10``
@@ -264,7 +285,7 @@ def _g06() -> Imbalance:
     return _few_cluster("ltmle_in_sample")
 
 
-def _t12() -> Imbalance:
+def _t12() -> Realised:
     """T12: ``clustered-in-sample-tmle`` ``few_cluster_reference``.
 
     8,000 replicates per cell at J = 40, 60 and 100 of three laws: ``equal10_arms`` (equal
@@ -293,7 +314,7 @@ def _t12() -> Imbalance:
 # ------------------------------------------------------------------- learned rules
 
 
-def _t37_clustered() -> Imbalance:
+def _t37_clustered() -> Realised:
     """T37.clustered: ``learned-rule-compositions`` ``clustered``.
 
     The ``clustered`` law's 4,000 primary replicates and the 8,400 of its gated property cell
@@ -317,7 +338,7 @@ def _t37_clustered() -> Imbalance:
     )
 
 
-def _t37_few_cluster() -> Imbalance:
+def _t37_few_cluster() -> Realised:
     """T37.few_cluster: ``interval_calibration/clustered_few__declared``.
 
     8,400 replicates at n = 1,020, 30 equal clusters of 34 (read at replicate 0).
@@ -335,7 +356,7 @@ def _t37_few_cluster() -> Imbalance:
 
 
 @cache
-def _t42() -> Imbalance:
+def _t42() -> Realised:
     """T42.clustered and T42.clustered_equal_sizes: ``learned-rule-stacked`` ``clustered``.
 
     The ``clustered`` law's 2,000 primary replicates and the 8,800 of its gated property cell
@@ -373,7 +394,7 @@ def _t42() -> Imbalance:
 # ------------------------------------------------------------- other point rows
 
 
-def _t29_clustered() -> Imbalance:
+def _t29_clustered() -> Realised:
     """T29.clustered: ``mar-attributable-tmle`` ``binary_mar_attributable_clustered``.
 
     800 primary replicates at n = 2,000, 100 equal clusters of 20 (read at replicate 0).
@@ -384,7 +405,7 @@ def _t29_clustered() -> Imbalance:
     return _equal(frame["cluster"], study.CLUSTERS, study.CLUSTER_SIZE)
 
 
-def _c10_clustered() -> Imbalance:
+def _c10_clustered() -> Realised:
     """C10.clustered: ``ctmle-derivative`` ``clustered_inference/cluster_robust``.
 
     2,400 replicates at n = 2,000, 100 equal clusters of 20 (read at replicate 0).
@@ -418,7 +439,7 @@ def _adaptive_iptw_clustered() -> tuple[np.ndarray, ...]:
     )
 
 
-def _ai_known_clustered() -> Imbalance:
+def _ai_known_clustered() -> Realised:
     """AI.known_clustered: ``interval_calibration/*__known_clustered__correctly_specified``.
 
     The ``cl_known`` fit on all 4,400 draws of the ``cl_known`` scene: 200 clusters of the
@@ -427,7 +448,7 @@ def _ai_known_clustered() -> Imbalance:
     return _by_sizes(_adaptive_iptw_clustered())
 
 
-def _ai_points_clustered() -> Imbalance:
+def _ai_points_clustered() -> Realised:
     """AI.points_clustered: ``bias/*__clustered``.
 
     The ``cl_estimated`` fit on the first 1,200 draws (``R_BIAS``) of the ``cl_known`` scene.
@@ -438,7 +459,7 @@ def _ai_points_clustered() -> Imbalance:
     return _by_sizes(_adaptive_iptw_clustered()[: scene.extra_replicates])
 
 
-def _t49_clustered() -> Imbalance:
+def _t49_clustered() -> Realised:
     """T49.clustered: ``clustered_4k`` and ``band_clustered_4k``.
 
     ``conditional-projection``: 4,800 replicates; ``projection-evidence``: 2,400. Both at
@@ -454,7 +475,7 @@ def _t49_clustered() -> Imbalance:
     return _largest(_equal(frame["cluster"], 800, 5) for frame in parts)
 
 
-def _t_case_control_design_ii() -> Imbalance:
+def _t_case_control_design_ii() -> Realised:
     """T-case-control.design-ii: ``case_control_design_ii_j2_*``.
 
     3,600 replicates of design II at 2,000 cases, matched sets of one case and two controls,
@@ -486,19 +507,22 @@ def _t_case_control_design_ii() -> Imbalance:
             found += int(y.sum())
         return np.concatenate(bands)[:n1]
 
-    def imbalance(bands: np.ndarray) -> Imbalance:
+    def imbalance(bands: np.ndarray) -> Realised:
         labels = np.repeat(np.arange(n1), 1 + controls)
         control = (1.0 - q[bands]) / (q[bands] * controls)
         weights = np.column_stack([np.ones(n1), *([control] * controls)]).reshape(-1)
-        return cluster_imbalance(labels, weights=weights)
+        return _realised(labels, weights=weights)
 
     seeds = [
         stream_seed(properties.STUDY, "property_sample", properties.FAMILY, design, r)
         for r in range(properties.CALIBRATION_REPLICATES)
     ]
     first = law.draw(design, n1, seeds[0])
-    expected = cluster_imbalance(first["set"], weights=first["w_own"])
-    if not np.allclose(imbalance(case_bands(seeds[0])), expected, rtol=1e-12, atol=0.0):
+    expected = _realised(first["set"], weights=first["w_own"])
+    drawn = imbalance(case_bands(seeds[0]))
+    if drawn.clusters != expected.clusters or not np.allclose(
+        drawn.imbalance, expected.imbalance, rtol=1e-12, atol=0.0
+    ):
         raise AssertionError("the case bands do not reproduce the design-II draw at replicate 0")
     return _largest(imbalance(case_bands(seed)) for seed in seeds)
 
@@ -506,7 +530,7 @@ def _t_case_control_design_ii() -> Imbalance:
 # ---------------------------------------------------------------- longitudinal rows
 
 
-def _unequal40(clusters: int, seeds: Sequence[int], full_draw: Callable[[int], Any]) -> Imbalance:
+def _unequal40(clusters: int, seeds: Sequence[int], full_draw: Callable[[int], Any]) -> Realised:
     """The largest imbalance of ``unequal40`` draws of the clustered longitudinal laws.
 
     Their sizes come from the child stream ``[seed, 7, 0]`` (:func:`cluster_sizes`).
@@ -523,7 +547,7 @@ def _unequal40(clusters: int, seeds: Sequence[int], full_draw: Callable[[int], A
     )
 
 
-def _g05_cross_fitted() -> Imbalance:
+def _g05_cross_fitted() -> Realised:
     """G05.cross_fitted: the ``clustered_inference`` and ``simultaneous_coverage`` cells at equal40.
 
     ``clustered-cross-fitted-ltmle``, 100 clusters of 40 per draw: the end-of-study law's static
@@ -549,7 +573,7 @@ def _g05_cross_fitted() -> Imbalance:
     return _largest(parts)
 
 
-def _g05_in_sample() -> Imbalance:
+def _g05_in_sample() -> Realised:
     """G05.in_sample: ``full-refit-bootstrap`` ``boot_ey_clustered``.
 
     4,000 replicates of 60 equal clusters of 25 (read at replicate 0).
@@ -562,7 +586,7 @@ def _g05_in_sample() -> Imbalance:
     return _equal(frame["cluster"], study.CLUSTERS, study.CLUSTER_SIZE)
 
 
-def _g07() -> Imbalance:
+def _g07() -> Realised:
     """G07: ``few-cluster-cross-fitted-ltmle`` ``few_cluster_reference/ltmle_crossfit``.
 
     4,000 replicates per cell at J = 20 and 30, of ``equal40`` (read at replicate 0) and of
@@ -571,7 +595,7 @@ def _g07() -> Imbalance:
     from tests.studies import few_cluster_crossfit_ltmle as study
     from tests.studies import few_cluster_crossfit_properties as properties
 
-    def unequal(clusters: int) -> Imbalance:
+    def unequal(clusters: int) -> Realised:
         def full_draw(seed: int) -> Any:
             return properties.draw("unequal40", clusters, seed)[0]
 
@@ -589,14 +613,14 @@ def _g07() -> Imbalance:
     return _largest(parts)
 
 
-def _point_survival(module: Any, label: str) -> Imbalance:
+def _point_survival(module: Any, label: str) -> Realised:
     """One clustered cell of a point-survival study, 25 equal clusters of 80 (replicate 0)."""
     seed = module._seed("clustered_inference", label, 0)
     frame = module.draw(label, module.CLUSTER_N, seed)
     return _equal(frame["id"], module.CLUSTER_N // module.CLUSTER_SIZE, module.CLUSTER_SIZE)
 
 
-def _g16() -> Imbalance:
+def _g16() -> Realised:
     """G16: ``point-treatment-survival`` ``clustered_t5``.
 
     1,600 replicates at n = 2,000, 25 equal clusters of 80 (read at replicate 0).
@@ -606,7 +630,7 @@ def _g16() -> Imbalance:
     return _point_survival(properties, "clustered_t5")
 
 
-def _g31_clustered() -> Imbalance:
+def _g31_clustered() -> Realised:
     """G31.clustered: ``point-survival-curve`` ``clustered_t5``.
 
     4,800 replicates at n = 2,000, 25 equal clusters of 80 (read at replicate 0).
@@ -616,7 +640,7 @@ def _g31_clustered() -> Imbalance:
     return _point_survival(properties, "clustered_t5")
 
 
-def _g31_clustered_per_horizon() -> Imbalance:
+def _g31_clustered_per_horizon() -> Realised:
     """G31.clustered_per_horizon: ``point-survival-curve`` ``clustered_t5_per_horizon``.
 
     4,800 replicates at n = 2,000, 25 equal clusters of 80 (read at replicate 0).
@@ -626,7 +650,7 @@ def _g31_clustered_per_horizon() -> Imbalance:
     return _point_survival(properties, "clustered_t5_per_horizon")
 
 
-def _longitudinal_sdr(label: str) -> Imbalance:
+def _longitudinal_sdr(label: str) -> Realised:
     """One ``clustered_calibration`` cell of ``longitudinal-sdr``, read at replicate 0."""
     from tests.studies import longitudinal_sdr_properties as properties
 
@@ -635,7 +659,7 @@ def _longitudinal_sdr(label: str) -> Imbalance:
     return _equal(frame["id"], clusters, int(sizes.removeprefix("equal")))
 
 
-def _g26_clusters_200() -> Imbalance:
+def _g26_clusters_200() -> Realised:
     """G26.clusters_200: ``longitudinal-sdr`` ``clusters_200``.
 
     4,000 replicates, 200 equal clusters of 10 (read at replicate 0).
@@ -643,7 +667,7 @@ def _g26_clusters_200() -> Imbalance:
     return _longitudinal_sdr("clusters_200")
 
 
-def _g26_clusters_20() -> Imbalance:
+def _g26_clusters_20() -> Realised:
     """G26.clusters_20: ``longitudinal-sdr`` ``clusters_20``.
 
     4,000 replicates, 20 equal clusters of 100 (read at replicate 0).
@@ -651,7 +675,7 @@ def _g26_clusters_20() -> Imbalance:
     return _longitudinal_sdr("clusters_20")
 
 
-def _g34_clustered() -> Imbalance:
+def _g34_clustered() -> Realised:
     """G34.clustered: ``longitudinal-incremental-dropout`` ``mean_x2__cluster_robust``.
 
     3,000 replicates of law ``Ck`` at n = 8,000, 800 equal clusters of 10 (read at
@@ -666,7 +690,7 @@ def _g34_clustered() -> Imbalance:
     return _equal(frame["id"], properties.CLUSTER_N // size, size)
 
 
-def _g42_clustered() -> Imbalance:
+def _g42_clustered() -> Realised:
     """G42.clustered: ``structural-nested-mean`` ``interval_calibration/s2c_*``.
 
     The ``calibration_s2c`` draws, 8,000 replicates at n = 2,000 of setup ``S2C``, 200 equal
@@ -680,7 +704,7 @@ def _g42_clustered() -> Imbalance:
     return _equal(frame["id"], n // laws.CLUSTER_SIZE, laws.CLUSTER_SIZE)
 
 
-def _g44_law_c() -> Imbalance:
+def _g44_law_c() -> Realised:
     """G44.law_c: ``longitudinal-repeated-crossfit`` law C cells.
 
     ``interval_calibration`` (``calibration_c``, 24,000 replicates) and
@@ -699,8 +723,9 @@ def _g44_law_c() -> Imbalance:
 
 
 #: Each clustered or ``t``-tier support row, and the function that recomputes the unrounded
-#: ``(by_rows, by_weight)`` maxima over every dataset its licensing cells drew.
-REALISED_IMBALANCE: dict[str, Callable[[], Imbalance]] = {
+#: ``(by_rows, by_weight)`` maxima and the fewest clusters over every dataset its licensing
+#: cells drew.
+REALISED: dict[str, Callable[[], Realised]] = {
     "T10.unweighted": _t10_unweighted,
     "T10.cluster_average": _t10_cluster_average,
     "T10.fold_evaluated": _t10_fold_evaluated,

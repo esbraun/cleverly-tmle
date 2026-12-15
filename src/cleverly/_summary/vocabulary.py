@@ -498,6 +498,7 @@ SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
 #: ``cleverly._support.SupportKey.options``.
 SUPPORT_OPTIONS: Final[Mapping[str, str]] = MappingProxyType(
     {
+        "cluster_count": "cluster count",
         "cluster_size": "cluster sizes",
     }
 )

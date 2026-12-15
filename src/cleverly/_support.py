@@ -56,6 +56,7 @@ __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
     "ADAPTIVE_NUISANCE",
     "ADAPTIVE_UNMEASURED_REASON",
+    "CLUSTER_COUNT",
     "CLUSTER_SIZE",
     "DEFAULT_BAND_OPTION",
     "IN_SAMPLE_ADAPTIVE",
@@ -647,7 +648,9 @@ def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
 
     A fit on the ``clustered`` or ``t`` tier also holds the option :data:`CLUSTER_SIZE`, its
     cluster imbalance (:func:`_cluster_imbalance`), which a clustered row covers only up to the
-    imbalance its cells drew (X182-F13).
+    imbalance its cells drew (X182-F13), and the option :data:`CLUSTER_COUNT`, its fewest
+    positive-mass clusters (:func:`_cluster_count`), which a clustered row covers only down to
+    the fewest clusters its cells drew (X182-F14).
 
     A replicate fit reads ``"replicate"`` when the smallest design df over the whole design and
     each declared baseline stratum is at least
@@ -669,6 +672,11 @@ def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
         if imbalance is not None:
             # X182-F13: a clustered row covers only clusters no more unequal than its cells drew.
             options = {**dict(key.options), CLUSTER_SIZE: imbalance}
+            key = replace(key, options=tuple(sorted(options.items())))
+        count = _cluster_count(data)
+        if count is not None:
+            # X182-F14: and only fits with at least as many clusters as its cells drew.
+            options = {**dict(key.options), CLUSTER_COUNT: count}
             key = replace(key, options=tuple(sorted(options.items())))
     return key
 
@@ -898,6 +906,31 @@ def _cluster_imbalance(data: Any) -> tuple[float, float] | None:
     return fit_imbalance(cluster, weights=weights, strata=getattr(data, "strata", None))
 
 
+#: The option of a clustered fit's key that holds its fewest positive-mass clusters
+#: (:func:`_cluster_count`). A row holds the fewest clusters its licensing cells drew
+#: (``CLUSTER_COUNTS`` of :mod:`cleverly._support_rows`), and covers a fit only down to it.
+CLUSTER_COUNT: Final[str] = "cluster_count"
+
+
+def _cluster_count(data: Any) -> int | None:
+    """A clustered fit's fewest positive-mass clusters, over the fit and each baseline stratum.
+
+    :func:`~cleverly.inference.cluster.fewest_clusters` of the rows :func:`_cluster_imbalance`
+    reads, the raw count rather than the effective count the dependence tier reads, so a row's
+    declared count is the number of clusters its cells drew. ``None`` where
+    :func:`_cluster_imbalance` is ``None``.
+    """
+    cluster = getattr(data, "cluster", None)
+    if cluster is None or getattr(data, "replicates", None) is not None:
+        return None
+    from .inference.cluster import fewest_clusters
+
+    weights = data.weights if getattr(data, "is_weighted", False) else None
+    return fewest_clusters(
+        np.asarray(cluster), strata=getattr(data, "strata", None), weights=weights
+    )
+
+
 def fit_imbalance(cluster: Any, weights: Any = None, strata: Any = None) -> tuple[float, float]:
     """A fit's :func:`cluster_imbalance`, each number rounded half up to two decimals.
 
@@ -941,11 +974,14 @@ def _weighting(data: Any) -> str:
 
 
 #: Options a row holds as the measured range rather than one value (X157-F3, F10).
-RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta", "cluster_size"})
+RANGE_OPTIONS: Final[frozenset[str]] = frozenset(
+    {"tilt_ratio", "rr_delta", "cluster_size", "cluster_count"}
+)
 
 #: Range options a row may hold that a fit without them still reaches: a regimen row's measured
-#: tilt range binds no fit without a tilt. ``cluster_size`` is not one of them: a clustered row
-#: covers no fit key that lacks it, and a fit that holds it matches no row that lacks it.
+#: tilt range binds no fit without a tilt. ``cluster_size`` and ``cluster_count`` are not among
+#: them: a clustered row covers no fit key that lacks either, and a fit that holds either matches
+#: no row that lacks it.
 _ROW_ONLY_RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta"})
 
 #: The relative slack of a range comparison, so that a ratio computed as 2.0000000001 from the
@@ -971,7 +1007,8 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
         For ``tilt_ratio``, whether the fit's ratio is at most the row's measured largest. For
         ``rr_delta``, whether the fit's ``(smallest, largest)`` delta lies in the row's range.
         For ``cluster_size``, whether each of the fit's ``(by_rows, by_weight)`` imbalances is at
-        most the row's. For every other option, whether the two values are equal.
+        most the row's. For ``cluster_count``, whether the fit has at least the row's fewest
+        clusters. For every other option, whether the two values are equal.
 
     Examples
     --------
@@ -984,7 +1021,11 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
     True
     >>> option_covered("cluster_size", (1.0, 2.1), (2.09, 2.09))
     False
+    >>> option_covered("cluster_count", 200, 200), option_covered("cluster_count", 199, 200)
+    (True, False)
     """
+    if name == CLUSTER_COUNT:
+        return int(fit) >= int(row)
     if name == CLUSTER_SIZE:
         return all(
             float(mine) <= float(theirs) * (1.0 + _RANGE_SLACK)
@@ -1043,8 +1084,9 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     Returns
     -------
     str or None
-        One sentence for each of ``tilt_ratio``, ``rr_delta`` and ``cluster_size`` that both
-        keys hold and whose fit value is outside the row's, or ``None`` when there is none.
+        One sentence for each of ``tilt_ratio``, ``rr_delta``, ``cluster_size`` and
+        ``cluster_count`` that both keys hold and whose fit value is outside the row's, or
+        ``None`` when there is none.
     """
     mine, theirs = dict(key.options), dict(row_key.options)
     sentences = []
@@ -1082,6 +1124,15 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
             f"({float(by_weight):.2f} times the mean cluster weight); the nearest row's study "
             f"measured clusters up to {float(row_rows):.2f} times the mean "
             f"({float(row_weight):.2f} by weight)."
+        )
+    if (
+        CLUSTER_COUNT in mine
+        and CLUSTER_COUNT in theirs
+        and not option_covered(CLUSTER_COUNT, mine[CLUSTER_COUNT], theirs[CLUSTER_COUNT])
+    ):
+        sentences.append(
+            f"The fit has {int(mine[CLUSTER_COUNT])} clusters; the nearest row's study measured "
+            f"no fewer than {int(theirs[CLUSTER_COUNT])}."
         )
     return " ".join(sentences) or None
 
@@ -3197,8 +3248,10 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
         if other_method and name not in theirs:
             continue
         value = mine.get(name)
-        plain = isinstance(value, (bool, int, type(None))) or (
-            isinstance(value, str) and value.isidentifier()
+        # A range option reads its bare name: the reason's own sentence gives its value.
+        plain = name not in RANGE_OPTIONS and (
+            isinstance(value, (bool, int, type(None)))
+            or (isinstance(value, str) and value.isidentifier())
         )
         named.append(f"{name}={value!r}" if name in mine and plain else name)
     return f"options ({' and '.join(named)})" if named else axis

@@ -1,12 +1,16 @@
-"""Every clustered support row covers only the cluster imbalance its cells drew (X182-F13).
+"""Every clustered support row covers only the cluster imbalance and count its cells drew.
 
 A clustered fit's key holds ``cluster_size``, its largest cluster over the mean cluster by rows
-and by weight (:func:`cleverly._support.cluster_imbalance`, two decimals). Each row on the
-``clustered`` or ``t`` tier declares the realised maximum over its licensing cells' draws in
-:data:`cleverly._support_rows.CLUSTER_LIMITS`, rounded up, and covers a fit only up to it.
-These tests recompute each declared limit from the studies' own draws
-(:mod:`tests.studies.evidence.cluster_limits`), check the option rule at the rounding edge,
-and witness the label on rows of each key builder with a mutation control.
+and by weight (:func:`cleverly._support.cluster_imbalance`, two decimals), and
+``cluster_count``, its fewest positive-mass clusters over the fit and each baseline stratum
+(:func:`cleverly.inference.cluster.fewest_clusters`). Each row on the ``clustered`` or ``t``
+tier declares the realised maximum imbalance over its licensing cells' draws in
+:data:`cleverly._support_rows.CLUSTER_LIMITS`, rounded up, and covers a fit only up to it
+(X182-F13); it declares the fewest clusters they drew in
+:data:`cleverly._support_rows.CLUSTER_COUNTS`, and covers a fit only down to it (X182-F14).
+These tests recompute each declared value from the studies' own draws
+(:mod:`tests.studies.evidence.cluster_limits`), check the option rules at their edges, and
+witness the label on rows of each key builder with mutation controls.
 """
 
 from __future__ import annotations
@@ -20,7 +24,9 @@ import pytest
 from cleverly import _support
 from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import (
+    CLUSTER_COUNT,
     CLUSTER_SIZE,
+    _cluster_count,
     _cluster_imbalance,
     cluster_imbalance,
     measured_imbalance,
@@ -28,37 +34,45 @@ from cleverly._support import (
     options_covered,
     registered_rows,
 )
-from cleverly._support_rows import CLUSTER_LIMITS
+from cleverly._support_rows import CLUSTER_COUNTS, CLUSTER_LIMITS
 
 CLUSTERED = {row.id: row for row in registered_rows() if row.key.dependence in ("clustered", "t")}
 
 
 class TestTheTable:
-    def test_every_clustered_row_declares_a_limit(self) -> None:
-        assert set(CLUSTERED) == set(CLUSTER_LIMITS)
+    def test_every_clustered_row_declares_a_limit_and_a_count(self) -> None:
+        assert set(CLUSTERED) == set(CLUSTER_LIMITS) == set(CLUSTER_COUNTS)
 
     @pytest.mark.parametrize("row_id", sorted(CLUSTER_LIMITS))
     def test_the_row_key_holds_its_limit_and_its_text(self, row_id: str) -> None:
         row = CLUSTERED[row_id]
         assert dict(row.key.options)[CLUSTER_SIZE] == CLUSTER_LIMITS[row_id]
+        assert dict(row.key.options)[CLUSTER_COUNT] == CLUSTER_COUNTS[row_id]
         assert any("times the mean cluster size" in text for text in row.limits)
+        assert any(
+            f"no fewer than {CLUSTER_COUNTS[row_id]} clusters" in text for text in row.limits
+        )
 
-    def test_no_unclustered_row_holds_the_option(self) -> None:
+    def test_no_unclustered_row_holds_the_options(self) -> None:
         for row in registered_rows():
             if row.id not in CLUSTER_LIMITS:
                 assert CLUSTER_SIZE not in dict(row.key.options), row.id
+                assert CLUSTER_COUNT not in dict(row.key.options), row.id
 
     def test_no_row_declares_the_old_qualifier(self) -> None:
         assert not any("large_clusters" in row.key.qualifiers for row in registered_rows())
 
 
 @pytest.mark.parametrize("row_id", sorted(CLUSTER_LIMITS))
-def test_the_declared_limit_is_the_measured_maximum_rounded_up(row_id: str) -> None:
-    # A limit above what the cells drew would widen the row silently; one below, narrow it.
-    from tests.studies.evidence.cluster_limits import REALISED_IMBALANCE
+def test_the_declared_limit_and_count_are_what_the_cells_drew(row_id: str) -> None:
+    # A limit above what the cells drew, or a count below it, would widen the row silently;
+    # the other way, narrow it.
+    from tests.studies.evidence.cluster_limits import REALISED
 
-    by_rows, by_weight = REALISED_IMBALANCE[row_id]()
+    realised = REALISED[row_id]()
+    by_rows, by_weight = realised.imbalance
     assert CLUSTER_LIMITS[row_id] == (measured_imbalance(by_rows), measured_imbalance(by_weight))
+    assert CLUSTER_COUNTS[row_id] == realised.clusters
 
 
 class TestTheStatistic:
@@ -97,9 +111,24 @@ class TestTheStatistic:
         assert _support._half_up(1.005) == 1.01
         assert _support._half_up(2.6149) == 2.61
 
-    def test_a_replicate_design_holds_no_imbalance(self) -> None:
+    def test_a_replicate_design_holds_no_imbalance_and_no_count(self) -> None:
         data = type("D", (), {"cluster": np.arange(4), "replicates": np.ones((4, 2))})()
         assert _cluster_imbalance(data) is None
+        assert _cluster_count(data) is None
+
+    def test_the_count_reads_positive_mass_clusters_and_the_fewest_stratum(self) -> None:
+        cluster = np.repeat(np.arange(6), 3)
+        weights = np.where(cluster == 0, 0.0, 1.0)
+        strata = (cluster >= 4).astype(int)
+        data = type(
+            "D",
+            (),
+            {"cluster": cluster, "weights": weights, "is_weighted": True, "strata": strata},
+        )()
+        # Five clusters carry mass; the second stratum holds two of them.
+        assert _cluster_count(data) == 2
+        data.strata = None
+        assert _cluster_count(data) == 5
 
 
 class TestTheOptionRule:
@@ -113,6 +142,24 @@ class TestTheOptionRule:
         assert options_covered((("n_folds", 5), (CLUSTER_SIZE, (1.0, 1.0))), row)
         assert not options_covered((("n_folds", 5),), row)
         assert not options_covered(row, (("n_folds", 5),))
+
+    def test_the_count_is_a_lower_bound(self) -> None:
+        assert option_covered(CLUSTER_COUNT, 200, 200)
+        assert option_covered(CLUSTER_COUNT, 5000, 200)
+        assert not option_covered(CLUSTER_COUNT, 199, 200)
+
+    def test_the_count_is_required_on_both_sides(self) -> None:
+        row = ((CLUSTER_COUNT, 200), (CLUSTER_SIZE, (2.0, 2.0)))
+        assert options_covered(((CLUSTER_COUNT, 250), (CLUSTER_SIZE, (1.0, 1.0))), row)
+        assert not options_covered(((CLUSTER_SIZE, (1.0, 1.0)),), row)
+        assert not options_covered(row, ((CLUSTER_SIZE, (2.0, 2.0)),))
+
+    def test_the_plain_reason_names_the_cluster_count(self) -> None:
+        reason = (
+            "No registered row covers this configuration. Nearest row: T10.unweighted, "
+            "differing on options (cluster_count)."
+        )
+        assert "differs in cluster count." in plain_support_reason(reason)
 
     def test_the_plain_reason_names_cluster_sizes(self) -> None:
         reason = (
@@ -221,6 +268,68 @@ class TestTheWitnesses:
         heavy = _tmle_fit(sizes, cross_fit=True, weights=heavier)
         assert (fine.label, fine.row) == ("supported", "T10.cluster_average")
         assert heavy.label == "experimental"
+
+
+#: The sentence a fit with fewer clusters than the nearest row's cells drew reads (X182-F14).
+FEWER_CLUSTERS = "clusters; the nearest row's study measured no fewer than"
+
+
+@pytest.mark.usefixtures("without_sparse_arm_label")
+class TestTheCountWitnesses:
+    # T10.unweighted's cells drew 200 clusters (clustered_binary and the informative law).
+    def test_at_the_count_the_row_holds(self) -> None:
+        support = _tmle_fit((10,) * 200, cross_fit=True)
+        assert (support.label, support.row) == ("supported", "T10.unweighted")
+
+    def test_one_cluster_fewer_reads_experimental(self) -> None:
+        support = _tmle_fit((10,) * 199, cross_fit=True)
+        assert support.label == "experimental"
+        assert f"The fit has 199 {FEWER_CLUSTERS} 200." in support.reason
+        assert "cluster_count" in support.reason
+        assert "cluster_size" not in support.reason
+
+    def test_forty_clusters_on_a_large_j_row_read_experimental(self) -> None:
+        # The library-wide clustered floor is 40; the row's own count is 200 (X182-F14).
+        support = _tmle_fit((10,) * 40, cross_fit=True)
+        assert support.label == "experimental"
+        assert f"The fit has 40 {FEWER_CLUSTERS} 200." in support.reason
+
+    @pytest.mark.parametrize("clusters", [199, 40])
+    def test_mutation_with_enough_clusters_reads_supported(
+        self, clusters: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The label change is the count's alone: read as 200 clusters, the fits keep the row.
+        monkeypatch.setattr(_support, "_cluster_count", lambda data: 200)
+        support = _tmle_fit((10,) * clusters, cross_fit=True)
+        assert (support.label, support.row) == ("supported", "T10.unweighted")
+
+    def test_mutation_without_the_count_matches_no_clustered_row(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_support, "_cluster_count", lambda data: None)
+        assert _tmle_fit((10,) * 200, cross_fit=True).label == "experimental"
+
+
+@pytest.mark.parametrize("row_id", ["G05.in_sample", "G16", "T49.clustered"])
+def test_a_case_below_its_row_count_leaves_the_row(
+    row_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A small-count row (G05.in_sample at 60, G16 at 25) and a large-J row (T49 at 800): the
+    # case at its row's count reads the row; the same fit read with one cluster fewer reads no
+    # row, with the count named, and read with more keeps the row.
+    from tests.studies.support_cases import CASES, classification
+
+    case = next(case for case in CASES if case.row == row_id)
+    count = CLUSTER_COUNTS[row_id]
+    for clusters in (count, count + 1000):
+        monkeypatch.setattr(_support, "_cluster_count", lambda data, j=clusters: j)
+        held = classification(case)
+        assert held.row is not None and held.row.id == row_id
+    monkeypatch.setattr(_support, "_cluster_count", lambda data: count - 1)
+    moved = classification(case)
+    assert moved.row is None
+    assert moved.nearest is not None and moved.nearest[0] == row_id
+    assert moved.nearest[1] == ("options",)
 
 
 @pytest.mark.parametrize("row_id", ["G42.clustered", "G26.clusters_200", "G05.cross_fitted"])
