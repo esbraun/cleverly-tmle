@@ -495,10 +495,29 @@ class KeepColumns(ClassifierMixin, BaseEstimator):
         return np.asarray(self.model_.predict(self._reduce(X)))
 
 
-class CoxWithout(CoxHazard):
-    """``CoxHazard("main")`` fitted without one column of the continuous-time window.
+#: The continuous-time window's width on law CT, and the column of the visit index :math:`k`.
+#: The window ends with the first-visit indicator X171-F7 appended; columns 0 to 6 keep their
+#: places, so ``L_COLUMN`` and ``K_COLUMN`` read the same variables as before it.
+WINDOW_WIDTH: Final[int] = 8
+K_COLUMN: Final[int] = 5
 
-    The window is :math:`[A(s_k), W_1, W_2, L(s_k), A(s_{k-1}), k, s_k]`
+
+def _window(X: Any) -> np.ndarray:
+    """The window as floats, refusing a width other than law CT's.
+
+    A window change that inserted a column would shift ``L_COLUMN`` or ``K_COLUMN`` and
+    mis-specify the wrong fits and ``CO2`` silently; this stops the run instead.
+    """
+    X = np.asarray(X, dtype=float)
+    if X.ndim != 2 or X.shape[1] != WINDOW_WIDTH:
+        raise ValueError(f"law CT's window has {WINDOW_WIDTH} columns; got shape {X.shape}")
+    return X
+
+
+class CoxWithout(CoxHazard):
+    r"""``CoxHazard("main")`` fitted without one column of the continuous-time window.
+
+    The window is :math:`[A(s_k), W_1, W_2, L(s_k), A(s_{k-1}), k, s_k, 1\{k = 0\}]`
     (:func:`cleverly.survival._longitudinal_nuisance.design`); ``column=3`` omits :math:`L`,
     which is what the wrong fits of ``CF2`` to ``CF4`` do.
 
@@ -513,7 +532,7 @@ class CoxWithout(CoxHazard):
         self.column = column
 
     def _drop(self, X: Any) -> np.ndarray:
-        return np.delete(np.asarray(X, dtype=float), self.column, axis=1)
+        return np.delete(_window(X), self.column, axis=1)
 
     def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> CoxWithout:
         super().fit(self._drop(X), time, event, entry)
@@ -527,13 +546,13 @@ class CoxWithout(CoxHazard):
 
 
 class TrueIntensity(CoxHazard):
-    """Law CT's true intensity of one process, as a hazard learner that fits nothing.
+    r"""Law CT's true intensity of one process, as a hazard learner that fits nothing.
 
     It returns the law's own rates on the window
-    :math:`[A(s_k), W_1, W_2, L(s_k), A(s_{k-1}), k, s_k]`, so a fit through it runs the shipped
-    clock pass (``_Fit._clock_rows``) on the true intensities (cell ``CO2``; study design review,
-    finding 4). The clocks read the causes' sum only, so each cause's learner returns ``share``
-    of the combined death rate.
+    :math:`[A(s_k), W_1, W_2, L(s_k), A(s_{k-1}), k, s_k, 1\{k = 0\}]`, so a fit through it runs
+    the shipped clock pass (``_Fit._clock_rows``) on the true intensities (cell ``CO2``; study
+    design review, finding 4). The clocks read the causes' sum only, so each cause's learner
+    returns ``share`` of the combined death rate.
 
     Parameters
     ----------
@@ -554,8 +573,8 @@ class TrueIntensity(CoxHazard):
 
     def rate(self, X: Any) -> np.ndarray:
         """Each window row's true rate per day."""
-        X = np.asarray(X, dtype=float)
-        a, w1, w2, ell, k = X[:, 0], X[:, 1], X[:, 2], X[:, L_COLUMN], X[:, 5]
+        X = _window(X)
+        a, w1, w2, ell, k = X[:, 0], X[:, 1], X[:, 2], X[:, L_COLUMN], X[:, K_COLUMN]
         c = CT().coefficients(0)
         if self.process == "death":
             b1, a1, l1, x1 = c.cause1

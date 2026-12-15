@@ -1695,7 +1695,10 @@ seed or published byte moved, so a manifest's `study_module_sha256` keeps the by
 
 `ContinuousLongitudinalTMLE` renamed its `regimes=` keyword to `regimens=` with no alias (X171-F2,
 #1144). `tests/studies/longitudinal_calibration.py` now passes `regimens={"always": 1, "never": 0}`
-where it passed the same mapping as `regimes=`. The edit is result-neutral: the keyword carries the
+where it passed the same mapping as `regimes=`. The same commit makes two more edits. The driver's
+unpenalized logistic learner now passes `C=numpy.inf` in place of `penalty=None`, as the
+scikit-learn 1.10 port did for the other study modules. Law CT's study learners in
+`tests/studies/_longitudinal_calibration_laws.py` also refuse a window whose width is not 8. The edits are result-neutral: the keyword carries the
 same mapping to the same attribute, so a continuous-time cell draws the same folds and seeds and
 fits the same models. No cell, seed or published byte moved, so the manifest's
 `study_module_sha256` keeps the bytes that ran.

@@ -556,7 +556,7 @@ def draw(law: str, n: int, seed: int, effects: Mapping[str, float] | None = None
 
 def logistic() -> LogisticRegression:
     """The correctly specified node learner: an unpenalized main-terms logistic regression."""
-    return LogisticRegression(penalty=None, max_iter=2000)
+    return LogisticRegression(C=np.inf, max_iter=2000)
 
 
 def ltmle(cell: Cell, seed: int) -> LTMLE:
