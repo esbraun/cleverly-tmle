@@ -322,11 +322,16 @@ def test_every_engine_defines_a_preview_beside_its_fit() -> None:
 
 
 #: The modules whose user-facing text says a learner's fits are "not priced".
-COST_VOCABULARY = frozenset({"_planned_fits.py", "learners/_cost.py"})
+COST_VOCABULARY = frozenset(
+    {"_planned_fits.py", "learners/_cost.py", "validation/_learner_cost.py"}
+)
 
 
 def test_no_preview_is_left_unfinished() -> None:
     """No marker of an unpriced route remains, and no preview raises ``NotImplementedError``."""
+    # Each exempt module exists and uses the phrase, so the exemption cannot go stale.
+    for name in COST_VOCABULARY:
+        assert "not priced" in (SOURCE / name).read_text(encoding="utf-8"), name
     for path in sorted(SOURCE.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert "TODO(X106" not in text, path

@@ -30,7 +30,7 @@ def _expit(x: np.ndarray) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-x))
 
 
-def _fit() -> Any:
+def _fit(random_state: int | None = 1) -> Any:
     rng = np.random.default_rng(4)
     n = 800
     w = rng.standard_normal((n, 2))
@@ -44,7 +44,7 @@ def _fit() -> Any:
             ATE(),
             outcome_learner=LogisticRegression(),
             treatment_learner=LogisticRegression(),
-            random_state=1,
+            random_state=random_state,
         )
 
 
@@ -88,17 +88,20 @@ def test_the_plan_states_the_swaps_default_library_fits(fit: Any) -> None:
     assert planned.cost is not None and planned.cost.startswith("The checks' refits make")
 
 
-def test_drift_is_priced_at_its_upper_bound(fit: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("seeded", [True, False])
+def test_drift_is_priced_at_its_upper_bound(seeded: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    fit = _fit(1 if seeded else None)
     library = copy.copy(fit.estimator)
     library.outcome_learner = None
     library.treatment_learner = None
     monkeypatch.setattr(assessment, "_base_estimator", lambda result: library)
     planned = fit.diagnostics.learners(checks=("drift",), plan_only=True)
     shares = len(assessment.DRIFT_SHARES)
-    unseeded = 1 if assessment._fit_seed(fit) is None else 0
+    unseeded = 0 if seeded else 1
+    assert (assessment._fit_seed(fit) is None) is not seeded
     expected = (shares * assessment.DRIFT_MAX_DRAWS + unseeded) * _fresh_library_fits(fit)
     assert planned["drift"].values["default_library_fits"] == expected
-    assert "at most" in planned["drift"].reading
+    assert "up to about" in planned["drift"].reading
 
 
 def test_a_long_request_warns_before_any_check(fit: Any, monkeypatch: pytest.MonkeyPatch) -> None:

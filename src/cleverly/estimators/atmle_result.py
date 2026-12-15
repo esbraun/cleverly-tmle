@@ -1216,6 +1216,21 @@ def refit_trial_effect(
         "binomial" if data.family == "binomial" else "gaussian"
     )
     roles = {**result.learners, **(learners or {})}
+    # A role passed as ``None`` is the default library, resolved as the fit resolves it (the
+    # learner checks' "default library" swap).
+    outcome_task = "classification" if family == "binomial" else "regression"
+    tasks = {"outcome": outcome_task}
+    roles = {
+        role: resolve_learner(
+            learner,
+            task=tasks.get(role, "classification"),
+            n_folds=kwargs["inner_folds"],
+            random_state=seed,
+        )
+        if learner is None
+        else learner
+        for role, learner in roles.items()
+    }
     refuse_classifier_outcome(roles["outcome"], data.family)
     missing = "missingness" in roles
     checked = check_adaptive_inputs(

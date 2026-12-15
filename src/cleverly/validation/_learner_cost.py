@@ -240,35 +240,71 @@ def price_checks(
 
     found: dict[str, CheckPrice] = {}
     for name in names:
-        price: CheckPrice | None
-        if name == "overfit_gap":
-            price = _gap_price(result, seeds[name])
-        elif name == "drift":
-            price = _drift_price(result)
-        elif name == "swaps":
-            price = _swaps_price(result, seeds[name], alternatives)
-        elif name == "subsample":
-            price = _refute_price(name, result, la._subsample_request(result, estimand))
-        elif name == "reassignment":
-            from .refute import DEFAULT_OUTCOME_REPLICATES
-
-            price = _refute_price(
-                name,
-                result,
-                {
-                    "estimand": estimand,
-                    "tests": ("reassignment",),
-                    "reassignment": reassignment,
-                    "n_replicates": (
-                        DEFAULT_OUTCOME_REPLICATES if n_replicates is None else int(n_replicates)
-                    ),
-                },
+        try:
+            price = _price_one(
+                name, result, la, estimand, seeds, alternatives, n_replicates, reassignment
             )
-        else:
-            price = None
+        except Exception as error:  # building a set to price never stops the checks
+            price = CheckPrice(name, (), (f"Not priced ({type(error).__name__}: {error}).",))
         if price is not None:
             found[name] = price
     return found
+
+
+def _family_ladder(result: Any) -> bool:
+    """Whether the fit's subsample check runs a family ladder of its own."""
+    from . import _learner_families as families
+
+    return bool(
+        families.is_continuous_survival(result)
+        or families.design_thinning(result.data) is not None
+        or families.is_mediation(result)
+        or families.is_blip(result)
+        or families.is_augmented_trial(result)
+    )
+
+
+def _price_one(
+    name: str,
+    result: Any,
+    la: Any,
+    estimand: str,
+    seeds: Mapping[str, int],
+    alternatives: Mapping[str, Any] | None,
+    n_replicates: int | None,
+    reassignment: Any,
+) -> CheckPrice | None:
+    """One check's price; see :func:`price_checks`."""
+    price: CheckPrice | None
+    if name == "overfit_gap":
+        price = _gap_price(result, seeds[name])
+    elif name == "drift":
+        price = _drift_price(result)
+    elif name == "swaps":
+        price = _swaps_price(result, seeds[name], alternatives)
+    elif name == "subsample" and _family_ladder(result):
+        # These families run their own ladder, not the refute() request priced here.
+        price = CheckPrice(name, (), ("The ladder's refits are not priced.",))
+    elif name == "subsample":
+        price = _refute_price(name, result, la._subsample_request(result, estimand))
+    elif name == "reassignment":
+        from .refute import DEFAULT_OUTCOME_REPLICATES
+
+        price = _refute_price(
+            name,
+            result,
+            {
+                "estimand": estimand,
+                "tests": ("reassignment",),
+                "reassignment": reassignment,
+                "n_replicates": (
+                    DEFAULT_OUTCOME_REPLICATES if n_replicates is None else int(n_replicates)
+                ),
+            },
+        )
+    else:
+        price = None
+    return price
 
 
 def _cores(result: Any) -> tuple[Any, int]:
@@ -326,7 +362,7 @@ def statement(
     fits = _library_fits(record)
     if fits == 0:
         return "", {}
-    bound = "at most " if upper else ""
+    bound = "up to about " if upper else ""
     values: dict[str, float] = {"default_library_fits": float(fits)}
     lead = f"Its refits make {bound}{fits:,} candidate fits of the default learner library"
     if own is not None:
@@ -342,6 +378,15 @@ def statement(
     cpu, wall, _ = _cost.cost_lines(record, cores, low)
     values["default_library_wall_hours"] = best_wall_hours(record, estimator, cores, serial=False)
     values["default_library_wall_hours_low"] = low
+    point, cpu_low, cpu_high = record.default_core_hours
+    values.update(
+        {
+            "default_library_core_hours": point,
+            "default_library_core_hours_low": cpu_low,
+            "default_library_core_hours_high": cpu_high,
+            "cores": float(cores),
+        }
+    )
     return (
         f"{lead} They are estimated at {cpu}: a wall time of {wall} on {cores} "
         f"core{'s' if cores != 1 else ''}."
@@ -367,7 +412,11 @@ def warn_if_long(result: Any, prices: Mapping[str, CheckPrice]) -> None:
         return
     text, _ = statement(result, record)
     text = text.replace("Its refits make", "make", 1)
-    checks = ", ".join(name for name, price in prices.items() if price.record is not None)
+    checks = ", ".join(
+        name
+        for name, price in prices.items()
+        if price.record is not None and _library_fits(price.record) > 0
+    )
     without = "swaps" if "swaps" in prices else next(iter(prices))
     if may_use_default(estimator) and "drift" in prices:
         without += "' or 'drift"

@@ -2280,35 +2280,57 @@ def test_refute_redirects_a_design_ladder() -> None:
 def test_every_family_prices_its_refits_or_says_why(
     family: str, request: pytest.FixtureRequest
 ) -> None:
-    """X179-F1: a plan prices each refitting check, or names the set it cannot price."""
+    """X179-F1: a plan prices the swaps' default-library refits on every family that has them."""
     fixture = {"mediation": "mediation_fit", "survival": "cs_fit", "trial": "atmle_fit"}[family]
     result = request.getfixturevalue(fixture)
     planned = learner_assessment(
         result, checks=("overfit_gap", "drift", "swaps"), plan_only=True, random_state=0
     )
-    for check in planned.checks:
-        if check.status != "planned":
-            continue
-        priced = "default_library_fits" in check.values
-        assert priced or "not priced" in check.reading or "candidate fits" not in check.reading
+    swaps = planned["swaps"]
+    if family == "survival":
+        # Main-terms Cox and GLM swaps: no default-library fit to count.
+        assert "default_library_fits" not in swaps.values
+        assert families.CS_NO_FLEXIBLE_HAZARD in swaps.cannot_show
+    else:
+        assert swaps.values["default_library_fits"] > 0, swaps.reading
+        assert "candidate fits of the default learner library" in swaps.reading
+        assert "not priced (" not in swaps.reading, swaps.reading
 
 
 def test_the_trial_default_library_swap_refits_the_library(
     atmle_fit: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """X179-F1: the "default library" swap passes ``None`` (the library) for the outcome and
-    treatment learners, as a single swapped learner does on any fit; ``None`` used to be dropped,
-    so the swap refitted the fit's own learners."""
+    """X179-F1: the "default library" swap refits the library for the outcome and treatment
+    learners. ``None`` used to be dropped (the swap refitted the fit's own learners), and then
+    reached the fit unresolved; the refit now resolves it as a fit does."""
     from cleverly.estimators import atmle_result
     from cleverly.validation._learner_assessment import _swap_sets
 
-    seen: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        atmle_result, "refit_trial_effect", lambda result, **kw: seen.append(kw["learners"])
-    )
+    resolved: list[str] = []
+    original = atmle_result.resolve_learner
+
+    def stand_in(spec: Any, *, task: str, **options: Any) -> Any:
+        if spec is None:
+            # The library itself costs a minute here; a main-terms stand-in shows the route.
+            resolved.append(task)
+            return LinearRegression() if task == "regression" else LogisticRegression()
+        return original(spec, task=task, **options)
+
+    monkeypatch.setattr(atmle_result, "resolve_learner", stand_in)
     built = _swap_sets(atmle_fit, None)
     assert "default library" in built.chosen
-    built.sets["default library"].refit(atmle_fit.data, random_state=0)
-    assert seen[0] == {**atmle_fit.learners, "outcome": None, "treatment": None}
-    built.sets["baseline"].refit(atmle_fit.data, random_state=0)
-    assert seen[1] == atmle_fit.learners
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        refitted = built.sets["default library"].refit(atmle_fit.data, random_state=0)
+    assert sorted(resolved) == sorted(
+        [
+            "classification",
+            "regression" if atmle_fit.data.family != "binomial" else "classification",
+        ]
+    )
+    assert np.isfinite(next(iter(refitted.estimates.values())).psi)
+    resolved.clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        built.sets["baseline"].refit(atmle_fit.data, random_state=0)
+    assert resolved == []

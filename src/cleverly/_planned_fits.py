@@ -1946,7 +1946,10 @@ def combined(parts: Sequence[tuple[PlannedFits, int]]) -> PlannedFits | None:
     first = kept[0][0]
     notes: list[str] = []
     unpreviewed: list[str] = []
+    threads: dict[str, int] = {}
     for record, _ in kept:
+        for member, count in record.threads:
+            threads[member] = max(threads.get(member, 1), int(count))
         notes.extend(note for note in record.notes if note not in notes)
         unpreviewed.extend(name for name in record.unpreviewed if name not in unpreviewed)
     return replace(
@@ -1960,6 +1963,7 @@ def combined(parts: Sequence[tuple[PlannedFits, int]]) -> PlannedFits | None:
         ),
         notes=tuple(notes),
         unpreviewed=tuple(unpreviewed),
+        threads=tuple(threads.items()),
     )
 
 

@@ -661,8 +661,8 @@ test on a fit over time and on each estimated yes-or-no model of a point fit, wh
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
 
-Without `alternatives=` the check swaps to the default library and to `GLM` where they differ from yours, on a
-mediation fit too. The default library is a cross-validated ensemble that, in large samples, does about as well as its
+Without `alternatives=` the check swaps to the default library and to `GLM` where they differ
+from yours, on a mediation fit too. The default library is a cross-validated ensemble that, in large samples, does about as well as its
 best member, which is why it is the flexible swap rather than one boosting or forest learner. On a
 continuous-time survival fit the swap is main-terms Cox models, because the library has no flexible
 hazard learner to swap in. On

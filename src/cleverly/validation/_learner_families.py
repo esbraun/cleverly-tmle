@@ -1768,6 +1768,13 @@ class ATMLERefitter:
             raise ValueError("the trial effect's refit is priced on the fit's own rows only")
         keys = {key: attr for attr, key in ATMLE_ROLES}
         overrides = {keys[key]: learner for key, learner in self._learners().items()}
+        if self.single != bool(result.fit.folds.is_single):
+            # The overfit gap's other mode: one in-sample fit, or the fit's K folds.
+            overrides.update(
+                {"cross_fit": False, "split_plan": None}
+                if self.single
+                else {"cross_fit": True, "n_folds": 5, "split_plan": None}
+            )
         return plan_trial_effect(
             result.identified_effect, _MethodWithLearners(result.method, overrides)
         )
