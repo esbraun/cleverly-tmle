@@ -1202,7 +1202,7 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
     "clusters": (
         "clustered rows, which no study of the score assessment measures in this configuration"
     ),
-    "unequal_clusters": (
+    "cluster_sizes": (
         "clusters more unequal in size than the clustered score-assessment cell drew (800 "
         "equal clusters of 5): the largest cluster is more than 1.00 times the mean cluster "
         "size, by rows or by weight"
@@ -1327,7 +1327,9 @@ def score_assessment_codes(
         no study lifts.
     unequal_clusters : bool, default False
         Whether the clusters are more unequal than :data:`SCORE_CLUSTER_LIMIT`, the imbalance
-        the clustered cell drew (X182-F18). No study lifts it.
+        the clustered cell drew (X182-F18). It adds the code ``"cluster_sizes"``, which no
+        study lifts, in a configuration whose clustered cell was measured; elsewhere the
+        ``"clusters"`` code already keeps the row experimental.
 
     Returns
     -------
@@ -1348,7 +1350,14 @@ def score_assessment_codes(
             (weighted, "weights"),
             (clustered and not few, "clusters"),
             (few, "few_clusters"),
-            (clustered and not few and unequal_clusters, "unequal_clusters"),
+            # Only a configuration whose clustered cell was measured has a draw to exceed.
+            (
+                clustered
+                and not few
+                and unequal_clusters
+                and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
+                "cluster_sizes",
+            ),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
             (not cross_fitted, "not_cross_fitted"),
@@ -1389,7 +1398,8 @@ def score_assessment_support(
     complete outcomes and cross-fitted nuisances, and its fluctuation settled on the full span.
     One departure that :data:`SCORE_COMPOSITIONS_MEASURED` lists for the configuration does not
     make it experimental, and its study joins the evidence; clustered rows need
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more for that.  Two
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, of sizes no
+    more unequal than :data:`SCORE_CLUSTER_LIMIT`, for that.  Two
     listed departures together keep their reasons, since each was measured alone.
     The paired row also needs its configuration in :data:`SCORE_PAIRED_MEASURED`.  Otherwise a
     row reads ``experimental``, with every reason of :data:`SCORE_REASONS` that applies.
@@ -1422,6 +1432,9 @@ def score_assessment_support(
     truncated : bool, default False
         Whether the ATE fit truncates an estimated treatment mechanism at a fixed bound
         narrower than every covered bound, which no study measures.
+    unequal_clusters : bool, default False
+        Whether the clusters are more unequal in size, by rows or by weight, than
+        :data:`SCORE_CLUSTER_LIMIT`, which no study measures.
 
     Returns
     -------
@@ -2141,7 +2154,9 @@ def score_assessment(
         "unequal_clusters": data.cluster is not None
         and not option_covered(
             CLUSTER_SIZE,
-            fit_imbalance(np.asarray(data.cluster), weights=raw),
+            fit_imbalance(
+                np.asarray(data.cluster), weights=raw, strata=getattr(data, "strata", None)
+            ),
             SCORE_CLUSTER_LIMIT,
         ),
     }

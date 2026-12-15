@@ -830,7 +830,13 @@ def test_t9_the_targeted_fit_stays_in_range_where_one_step_weights_turn_negative
 # ----------------------------------------------------------------- clusters (T12)
 
 
-def _clustered(clusters: int, *, cross_fit: bool = False, dominant: int = 0) -> Any:
+def _clustered(
+    clusters: int,
+    *,
+    cross_fit: bool = False,
+    dominant: int = 0,
+    weights: np.ndarray | None = None,
+) -> Any:
     rng = np.random.default_rng(clusters)
     n = 400 + dominant
     w = rng.uniform(-1, 1, n)
@@ -847,9 +853,17 @@ def _clustered(clusters: int, *, cross_fit: bool = False, dominant: int = 0) -> 
             "SB": 0.1 + 0.1 * w**2,
         }
     )
+    if weights is not None:
+        frame["wt"] = weights
     study = CausalStudy(
         frame,
-        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",), cluster="site"),
+        design=PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=("W",),
+            cluster="site",
+            weights=None if weights is None else "wt",
+        ),
     )
     effect = study.identify(ConditionalContrast(Modifiers(["W"])))
     with warnings.catch_warnings():
@@ -1467,21 +1481,46 @@ def test_x182_f18_unequal_clusters_stay_experimental() -> None:
         known_mechanism=False,
         **{**_MEASURED_FLAGS, "clusters": 40, "unequal_clusters": True},
     )
-    assert "unequal_clusters" in codes
+    assert "cluster_sizes" in codes
+    # A configuration with no measured clustered cell keeps its clusters code alone.
+    codes, _ = ec.score_assessment_codes(
+        scale="log_ratio",
+        outcome="binary",
+        known_mechanism=False,
+        **{**_MEASURED_FLAGS, "clusters": 40, "unequal_clusters": True},
+    )
+    assert "clusters" in codes
+    assert "cluster_sizes" not in codes
 
 
 def test_x182_f18_a_fit_reads_its_cluster_sizes(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 40 clusters of 10 read no size reason; 30 extra rows in one cluster (4.0 times the mean
-    # by rows) add it. The mutation that reads every fit's clusters as equal removes it, so the
-    # reason is the sizes' alone.
-    equal, _ = _clustered(40)
-    assert "more unequal in size" not in equal.status_reason
-    unequal, _ = _clustered(40, dominant=30)
+    # 40 cross-fitted clusters of 10 read supported. 30 extra rows in one cluster (3.72 times
+    # the mean by rows) read experimental with the size reason alone. The mutation that reads
+    # every fit's clusters as equal lifts the row again, so the label is the sizes' alone.
+    size_reason = "more unequal in size"
+    equal, _ = _clustered(40, cross_fit=True)
+    assert equal.status == "supported"
+    unequal, _ = _clustered(40, cross_fit=True, dominant=30)
     assert unequal.status == "experimental"
-    assert "more unequal in size" in unequal.status_reason
+    assert size_reason in unequal.status_reason
+    assert "no study of the score assessment measures" not in unequal.status_reason
     monkeypatch.setattr(ec, "fit_imbalance", lambda *args, **kwargs: (1.0, 1.0))
-    mutated, _ = _clustered(40, dominant=30)
-    assert "more unequal in size" not in mutated.status_reason
+    mutated, _ = _clustered(40, cross_fit=True, dominant=30)
+    assert mutated.status == "supported"
+
+
+def test_x182_f18_cluster_weight_mass_counts() -> None:
+    # 40 clusters of 10 rows. Weights of 1.9 on all of cluster 0 make its weight mass 1.86
+    # times the mean; 1.9 on every other row in every cluster keeps the masses equal. Both
+    # fits are weighted, so only the first may carry the size reason.
+    site = np.arange(400) % 40
+    lopsided, _ = _clustered(40, cross_fit=True, weights=np.where(site == 0, 1.9, 1.0))
+    even, _ = _clustered(
+        40, cross_fit=True, weights=np.where((np.arange(400) // 40) % 2 == 0, 1.9, 1.0)
+    )
+    size_reason = "more unequal in size"
+    assert size_reason in lopsided.status_reason
+    assert size_reason not in even.status_reason
 
 
 def test_x182_f18_the_limit_is_the_cell_draw() -> None:

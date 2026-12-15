@@ -578,10 +578,10 @@ follows the library's few-cluster rule: with fewer than 40 effective clusters th
 $t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
 effective clusters it is labelled
 `few_cluster_plugin`, and below 3 only the point estimate is reported. The clustered score
-assessment was measured on 800 equal clusters of 5, so from 40 clusters it reads `supported`
-only on equal clusters: an assessment whose largest cluster is more than 1.00 times the mean
-cluster size, by rows or by weight (two decimals), reads `experimental` and names the cluster
-sizes ([unequal cluster sizes](inference.md#unequal-cluster-sizes)).
+assessment was measured on 800 equal clusters of 5, so from 40 clusters the clustered
+composition lifts only on equal clusters: an assessment whose largest cluster is more than 1.00
+times the mean cluster size, by rows or by weight (two decimals), reads `experimental` and names
+that limit ([unequal cluster sizes](inference.md#unequal-cluster-sizes)).
 
 ## Missing treatments
 
