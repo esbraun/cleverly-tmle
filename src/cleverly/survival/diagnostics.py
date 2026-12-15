@@ -289,8 +289,10 @@ class CensoredPIT:
     p_value : float or None
         Its p-value.
     passed : bool or None
-        ``False`` when a licensed rule rejects the curve at the 5% level, ``True`` when it
-        does not, and ``None`` when no verdict is licensed (:attr:`reason` says why).
+        ``False`` when a licensed rule rejects the curve at the 5% level, and ``None``
+        otherwise: a check can show a problem but cannot certify a curve. A licensed reading
+        that does not reject carries :attr:`scope_sentence`; an unlicensed one carries
+        :attr:`reason`.
     in_sample : bool
         Whether the curves were fitted on the rows the check reads.
     reason : str or None
@@ -708,7 +710,8 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
                 fit = None
             resolution = resolve(CENSORED_PIT_INSTRUMENT, curve, fit)
             if resolution.licensed:
-                passed = p_value >= PIT_LEVEL
+                # Fail-only (decision 2026-12-02): a non-rejection prints no verdict.
+                passed = False if p_value < PIT_LEVEL else None
                 scope_sentence = resolution.sentence
             else:
                 reason = resolution.sentence
@@ -810,8 +813,8 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[Censore
     ``survival-calibration-continuous`` covers the fit: a ten-fold cross-fitted fit of at least
     2,000 rows inside its measured covariate count and observed share. Elsewhere each reading
     prints its p-value with ``passed=None`` and :attr:`CensoredPIT.reason` names the difference;
-    an in-sample fit withholds the test. ``passed=False`` is a rejection at the 5% level;
-    ``passed=True`` only means the test did not reject, and does not certify the curve. A
+    an in-sample fit withholds the test. ``passed=False`` is a rejection at the 5% level; a
+    licensed reading that does not reject prints ``passed=None``, since it certifies nothing. A
     reading with a verdict carries the study's measured size, power and blind spot in
     :attr:`CensoredPIT.scope_sentence`.
 
@@ -924,8 +927,10 @@ class LocalCalibration:
     p_value : float or None
         Its one-sided p-value.
     passed : bool or None
-        ``False`` when a licensed rule rejects the curve at the 5% level, ``True`` when it
-        does not, and ``None`` when no verdict is licensed (:attr:`reason` says why).
+        ``False`` when a licensed rule rejects the curve at the 5% level, and ``None``
+        otherwise: a check can show a problem but cannot certify a curve. A licensed reading
+        that does not reject carries :attr:`scope_sentence`; an unlicensed one carries
+        :attr:`reason`.
     in_sample : bool
         Whether the curves were fitted on the rows the check reads.
     seed : int
@@ -1164,7 +1169,8 @@ def _local_reading(
                 fit = None
             resolution = resolve(CENSORED_PIT_LOCAL_INSTRUMENT, curve, fit)
             if resolution.licensed:
-                passed = reading.p_value >= LOCAL_LEVEL
+                # Fail-only (decision 2026-12-02): a non-rejection prints no verdict.
+                passed = False if reading.p_value < LOCAL_LEVEL else None
                 scope_sentence = resolution.sentence
             else:
                 reason = resolution.sentence
@@ -1202,7 +1208,8 @@ def local_calibration(
     ``survival-calibration-local`` covers the fit; elsewhere each reading prints its p-value
     with ``passed=None`` and :attr:`LocalCalibration.reason` names the difference. An in-sample
     fit, a result without its data and a result without its estimator (whose arms cannot be
-    coded) withhold the test. ``passed=True`` only means the test did not reject.
+    coded) withhold the test. ``passed=False`` is a rejection at the 5% level; a licensed
+    reading that does not reject prints ``passed=None``.
 
     Parameters
     ----------

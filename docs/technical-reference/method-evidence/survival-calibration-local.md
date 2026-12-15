@@ -149,8 +149,8 @@ regressor, whose observed share lies inside the size cells' range: 0.1735 to 0.5
 survival run and 0.2355 to 0.636 for the censoring run. The learners are a record, not a scope
 axis.
 
-A covered reading prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which
-means only that the test did not reject. Its `scope_sentence` carries the row's sentence, with the
+A covered reading prints `passed=False` on a rejection at 5% and `passed=None` otherwise, since a
+non-rejection certifies nothing. Its `scope_sentence` carries the row's sentence, with the
 measured size and power. A reading with an explicit regressor, even an equal one, and every
 reading outside the scope print the p-value with `passed=None`, and an in-sample fit withholds the
 test. `tests/unit/test_survival_calibration_local_registry.py` checks each scope against the
