@@ -33,6 +33,7 @@ import pandas as pd
 from ._assessment_cache import _cached
 from ._typing import FloatArray, IntArray
 from .assessment import AssessmentCapability, DiagnosticsFacade, _argument_resolved
+from .estimators import _memory as point_memory
 from .exceptions import CapabilityError, Refusal, RefusalReason
 from .utils.frames import frame_from_dict
 
@@ -1166,7 +1167,11 @@ class CurveDiagnostics(DiagnosticsFacade):
         refit = estimator.refit(data.subset(train), random_state=seed)
         refit_curve = refit.effect_curve()
         score = np.asarray(refit_curve.predict(frame.iloc[evaluation]), dtype=float)
-        ate = ate_estimator.fit(data.subset(evaluation)).single()
+        # The diagnostic's own budget governs this fit (its preflight above), so the point
+        # fit's memory check does not run on it: it would read the memory available now and
+        # ignore the budget the caller passed.
+        with point_memory.suppressed():
+            ate = ate_estimator.fit(data.subset(evaluation)).single()
         scores = {self.curve.prediction_column: score}
         if other is not None and compare is not None:
             scores[compare] = other[evaluation]

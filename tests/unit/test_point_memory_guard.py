@@ -104,7 +104,7 @@ D100K = 8 * 100_000 * 356  # one 100,000 x 356 design
 G100K = 9 * D100K // 10  # its training gather at ten folds
 STARTED4 = 4 * 251_658_240 + 67_108_864
 
-#: Counts and their predictions, computed by hand: ``1.35 * max(phases)``.
+#: Counts and their predictions, computed by hand: ``1.35 * (max(phases) - msm) + msm``.
 GOLDEN: dict[str, tuple[PointCounts, float]] = {
     "one worker": (
         PointCounts(n=100_000, width=356, folds=10, keys=5, estimates=1),
@@ -140,7 +140,17 @@ GOLDEN: dict[str, tuple[PointCounts, float]] = {
     ),
     "continuous MSM": (
         PointCounts(n=1_000, width=4, folds=1, keys=5, estimates=2, msm=1_000_000, msm_copies=3),
-        1.35 * (8 * 1_000 * 4 + 32 * 8_000 + 3_000_000),
+        # The MSM term is its own bound, so the margin leaves it out.
+        1.35 * (8 * 1_000 * 4 + 32 * 8_000) + 3_000_000,
+    ),
+    "four warm workers": (
+        # A warm executor's workers are already outside the available memory.
+        PointCounts(n=100_000, width=356, folds=10, keys=5, estimates=1, jobs=4, warm=4),
+        1.35 * (4 * G100K + D100K + 29 * 800_000),
+    ),
+    "two of four workers warm": (
+        PointCounts(n=100_000, width=356, folds=10, keys=5, estimates=1, jobs=4, warm=2),
+        1.35 * (4 * G100K + D100K + 2 * 251_658_240 + 29 * 800_000),
     ),
 }
 
@@ -348,9 +358,13 @@ def test_an_unreadable_available_memory_checks_nothing(
     assert caught.value.budget == 1024
 
 
-def test_the_threading_backend_counts_no_worker(recorded: list[Any]) -> None:
+def test_the_threading_backend_counts_no_worker(
+    recorded: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     from joblib import parallel_config
 
+    # A cold session: an earlier test on this worker may have left loky's executor alive.
+    monkeypatch.setattr(_memory, "warm_workers", lambda: 0)
     data = _small()
     _quiet(lambda: _glm(n_jobs=2)._planned_fits(data))
     with parallel_config(backend="threading"):
@@ -362,39 +376,57 @@ def test_the_threading_backend_counts_no_worker(recorded: list[Any]) -> None:
     assert threads.predicted < processes.predicted
 
 
-def test_the_density_table_check_reads_the_available_memory_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The binned density keeps its own check, which no max_memory_bytes reaches; its
-    refusal says so (review 7, finding 5)."""
+def _shift_fit(ratio: Any, **settings: Any) -> Any:
     from cleverly.interventions import Shift
-    from cleverly.learners import density
 
     rng = np.random.default_rng(1)
     w = rng.normal(size=(300, 2))
     a = rng.normal(0.3 * w[:, 0], 1.0)
     y = a + w.sum(axis=1) + rng.normal(size=300)
     frame = pd.DataFrame({"W0": w[:, 0], "W1": w[:, 1], "A": a, "Y": y})
-    monkeypatch.setattr(density, "available_memory", lambda: 1024)
     estimator = TMLE(
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(),
         policies=[Shift(0.2, cap=None)],
-        ratio="density",
+        ratio=ratio,
         q_bounds=(-20.0, 20.0),
         random_state=0,
-        max_memory_bytes=2**40,
+        **settings,
     )
-    with pytest.raises(MethodConfigurationError, match="max_memory_bytes= does not change it"):
-        _quiet(
-            lambda: estimator.fit(
-                frame,
-                outcome="Y",
-                treatment="A",
-                covariates=["W0", "W1"],
-                treatment_kind="continuous",
-            )
+    return _quiet(
+        lambda: estimator.fit(
+            frame, outcome="Y", treatment="A", covariates=["W0", "W1"], treatment_kind="continuous"
         )
+    )
+
+
+def test_the_density_table_check_reads_the_available_memory_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The binned density keeps its own check, which no max_memory_bytes reaches; its
+    refusal says so (review 7, finding 5)."""
+    from cleverly.learners import density
+
+    monkeypatch.setattr(density, "available_memory", lambda: 1024)
+    with pytest.raises(MethodConfigurationError, match="max_memory_bytes= does not change it"):
+        _shift_fit("density")
+
+
+@pytest.mark.parametrize("ratio", ["density", "classifier"])
+def test_a_continuous_treatment_refuses_the_budget_and_skips_the_check(
+    ratio: str, recorded: list[Any], checks: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 6, finding 1: the density table and the classifier ratio's stacked copies are
+    not modelled, so a continuous-treatment fit is out of scope.  With the memory read as one
+    byte, a fit that ran the check would refuse."""
+    with pytest.raises(
+        MethodConfigurationError, match=r"A TMLE fit of a continuous treatment .* runs no memory"
+    ):
+        _shift_fit(ratio, max_memory_bytes=2**40)
+    monkeypatch.setattr(memory_module, "available_memory", lambda: 1)
+    _shift_fit(ratio)
+    assert checks == ["TMLE"]  # called, and it predicted nothing
+    assert recorded == []
 
 
 def test_the_study_route_forwards_the_budget_to_the_point_guard() -> None:
@@ -475,6 +507,99 @@ def test_a_vector_treatment_refuses_the_budget_and_skips_the_check(checks: list[
         _quiet(lambda: _glm(max_memory_bytes=2**40).fit(frame, **arguments))
     _quiet(lambda: _glm().fit(frame, **arguments))
     assert checks == ["TMLE"]  # called, and it predicted nothing
+
+
+def test_a_warm_executor_starts_no_worker_twice(
+    recorded: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 6, finding 2: workers alive in loky's reusable executor are already outside the
+    available memory, so a second parallel fit does not count them again."""
+    from types import SimpleNamespace
+
+    from joblib.externals.loky import reusable_executor
+
+    data = _small()
+
+    def executor(alive: int, **flags: bool) -> SimpleNamespace:
+        return SimpleNamespace(
+            _processes=dict.fromkeys(range(alive)),
+            _flags=SimpleNamespace(broken=flags.get("broken"), shutdown=False),
+        )
+
+    readings = {}
+    for name, fake in {
+        "cold": None,
+        "warm": executor(2),
+        "one warm": executor(1),
+        "broken": executor(2, broken=True),
+    }.items():
+        monkeypatch.setattr(reusable_executor, "_executor", fake, raising=False)
+        _quiet(lambda: _glm(n_jobs=2)._planned_fits(data))
+        readings[name] = recorded[-1]
+    assert readings["cold"].workers == 2 * _memory.WORKER_BYTES + _memory.HELPER_BYTES
+    assert readings["warm"].counts.warm == 2 and readings["warm"].workers == 0.0
+    assert readings["one warm"].workers == _memory.WORKER_BYTES
+    assert readings["broken"].workers == readings["cold"].workers
+    assert readings["warm"].predicted < readings["cold"].predicted
+
+
+def test_the_warm_reading_finds_a_real_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The attributes :func:`warm_workers` reads exist on joblib's vendored loky: after a
+    parallel call its executor holds the workers it started."""
+    from joblib import Parallel, delayed
+    from joblib.externals.loky import reusable_executor
+
+    monkeypatch.setattr(reusable_executor, "_executor", None, raising=False)
+    Parallel(n_jobs=2, backend="loky")(delayed(abs)(k) for k in range(4))
+    try:
+        assert _memory.warm_workers() == 2
+    finally:
+        executor = reusable_executor._executor
+        if executor is not None:
+            executor.shutdown(wait=True)
+
+
+def test_shared_levels_count_both_levels_estimates(recorded: list[Any]) -> None:
+    """Review 6, finding 8: the shared-nuisance path keeps every level's results."""
+    data = _small(intermediate="Z")
+    _quiet(lambda: _glm(simultaneous=False).fit(data))
+    shared = recorded[-1].counts
+    _quiet(lambda: _glm(simultaneous=False)._fit_levels(data, (1.0,)))
+    single = recorded[-1].counts
+    assert shared.estimates == 2 * single.estimates
+
+
+def test_the_targeting_curve_fit_runs_no_point_check(
+    checks: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 6, finding 5: the diagnostic's own budget governs its ATE fit, so the point
+    check, which would read the memory available now, does not run on it."""
+    from tests.unit.test_targeting_curves import LEARNERS, _effect, _split_curve_fit
+
+    fitted = _split_curve_fit()  # its own outer fit, checked, before the memory reads low
+    checks.clear()
+    monkeypatch.setattr(memory_module, "available_memory", lambda: 1)
+    curve = _quiet(
+        lambda: _effect().targeting_curve(
+            "S",
+            computed_from=["W1"],
+            score_kind="external",
+            n_half_samples=5,
+            random_state=0,
+            max_memory_bytes=2**30,
+            **LEARNERS,
+        )
+    )
+    assert curve.route == "external"
+    assert checks == []
+    # The split route's ATE fit, on the evaluation half of a fitted curve.
+    split = _quiet(
+        lambda: fitted.diagnostics.targeting_curve(
+            n_half_samples=5, random_state=0, max_memory_bytes=2**30
+        )
+    )
+    assert split.route == "split"
+    assert checks == []
 
 
 def test_a_learned_rule_refuses_the_budget() -> None:

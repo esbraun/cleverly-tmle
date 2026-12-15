@@ -5,7 +5,7 @@ of the whole call from counts known once the folds are drawn (:class:`PointCount
 :class:`PointMemoryError` when the prediction exceeds ``max_memory_bytes``, or the memory
 available when that is ``None``.  The prediction is
 
-    MARGIN * max(nuisance, band, bootstrap, jackknife, refits)
+    MARGIN * (max(nuisance, band, bootstrap, jackknife, refits) - msm) + msm
 
 over the phases of the call, with ``D = 8 n w`` one design of ``n`` rows and ``w`` columns,
 ``gather = 8 r w`` one training gather of the ``r`` rows of the largest training fold
@@ -14,13 +14,16 @@ fold fits running at once on ``j`` workers (1 in sample) and ``vec = 8 n c`` the
 ``n``-vectors (:func:`vector_count`):
 
 - ``nuisance = held D + k gather + shared + workers + vec + msm``: ``held`` is 1 while a whole
-  ``[A | W]`` mechanism design is live (``delta=``, a missing treatment or an intermediate);
+  ``[A | W]`` mechanism design is live (``delta=`` or an intermediate);
   with a process backend and ``k > 1`` the parent memory-maps one design to the workers
   (``shared``, three with a held design, which is mapped again through the counterfactual
-  designs) and every started worker adds :data:`WORKER_BYTES` (``workers = j WORKER_BYTES +
-  HELPER_BYTES``); both are zero under joblib's threading backend.  ``msm`` is a continuous-dose
-  MSM's quadrature arrays (:func:`cleverly.msm.continuous_msm_memory`) times the copies held at
-  once, summed because the outcome fold loop fills them while training gathers are live.
+  designs) and every started worker adds :data:`WORKER_BYTES` (``workers = (j - warm)
+  WORKER_BYTES + HELPER_BYTES``, :func:`started_bytes`: loky starts all ``j`` workers eagerly,
+  and those already alive in its reusable executor are not counted again); both are zero under
+  joblib's threading backend.  ``msm`` is a continuous-dose MSM's quadrature arrays
+  (:func:`cleverly.msm.continuous_msm_memory`) times the copies held at once, summed because
+  the outcome fold loop fills them while training gathers are live.  It is an upper bound of
+  its own, so the margin is not applied to it.
 - ``band = band_bytes + vec + msm``: the simultaneous band's buffer, after the nuisances.
 - ``bootstrap = min(j, B) (D + k gather) + workers + vec + msm``: ``B`` replicates, each a
   resampled copy of the data refitting ``k`` folds at once.
@@ -58,6 +61,7 @@ __all__ = [
     "HELPER_BYTES",
     "LEARNERS",
     "MARGIN",
+    "MSM_FACTOR",
     "VECTORS_BASE",
     "WORKER_BYTES",
     "PointCounts",
@@ -73,9 +77,12 @@ __all__ = [
     "process_backend",
     "refusal",
     "shared_bytes",
+    "started_bytes",
+    "suppressed",
     "take_outer_check",
     "training_rows",
     "vector_count",
+    "warm_workers",
 ]
 
 #: A started loky worker's idle resident set (213 to 238 MiB measured by the X106 J2d
@@ -101,6 +108,11 @@ FACTOR = 2.0
 VECTORS_BASE = 16
 
 #: The sentence on what the prediction counts, which the refusal and the preview share.
+#: How far :func:`cleverly.msm.continuous_msm_memory` can exceed the quadrature arrays'
+#: peak: they read 0.60 to 0.85 of it, so ``1 / 0.60``, rounded up.  :func:`predict` adds the
+#: MSM term without :data:`MARGIN`.
+MSM_FACTOR = 1.7
+
 LEARNERS = (
     "The prediction counts the arrays the fit holds; a learner's own working memory, the "
     "default learner library's included, is not counted, so a fit that passes can still run "
@@ -139,8 +151,8 @@ class PointCounts:
     repeats : int
         Cross-fitting draws.
     held : bool
-        Whether a whole ``[A | W]`` mechanism design is live during a fold loop: ``delta=``, a
-        missing treatment or an intermediate.
+        Whether a whole ``[A | W]`` mechanism design is live during a fold loop: ``delta=`` or
+        an intermediate.  A missing treatment's mechanism reads the covariates alone.
     jobs : int
         The worker count joblib runs ``n_jobs`` at.
     processes : bool
@@ -163,6 +175,9 @@ class PointCounts:
     msm_copies : int
         The copies of them held at once: the draws, and the bootstrap replicates that run at
         once.
+    warm : int
+        Worker processes already alive in loky's reusable executor (:func:`warm_workers`); the
+        available memory already excludes them, so only the workers beyond them are counted.
     """
 
     n: int
@@ -182,6 +197,7 @@ class PointCounts:
     n_multiplier: int = DEFAULT_N_REPLICATES
     msm: int = 0
     msm_copies: int = 0
+    warm: int = 0
 
 
 @dataclass(frozen=True)
@@ -354,6 +370,53 @@ def shared_bytes(counts: PointCounts) -> float:
     return (3.0 if counts.held else 1.0) * 8.0 * counts.n * counts.width
 
 
+def started_bytes(counts: PointCounts) -> float:
+    """The worker processes a parallel fit starts: ``(j - warm) WORKER_BYTES + HELPER_BYTES``.
+
+    loky starts all ``j`` workers on the first parallel submit, whatever the number of tasks,
+    so the term counts ``j`` and not ``min(j, F)``.  Workers already alive in its reusable
+    executor (``counts.warm``) are reused, and the memory available now already excludes
+    them, so they are not counted again, nor are the helper processes while they run.  Zero
+    on one worker or under a backend that shares this process's memory.
+
+    Parameters
+    ----------
+    counts : PointCounts
+        The fit's counts.
+
+    Returns
+    -------
+    float
+        Bytes.
+    """
+    jobs = max(1, counts.jobs)
+    if not counts.processes or jobs == 1:
+        return 0.0
+    warm = max(0, counts.warm)
+    return float(max(0, jobs - warm) * WORKER_BYTES + (0 if warm else HELPER_BYTES))
+
+
+def warm_workers() -> int:
+    """The worker processes alive in loky's reusable executor, read without starting one.
+
+    Returns
+    -------
+    int
+        0 without an executor, or with one that is broken or shut down.
+    """
+    try:
+        from joblib.externals.loky import reusable_executor
+    except ImportError:  # pragma: no cover - joblib vendors loky
+        return 0
+    executor = getattr(reusable_executor, "_executor", None)
+    if executor is None:
+        return 0
+    flags = getattr(executor, "_flags", None)
+    if flags is not None and (getattr(flags, "broken", None) or getattr(flags, "shutdown", False)):
+        return 0
+    return len(getattr(executor, "_processes", None) or {})
+
+
 def predict(counts: PointCounts) -> PointPrediction:
     """The predicted peak of a point-treatment fit, with :data:`MARGIN`.
 
@@ -372,8 +435,7 @@ def predict(counts: PointCounts) -> PointPrediction:
     gather = gather_bytes(c)
     jobs = max(1, c.jobs)
     k = fold_jobs(c)
-    # loky starts every worker on the first parallel submit, whatever the number of tasks.
-    started = float(jobs * WORKER_BYTES + HELPER_BYTES) if c.processes and jobs > 1 else 0.0
+    started = started_bytes(c)
     vec = 8.0 * c.n * vector_count(c)
     msm = float(c.msm) * c.msm_copies
     parallel = k > 1
@@ -402,7 +464,9 @@ def predict(counts: PointCounts) -> PointPrediction:
         jackknife=jackknife,
         msm=msm,
         workers=started if parallel else 0.0,
-        predicted=math.ceil(MARGIN * peak),
+        # The MSM term is an upper bound of its own (its arrays read 0.60 to 0.85 of it), so
+        # the margin covers the other arrays only.
+        predicted=math.ceil(MARGIN * (peak - msm) + msm),
     )
 
 
@@ -494,9 +558,9 @@ def refusal(prediction: PointPrediction, budget: int, *, explicit: bool) -> Poin
         f"the point-treatment fit ({_described(prediction.counts)}) is predicted to need about "
         f"{_size(predicted)} ({predicted:,} bytes) above the prepared data at its peak"
         f"{_phase(prediction)}; the budget is {_size(budget)} ({budget:,} bytes), {source}. "
-        f"{LEARNERS} The prediction can exceed the arrays' true peak by up to {FACTOR:g} "
-        "times, and the available memory is read once, before the first learner. No learner "
-        "was fitted."
+        f"{LEARNERS}{_msm_sentence(prediction)} The prediction can exceed the arrays' true "
+        f"peak by up to {FACTOR:g} times{_msm_factor(prediction)}, and the available memory is "
+        "read once, before the first learner. No learner was fitted."
     )
     remedies = [
         f"Pass max_memory_bytes= a value above {predicted:,} (an argument of TMLE, and a "
@@ -538,12 +602,48 @@ def preview_note(prediction: PointPrediction) -> str:
         f"({prediction.predicted:,} bytes) above the prepared data at its peak "
         f"({_described(prediction.counts)}){_phase(prediction)}. The fit checks it against "
         "max_memory_bytes, or the memory available when the fit starts, before its first "
-        f"learner. {LEARNERS}"
+        f"learner. {LEARNERS}{_msm_sentence(prediction)}"
     )
+
+
+def _msm_sentence(prediction: PointPrediction) -> str:
+    """The sentence a continuous-dose MSM fit adds: its density's table is checked apart."""
+    if not prediction.msm:
+        return ""
+    return (
+        " The conditional density's hazard table is not counted; the density checks it "
+        "against the memory available when it fits."
+    )
+
+
+def _msm_factor(prediction: PointPrediction) -> str:
+    """The MSM term's own bound, which the margin does not multiply."""
+    if not prediction.msm:
+        return ""
+    return f" (the MSM quadrature term, unmargined, by up to {MSM_FACTOR:g} times)"
 
 
 #: The outer fit's turn to check: a one-element list, emptied by the first taker.
 _TURN: ContextVar[list[bool] | None] = ContextVar("cleverly_point_memory_turn", default=None)
+
+
+@contextmanager
+def suppressed() -> Iterator[None]:
+    """Run the block as nested: a point fit inside it finds the turn taken and runs no check.
+
+    For a diagnostic's own fit, such as the targeting curve's ATE fit, which the diagnostic's
+    own budget governs.
+
+    Yields
+    ------
+    None
+        The block.
+    """
+    token = _TURN.set([])
+    try:
+        yield
+    finally:
+        _TURN.reset(token)
 
 
 @contextmanager

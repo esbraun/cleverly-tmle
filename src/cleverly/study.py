@@ -7805,6 +7805,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         [0.1, 0.2, 0.3]
         """
         from .effect_modification import _resolve_pair
+        from .estimators import _memory as point_memory
         from .targeting_curves import (
             TARGETING_REPEATS_REFUSAL,
             check_draw_memory,
@@ -7867,7 +7868,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             edges=check_groups(groups, grid_),
             max_memory_bytes=max_memory_bytes,
         )
-        fit = estimator.fit(data).single()
+        # The diagnostic's budget governs its ATE fit, so the point check does not run on it.
+        with point_memory.suppressed():
+            fit = estimator.fit(data).single()
         return targeting_fit(
             fit,
             data,

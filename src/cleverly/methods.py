@@ -1186,7 +1186,8 @@ class Runtime:
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
         drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
-        :class:`~cleverly.TMLE` fit of a scalar treatment run before any learner. ``None``
+        :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
+        continuous-dose MSM run before any learner. ``None``
         reads the memory available when the fit starts. The budget sets how a fit runs, never
         what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
         :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.TMLE`. Every
@@ -1548,7 +1549,7 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
         "SurvivalDRTMLE and SurvivalCTMLE fits, of the continuous-time TMLE and of the TMLE "
-        "point-treatment fit of a scalar treatment, a continuous-dose MSM's included. "
+        "point-treatment fit of a binary or categorical treatment or of a continuous-dose MSM. "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
         alternative="Remove it.",

@@ -73,7 +73,7 @@ class L0(ClassifierMixin, BaseEstimator):  # numpydoc ignore=PR01
 def frame(n: int, p: int, *, arms: int = 2, seed: int = 0) -> pd.DataFrame:
     """A point-treatment frame: ``p`` normal covariates, a binary outcome, and the role
     columns every cell may declare (``D`` missingness, ``Z`` intermediate, ``S`` strata,
-    ``G`` clusters)."""
+    ``G`` clusters, ``DA`` the treatment's recording)."""
     rng = np.random.default_rng(seed)
     w = rng.normal(size=(n, p))
     a = rng.binomial(1, expit(0.3 * w[:, 0])) if arms == 2 else rng.integers(0, arms, size=n)
@@ -84,10 +84,11 @@ def frame(n: int, p: int, *, arms: int = 2, seed: int = 0) -> pd.DataFrame:
     out["Z"] = rng.binomial(1, 0.5, size=n)
     out["S"] = rng.integers(0, 3, size=n).astype(str)
     out["G"] = rng.integers(0, 40, size=n)
+    out["DA"] = rng.binomial(1, 0.9, size=n)
     return out
 
 
-#: The wide cells' setting: at 20,000 rows the band's buffer (about 64 MiB) is as large as a
+#: The wide cells' setting: the band's buffer (about 32 MiB at 10,000 rows) is as large as a
 #: 400-column design, so the wide cells build none and the design terms set their prediction.
 NO_BAND = {"simultaneous": False}
 
@@ -102,14 +103,18 @@ CELLS: dict[str, tuple[dict[str, Any], int, dict[str, Any]]] = {
     "strata": ({"strata": ["S"]}, 2, NO_BAND),
     "clusters": ({"id": "G"}, 2, NO_BAND),
     "bootstrap": ({}, 2, {"n_bootstrap": 2, **NO_BAND}),
+    "regimes": ({}, 2, {"interventions": "static", **NO_BAND}),
+    "effect_modification": ({}, 2, {"effect_modification": "linear", **NO_BAND}),
+    "missing_treatment": ({"treatment_delta": "DA"}, 2, {"cross_fit": False, **NO_BAND}),
     "band": ({}, 2, {}),
 }
 
-#: The traced cells: every design cell at 20,000 x 400, where the design terms set the peak, and
-#: the band cell at 20,000 x 10, where the band and the vectors set it.
+#: The traced cells: every design cell at 10,000 x 400, where the design terms set the peak, and
+#: the band cell at 10,000 x 10, where the band and the vectors set it.  The bound is a ratio,
+#: so the size only has to keep the design terms dominant.
 SHAPES: tuple[tuple[str, int, int], ...] = (
-    *((name, 20_000, 400) for name in CELLS if name != "band"),
-    ("band", 20_000, 10),
+    *((name, 10_000, 400) for name in CELLS if name != "band"),
+    ("band", 10_000, 10),
 )
 
 
@@ -156,6 +161,17 @@ def cell_estimator(name: str, **overrides: Any) -> Any:
     from cleverly.estimators import TMLE
 
     settings = {**CELLS[name][2], **overrides}
+    if settings.get("interventions") == "static":
+        from cleverly.interventions import Static
+
+        settings["interventions"] = [Static(0, name="never"), Static(1, name="always")]
+    if settings.get("effect_modification") == "linear":
+        from cleverly.bases import Linear
+        from cleverly.effect_modification import EffectModification, Modifiers
+
+        settings["effect_modification"] = EffectModification(
+            Linear(["W1"]), Modifiers(["W1"]), "difference"
+        )
     return TMLE(
         outcome_learner=L0(),
         treatment_learner=L0(),

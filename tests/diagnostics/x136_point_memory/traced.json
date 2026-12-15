@@ -1,11 +1,11 @@
 [
  {
   "cell": "binary",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 70996467,
+  "peak": 40702910,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 401,
    "folds": 10,
    "keys": 5,
@@ -21,16 +21,17 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "three_arms",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 69789361,
+  "peak": 39114786,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 402,
    "folds": 10,
    "keys": 7,
@@ -46,16 +47,17 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "in_sample",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 73389544,
+  "peak": 40899600,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 401,
    "folds": 1,
    "keys": 5,
@@ -71,16 +73,17 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "delta",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 126441063,
+  "peak": 63258608,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 401,
    "folds": 10,
    "keys": 8,
@@ -96,20 +99,21 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "intermediate",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 126269505,
+  "peak": 63167059,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 402,
    "folds": 10,
    "keys": 17,
-   "estimates": 7,
+   "estimates": 14,
    "repeats": 1,
    "held": true,
    "jobs": 1,
@@ -121,16 +125,17 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "repeats",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 69993060,
+  "peak": 39224145,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 401,
    "folds": 10,
    "keys": 5,
@@ -146,16 +151,17 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "strata",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 69303824,
+  "peak": 38865857,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 403,
    "folds": 10,
    "keys": 5,
@@ -171,16 +177,17 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "clusters",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 69130235,
+  "peak": 38849475,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 401,
    "folds": 10,
    "keys": 5,
@@ -196,16 +203,17 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "bootstrap",
-  "n": 20000,
+  "n": 10000,
   "p": 400,
-  "peak": 137753444,
+  "peak": 73129144,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 401,
    "folds": 10,
    "keys": 5,
@@ -221,16 +229,95 @@
    "band": false,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
+  }
+ },
+ {
+  "cell": "regimes",
+  "n": 10000,
+  "p": 400,
+  "peak": 38724348,
+  "counts": {
+   "n": 10000,
+   "width": 401,
+   "folds": 10,
+   "keys": 7,
+   "estimates": 2,
+   "repeats": 1,
+   "held": false,
+   "jobs": 1,
+   "processes": true,
+   "clustered": false,
+   "bootstrap": 0,
+   "jackknife": 0,
+   "refits": 0,
+   "band": false,
+   "n_multiplier": 10000,
+   "msm": 0,
+   "msm_copies": 0,
+   "warm": 0
+  }
+ },
+ {
+  "cell": "effect_modification",
+  "n": 10000,
+  "p": 400,
+  "peak": 38884210,
+  "counts": {
+   "n": 10000,
+   "width": 401,
+   "folds": 10,
+   "keys": 5,
+   "estimates": 1,
+   "repeats": 1,
+   "held": false,
+   "jobs": 1,
+   "processes": true,
+   "clustered": false,
+   "bootstrap": 0,
+   "jackknife": 0,
+   "refits": 0,
+   "band": false,
+   "n_multiplier": 10000,
+   "msm": 0,
+   "msm_copies": 0,
+   "warm": 0
+  }
+ },
+ {
+  "cell": "missing_treatment",
+  "n": 10000,
+  "p": 400,
+  "peak": 37859851,
+  "counts": {
+   "n": 10000,
+   "width": 401,
+   "folds": 1,
+   "keys": 8,
+   "estimates": 5,
+   "repeats": 1,
+   "held": false,
+   "jobs": 1,
+   "processes": true,
+   "clustered": false,
+   "bootstrap": 0,
+   "jackknife": 0,
+   "refits": 0,
+   "band": false,
+   "n_multiplier": 10000,
+   "msm": 0,
+   "msm_copies": 0,
+   "warm": 0
   }
  },
  {
   "cell": "band",
-  "n": 20000,
+  "n": 10000,
   "p": 10,
-  "peak": 60662240,
+  "peak": 36668265,
   "counts": {
-   "n": 20000,
+   "n": 10000,
    "width": 11,
    "folds": 10,
    "keys": 5,
@@ -246,7 +333,8 @@
    "band": true,
    "n_multiplier": 10000,
    "msm": 0,
-   "msm_copies": 0
+   "msm_copies": 0,
+   "warm": 0
   }
  }
 ]
