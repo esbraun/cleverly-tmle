@@ -1084,9 +1084,13 @@ def test_a_mechanism_factor_off_its_fit_rows_is_refused() -> None:
 
 
 def test_a_mechanism_factor_term_is_the_projected_score_product() -> None:
-    """X166-F9: ``w * (S_1 @ solve(I, b))`` is ``(S I^{-1}) @ b``, and the factor holds no
-    ``(n, p)`` array. Weights that vary and vanish off the fit rows make ``w`` matter: a term
-    that dropped them would fail."""
+    """X166-F9: ``w * (S_1 @ solve(I, b))`` is ``(S I^{-1}) @ b``; no ``(n, p)`` array is kept.
+
+    Weights that vary and vanish off the fit rows make ``w`` matter. Every field of the factor is
+    read, so a projected-score field added back fails the memory pin.
+    """
+    import dataclasses
+
     from cleverly.longitudinal.baselines import _factor, _solve
 
     rng = np.random.default_rng(1)
@@ -1096,8 +1100,10 @@ def test_a_mechanism_factor_term_is_the_projected_score_product() -> None:
     weights = np.where(np.arange(n) < 50, 0.0, rng.uniform(0.5, 2.0, n))
     model = GLM(tol=1e-14).fit(x, label, sample_weight=weights)
     factor = _factor(1, model, lambda: x, label, weights, n)
-    assert all(np.ndim(getattr(factor, name)) < 2 or getattr(factor, name).shape[0] != n
-               for name in ("label", "fit_weights", "information"))
+    for field in dataclasses.fields(factor):
+        value = getattr(factor, field.name)
+        if isinstance(value, np.ndarray):
+            assert value.ndim < 2 or value.shape[0] != n, field.name
     slope = rng.normal(size=factor.information.shape[0])
     score = model.score_contributions(x, label, weights)
     projected = _solve(np.asarray(model.information(x, weights)) / n, score.T).T
