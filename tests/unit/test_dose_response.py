@@ -30,6 +30,7 @@ from cleverly.estimators._nuisance import NodePredictions
 from cleverly.estimators.dose_response import (
     DOSE_RESPONSE_BAND_DRAWS,
     DOSE_RESPONSE_BAND_MEASURED,
+    DOSE_RESPONSE_KERNEL,
     DOSE_RESPONSE_MEASURED,
     DOSE_RESPONSE_STUDY,
     DoseResponseTMLE,
@@ -465,6 +466,60 @@ def test_the_label_reads_the_measured_table(
     )
     assert weighted.label == "experimental"
     assert "weighted rows" in weighted.reason
+
+
+@pytest.mark.parametrize("kernel", ["triweight", "uniform"])
+def test_an_unmeasured_kernel_reads_experimental(kernel: str) -> None:
+    """The study declares the Epanechnikov kernel only (X158-F8)."""
+    measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
+    common = {"cross_fitted": True, "weighted": False}
+    pairs, band = dose_response_support(**measured, **common, kernel=kernel)
+    assert (pairs.label, band.label) == ("experimental", "experimental")
+    assert kernel in pairs.reason
+    # The control: the measured kernel keeps both labels.
+    pairs, band = dose_response_support(**measured, **common, kernel="epanechnikov")
+    assert (pairs.label, band.label) == ("supported", "supported")
+
+
+@pytest.mark.parametrize(
+    ("floor", "label"),
+    [(0.0, "experimental"), (59.0, "experimental"), (60.0, "supported"), (200.0, "supported")],
+)
+def test_a_floor_below_the_measured_one_reads_experimental(floor: float, label: str) -> None:
+    """A lower floor lets unmeasured low-support pairs through; a higher one is stricter (X158-F7)."""
+    measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
+    pairs, band = dose_response_support(
+        **measured, cross_fitted=True, weighted=False, support_floor=floor
+    )
+    assert (pairs.label, band.label) == (label, label)
+    if label == "experimental":
+        assert "support floor" in pairs.reason
+
+
+def test_the_fit_passes_its_kernel_and_floor_to_the_label() -> None:
+    """End to end: a declared kernel or floor reaches the label of every pair and the band."""
+    frame = _sample(600, 4)
+    interior = dataclasses.replace(FIT_CURVE, doses=(2.0, 2.5, 3.0))
+    # The control: at the default kernel and floor every pair and the band read supported.
+    control = _fit(frame, interior)
+    assert {e.support.label for e in control.estimates.values()} == {"supported"}
+    assert control.band.support.label == "supported"
+    for curve in (
+        dataclasses.replace(interior, kernel="uniform"),
+        dataclasses.replace(interior, support_floor=0.0),
+    ):
+        result = _fit(frame, curve)
+        assert {e.support.label for e in result.estimates.values()} == {"experimental"}
+        assert result.band.support.label == "experimental"
+
+
+def test_the_measured_kernel_is_the_study_kernel() -> None:
+    """Every scenario of the registered study declares the measured kernel and default floor."""
+    from tests.studies import dose_response as study
+
+    for spec in study.SCENARIOS.values():
+        assert spec.curve.kernel == DOSE_RESPONSE_KERNEL
+        assert spec.curve.support_floor == DEFAULT_SUPPORT_FLOOR
 
 
 def test_the_measuring_study_is_registered_and_exempt_from_support_rows() -> None:

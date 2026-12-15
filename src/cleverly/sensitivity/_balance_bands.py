@@ -170,6 +170,14 @@ class BalanceLayout:
         (the SMD does not move).
     contrasts : tuple of Contrast
         The comparisons. Rows run contrast by contrast, columns within each.
+    refill : callable or None, default=None
+        Writes the centred ``matrix`` again into the array it is given, from the same source
+        and by the same operations that built it, so the bytes come back identical. With it,
+        the spread pass squares deviations in ``matrix`` itself and then refills it, rather
+        than holding a second ``(n, p)`` array. It is bound to this ``matrix``: a
+        :func:`dataclasses.replace` that swaps the matrix must drop or replace it too.
+    centre : FloatArray or None, default=None
+        The base-weighted means :func:`layout` subtracted, for a ``refill``.
     """
 
     score: FloatArray
@@ -177,6 +185,8 @@ class BalanceLayout:
     base: FloatArray
     matrix: FloatArray
     contrasts: tuple[Contrast, ...]
+    refill: Callable[[FloatArray], None] | None = None
+    centre: FloatArray | None = None
 
     @property
     def n(self) -> int:
@@ -246,6 +256,7 @@ def layout(
         base=base,
         matrix=matrix,
         contrasts=tuple(contrasts),
+        centre=centre,
     )
 
 
@@ -371,7 +382,17 @@ def _chunk_rows(n: int, width: int) -> int:
 
 
 def _checked_clip(lay: BalanceLayout) -> None:
-    clipped = lay.clipped
+    check_clipped(lay.clipped)
+
+
+def check_clipped(clipped: FloatArray) -> None:
+    """Refuse bounded probabilities that are zero or not finite, as :func:`smd` does.
+
+    Raises
+    ------
+    ValueError
+        If a bounded probability is zero or not finite.
+    """
     if not (np.all(np.isfinite(clipped)) and np.all(clipped > 0.0)):
         bad = ~(np.isfinite(clipped) & (clipped > 0.0))
         row, arm = (int(i) for i in np.argwhere(bad)[0])
@@ -824,7 +845,15 @@ class _Moments:
     smd: FloatArray
 
 
-def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Moments:
+_Spread = tuple[FloatArray, FloatArray, float, float]
+
+
+def _moments(
+    lay: BalanceLayout,
+    treatment: IntArray,
+    contrast: Contrast,
+    spreads: dict[int, _Spread] | None = None,
+) -> _Moments:
     held = treatment.reshape(1, -1)
     own = _own_score(lay.clipped, held)
     omega = _weights(lay, held, own, contrast.focal)[0]
@@ -840,18 +869,35 @@ def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Mo
     totals: dict[int, float] = {}
     squares: dict[int, float] = {}
     for arm in contrast.spread:
+        if spreads is not None and arm in spreads:
+            # An arm's spread moments read the treatment, the base weights and the table
+            # only, so another contrast of the same call already computed these values.
+            means[arm], variances[arm], totals[arm], squares[arm] = spreads[arm]
+            continue
         weighted = np.where(treatment == arm, base, 0.0)
         total = float(weighted.sum())
         square = float(weighted @ base)
         mean = (weighted @ matrix) / total
         effective = total - square / total
         means[arm] = mean
-        deviation = matrix - mean
-        np.square(deviation, out=deviation)
-        variances[arm] = (weighted @ deviation) / effective
-        del deviation
+        if lay.refill is None:
+            deviation = matrix - mean
+            np.square(deviation, out=deviation)
+            variances[arm] = (weighted @ deviation) / effective
+            del deviation
+        else:
+            # The same elementwise steps and the same product as above, on the layout's own
+            # array, which is then written again from its source.
+            try:
+                np.subtract(matrix, mean, out=matrix)
+                np.square(matrix, out=matrix)
+                variances[arm] = (weighted @ matrix) / effective
+            finally:
+                lay.refill(matrix)
         totals[arm] = total
         squares[arm] = square
+        if spreads is not None:
+            spreads[arm] = (mean, variances[arm], total, square)
     spread = np.sqrt(np.mean([variances[arm] for arm in contrast.spread], axis=0))
     return _Moments(
         omega=omega,
@@ -945,8 +991,9 @@ def influence(lay: BalanceLayout, treatment: IntArray) -> FloatArray:
     columns = lay.matrix.shape[1]
     out = np.zeros((lay.n, lay.rows))
     every = slice(0, columns)
+    spreads: dict[int, _Spread] = {}
     for index, contrast in enumerate(lay.contrasts):
-        moments = _moments(lay, treatment, contrast)
+        moments = _moments(lay, treatment, contrast, spreads)
         block = out[:, index * columns : (index + 1) * columns]
         for arm in range(lay.arms):
             mask = treatment == arm
@@ -1012,6 +1059,7 @@ def null_form(
     # An arm whose score is positive on every row needs no ``np.where`` guard: the guarded and
     # unguarded products are then the same numbers.
     positive = [bool(np.all(lay.score[:, arm] > 0)) for arm in range(lay.arms)]
+    spreads: dict[int, _Spread] = {}
     with np.errstate(divide="ignore", invalid="ignore"):
         for index, contrast in enumerate(lay.contrasts):
             if not all(np.any((treatment == arm) & (lay.base > 0)) for arm in contrast.spread):
@@ -1020,7 +1068,7 @@ def null_form(
                 # weights are finite and non-negative, so this is exactly when `_moments`
                 # would divide by a zero arm total.
                 continue
-            moments = _moments(lay, treatment, contrast)
+            moments = _moments(lay, treatment, contrast, spreads)
             part = slice(index * columns, (index + 1) * columns)
             centre[part] = _centre(lay, contrast, moments)
             values = np.full(columns, np.nan)
@@ -1415,11 +1463,12 @@ def design_form(
     centre = np.full(lay.rows, np.nan)
     se = np.full(lay.rows, np.nan)
     rate = None if design.two_phase is None else np.asarray(design.two_phase.sampling, float)
+    spreads: dict[int, _Spread] = {}
     with np.errstate(divide="ignore", invalid="ignore"):
         for index, contrast in enumerate(lay.contrasts):
             if not all(np.any((treatment == arm) & (lay.base > 0)) for arm in contrast.spread):
                 continue  # as in null_form: the contrast's moments are undefined
-            moments = _moments(lay, treatment, contrast)
+            moments = _moments(lay, treatment, contrast, spreads)
             start = index * columns
             centre[start : start + columns] = _centre(lay, contrast, moments)
             for block in _blocks(columns, n):

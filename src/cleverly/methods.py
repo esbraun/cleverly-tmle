@@ -148,8 +148,8 @@ _SDR_NO_FLUCTUATION = Refusal(
 #: which :func:`baseline_no_fluctuation_refusal` fills in.
 _BASELINE_NO_FLUCTUATION = Refusal(
     RefusalReason.INVALID_DECLARATION,
-    "the sequential g-computation and IPW estimators fit no fluctuation, so they have no "
-    "logistic shrink, iteration limit or score tolerance.",
+    "{estimator} fits no fluctuation, so it has no logistic shrink, iteration limit or score "
+    "tolerance.",
     alternative="LTMLE takes {name}=, so pass the setting there.",
 )
 #: Why a baseline estimator refuses ``ratio_trim=``.
@@ -272,22 +272,25 @@ IPSI_POINT_REFUSAL = Refusal(
 )
 
 
-def baseline_no_fluctuation_refusal(name: str) -> Refusal:
-    """The refusal of a fluctuation setting on a sequential g-computation or IPW fit.
+def baseline_no_fluctuation_refusal(name: str, estimator: str) -> Refusal:
+    """The refusal of a fluctuation setting on a baseline fit.
 
     Parameters
     ----------
     name : str
         The engine's name for the refused setting, such as ``"alpha"``.
+    estimator : str
+        The refusing estimator's class name, such as ``"ParametricGFormula"``.
 
     Returns
     -------
     Refusal
-        An :attr:`~cleverly.exceptions.RefusalReason.INVALID_DECLARATION` record whose
-        alternative names ``name`` as the setting ``LTMLE`` takes.
+        An :attr:`~cleverly.exceptions.RefusalReason.INVALID_DECLARATION` record that names
+        ``estimator``, whose alternative names ``name`` as the setting ``LTMLE`` takes.
     """
     return replace(
         _BASELINE_NO_FLUCTUATION,
+        condition=str(_BASELINE_NO_FLUCTUATION.condition).format(estimator=estimator),
         alternative=str(_BASELINE_NO_FLUCTUATION.alternative).format(name=name),
     )
 
@@ -3508,9 +3511,9 @@ class _BaselineMethod(TMLEMethod):
                 getattr(self.targeting, field_name), getattr(defaults, field_name)
             ):
                 raise MethodConfigurationError.from_refusal(
-                    baseline_no_fluctuation_refusal(engine_name)
+                    baseline_no_fluctuation_refusal(engine_name, _BASELINE_ENGINES[self.name])
                 )
-        _refuse_node_bounds(self, "the sequential g-computation and IPW estimators")
+        _refuse_node_bounds(self, _BASELINE_ENGINES[self.name])
         _refuse_curve_settings(self, _BASELINE_ENGINES[self.name])
         _refuse_baseline_inference(self)
         kwargs = super().estimator_kwargs(longitudinal=True)

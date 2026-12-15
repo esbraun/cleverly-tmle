@@ -858,15 +858,20 @@ TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
 }
 
 
-def _with_design_columns(frame: pd.DataFrame) -> pd.DataFrame:
-    return frame.assign(w=1.0 + 0.5 * frame["W2"], c=np.arange(len(frame)) % 40)
+def _with_design_columns(frame: pd.DataFrame, clusters: int = 40) -> pd.DataFrame:
+    return frame.assign(w=1.0 + 0.5 * frame["W2"], c=np.arange(len(frame)) % clusters)
 
 
 class TestTheLabel:
     @pytest.mark.parametrize("configuration", list(TWO_ARM_LABELS))
     def test_a_two_arm_fit_keeps_its_key_and_its_row(self, configuration: str) -> None:
         estimator, options, row = TWO_ARM_LABELS[configuration]
-        frame = _with_design_columns(support.law_frame(240, 2))
+        # T37.clustered's cells drew 200 equal clusters, and the row covers no fewer
+        # (X182-F14): the clustered configuration fits 200 clusters of 5.
+        clustered = configuration == "clusters"
+        frame = _with_design_columns(
+            support.law_frame(1000 if clustered else 240, 2), 200 if clustered else 40
+        )
         with warnings.catch_warnings():
             # The adaptive in-sample configuration warns, and its label is what is read here.
             warnings.simplefilter("ignore", InSampleLearnerWarning)

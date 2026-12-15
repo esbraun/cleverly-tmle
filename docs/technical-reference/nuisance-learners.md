@@ -443,6 +443,9 @@ and rejected the valid pipeline on 41, 38 of them with $\rho < 1$. A rung below 
 scatter less than the SE predicts: the SE may be long, or the variance may not shrink as $1/m$.
 It is not the short-SE direction, which is $\rho > 1$.
 
+A check whose flag rule fires sets `flagged` to `True`; otherwise `flagged` is `None`, never
+`False`, because no check can show that a learner is adequate (`tests/unit/test_learner_check_flags.py`).
+
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
 | `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold, and the [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) of each treatment, response and intermediate score: a binned moment of $D/s - 1$ on groups of the score, a Wald statistic with its null variance referred to redraws of the level's indicator from the score (the chi-square reference on a clustered fit or above the redraw cap; above the cap its member-level rate at 0.0125 was 0.0128 on a heavy-tailed law at $n = 10^5$ in the pilot) | one Bonferroni family over the slopes and the inverse-weight members: a slope interval that lies above 0 and excludes 1, or lies wholly below 0; an inverse-weight p-value below $0.05/K$ | a calibrated learner that is the wrong function of the covariates, or too slow; opposite miscalibrations in two folds |
@@ -493,7 +496,7 @@ valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 s
 license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
 `flagged` is `None`.
 
-On a continuous-time survival fit, which `learners()` refuses, the analyst checks the hazard and
+On a continuous-time survival fit, besides `learners()`, the analyst checks the hazard and
 censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
 of the all-cause survival curve and of the censoring curve the fit used, out of fold on a
 cross-fitted fit, with a Wald test of the bin masses
@@ -504,7 +507,13 @@ cross-fitted fits inside the scope it measured; any other reading prints its p-v
 `passed=None`. A rejection says the fitted curves are miscalibrated; a non-rejection does not
 certify a learner, because the test is global over the covariates and blind to heavy early
 censoring. `risk_calibration` sets the predicted risk at each target time beside an IPCW observed
-risk, descriptively.
+risk, descriptively. Because the global test passes a curve equal to the law given fewer
+covariates, the analyst can also run `survival.diagnostics.local_calibration(result)`, which
+tests the same bin masses given the arm and the baseline covariates with a sample-split regression
+and shows where a miss lies
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). Its
+registered [study](method-evidence/survival-calibration-local.md) licenses its verdict with the
+default regressor inside its scope, and its non-rejection certifies no learner either.
 
 ## What the checks do not establish
 
@@ -530,8 +539,9 @@ estimator itself (the binned density and its bins, the classifier ratio, a joint
 paragraphs below state each one.
 
 The censored PIT of a continuous-time fit tests calibration only: an omitted interaction between
-covariates can leave the curves close to the law given fewer covariates, which it passes, and
-calibration is necessary, not sufficient, for the rate below.
+covariates can leave the curves close to the law given fewer covariates, which it passes. The local
+test can see such a miss only where its regressor learns it from half the rows, and calibration is
+necessary, not sufficient, for the rate below.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.

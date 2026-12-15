@@ -1193,7 +1193,7 @@ def density_check(
         would_show=would_show,
         cannot_show=COVERAGE_CANNOT_SHOW,
         values=values,
-        flagged=flagged if tested else None,
+        flagged=True if tested and flagged else None,
         detail=tuple(detail),
     )
 
@@ -1408,7 +1408,7 @@ def balance_check(
         would_show=would_show,
         cannot_show=BALANCE_CANNOT_SHOW,
         values=values,
-        flagged=test.flagged,
+        flagged=True if test.flagged else None,
         detail=detail,
     )
 

@@ -893,12 +893,12 @@ def test_an_ipw_node_with_no_event_takes_the_constant_node_status() -> None:
         (
             lambda: SequentialGComputation({"a": 1}, alpha=0.99),
             MethodConfigurationError,
-            "fit no fluctuation",
+            "^SequentialGComputation fits no fluctuation",
         ),
         (
             lambda: SequentialIPW({"a": 1}, max_iter=3),
             MethodConfigurationError,
-            "fit no fluctuation",
+            "^SequentialIPW fits no fluctuation",
         ),
         (
             lambda: SequentialIPW({"a": 1}, outcome_learner=GLM()),
@@ -1047,6 +1047,39 @@ def test_a_diagnostic_mechanism_that_cannot_fit_leaves_the_estimate() -> None:
     assert not any("classifier route" in str(w.message) for w in caught)
     assert np.isfinite(result.psi("ey_regimen[always]"))
     assert result.inference_status == "influence_curve"
+    # X166-F4: the diagnostics of the failed mechanism read nan, and so does the share the
+    # bounds moved: ``nan != nan`` must not count every row as truncated.
+    support = result.diagnostics.support().to_frame()
+    support = support.to_pandas() if hasattr(support, "to_pandas") else support
+    assert support["max_weight"].isna().all()
+    assert support["share_truncated"].isna().all()
+
+
+@pytest.mark.parametrize(
+    ("estimator", "model"),
+    [
+        (SequentialGComputation, r"^the outcome regression of regimen 'always' at node 2: GLM"),
+        (SequentialIPW, r"^the treatment model at node 1: GLM"),
+    ],
+)
+def test_a_singular_node_fit_names_its_model(estimator: Any, model: str) -> None:
+    """X166-F6: more columns than fit rows makes the GLM singular; the error names the model."""
+    frame, columns = _small()
+    frame = frame.iloc[:60].copy()
+    noise = np.random.default_rng(0).normal(size=(len(frame), 120))
+    names = [f"N{index}" for index in range(noise.shape[1])]
+    frame = pd.concat([frame, pd.DataFrame(noise, columns=names, index=frame.index)], axis=1)
+    learners = {"treatment_learner": GLM(), "censoring_learner": GLM()}
+    if estimator is SequentialGComputation:
+        learners["outcome_learner"] = GLM()
+    with (
+        warnings.catch_warnings(),
+        pytest.raises(DataError, match=model),
+    ):
+        warnings.simplefilter("ignore")
+        estimator({"always": 1}, simultaneous=False, **learners).fit(
+            frame, **{**columns, "baseline": ["W", *names]}
+        )
 
 
 def test_a_prediction_through_an_aliased_column_is_refused() -> None:
@@ -1077,10 +1110,44 @@ def test_a_mechanism_factor_off_its_fit_rows_is_refused() -> None:
     label = rng.binomial(1, _expit(x[:, 0])).astype(float)
     weights = np.ones(300)
     model = GLM(tol=1e-14).fit(x, label, sample_weight=weights)
-    _factor(1, model, x, label, weights, weights, 300)
+    _factor(1, model, lambda: x, label, weights, 300)
     drifted = np.where(np.arange(300) < 20, 0.0, weights)
     with pytest.raises(RuntimeError, match="does not solve its score equation"):
-        _factor(1, model, x, label, drifted, weights, 300)
+        _factor(1, model, lambda: x, label, drifted, 300)
+
+
+def test_a_mechanism_factor_term_is_the_projected_score_product() -> None:
+    """X166-F9: ``w * (S_1 @ solve(I, b))`` is ``(S I^{-1}) @ b``; no ``(n, p)`` array is kept.
+
+    Weights that vary and vanish off the fit rows make ``w`` matter. Every field of the factor is
+    read, so a projected-score field added back fails the memory pin.
+    """
+    import dataclasses
+
+    from cleverly.longitudinal.baselines import _factor, _solve
+
+    rng = np.random.default_rng(1)
+    n = 400
+    x = rng.normal(size=(n, 3))
+    label = rng.binomial(1, _expit(x[:, 0] - 0.5 * x[:, 1])).astype(float)
+    weights = np.where(np.arange(n) < 50, 0.0, rng.uniform(0.5, 2.0, n))
+    model = GLM(tol=1e-14).fit(x, label, sample_weight=weights)
+    factor = _factor(1, model, lambda: x, label, weights, n)
+    for field in dataclasses.fields(factor):
+        value = getattr(factor, field.name)
+        if isinstance(value, np.ndarray):
+            assert value.ndim < 2 or value.shape[0] != n, field.name
+    slope = rng.normal(size=factor.information.shape[0])
+    score = model.score_contributions(x, label, weights)
+    projected = _solve(np.asarray(model.information(x, weights)) / n, score.T).T
+    unit = factor.unit_scores()
+    np.testing.assert_allclose(
+        factor.fit_weights * (unit @ _solve(factor.information, slope)),
+        projected @ slope,
+        rtol=1e-10,
+        atol=1e-14,
+    )
+    assert not np.allclose(unit @ _solve(factor.information, slope), projected @ slope)
 
 
 def test_save_and_load_round_trip(tmp_path: Any) -> None:

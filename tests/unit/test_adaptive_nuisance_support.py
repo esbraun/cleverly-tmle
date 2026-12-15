@@ -325,11 +325,18 @@ def test_a_stacked_tree_fit_is_not_measured_below_40_clusters() -> None:
     assert ADAPTIVE_UNMEASURED_REASON.format(row="T11.stacked") in estimate.support.reason
     assert "F28" in estimate.support.evidence
     assert np.all(np.isfinite(estimate.ci))
-    # At 40 clusters the fit leaves the t tier, and the qualifier with it.
+    # At 40 clusters the fit leaves the t tier, and the qualifier with it; it then reads
+    # experimental only for T10.unweighted's own count, 200 clusters (X182-F14), and at 200
+    # it reads that row.
     at_forty = _clustered(_tree(), clusters=40, stacked=True)["ate"]
-    assert at_forty.support.label == "supported"
-    assert at_forty.support.row == "T10.unweighted"
+    assert at_forty.support.label == "experimental"
+    assert "The fit has 40 clusters" in at_forty.support.reason
     assert "few-cluster-adaptive-learners" not in at_forty.support.evidence
+    assert ADAPTIVE_UNMEASURED_REASON.format(row="T10.unweighted") not in at_forty.support.reason
+    at_count = _clustered(_tree(), clusters=200, stacked=True)["ate"]
+    assert at_count.support.label == "supported"
+    assert at_count.support.row == "T10.unweighted"
+    assert "few-cluster-adaptive-learners" not in at_count.support.evidence
 
 
 # In sample, by theory.
