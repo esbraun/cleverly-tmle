@@ -10,6 +10,8 @@ name: verification
 # and 9 GB.
 on:
   pull_request:
+    # A draft runs nothing (`ci.yml` says why); marking it ready starts the run.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,7 @@ concurrency:
 
 jobs:
   verification:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:

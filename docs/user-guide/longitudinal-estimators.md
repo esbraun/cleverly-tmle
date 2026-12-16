@@ -254,7 +254,7 @@ coefficients answer a different question.
 The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
 [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
-covers known weights and 40 or more clusters. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
+covers known weights and 200 or more equal clusters, as many as its clustered law drew. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
 prints a `support` column and the reason.
 
 A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
@@ -437,7 +437,7 @@ print(result.simulation.summary())
 
 `gformula()` is the one-call form. The fit refuses an undeclared time-varying column that is not
 coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `"categorical"` or
-`"normal"`. A text column with three or more levels measured after the first decision is refused
+`"normal"`; on a study, pass `method=ParametricGFormulaMethod(covariate_types=...)`. A text column with three or more levels measured after the first decision is refused
 too: recode it as integer codes and declare it `"categorical"`
 ([text and category columns](longitudinal.md#text-and-category-columns)).
 
@@ -459,8 +459,10 @@ main answer and compares it with structural blips and longitudinal TMLE.
 ### Use GLM for the parametric g-formula
 
 `ParametricGFormula` fits a `GLM` for every covariate, outcome and hazard model by default. The
-fit chooses the family of each model from its response: binomial for a binary column, multinomial
-for a categorical one and Gaussian for a normal one. A `GLM` with another family is refused.
+fit chooses the family of each covariate, hazard and treatment model from its response: binomial
+for a binary column, multinomial for a categorical one and Gaussian for a normal one, and a `GLM`
+with another family is refused there. The outcome model keeps a declared family:
+`GLM(family="gaussian")` fits a continuous outcome on its own scale.
 The forward draw of a Gaussian column needs the residual variance of the fit, so a Gaussian
 covariate accepts a `GLM` only. A data-adaptive learner for any other model gives the status
 `adaptive_baseline_plugin`. See

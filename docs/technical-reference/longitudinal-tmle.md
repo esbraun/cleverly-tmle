@@ -4484,8 +4484,8 @@ a full recursion, an upper bound that over-predicts by more as the node count gr
 stated." A large $K$ can therefore refuse well before memory runs out. Raise `max_memory_bytes=`,
 which the guard honours above the memory available.
 
-The prediction counts the arrays the estimator holds, calibrated with GLM, logistic and linear
-learners. On the binned density route the default learner library as treatment learner adds its
+The prediction counts the arrays the estimator holds, calibrated with logistic and linear learners
+and a GLM outcome. On the binned density route the default learner library as treatment learner adds its
 own memory once per process that fits (the parent, and each worker that fits folds or bootstrap
 replicates): `LEARNER_FIXED` plus `LEARNER_ALLOWANCE` bytes per training row, density bin and
 pooled-design column, $K + a\,n_{\mathrm{train}}\,B\,(B + p + 1)$, where
@@ -4512,6 +4512,27 @@ learner. With the default library as treatment learner alone, the readings match
 ones within 0.1% traced and 1.1% resident. A default-library binned fit with any count outside
 its measured range gets the extrapolation clause; the counts were not measured jointly at
 every corner.
+
+A main-terms `GLM` as treatment learner on the binned density route takes a term of the same form
+(X166-F8), `GLM_FIXED` plus `GLM_ALLOWANCE` per training row, bin and pooled-design column: 16.71
+bytes for `LTMLE` and 16.13 for `SDR`, with no fixed part. `GLM.fit` holds several copies of the
+pooled design it is given: the full design, the active-column copy, the weighted copies inside the
+information, and the alias relation's least squares (the bin indicators always alias one column).
+
+Without the term, the prediction read 0.22 to 0.87 times the peak of one-worker cells. The
+constants come from the same linear program on 89 base and check cells (`glm/allowance.jsonl`:
+2,000 to 20,000 units, two to four nodes, two or four regimens, one or three folds, 31 to 140 bins,
+5 to 17 design columns and one check cell at 53, outside the box, up to four workers). On them the
+prediction reads 1.35 to 1.80 times the traced peak at one worker and 1.14 to 2.16 times the
+resident rise. The resident cells with two or four workers read 1.92 to 2.16. The four sealed final cells read 1.38
+to 1.58 traced and 1.30 resident. The largest reading sets `GLM_FACTOR` at 2.0, under the 3.5 the
+refusal states.
+
+A `GLM` fit outside that box gets the extrapolation clause "with a GLM density
+learner". A `GLM` that was not measured puts the fit outside the calibrated range: one with
+`interactions` of two or more, a `Pipeline` ending in a `GLM`, or a `SuperLearner` whose library
+holds one. The classifier ratio route is not covered, because `GLM()` as its learner was singular
+on the calibration law.
 
 Other learners' own memory is not counted. With the default learner library the other families'
 six small `gap` cells read 1.00 to 1.40 times the traced peak (5,000 units, two nodes, four for the
@@ -4570,7 +4591,10 @@ bootstrap and no censoring, except the time-to-event panels of `hazard_one_node`
 
 A fit outside the fitted bounds is still in range when it lies in one checked extension: each
 count up to the largest value over that extension's checked cells. The checked cells read at
-least 1.33 times their traced peak. Path fits at eight regimens read 1.22 and are excluded.
+least 1.33 times their traced peak. Path fits at eight regimens read 1.22 and are excluded. They
+ran the calibration learners, and a user-chosen learner's own memory is not part of that reading. With
+scikit-learn's `LogisticRegression` as the binned density's treatment learner, the X166 audit
+read 1.17 at 5,000 units and 10 columns.
 
 | family | reaches | only with |
 | --- | --- | --- |

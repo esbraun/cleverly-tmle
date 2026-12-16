@@ -40,6 +40,7 @@ from .._refusal import RefusalReason
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError
 from ._balance_time_bands import TimeReference
+from .balance import _block_moments
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -840,28 +841,6 @@ def _column_of(column: FloatArray) -> tuple[np.ndarray | None, FloatArray, int]:
         if not remainder and 0 <= index < view.shape[1]:
             return owner, view, int(index)
     return none
-
-
-def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray, FloatArray]:
-    """:func:`~.balance._weighted_moments` of every column of an F-ordered block, bit for bit.
-
-    Each column of an F-ordered array is contiguous, so numpy's ``axis=0`` sum adds it in the
-    same pairwise order as the one-column sum, and every product is the same elementwise
-    product. The arrays summed are allocated F-ordered so that holds.
-    """
-    if not values.flags.f_contiguous:
-        raise ValueError("the block moments need an F-ordered block")
-    total = float(weights.sum())
-    product = np.empty(values.shape, order="F")
-    np.multiply(weights[:, None], values, out=product)
-    mean = np.sum(product, axis=0) / total
-    spread = total - float(np.sum(weights**2)) / total
-    if spread <= 0.0:
-        return mean, np.full(values.shape[1], np.nan)
-    np.subtract(values, mean, out=product)
-    np.square(product, out=product)
-    np.multiply(weights[:, None], product, out=product)
-    return mean, np.sum(product, axis=0) / spread
 
 
 _Moments2 = tuple[tuple[float, float], tuple[float, float]]

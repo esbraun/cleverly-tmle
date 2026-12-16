@@ -75,19 +75,21 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
         r'\{"python-version": "(3\.\d+)", "resolution": "(\w+)", "tier": "(\w+)", '
         r'"shard": (\d+), "shards": (\d+)\}'
     )
-    # The rows every event runs, then the rows only a push to main adds (3.12, ci.yml says why).
-    common, _, main_only = job.partition("github.event_name != 'pull_request' &&")
-    assert main_only, "the matrix names the rows a push to main adds"
+    # The rows every profile runs, then the rows only the `full` profile adds (ci.yml says why).
+    common, _, full_only = job.partition("needs.scope.outputs.full == 'true' &&")
+    assert full_only, "the matrix names the rows the full profile adds"
     listed: dict[tuple[str, str, str], list[tuple[int, int]]] = {}
     events: dict[tuple[str, str, str], str] = {}
-    for text, event in ((common, "every"), (main_only, "main")):
+    for text, event in ((common, "every"), (full_only, "full")):
         for version, resolution, tier, shard, count in re.findall(row, text):
             listed.setdefault((version, resolution, tier), []).append((int(shard), int(count)))
             events[version, resolution, tier] = event
+    # A pull request runs the library tier on the oldest interpreter and the once tier; the full
+    # profile adds the other interpreters and the newest releases.
     assert events == {
         ("3.11", "locked", "every"): "every",
-        ("3.12", "locked", "every"): "main",
-        ("3.13", "latest", "every"): "every",
+        ("3.12", "locked", "every"): "full",
+        ("3.13", "latest", "every"): "full",
         ("3.13", "locked", "once"): "every",
     }
     # The library tier on every supported interpreter, the newest on the newest releases; the
@@ -98,14 +100,14 @@ def test_the_ci_job_shards_each_tier_and_keeps_the_old_check_name() -> None:
         ("3.13", "latest", "every"),
         ("3.13", "locked", "once"),
     }
-    # The verdict expects the groups each event runs: 3.12 only off a pull request.
+    # The verdict expects the groups each profile runs.
     check = workflow.split("ci_timings.py check timings", 1)[1].split("\n      - ", 1)[0]
-    expected, _, conditional = check.partition("github.event_name != 'pull_request' &&")
+    expected, _, conditional = check.partition("needs.scope.outputs.full == 'true' &&")
     assert set(re.findall(r"tests-(\w+)@(3\.\d+)", expected)) == {
         (tier, version) for (version, _, tier), event in events.items() if event == "every"
     }
     assert set(re.findall(r"tests-(\w+)@(3\.\d+)", conditional)) == {
-        (tier, version) for (version, _, tier), event in events.items() if event == "main"
+        (tier, version) for (version, _, tier), event in events.items() if event == "full"
     }
     for key, shards in listed.items():
         count = shards[0][1]

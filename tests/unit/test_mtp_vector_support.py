@@ -108,8 +108,8 @@ def test_witness_i_a_dose_inside_the_support_at_the_assigned_flag_passes() -> No
 def test_witness_ii_a_dose_outside_the_support_at_the_assigned_flag_is_refused() -> None:
     with pytest.raises(DataError, match=REFUSED) as caught:
         point_fit([NATURAL, FLAG_OFF], treatment_support={"D": SUPPORT})
-    assert "at node 'D'" in str(caught.value)
-    assert "the policy 'flag off'" in str(caught.value)
+    assert "policy 'flag off'" in str(caught.value)
+    assert "outside the declared support of 'D'" in str(caught.value)
     # The control: without the declaration the same fit reaches the learners.
     with pytest.raises(AssertionError, match=REACHED):
         point_fit([NATURAL, FLAG_OFF])

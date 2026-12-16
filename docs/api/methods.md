@@ -117,7 +117,9 @@ with the target times and call `fit()` on one row per unit. Its result is a
 hazard learner of its default libraries. `censored_pit(result)` checks the fitted all-cause
 survival and censoring curves against the observed times and returns one `CensoredPIT` per curve;
 `result.diagnostics.nuisance_models()` holds those readings and a `RiskCalibration` table of
-predicted against observed risk at each target time and cause.
+predicted against observed risk at each target time and cause. `local_calibration(result)`
+tests the same curves given the arm and the baseline covariates and returns one
+`LocalCalibration` per curve.
 
 ```{eval-rst}
 .. autosummary::
@@ -129,7 +131,10 @@ predicted against observed risk at each target time and cause.
    cleverly.survival.CoxHazard
    cleverly.survival.CensoredPIT
    cleverly.survival.RiskCalibration
+   cleverly.survival.LocalCalibration
    cleverly.survival.diagnostics.censored_pit
+   cleverly.survival.diagnostics.local_calibration
+   cleverly.survival.diagnostics.default_regressor
 ```
 
 ## Continuous-time longitudinal

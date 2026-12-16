@@ -1388,6 +1388,23 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
+        local = published.loc[published["property"] == "censored_pit_local"]
+        if not local.empty:
+            declared = study.runner()
+            for row in local.itertuples():
+                name, reading = str(row.cell).split("__", 1)
+                cell = declared.CELLS[name]
+                count = round(row.rejection_rate * row.replicates)
+                verdict = declared.reading_verdict(cell, reading, count, int(row.replicates))
+                if verdict["role"] == declared.READING:
+                    assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                else:
+                    assert row.role != property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                expected = verdict["verdict"] in {"pass", "reading"}
+                assert bool(row.passed) is expected, (
+                    f"{row.cell} publishes passed={row.passed} against its own count {count}"
+                )
+
         relative = published.loc[
             published["property"].isin({"refuter_size_relative", "refuter_mutation"})
         ]
@@ -2835,6 +2852,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # power or mutation row to its own Wilson lower limit (checked below against the
         # study's declared gates); the D-cell size, blind-spot and "either" rows are readings.
         "censored_pit",
+        # X131 Part B: the local test's size, power, mutation and M2 control rows answer to
+        # their own Wilson limits (checked below against the study's declared gates); the
+        # D-cell other runs, D5 to D7, L1 and "either" rows are readings.
+        "censored_pit_local",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",
@@ -6251,13 +6272,22 @@ class TestPropertyDifferential:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         assert "property-differential:" in workflow
         assert "tests/canonical/property_differential.py" in workflow
-        job = workflow.split("property-differential:", 1)[1].split("\n  # ", 1)[0]
-        # M3: a change to the package or its dependencies can move a verdict, a failed diff
-        # fails the job rather than skip it, and the job cannot hang.
-        for path in ("tests/(studies|canonical)/", "src/cleverly/", "pyproject", "uv"):
-            assert path in job, path
+        job = workflow.split("\n  property-differential:", 1)[1].split("\n  # ", 1)[0]
+        scope = workflow.split("\n  scope:", 1)[1].split("\n  # ", 1)[0]
+        # M3: a change to the study code, the library's summary path or the dependencies runs
+        # it on a pull request, the full profile always runs it, a failed diff fails the scope
+        # rather than skip the job, and the job cannot hang.
+        assert "if: needs.scope.outputs.property == 'true'" in job
+        for path in (
+            "tests/(studies|canonical)/",
+            "src/cleverly/(validation|inference|utils)/",
+            "pyproject",
+            "uv",
+        ):
+            assert path in scope, path
+        assert 'if [ "$full" = true ]; then\n            property=true' in scope
         assert "timeout-minutes:" in job
-        assert '="$(git diff' in job and "|| git diff" not in job
+        assert '="$(git diff' in scope and "|| git diff" not in scope
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
         """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""

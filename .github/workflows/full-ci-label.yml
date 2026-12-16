@@ -1,0 +1,32 @@
+name: full-ci-label
+
+# Labelling a pull request `full-ci` runs `ci.yml`'s `full` profile on its head: every
+# interpreter, the newest releases and the whole property differential, the jobs a pull request
+# otherwise leaves to the scheduled run on `main`. Use it for a change to the interpreter or
+# dependency floors, the packaging, or a summary path the differential's scope does not name.
+# While the label stays, each new push runs the `full` profile too. A pull request's own
+# `ci.yml` run does not start on a label, so this workflow starts the run by hand; the
+# `GITHUB_TOKEN` may start a `workflow_dispatch`, and that is the one event it may start.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    if: >-
+      github.event.label.name == 'full-ci'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the full profile on the pull request's head branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" \
+            -f ref="$HEAD_REF" -f "inputs[profile]=full"

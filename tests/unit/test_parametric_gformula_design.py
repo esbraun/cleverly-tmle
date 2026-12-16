@@ -1006,6 +1006,7 @@ def _blocks_of(
     finally:
         gf._simulate_plan = original
     out: dict[tuple[Any, ...], dict[str, np.ndarray]] = {}
+    projections: dict[tuple[int, Any], np.ndarray] = {}
     for book, plan, cells, result in captured:
         weights = np.asarray(book.data.weights, dtype=float)
         psi = (weights @ result.phi) / weights.sum()
@@ -1017,8 +1018,11 @@ def _blocks_of(
             block = {"plug-in": weights / weights.mean() * (result.phi[:, index] - psi[index])}
             for key, derivative in result.derivatives.items():
                 model = next(m for m in book.models if m.key == key)
+                # The book builds a projection afresh each call (X166-F1), so cache it here.
+                if (id(book), key) not in projections:
+                    projections[(id(book), key)] = book.projection(model)
                 block[kinds[key]] = block.get(kinds[key], 0.0) + (
-                    book.projection(model) @ derivative[index]
+                    projections[(id(book), key)] @ derivative[index]
                 )
             out[(plan.label, cell.cause, cell.horizon)] = block
     return out

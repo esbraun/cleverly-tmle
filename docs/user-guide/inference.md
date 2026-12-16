@@ -199,7 +199,10 @@ below 40. It then takes the t distribution, and its estimates are labelled `expe
 than `supported` until a study registers that design: the validated rows were measured at 40 or
 more equal clusters on the normal reference, and no row yet covers a t reference at that many
 clusters. The summary says that no registered study covers the configuration. The rows are added
-when the few-cluster studies are regenerated on the effective count.
+when the few-cluster studies are regenerated on the effective count. Each clustered row also
+covers only fits with at least as many clusters, and clusters no more unequal, than its own study
+drew; many were measured at 200 or 800 clusters, and a fit with fewer reads `experimental`
+([unequal cluster sizes](../technical-reference/inference.md#unequal-cluster-sizes)).
 
 Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
 effective clusters the fit reports no interval. The note under the table then gives the estimate's
