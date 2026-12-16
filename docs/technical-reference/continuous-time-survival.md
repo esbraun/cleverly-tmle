@@ -271,16 +271,18 @@ library, it took about $1.3 \times 10^{-6}$ s per unit, kept time and cause (0.9
 $1.78 \times 10^{-6}$ over 2,000 to 12,000 units with one or two causes): 21 s of a 30 s fit at
 4,000 units with two causes and 137 s of a 179 s fit at 12,000. `n_jobs=2` and `n_jobs=4` ran the
 8,000-unit walk in 70.0 s and 69.5 s against 73.0 s on one thread, so more threads do not shorten
-it.
+one walk. The cells above had three target times; more targets or more accepted steps raise the rate.
 
 `planned_fits()` and the fit itself price the walk before any learner runs
-(`cleverly.survival._walk_cost.point_walk_seconds`), from $0.7$ to $1.5$ times that rate on the
-event-support grid up to the full grid of distinct times, which a hazard learner that jumps at
-every time walks, once for the fit and once per bootstrap replicate. Past one core-hour the fit
-emits a `CostWarning` that names the units, the grid and the cheaper routes: a binned-time fit
-(`TimeToEvent(grid=...)`), whose cost is about linear in $n$ at a fixed grid but whose target is
-the risk on that grid, or fewer or earlier target times. A price past the largest calibrated cell
-($1.075 \times 10^8$ unit-time-cause cells) says it is extrapolated. `tests/unit/test_continuous_survival_cost.py`
+(`cleverly.survival._walk_cost.point_walk_seconds`), from the event-support grid up to the full
+grid of distinct times, which a hazard learner that jumps at every time walks, with a typical
+band of $0.7$ to $1.5$ times the rate rather than a bound. The fit's walk runs in turn; the
+bootstrap replicates' walks are priced on the fit's grid and share `min(n_jobs, n_bootstrap)`
+workers. When the best-case wall time passes an hour the fit emits a `CostWarning` that names the
+units, the grid and the cheaper routes: a binned-time fit (`TimeToEvent(grid=...)`), whose cost
+is about linear in $n$ at a fixed grid but whose target is the risk on that grid, or fewer or
+earlier target times. A price past the largest calibrated cell ($1.075 \times 10^8$
+unit-time-cause cells) says it is extrapolated. `tests/unit/test_continuous_survival_cost.py`
 checks that the priced grid is the walked grid and that the warning comes before any learner.
 
 ## Inference
@@ -888,8 +890,7 @@ weights at the kept times from the full grid's censoring product, and adds each 
 at a dropped time onto the kept time before it, which keeps every tail sum and plug-in of the full
 grid. The matrix is the full grid's in exact arithmetic; in floating point the sums run in another
 order, and the block tests hold it to $10^{-12}$ of its largest entry against a pass on the full
-grid (`tests/unit/test_continuous_survival_blocks.py`). At 6,000 units with two causes the pass
-took 6.7 s instead of 11.1 s on one core.
+grid (`tests/unit/test_continuous_survival_blocks.py`).
 
 The buffer is cut where the sum's blocks are, so the pass adds the same blocks whatever the walk's
 block size, the blocks kept or `n_jobs`, and gives the same bits under each.

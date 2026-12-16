@@ -1628,39 +1628,36 @@ class ContinuousSurvivalTMLE:
             else "outer realized"
         )
         if nominal:
-            # A replicate's record, which the caller absorbs into its own: the caller prices
-            # the walks.
+            # A replicate's record, absorbed into the fit's record, which prices the
+            # replicates' walks; and refit previews, which count fits only.
             return record
-        return replace(record, serial_work=(self._walk_work(inputs),))
+        return replace(record, serial_work=self._walk_work(inputs))
 
-    def _walk_work(self, inputs: tuple[Any, ...]) -> Any:
-        """The targeting walk as priced serial work, with the cheaper options it names (X170-F3).
+    def _walk_work(self, inputs: tuple[Any, ...]) -> tuple[Any, ...]:
+        """The targeting walks as priced serial work, with the cheaper options they name (X170-F3).
 
         The walk visits every unit at every walk-grid time for each cause on each pass, so it
         costs about ``n G J`` per pass with ``G`` about the observed event times before the last
         target: about :math:`n^2`.  ``G`` is known only once the hazards are fitted (the walk
         keeps every time where an initial hazard jumps, :func:`walk_grid`), so the price runs
         from the event-support grid, which the default Cox library walks, to the full grid of
-        distinct times, which a hazard learner that jumps everywhere walks.
+        distinct times, which a hazard learner that jumps everywhere walks.  The fit's own walk
+        runs in turn whatever ``n_jobs``; the bootstrap replicates' walks share
+        :meth:`_bootstrap_workers` workers, and are priced on the fit's grid, which a resample's
+        fewer distinct times only shorten.
         """
         from .._planned_fits import SerialWork
         from ._walk_cost import POINT_CALIBRATED_CELLS, point_walk_seconds
 
         n, J = inputs[6], inputs[8]
         low_times, high_times = walk_times(inputs[3], inputs[4], inputs[9], inputs[10])
-        walks = 1 + int(self.n_bootstrap or 0)
         low_cells, high_cells = n * low_times * J, n * high_times * J
         point, low, _ = point_walk_seconds(low_cells)
         high = point_walk_seconds(high_cells)[2]
-        core = (walks * point, walks * low, walks * high)
+        core = (point, low, high)
         extrapolated = (
             " (extrapolated past the calibrated cells)"
             if low_cells > POINT_CALIBRATED_CELLS
-            else ""
-        )
-        replicates = (
-            f" It runs once for the fit and once for each of the {walks - 1} bootstrap replicates."
-            if walks > 1
             else ""
         )
         causes = "its cause" if J == 1 else f"each of its {J} causes"
@@ -1668,16 +1665,32 @@ class ContinuousSurvivalTMLE:
             f"It visits each of the {n:,} units at about {low_times:,} grid times for {causes} "
             f"on every pass ({high_times:,} times with a hazard learner that jumps at every "
             f"time){extrapolated}, so it grows about as the square of the units: the observed "
-            f"event times grow with them.{replicates}"
+            "event times grow with them."
         )
         options = (
             "A binned-time fit (TimeToEvent(grid=...) on the study route) costs about linearly "
             "in the units at a fixed grid, but targets the risk on that grid. Fewer or earlier "
             "target times shorten the walk where they shrink the grid. More n_jobs do not "
-            "shorten it: n_jobs=2 and 4 ran it about 1.05 times faster than one thread in "
+            "shorten one walk: n_jobs=2 and 4 ran it about 1.05 times faster than one thread in "
             "calibration."
         )
-        return SerialWork(name="the targeting walk", core_seconds=core, why=why, options=options)
+        work = [SerialWork(name="the targeting walk", core_seconds=core, why=why, options=options)]
+        replicates = int(self.n_bootstrap or 0)
+        if replicates:
+            workers = self._bootstrap_workers()
+            work.append(
+                SerialWork(
+                    name="the bootstrap replicates' targeting walks",
+                    core_seconds=(replicates * point, replicates * low, replicates * high),
+                    why=(
+                        f"Each of the {replicates} replicates walks its resample, at most the "
+                        f"fit's grid, on one of {workers} worker{'s' if workers > 1 else ''}."
+                    ),
+                    speedup=float(workers),
+                    options="More n_jobs, up to the replicates, run more of them at once.",
+                )
+            )
+        return tuple(work)
 
     def _plan_bootstrap(
         self, builder: Any, data: Any, seed: int, causes: Mapping[int, str]
@@ -2755,7 +2768,7 @@ class _Predictable:
         self.J = len(initial.causes)
         self.M = initial.grid.size
         Q = initial.target_weights.shape[0]
-        # Sized by the full grid, so a buffer that falls back to it holds what it always did.
+        # Sized by the full grid, so the buffer cuts where predictable_covariance's sum cuts.
         self.size = predictable_rows(self.J, Q, self.M)
         self.variation = PredictableVariation(initial.n, self.J, Q)
         self.start = 0

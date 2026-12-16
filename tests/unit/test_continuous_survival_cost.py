@@ -88,12 +88,22 @@ def test_the_priced_grid_is_the_grid_a_default_fit_walks(
     assert "TimeToEvent(grid=...)" in work.options
 
 
-def test_a_bootstrap_prices_one_walk_per_replicate() -> None:
+@pytest.mark.parametrize("n_jobs", [1, 2, 8])
+def test_a_bootstrap_prices_one_walk_per_replicate_on_its_workers(n_jobs: int) -> None:
     frame = _frame()
     one = _estimator()._planned_fits(frame, **COLUMNS).serial_work[0].core_seconds
-    (work,) = _estimator(n_bootstrap=3)._planned_fits(frame, **COLUMNS).serial_work
-    assert work.core_seconds == pytest.approx(tuple(4 * value for value in one), rel=1e-12)
-    assert "each of the 3 bootstrap replicates" in work.why
+    record = _estimator(n_bootstrap=3, n_jobs=n_jobs)._planned_fits(frame, **COLUMNS)
+    fit, replicates = record.serial_work
+    assert fit.core_seconds == pytest.approx(one, rel=1e-12)
+    assert fit.speedup == 1.0
+    assert replicates.core_seconds == pytest.approx(tuple(3 * value for value in one), rel=1e-12)
+    # The replicates run on min(n_jobs, B) workers, and their wall time shrinks with them.
+    workers = min(n_jobs, 3)
+    assert replicates.speedup == workers
+    assert record.serial_wall_hours[0] == pytest.approx(
+        (one[0] + 3 * one[0] / workers) / 3600.0, rel=1e-12
+    )
+    assert "Each of the 3 replicates" in replicates.why
 
 
 @pytest.mark.parametrize("route", ["fit", "fit_data"])
