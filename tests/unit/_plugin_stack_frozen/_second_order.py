@@ -1,4 +1,5 @@
-# Frozen copy of src/cleverly/sensitivity/_second_order.py at 5535a74b, before X143 part 4 (D5).
+# Frozen copy of src/cleverly/sensitivity/_second_order.py at 5535a74b,
+# byte-identical at 284e64dd, the base of X143 part 4 (D5).
 # The oracle of tests/unit/test_plugin_stack_engine.py and tests/unit/test_plugin_stack_scale.py:
 # it keeps main's dense engine (rows, jvp, second_directional, the summed information, Q = -(A^+)
 # with M - Pi, the eigen loop) and main's unstreamed _stacks, term and truncation_refusal. Only the

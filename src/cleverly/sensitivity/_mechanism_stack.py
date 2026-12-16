@@ -391,8 +391,10 @@ class FoldDesign:
         return _design(self.fit, self.covariates[rows])
 
     def __array__(self, dtype: Any = None, copy: Any = None) -> FloatArray:
+        # Every call builds a new array, so ``copy`` needs no action: True is met, and None or
+        # False allow a new array.
         out = _design(self.fit, self.covariates)
-        return out if dtype is None else out.astype(dtype)
+        return out if dtype is None else out.astype(dtype, copy=False)
 
     def __len__(self) -> int:
         return int(self.shape[0])
@@ -558,8 +560,25 @@ class CholeskyInverse:
 class _FoldStack:
     """One fold that passed checks 8 to 11.
 
-    ``information`` and ``root`` are the ``J_k`` and ``C^{-1}`` the checks formed, which the
-    engine reuses for the fold ``checked_stack`` and ``checked_train`` name, and only for it.
+    Parameters
+    ----------
+    stack : LogisticStack
+        The fold's mechanism in reference form.
+    train, test : ndarray
+        The fold's training and evaluation rows.
+    inverse : CholeskyInverse or ndarray
+        ``J_k^{-1}``: the Cholesky operator, or ``_pseudo_inverse``'s matrix.
+    null : ndarray or None, default None
+        ``(r, r - rank)`` null directions of ``J_k`` on the pseudo-inverse route.
+    information : ndarray or None, default None
+        ``J_k`` as the checks formed it.
+    root : ndarray or None, default None
+        ``C^{-1}`` of the Cholesky route; ``None`` on the pseudo-inverse route.
+    checked_stack : LogisticStack or None, default None
+        The stack ``information`` belongs to.  The engine reuses ``information`` and ``root``
+        only while ``stack`` is this object.
+    checked_train : ndarray or None, default None
+        The training rows ``information`` was summed over, under the same rule.
     """
 
     stack: LogisticStack
@@ -694,6 +713,8 @@ def _stacks(
             except np.linalg.LinAlgError:
                 root = None
         if root is not None:
+            # At condition <= ROUTE_LIMIT every eigenvalue is above _RANK_CUTOFF times the
+            # largest, so ``above`` is r here; it is counted as _pseudo_inverse counts it.
             above = int(np.sum(values > _RANK_CUTOFF * max(float(values[-1]), 0.0)))
             inverse: Any = CholeskyInverse(root)
             diagonal = inverse.diagonal()
@@ -1052,7 +1073,7 @@ class _TermRows:
     def values(self) -> FloatArray:
         """The ``(n,)`` term."""
         n = self.weights.shape[0]
-        rows = None if self.engine is None else self.engine.term_rows
+        rows = getattr(self.engine, "term_rows", None)
         training = self._own_pass() if rows is None else n * rows
         return np.asarray(training - self.weights * self.shift, dtype=float)
 
@@ -1102,6 +1123,9 @@ def _engine(
             and fold.stack is fold.checked_stack
             and fold.train is fold.checked_train
         )
+        # The engine reads g from ``stack.probabilities``, not from softmax(design, theta):
+        # a LogisticStack carries the probabilities of its own theta, so an edit of theta
+        # must replace them too, as the theta-edit control of the limits tests does.
         if checked:
             information.append((fold.information, fold.root))
         else:

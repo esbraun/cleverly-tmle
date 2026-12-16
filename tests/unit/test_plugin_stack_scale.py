@@ -4,7 +4,16 @@ r"""The streamed plug-in :math:`\nu^2` path against the frozen path, on fitted r
 ``_stacks``, the term, ``truncation_refusal`` and the dense engine.  Each whole-path test here
 reads :func:`~cleverly.sensitivity.omitted_variable.sensitivity_elements` once with the shipped
 path and once with the frozen ``plugin_mechanism_term`` in its place, and asserts equal refusal
-keys and texts and every value within :data:`PATH_RTOL`.
+keys and texts and every value within :data:`PATH_RTOL`.  At the sizes of these fits every
+pass of the shipped path is one row block, so the whole-path and ``_stacks`` tests also run with
+:func:`~cleverly.sensitivity._second_order.rows_per_block` patched to 7 and 64 rows
+(:data:`BLOCKS`): the probabilities and score, the information, the rank, the gradient, the
+term's own pass and the engine then each read many blocks, cluster boundaries included.
+:class:`TestTheMultiBlockControl` keeps that parametrization from becoming vacuous.
+
+A value that is analytically zero, the correction of a known mechanism's ATE, is a rounding zero
+on both paths, so its own magnitude is no scale.  Where the frozen correction is below
+:data:`ROUNDING_ZERO` times :math:`\nu^2`, both corrections must lie below that line instead.
 
 **The results contract.**  The domain is a checkable quantity: :math:`\kappa`, the largest
 condition number of a fold's information.  At :math:`\kappa \le 10^4` the two paths agree to
@@ -34,6 +43,7 @@ import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.sensitivity._mechanism_stack as ms
+import cleverly.sensitivity._second_order as so
 import cleverly.sensitivity.omitted_variable as ov
 import tests.unit._plugin_stack_frozen._mechanism_stack as frozen
 import tests.unit.test_omitted_variable_plugin_refusals as refusals
@@ -47,6 +57,30 @@ PATH_RTOL = 1e-10
 
 #: The contract's domain: the largest fold condition number at which the paths agree to rounding.
 KAPPA_DOMAIN = 1e4
+
+#: A correction below this multiple of ``nu2`` is a rounding zero.  The known mechanism's ATE
+#: correction measures about 1e-18 against ``nu2`` near 1; a nonzero correction is above 1e-3.
+ROUNDING_ZERO = 16 * np.finfo(float).eps
+
+#: Rows per block forced on the shipped path: ``None`` keeps :func:`rows_per_block`, which at
+#: these sizes is one block; 7 and 64 split every pass.
+BLOCKS = (None, 7, 64)
+
+
+@contextlib.contextmanager
+def row_blocks(block: int | None) -> Iterator[None]:
+    """Every streamed pass of the shipped path in blocks of ``block`` rows."""
+    with pytest.MonkeyPatch.context() as patch:
+        if block is not None:
+            patch.setattr(ms, "rows_per_block", lambda width: block)
+            patch.setattr(so, "rows_per_block", lambda width: block)
+        yield
+
+
+@pytest.fixture(params=BLOCKS, ids=lambda b: f"block-{b or 'default'}")
+def block(request: pytest.FixtureRequest) -> Iterator[int | None]:
+    with row_blocks(request.param):
+        yield request.param
 
 
 def frozen_term(*arguments: Any) -> Any:
@@ -89,9 +123,17 @@ def assert_same_path(result: Any, estimand: str) -> Any:
     assert (head.limit_refusal is None) == (main.limit_refusal is None)
     if main.limit_refusal is not None:
         assert head.limit_refusal == main.limit_refusal
-    for name in ("nu2", "nu2_correction", "psi_nu2", "psi_max_bias"):
+    for name in ("nu2", "psi_nu2", "psi_max_bias"):
         assert _deviation(getattr(head, name), getattr(main, name)) <= PATH_RTOL, name
+    if main.nu2_correction is not None and _rounding_zero(main):
+        assert _rounding_zero(head), head.nu2_correction
+    else:
+        assert _deviation(head.nu2_correction, main.nu2_correction) <= PATH_RTOL
     return head
+
+
+def _rounding_zero(elements: Any) -> bool:
+    return abs(elements.nu2_correction) <= ROUNDING_ZERO * abs(elements.nu2)
 
 
 def largest_condition(result: Any) -> float:
@@ -161,6 +203,25 @@ def deficient_fit() -> Any:
 
 
 @functools.cache
+def known_fit() -> Any:
+    """The wiring frame in sample with its own mechanism declared known: no mechanism term."""
+    frame = w.wiring_frame(1000, 3)
+    known = 1.0 / (1.0 + np.exp(-(0.2 + 0.4 * frame["W1"] - 0.3 * frame["W2"])))
+    return (
+        TMLE(
+            outcome_learner=LinearRegression(),
+            cross_fit=False,
+            q_bounds=(-20.0, 20.0),
+            estimands=("ate", "att", "atc"),
+            simultaneous=False,
+            random_state=0,
+        )
+        .fit(frame, outcome="Y", treatment="A", treatment_probabilities=known.to_numpy())
+        .single()
+    )
+
+
+@functools.cache
 def separated_fit() -> Any:
     """``test_singular``'s fit: a covariate that separates the arms, ``kappa`` about 1e133."""
     rng = np.random.default_rng(0)
@@ -204,8 +265,9 @@ CELL_BOUNDS = [(0.3, 0.7), (0.15, 0.85), (0.1, 0.9)]
 THREE_ARM = [f"{group}[{arm} vs 0.0]" for group in ("ate", "att", "atc") for arm in ("1.0", "2.0")]
 
 
+@pytest.mark.usefixtures("block")
 class TestTheWholePath:
-    """The shipped path against the frozen one, inside the contract's domain."""
+    """The shipped path against the frozen one, inside the contract's domain, in row blocks."""
 
     @pytest.mark.parametrize("case", w.WIRING_CASES, ids=lambda c: f"{c[1]}-cf{int(c[0])}")
     def test_the_wiring_fits(self, case: tuple[bool, str]) -> None:
@@ -233,10 +295,56 @@ class TestTheWholePath:
         """The QR rank (3 of 4) runs, and the fold's null direction is ``_pseudo_inverse``'s."""
         assert_same_path(deficient_fit(), estimand)
 
+    @pytest.mark.parametrize("estimand", ["ate", "att", "atc"])
+    def test_the_known_mechanism(self, estimand: str) -> None:
+        """No term; the ATE's correction is analytically zero, a rounding zero on both paths."""
+        head = assert_same_path(known_fit(), estimand)
+        assert _rounding_zero(head) == (estimand == "ate")
+
     def test_the_separated_fit_refuses_singular(self) -> None:
         """C7: both paths refuse ``singular``, with the same condition number in the text."""
         head = assert_same_path(separated_fit(), "ate")
         assert head.limit_refusal.key == "singular"
+
+
+def first_block_score(original: Any) -> Any:
+    """The mutation: ``_probabilities_and_score`` sums the score of the first row block only."""
+
+    def mutated(
+        design: Any, theta: Any, treatment_index: Any, train: Any, weights: Any, k: int
+    ) -> Any:
+        probabilities, _ = original(design, theta, treatment_index, train, weights, k)
+        first = ms.rows_per_block((k - 1) * design.shape[1])
+        train = ms._index(train)
+        _, score = original(design, theta, treatment_index, train[train < first], weights, k)
+        return probabilities, score
+
+    return mutated
+
+
+class TestTheMultiBlockControl:
+    """A block lost from a streamed sum shows only when a pass has more than one block.
+
+    With the score of the first block only, the shipped path refuses ``score_not_zero`` at 64
+    rows per block where the frozen path corrects; at the default block the mutation is
+    invisible, which is why :data:`BLOCKS` splits the passes.
+    """
+
+    @pytest.mark.parametrize("case", w.WIRING_CASES, ids=lambda c: f"{c[1]}-cf{int(c[0])}")
+    def test_a_score_of_the_first_block_only_refuses(self, case: tuple[bool, str]) -> None:
+        result = w.wiring_fit(case[0])
+        with row_blocks(64):
+            assert assert_same_path(result, case[1]).limit_refusal is None
+        mutated = first_block_score(ms._probabilities_and_score)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(ms, "_probabilities_and_score", mutated)
+            with row_blocks(None):
+                assert_same_path(result, case[1])
+            with row_blocks(64):
+                head, main = both(result, case[1])
+        assert main.limit_refusal is None
+        assert head.limit_refusal is not None
+        assert head.limit_refusal.key == "score_not_zero"
 
 
 # ------------------------------------------------------------------------------ invariance
@@ -358,7 +466,7 @@ class TestTheStacks:
             gram_misses += _gram_rank(x * np.sqrt(weights)[:, None]) != expected
         assert gram_misses >= GRAM_MISSES
 
-    def test_an_l2_penalty_skips_the_rank(self) -> None:
+    def test_an_l2_penalty_skips_the_rank(self, block: int | None) -> None:
         ridge = refusals.fit_binary(LogisticRegression(max_iter=1000))
         with spied("_design_rank") as calls:
             _fold_stacks(ridge)
@@ -367,7 +475,7 @@ class TestTheStacks:
             _fold_stacks(w.wiring_fit(True))
         assert len(calls) == 5
 
-    def test_a_well_conditioned_fold_uses_its_cholesky_factor(self) -> None:
+    def test_a_well_conditioned_fold_uses_its_cholesky_factor(self, block: int | None) -> None:
         """Condition and count equal ``_pseudo_inverse``'s; the inverse is the factor's."""
         result = w.wiring_fit(True)
         with spied("_pseudo_inverse") as calls:
@@ -385,7 +493,7 @@ class TestTheStacks:
             )
 
     @pytest.mark.parametrize("route", ["condition", "rank", "cholesky"])
-    def test_the_other_folds_use_pseudo_inverse(self, route: str) -> None:
+    def test_the_other_folds_use_pseudo_inverse(self, route: str, block: int | None) -> None:
         """Above ``ROUTE_LIMIT``, at deficient rank, or when Cholesky fails."""
         result = {
             "condition": lambda: scaled_fit(3e4, True),
@@ -423,9 +531,32 @@ class TestTheStacks:
         np.testing.assert_array_equal(design[10:20], full[10:20])
         np.testing.assert_array_equal(design[:, [1]], full[:, [1]])
 
+    def test_the_information_reads_any_row_order(self, block: int | None) -> None:
+        """Rows in any order, with repeats, take the gathering branch of ``_row_blocks``."""
+        result = w.wiring_fit(True)
+        weights = np.asarray(result.data.weights, dtype=float)
+        rng = np.random.default_rng(1)
+        for fold in _fold_stacks(result):
+            stack = fold.stack
+            dense = frozen.LogisticStack(
+                np.asarray(stack.design), stack.theta, stack.penalty, stack.probabilities
+            )
+            rows = rng.choice(fold.train, size=fold.train.size + 50)
+            expected = dense.information(rows, weights)
+            np.testing.assert_allclose(
+                stack.information(rows, weights),
+                expected,
+                rtol=0,
+                atol=GRADIENT_RTOL * np.abs(expected).max(),
+            )
+
     @pytest.mark.parametrize("cross_fit", [False, True])
     def test_the_gradient_is_the_one_pass_sum(self, cross_fit: bool) -> None:
-        """Summed in blocks of 7 rows, ``D_k`` equals the sum over every test row, bit for bit."""
+        """Summed in blocks of 7 rows, ``D_k`` equals the sum over every test row.
+
+        Measured bit for bit with numpy's sequential axis-0 sum; the tolerance allows another
+        summation order and still fails on a lost row, whose share is about 1e-3.
+        """
         result = w.wiring_fit(cross_fit)
         data = result.data
         weights = np.asarray(data.weights, dtype=float)
@@ -442,7 +573,13 @@ class TestTheStacks:
             design = np.asarray(stack.design)
             one_pass = (coefficient[:, :, None] * design[test][:, None, :]).sum(axis=0) / data.n
             blocked = ms._representer_gradient(stack, test, b, alpha, weights, block=7)
-            np.testing.assert_array_equal(blocked, one_pass)
+            np.testing.assert_allclose(
+                blocked, one_pass, rtol=0, atol=GRADIENT_RTOL * np.abs(one_pass).max()
+            )
+
+
+#: Blocked sums against one-pass sums: reduction-order rounding only.
+GRADIENT_RTOL = 1e-13
 
 
 #: The rank designs the Gram rank misses: the five in the band of relative distances near
