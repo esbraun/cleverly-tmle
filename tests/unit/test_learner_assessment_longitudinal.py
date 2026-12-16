@@ -952,8 +952,8 @@ def test_t5j_a_long_redraw_is_estimated_and_warned(monkeypatch: pytest.MonkeyPat
     fit = kind("ltmle")
     monkeypatch.setattr(ll, "redraw_rate", lambda: 1.0)
     planned = _check(learner_assessment(fit, ("history",), plan_only=True), "history")
-    assert planned.status == "planned" and "Estimated redraw time" in planned.reading
-    assert planned.values["redraw_seconds"] > ll.REDRAW_WARNING_SECONDS
+    assert planned.status == "planned" and "Estimated history time" in planned.reading
+    assert planned.values["history_seconds"] > ll.HISTORY_WARNING_SECONDS
 
     def stop(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("redraws started")

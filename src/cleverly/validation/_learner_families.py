@@ -124,7 +124,7 @@ def run_history(
         one_row_per_cluster,
     )
     from ._learner_assessment import LearnerCheck, _indicator_flags
-    from ._learner_longitudinal import REDRAW_WARNING_SECONDS, _basis_columns, redraw_seconds
+    from ._learner_longitudinal import HISTORY_WARNING_SECONDS, _basis_width, history_seconds
 
     numbers_only = dict(numbers_only or {})
 
@@ -166,23 +166,53 @@ def run_history(
         assert model.x is not None and model.probabilities is not None
         x = model.x[model.rows]
         flags = _indicator_flags(x) if x.size else []
-        width = _basis_columns(x, flags, basis)
+        width, basis_seconds, form = _basis_width(x, flags, basis)
         sizes[model.name] = int(model.rows.sum())
         widths[model.name] = width
-        estimates[model.name] = redraw_seconds(
-            sizes[model.name], width, draws, model.probabilities.shape[1] - 1
+        estimates[model.name] = history_seconds(
+            sizes[model.name],
+            width,
+            draws,
+            model.probabilities.shape[1] - 1,
+            basis_seconds=basis_seconds,
+            form=form,
+            features=int(x.shape[1]) if x.ndim == 2 else 1,
         )
+        if cluster is not None and not callable(basis) and x.size:
+            # The test reads one row per cluster, where the basis can take another form (a
+            # lower n/20 limit); the bound takes the dearer of the two. Its own draw, so the
+            # check's stream is untouched.
+            sample = one_row_per_cluster(
+                np.asarray(cluster)[np.flatnonzero(model.rows)], np.random.default_rng(0)
+            )
+            sub_width, _, sub_form = _basis_width(x[sample], flags, basis)
+            estimates[model.name] = max(
+                estimates[model.name],
+                history_seconds(
+                    int(sample.size),
+                    sub_width,
+                    draws,
+                    model.probabilities.shape[1] - 1,
+                    form=sub_form,
+                    features=int(x.shape[1]),
+                ),
+            )
     total = float(sum(estimates.values()))
-    slow = {
-        name: seconds for name, seconds in estimates.items() if seconds > REDRAW_WARNING_SECONDS
-    }
     per = "node" if unit == "node" else unit
-    estimate_line = f"Estimated redraw time at most {total:.0f} s ({draws} redraws per {per}, " + (
-        f"{len(testable)} node models)." if unit == "node" else f"{len(testable)} {unit}s)."
+    estimate_line = (
+        f"Estimated history time at most {total:.0f} s (the basis, its QR and {draws} redraws "
+        f"per {per}, "
+        + (f"{len(testable)} node models)." if unit == "node" else f"{len(testable)} {unit}s).")
     )
+    if callable(basis):
+        estimate_line += (
+            " The callable history_basis was called on each node's rows to read its width; the "
+            "test calls it again, so each node builds it twice."
+        )
     if plan_only:
         per_node = "; ".join(
-            f"{name}: n_t = {sizes[name]}, dim(B) = {widths[name]}, at most {draws} projections"
+            f"{name}: n_t = {sizes[name]}, dim(B) at most {widths[name]}, at most {draws} "
+            "projections"
             for name in sizes
         )
         return LearnerCheck(
@@ -194,12 +224,14 @@ def run_history(
             + f" {per_node}.",
             would_show=would_show,
             cannot_show=cannot_show,
-            values={"max_draws": float(draws), "redraw_seconds": total},
+            values={"max_draws": float(draws), "history_seconds": total},
         )
-    for name, seconds in slow.items():
+    if total > HISTORY_WARNING_SECONDS:
+        longest = max(estimates, key=estimates.__getitem__)
         _warn(
-            f"the history test of {name} may take about {seconds / 60:.0f} minutes before it "
-            f"stops (n_t = {sizes[name]}, dim(B) = {widths[name]}, M = {draws}); pass checks= "
+            f"the history test may take about {total / 60:.0f} minutes before it stops "
+            f"({len(testable)} {per} models, M = {draws}; the longest, {longest}, has "
+            f"n_t = {sizes[longest]} and dim(B) at most {widths[longest]}); pass checks= "
             "without 'history', or a callable history_basis with fewer columns.",
             UserWarning,
             stacklevel=5,
