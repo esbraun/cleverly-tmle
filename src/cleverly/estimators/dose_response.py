@@ -72,6 +72,7 @@ from ..utils.bounds import OutcomeScaler
 from ..utils.frames import frame_from_dict
 from ..utils.memory import check_max_memory_bytes
 from ._nuisance import (
+    _STACKED_BYTES,
     _STACKED_ROWS,
     NodePredictions,
     NuisanceEstimates,
@@ -287,8 +288,8 @@ def node_memory(
 
     The terms, each measured on the tiled pass (X106 D3): the per-fold node predictions,
     ``K n 8``, held throughout; above them, the larger of the outcome stage (one stacked
-    prediction chunk, its design blocks and their stacked copy, and each fold's training
-    copy of the design; with parallel jobs, a fold's predictions in each worker and in
+    prediction chunk of at most 64 MiB (and 200,000 rows) and its predictions, the fold's held-out covariates
+    the chunks are filled from, and each fold's training copy of the design; with parallel jobs, a fold's predictions in each worker and in
     transfer) and the targeting stage (one row tile's working set, the cells' per-row arrays,
     and the band's multiplier buffer).  The held density, its knots and the learners' own
     training memory are outside it.  Measured peaks came to 0.73 to 0.94 of the
@@ -317,9 +318,15 @@ def node_memory(
         Bytes.
     """
     held = n_nodes * n * 8
-    outcome = _STACKED_ROWS * 8 * (3 * width + 2) + 2 * n * 8 * (width + 1)
+    # One stacked chunk and its predictions, the fold's gathered covariates the chunks copy
+    # from, and the fold fit's training copy of the design.
+    fold_rows = -(-n // max(n_folds, 1))
+    chunk_rows = min(
+        _STACKED_BYTES // (8 * max(width, 1)) + 1, _STACKED_ROWS, fold_rows * (n_nodes + 1)
+    )
+    chunk = 8 * chunk_rows * (width + 1)
+    outcome = chunk + 8 * fold_rows * width + 2 * n * 8 * (width + 1)
     if n_jobs > 1:
-        fold_rows = -(-n // max(n_folds, 1))
         outcome += min(n_jobs, n_folds) * (2 * n_nodes * fold_rows * 8 + outcome)
     height = max(
         _TILE_ROWS, TILE_BYTES // (rule_nodes * 8 * _TILE_ARRAYS) // _TILE_ROWS * _TILE_ROWS
