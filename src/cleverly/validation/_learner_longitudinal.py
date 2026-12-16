@@ -961,16 +961,36 @@ def qr_rate() -> float:
     return _RATE["qr"]
 
 
+#: Fixed seconds per row block, redraw chunk and level (Python and array set-up), and the factor
+#: the summed estimate is multiplied by for a machine whose load changes after the rates are
+#: measured.
+BLOCK_OVERHEAD_SECONDS: Final = 1e-3
+NOISE_MARGIN: Final = 1.25
+
+
 def history_seconds(
-    rows: int, columns: int, draws: int, levels: int = 1, basis_seconds: float | None = None
+    rows: int,
+    columns: int,
+    draws: int,
+    levels: int = 1,
+    basis_seconds: float | None = None,
+    *,
+    form: str = "spline",
+    features: int | None = None,
 ) -> float:
     """The upper bound of a node's history test, at the measured rates (X142 part 1).
 
-    The basis (``n c`` cells, at :func:`basis_rate`, or ``basis_seconds`` measured on a user
-    basis), its blocked QR (``2 n c^2`` multiply-adds at :func:`qr_rate`), and per redraw and
-    level the projection (``n c``) and the merge of the blocks (``c^2`` per block), both at
-    :func:`redraw_rate`, plus the redrawn labels and residuals (``n`` cells per redraw and
-    level) at :func:`draw_rate`.
+    The sum, times :data:`NOISE_MARGIN`, of:
+
+    - the basis: a spline basis's fit and map at :func:`basis_rate` per design cell; a linear
+      basis's ``n p`` cells at that rate; a principal-components basis's SVD (``2 n p^2``) and map
+      (``n p c``) at :func:`qr_rate`; or ``basis_seconds`` measured on a user basis;
+    - its blocked QR, ``2 n c^2`` multiply-adds, the merge of ``k`` blocks' triangular factors
+      (``2 k c^3``) and the SVD of the last one (``10 c^3``), at :func:`qr_rate`;
+    - per redraw and level, the projection (``n c``) and the merge (``c^2`` per block) at
+      :func:`redraw_rate`, and the redrawn labels and residuals (``n`` cells) at
+      :func:`draw_rate`;
+    - :data:`BLOCK_OVERHEAD_SECONDS` per block, 256-redraw chunk and level.
 
     Parameters
     ----------
@@ -983,34 +1003,53 @@ def history_seconds(
     levels : int
         Residual blocks (``K - 1``).
     basis_seconds : float or None
-        The time a user basis took on these rows, in place of the default basis's rate.
+        The time a user basis took on these rows, in place of the default basis's price.
+    form : str
+        The default basis's form, ``"spline"``, ``"linear"`` or ``"pc"``.
+    features : int or None
+        ``p``, the regressors the basis reads; ``None`` reads ``c``.
 
     Returns
     -------
     float
         Seconds, an upper bound of the call when the redraws run to ``M``.
     """
-    from ._density_checks import block_bounds
+    from ._density_checks import HISTORY_CHUNK, block_bounds
 
     n, c, m, k = float(rows), float(columns), float(draws), float(max(levels, 1))
+    p = float(columns if features is None else features)
     blocks = float(len(block_bounds(int(rows), int(columns))))
-    madds = m * k * (n * c + blocks * c * c)
-    built = n * c / basis_rate() if basis_seconds is None else float(basis_seconds)
-    return 2.0 * n * c * c / qr_rate() + madds / redraw_rate() + n * m * k / draw_rate() + built
+    if basis_seconds is not None:
+        built = float(basis_seconds)
+    elif form == "pc":
+        built = n * p / basis_rate() + (2.0 * n * p * p + n * p * c) / qr_rate()
+    elif form == "linear":
+        built = n * p / basis_rate()
+    else:
+        built = n * c / basis_rate()
+    factor = (2.0 * n * c * c + 2.0 * blocks * c**3 + 10.0 * c**3) / qr_rate()
+    redraws = m * k * (n * c + blocks * c * c) / redraw_rate() + n * m * k / draw_rate()
+    chunks = float(-(-int(draws) // HISTORY_CHUNK))
+    overhead = BLOCK_OVERHEAD_SECONDS * blocks * (chunks + 1) * k
+    return NOISE_MARGIN * (built + factor + redraws + overhead)
 
 
-def _basis_width(x: np.ndarray, indicator: Sequence[bool], basis: Any) -> tuple[int, float | None]:
-    """``c`` of a node's basis, and the seconds a user basis took (it is called on all rows)."""
-    from ._density_checks import basis_width
+def _basis_width(
+    x: np.ndarray, indicator: Sequence[bool], basis: Any
+) -> tuple[int, float | None, str]:
+    """``c`` of a node's basis, the seconds a user basis took (it is called on all rows), and
+    the default basis's form (``"user"`` for a callable)."""
+    from ._density_checks import basis_form
 
     if not callable(basis):
-        return basis_width(x, indicator), None
+        width, form = basis_form(x, indicator)
+        return width, None, form
     start = _time.perf_counter()
     design = np.asarray(basis(x), dtype=float)
     seconds = _time.perf_counter() - start
     width = 1 if design.ndim == 1 else int(design.shape[1])
     del design
-    return width, seconds
+    return width, seconds, "user"
 
 
 @dataclass(frozen=True)

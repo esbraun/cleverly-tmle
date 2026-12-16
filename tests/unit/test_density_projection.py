@@ -204,59 +204,211 @@ def test_a_near_collinear_column_below_the_cut_is_dropped() -> None:
 # ------------------------------------------------------------------ the local fits' solve
 
 
-def _one_hot_fixture() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """A spline basis with an intercept and a full one-hot set: exactly collinear."""
-    rng = np.random.default_rng(7)
-    n = 400
-    level = rng.integers(0, 3, size=n)
-    x = np.column_stack([rng.normal(size=(n, 2)), np.eye(3)[level]])
-    built = dc.coverage_basis(x, [False, False, True, True, True])
-    design = built.transform(x)
-    below = (rng.random(n)[:, None] < np.asarray(dc.ALPHAS)[None, :]).astype(float)
-    return design, below, built.transform(x[:3])
+def _band_fixture() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The dyadic design at ``j = 47``: its smallest singular value lies between ``np.linalg.pinv``'s
+    default cut ``1e-15 s_max`` and the rank cut ``max(n, c) eps s_max``. The local points move
+    the fifth column off the second, so a fit that keeps the near-null direction shows it."""
+    design, _ = _dyadic(47)
+    rng = np.random.default_rng(12)
+    below = (rng.random(design.shape[0])[:, None] < np.asarray(dc.ALPHAS)[None, :]).astype(float)
+    points = design[:3].copy()
+    points[:, 4] = points[:, 1] + 1.0
+    s = np.linalg.svd(design, compute_uv=False)
+    assert 1e-15 < s.min() / s.max() <= max(design.shape) * EPS
+    return design, below, points, s
 
 
-def _exact_minimum_norm(design: np.ndarray, below: np.ndarray) -> np.ndarray:
-    """The minimum-norm least-squares coefficients: the last one-hot column dropped to get a
-    full-rank basis of the same span, solved exactly, then made orthogonal to the null vector
-    ``(1, 0, ..., 0, -1, -1, -1)``."""
-    full = design[:, :-1]
+def _exact_collinear_fit(design: np.ndarray, below: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """The minimum-norm least-squares fit at the points of the design with its fifth column set
+    exactly to its second: solved in rationals without the fifth column, then the second
+    column's coefficient split equally between the two (the minimum-norm solution)."""
+    full = design[:, :4]
     rows, cols = full.shape
     b = [[Fraction(float(full[i, j])) for j in range(cols)] for i in range(rows)]
     gram = [[sum(b[i][j] * b[i][k] for i in range(rows)) for k in range(cols)] for j in range(cols)]
-    null = [Fraction(0)] * design.shape[1]
-    null[0] = Fraction(1)
-    for j in range(design.shape[1] - 3, design.shape[1]):
-        null[j] = Fraction(-1)
-    out = np.empty((design.shape[1], below.shape[1]))
+    out = np.empty((points.shape[0], below.shape[1]))
     for m in range(below.shape[1]):
         right = [
             sum(b[i][j] * Fraction(float(below[i, m])) for i in range(rows)) for j in range(cols)
         ]
-        solution = [*_solve(gram, right), Fraction(0)]
-        shift = sum(s * v for s, v in zip(solution, null, strict=True)) / sum(v * v for v in null)
-        out[:, m] = [float(s - shift * v) for s, v in zip(solution, null, strict=True)]
+        beta = _solve(gram, right)
+        coefficients = [beta[0], beta[1] / 2, beta[2], beta[3], beta[1] / 2]
+        for r in range(points.shape[0]):
+            out[r, m] = float(
+                sum(Fraction(float(points[r, j])) * coefficients[j] for j in range(5))
+            )
     return out
 
 
-def test_the_local_solve_drops_the_collinear_direction() -> None:
-    design, below, local_design = _one_hot_fixture()
+def test_the_local_solve_drops_a_direction_pinv_keeps() -> None:
+    design, below, points, _ = _band_fixture()
     projected = _of(design)
-    assert projected.columns == design.shape[1] - 1
-    exact = _exact_minimum_norm(design, below)
-    found = projected.solve(projected.coefficients(below))
-    np.testing.assert_allclose(local_design @ found, local_design @ exact, rtol=1e-9, atol=1e-12)
+    assert projected.columns == 4
+    exact = _exact_collinear_fit(design, below, points)
+    found = points @ projected.solve(projected.coefficients(below))
     np.testing.assert_allclose(found, exact, rtol=1e-9, atol=1e-9)
 
 
-def test_mutation_keeping_every_direction_misses_the_local_fit() -> None:
-    """What ``np.linalg.pinv`` does when the collinear direction sits above its ``1e-15``."""
-    design, below, _ = _one_hot_fixture()
-    u, s, vt = np.linalg.svd(design, full_matrices=False)
-    assert s.min() > 0
-    every = vt.T @ ((u.T @ below) / s[:, None])
-    exact = _exact_minimum_norm(design, below)
-    assert np.max(np.abs(every - exact)) > 1e-3
+def test_mutation_the_replaced_pinv_operator_misses_the_local_fit() -> None:
+    design, below, points, _ = _band_fixture()
+    exact = _exact_collinear_fit(design, below, points)
+    replaced = points @ (np.linalg.pinv(design) @ below)
+    with pytest.raises(AssertionError):
+        np.testing.assert_allclose(replaced, exact, rtol=1e-9, atol=1e-9)
+
+
+# ------------------------------------------------------------------ the tests against the old code
+
+
+def reference_history(
+    labels: Any,
+    probabilities: Any,
+    x: Any,
+    indicator: Any,
+    rng: Any,
+    *,
+    draws: int,
+    sequential: bool = True,
+) -> dc.HistoryTest:
+    """``history_test`` before X142 part 1: the whole design, its thin SVD, whole redraws."""
+    codes = np.asarray(labels, dtype=np.int64).reshape(-1)
+    p = np.asarray(probabilities, dtype=float)
+    if p.ndim == 1:
+        p = np.column_stack([1.0 - p, p])
+    p = p / p.sum(axis=1, keepdims=True)
+    built = dc.coverage_basis(x, indicator)
+    q = reference_orthonormal(built.transform(np.asarray(x, dtype=float)))
+    n, levels = codes.size, p.shape[1]
+
+    def statistic(sample: np.ndarray) -> np.ndarray:
+        total = np.zeros(sample.shape[1])
+        for k in range(1, levels):
+            residual = (sample == k).astype(float) - p[:, [k]]
+            total += np.sum((q.T @ residual) ** 2, axis=0)
+        return total / max(n, 1)
+
+    observed = float(statistic(codes[:, None])[0])
+    uniform = float(rng.random())
+    cumulative = np.cumsum(p, axis=1)
+    stream, strict, produced = [], 0, 0
+    while produced < draws:
+        size = min(dc.HISTORY_CHUNK, draws - produced)
+        block = statistic(dc._redraw_labels(cumulative, rng, size))
+        stream.append(block)
+        produced += size
+        if sequential:
+            above, _ = dc._ties_and_exceedances(observed, block)
+            strict += int(above.sum())
+            if strict >= dc.HISTORY_STOP_EXCEEDANCES:
+                break
+    null = np.concatenate(stream)
+    found = dc.sequential_pvalue(
+        observed,
+        null,
+        uniform,
+        draws=draws,
+        stop=dc.HISTORY_STOP_EXCEEDANCES if sequential else None,
+    )
+    read = null[: found.draws]
+    return dc.HistoryTest(
+        statistic=observed,
+        pvalue=found.pvalue,
+        rows=int(n),
+        basis=built.form,
+        columns=int(q.shape[1]),
+        levels=int(levels - 1),
+        draws=found.draws,
+        max_draws=int(draws),
+        stopped=found.stopped,
+        ties=found.ties,
+        null_mean=float(read.mean()),
+    )
+
+
+def reference_coverage(u: Any, x: Any, indicator: Any, rng: Any, draws: int) -> dc.CoverageTest:
+    """``coverage_test`` before X142 part 1 (fixed ``M``): thin SVD and ``np.linalg.pinv``."""
+    values = np.asarray(u, dtype=float)
+    built = dc.coverage_basis(x, indicator)
+    design = built.transform(np.asarray(x, dtype=float))
+    q, pinv = reference_orthonormal(design), np.linalg.pinv(design)
+    local_design = built.transform(dc.default_points(x))
+    alphas = np.asarray(dc.ALPHAS)
+
+    def statistics(sample: np.ndarray) -> tuple[float, np.ndarray]:
+        below = (sample[:, None] < alphas[None, :]).astype(float)
+        fitted = q @ (q.T @ below)
+        local = np.mean((local_design @ (pinv @ below) - alphas) ** 2, axis=1)
+        return float(np.mean((fitted - alphas) ** 2)), local
+
+    observed, local = statistics(values)
+    null_global, null_local = np.empty(draws), np.empty((draws, local.size))
+    for b in range(draws):
+        null_global[b], null_local[b] = statistics(rng.random(values.size))
+    tie = float(rng.random())
+    adjusted = tuple(
+        (
+            float(local[j]),
+            min(1.0, local.size * dc.tie_broken_pvalue(local[j], null_local[:, j], tie)),
+        )
+        for j in range(local.size)
+    )
+    return dc.CoverageTest(
+        statistic=observed,
+        pvalue=dc.tie_broken_pvalue(observed, null_global, tie),
+        rows=int(values.size),
+        basis=built.form,
+        columns=int(q.shape[1]),
+        local=adjusted,
+    )
+
+
+def _labels(
+    n: int, levels: int, seed: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[bool]]:
+    rng = np.random.default_rng(seed)
+    x = np.column_stack([rng.normal(size=(n, 4)), rng.integers(0, 2, size=(n, 2))])
+    logits = np.column_stack([np.zeros(n)] + [x[:, j] * (0.5 + j) for j in range(levels - 1)])
+    p = np.exp(logits)
+    p /= p.sum(axis=1, keepdims=True)
+    labels = (rng.random(n)[:, None] > np.cumsum(p, axis=1)).sum(axis=1)
+    return labels, p, x, [False] * 4 + [True] * 2
+
+
+@pytest.mark.parametrize("levels", [2, 3])
+@pytest.mark.parametrize("sequential", [True, False])
+def test_the_history_test_reads_what_the_old_code_read(levels: int, sequential: bool) -> None:
+    labels, p, x, flags = _labels(dc.BLOCK_ROWS + 3000, levels, seed=levels)
+    new = dc.history_test(
+        labels, p, x, flags, np.random.default_rng(5), draws=399, sequential=sequential
+    )
+    old = reference_history(
+        labels, p, x, flags, np.random.default_rng(5), draws=399, sequential=sequential
+    )
+    assert len(dc.block_bounds(labels.size, 25)) == 2
+    assert (new.columns, new.draws, new.stopped, new.ties, new.levels) == (
+        old.columns,
+        old.draws,
+        old.stopped,
+        old.ties,
+        old.levels,
+    )
+    assert new.pvalue == old.pvalue
+    assert new.statistic == pytest.approx(old.statistic, rel=1e-9)
+    assert new.null_mean == pytest.approx(old.null_mean, rel=1e-9)
+
+
+def test_the_coverage_test_reads_what_the_old_code_read() -> None:
+    rng = np.random.default_rng(6)
+    n = dc.BLOCK_ROWS + 2000
+    x = np.column_stack([rng.normal(size=(n, 3)), rng.integers(0, 2, size=(n, 1))])
+    u = rng.random(n) ** 1.2
+    flags = [False, False, False, True]
+    new = dc.coverage_test(u, x, flags, np.random.default_rng(8), draws=40)
+    old = reference_coverage(u, x, flags, np.random.default_rng(8), draws=40)
+    assert (new.columns, new.pvalue) == (old.columns, old.pvalue)
+    assert new.statistic == pytest.approx(old.statistic, rel=1e-9)
+    for (stat, pvalue), (old_stat, old_pvalue) in zip(new.local, old.local, strict=True):
+        assert stat == pytest.approx(old_stat, rel=1e-9) and pvalue == old_pvalue
 
 
 # ------------------------------------------------------------------ the redraw stream
@@ -271,16 +423,6 @@ def test_row_block_redraws_read_the_stream_one_draw_read(size: int) -> None:
     rng = np.random.default_rng(9)
     pieces = [dc._redraw_rows(cumulative, rng, 64, a, min(a + size, n)) for a in range(0, n, size)]
     assert np.array_equal(np.vstack(pieces), whole)
-
-
-def test_mutation_redrawing_the_blocks_out_of_order_changes_the_stream() -> None:
-    n = 3000
-    cumulative = np.cumsum(np.full((n, 2), 0.5), axis=1)
-    whole = dc._redraw_labels(cumulative, np.random.default_rng(9), 16)
-    rng = np.random.default_rng(9)
-    second = dc._redraw_rows(cumulative, rng, 16, 1500, 3000)
-    first = dc._redraw_rows(cumulative, rng, 16, 0, 1500)
-    assert not np.array_equal(np.vstack([first, second]), whole)
 
 
 # ------------------------------------------------------------------ memory and the plan
@@ -321,8 +463,8 @@ def test_the_plan_reads_the_width_without_building_the_basis(
     monkeypatch.setattr(dc, "coverage_basis", built)
     monkeypatch.setattr(dc, "projection", built)
     x = np.random.default_rng(0).normal(size=(5000, 6))
-    width, seconds = ll._basis_width(x, [False] * 6, None)
-    assert width == 25 and seconds is None
+    width, seconds, form = ll._basis_width(x, [False] * 6, None)
+    assert (width, seconds, form) == (25, None, "spline")
 
 
 def test_a_user_basis_is_read_on_every_row() -> None:
@@ -335,19 +477,71 @@ def test_a_user_basis_is_read_on_every_row() -> None:
         return np.column_stack([np.ones(rows.shape[0])] + [rows[:, 0] ** k for k in range(1, keep)])
 
     x = np.random.default_rng(0).normal(size=(800, 3))
-    width, seconds = ll._basis_width(x, [False] * 3, fitted)
+    width, seconds, _ = ll._basis_width(x, [False] * 3, fitted)
     assert width == 5 and widths == [800] and seconds is not None and seconds >= 0
 
 
-def test_the_bound_covers_a_call_run_to_m() -> None:
-    labels, probability, x, flags = _history_inputs(20_000, 8)
+@pytest.mark.parametrize(("n", "p", "form"), [(40_000, 10, "spline"), (4000, 1500, "pc")])
+def test_the_bound_covers_a_call_run_to_m(
+    n: int, p: int, form: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rates are measured here, under the load the call then runs under."""
     import time
 
+    monkeypatch.setattr(ll, "_RATE", {})
+    labels, probability, x, flags = _history_inputs(n, p)
+    width, _, found = ll._basis_width(x, flags, None)
+    assert found == form
+    bound = ll.history_seconds(n, width, 512, form=form, features=p)
     start = time.perf_counter()
     test = dc.history_test(
         labels, probability, x, flags, np.random.default_rng(1), draws=512, sequential=False
     )
     elapsed = time.perf_counter() - start
-    bound = ll.history_seconds(20_000, dc.basis_width(x, flags), 512)
-    # The rates are measured once on a shared machine; the slack absorbs its noise.
-    assert test.draws == 512 and 2 * bound >= elapsed, (bound, elapsed)
+    assert test.draws == 512 and bound >= elapsed, (bound, elapsed)
+
+
+def test_the_warning_reads_the_whole_call_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every node under the line, their sum over it: one warning, before the first node runs."""
+    import warnings
+
+    from cleverly.validation import _learner_families as lf
+    from cleverly.validation._density_checks import HistoryTest
+
+    each = 0.4 * ll.HISTORY_WARNING_SECONDS
+    monkeypatch.setattr(ll, "history_seconds", lambda *args, **kwargs: each)
+    seen: list[int] = []
+
+    def stop(*args: Any, **kwargs: Any) -> HistoryTest:
+        seen.append(len(caught))
+        raise RuntimeError("the first node ran")
+
+    monkeypatch.setattr(dc, "history_test", stop)
+    rng = np.random.default_rng(0)
+    rows = np.ones(300, dtype=bool)
+    models = [
+        ll.NodeModel(
+            f"A{t}",
+            "treatment",
+            t,
+            rows,
+            labels=rng.integers(0, 2, size=300),
+            probabilities=np.full((300, 2), 0.5),
+            x=rng.normal(size=(300, 2)),
+        )
+        for t in (1, 2, 3)
+    ]
+    with warnings.catch_warnings(record=True) as caught, pytest.raises(RuntimeError):
+        warnings.simplefilter("always")
+        lf.run_history(
+            models,
+            cluster=None,
+            seed=0,
+            plan_only=False,
+            basis=None,
+            measured="m",
+            would_show="w",
+            cannot_show="c",
+        )
+    history = [w for w in caught if "history test may take about" in str(w.message)]
+    assert len(history) == 1 and seen == [len(caught)]

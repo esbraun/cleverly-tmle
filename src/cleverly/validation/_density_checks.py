@@ -83,6 +83,7 @@ __all__ = [
     "SequentialPvalue",
     "balance_columns",
     "balance_test",
+    "basis_form",
     "basis_width",
     "block_bounds",
     "coverage_basis",
@@ -288,8 +289,27 @@ def basis_width(x: Any, indicator: Sequence[bool]) -> int:
     int
         ``c``, an upper bound of the kept columns.
     """
+    return basis_form(x, indicator)[0]
+
+
+def basis_form(x: Any, indicator: Sequence[bool]) -> tuple[int, str]:
+    """:func:`basis_width` and the form :func:`coverage_basis` takes at ``x``.
+
+    Parameters
+    ----------
+    x : array_like
+        ``(n, p)`` the regressor set.
+    indicator : sequence of bool
+        ``p`` flags, true for a binary or one-hot column.
+
+    Returns
+    -------
+    tuple of (int, str)
+        ``c`` and ``"spline"``, ``"linear"`` or ``"pc"``.
+    """
     matrix, flags = _flags(x, indicator)
-    return _basis_form(matrix, flags)[2]
+    _, _, columns, kind = _basis_form(matrix, flags)
+    return columns, kind
 
 
 def coverage_basis(x: Any, indicator: Sequence[bool]) -> _Basis:
@@ -478,8 +498,11 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
     """
     bounds = block_bounds(rows, columns)
     q = np.empty((rows, min(rows, columns)))
-    factors: list[np.ndarray] = []
-    for start, stop in bounds:
+    heights = [min(stop - start, columns) for start, stop in bounds]
+    # Each block's triangular factor goes straight into one stacked array: no list of copies.
+    stacked = np.empty((sum(heights), columns))
+    at = 0
+    for (start, stop), height in zip(bounds, heights, strict=True):
         block = np.asarray(build(start, stop), dtype=float)
         if block.ndim == 1:
             block = block.reshape(-1, 1)
@@ -490,20 +513,24 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
         if stop > start:
             factor, upper = np.linalg.qr(block)
             q[start:stop] = factor
-            factors.append(upper)
+            stacked[at : at + height] = upper
+            at += height
         del block
-    if not factors:
+    if at == 0:
         return Projection(q, bounds, (np.zeros((0, 0)),), np.zeros(0), np.zeros((0, columns)))
-    if len(factors) == 1:
-        upper = factors[0]
-        merge = [np.eye(upper.shape[0])]
+    offsets = np.cumsum([0, *heights])
+    if len(bounds) == 1:
+        upper = stacked
+        merge = [np.eye(heights[0])]
     else:
-        stacked, upper = np.linalg.qr(np.vstack(factors))
-        merge = [stacked[i * columns : (i + 1) * columns] for i in range(len(factors))]
+        factor, upper = np.linalg.qr(stacked)
+        del stacked
+        merge = [factor[offsets[i] : offsets[i + 1]] for i in range(len(bounds))]
     u, s, vt = np.linalg.svd(upper, full_matrices=False)
     keep = s > s.max() * max(rows, columns) * np.finfo(float).eps if s.size else s > 0
     u_keep = u[:, keep]
     weights = tuple(part @ u_keep for part in merge)
+    del merge
     return Projection(q, bounds, weights, s[keep], vt[keep])
 
 

@@ -166,7 +166,7 @@ def run_history(
         assert model.x is not None and model.probabilities is not None
         x = model.x[model.rows]
         flags = _indicator_flags(x) if x.size else []
-        width, basis_seconds = _basis_width(x, flags, basis)
+        width, basis_seconds, form = _basis_width(x, flags, basis)
         sizes[model.name] = int(model.rows.sum())
         widths[model.name] = width
         estimates[model.name] = history_seconds(
@@ -175,6 +175,8 @@ def run_history(
             draws,
             model.probabilities.shape[1] - 1,
             basis_seconds=basis_seconds,
+            form=form,
+            features=int(x.shape[1]) if x.ndim == 2 else 1,
         )
     total = float(sum(estimates.values()))
     per = "node" if unit == "node" else unit
@@ -183,6 +185,11 @@ def run_history(
         f"per {per}, "
         + (f"{len(testable)} node models)." if unit == "node" else f"{len(testable)} {unit}s).")
     )
+    if callable(basis):
+        estimate_line += (
+            " The callable history_basis was called on each node's rows to read its width; the "
+            "test calls it again, so each node builds it twice."
+        )
     if plan_only:
         per_node = "; ".join(
             f"{name}: n_t = {sizes[name]}, dim(B) at most {widths[name]}, at most {draws} "
