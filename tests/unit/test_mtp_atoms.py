@@ -477,7 +477,8 @@ def _observed_indicator(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def point_block(self: Any, codes: Any) -> Any:
         block = point(self, codes)
-        if self.dose_atoms:
+        # A design of every row; the memory check's one-row width probe is left alone.
+        if self.dose_atoms and block.shape[0] == self.n:
             block[:, 1:] = point(self, self.treatment)[:, 1:]
         return block
 

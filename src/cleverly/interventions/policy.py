@@ -164,6 +164,7 @@ __all__ = [
     "TunedMap",
     "TunedSlot",
     "check_policy_support",
+    "classifier_step_counts",
     "component_source",
     "declares_fitted",
     "refuse_policy_declarations",
@@ -1715,6 +1716,46 @@ def _policy_steps(
         return np.column_stack(columns).astype(float)
 
     return steps
+
+
+def classifier_step_counts(policies: Sequence[object], data: CausalData) -> tuple[int, ...]:
+    """The step columns each branch's classifier stacks, read without evaluating a policy.
+
+    :meth:`PolicySet.evaluate_by_classifier` fits one classifier per branch, and each reads
+    :func:`_policy_steps` of that branch alone: one column per smooth and per identity piece
+    of its lowered map, none for a branch with no density ratio.  The count bounds the
+    columns a fold retains, and the point memory guard reads it
+    (:func:`~cleverly.learners.density_ratio.classifier_fit_memory`).
+
+    Parameters
+    ----------
+    policies : sequence of policy
+        The declared policies, every one resolved (no tuned value and no fitted policy).
+    data : CausalData
+        The prepared data of a continuous treatment.
+
+    Returns
+    -------
+    tuple of int
+        One count per branch, in the order the classifiers are fitted; a declaration that is
+        not a policy counts as one branch with no steps, and its own refusal comes from the fit.
+    """
+    frame = lazy_frame(lambda: _covariate_frame(data))
+    counts = []
+    for policy in policies:
+        try:
+            branches = policy_branches(policy)
+        except (DataError, CapabilityError):
+            # Not a policy the classifier route takes; the fit refuses it, not this count.
+            counts.append(0)
+            continue
+        for _, branch in branches:
+            if not branch.continuous:
+                counts.append(0)
+                continue
+            lowered = branch.lowered(frame, data.n)
+            counts.append(len(lowered.smooth) + len(lowered.identity))
+    return tuple(counts)
 
 
 def _constant(value: float, n: int) -> Callable[[FloatArray], FloatArray]:

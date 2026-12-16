@@ -100,6 +100,7 @@ __all__ = [
     "PredictionMemory",
     "bin_edges",
     "bin_occupancy",
+    "density_fit_memory",
     "fit_conditional_density",
     "isolated_dose_clusters",
     "preflight_conditional_densities",
@@ -241,6 +242,11 @@ def _refuse_unaffordable(
     ``designs`` is the bytes the counterfactual predictions of a vector node hold beside the
     table (:class:`PredictionMemory`), which no bin count changes.  When they alone exceed
     half the memory, the refusal names the ways to shrink them.
+
+    A point ``TMLE`` fit also counts its density's tables in its own memory check
+    (:func:`density_fit_memory`, :mod:`cleverly.estimators._memory`), which reads
+    ``max_memory_bytes`` and refuses before any learner.  This check stays: it covers every
+    density fit, nested and refit ones included, against the memory available now.
     """
     free = available_memory()
     table = records * columns * 8
@@ -1754,6 +1760,85 @@ def _table_size(
     sparse = _sparse_route(learner, records, n_covariates, grid.n_hazards)
     columns = _record_columns(n_covariates, grid.n_hazards, index_only, sparse)
     return records, columns, int(fitted_bins.size)
+
+
+def density_fit_memory(
+    learner: Learner,
+    treatment: FloatArray,
+    draws: Sequence[Folds],
+    n_covariates: int,
+    *,
+    n_bins: int | None = None,
+    mask: BoolArray | None = None,
+    clustered: bool = False,
+    name: str | None = None,
+) -> tuple[int, int, int]:
+    """What a binned density fit holds, for the point memory guard (X142 part 3).
+
+    Reads the grid :func:`fit_conditional_density` reads, from the observed doses only: it
+    draws no random number, fits no learner and warns of nothing.
+
+    - ``mechanism``: the largest fold fit over every draw, on that fold's training rows
+      with ``mask`` applied as the fit applies it: the hazard table (the CSR build on the
+      sparse route), the record vectors the fit holds beside it (target, source, weight and
+      units, and groups with clusters), the covariate gather the table is filled from, and
+      one fill block's covariates.
+    - ``reading``: the knot reading of :meth:`ConditionalDensity.integrated`, which runs once
+      after the fold loop over every row: about 30 block-sized temporaries of at most
+      ``_BLOCK_ENTRIES`` entries.
+    - ``kept``: what one draw's density keeps through the later phases: its bin probabilities
+      and the reading's knot values, secants and links, ``3 n B`` doubles.
+
+    Parameters
+    ----------
+    learner : Learner
+        The resolved treatment learner.
+    treatment : ndarray
+        ``(n,)`` observed dose.
+    draws : sequence of Folds
+        Every outer draw's split.
+    n_covariates : int
+        The columns of the design the density conditions on.
+    n_bins : int or None
+        The core bin count, as the fit takes it.
+    mask : ndarray or None
+        The rows that hold a dose.
+    clustered : bool
+        Whether the fit carries cluster codes, one more record vector.
+    name : str or None
+        The dose's name, for the grid's refusals.
+
+    Returns
+    -------
+    tuple of int
+        ``(mechanism, reading, kept)`` in bytes.
+    """
+    a = np.asarray(treatment, dtype=float).reshape(-1)
+    grid = _grid(a, mask, n_bins, None, name)
+    index_only = _index_only(learner)
+    total = grid.n_total
+    per_record = 4 + int(clustered)
+    mechanism = 0
+    for folds in draws:
+        splits = [np.arange(a.size, dtype=np.int64)] if folds.is_single else [t for t, _ in folds]
+        for rows in splits:
+            if mask is not None:
+                rows = rows[mask[rows]]
+            records = int(np.sum(np.minimum(grid.bins[rows], grid.n_hazards - 1) + 1))
+            sparse = _sparse_route(learner, records, n_covariates, grid.n_hazards)
+            columns = _record_columns(n_covariates, grid.n_hazards, index_only, sparse)
+            width = 1 if index_only else grid.n_hazards
+            block = n_covariates * min(records, _fill_records(n_covariates, width))
+            fit = 8 * (
+                records * columns
+                + per_record * records
+                + rows.size * n_covariates
+                + (0 if sparse else block)
+            )
+            mechanism = max(mechanism, fit)
+    reading = 30 * 8 * min(a.size * total, _BLOCK_ENTRIES)
+    kept = 3 * 8 * a.size * total
+    return mechanism, reading, kept
 
 
 def _concurrent_folds(folds: Folds, n_jobs: int) -> int:

@@ -338,7 +338,9 @@ from ..interventions.learned import (
 )
 from ..interventions.policy import (
     JointPolicy,
+    classifier_step_counts,
     declares_fitted,
+    policy_branches,
     preflight_discrete_policies,
     preflight_point_policies,
     preflight_vector_policies,
@@ -422,6 +424,7 @@ from ._nuisance import (
     classifier_branches,
     fit_nuisances,
     plan_nuisances,
+    screened_learner,
 )
 from ._option_support import point_option_conditions
 from ._strata import (
@@ -1581,16 +1584,19 @@ class TMLE:
         when the fit starts.  The outer fit predicts the peak of the arrays it holds (the
         training copies of the covariates, a whole missingness or intermediate design, the
         kept vectors, the simultaneous band, the bootstrap replicates and refits, the worker
-        processes of ``n_jobs``, and a continuous-dose MSM's quadrature arrays) after the
-        folds are drawn, and refuses a fit predicted above the budget with
+        processes of ``n_jobs``, a continuous dose's density table or density-ratio stack and
+        what its draws keep, and a continuous-dose MSM's quadrature arrays) after the folds
+        are drawn, and refuses a fit predicted above the budget with
         :class:`~cleverly.estimators._memory.PointMemoryError` before any learner.  A
-        learner's own working memory is not counted.  :meth:`planned_fits` shows the
-        prediction and never refuses.  A vector treatment, a continuous treatment (other
-        than a continuous-dose MSM with no policy), ``learned_rule=`` and a sampling design
-        refuse a value and run no check, since the model does not count their density
-        tables, density-ratio stacks or per-fold copies; so do ``CTMLE``, ``DRTMLE``,
+        learner's own working memory, its copies of a table or stack included, is not
+        counted.  :meth:`planned_fits` shows the prediction and never refuses.  A vector
+        treatment, a continuous treatment with a tuned or fitted policy, or with
+        ``dose_atoms`` on the density route, ``learned_rule=`` and a sampling design refuse a
+        value and run no check, since the model does not count their per-component tables,
+        tuner fits, atom models or per-fold copies; so do ``CTMLE``, ``DRTMLE``,
         ``RieszTMLE`` and ``AdaptiveIPTW``.  The binned density of a continuous treatment
-        keeps its own check, which reads the memory available now and not this budget.
+        also keeps its own check, which covers nested and refit density fits and reads the
+        memory available now, not this budget.
 
     Notes
     -----
@@ -3921,6 +3927,12 @@ class TMLE:
         """The resolved ``ratio``; a fit reads it only after :meth:`_resolved`."""
         return "density" if self.ratio is None else str(self.ratio)
 
+    def _resolved_route(self, data: CausalData) -> str:
+        """The route this fit reads on ``data``: a default ``ratio=None`` read as it resolves."""
+        if self.ratio is not None or not self.policies:
+            return self._route
+        return str(self.ratio_route(data).route)
+
     def _configured_for_refit(self, data: CausalData) -> TMLE:
         """The estimator a refit on ``data`` runs, which is this one.
 
@@ -5391,13 +5403,14 @@ class TMLE:
 
         The model of :mod:`cleverly.estimators._memory` counts the training gathers, the held
         mechanism designs, the kept vectors, the band, the replicates and the refits of a
-        scalar treatment.  A vector treatment's component blocks and its classifier ratio's
-        stacked design are not in the model, a continuous treatment fits a density table or a
-        stacked density-ratio classifier, a learned rule copies the data per fold, and a
-        sampling design fits through passes of its own, so none of them is checked, and an
-        explicit budget is refused.  A continuous-dose MSM with no policy
-        (:meth:`_continuous_msm_only`) stays checked: its quadrature arrays dominate, and the
-        model counts them.
+        scalar treatment, and on a continuous dose the density's hazard table or the
+        classifier ratio's stacked design (X142 part 3).  Five fits are not modelled, so an
+        explicit budget is refused there: a vector treatment (its component blocks and
+        retained evaluations), a continuous dose whose policies are data-dependent (a tuned
+        value or a :class:`~cleverly.interventions.FittedPolicy`, whose fits run per fold
+        after this check), a dose with declared atoms on the density route (its atom model),
+        a learned rule, which copies the data per fold, and a sampling design, which fits
+        through passes of its own.
 
         Parameters
         ----------
@@ -5414,13 +5427,19 @@ class TMLE:
             return type(self).__name__
         if data.is_vector_treatment:
             return "A TMLE fit of a vector treatment"
-        if data.is_continuous_treatment and not self._continuous_msm_only():
-            # The conditional density's hazard table and the classifier density ratio's
-            # stacked training copies dominate such a fit and are not modelled.  A tuned-cap
-            # policy, whose tuner fits during the preflight, exists only here and on a vector.
+        if data.is_continuous_treatment and declares_data_dependent(self.policies):
+            # Tuned values and fitted policies resolve per fold in ``_fit_nuisances``, after
+            # this check; their fits and per-fold maps are not modelled.  The declaration
+            # alone decides, so the check fits no tuner and calls no policy's fit.
+            return "A TMLE fit of a continuous treatment with a tuned or fitted policy"
+        if (
+            data.is_continuous_treatment
+            and data.dose_atoms
+            and self._resolved_route(data) == "density"
+        ):
             return (
-                "A TMLE fit of a continuous treatment (its density table and density-ratio "
-                "stacks are not modelled)"
+                "A TMLE fit of a continuous treatment with declared atoms on the density "
+                "route (its atom model is not modelled)"
             )
         if self.learned_rule is not None:
             return "A TMLE fit with learned_rule="
@@ -5517,6 +5536,9 @@ class TMLE:
                 self.simultaneous is None and len(draws) > 1 and self.effect_modification is None
             )
         )
+        mechanism, reading, kept_density, kept_ratio = self._mechanism_memory(
+            data, estimands, [folds for folds, _ in draws], draws[0][1]
+        )
         counts = point_memory.PointCounts(
             n=int(data.n),
             width=width,
@@ -5539,8 +5561,69 @@ class TMLE:
             msm=msm,
             msm_copies=(len(draws) + (min(jobs, bootstrap) if bootstrap else 0)) if msm else 0,
             warm=point_memory.warm_workers(),
+            mechanism=mechanism,
+            reading=reading,
+            kept_density=kept_density,
+            kept_ratio=kept_ratio,
         )
         return point_memory.predict(counts)
+
+    def _mechanism_memory(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        draws: Sequence[Folds],
+        seed: int | None,
+    ) -> tuple[int, int, int, int]:
+        """A continuous dose's mechanism terms of the memory model, or zeros.
+
+        ``(mechanism, reading, kept_density, kept_ratio)`` as
+        :class:`~cleverly.estimators._memory.PointCounts` reads them: the classifier route's
+        ratio fits (:func:`~cleverly.learners.density_ratio.classifier_fit_memory`) when the
+        fit evaluates policies by classification, else the binned density's
+        (:func:`~cleverly.learners.density.density_fit_memory`), with the ``n x b x b`` ratios
+        a policy set keeps on either route.  On the classifier route a policy whose map reads
+        the covariates row by row builds the covariate frame here, one transient design.  A
+        fit that reads no treatment mechanism (the natural course, or the observed law alone)
+        has none.  Reads the grid and the folds; fits nothing and draws no random number.
+        """
+        from ..learners.density import density_fit_memory
+        from ..learners.density_ratio import classifier_fit_memory
+
+        if not data.is_continuous_treatment or data.is_vector_treatment:
+            return 0, 0, 0, 0
+        if not self._plan_flags(data, estimands).get("fit_treatment", True):
+            return 0, 0, 0, 0
+        learner = screened_learner(
+            cast("Learner", self._plan_learners(data, seed)["treatment_learner"]),
+            data,
+            self.screen_treatment,
+            self.min_retain,
+        )
+        p = int(data.mechanism_covariates.shape[1])
+        if self.policies and self._resolved_route(data) == "classifier":
+            steps = classifier_step_counts(self.policies, data)
+            mechanism, kept_ratio = classifier_fit_memory(
+                learner, int(data.n), p, draws, steps, atoms=len(data.dose_atoms)
+            )
+            return mechanism, 0, 0, kept_ratio
+        # The density route's policy set keeps the ratios at every branch too (``ratio_at``).
+        branches = 0
+        for policy in self.policies:
+            try:
+                branches += len(policy_branches(policy))
+            except (DataError, CapabilityError):
+                branches += 1  # not a policy; the fit refuses it, not this count
+        mechanism, reading, kept = density_fit_memory(
+            learner,
+            np.asarray(data.treatment, dtype=float),
+            draws,
+            p,
+            n_bins=self.density_bins,
+            clustered=data.cluster is not None,
+            name=data.treatment_name,
+        )
+        return mechanism, reading, kept, 8 * int(data.n) * branches * branches
 
     def _check_point_memory(
         self,
