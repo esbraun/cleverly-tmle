@@ -251,13 +251,15 @@ _GATHER_BYTES = 8 << 20
 
 
 class RowDesign:
-    """A counterfactual design matrix that is built for the rows asked, not held whole.
+    """A counterfactual or observed design matrix, built for the rows asked, not held whole.
 
-    :meth:`CausalData.counterfactual_rows` makes one.  It holds the treatment block the
-    counterfactual value sets, a reference to the covariates and the intermediate level, so
-    a cross-fitted prediction builds one fold's rows at a time instead of every key keeping
-    an ``(n, width)`` copy of the covariates for the whole fit.  Every block is row-wise, so
-    :meth:`rows` returns, byte for byte, ``CausalData.counterfactual_design(...)[index]``.
+    :meth:`CausalData.counterfactual_rows` and :meth:`CausalData.observed_rows` make one.  It
+    holds the treatment block (a vector treatment's component block), a reference to the
+    covariates and the intermediate level, so a cross-fitted prediction builds one fold's rows
+    at a time instead of every key keeping an ``(n, width)`` copy of the covariates for the
+    whole fit.  Every block is row-wise, so
+    :meth:`rows` returns, byte for byte, ``CausalData.counterfactual_design(...)[index]``
+    (``CausalData.treatment_design(...)[index]`` for an observed design).
 
     Parameters
     ----------
@@ -1773,15 +1775,15 @@ class CausalData:
         treatment_value: float | FloatArray,
         *,
         intermediate_value: float | None = None,
-    ) -> RowDesign | FloatArray:
+    ) -> RowDesign:
         """:meth:`counterfactual_design`, built for the rows a prediction asks for.
 
         The same validation runs here and now, at the call site that used to build the full
         design, so a bad value is refused at the same point.  What comes back holds the
         treatment block and a reference to the covariates rather than a copy, and
         :meth:`RowDesign.rows` returns exactly the rows of :meth:`counterfactual_design`,
-        with the same memory order.  A vector treatment gets the full design itself: its
-        component block is checked against the whole sample, and its fits are small.
+        with the same memory order.  A vector treatment's block is its component block,
+        validated here as :meth:`counterfactual_design` validates it.
 
         Parameters
         ----------
@@ -1792,14 +1794,12 @@ class CausalData:
 
         Returns
         -------
-        RowDesign or ndarray
-            The design, built on demand; the full design for a vector treatment.
+        RowDesign
+            The design, built on demand.
         """
-        if self.treatment_kind == "vector":
-            return self.counterfactual_design(
-                treatment_value, intermediate_value=intermediate_value
-            )
-        if np.asarray(treatment_value).size == 1:
+        # A vector takes the per-row branch even for a single value, so that
+        # ``component_design`` refuses it as ``counterfactual_design`` does.
+        if np.asarray(treatment_value).size == 1 and self.treatment_kind != "vector":
             # One value for everybody: every row of the treatment block is the same row, so
             # the block is that row broadcast to n rows, read-only, rather than n copies of
             # it.  A dose-response fit asks for thousands of such designs.  The checks and the
@@ -1816,7 +1816,7 @@ class CausalData:
 
     def observed_rows(
         self, *, include_intermediate: bool = False, missing_as: float | None = None
-    ) -> RowDesign | FloatArray:
+    ) -> RowDesign:
         """:meth:`treatment_design`, built for the rows a fit or a prediction asks for.
 
         The same validation runs here and now.  What comes back holds the treatment block
@@ -1826,7 +1826,7 @@ class CausalData:
         regression then builds each fold's training rows from the blocks, so the fit never
         holds the whole observed design, and a worker process is sent the covariates once
         rather than inside both the observed and the counterfactual designs.  A vector
-        treatment gets the full design itself, as :meth:`counterfactual_rows` does.
+        treatment's block is its observed component block.
 
         Parameters
         ----------
@@ -1837,23 +1837,25 @@ class CausalData:
 
         Returns
         -------
-        RowDesign or ndarray
-            The design, built on demand; the full design for a vector treatment.
+        RowDesign
+            The design, built on demand.
         """
         if self.treatment_kind == "vector":
-            return self.treatment_design(
-                include_intermediate=include_intermediate, missing_as=missing_as
-            )
-        codes = self.treatment
-        if missing_as is not None:
-            self.arm_label(float(missing_as))  # validates the code against the support
-            codes = np.where(np.isfinite(codes), codes, float(missing_as))
+            if missing_as is not None:
+                self._refuse_vector("treatment_design(missing_as=...)")
+            block = self.component_design()
+        else:
+            codes = self.treatment
+            if missing_as is not None:
+                self.arm_label(float(missing_as))  # validates the code against the support
+                codes = np.where(np.isfinite(codes), codes, float(missing_as))
+            block = self.treatment_block(codes)
         level: FloatArray | None = None
         if include_intermediate:
             if self.intermediate is None:
                 raise DataError("no intermediate variable was supplied")
             level = self.intermediate
-        return RowDesign(self.treatment_block(codes), self.covariates, level)
+        return RowDesign(block, self.covariates, level)
 
     def missingness_design(self) -> FloatArray:
         """``[A, W]`` -- the conditioning set for ``P(Delta = 1 | A, W)``.
