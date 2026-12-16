@@ -5608,7 +5608,12 @@ class TMLE:
             )
             return mechanism, 0, 0, kept_ratio
         # The density route's policy set keeps the ratios at every branch too (``ratio_at``).
-        branches = sum(len(policy_branches(policy)) for policy in self.policies)
+        branches = 0
+        for policy in self.policies:
+            try:
+                branches += len(policy_branches(policy))
+            except (DataError, CapabilityError):
+                branches += 1  # not a policy; the fit refuses it, not this count
         mechanism, reading, kept = density_fit_memory(
             learner,
             np.asarray(data.treatment, dtype=float),

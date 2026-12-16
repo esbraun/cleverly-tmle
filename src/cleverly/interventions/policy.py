@@ -1737,12 +1737,19 @@ def classifier_step_counts(policies: Sequence[object], data: CausalData) -> tupl
     Returns
     -------
     tuple of int
-        One count per branch, in the order the classifiers are fitted.
+        One count per branch, in the order the classifiers are fitted; a declaration that is
+        not a policy counts as one branch with no steps, and its own refusal comes from the fit.
     """
     frame = lazy_frame(lambda: _covariate_frame(data))
     counts = []
     for policy in policies:
-        for _, branch in policy_branches(policy):
+        try:
+            branches = policy_branches(policy)
+        except (DataError, CapabilityError):
+            # Not a policy the classifier route takes; the fit refuses it, not this count.
+            counts.append(0)
+            continue
+        for _, branch in branches:
             if not branch.continuous:
                 counts.append(0)
                 continue
