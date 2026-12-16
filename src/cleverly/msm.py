@@ -726,16 +726,18 @@ class MSM:
     design : callable
         ``(arm_label, covariate_frame) -> (n, p)`` for a point treatment, and
         ``(regimen_label, horizon, baseline_frame) -> (n, p)`` for a longitudinal regimen
-        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.  On
-        pandas the covariate frame is a view of the covariates: on pandas 3 a write to it
-        copies first, and below pandas 3 a write to existing values raises.
+        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.  For
+        a point treatment on pandas, the covariate frame is a view of the covariates: on
+        pandas 3 a write to it copies first, and below pandas 3 a write to existing values
+        raises.
     terms : tuple of str
         One name per design column, used verbatim in the reported parameter names:
         ``msm[a:W1]``.
     weights : callable or None
         ``h(a, V)``, as ``(arm_label, covariate_frame) -> (n,)``.  ``None`` means uniform,
         which weights every arm and every unit equally.  It must be a **known** function,
-        and ``weights_kind`` declares that it is.
+        and ``weights_kind`` declares that it is.  It reads the same covariate frame as
+        ``design``.
     link : {"identity", "log", "logit"}
         ``"identity"``, ``"log"`` or ``"logit"``.  The link also chooses the projection's
         loss: least squares for the identity, the quasi-Poisson loss for the log and the

@@ -23,6 +23,15 @@ PANDAS_3 = int(pd.__version__.split(".")[0]) >= 3
 def _data(order: str) -> CausalData:
     rng = np.random.default_rng(3)
     n = 60
+    if order == "arrays":
+        # Numpy input has no backend of its own; its frames are pandas when pandas is installed.
+        w = rng.normal(size=(n, 3))
+        return CausalData.from_arrays(
+            outcome=rng.normal(size=n),
+            treatment=rng.integers(0, 2, size=n),
+            covariates=w,
+            covariate_names=["W0", "W1", "W2"],
+        )
     frame = pd.DataFrame(
         {
             "W0": rng.normal(size=n),
@@ -46,7 +55,7 @@ def _copied(data: CausalData) -> Any:
     )
 
 
-@pytest.fixture(params=["F", "C"])
+@pytest.fixture(params=["F", "C", "arrays"])
 def data(request: pytest.FixtureRequest) -> CausalData:
     return _data(request.param)
 
@@ -100,8 +109,10 @@ def test_a_replaced_column_does_not_reach_the_next_call(data: CausalData) -> Non
 
 def test_callables_read_by_label_and_by_position(data: CausalData) -> None:
     n = data.n
+    # By label (a Series aligned on the frame's index, which must be a RangeIndex 0..n-1)
+    # and by position.
     support = Support(
-        lambda h: h["W0"].where(h.index >= 0) - 1.0,
+        lambda h: h["W0"] - pd.Series(1.0, index=pd.RangeIndex(len(h))),
         lambda h: h.iloc[:, 0] + 1.0,
     )
     lower, upper = support.bounds(lazy_frame(lambda: _covariate_frame(data)), n)
@@ -118,6 +129,9 @@ def test_a_rule_reads_the_view_and_may_write_to_its_frame() -> None:
         seen.append(np.shares_memory(h.to_numpy(), data.covariates))
         if PANDAS_3:
             h.loc[0, "W0"] = 5.0
+        else:
+            with pytest.raises(ValueError, match="read-only"):
+                h.loc[0, "W0"] = 5.0
         return (h["W2"] > 0).astype(int)
 
     Rule(rule, name="positive W2", rule_kind="known").density(data)
@@ -147,6 +161,7 @@ def test_each_msm_design_call_reads_its_own_view() -> None:
 
     def design(label: Any, h: Any) -> Any:
         frames.append(h)
+        assert np.shares_memory(h.to_numpy(), data.covariates)
         h["W0"] = 0.0
         return np.column_stack([np.ones(len(h)), np.full(len(h), float(label))])
 
@@ -157,3 +172,28 @@ def test_each_msm_design_call_reads_its_own_view() -> None:
     assert frames[0] is not frames[1]
     assert np.shares_memory(source().to_numpy(), data.covariates)
     assert source()["W0"].to_numpy().tobytes() == data.covariates[:, 0].tobytes()
+
+
+def test_the_declared_support_reads_the_view_through_the_fit_path() -> None:
+    # A witness through a converted production site: the declared support's bounds are read
+    # by ``declared_support_bounds``, which builds its frame with ``_covariate_frame``.
+    from cleverly.interventions.policy import declared_support_bounds
+
+    rng = np.random.default_rng(8)
+    n = 40
+    frame = pd.DataFrame(
+        {"W0": rng.normal(size=n), "A": rng.normal(size=n), "Y": rng.normal(size=n)}
+    )
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", covariates=["W0"], treatment_kind="continuous"
+    )
+    shared: list[bool] = []
+
+    def lower(h: Any) -> Any:
+        shared.append(np.shares_memory(h.to_numpy(), data.covariates))
+        return h["W0"] - 10.0
+
+    data = data.with_dose_declarations(treatment_support=Support(lower, 10.0))
+    bounds = declared_support_bounds(data)
+    assert bounds is not None
+    assert shared == [True]

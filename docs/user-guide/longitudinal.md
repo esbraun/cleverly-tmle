@@ -14,10 +14,7 @@ fit, and their pages have a section for fits over time.
 outcome processes. At treatment node `t`, a dynamic rule sees only history available by `t`.
 For the reported influence-curve inference, the rule must be fixed before the fit and rowwise. A
 callable may vectorize over the history frame, but it must not estimate a threshold from the
-sample or otherwise make one row's assignment depend on other rows. Each call gets its own frame,
-so a column the rule replaces or drops does not reach the next call; below pandas 3 an in-place
-write to existing values still reaches the shared frame, so don't write into the history. The
-rule needs a declaration,
+sample or otherwise make one row's assignment depend on other rows. The rule needs a declaration,
 which [Declare a dynamic rule](longitudinal-plans.md#declare-a-dynamic-rule) shows.
 
 ```python

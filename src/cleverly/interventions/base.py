@@ -204,7 +204,9 @@ def _covariate_frame(data: CausalData) -> Any:
     neither the data nor the frame another call reads; below pandas 3 a write to existing
     values raises numpy's read-only error.  Polars already shares the columns, immutably.
     """
-    if data.backend == "pandas":
+    from ..utils.frames import resolve_backend
+
+    if resolve_backend(data.backend) == "pandas":
         import pandas as pd
 
         view = data.covariates.view()
@@ -218,7 +220,7 @@ def _covariate_frame(data: CausalData) -> Any:
 def lazy_frame(build: Callable[[], Any]) -> Callable[[], Any]:
     """A zero-argument callable that builds the policy frame once, on first use.
 
-    Every call after the build returns the cached frame, or on pandas a shallow copy of it
+    Every call returns the cached frame, or on pandas a shallow copy of it
     (``copy(deep=False)``): the same data, no copy of it, but a column a callable replaces
     or drops does not reach the frame the next call returns.  A polars frame is immutable
     and is returned as cached.
@@ -443,9 +445,9 @@ class Stochastic:
     ``density_fn`` is handed the covariate frame and returns an ``(n, K)`` array whose
     columns are in :attr:`~cleverly.data.CausalData.arm_codes` order and whose rows sum
     to one, or a dataframe whose columns are exactly the treatment's levels, which is read
-    by label.  On pandas the frame is a view of the covariates, not a copy
-    (:func:`~cleverly.interventions.base._covariate_frame`): on pandas 3 a write to it copies
-    first, and below pandas 3 a write to existing values raises.
+    by label.  At a point treatment, on pandas the frame is a view of the covariates, not a
+    copy: on pandas 3 a write to it copies first, and below pandas 3 a write to existing
+    values raises.
 
     The same class is a node of a longitudinal plan, inside a
     :class:`~cleverly.longitudinal.DynamicRegimen`.  There the unit draws its arm at that

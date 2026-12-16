@@ -317,6 +317,11 @@ cut under the same band. To check a fit against a known answer, `price_rise(fact
 `cleverly.datasets` builds a rise that stops at the top of each band, `pricing_truth(factors=...)`
 gives its exact effect, and `PRICE_BANDS` holds the band.
 
+A policy's maps and bounds at a time point read one history frame that the fit builds once for
+that node. Each call gets its own frame, so a column a map replaces or drops does not reach the
+next call. On pandas 3 a write to existing values copies first; below pandas 3 it still reaches
+the shared frame, so do not write into it.
+
 ### What the studies cover
 
 The label (`supported` or `experimental`) checks the method, the number of time points, whether
