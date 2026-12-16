@@ -326,6 +326,12 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/validation/_learner_families.py",
+        "the trial effect's refit is priced on the fit's own rows only",
+    ): "trial-effect refit preview internal invariant (X179-F1): price_checks reports a "
+    "subsample ladder on an ATMLE fit as not priced before any preview, so the private "
+    "_planned_refit only ever sees the fit's own rows; any other data is a malformed call",
+    (
         "src/cleverly/estimators/targeting.py",
         "stacking a submodel that carries a fitting form is not supported",
     ): "stacked-submodel internal invariant (X158-F2): no reduction pairs with the "
