@@ -32,7 +32,7 @@ review (``review_before_primary``) unless ``--accept-review NOTE`` records the d
 shard), that their shards are ``1..k`` once each and done, and that the code, the tree, the
 library versions, the lock file and the tuning file they run on are the shards'; ``decide``
 also checks the shards' R against ``sizing.json``.  They copy every chunk into the checkpoint
-and read.  ``size`` writes the pilot's ``kept.csv.gz``, ``cells.csv`` (every arm, the repeated
+and read.  ``size`` writes the pilot's kept fits, ``cells.csv`` (every arm, the repeated
 arms' variants included), ``g2.json``, ``folds.csv``, ``refusals.csv``, ``failures.csv`` and
 ``sizing.json``; when the sizing rule names cells to extend, it draws them on the extension
 stream into ``extension/`` (only the named arms of the named units) and sizes again.
@@ -44,8 +44,8 @@ the conservative cells, the repair credit, the claim scope and the CPU hours).
 
 Layout (``--layout``).  ``slim``, the default, writes the chunks (the extension's, top-up's and
 confirmations' included) and ``reps.csv.gz`` under ``--checkpoint`` only, records their SHA-256
-in ``sizing.json`` and ``decision.json`` (``checkpoint``), and writes a slim ``kept.csv.gz`` to
-``--output``: the keys, the reading and the repeated fits' summaries, the descriptive variances
+in ``sizing.json`` and ``decision.json`` (``checkpoint``), and writes slim kept fits to
+``--output/kept/<arm>.csv.gz`` (one file per fitted arm, each well under 100 MB): the keys, the reading and the repeated fits' summaries, the descriptive variances
 at 10 significant digits.  ``--output`` then holds only what is committed.  ``full`` writes
 everything under ``--output``, the cell-floor study's practice.  Every gzip is written with a
 zero timestamp, so its bytes depend only on its rows.
@@ -207,6 +207,17 @@ def slim(kept: pd.DataFrame) -> pd.DataFrame:
         if name in out:
             out[name] = [f"{v:.10g}" if np.isfinite(v) else "" for v in out[name].astype(float)]
     return out
+
+
+def write_slim_kept(kept: pd.DataFrame, directory: Path) -> None:
+    """The slim kept fits (:func:`slim`), one ``<arm>.csv.gz`` per fitted arm, so that no
+    committed file nears the host's 100 MB limit (the primary's kept fits run to about 1.2
+    million rows)."""
+    directory.mkdir(parents=True, exist_ok=True)
+    if not len(kept):
+        return
+    for arm, group in slim(kept).groupby("arm", sort=True):
+        _write_gz(group, directory / f"{arm}.csv.gz")
 
 
 def _sha256(paths: Sequence[Path], root: Path) -> str:
@@ -594,7 +605,10 @@ def _write_readings(
     """The reps to the checkpoint, the kept fits (slim unless ``full``) and the readings."""
     directory.mkdir(parents=True, exist_ok=True)
     _write_gz(rows, store / "reps.csv.gz")
-    _write_gz(kept if layout == "full" else slim(kept), directory / "kept.csv.gz")
+    if layout == "full":
+        _write_gz(kept, directory / "kept.csv.gz")
+    else:
+        write_slim_kept(kept, directory / "kept")
     cells.to_csv(directory / name, index=False, float_format="%.17g")
     if len(rows):
         floor_run.refusals(rows).to_csv(directory / "refusals.csv", index=False,

@@ -775,13 +775,16 @@ def test_decide_on_fabricated_chunks(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert decision["claim_scope"] == study.CLAIM_SCOPE
     assert decision["repair_credit"] in ("aggregation", "spread_term", "undetermined")
     # The slim layout: chunks and reps only in the checkpoint, their hashes in decision.json,
-    # and a slim kept.csv.gz in the output.
+    # and slim kept fits, one file per arm, in the output.
     out, ckpt = tmp_path / "primary", tmp_path / "ckpt"
     assert not (out / "chunks").exists() and not (out / "reps.csv.gz").exists()
     assert (ckpt / "reps.csv.gz").exists() and len(list((ckpt / "chunks").iterdir())) == 4 * 60
     record = run.checkpoint_record(ckpt, "slim")
     assert decision["checkpoint"] == record and record["chunks"] == 4 * 60
-    kept = pd.read_csv(out / "kept.csv.gz")
+    assert not (out / "kept.csv.gz").exists()
+    files = sorted((out / "kept").glob("*.csv.gz"))
+    assert [f.name.removesuffix(".csv.gz") for f in files] == sorted(study.primary_arms(500))
+    kept = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
     assert {"message", "error", "truth", "c", "seconds"}.isdisjoint(kept.columns)
     assert {"stream", "draw", "arm", "estimate", "ci_lower", "covered", "median_s2"} <= set(
         kept.columns
