@@ -137,7 +137,7 @@ from .exceptions import (
     Refusal,
     RefusalReason,
 )
-from .interventions.base import _as_array, _covariate_frame
+from .interventions.base import _as_array, _covariate_frame, lazy_frame
 
 __all__ = [
     "LINKS",
@@ -1300,7 +1300,8 @@ class MSMSet:
             if isinstance(function, _DataBoundArmFunction):
                 function.check_data(data)
         _check_support(link_for(str(msm.link)), data)
-        frame = _covariate_frame(data)
+        # Each design and weights call reads its own shallow frame (lazy_frame).
+        frame = lazy_frame(lambda: _covariate_frame(data))
         if data.is_continuous_treatment:
             if not msm.doses:
                 raise DataError(
@@ -1909,12 +1910,12 @@ def _newton_step(jacobian: FloatArray, u: FloatArray) -> FloatArray:
         return np.asarray(np.linalg.lstsq(jacobian, u, rcond=None)[0], dtype=float)
 
 
-def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
+def _arm_design(msm: MSM, label: Any, frame: Callable[[], Any], n: int) -> FloatArray:
     from .learners._keeping import inside_learner
 
     # A working model's own fits are part of its declaration: they keep nothing.
     with inside_learner():
-        returned = msm.design(label, frame)
+        returned = msm.design(label, frame())
     values = np.asarray(_as_array(returned), dtype=float)
     if values.ndim == 1:
         values = values.reshape(-1, 1)
@@ -1927,13 +1928,13 @@ def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
     return values
 
 
-def _arm_weights(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
+def _arm_weights(msm: MSM, label: Any, frame: Callable[[], Any], n: int) -> FloatArray:
     if msm.weights is None:
         return np.ones(n)
     from .learners._keeping import inside_learner
 
     with inside_learner():
-        returned = msm.weights(label, frame)
+        returned = msm.weights(label, frame())
     values = np.asarray(_as_array(returned), dtype=float).reshape(-1)
     if values.shape != (n,):
         raise DataError(

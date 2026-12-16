@@ -3548,6 +3548,7 @@ def classifier_branches(data: CausalData, policies: Sequence[object]) -> int:
     int
         The number of policy branches.
     """
+    from ..interventions.base import _covariate_frame
     from ..interventions.policy import (
         _point_discrete_assignments,
         _vector_setup,
@@ -3559,11 +3560,7 @@ def classifier_branches(data: CausalData, policies: Sequence[object]) -> int:
         return len(_vector_setup(tuple(policies), data).owners)
     if data.is_continuous_treatment:
         return sum(len(policy_branches(policy)) for policy in policies)
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     levels = tuple(data.arm_label(code) for code in data.arm_codes)
     everyone = np.ones(data.n, dtype=bool)
     where = f"treatment {data.treatment_name!r}"

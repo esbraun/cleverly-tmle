@@ -130,6 +130,7 @@ from ..exceptions import (
 from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..learners.density import UNMOVED_WARNING, ConditionalDensity, MixedDensity, warn_if_flat
+from .base import _covariate_frame, lazy_frame
 from .fitted import FittedPolicy, fitted_target_refusal
 from .support import _intervention_loads, _InterventionLoadRow
 from .tuning import (
@@ -2400,29 +2401,6 @@ def _check_tilt_components(
             )
 
 
-def lazy_frame(build: Callable[[], Any]) -> FrameSource:
-    """A zero-argument callable that builds the policy frame once, on first use.
-
-    Parameters
-    ----------
-    build : callable
-        Builds the frame.
-
-    Returns
-    -------
-    callable
-        Returns the frame, building it on the first call only.
-    """
-    cache: list[Any] = []
-
-    def get() -> Any:
-        if not cache:
-            cache.append(build())
-        return cache[0]
-
-    return get
-
-
 # ------------------------------------------------------------- validation
 
 
@@ -3163,11 +3141,7 @@ def preflight_discrete_policies(policies: Sequence[object], data: CausalData) ->
     if not declared or data.is_continuous_treatment or data.treatment_kind == "vector":
         return
     levels = tuple(data.arm_label(code) for code in data.arm_codes)
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     everyone = recorded_dose_rows(data)
     where = f"treatment {data.treatment_name!r}"
     for policy in declared:
@@ -3222,11 +3196,7 @@ def preflight_point_policies(
         return
     a = np.asarray(data.treatment, dtype=float).reshape(-1)
     everyone = recorded_dose_rows(data)
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     node = data.treatment_name
     atoms = tuple(data.dose_atoms)
     if data.treatment_support is not None:
@@ -4515,11 +4485,7 @@ class PolicySet:
         if len(set(names)) != len(names):
             raise DataError(f"policy names must be distinct; got {list(names)}")
         refuse_policy_declarations(declared)
-        frame = lazy_frame(
-            lambda: data.frame_like(
-                {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-            )
-        )
+        frame = lazy_frame(lambda: _covariate_frame(data))
         everyone = recorded_dose_rows(data)
         if data.is_continuous_treatment:
             if density is None and mechanism:
@@ -4611,11 +4577,7 @@ class PolicySet:
         if len(set(names)) != len(names):
             raise DataError(f"policy names must be distinct; got {list(names)}")
         refuse_policy_declarations(declared)
-        frame = lazy_frame(
-            lambda: data.frame_like(
-                {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-            )
-        )
+        frame = lazy_frame(lambda: _covariate_frame(data))
         everyone = recorded_dose_rows(data)
         if data.treatment_kind == "vector":
             return cls._evaluate_vector(
@@ -6231,11 +6193,7 @@ def declared_support_bounds(data: CausalData) -> tuple[FloatArray, FloatArray] |
     """
     if data.treatment_support is None:
         return None
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     return cast(Support, data.treatment_support).bounds(frame, data.n)
 
 
@@ -6286,11 +6244,7 @@ def refuse_unsupported_doses(
     if bounds is None:
         return
     support = cast(Support, data.treatment_support)
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     check_observed_support(
         np.asarray(data.treatment, dtype=float),
         frame,

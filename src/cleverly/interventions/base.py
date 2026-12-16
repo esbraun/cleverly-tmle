@@ -197,10 +197,53 @@ def _covariate_frame(data: CausalData) -> Any:
     indicators :meth:`~cleverly.data.CausalData.from_frame` expanded it into
     (``region__west``), not under its original name.  ``data.covariate_names`` is the
     list a rule should be written against.
+
+    On pandas the frame is a view of ``data.covariates`` through a read-only array, not a
+    copy of the ``n x p`` design.  Callables receive it through :func:`lazy_frame`, which
+    hands each call its own shallow frame: on pandas 3 a write first copies, so it changes
+    neither the data nor the frame another call reads; below pandas 3 a write to existing
+    values raises numpy's read-only error.  Polars already shares the columns, immutably.
     """
+    if data.backend == "pandas":
+        import pandas as pd
+
+        view = data.covariates.view()
+        view.flags.writeable = False
+        return pd.DataFrame(view, columns=list(data.covariate_names), copy=False)
     return data.frame_like(
         {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
     )
+
+
+def lazy_frame(build: Callable[[], Any]) -> Callable[[], Any]:
+    """A zero-argument callable that builds the policy frame once, on first use.
+
+    Every call after the build returns the cached frame, or on pandas a shallow copy of it
+    (``copy(deep=False)``): the same data, no copy of it, but a column a callable replaces
+    or drops does not reach the frame the next call returns.  A polars frame is immutable
+    and is returned as cached.
+
+    Parameters
+    ----------
+    build : callable
+        Builds the frame.
+
+    Returns
+    -------
+    callable
+        Returns the frame, building it on the first call only.
+    """
+    cache: list[Any] = []
+
+    def get() -> Any:
+        if not cache:
+            cache.append(build())
+        frame = cache[0]
+        if type(frame).__module__.startswith("pandas"):
+            return frame.copy(deep=False)
+        return frame
+
+    return get
 
 
 def _as_array(values: Any) -> FloatArray:
@@ -379,7 +422,8 @@ class Rule:
         refuse_regime_densities((self,))
         # A rule's own fits are part of the intervention: they keep nothing.
         with inside_learner():
-            returned = self.rule(_covariate_frame(data))
+            source = lazy_frame(lambda: _covariate_frame(data))
+            returned = self.rule(source())
         assigned = _as_array(returned)
         if assigned.shape[0] != data.n or assigned.ndim > 1:
             raise DataError(
@@ -463,7 +507,8 @@ class Stochastic:
         """
         refuse_regime_densities((self,))
         label = f"stochastic regime {self.name!r}"
-        returned = self.density_fn(_covariate_frame(data))
+        source = lazy_frame(lambda: _covariate_frame(data))
+        returned = self.density_fn(source())
         if hasattr(returned, "columns") and not isinstance(returned, np.ndarray):
             returned = _frame_by_level(
                 returned, tuple(data.treatment_levels), label=label, name=data.treatment_name
