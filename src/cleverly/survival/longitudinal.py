@@ -926,7 +926,7 @@ class ContinuousLongitudinalTMLE:
         -------
         PlannedFits
             The model fits counted unfitted; ``serial_work`` prices the targeting walk,
-            ``walk_frame()`` lists its cells by regime and node, and ``predicted_peak_bytes``
+            ``walk_frame()`` lists its cells by regime and node, and ``peak_bytes``
             holds the memory guard's predicted peak.
         """
         return self._planned_fits(
@@ -2011,7 +2011,7 @@ class _Fit:
             record,
             serial_work=(self._walk_work(walk, record),),
             walk=walk,
-            predicted_peak_bytes=int(self.predicted),
+            peak_bytes=int(self.predicted),
         )
 
     def _walk_work(self, walk: tuple[_walk_cost.WalkRow, ...], record: Any) -> Any:

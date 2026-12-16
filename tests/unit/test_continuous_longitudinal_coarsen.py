@@ -246,7 +246,7 @@ def test_the_plan_states_the_peak_the_fit_checks() -> None:
     fit = _Fit(est, data)
     fit._preflight()
     fit._layout()
-    assert plan.predicted_peak_bytes == int(fit.predicted) > 0
+    assert plan.peak_bytes == int(fit.predicted) > 0
 
 
 class _Stop(Exception):

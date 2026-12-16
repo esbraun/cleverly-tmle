@@ -289,7 +289,13 @@ def check_max_memory_bytes(value: Any, *, name: str = "max_memory_bytes") -> int
 
 
 def check_memory_budget(
-    predicted: int, *, max_memory_bytes: int | None, what: str, factor: float
+    predicted: int,
+    *,
+    max_memory_bytes: int | None,
+    what: str,
+    factor: float,
+    alternative: str | None = None,
+    excess: str | None = None,
 ) -> int | None:
     """Refuse an allocation predicted to exceed the memory budget, before it is made.
 
@@ -308,6 +314,12 @@ def check_memory_budget(
         The stage, as the refusal names it.
     factor : float
         How far the prediction may exceed the true peak, which the refusal states.
+    alternative : str or None, default=None
+        A cheaper declaration the refusal names before the budget, or ``None``.
+    excess : str or None, default=None
+        The refusal's sentence, without its full stop, on how far the prediction may exceed
+        the true peak, where ``factor`` alone would overstate its accuracy; ``None`` states
+        ``factor``.
 
     Returns
     -------
@@ -326,6 +338,8 @@ def check_memory_budget(
         return budget
 
     def size(count: int) -> str:
+        if count >= 1024**3:
+            return f"{count / 1024.0**3:,.1f} GiB"
         return f"{count / 1024.0**2:,.1f} MiB" if count >= 1024**2 else f"{count:,} bytes"
 
     source = (
@@ -333,9 +347,18 @@ def check_memory_budget(
     )
     raise MethodConfigurationError(
         f"{what} would need about {size(predicted)} above the arrays already held, and "
-        f"{size(budget)} {source}. The prediction may exceed the true peak by up to "
-        f"a factor of {factor:g}, and the available memory is read once, before the stage "
-        "starts, so a request that would just fit can be refused.",
+        f"{size(budget)} {source}. "
+        + (
+            f"The prediction may exceed the true peak by up to a factor of {factor:g}"
+            if excess is None
+            else excess
+        )
+        + ". The available memory is read once, before the stage starts, so a request that "
+        "would just fit can be refused.",
         reason=RefusalReason.INVALID_DECLARATION,
-        alternative="Pass max_memory_bytes= (in bytes) to set the budget yourself.",
+        alternative=(
+            "Pass max_memory_bytes= (in bytes) to set the budget yourself."
+            if alternative is None
+            else f"{alternative} Or pass max_memory_bytes= (in bytes) to set the budget yourself."
+        ),
     )

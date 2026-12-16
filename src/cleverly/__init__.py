@@ -43,6 +43,7 @@ from .assessment import (
     ValidationReport,
 )
 from .data import ReplicateDesign
+from .estimators._working_basis import WorkingBasis
 from .estimators.atmle_result import AdaptiveTMLEResult
 from .estimators.serialize import load
 from .estimators.two_phase import CaseControl
@@ -242,6 +243,7 @@ __all__ = [
     "ValidationReport",
     "VersionMismatchWarning",
     "WeightingWarning",
+    "WorkingBasis",
     "__version__",
     "load",
     "rank_exposures",

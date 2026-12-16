@@ -1173,7 +1173,8 @@ def test_t6f_the_basis_falls_back_at_n_over_20() -> None:
     assert dc.coverage_basis(x[:200], [False] * 5).form.startswith("linear terms")
     small = dc.coverage_basis(x[:100], [False] * 5)
     assert small.form.startswith("the leading 4 principal components")
-    assert small.design.shape == (100, 5)
+    assert small.columns == 5 and small.transform(x[:100]).shape == (100, 5)
+    assert dc.basis_width(x[:100], [False] * 5) == 5
 
 
 def test_t6_the_density_reading_on_a_cross_fitted_fit() -> None:

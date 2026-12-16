@@ -233,12 +233,13 @@ about three times as long on threads as in processes. Keep the default processes
 
 ## Set a memory limit
 
-Four kinds of fit check their memory before they train anything: a single treatment fitted with
+Five kinds of fit check their memory before they train anything: a single treatment fitted with
 `TMLE` (the default method), treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
 survival fit `SurvivalDRTMLE`, and the collaborative survival fit `SurvivalCTMLE`), fits with exact
-event times, and a straight-line or other simple model of the effect over a continuous dose
-(`MSMProjection` with `doses=`). They estimate what the whole fit needs and stop with an error when
-that is more than the memory the machine has free. Pass `max_memory_bytes=` to `estimate` to set
+event times, a straight-line or other simple model of the effect over a continuous dose
+(`MSMProjection` with `doses=`), and a trial combined with external data (`AdaptiveTMLEMethod`).
+They estimate what the whole fit needs and stop with an error when that is more than the memory the
+machine has free. Pass `max_memory_bytes=` to `estimate` to set
 the limit yourself, higher or lower; where the system does not report free memory, as on macOS,
 only a limit you set is checked. Some systems report less free memory than they could release, so
 a fit can be refused that would have run; a limit you set overrides the reading. The limit changes
@@ -256,6 +257,7 @@ read it.
 | --- | --- | --- |
 | a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
+| a trial combined with external data | the check before the first model, from the number of candidate terms the working models choose from, and a second check once they are chosen; a refusal names a smaller set of terms and its memory | [trial with external data](trial-with-external-data.md); [memory](../technical-reference/adaptive-tmle.md#memory-and-run-time) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
 | a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the single-treatment check, which adds the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
