@@ -1064,11 +1064,7 @@ _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
     "survival/_pit.py": (1, "local_calibration's split regressor, a post-fit check never cached"),
     "estimators/_working_basis.py": (1, "fit time"),
-    "estimators/atmle.py": (
-        2,
-        "fit time: the dictionary fit and the working basis fitted once per selection rows "
-        "(_fitted_basis, X141)",
-    ),
+    "estimators/atmle.py": (1, "fit time"),
     "estimators/mediation.py": (
         1,
         "learners(): the share refit of the whole mediation estimator, whose nuisances go "

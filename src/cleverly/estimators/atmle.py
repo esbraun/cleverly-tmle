@@ -65,7 +65,7 @@ from ..learners._threads import thread_limit
 from ..learners.crossfit import Folds, make_folds, random_partition
 from ..learners.kept import FittedLearners
 from ..utils.memory import check_max_memory_bytes
-from ._working_basis import WorkingDictionary
+from ._working_basis import WorkingDictionary, fit_basis
 
 __all__ = [
     "KKT_TOLERANCE",
@@ -3221,16 +3221,6 @@ def _selection_rows(split: Folds, form: Form) -> list[IntArray]:
     return [np.arange(split.assignment.size, dtype=np.int64)]
 
 
-def _fitted_basis(basis: Any, covariates: FloatArray, random_state: int) -> Any:
-    from sklearn.base import clone
-
-    from ..learners._fitting import seed_unset
-    from ._working_basis import WorkingBasis
-
-    chosen = WorkingBasis() if basis is None else seed_unset(basis, random_state)
-    return clone(chosen).fit(covariates)
-
-
 def selection_budget(
     covariates: FloatArray,
     split: Folds,
@@ -3273,7 +3263,7 @@ def selection_budget(
     peak = 0
     for selection in rows:
         w = covariates[selection]
-        fitted = _fitted_basis(basis, w, random_state)
+        fitted = fit_basis(basis, w, random_state)
         q_e = int(_with_constant(fitted, w[:1]).shape[1])
         q_b = q_e if controls_only else 2 * q_e
         bases.append(fitted)

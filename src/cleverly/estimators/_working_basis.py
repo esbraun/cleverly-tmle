@@ -39,6 +39,7 @@ __all__ = [
     "WorkingBasis",
     "WorkingDictionary",
     "bias_columns",
+    "fit_basis",
     "independent_columns",
     "minimum_support",
     "supported_columns",
@@ -356,6 +357,28 @@ def supported_columns(
     return np.asarray(kept, dtype=np.int64)
 
 
+def fit_basis(basis: Any, covariates: Any, random_state: int | None) -> Any:
+    """Fit a copy of the working basis on ``covariates``.
+
+    Parameters
+    ----------
+    basis : transformer or None
+        The basis; ``None`` is the default :class:`WorkingBasis`.
+    covariates : array-like of shape (n, d)
+        The rows it is fitted on.
+    random_state : int or None
+        The fit's seed, which every ``random_state`` of ``basis`` that is ``None`` takes.
+
+    Returns
+    -------
+    transformer
+        The fitted copy; ``basis`` itself is left unfitted.
+    """
+    return clone(WorkingBasis() if basis is None else seed_unset(basis, random_state)).fit(
+        covariates
+    )
+
+
 @dataclass(frozen=True)
 class WorkingDictionary:
     """The two working-model dictionaries of one selection, fitted on its selection rows.
@@ -444,9 +467,7 @@ class WorkingDictionary:
             The fitted dictionaries.
         """
         if fitted is None:
-            fitted = clone(
-                WorkingBasis() if basis is None else seed_unset(basis, random_state)
-            ).fit(covariates)
+            fitted = fit_basis(basis, covariates, random_state)
         covariates = np.asarray(covariates, dtype=float)
         treatment = np.asarray(treatment, dtype=float)
         n = treatment.size
