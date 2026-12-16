@@ -178,6 +178,25 @@ def run_history(
             form=form,
             features=int(x.shape[1]) if x.ndim == 2 else 1,
         )
+        if cluster is not None and not callable(basis) and x.size:
+            # The test reads one row per cluster, where the basis can take another form (a
+            # lower n/20 limit); the bound takes the dearer of the two. Its own draw, so the
+            # check's stream is untouched.
+            sample = one_row_per_cluster(
+                np.asarray(cluster)[np.flatnonzero(model.rows)], np.random.default_rng(0)
+            )
+            sub_width, _, sub_form = _basis_width(x[sample], flags, basis)
+            estimates[model.name] = max(
+                estimates[model.name],
+                history_seconds(
+                    int(sample.size),
+                    sub_width,
+                    draws,
+                    model.probabilities.shape[1] - 1,
+                    form=sub_form,
+                    features=int(x.shape[1]),
+                ),
+            )
     total = float(sum(estimates.values()))
     per = "node" if unit == "node" else unit
     estimate_line = (

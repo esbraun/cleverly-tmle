@@ -961,10 +961,10 @@ def qr_rate() -> float:
     return _RATE["qr"]
 
 
-#: Fixed seconds per row block, redraw chunk and level (Python and array set-up), and the factor
-#: the summed estimate is multiplied by for a machine whose load changes after the rates are
-#: measured.
+#: Fixed seconds per row block, redraw chunk and level (Python and array set-up).
 BLOCK_OVERHEAD_SECONDS: Final = 1e-3
+#: The factor the summed estimate is multiplied by, for load that changes after the rates are
+#: measured.
 NOISE_MARGIN: Final = 1.25
 
 
@@ -1022,6 +1022,8 @@ def history_seconds(
     if basis_seconds is not None:
         built = float(basis_seconds)
     elif form == "pc":
+        # Priced at the QR rate, measured at 64 columns; an SVD this wide runs faster per
+        # multiply-add, so the bound can overstate a principal-components basis several times.
         built = n * p / basis_rate() + (2.0 * n * p * p + n * p * c) / qr_rate()
     elif form == "linear":
         built = n * p / basis_rate()
