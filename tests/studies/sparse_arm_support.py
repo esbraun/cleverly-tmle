@@ -98,8 +98,10 @@ on every gated cell.
   uncorrected) has median at most :data:`RULE3_MEDIAN` and 90th percentile at most
   :data:`RULE3_P90`; (c) ``ct_equal100``'s multiplier and coverage are reported.
 - **mutations** (:data:`MUTATIONS`), each must show its failure: ``raw`` fails the boundary band in
-  both groups; ``wrong_arm`` (``L0.02_id`` EY1) and ``att_weight`` (``mix6_noid`` ATT) read a
-  mutated supported coverage whose 99% lower end is under :data:`COVERAGE_BAR`; ``A0`` fails the
+  both groups; ``wrong_arm`` (``L0.02_id`` EY1) reads a mutated supported coverage whose 99%
+  lower end is under :data:`COVERAGE_BAR`; ``att_weight`` (``mix6_noid`` ATT) reads the same on
+  the fits it newly supports (labelled under the shipped rule), at least
+  :data:`ATT_WEIGHT_MIN` of them; ``A0`` fails the
   stratum in at least one group; ``weights_ignored`` on ``C4`` EY1 lowers the labelled share by at
   least :data:`C4_SHARE_DROP` with a median width ratio (shipped over mutated) of at least
   :data:`C4_WIDTH_RATIO`. That mutation shows a change in the label count and the width, not a
@@ -255,6 +257,8 @@ ATT_POOL_NULL: Final[float] = 0.945
 ATT_RULE1_NULL: Final[float] = 0.935
 ATT_RULE1_ALPHA: Final[float] = 0.01
 ATT_RULE1_MIN: Final[int] = 200
+#: The fewest fits ``att_weight`` must newly support before its coverage is read.
+ATT_WEIGHT_MIN: Final[int] = 200
 FAMILY_BAR: Final[float] = 0.95
 MIN_POWER: Final[float] = 0.90
 #: The smallest expected supported count of a primary reading (calibration and coverage).
@@ -1207,7 +1211,8 @@ def att_rule1_pass() -> float:
     """Rule 1''s predictive pass on the ATT gates' cells, by simulation.
 
     Each band of a member's D7 reading (``inputs()["att_rule1"]``) keeps D7's supported count, as
-    the run reads the same replicates of the same law; its coverage takes a Jeffreys predictive.
+    the run reads as many replicates of the same law (on its own seed stream); its coverage takes
+    a Jeffreys predictive.
     A band under :data:`ATT_RULE1_MIN` fits is not tested, as in D7.
     """
     rng = np.random.default_rng([POWER_SEED, zlib.crc32(b"att_rule1")])
@@ -1294,9 +1299,14 @@ def mutation_power(name: str) -> float:
             _n, _x, N = band_counts(BAND_BY_NAME["boundary"], grp)
             out *= p_fail(m["raw_interval"][grp]["x"], m["raw_interval"][grp]["n"], N)
         return out
-    if name in ("wrong_arm", "att_weight"):
+    if name == "wrong_arm":
         d = m[name]
         return p_fail(d["x"], d["n"], BY_NAME[d["cell"]].R)
+    if name == "att_weight":  # the newly supported fits, expected R * n / N of them
+        d = m[name]
+        expected = BY_NAME[d["cell"]].R * d["n"] / d["N"]
+        enough = float(stats.binom.sf(ATT_WEIGHT_MIN - 1, BY_NAME[d["cell"]].R, d["n"] / d["N"]))
+        return p_fail(d["x"], d["n"], expected) * enough
     if name == "A0":
         band = BAND_BY_NAME["stratum"]
         passes = 1.0
@@ -1640,6 +1650,10 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
         rep["att_rule1"] = att_rule1(data)
         near = att_pool_counts(data, bands=[(1.0, 4.0 / 3.0)])[0]
         rep["att_reported"].append({"pool": "E1 [F_att, 4F_att/3)", "n": near[0], "x": near[1]})
+        near12 = att_pool_counts(data, members=ATT_POOL_D7, bands=[(1.0, 4.0 / 3.0)])[0]
+        rep["att_reported"].append(
+            {"pool": "D7 twelve cells [F_att, 4F_att/3)", "n": near12[0], "x": near12[1]}
+        )
     if any(name in data for name in ATT_POOL_D7):
         d7 = att_pool_counts(data, members=ATT_POOL_D7)
         rep["att_reported"].append({"pool": "D7 twelve cells", "bands": d7} | att_pool_judge(d7))
@@ -1698,9 +1712,18 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
         cell, est = MUTATIONS[name].split("/")
         if cell in data:
             z = arrays(BY_NAME[cell], data[cell], est)
-            got = coverage(supported(z, f"{name}_"), covers(z, f"{name}_"))
+            mask = supported(z, f"{name}_")
+            if name == "att_weight":
+                # only the fits the mutation newly supports: at F_att = 24 the shipped rule
+                # supports a few hundred mix6 ATT fits, too few for their own reading to be
+                # a control (re-pin design review 2, M1)
+                mask = mask & ~supported(z)
+            got = coverage(mask, covers(z, f"{name}_"))
+            fires = not got["pass"]
+            if name == "att_weight":
+                fires = fires and got["n"] >= ATT_WEIGHT_MIN
             rep["mutations"].append(
-                {"mutation": name, "cell": cell, "est": est} | got | {"fires": not got["pass"]}
+                {"mutation": name, "cell": cell, "est": est} | got | {"fires": fires}
             )
     stratum = BAND_BY_NAME["stratum"]
     if all(c in data for c in STRATUM_CELLS):

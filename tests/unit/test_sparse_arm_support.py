@@ -269,3 +269,42 @@ def test_smoke_cells_run_and_checkpoints_load(tmp_path: Path) -> None:
 def test_run_guard_refuses_partial_runs_outside_smoke(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="smoke"):
         sas.main(["run", "--cells", "W", "--output", str(tmp_path)])
+
+
+def _att_weight_rows(shipped_sup: np.ndarray, mutated_sup: np.ndarray, covered: np.ndarray) -> dict:
+    """``mix6_noid`` replicates whose ``att_weight_`` replay supports ``mutated_sup`` and covers
+    ``covered``; the shipped rule supports ``shipped_sup``."""
+    cell = sas.BY_NAME["mix6_noid"]
+    raw = _att_rows(cell, np.where(shipped_sup, 30.0, 10.0), np.ones(shipped_sup.size, bool), 24.0)
+    n = shipped_sup.size
+    raw["att_weight_sup"][:] = 1.0
+    raw["att_weight_lab"][:] = (~mutated_sup).astype(float)[:, None]
+    raw["att_weight_lo"][:] = np.where(covered, -1.0, 0.5)[:, None]
+    raw["att_weight_hi"][:] = 1.0
+    assert raw["c_lab"].shape[0] == n
+    return {"mix6_noid": raw}
+
+
+def test_att_weight_reads_only_the_fits_it_newly_supports() -> None:
+    # Review 2, M1: the mutation fires on the fits labelled under the shipped rule that it
+    # supports, not on the shipped fits; a few hundred under-covered shipped fits alone, which
+    # the shipped interval would fail anyway, must not make the control fire.
+    n = 3600
+    shipped = np.arange(n) < 265
+    rep = {"mutations": []}
+    # the mutation supports nothing new: the shipped fits cover 0.85, yet the control is silent
+    covered = np.arange(n) % 20 >= 3
+    sas._mutations(_att_weight_rows(shipped, shipped, covered), rep)
+    got = rep["mutations"][0]
+    assert (got["mutation"], got["n"], got["fires"]) == ("att_weight", 0, False)
+    # it newly supports every labelled fit, covering 0.83: it fires
+    rep = {"mutations": []}
+    covered = np.arange(n) % 100 >= 17
+    sas._mutations(_att_weight_rows(shipped, np.ones(n, bool), covered), rep)
+    got = rep["mutations"][0]
+    assert got["n"] == n - 265 and got["fires"]
+    # newly supported fits that cover at 0.95 do not fire
+    rep = {"mutations": []}
+    covered = np.arange(n) % 20 >= 1
+    sas._mutations(_att_weight_rows(shipped, np.ones(n, bool), covered), rep)
+    assert not rep["mutations"][0]["fires"]

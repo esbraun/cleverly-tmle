@@ -723,11 +723,12 @@
  },
  "mutations": {
   "att_weight": {
+   "N": 3600,
    "cell": "mix6_noid",
    "est": "att",
-   "n": 2000,
-   "source": "D5, the uncorrected interval over every fit",
-   "x": 1677
+   "n": 3335,
+   "source": "D7 (key 3b952a27cf_17bbd63c2b), mix6_noid ATT: the fits with c_lab under F_att = 24 (labelled under the shipped rule, which att_weight's larger count supports) and their raw-interval coverage; N is D7's R",
+   "x": 2766
   },
   "raw_interval": {
    "arm": {
