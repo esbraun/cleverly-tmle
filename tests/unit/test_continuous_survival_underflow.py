@@ -730,7 +730,7 @@ def test_the_deep_path_holds_no_more_than_the_memory_model_allows() -> None:
     b = min(c, T.predictable_rows(1, Q, G))
     bM = 8 * b * G
     assert block[True] <= block[False] + 0.1 * bM
-    assert block[True] <= _memory._variation(c, 1, G, Q)[1]
+    assert block[True] <= _memory._variation(c, 1, G, G, Q)[1]
 
 
 def test_a_nan_jump_on_a_bounded_pair_gets_no_numerical_failure_message() -> None:
