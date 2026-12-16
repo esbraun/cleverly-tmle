@@ -1,47 +1,70 @@
 r"""The driver of the SNMM few-fold study (:mod:`tests.studies.snmm_few_folds`).
 
-Run from the repository root with every BLAS and OpenMP thread variable at 1::
+Install the locked environment and check it, then run from the repository root with every BLAS
+and OpenMP thread variable at 1::
 
+    uv sync --frozen --extra dev --extra study
+    python -m tests.studies.snmm_few_folds_run environment
     python -m tests.studies.snmm_few_folds_run pilot --output DIR/pilot-1 --shard 1/4 --jobs N
-    python -m tests.studies.snmm_few_folds_run size --inputs DIR/pilot-* --output DIR/pilot
-    python -m tests.studies.snmm_few_folds_run primary --sizing DIR/pilot/sizing.json \
+    python -m tests.studies.snmm_few_folds_run size --inputs DIR/pilot-* --output OUT/pilot \
+        --checkpoint DIR/pilot
+    python -m tests.studies.snmm_few_folds_run primary --sizing OUT/pilot/sizing.json \
         --output DIR/primary-1 --shard 1/4 --jobs N
     python -m tests.studies.snmm_few_folds_run decide --inputs DIR/primary-* \
-        --sizing DIR/pilot/sizing.json --output DIR/primary --jobs N
+        --sizing OUT/pilot/sizing.json --output OUT/primary --checkpoint DIR/primary --jobs N
+
+``environment`` prints the library versions, the ``uv.lock`` hash, the committed code and where
+``cleverly`` is imported from: every runner's must equal the brief's.
 
 ``--shard i/k`` is optional (``1/1`` by default).  Every generating unit of one ``(law, n)``
 draws on the same shard (:func:`~tests.studies.snmm_few_folds.shard_of`), so a shard's draws are
 the unsharded run's; ``k`` is at most 12.  ``pilot`` and ``primary`` only draw: every unit runs
-in lockstep rounds of :data:`~tests.studies.snmm_cell_floor.CHUNK_DRAWS` draws until each of its
-arms' cells holds its kept fits or the unit reaches its draw cap, checkpointing each chunk as
+in lockstep rounds of :data:`LOCKSTEP_CHUNKS` chunks of
+:data:`~tests.studies.snmm_cell_floor.CHUNK_DRAWS` draws until each of its arms' cells holds its
+kept fits or the unit reaches its draw cap, checkpointing each chunk as
 ``chunks/<stream>_<law>_n<n>_<band>_<chunk>.csv.gz`` (written atomically; a present chunk is
-never refitted), and writes ``done.json`` last.
+never refitted), and writes ``done.json`` last.  A shard's directory is a checkpoint: it goes
+to the ``-ckpt`` branch, never to the canonical tree.  A declared ``primary`` reads R and
+whether the threshold arms enter from ``sizing.json``, and refuses a plan the pilot returned to
+review (``review_before_primary``) unless ``--accept-review NOTE`` records the decision.
 
 ``size`` and ``decide`` merge: they check that the inputs hold one run (the same key but the
-shard), that their shards are ``1..k`` once each and done, copy every chunk into
-``--output/chunks``, and read.  ``size`` writes the pilot's ``reps.csv.gz``, ``kept.csv.gz``,
-``cells.csv`` (every arm, the repeated arms' variants included), ``g2.json``, ``folds.csv`` and
+shard), that their shards are ``1..k`` once each and done, and that the code, the tree, the
+library versions, the lock file and the tuning file they run on are the shards'; ``decide``
+also checks the shards' R against ``sizing.json``.  They copy every chunk into the checkpoint
+and read.  ``size`` writes the pilot's ``kept.csv.gz``, ``cells.csv`` (every arm, the repeated
+arms' variants included), ``g2.json``, ``folds.csv``, ``refusals.csv``, ``failures.csv`` and
 ``sizing.json``; when the sizing rule names cells to extend, it draws them on the extension
-stream into ``extension/`` (only the named arms of the named units) and sizes again.  ``decide``
-reads the primary (``cells_first.csv``), tops up the decisive unresolved sized cells once into
-``topup/``, confirms the failing arms' lowest cells into ``confirm/<arm>/``, and writes
-``cells_final.csv``, ``g2.json``, ``folds.csv``, ``refusals.csv``, ``failures.csv`` and
-``decision.json`` (G1, G2, the witnesses, the actions, the conservative cells, the repair credit
-and the CPU hours).
+stream into ``extension/`` (only the named arms of the named units) and sizes again.
+``decide`` reads the primary (``cells_first.csv``), tops up the decisive unresolved sized cells
+once into ``topup/``, confirms the failing arms' lowest under-covering cells into
+``confirm/<arm>/``, and writes ``cells_final.csv``, ``g2.json``, ``folds.csv``,
+``refusals.csv``, ``failures.csv`` and ``decision.json`` (G1, G2, the witnesses, the actions,
+the conservative cells, the repair credit, the claim scope and the CPU hours).
+
+Layout (``--layout``).  ``slim``, the default, writes the chunks (the extension's, top-up's and
+confirmations' included) and ``reps.csv.gz`` under ``--checkpoint`` only, records their SHA-256
+in ``sizing.json`` and ``decision.json`` (``checkpoint``), and writes a slim ``kept.csv.gz`` to
+``--output``: the keys, the reading and the repeated fits' summaries, the descriptive variances
+at 10 significant digits.  ``--output`` then holds only what is committed.  ``full`` writes
+everything under ``--output``, the cell-floor study's practice.  Every gzip is written with a
+zero timestamp, so its bytes depend only on its rows.
 
 Every stage writes ``run.json`` first.  Its resume key holds the stage, the committed code
 (git tree hashes of ``src`` and ``tests/studies``), a hash of the uncommitted state there, the
-library versions, the tuning file's hash, the smoke flag, the scope and, for a drawing stage, the
-shard.  The same command on the same directory resumes; a directory with another key, or a
-declared run on a dirty tree, is refused, and a declared run refuses a tuning file whose hash is
-not :data:`~tests.studies.snmm_few_folds.TUNING_SHA256`.  ``--smoke`` (with ``--kept``,
-``--laws``, ``--records``, ``--arms``) marks a run as not declared and lifts the dirty-tree
-refusal; a smoke ``primary`` takes ``--replicates`` instead of ``--sizing``.
+library versions, the ``uv.lock`` hash, the tuning file's hash, the smoke flag, the scope and,
+for a drawing stage, the shard.  The same command on the same directory resumes; a directory
+with another key, a declared run on a dirty tree, and a ``cleverly`` imported from outside the
+repository's ``src`` are refused, and a declared run refuses a tuning file whose hash is not
+:data:`~tests.studies.snmm_few_folds.TUNING_SHA256`.  ``--smoke`` (with ``--kept``, ``--laws``,
+``--records``, ``--arms``) marks a run as not declared and lifts the dirty-tree refusal; a smoke
+``primary`` takes ``--replicates`` instead of ``--sizing``.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -63,6 +86,17 @@ from tests.studies import snmm_few_folds as study
 _Unit = tuple[str, int, str]
 _CELL = ["law", "n", "arm", "band"]
 _SHARES = ["draws", "failures", "refused", "failure_share", "refusal_share"]
+#: Chunks per unit per lockstep round: fixed, so the rounds do not depend on ``--jobs``.
+LOCKSTEP_CHUNKS = 2
+#: The slim ``kept.csv.gz``: keys, reading, and the repeated fits' summaries; the descriptive
+#: variances are written at 10 significant digits.
+_SLIM_KEYS = ["stream", "law", "n", "gen_band", "band", "draw", "chunk", "arm", "credited",
+              "k_eff"]  # fmt: skip
+_SLIM_READING = ["estimate", "std_error", "ci_lower", "ci_upper", "effective_df", "covered",
+                 "wald_covered"]  # fmt: skip
+_SLIM_SUMMARY = ["splits", "fold_redraws", "learner_redraws", "redrawn_splits", "draw0_estimate",
+                 "draw0_std_error", "draw0_ci_lower", "draw0_ci_upper"]  # fmt: skip
+_SLIM_ROUNDED = ["median_s2", "mean_estimate", "mean_variance", "between_variance"]
 
 
 def _init_worker() -> None:
@@ -87,19 +121,104 @@ def _shard(args: argparse.Namespace) -> tuple[int, int]:
     return index, total
 
 
+def _root() -> Path:
+    return Path(floor_run._git("rev-parse", "--show-toplevel")).resolve()
+
+
+def _environment(tuning: Path | None) -> dict[str, Any]:
+    """What a fit's numbers depend on beside the seeds: the committed code, the uncommitted
+    state, the library versions, the lock file and the tuning file."""
+    lock = _root() / "uv.lock"
+    return {"code": {path: floor_run._git("rev-parse", f"HEAD:{path}")
+                     for path in ("src", "tests/studies")},
+            "tree": floor_run._tree_state(), "libraries": floor_run._libraries(),
+            "lock": floor_run._hash(lock) if lock.is_file() else "",
+            "tuning": floor_run._hash(tuning)}  # fmt: skip
+
+
 def _key(stage: str, args: argparse.Namespace, **fields: Any) -> dict[str, Any]:
     laws, records, arms = _scope(args)
-    code = {path: floor_run._git("rev-parse", f"HEAD:{path}") for path in ("src", "tests/studies")}
-    return {"stage": stage, "code": code, "tree": floor_run._tree_state(),
-            "libraries": floor_run._libraries(), "smoke": bool(args.smoke), "laws": laws,
-            "records": records, "arms": arms, "kept": args.kept,
-            "tuning": floor_run._hash(args.tuning), **fields}  # fmt: skip
+    return {"stage": stage, **_environment(args.tuning), "smoke": bool(args.smoke),
+            "laws": laws, "records": records, "arms": arms, "kept": args.kept,
+            **fields}  # fmt: skip
+
+
+def _check_imported() -> None:
+    """Refuse a ``cleverly`` imported from outside the repository's ``src``: a non-editable
+    install would run bytes other than the tree the key hashes."""
+    import cleverly
+
+    src = _root() / "src"
+    if not Path(cleverly.__file__).resolve().is_relative_to(src):
+        raise SystemExit(f"cleverly is imported from {cleverly.__file__}, not from {src}")
 
 
 def _start(directory: Path, key: dict[str, Any], args: argparse.Namespace) -> None:
+    _check_imported()
     if not args.smoke and floor_run._hash(args.tuning) != study.TUNING_SHA256:
         raise SystemExit(f"{args.tuning} is not the declared tuning file")
     floor_run._start(directory, key, args.smoke)
+
+
+def _same_environment(drawn: dict[str, Any], args: argparse.Namespace) -> None:
+    """Refuse to merge shards drawn on other code, libraries, lock file or tuning file."""
+    now = _environment(args.tuning)
+    differ = [name for name, value in now.items() if drawn.get(name) != value]
+    if differ:
+        then = {name: drawn.get(name) for name in differ}
+        here = {name: now[name] for name in differ}
+        raise SystemExit(f"the shards were drawn on another {', '.join(differ)}: {then} != {here}")
+
+
+def _store(args: argparse.Namespace) -> Path:
+    """Where a merging stage keeps its chunks and reps: ``--output`` under the full layout,
+    ``--checkpoint`` under the slim one."""
+    if args.layout == "full":
+        return Path(args.output)
+    if args.checkpoint is None:
+        raise SystemExit("the slim layout needs --checkpoint")
+    if Path(args.checkpoint).resolve() == Path(args.output).resolve():
+        raise SystemExit("--checkpoint must not be --output under the slim layout")
+    return Path(args.checkpoint)
+
+
+def _write_gz(frame: pd.DataFrame, path: Path) -> None:
+    """Write a gzip CSV atomically, with a zero timestamp so its bytes depend on its rows."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    frame.to_csv(partial, index=False, float_format="%.17g",
+                 compression={"method": "gzip", "mtime": 0})  # fmt: skip
+    os.replace(partial, path)
+
+
+def slim(kept: pd.DataFrame) -> pd.DataFrame:
+    """The committed ``kept.csv.gz``: keys, reading and repeated summaries, the descriptive
+    variances at 10 significant digits (the interval ends stay exact, so ``covered`` cannot
+    flip on a recomputation)."""
+    columns = [c for c in [*_SLIM_KEYS, *_SLIM_READING, *_SLIM_SUMMARY, *_SLIM_ROUNDED]
+               if c in kept.columns]  # fmt: skip
+    out = kept[columns].copy()
+    for name in _SLIM_ROUNDED:
+        if name in out:
+            out[name] = [f"{v:.10g}" if np.isfinite(v) else "" for v in out[name].astype(float)]
+    return out
+
+
+def _sha256(paths: Sequence[Path], root: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(paths):
+        digest.update(str(path.relative_to(root)).encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def checkpoint_record(store: Path, layout: str) -> dict[str, Any]:
+    """The SHA-256 of every chunk under ``store`` (names and bytes, in name order) and of each
+    ``reps.csv.gz``, as ``sizing.json`` and ``decision.json`` record them."""
+    chunks = sorted(store.rglob("chunks/*.csv.gz"))
+    reps = sorted(store.rglob("reps.csv.gz"))
+    return {"layout": layout, "chunks": len(chunks), "chunks_sha256": _sha256(chunks, store),
+            "reps_sha256": {str(p.relative_to(store)): floor_run._hash(p) for p in reps}}  # fmt: skip
 
 
 def _tuning(args: argparse.Namespace) -> pd.DataFrame:
@@ -140,7 +259,7 @@ def run_chunk(
                 "message": reading["message"], "seconds": time.process_time() - start,
             })  # fmt: skip
     path = chunk_path(directory, stream, unit, chunk)
-    floor_run._write_atomic(pd.DataFrame(rows), path)
+    _write_gz(pd.DataFrame(rows), path)
     return path
 
 
@@ -183,20 +302,23 @@ def draw_cells(
     jobs: int,
     *,
     credit: bool = True,
+    store: Path | None = None,
 ) -> pd.DataFrame:
     """Draw in rounds until every named cell has its kept fits or its unit its cap.
 
     The cell-floor study's loop (:func:`tests.studies.snmm_cell_floor_run.draw_cells`) with this
     study's arms and streams.  When a unit's kept fits can be credited to another unit's band
-    (``credit`` with several bands), every active unit draws one chunk per round in lockstep and
-    the counts read only the rounds below the current one, so the rounds and the kept sets depend
-    only on the seeds.  Otherwise (a top-up, which credits nothing, or a one-band confirmation) a
+    (``credit`` with several bands), every active unit draws :data:`LOCKSTEP_CHUNKS` chunks per
+    round in lockstep and the counts read only the rounds below the current one, so the rounds
+    and the kept sets depend only on the seeds.  Otherwise (a top-up, which credits nothing, or a one-band confirmation) a
     cell's kept fits are its first ``R`` own fits in chunk and draw order, whatever else is
     drawn, so each active unit draws ``max(1, jobs // active units)`` chunks per round: a lone
-    top-up unit uses every worker, and its kept set does not depend on ``jobs``.  Writes
-    ``units.csv``.
+    top-up unit uses every worker, and its kept set does not depend on ``jobs``.  The chunks go
+    under ``store`` (``directory`` by default); ``units.csv`` goes to ``directory``.
     """
-    (directory / "chunks").mkdir(parents=True, exist_ok=True)
+    store = directory if store is None else store
+    directory.mkdir(parents=True, exist_ok=True)
+    (store / "chunks").mkdir(parents=True, exist_ok=True)
     settings = tuning.set_index(["law", "n", "band"])
     caps, values, tuned = {}, {}, {}
     for unit in arms_for:
@@ -213,8 +335,8 @@ def draw_cells(
     round_ = 0
     with ProcessPoolExecutor(jobs, initializer=_init_worker) as pool:
         while True:
-            rows = _mine(read_chunks(directory), stream, bands)
-            through = round_ - 1 if lockstep else None
+            rows = _mine(read_chunks(store), stream, bands)
+            through = round_ * LOCKSTEP_CHUNKS - 1 if lockstep else None
             kept = (floor.kept_rows(rows, bands, through=through, credit=credit)
                     if len(rows) else rows)  # fmt: skip
             counts = kept.groupby(_CELL).size() if len(kept) else pd.Series(dtype=int)
@@ -232,24 +354,23 @@ def draw_cells(
                 active.append(unit)
             if not active:
                 break
-            per_round = 1 if lockstep else max(1, jobs // len(active))
+            per_round = LOCKSTEP_CHUNKS if lockstep else max(1, jobs // len(active))
             todo = []
             for unit in active:
                 chunks = range(drawn[unit], min(drawn[unit] + per_round, caps[unit]))
                 todo += [
-                    (unit, c) for c in chunks if not chunk_path(directory, stream, unit, c).exists()
+                    (unit, c) for c in chunks if not chunk_path(store, stream, unit, c).exists()
                 ]
                 drawn[unit] = chunks.stop
             futures = [
-                pool.submit(run_chunk, directory, stream, u, c, values[u], arms_for[u])
-                for u, c in todo
+                pool.submit(run_chunk, store, stream, u, c, values[u], arms_for[u]) for u, c in todo
             ]
             for future in futures:
                 future.result()
             print(f"{stream} round {round_}: {len(active)} units ({len(todo)} chunks drawn)",
                   flush=True)  # fmt: skip
             round_ += 1
-    rows = _mine(read_chunks(directory), stream, bands)
+    rows = _mine(read_chunks(store), stream, bands)
     floor_run._write_units(directory, rows, values, tuned, caps)
     return rows
 
@@ -274,13 +395,19 @@ def stage_units(
     return out
 
 
-def _draw_stage(stage: str, stream: str, args: argparse.Namespace, replicates: int) -> None:
+def _draw_stage(
+    stage: str, stream: str, args: argparse.Namespace, replicates: int, **fields: Any
+) -> None:
     laws, records, arms = _scope(args)
     shard = _shard(args)
     directory = args.output
-    _start(directory, _key(stage, args, shard=list(shard), replicates=replicates), args)
+    _start(directory, _key(stage, args, shard=list(shard), replicates=replicates, **fields), args)
     bands = {band.name: replicates for band in study.BANDS}
-    arms_at = study.pilot_arms if stage == "pilot" else study.primary_arms
+    threshold = bool(fields.get("threshold", True))
+
+    def arms_at(n: int) -> tuple[str, ...]:
+        return study.pilot_arms(n) if stage == "pilot" else study.primary_arms(n, threshold)
+
     named = stage_units(bands, laws, records, arms_at, arms, shard)
     rows = draw_cells(directory, stream, bands, _tuning(args), named, args.jobs)
     (directory / "done.json").write_text(json.dumps(
@@ -294,24 +421,35 @@ def pilot(args: argparse.Namespace) -> None:
     _draw_stage("pilot", "pilot", args, args.kept or floor.PILOT_KEPT)
 
 
-def _replicates(args: argparse.Namespace) -> int:
+def _sizing_plan(path: Path) -> dict[str, Any]:
+    plan: dict[str, Any] = json.loads(path.read_text())
+    if plan.get("family_cells") != len(study.family_cells()):
+        raise SystemExit(f"{path} was not sized on this study's family")
+    return plan
+
+
+def _plan(args: argparse.Namespace) -> tuple[int, bool, str]:
+    """The primary's R, whether it fits the threshold arms, and the review note it runs under."""
     if args.smoke and args.replicates:
-        return int(args.replicates)
+        return int(args.replicates), True, ""
     if args.replicates:
         raise SystemExit("a declared primary reads its R from --sizing")
     if args.sizing is None:
         raise SystemExit("primary needs --sizing")
-    plan = json.loads(args.sizing.read_text())
-    if plan.get("family_cells") != len(study.family_cells()):
-        raise SystemExit(f"{args.sizing} was not sized on this study's family")
+    plan = _sizing_plan(args.sizing)
     if plan["replicates"] is None:
         raise SystemExit(f"the sizing rule is {plan['rule']!r} with no R: the plan returns "
                          "to review")  # fmt: skip
-    return int(plan["replicates"])
+    review = plan.get("review_before_primary", [])
+    if review and not args.accept_review:
+        raise SystemExit(f"the pilot returned the plan to review: {review}; a decision to run "
+                         "anyway is recorded with --accept-review NOTE")  # fmt: skip
+    return int(plan["replicates"]), bool(plan["threshold_in_primary"]), args.accept_review or ""
 
 
 def primary(args: argparse.Namespace) -> None:
-    _draw_stage("primary", "primary", args, _replicates(args))
+    replicates, threshold, note = _plan(args)
+    _draw_stage("primary", "primary", args, replicates, threshold=threshold, accepted_review=note)
 
 
 # ---------------------------------------------------------------- merge
@@ -337,14 +475,29 @@ def shard_key(inputs: Sequence[Path], stage: str) -> dict[str, Any]:
     return keys[0]
 
 
-def copy_chunks(inputs: Sequence[Path], output: Path) -> None:
-    """Copy every shard's chunks into ``output/chunks`` (a present chunk is kept)."""
-    (output / "chunks").mkdir(parents=True, exist_ok=True)
+def copy_chunks(inputs: Sequence[Path], store: Path) -> None:
+    """Copy every shard's chunks into ``store/chunks`` (a present chunk is kept)."""
+    (store / "chunks").mkdir(parents=True, exist_ok=True)
     for directory in inputs:
         for path in sorted((directory / "chunks").glob("*.csv.gz")):
-            target = output / "chunks" / path.name
+            target = store / "chunks" / path.name
             if not target.exists():
                 shutil.copy2(path, target)
+
+
+def _merge(stage: str, drawn_stage: str, args: argparse.Namespace, **fields: Any) -> dict[str, Any]:
+    """Check the shards and the environment, start the output and the checkpoint, and copy the
+    chunks.  Returns the shards' key."""
+    drawn = shard_key(args.inputs, drawn_stage)
+    _same_environment(drawn, args)
+    store = _store(args)
+    key = _key(stage, args, drawn=drawn["code"], replicates=int(drawn["replicates"]),
+               layout=args.layout, **fields)  # fmt: skip
+    _start(args.output, key, args)
+    if store != args.output:
+        _start(store, key, args)
+    copy_chunks(args.inputs, store)
+    return drawn
 
 
 # ---------------------------------------------------------------- readings
@@ -356,8 +509,10 @@ def readings(kept: pd.DataFrame, target: int, rows: pd.DataFrame) -> pd.DataFram
     """One reading per cell of every arm and of every repeated arm's variants.
 
     Each holds the cell-floor reading, its failure and refusal shares (a variant inherits its
-    arm's), its paired median width ratio against the same-learner 10-fold arm, the repeated
-    arms' redraw reading, and its outcome (:func:`~tests.studies.snmm_few_folds.gated_status`).
+    arm's), its paired median width ratio against the same-learner 10-fold arm, a repeated
+    arm's redraw reading by kind, its outcome
+    (:func:`~tests.studies.snmm_few_folds.gated_status`) and, when it fails, why
+    (:func:`~tests.studies.snmm_few_folds.fail_reason`).
     """
     if not len(kept):
         return pd.DataFrame()
@@ -377,15 +532,18 @@ def readings(kept: pd.DataFrame, target: int, rows: pd.DataFrame) -> pd.DataFram
         )
         cell = kept.loc[(kept["law"] == law) & (kept["n"] == n) & (kept["band"] == band)]
         reference = study.base_arm(arm).reference
+        against = cell.loc[cell["arm"] == reference]
         if arm != reference:
             reading["width_ratio"] = study.width_ratio(
-                study.paired(pd.concat([group, cell.loc[cell["arm"] == reference]]), arm, reference)
+                study.paired(pd.concat([group, against]), arm, reference)
             )
-        reading.update(study.redraw_reading(group))
+        if arm in study.REPEATED:
+            reading.update(study.redraw_reading(group, against))
         if reading["refused"]:
             reading.update(floor.refusal_bounds(reading["covered"], reading["kept"],
                                                 int(reading["refused"])))  # fmt: skip
         reading["status"] = study.gated_status(reading, target, arm)
+        reading["fail_reason"] = study.fail_reason(reading, target, arm)
         out.append({"law": law, "n": n, "arm": arm, "band": band, "target": target, **reading})
     return pd.DataFrame(out)
 
@@ -395,16 +553,22 @@ def _arms_in(cells: pd.DataFrame) -> list[str]:
 
 
 def gates(
-    cells: pd.DataFrame, kept: pd.DataFrame, laws: Sequence[str], records: Sequence[int]
+    cells: pd.DataFrame,
+    kept: pd.DataFrame,
+    laws: Sequence[str],
+    records: Sequence[int],
+    stage: str,
 ) -> tuple[dict[str, tuple[int | None, str | None]], dict[str, str], dict[str, dict[str, Any]]]:
-    """Every arm's floor and G1 outcome, and every arm's G2 reading at n = 500."""
+    """Every arm's floor and G1 outcome, and every arm's G2 reading at n = 500.
+
+    Each arm's bands expect the cells its role reads in ``stage``
+    (:func:`~tests.studies.snmm_few_folds.expected_cells`).  G2 reads ``kept``, the stage's own
+    kept fits (never a top-up's).
+    """
     floors, g1, g2 = {}, {}, {}
-    full = len(laws) * len(records)
     frame = pd.concat([kept, *(study.variant_rows(kept, v) for v in study.VARIANTS)])
     for arm in _arms_in(cells):
-        mine = cells.loc[cells["arm"] == arm]
-        expected = full if mine["n"].nunique() == len(records) else len(laws)
-        floors[arm] = study.arm_floor(cells, arm, expected)
+        floors[arm] = study.arm_floor(cells, arm, study.expected_cells(arm, laws, records, stage))
     for arm in _arms_in(cells):
         reference = study.base_arm(arm).reference
         if arm != reference and reference in floors:
@@ -413,10 +577,19 @@ def gates(
     return floors, g1, g2
 
 
-def _write_readings(directory: Path, rows: pd.DataFrame, kept: pd.DataFrame,
-                    cells: pd.DataFrame, name: str) -> None:  # fmt: skip
-    floor_run._write_atomic(rows, directory / "reps.csv.gz")
-    floor_run._write_atomic(kept, directory / "kept.csv.gz")
+def _write_readings(
+    directory: Path,
+    store: Path,
+    rows: pd.DataFrame,
+    kept: pd.DataFrame,
+    cells: pd.DataFrame,
+    name: str,
+    layout: str,
+) -> None:
+    """The reps to the checkpoint, the kept fits (slim unless ``full``) and the readings."""
+    directory.mkdir(parents=True, exist_ok=True)
+    _write_gz(rows, store / "reps.csv.gz")
+    _write_gz(kept if layout == "full" else slim(kept), directory / "kept.csv.gz")
     cells.to_csv(directory / name, index=False, float_format="%.17g")
     if len(rows):
         floor_run.refusals(rows).to_csv(directory / "refusals.csv", index=False,
@@ -435,18 +608,17 @@ def _json(value: Any) -> Any:
 
 # ---------------------------------------------------------------- size
 def size(args: argparse.Namespace) -> None:
-    """Merge the pilot shards, read every cell, size the primary (extending when named)."""
+    """Merge the pilot shards, read every cell, size the primary (extending when named), and
+    record the pilot's predictions at R (:func:`~tests.studies.snmm_few_folds.pre_primary`)."""
     laws, records, _ = _scope(args)
-    directory = args.output
-    drawn = shard_key(args.inputs, "pilot")
-    _start(directory, _key("size", args, pilot=drawn["code"]), args)
-    copy_chunks(args.inputs, directory)
+    directory, store = args.output, _store(args)
+    drawn = _merge("size", "pilot", args)
     target = int(drawn["replicates"])
     bands = {band.name: target for band in study.BANDS}
-    rows = _mine(read_chunks(directory), "pilot", bands)
+    rows = _mine(read_chunks(store), "pilot", bands)
     kept = floor.kept_rows(rows, bands)
     cells = readings(kept, target, rows)
-    _write_readings(directory, rows, kept, cells, "cells.csv")
+    _write_readings(directory, store, rows, kept, cells, "cells.csv", args.layout)
     family = len(study.family_cells())
     if not args.smoke and len(study.sized(cells)) < family:
         raise SystemExit(f"the pilot read {len(study.sized(cells))} of {family} sized cells")
@@ -457,39 +629,52 @@ def size(args: argparse.Namespace) -> None:
         named = cells.loc[plan["extend"]]
         more_bands = dict.fromkeys(sorted(named["band"].unique()), extended_to - target)
         more = draw_cells(directory / "extension", "pilot_extension", more_bands, _tuning(args),
-                          floor_run._named_units(named), args.jobs)  # fmt: skip
+                          floor_run._named_units(named), args.jobs,
+                          store=store / "extension")  # fmt: skip
         extra = floor.kept_rows(more, more_bands) if len(more) else more
         pooled, pooled_rows = floor_run._pool(floor_run._named(named), [kept, extra], [rows, more])
-        floor_run._write_atomic(pooled, directory / "kept_extended.csv.gz")
+        _write_gz(pooled if args.layout == "full" else slim(pooled),
+                  directory / "kept_extended.csv.gz")  # fmt: skip
         cells = floor_run._combine(cells, readings(pooled, extended_to, pooled_rows))
         cells.to_csv(directory / "cells_extended.csv", index=False, float_format="%.17g")
         all_rows = pd.concat([rows, more], ignore_index=True)
         plan = {**study.sizing(cells), "extended": named[_CELL].to_dict("records")}
-    floors, g1, g2 = gates(cells, kept, laws, records)
+    floors, g1, g2 = gates(cells, kept, laws, records, "pilot")
     (directory / "g2.json").write_text(json.dumps(g2, indent=2, default=_json))
     replicates = plan["replicates"] or floor.REPLICATE_CAP
+    pre = study.pre_primary(cells, g2, replicates, target)
+    plan.update(pre)
+    if plan["replicates"] is None:
+        plan["review_before_primary"] = [*pre["review_before_primary"],
+                                         f"the sizing rule is {plan['rule']!r} with no R"]  # fmt: skip
     plan.update({
+        "family_pass_with_failures": plan["family_pass"] * pre["failure_bound_family_pass"],
         "head": floor_run._git("rev-parse", "HEAD"), "smoke": args.smoke,
         "read_cells": len(cells), "cpu_hours": floor_run._cpu_hours(all_rows),
         "pilot_floors": floors, "pilot_g1": g1,
         "primary_cpu_hours": study.cpu_hours(replicates, _tuning(args), {
-            n: study.primary_arms(n) for n in study.RECORDS}),
+            n: study.primary_arms(n, pre["threshold_in_primary"]) for n in study.RECORDS}),
         "final_false_pass_at_0.92": floor.gridded_outcomes(
             replicates, floor.FALSE_PASS_COVERAGE)["pass_final"],
+        "checkpoint": checkpoint_record(store, args.layout),
     })  # fmt: skip
     (directory / "sizing.json").write_text(json.dumps(plan, indent=2, default=_json))
-    print(json.dumps({k: plan[k] for k in ("rule", "replicates", "family_pass")}, default=_json))
+    print(json.dumps({k: plan[k] for k in ("rule", "replicates", "family_pass",
+                                           "family_pass_with_failures", "threshold_in_primary",
+                                           "review_before_primary")}, default=_json))  # fmt: skip
 
 
 # ---------------------------------------------------------------- decide
 def top_up(
     directory: Path,
+    store: Path,
     unresolved: pd.DataFrame,
     rows: pd.DataFrame,
     kept: pd.DataFrame,
     tuning: pd.DataFrame,
     topup: int,
     jobs: int,
+    layout: str,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Top up the unresolved cells once into ``topup/`` and read each on its pooled fits.
 
@@ -504,8 +689,8 @@ def top_up(
         arms_for[unit] = sorted({*arms, *(study.ARM[a].reference for a in arms
                                           if a in study.REPEATED)})  # fmt: skip
     where = directory / "topup"
-    where.mkdir(parents=True, exist_ok=True)
-    more = draw_cells(where, "topup", bands, tuning, arms_for, jobs, credit=False)
+    more = draw_cells(where, "topup", bands, tuning, arms_for, jobs, credit=False,
+                      store=store / "topup")  # fmt: skip
     extra = floor.kept_rows(more, bands, credit=False) if len(more) else more
     named = {(law, n, arm, band) for (law, n, band), arms in arms_for.items() for arm in arms}
     pooled, pooled_rows = floor_run._pool(named, [kept, extra], [rows, more])
@@ -518,29 +703,36 @@ def top_up(
         # A top-up stopped at its draw cap is a cost failure, not evidence: it stays unresolved.
         cells["topup_short"] = cells["kept"] < target
         cells.loc[cells["topup_short"], "status"] = study.UNRESOLVED
-    floor_run._write_atomic(pooled, where / "kept_pooled.csv.gz")
+        cells.loc[cells["topup_short"], "fail_reason"] = ""
+    _write_gz(pooled if layout == "full" else slim(pooled), where / "kept_pooled.csv.gz")
     cells.to_csv(where / "cells.csv", index=False, float_format="%.17g")
     return more, pooled, cells
 
 
 def confirm(
-    directory: Path, chosen: pd.DataFrame, tuning: pd.DataFrame, target: int, jobs: int
+    directory: Path,
+    store: Path,
+    chosen: pd.DataFrame,
+    tuning: pd.DataFrame,
+    target: int,
+    jobs: int,
+    layout: str,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Draw each chosen cell again on the confirmation stream into ``confirm/<arm>/``."""
     all_rows, all_cells = [], []
     for _, cell in chosen.iterrows():
         law, n, arm, band = cell["law"], int(cell["n"]), cell["arm"], cell["band"]
-        where = directory / "confirm" / arm
-        where.mkdir(parents=True, exist_ok=True)
+        where, kept_at = directory / "confirm" / arm, store / "confirm" / arm
         bands = {band: target}
-        rows = draw_cells(where, "confirm", bands, tuning, {(law, n, band): [arm]}, jobs)
+        rows = draw_cells(where, "confirm", bands, tuning, {(law, n, band): [arm]}, jobs,
+                          store=kept_at)  # fmt: skip
         kept = floor.kept_rows(rows, bands)
         cells = readings(kept, target, rows)
         if len(cells):
             cells["confirmation_high"] = [study.confirmation_high(int(c), int(k)) for c, k in
                                           zip(cells["covered"], cells["kept"], strict=True)]  # fmt: skip
             cells["confirmed"] = [study.confirmed(r, target) for r in cells.to_dict("records")]
-        _write_readings(where, rows, kept, cells, "cells.csv")
+        _write_readings(where, kept_at, rows, kept, cells, "cells.csv", layout)
         all_rows.append(rows)
         all_cells.append(cells)
     if not all_cells:
@@ -548,55 +740,76 @@ def confirm(
     return pd.concat(all_rows, ignore_index=True), pd.concat(all_cells, ignore_index=True)
 
 
+def _declared_replicates(args: argparse.Namespace, drawn: dict[str, Any]) -> None:
+    """Refuse a primary whose R or threshold arms are not ``sizing.json``'s (smoke: unchecked
+    without ``--sizing``)."""
+    if args.sizing is None:
+        if not args.smoke:
+            raise SystemExit("decide needs --sizing")
+        return
+    plan = _sizing_plan(args.sizing)
+    if plan["replicates"] != int(drawn["replicates"]):
+        raise SystemExit(f"the shards drew R = {drawn['replicates']}, {args.sizing} sized "
+                         f"{plan['replicates']}")  # fmt: skip
+    if bool(plan["threshold_in_primary"]) != bool(drawn.get("threshold", True)):
+        raise SystemExit(f"the shards' threshold arms are not {args.sizing}'s")
+
+
 def decide(args: argparse.Namespace) -> None:
     """Merge the primary shards, read, top up, confirm, and apply the gates."""
     laws, records, _ = _scope(args)
-    directory = args.output
+    directory, store = args.output, _store(args)
     drawn = shard_key(args.inputs, "primary")
+    _declared_replicates(args, drawn)
+    drawn = _merge("decide", "primary", args)
     replicates = int(drawn["replicates"])
-    _start(directory, _key("decide", args, primary=drawn["code"], replicates=replicates), args)
-    copy_chunks(args.inputs, directory)
+    threshold = bool(drawn.get("threshold", True))
     tuning = _tuning(args)
     topup_kept = 2 * args.kept if args.kept else floor.TOPUP_KEPT
     confirm_kept = 2 * args.kept if args.kept else study.CONFIRM_KEPT
     bands = {band.name: replicates for band in study.BANDS}
-    rows = _mine(read_chunks(directory), "primary", bands)
+    rows = _mine(read_chunks(store), "primary", bands)
     kept = floor.kept_rows(rows, bands)
     cells = readings(kept, replicates, rows)
-    _write_readings(directory, rows, kept, cells, "cells_first.csv")
+    _write_readings(directory, store, rows, kept, cells, "cells_first.csv", args.layout)
     expected = len(laws) * len(records)
     unresolved = study.decisive_unresolved(cells, expected)
     topup_rows, topped = pd.DataFrame(), pd.DataFrame()
     if len(unresolved):
-        topup_rows, _, topped = top_up(directory, unresolved, rows, kept, tuning,
-                                                topup_kept, args.jobs)  # fmt: skip
+        topup_rows, _, topped = top_up(directory, store, unresolved, rows, kept, tuning,
+                                       topup_kept, args.jobs, args.layout)  # fmt: skip
         cells = floor_run._combine(cells, topped)
     cells.to_csv(directory / "cells_final.csv", index=False, float_format="%.17g")
-    floors, g1, g2 = gates(cells, kept, laws, records)
+    floors, g1, g2 = gates(cells, kept, laws, records, "primary")
     (directory / "g2.json").write_text(json.dumps(g2, indent=2, default=_json))
     chosen = study.confirm_cells(cells, g1)
-    confirm_rows, confirmations = confirm(directory, chosen, tuning, confirm_kept, args.jobs)
+    confirm_rows, confirmations = confirm(directory, store, chosen, tuning, confirm_kept,
+                                          args.jobs, args.layout)  # fmt: skip
     unconfirmed = (
         confirmations.loc[~confirmations["confirmed"].astype(bool)]
         if len(confirmations)
         else confirmations
     )
     reasons = study.inconclusive_reasons(g1, floors, g2, cells)
-    taken = study.actions(g1, g2)
+    taken = study.actions(g1, g2, threshold)
     review = list(reasons)
     if "review" in taken.values():
         review.append("a gated arm's G1 is unresolved after its top-up")
     if len(unconfirmed):
         review.append(f"{len(unconfirmed)} failing cell(s) do not confirm below nominal")
     reading = ["law", "n", "arm", "band", "kept", "covered", "coverage", "coverage_low",
-               "coverage_high", "width_ratio", "status"]  # fmt: skip
+               "coverage_high", "width_ratio", "status", "fail_reason"]  # fmt: skip
     confirmed = [*reading, "confirmation_high", "confirmed"]
     conservative = cells.loc[cells["status"] == study.CONSERVATIVE]
+    failing = cells.loc[cells["arm"].isin(study.SIZED_ARMS) & (cells["status"] == study.FAIL)]
     decision = {
         "replicates": replicates, "topup_kept": topup_kept, "confirm_kept": confirm_kept,
+        "threshold_in_primary": threshold, "accepted_review": drawn.get("accepted_review", ""),
         "floors": floors, "g1": g1, "g2": g2, "actions": taken,
         "inconclusive": reasons, "return_to_review": review,
-        "repair_credit": study.repair_credit(g1, g2),
+        "repair_credit": study.repair_credit(g1, g2, cells),
+        "claim_scope": study.CLAIM_SCOPE,
+        "failing_cells": floor_run._records(failing, reading),
         "conservative_cells": floor_run._records(conservative, reading),
         "topped_up_first": floor_run._records(unresolved, reading),
         "topped_up_final": floor_run._records(topped, reading),
@@ -605,16 +818,27 @@ def decide(args: argparse.Namespace) -> None:
         "gated_arms": list(study.GATED), "reference_arms": list(study.REFERENCE),
         "head": floor_run._git("rev-parse", "HEAD"), "smoke": args.smoke,
         "cpu_hours": floor_run._cpu_hours(rows, topup_rows, confirm_rows),
+        "checkpoint": checkpoint_record(store, args.layout),
     }  # fmt: skip
     (directory / "decision.json").write_text(json.dumps(decision, indent=2, default=_json))
     print(json.dumps({k: decision[k] for k in ("g1", "actions", "return_to_review")},
                      indent=2, default=_json))  # fmt: skip
 
 
+def environment(args: argparse.Namespace) -> None:
+    """Print what a runner's fits depend on, for the brief's check before launch."""
+    import cleverly
+
+    _check_imported()
+    print(json.dumps({**_environment(args.tuning), "cleverly_file": cleverly.__file__},
+                     indent=2))  # fmt: skip
+
+
 # ---------------------------------------------------------------- main
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     sub = parser.add_subparsers(dest="stage", required=True)
+    sub.add_parser("environment").add_argument("--tuning", type=Path, default=study.TUNING)
     for name in ("pilot", "size", "primary", "decide"):
         p = sub.add_parser(name)
         p.add_argument("--output", type=Path, required=True)
@@ -629,15 +853,20 @@ def main(argv: list[str] | None = None) -> None:
             p.add_argument("--shard", default="1/1")
         if name in ("size", "decide"):
             p.add_argument("--inputs", type=Path, nargs="+", required=True)
+            p.add_argument("--layout", choices=("slim", "full"), default="slim")
+            p.add_argument("--checkpoint", type=Path, default=None)
         if name in ("primary", "decide"):
             p.add_argument("--sizing", type=Path)
         if name == "primary":
             p.add_argument("--replicates", type=int, default=0)
+            p.add_argument("--accept-review", default="")
     args = parser.parse_args(argv)
     for name in floor_run._THREADS:
         os.environ.setdefault(name, "1")
     np.seterr(all="ignore")
-    {"pilot": pilot, "size": size, "primary": primary, "decide": decide}[args.stage](args)
+    stages = {"pilot": pilot, "size": size, "primary": primary, "decide": decide,
+              "environment": environment}  # fmt: skip
+    stages[args.stage](args)
 
 
 if __name__ == "__main__":

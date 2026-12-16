@@ -245,9 +245,11 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
     lines: list[str] = []
     if config.n_folds > 1 and config.repeats > 1:
         replaced = sum(repeat.redraws for repeat in result.repeats)
+        learner = sum(repeat.learner_redraws for repeat in result.repeats)
+        why = f", {learner} after a learner failed" if learner else ""
         lines.append(
             f"Folds: {config.n_folds}, in each of {config.repeats} splits combined by the "
-            "median rule" + (f"; {replaced} drawn split(s) replaced." if replaced else ".")
+            "median rule" + (f"; {replaced} drawn split(s) replaced{why}." if replaced else ".")
         )
     elif config.n_folds > 1:
         lines.append(f"Folds: {config.n_folds}.")

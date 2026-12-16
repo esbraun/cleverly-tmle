@@ -31,10 +31,10 @@ Design (plan X165-F10b rev 3, section 5):
   spline_k2_r11     gated
   glm_k10           reference    the same-learner reference of G1 and G2; replicates the
   spline_k10        reference    cell-floor study's family on a fresh stream
-  glm_k3            threshold    reported: locates the threshold (D2)
-  spline_k3         threshold
-  glm_k2            witness      the refused composition: must fail G2 (else inconclusive)
-  spline_k2         witness
+  glm_k3            threshold    reported: locates the threshold (D2); in the primary only
+  spline_k3         threshold    if the pilot predicts G2 can pass (:func:`threshold_in_primary`)
+  glm_k2            witness      the refused composition, on its own kept set: must fail G2
+  spline_k2         witness      (else inconclusive)
   glm_k2_strat      stratified   reported, pilot only: option A' (outer folds stratified on
   spline_k2_strat   stratified   the blip cell and the treatment level)
   ================  ===========  =========================================================
@@ -47,8 +47,8 @@ Design (plan X165-F10b rev 3, section 5):
 * **Readings of a repeated fit** (:data:`VARIANTS`, no extra fits).  Each repeated fit stores,
   beside its shipped interval, the per-split summaries it needs: the median of the split
   variances ``median_s2``, the mean and the mean-rule variance (Chernozhukov et al. 2018,
-  equation 3.13), the between-split variance, the split count, the redraws, and the first
-  split's own shipped interval.  The variants are virtual arms read on the repeated arm's kept
+  equation 3.13), the between-split variance, the split count, the redraws of each kind, and
+  the first split's own shipped interval.  The variants are virtual arms read on the repeated arm's kept
   fits (:func:`variant_rows`), with the shipped interval rescaled to the variant's variance
   (so its skew-t shape and df stay those of the shipped fit):
 
@@ -56,20 +56,36 @@ Design (plan X165-F10b rev 3, section 5):
     It says whether aggregation alone does the repair; the claim is worded from it
     (:func:`repair_credit`).
   - ``mean`` (descriptive): the mean rule (eq. 3.13).
-  - ``between_df`` (descriptive): the shipped variance with a Satterthwaite df that adds the
-    between-split part (:func:`between_df`), the diagnostic of D5.
+  - ``symmetric_t`` (descriptive): the symmetric ``t`` interval at the shipped df and SE, the
+    baseline of ``between_df``.
+  - ``between_df`` (descriptive): the same at a Satterthwaite df that adds the between-split
+    part (:func:`between_df`), the diagnostic of D5; against ``symmetric_t`` it isolates the
+    df.
   - ``draw0`` (mutation witness): the first split alone, an unfixed single 2-fold split on the
-    same draws.  It must fail G2 (or the conservative-width rule); if not, the study is
-    inconclusive.
-  - ``indep`` (mutation witness): the median point with the independent-splits variance
-    ``median_s2 / S``.  It must read an SE ratio below :data:`INDEP_SE_RATIO` in every cell
-    and fail G1; if not, the study is inconclusive.
+    same draws (bit-identical to a shipped one-split fit at that seed).  It must fail G2; if
+    not, the study is inconclusive.  It is the informative mutation, the witness that pairs
+    with the repeated verdict: a library that combined nothing would ship it.
+  - ``indep`` (mutation witness, a plumbing control): the median point with the
+    independent-splits variance ``median_s2 / S``, an SE about 0.3 times the shipped one.  It
+    must read an SE ratio below :data:`INDEP_SE_RATIO` in every cell and fail G1; if not, the
+    study is inconclusive.  It checks the variant, cell, G1 and inconclusive path, and shows
+    nothing about G1's sensitivity.
+
+  The controls share the gated arms' draws, against the guide's default of their own cells
+  and seeds: G2 is a paired comparison, so a witness read on other draws would add the
+  between-draw noise the pairing removes, and a mutation read on the very fits of its arm
+  isolates the one component it mutates.  The unfixed ``glm_k2`` and ``spline_k2`` witnesses
+  keep their own kept set (the shipped composition as a user would run it).
 
 * **Capped redraw.**  A repeated fit replaces a split whose training rows cannot identify a
-  blip, up to ``3 S`` draws in all (``_REDRAW_FACTOR``).  Every repeated fit records its
-  replacements; a fit that runs out is a ``fold_check`` refusal.  Each repeated cell reports
-  its coverage over the fits that replaced no split (``coverage_no_redraw``) beside its gated
-  coverage.
+  blip (``fold_redraws``), or whose nuisance learner raises a ``DataError`` on a fold's
+  training rows (``learner_redraws``, for example at separation), from one pool of ``3 S``
+  draws in all (``_REDRAW_FACTOR``).  Both re-randomize the partition given the data, so the
+  data draw stays in the kept set; a check on the full data is never redrawn.  A fit that
+  runs out is a ``fold_check`` refusal or a ``data_error`` failure.  The fits that replaced no
+  split are easier draws, so each repeated cell reports, per kind, its coverage on the
+  redrawn and the clean fits beside the 10-fold arm's coverage on the same draws, and their
+  difference-in-differences (:func:`redraw_reading`).
 * **Fold-check accounting** (:func:`fold_accounting`).  A single split whose training rows
   cannot identify a blip is refused (``fold_check``) and is not a failure
   (:data:`~tests.studies.snmm_cell_floor.FAILURE_STATUSES`).  Each cell reports its refused
@@ -96,8 +112,11 @@ Gates (code-readable; :func:`decide` applies them):
 * **G2, the offset at n = 500** (:func:`g2_reading`).  Per arm, pooled over laws and bands at
   n = 500, the paired difference of shipped coverage against the same-learner 10-fold arm on
   the draws both keep; the arm passes when the lower end of its 99% interval is at least
-  :data:`G2_MARGIN` (-0.005, D4).  At n = 2,000 the unfixed gap is about -0.003, so G2 has no
-  witness there and does not read it.
+  :data:`G2_MARGIN` (-0.005, D4).  The gate certifies an offset above -0.005 at 99.5%
+  one-sided, so at the primary's pair counts a pass needs a true offset of about -0.003 or
+  better.  G2 reads the primary's kept fits only, never a top-up's: the pairs are then one
+  stream's, with no cell weighted by its top-up.  At n = 2,000 the unfixed gap is about
+  -0.003, so G2 has no witness there and does not read it.
 * **Witnesses** (:func:`inconclusive_reasons`).  The unfixed ``glm_k2`` and ``spline_k2`` arms
   and each repeated arm's ``draw0`` variant must fail G2; each ``indep`` variant must fail G1
   with its SE ratio below :data:`INDEP_SE_RATIO` in every cell.  A witness that passes makes the
@@ -108,7 +127,9 @@ Gates (code-readable; :func:`decide` applies them):
   ``conservative`` (accepted by G1, published as conservative, never as calibrated) iff its
   paired median interval width is at most :data:`CONSERVATIVE_WIDTH` (1.10) times the
   same-learner 10-fold arm's on the same draws; otherwise the cell-floor rule reads it.  A
-  single split has no conservative reading: a 5-fold cell above 0.98 is red.
+  single split has no conservative reading: a 5-fold cell above 0.98 is red.  Every failing
+  cell records why (:func:`fail_reason`), and only an under-covering one is confirmed.
+* **Scope** (:data:`CLAIM_SCOPE`).  The claims hold at n = 500 and 2,000 on these laws only.
 
 Stages and sizing:
 
@@ -119,11 +140,17 @@ Stages and sizing:
   predictive rule sizes it: the smallest multiple of 400 from the at-target size up with a
   predictive family final pass of at least 0.95, primaries at least 1,000; the fallback, the
   extension of binding groups (on the pilot's extension stream) and the return to review apply
-  as there.  ``sizing.json`` records R before the primary.
+  as there.  ``sizing.json`` records R before the primary, with the pilot's predictions at R
+  (:func:`pre_primary`): each arm's predictive G2 pass, each sized arm's failure-bound pass
+  (multiplied into the reported family pass), and whether the threshold arms enter the
+  primary.  A single-split gated arm with a predictive G2 pass below :data:`G2_REVIEW`, or a
+  failure-bound pass below :data:`FAILURE_PASS`, returns the plan to review before the
+  primary.
 * **Primary** at R kept fits per cell on :data:`PRIMARY_SEED`, every arm but the stratified
   ones (:func:`primary_arms`; the witnesses at n = 500 only, the one record G2 reads).  The
-  threshold arms are read at R and gate nothing; they answer D2 (the floor could be 3 if both
-  pass G1 and G2) as a reading.
+  threshold arms enter only if both predict a G2 pass of at least :data:`THRESHOLD_G2`; they
+  are read at R and gate nothing, and answer D2 (the floor could be 3 if both pass G1 and G2)
+  as a reading.
 * **Top-up.**  An unresolved sized cell that can move its arm's floor
   (:func:`decisive_unresolved`) draws once more on :data:`TOPUP_SEED` to
   :data:`~tests.studies.snmm_cell_floor.TOPUP_KEPT` kept fits and is read again pooled.
@@ -153,7 +180,7 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
-from scipy.stats import norm, t
+from scipy.stats import beta, binom, norm, t
 
 from cleverly.exceptions import DataError, MethodConfigurationError
 from cleverly.learners.crossfit import make_folds
@@ -180,9 +207,26 @@ TUNING_SHA256: Final[str] = "e22552d0986d2556eaadd391369c4582b69a6341d8bb56afe46
 #: Splits of a repeated arm: the library's least count for 2 to 4 folds.
 REPEATS: Final[int] = 11
 #: The G2 margin on the lower end of the paired difference's 99% interval (D4), and the record
-#: G2 reads.
+#: G2 reads.  The gate certifies a true offset above -0.005 at 99.5% one-sided, so at the
+#: primary's pair counts a pass needs a true offset of about -0.003 or better
+#: (:func:`g2_pass_probability`).
 G2_MARGIN: Final[float] = -0.005
 G2_RECORD: Final[int] = 500
+#: The pilot's predictive G2 pass (:func:`g2_predictive_pass`) below which a single-split gated
+#: arm returns the plan to review before the primary, and at or above which both threshold arms
+#: must sit for the primary to fit them (:func:`threshold_in_primary`).
+G2_REVIEW: Final[float] = 0.8
+THRESHOLD_G2: Final[float] = 0.5
+#: The predicted chance that every sized cell stays within the failure bound at R
+#: (:func:`failure_bound_pass`) below which the plan returns to review before the primary.
+FAILURE_PASS: Final[float] = 0.95
+#: What the gated claims cover, as ``decision.json`` records it.
+CLAIM_SCOPE: Final[str] = (
+    "measured at n = 500 and 2,000 only, on the cell-floor study's six laws (discrete nodes, "
+    "i.i.d. rows, unweighted, gaussian outcome) with GLM and spline nuisances: a G42.repeated "
+    "row licenses only the keys these laws reach; dose, clustered and weighted repeated fits "
+    "stay unsupported until measured, and the defect is larger below n = 500"
+)
 #: The conservative reading's width bound: a repeated cell above 0.98 is accepted as
 #: conservative only if its paired median width is at most this times the 10-fold arm's.
 CONSERVATIVE_WIDTH: Final[float] = 1.10
@@ -303,7 +347,7 @@ SINGLE_SPLIT_GATED: Final[tuple[str, ...]] = tuple(a for a in GATED if a not in 
 SIZED_ARMS: Final[tuple[str, ...]] = GATED + REFERENCE
 
 #: The variants read on each repeated arm's kept fits: descriptives and mutation witnesses.
-DESCRIPTIVES: Final[tuple[str, ...]] = ("nospread", "mean", "between_df")
+DESCRIPTIVES: Final[tuple[str, ...]] = ("nospread", "mean", "symmetric_t", "between_df")
 MUTATIONS: Final[tuple[str, ...]] = ("draw0", "indep")
 VARIANTS: Final[tuple[str, ...]] = DESCRIPTIVES + MUTATIONS
 
@@ -326,14 +370,30 @@ def pilot_arms(n: int) -> tuple[str, ...]:
     return tuple(arm.name for arm in ARMS)
 
 
-def primary_arms(n: int) -> tuple[str, ...]:
-    """The arms the primary fits at record ``n``: all but the stratified ones, and the witnesses
-    only at :data:`G2_RECORD`, the one record G2 reads."""
+def primary_arms(n: int, threshold: bool = True) -> tuple[str, ...]:
+    """The arms the primary fits at record ``n``: all but the stratified ones, the witnesses
+    only at :data:`G2_RECORD` (the one record G2 reads), and the threshold arms only when
+    ``threshold`` (the pilot's condition, :func:`threshold_in_primary`)."""
     return tuple(
         arm.name
         for arm in ARMS
-        if arm.role != "stratified" and (arm.role != "witness" or n == G2_RECORD)
+        if arm.role != "stratified"
+        and (arm.role != "witness" or n == G2_RECORD)
+        and (arm.role != "threshold" or threshold)
     )
+
+
+def expected_cells(arm: str, laws: Sequence[str], records: Sequence[int], stage: str) -> int:
+    """The cells per band a (possibly virtual) arm reads in a stage, from its role.
+
+    Every arm reads every law at every record, but in the primary a witness reads only
+    :data:`G2_RECORD`.  A band with fewer cells than this fails (a lost record is never read as
+    a smaller expectation).
+    """
+    at = [n for n in records if base_arm(arm).name in primary_arms(n)] if stage == "primary" else (
+        list(records)
+    )  # fmt: skip
+    return len(laws) * len(at)
 
 
 def family_cells() -> list[tuple[str, int, str, str]]:
@@ -424,7 +484,8 @@ def refusal_kind(error: BaseException) -> str:
 #: The per-rep reading of a fit: the cell-floor reading, the realized folds, and the
 #: repeated fit's summaries (``nan`` on a single split).
 READING: Final[tuple[str, ...]] = (
-    *floor.READING, "realized_folds", "splits", "redraws", "redrawn_splits", "median_s2",
+    *floor.READING, "realized_folds", "splits", "fold_redraws", "learner_redraws",
+    "redrawn_splits", "median_s2",
     "mean_estimate", "mean_variance", "between_variance", "draw0_estimate", "draw0_std_error",
     "draw0_ci_lower", "draw0_ci_upper",
 )  # fmt: skip
@@ -435,15 +496,17 @@ def _repeat_summary(result: Any, target: str) -> dict[str, float]:
     parts = [repeat.estimates[target] for repeat in result.repeats]
     points = np.array([part.psi for part in parts], dtype=float)
     s2 = np.array([part.std_error**2 for part in parts], dtype=float)
-    redraws = np.array([repeat.redraws for repeat in result.repeats], dtype=float)
+    fold = np.array([repeat.fold_redraws for repeat in result.repeats], dtype=float)
+    learner = np.array([repeat.learner_redraws for repeat in result.repeats], dtype=float)
     mean = float(points.mean())
     first = parts[0]
     low, high = first.ci
     return {
         "realized_folds": float(result.repeats[0].folds.n_folds),
         "splits": float(len(parts)),
-        "redraws": float(redraws.sum()),
-        "redrawn_splits": float((redraws > 0).sum()),
+        "fold_redraws": float(fold.sum()),
+        "learner_redraws": float(learner.sum()),
+        "redrawn_splits": float(((fold + learner) > 0).sum()),
         "median_s2": float(np.median(s2)),
         "mean_estimate": mean,
         # Chernozhukov et al. (2018, equation 3.13): the mean of s_r^2 + (t_r - mean)^2.
@@ -524,8 +587,9 @@ def variant_rows(kept: pd.DataFrame, variant: str) -> pd.DataFrame:
 
     ``nospread``, ``indep`` and ``mean`` rescale the shipped interval about its estimate to the
     variant's standard error (``mean`` also moves it to the mean point), so the skew-t shape and
-    df stay the shipped fit's; ``between_df`` is the symmetric ``t`` interval at
-    :func:`between_df` with the shipped SE; ``draw0`` is the first split's own shipped interval.
+    df stay the shipped fit's; ``symmetric_t`` is the symmetric ``t`` interval at the shipped df
+    and SE, and ``between_df`` the same at :func:`between_df`, so the two differ by the df alone
+    (a missing df reads as the normal); ``draw0`` is the first split's own shipped interval.
     """
     rows = kept.loc[kept["arm"].isin(REPEATED)].copy()
     if not len(rows):
@@ -547,9 +611,12 @@ def variant_rows(kept: pd.DataFrame, variant: str) -> pd.DataFrame:
             centre + (high - psi) * ratio,
         )
         rows["estimate"], rows["std_error"] = centre, np.sqrt(variance)
-    elif variant == "between_df":
-        df = between_df(rows)
-        half = t.ppf(0.5 + floor.NOMINAL / 2.0, df) * se
+    elif variant in ("symmetric_t", "between_df"):
+        df = between_df(rows) if variant == "between_df" else rows["effective_df"].to_numpy(float)
+        level = 0.5 + floor.NOMINAL / 2.0
+        quantile = np.where(np.isfinite(df), t.ppf(level, np.where(np.isfinite(df), df, 1.0)),
+                            norm.ppf(level))  # fmt: skip
+        half = quantile * se
         rows["ci_lower"], rows["ci_upper"], rows["effective_df"] = psi - half, psi + half, df
     elif variant == "draw0":
         rows["estimate"] = rows["draw0_estimate"]
@@ -564,7 +631,8 @@ def variant_rows(kept: pd.DataFrame, variant: str) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------- cell readings
-_PAIR: Final[list[str]] = ["law", "n", "band", "gen_band", "draw"]
+#: A draw's identity: its stream (a top-up's draw indices restart at 0), unit and index.
+_PAIR: Final[list[str]] = ["stream", "law", "n", "band", "gen_band", "draw"]
 
 
 def paired(kept: pd.DataFrame, arm: str, other: str) -> pd.DataFrame:
@@ -608,17 +676,73 @@ def gated_status(reading: Mapping[str, Any], target: int, arm: str) -> str:
     return status
 
 
-def redraw_reading(group: pd.DataFrame) -> dict[str, float]:
-    """A repeated cell's redraws, and its coverage over the fits that replaced no split."""
-    if "redraws" not in group or group["redraws"].isna().all():
+#: The redraw kinds a repeated fit records, and their union.
+REDRAW_KINDS: Final[dict[str, tuple[str, ...]]] = {
+    "fold": ("fold_redraws",),
+    "learner": ("learner_redraws",),
+    "any": ("fold_redraws", "learner_redraws"),
+}
+
+
+def fail_reason(reading: Mapping[str, Any], target: int, arm: str) -> str:
+    """Why a failing cell fails, in the cell-floor rule's order; empty for any other status.
+
+    ``short`` (fewer kept fits than ``target``), ``failure_share`` (above the failure bound),
+    ``coverage_low`` (point estimate below 0.92), ``width`` (a repeated cell on the high side
+    whose paired width ratio is above :data:`CONSERVATIVE_WIDTH`: the conservative reading it
+    misses) or ``coverage_high`` (point estimate above 0.98).  Only ``coverage_low`` is an
+    under-coverage, the one reading a confirmation can narrate (:func:`confirm_cells`).
+    """
+    if reading.get("status") != FAIL:
+        return ""
+    c_low = floor.MARGINS.calibration_coverage[0]
+    if reading["kept"] < target:
+        return "short"
+    if float(reading.get("failure_share", 0.0)) > floor.FAILURE_BOUND:
+        return "failure_share"
+    if reading["coverage"] < c_low:
+        return "coverage_low"
+    ratio = float(reading.get("width_ratio", math.nan))
+    if arm in REPEATED and reading["coverage_low"] >= c_low and not ratio <= CONSERVATIVE_WIDTH:
+        return "width"
+    return "coverage_high"
+
+
+def redraw_reading(group: pd.DataFrame, reference: pd.DataFrame) -> dict[str, float]:
+    """A repeated cell's redraws by kind, against the reference's coverage on the same draws.
+
+    The fits that replaced no split are the draws whose first splits all passed: easier data,
+    so their own coverage is selected on the draw.  Per kind (:data:`REDRAW_KINDS`), the cell
+    reports its share of redrawn fits, the coverage of the redrawn and of the clean fits, the
+    same-learner 10-fold arm's coverage on those same draws, and the paired
+    difference-in-differences ``(redrawn - reference) - (clean - reference)``, which separates a
+    redraw effect from the difficulty of the draws that need one.
+    """
+    if "fold_redraws" not in group or group["fold_redraws"].isna().all():
         return {}
-    clean = group.loc[group["redraws"] == 0]
-    return {
-        "redraw_share": float((group["redraws"] > 0).mean()),
-        "mean_redraws": float(group["redraws"].mean()),
-        "kept_no_redraw": float(len(clean)),
-        "coverage_no_redraw": float(clean["covered"].mean()) if len(clean) else math.nan,
-    }
+    ref = reference.set_index(_PAIR)["covered"] if len(reference) else pd.Series(dtype=float)
+    keys = pd.MultiIndex.from_frame(group[_PAIR])
+    ref_covered = ref.reindex(keys).to_numpy(dtype=float)
+    covered = group["covered"].to_numpy(dtype=float)
+    out: dict[str, float] = {}
+    for kind, columns in REDRAW_KINDS.items():
+        count = group[list(columns)].fillna(0).sum(axis=1).to_numpy(dtype=float)
+        redrawn = count > 0
+        out[f"{kind}_redraw_share"] = float(redrawn.mean())
+        out[f"{kind}_mean_redraws"] = float(count.mean())
+        parts = {}
+        for name, mask in (("redrawn", redrawn), ("clean", ~redrawn)):
+            both = mask & np.isfinite(ref_covered)
+            parts[name] = (
+                (float(covered[both].mean()), float(ref_covered[both].mean()))
+                if both.any() else (math.nan, math.nan)
+            )  # fmt: skip
+            out[f"{kind}_{name}_kept"] = float(mask.sum())
+            out[f"coverage_{kind}_{name}"] = float(covered[mask].mean()) if mask.any() else math.nan
+            out[f"reference_{kind}_{name}"] = parts[name][1]
+        (a, b), (c, d) = parts["redrawn"], parts["clean"]
+        out[f"{kind}_redraw_did"] = (a - b) - (c - d)
+    return out
 
 
 # ---------------------------------------------------------------- band and G1
@@ -716,15 +840,96 @@ def g2_pass_probability(pairs: int, difference: float, discordant: float) -> flo
     return float(norm.sf((G2_MARGIN + z * sd - difference) / sd))
 
 
+def g2_predictive_pass(reading: Mapping[str, Any], pairs: int) -> float:
+    """The pilot's predictive G2 pass at ``pairs`` pairs.
+
+    :func:`g2_pass_probability` averaged over the normal sampling law of the pilot's paired
+    offset (mean ``difference``, SE from its discordance and pair count), by Gauss-Hermite
+    quadrature.  ``nan`` when the pilot read no pairs.
+    """
+    m = int(reading.get("pairs", 0))
+    if m < 2 or not math.isfinite(float(reading["difference"])):
+        return math.nan
+    d, q = float(reading["difference"]), float(reading["discordant"])
+    se = math.sqrt(max(q - d**2, 1e-12) / m)
+    nodes, weights = np.polynomial.hermite_e.hermegauss(41)
+    weights = weights / weights.sum()
+    return float(sum(w * g2_pass_probability(pairs, d + se * x, q)
+                     for x, w in zip(nodes, weights, strict=True)))  # fmt: skip
+
+
+def threshold_in_primary(predictive: Mapping[str, float]) -> bool:
+    """The primary fits the threshold arms iff each one's predictive G2 pass is at least
+    :data:`THRESHOLD_G2` (D2 reads ``three_folds_short_pilot`` otherwise)."""
+    return all(float(predictive.get(arm, math.nan)) >= THRESHOLD_G2 for arm in THRESHOLD)
+
+
+def failure_bound_pass(failures: int, draws: int, future: Sequence[int]) -> float:
+    """The predicted chance that cells sharing one failure rate each keep their failure share
+    at or below :data:`~tests.studies.snmm_cell_floor.FAILURE_BOUND`, at ``future`` draws each.
+
+    The rate's posterior is the Jeffreys ``Beta(f + 1/2, d - f + 1/2)`` of the pilot's
+    ``failures`` in ``draws``; given the rate, each cell's count is binomial and the cells are
+    independent, so the joint pass is ``E[prod_c P(Bin(D_c, p) <= bound D_c)]``.  The
+    posterior is integrated at 200 equal-mass quantiles.
+    """
+    future = [int(d) for d in future if int(d) > 0]
+    if draws <= 0 or not future:
+        return 1.0
+    rates = beta.ppf((np.arange(200) + 0.5) / 200, failures + 0.5, draws - failures + 0.5)
+    joint = np.ones_like(rates)
+    for d in future:
+        joint *= binom.cdf(math.floor(floor.FAILURE_BOUND * d + 1e-9), d, rates)
+    return float(joint.mean())
+
+
+def failure_bound_passes(cells: pd.DataFrame, replicates: int) -> dict[str, float]:
+    """Per sized arm, the predicted chance that every one of its cells stays within the failure
+    bound at ``replicates`` kept fits.
+
+    As the coverage rule pools an ``(arm, law)`` group (:func:`~tests.studies.snmm_cell_floor.
+    law_arm_pool`), each group's cells share the rate its pooled pilot failures read
+    (:func:`failure_bound_pass`); a cell's future draws scale its pilot draws by
+    ``replicates / kept``, and groups are independent.  ``sizing.json`` reports the plug-in
+    per-cell reading beside it (``failure_weakest``), which pooling cannot see.
+    """
+    out: dict[str, float] = {}
+    for arm in SIZED_ARMS:
+        mine = cells.loc[cells["arm"] == arm] if len(cells) else cells
+        total = 1.0
+        for _, group in mine.groupby("law") if len(mine) else []:
+            draws = group["draws"].to_numpy(dtype=int)
+            kept = np.maximum(group["kept"].to_numpy(dtype=int), 1)
+            future = np.ceil(draws * replicates / kept).astype(int)
+            total *= failure_bound_pass(int(group["failures"].sum()), int(draws.sum()), future)
+        out[arm] = total
+    return out
+
+
+def failure_weakest(cells: pd.DataFrame, replicates: int, top: int = 10) -> list[dict[str, Any]]:
+    """The sized cells with pilot failures, each with its own plug-in chance of staying within
+    the failure bound at ``replicates`` kept fits (its rate read from its own draws alone)."""
+    rows = []
+    mine = sized(cells)
+    for _, cell in mine.loc[mine["failures"] > 0].iterrows() if len(mine) else []:
+        future = math.ceil(int(cell["draws"]) * replicates / max(int(cell["kept"]), 1))
+        rows.append({**{k: cell[k] for k in ("law", "n", "arm", "band", "draws", "failures")},
+                     "pass": failure_bound_pass(int(cell["failures"]), int(cell["draws"]),
+                                                [future])})  # fmt: skip
+    return sorted(rows, key=lambda r: r["pass"])[:top]
+
+
 # ---------------------------------------------------------------- confirmation
 def confirm_cells(cells: pd.DataFrame, g1: Mapping[str, str]) -> pd.DataFrame:
-    """For each sized arm G1 does not pass (fail or fold-dependent), its failing cell with the
-    lowest coverage, when that cell reads below nominal (exact 99% upper end below 0.95)."""
+    """For each sized arm G1 does not pass (fail or fold-dependent), its under-covering cell
+    (``fail_reason`` ``coverage_low``) with the lowest coverage, when that cell reads below
+    nominal (exact 99% upper end below 0.95).  A cell that fails for another reason (short, the
+    failure bound, over-coverage, width) is never narrated as under-coverage."""
     out = []
     for arm in SIZED_ARMS:
         if g1.get(arm) not in (FAIL, FOLD_DEPENDENT):
             continue
-        mine = cells.loc[(cells["arm"] == arm) & (cells["status"] == FAIL)]
+        mine = cells.loc[(cells["arm"] == arm) & (cells["fail_reason"] == "coverage_low")]
         below = mine.loc[mine["coverage_high"] < floor.NOMINAL]
         if len(below):
             out.append(below.sort_values(["coverage", "law", "n", "band"]).head(1))
@@ -746,9 +951,10 @@ def confirmed(reading: Mapping[str, Any], target: int = CONFIRM_KEPT) -> bool:
 # ---------------------------------------------------------------- accounting
 def fold_accounting(rows: pd.DataFrame) -> pd.DataFrame:
     """Per cell, the training-fold refusals over its own in-band draws against
-    :data:`~tests.studies.snmm_cell_floor.FOLD_LOSS`, and the repeated arms' redraws."""
+    :data:`~tests.studies.snmm_cell_floor.FOLD_LOSS`, and the repeated arms' redraws by kind."""
     columns = ["law", "n", "arm", "gen_band", "draws", "fold_check", "fold_check_share",
-               "fold_loss_assumed", "redrawn_fits", "redraws"]  # fmt: skip
+               "fold_loss_assumed", "fold_redrawn_fits", "fold_redraws", "learner_redrawn_fits",
+               "learner_redraws"]  # fmt: skip
     if not len(rows):
         return pd.DataFrame(columns=columns)
     k_eff = rows["k_eff"].to_numpy(dtype=float)
@@ -757,13 +963,17 @@ def fold_accounting(rows: pd.DataFrame) -> pd.DataFrame:
     )
     own = rows.loc[inside].assign(
         fold=lambda f: (f["status"] == "fold_check").astype(int),
-        redrawn=lambda f: (f["redraws"].fillna(0) > 0).astype(int),
-        redraw_count=lambda f: f["redraws"].fillna(0),
+        fold_count=lambda f: f["fold_redraws"].fillna(0),
+        learner_count=lambda f: f["learner_redraws"].fillna(0),
+        fold_redrawn=lambda f: (f["fold_count"] > 0).astype(int),
+        learner_redrawn=lambda f: (f["learner_count"] > 0).astype(int),
     )
     out = (
         own.groupby(["law", "n", "arm", "gen_band"])
         .agg(draws=("fold", "size"), fold_check=("fold", "sum"),
-             redrawn_fits=("redrawn", "sum"), redraws=("redraw_count", "sum"))
+             fold_redrawn_fits=("fold_redrawn", "sum"), fold_redraws=("fold_count", "sum"),
+             learner_redrawn_fits=("learner_redrawn", "sum"),
+             learner_redraws=("learner_count", "sum"))
         .reset_index()
     )  # fmt: skip
     out["fold_check_share"] = out["fold_check"] / out["draws"]
@@ -804,18 +1014,36 @@ def inconclusive_reasons(
     return reasons
 
 
-def repair_credit(g1: Mapping[str, str], g2: Mapping[str, Mapping[str, Any]]) -> str:
+def repair_credit(
+    g1: Mapping[str, str], g2: Mapping[str, Mapping[str, Any]], cells: pd.DataFrame
+) -> str:
     """The claim wording for the repeated route, from the ``nospread`` descriptive.
 
-    ``aggregation`` when both learners' no-spread variants pass G1 and G2 (the spread term is
-    conservative insurance), else ``spread_term`` (it is needed).
+    * ``aggregation``: both learners' no-spread variants pass G1 and G2, so aggregation alone
+      repairs the 2-fold split and the spread term is conservative insurance;
+    * ``spread_term``: a no-spread variant fails G2, or does not pass G1 with a cell whose exact
+      99% upper end is below 0.95, so the spread term is needed;
+    * ``undetermined`` otherwise (a variant is never topped up, so an unresolved one says
+      nothing).  The plan's wording for the last two is "credited to aggregation plus eq. 3.14
+      as reported".
     """
     names = [variant_name(arm, "nospread") for arm in REPEATED]
-    ok = all(g1.get(n) == PASS and g2.get(n, {}).get("pass", False) for n in names)
-    return "aggregation" if ok else "spread_term"
+    if all(g1.get(n) == PASS and g2.get(n, {}).get("pass", False) for n in names):
+        return "aggregation"
+    for name in names:
+        reading = g2.get(name)
+        if reading is not None and reading.get("pairs", 0) >= 2 and not reading["pass"]:
+            return "spread_term"
+        mine = cells.loc[cells["arm"] == name] if len(cells) else cells
+        below = len(mine) and bool((mine["coverage_high"] < floor.NOMINAL).any())
+        if g1.get(name) in (FAIL, FOLD_DEPENDENT) and below:
+            return "spread_term"
+    return "undetermined"
 
 
-def actions(g1: Mapping[str, str], g2: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+def actions(
+    g1: Mapping[str, str], g2: Mapping[str, Mapping[str, Any]], threshold: bool = True
+) -> dict[str, str]:
     """The declared outcome of each composition from G1 and G2 of its gated arms.
 
     * single split at 5 folds: ``floor_5_measured`` when both arms pass G1 and G2;
@@ -824,8 +1052,10 @@ def actions(g1: Mapping[str, str], g2: Mapping[str, Mapping[str, Any]]) -> dict[
     * 2 folds with 11 splits: ``repeats_supported`` (a ``G42.repeated`` row) when both pass;
       ``review`` when some G1 is unresolved; ``repeats_unsupported`` otherwise (the repeated
       route stays experimental and returns to review).
-    * D2: ``three_folds_pass`` when both threshold arms pass G1 and G2, else ``three_folds_short``
-      (a reading: no top-up serves them).
+    * D2 (a reading: no top-up serves the threshold arms): ``three_folds_short_pilot`` when the
+      pilot kept them out of the primary (:func:`threshold_in_primary`); else
+      ``three_folds_pass`` when both pass G1 and G2, ``three_folds_unresolved`` when neither
+      fails G2 and some G1 is unresolved, and ``three_folds_short`` otherwise.
     """
 
     def read(arms: Sequence[str]) -> tuple[list[str], bool]:
@@ -848,7 +1078,14 @@ def actions(g1: Mapping[str, str], g2: Mapping[str, Mapping[str, Any]]) -> dict[
     else:
         repeated_action = "repeats_unsupported"
     three, three_g2 = read(THRESHOLD)
-    d2 = "three_folds_pass" if three_g2 and all(s == PASS for s in three) else "three_folds_short"
+    if not threshold:
+        d2 = "three_folds_short_pilot"
+    elif three_g2 and all(s == PASS for s in three):
+        d2 = "three_folds_pass"
+    elif three_g2 and UNRESOLVED in three and FAIL not in three:
+        d2 = "three_folds_unresolved"
+    else:
+        d2 = "three_folds_short"
     return {"single_split": single_action, "repeated": repeated_action, "d2": d2}
 
 
@@ -927,6 +1164,42 @@ def sizing(cells: pd.DataFrame) -> dict[str, Any]:
             "plugin_weakest": plugin.head(10).to_dict("records"),
             "groups": pooled.reset_index().to_dict("records"),
             "false_pass_at_0.92": floor.false_pass(size), **base}  # fmt: skip
+
+
+def pre_primary(
+    cells: pd.DataFrame, g2: Mapping[str, Mapping[str, Any]], replicates: int, pilot_kept: int
+) -> dict[str, Any]:
+    """The pilot's predictions at R that decide whether, and with which arms, the primary runs.
+
+    * ``g2_predictive``: each gated, threshold and witness arm's predictive G2 pass
+      (:func:`g2_predictive_pass`) at its pilot pair count scaled by ``replicates /
+      pilot_kept``;
+    * ``failure_bound_pass``: each sized arm's chance that every cell stays within the failure
+      bound (:func:`failure_bound_passes`), and their product;
+    * ``threshold_in_primary`` (:func:`threshold_in_primary`);
+    * ``review_before_primary``: a single-split gated arm whose predictive G2 pass is below
+      :data:`G2_REVIEW`, or a failure-bound product below :data:`FAILURE_PASS`.  Either returns
+      the plan to review before the primary (the options there, accepting the risk or
+      reconsidering D4, are Eric's), and ``primary`` refuses to start.
+    """
+    arms = [*GATED, *THRESHOLD, *WITNESS]
+    pairs = {a: round(int(g2.get(a, {}).get("pairs", 0)) * replicates / pilot_kept) for a in arms}
+    predictive = {a: g2_predictive_pass(g2.get(a, {"pairs": 0}), pairs[a]) for a in arms}
+    failure = failure_bound_passes(cells, replicates)
+    failure_family = float(np.prod(list(failure.values()))) if failure else 1.0
+    weakest = failure_weakest(cells, replicates) if "failures" in cells else []
+    reasons = [
+        f"{a}: predictive G2 pass {predictive[a]:.3f} < {G2_REVIEW}"
+        for a in SINGLE_SPLIT_GATED
+        if not predictive[a] >= G2_REVIEW
+    ]
+    if not failure_family >= FAILURE_PASS:
+        reasons.append(f"failure-bound pass {failure_family:.3f} < {FAILURE_PASS}")
+    return {"g2_pairs_at_R": pairs, "g2_predictive": predictive, "failure_bound_pass": failure,
+            "failure_bound_family_pass": failure_family,
+            "failure_weakest": weakest,
+            "threshold_in_primary": threshold_in_primary(predictive),
+            "review_before_primary": reasons}  # fmt: skip
 
 
 # ---------------------------------------------------------------- budget

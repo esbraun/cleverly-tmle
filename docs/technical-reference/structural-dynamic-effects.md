@@ -247,10 +247,14 @@ draw. `result.repeats[r]` holds draw $r$'s folds, seed, estimates, coefficients 
 draw, and the learner record comes from draw 1.
 
 A split whose training rows cannot identify a blip (the training-fold check of
-[refusals](#refusals)) is drawn again with a new seed. The fit holds $2R$ replacement draws, so at
-most $3R$ draws in all, and `result.repeats[r].redraws` counts the draws split $r$ replaced. Past
-the cap the last refusal is raised. A fit of one split, and a refit with frozen folds or seeds,
-draws nothing again. The replacement seeds form one pool for every split, and none repeats a
+[refusals](#refusals)) is drawn again with a new seed, and so is a split on which a nuisance
+learner raises a `DataError` while fitting a fold's training rows (separation, a singular
+information matrix). Both redraws re-randomize the partition given the data, and the data are
+kept. The fit holds $2R$ replacement draws for both kinds, so at most $3R$ draws in all.
+`result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` count the draws split
+$r$ replaced of each kind, and `redraws` is their sum. Past the cap the last error is raised. A
+check on the full data (the cell rule, positivity, the declaration checks) is never redrawn. A fit
+of one split, and a refit with frozen folds or seeds, draws nothing again. The replacement seeds form one pool for every split, and none repeats a
 planned seed or another replacement.
 
 `refit(frozen_folds=, frozen_seeds=)` takes one entry per split and reproduces the fit. The

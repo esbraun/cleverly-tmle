@@ -6,20 +6,26 @@ The test checks, before any run:
     no two generating-unit labels share a hash;
 (b) the arms and their roles: the gated arms are the shipped compositions (5 folds; 2 folds with
     the library's least repeat count), every arm has its same-learner 10-fold reference, the
-    sizing family holds 288 cells, and the primary drops the stratified arms and fits the
-    witnesses at n = 500 only;
+    sizing family holds 288 cells, the primary drops the stratified arms, fits the witnesses at
+    n = 500 only and the threshold arms only on the pilot's condition, and each arm's expected
+    cells follow its role;
 (c) the laws, bands and tuning are the cell-floor study's at its registered floor, and the
     tuning file is the pinned one;
-(d) G1's outcomes, the conservative reading of the repeated arms, and G2's paired reading;
+(d) G1's outcomes, the conservative reading of the repeated arms, why a cell fails, and G2's
+    paired reading (paired within a stream);
 (e) G2's power at the at-target primary size, from the cell-floor pilot's paired 2-fold and
     10-fold fits: the unfixed witnesses fail with chance at least 0.99, and an arm with no
-    offset at the witnesses' discordance passes with chance at least 0.99;
-(f) the variants (descriptives and mutation witnesses) read from the stored per-split summaries;
+    offset at the witnesses' discordance passes with chance at least 0.99; the pilot's
+    predictive G2 pass and the review and threshold conditions it sets;
+(f) the variants (descriptives and mutation witnesses) read from the stored per-split summaries,
+    and the redraw reading by kind against the reference on the same draws;
 (g) the witness rules make the study inconclusive, and the actions follow from G1 and G2;
-(h) the sizing: a calibrated pilot sizes at the at-target size, a departure returns to review;
+(h) the sizing: a calibrated pilot sizes at the at-target size, a departure returns to review,
+    and the failure-bound pass reads the pilot's failure counts;
 (i) the sharding keeps every ``(law, n)`` on one shard and covers every unit once;
 (j) every arm fits once, realizes its declared folds, and leaves the library's refusal in place;
-(k) the decide stage, end to end on fabricated primary chunks.
+(k) the decide stage, end to end on fabricated primary chunks, under both layouts, and its
+    refusal of shards drawn on another environment or another R.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from cleverly.exceptions import MethodConfigurationError
 from cleverly.longitudinal import StructuralNestedMean, structural
@@ -88,8 +95,16 @@ def test_arms_and_roles() -> None:
     assert set(study.primary_arms(2_000)) == set(study.ARM) - set(study.STRATIFIED) - set(
         study.WITNESS
     )
+    assert set(study.primary_arms(500, threshold=False)) == (
+        set(study.ARM) - set(study.STRATIFIED) - set(study.THRESHOLD)
+    )
     assert set(study.pilot_arms(2_000)) == set(study.ARM)
     assert pytest.approx(1.0 - 0.01 / 6) == study.CONFIRM_LEVEL
+    laws, records = list(study.LAWS), list(study.RECORDS)
+    assert study.expected_cells("glm_k2", laws, records, "primary") == 6
+    assert study.expected_cells("glm_k2", laws, records, "pilot") == 12
+    assert study.expected_cells("glm_k5", laws, records, "primary") == 12
+    assert study.expected_cells("glm_k2_r11:draw0", laws, records, "primary") == 12
 
 
 # ---------------------------------------------------------------- (c) laws and tuning
@@ -148,12 +163,39 @@ def test_conservative_reading_of_the_repeated_arms() -> None:
     assert floor.band_status([study.CONSERVATIVE, study.PASS], 2, 2) == study.PASS
 
 
+def _failing(reading: dict[str, float], arm: str, target: int = 2_400) -> str:
+    status = study.gated_status(reading, target, arm)
+    return study.fail_reason({**reading, "status": status}, target, arm)
+
+
+def test_a_failing_cell_says_why() -> None:
+    high = _reading(2_376, 2_400, width_ratio=1.05)
+    assert _failing(high, "glm_k5") == "coverage_high"
+    assert _failing({**high, "width_ratio": 1.2}, "glm_k2_r11") == "width"
+    assert _failing(high, "glm_k2_r11") == ""  # conservative
+    assert _failing({**high, "kept": 2_000}, "glm_k5") == "short"
+    assert _failing({**high, "failure_share": 0.02}, "glm_k5") == "failure_share"
+    low = _reading(2_160, 2_400)
+    assert _failing(low, "glm_k5") == "coverage_low"
+    assert _failing(_reading(2_280, 2_400), "glm_k5") == ""  # 0.95 passes
+    # Only an under-covering cell is confirmed.
+    cells = pd.DataFrame([
+        {"arm": "glm_k5", "law": "r04", "n": 500, "band": "5-10", "status": study.FAIL,
+         "fail_reason": reason, **_reading(covered, 2_400)}
+        for reason, covered in (("failure_share", 2_100), ("coverage_low", 2_160))
+    ])  # fmt: skip
+    chosen = study.confirm_cells(cells, {"glm_k5": study.FAIL})
+    assert list(chosen["fail_reason"]) == ["coverage_low"]
+    assert study.confirm_cells(cells.iloc[:1], {"glm_k5": study.FAIL}).empty
+
+
 def _pairs(arm: str, reference: str, hits_a: np.ndarray, hits_b: np.ndarray) -> pd.DataFrame:
     m = len(hits_a)
     frame = []
     for name, hits in ((arm, hits_a), (reference, hits_b)):
         frame.append(pd.DataFrame({
-            "law": "r04", "n": 500, "band": "5-10", "gen_band": "5-10", "draw": np.arange(m),
+            "stream": "primary", "law": "r04", "n": 500, "band": "5-10", "gen_band": "5-10",
+            "draw": np.arange(m),
             "arm": name, "covered": hits, "ci_lower": 0.0, "ci_upper": 1.0,
         }))  # fmt: skip
     return pd.concat(frame, ignore_index=True)
@@ -178,6 +220,17 @@ def test_g2_paired_reading() -> None:
     frame = _pairs("glm_k5", "glm_k10", same, reference)
     frame.loc[frame["arm"] == "glm_k5", "n"] = 2_000
     assert study.g2_reading(frame, "glm_k5")["pairs"] == 0
+
+
+def test_pairs_never_cross_streams() -> None:
+    # A top-up's draw indices restart at 0: its draws pair only with its own stream's.
+    hits = np.ones(4, dtype=int)
+    primary = _pairs("glm_k2_r11", "glm_k10", hits, hits)
+    topup = _pairs("glm_k2_r11", "glm_k10", hits, hits).assign(stream="topup")
+    both = pd.concat([primary, topup.loc[topup["arm"] == "glm_k10"]], ignore_index=True)
+    assert len(study.paired(both, "glm_k2_r11", "glm_k10")) == 4
+    pooled = pd.concat([primary, topup], ignore_index=True)
+    assert len(study.paired(pooled, "glm_k2_r11", "glm_k10")) == 8
 
 
 def _floor_pilot_pairs() -> dict[str, dict[str, float]]:
@@ -215,14 +268,43 @@ def test_g2_power_at_the_primary_size() -> None:
     assert 0.3 < half < 0.7
 
 
+def test_the_pilots_predictive_g2_pass() -> None:
+    pairs = 24 * 2_800
+    pilot = 24 * floor.PILOT_KEPT
+    zero = {"pairs": pilot, "difference": 0.0, "discordant": 0.026}
+    # An offset read as 0 at the pilot still carries its sampling noise (SE about 0.0016).
+    assert 0.95 < study.g2_predictive_pass(zero, pairs) < study.g2_pass_probability(pairs, 0.0,
+                                                                                    0.026)  # fmt: skip
+    gap = {"pairs": pilot, "difference": -0.0105, "discordant": 0.026}
+    assert study.g2_predictive_pass(gap, pairs) < 0.01
+    assert math.isnan(study.g2_predictive_pass({"pairs": 0}, pairs))
+    # The pilot's conditions: a single-split gated arm below 0.8 returns to review; the
+    # threshold arms enter the primary only if both predict a pass of at least 0.5.
+    g2 = dict.fromkeys([*study.GATED, *study.THRESHOLD, *study.WITNESS], zero)
+    cells = _pilot_cells(0.95).assign(draws=500, failures=0)
+    plan = study.pre_primary(cells, g2, 2_800, floor.PILOT_KEPT)
+    assert plan["review_before_primary"] == [] and plan["threshold_in_primary"]
+    assert plan["g2_pairs_at_R"]["glm_k5"] == pairs
+    near = {"pairs": pilot, "difference": -0.004, "discordant": 0.05}
+    plan = study.pre_primary(cells, {**g2, "spline_k5": near, "glm_k3": near}, 2_800,
+                             floor.PILOT_KEPT)  # fmt: skip
+    assert (
+        len(plan["review_before_primary"]) == 1 and "spline_k5" in plan["review_before_primary"][0]
+    )
+    assert not plan["threshold_in_primary"]
+    # A repeated arm's low prediction is reported, and returns nothing to review.
+    plan = study.pre_primary(cells, {**g2, "glm_k2_r11": near}, 2_800, floor.PILOT_KEPT)
+    assert plan["review_before_primary"] == [] and plan["g2_predictive"]["glm_k2_r11"] < 0.8
+
+
 # ---------------------------------------------------------------- (f) variants
 def _repeated_row(**overrides: float) -> dict[str, object]:
     row: dict[str, object] = {
-        "law": "r04", "n": 500, "band": "5-10", "gen_band": "5-10", "draw": 0, "chunk": 0,
-        "arm": "glm_k2_r11", "truth": 0.7, "k_eff": 6.0, "status": "ok", "credited": 0,
+        "stream": "primary", "law": "r04", "n": 500, "band": "5-10", "gen_band": "5-10",
+        "draw": 0, "chunk": 0, "arm": "glm_k2_r11", "truth": 0.7, "k_eff": 6.0, "status": "ok", "credited": 0,
         "estimate": 0.8, "std_error": 0.2, "ci_lower": 0.4, "ci_upper": 1.3,
-        "effective_df": 30.0, "realized_folds": 2.0, "splits": 11.0, "redraws": 0.0,
-        "redrawn_splits": 0.0, "median_s2": 0.0324, "mean_estimate": 0.75,
+        "effective_df": 30.0, "realized_folds": 2.0, "splits": 11.0, "fold_redraws": 0.0,
+        "learner_redraws": 0.0, "redrawn_splits": 0.0, "median_s2": 0.0324, "mean_estimate": 0.75,
         "mean_variance": 0.0441, "between_variance": 0.0049, "draw0_estimate": 0.95,
         "draw0_std_error": 0.18, "draw0_ci_lower": 0.6, "draw0_ci_upper": 1.3,
     }  # fmt: skip
@@ -250,6 +332,16 @@ def test_variants_read_the_stored_split_summaries() -> None:
     between = study.variant_rows(kept, "between_df").iloc[0]
     df = (0.0324 + 0.0049) ** 2 / (0.0324**2 / 30.0 + 0.0049**2 / 10.0)
     assert between["effective_df"] == pytest.approx(df)
+    # The symmetric-t baseline differs from between_df by the df alone.
+    symmetric = study.variant_rows(kept, "symmetric_t").iloc[0]
+    assert symmetric["effective_df"] == 30.0
+    half = symmetric["ci_upper"] - 0.8
+    assert symmetric["ci_lower"] == pytest.approx(0.8 - half)
+    assert half == pytest.approx(stats.t.ppf(0.975, 30.0) * 0.2)
+    assert between["ci_upper"] - 0.8 == pytest.approx(stats.t.ppf(0.975, df) * 0.2)
+    # A missing df reads as the normal.
+    normal = study.variant_rows(kept.assign(effective_df=math.nan), "symmetric_t").iloc[0]
+    assert normal["ci_upper"] - 0.8 == pytest.approx(stats.norm.ppf(0.975) * 0.2)
     # A single-split arm has no variants.
     assert study.variant_rows(kept.assign(arm="glm_k5"), "nospread").empty
     with pytest.raises(ValueError, match="unknown variant"):
@@ -267,6 +359,33 @@ def test_repeated_fit_summaries_match_the_median_rule() -> None:
     assert reading["mean_variance"] >= 0 and reading["between_variance"] >= 0
     low, high = reading["draw0_ci_lower"], reading["draw0_ci_upper"]
     assert low < reading["draw0_estimate"] < high
+    assert reading["fold_redraws"] >= 0 and reading["learner_redraws"] >= 0
+
+
+def test_the_redraw_reading_pairs_each_kind_with_the_reference() -> None:
+    # Six repeated fits: two learner-redrawn (both miss), one fold-redrawn (hits), three clean
+    # (hit); the reference misses the learner-redrawn draws too, so their difficulty is the
+    # draws', not the redraw's.
+    rows = pd.DataFrame([
+        _repeated_row(draw=d, covered=c, fold_redraws=f, learner_redraws=r)
+        for d, c, f, r in ((0, 0, 0, 1), (1, 0, 0, 2), (2, 1, 1, 0), (3, 1, 0, 0), (4, 1, 0, 0),
+                           (5, 1, 0, 0))
+    ])  # fmt: skip
+    reference = rows.assign(arm="glm_k10", covered=[0, 0, 1, 1, 1, 1])
+    reading = study.redraw_reading(rows, reference)
+    assert reading["learner_redraw_share"] == pytest.approx(2 / 6)
+    assert reading["learner_mean_redraws"] == pytest.approx(3 / 6)
+    assert reading["coverage_learner_redrawn"] == 0.0
+    assert reading["coverage_learner_clean"] == 1.0
+    assert reading["learner_redraw_did"] == 0.0
+    assert reading["fold_redraw_share"] == pytest.approx(1 / 6)
+    assert reading["any_redraw_share"] == pytest.approx(3 / 6)
+    # A redraw effect the reference does not share shows in the difference-in-differences.
+    shifted = study.redraw_reading(rows, reference.assign(covered=1))
+    assert shifted["learner_redraw_did"] == -1.0
+    # A single split reads nothing.
+    assert study.redraw_reading(rows.assign(fold_redraws=math.nan, learner_redraws=math.nan),
+                                reference) == {}  # fmt: skip
 
 
 # ---------------------------------------------------------------- (g) witnesses and actions
@@ -324,12 +443,33 @@ def test_actions_follow_from_g1_and_g2() -> None:
     assert study.actions(open_, _g2(_passing()))["repeated"] == "review"
     repeated_offset = _g2(_passing() - {"spline_k2_r11"})
     assert study.actions(every, repeated_offset)["repeated"] == "repeats_unsupported"
-    short = {**every, "glm_k3": study.UNRESOLVED}
-    assert study.actions(short, _g2(_passing()))["d2"] == "three_folds_short"
-    nospread = {study.variant_name(a, "nospread") for a in study.REPEATED}
+    open_three = {**every, "glm_k3": study.UNRESOLVED}
+    assert study.actions(open_three, _g2(_passing()))["d2"] == "three_folds_unresolved"
+    failing_three = {**open_three, "spline_k3": study.FAIL}
+    assert study.actions(failing_three, _g2(_passing()))["d2"] == "three_folds_short"
+    assert study.actions(every, _g2(_passing() - {"glm_k3"}))["d2"] == "three_folds_short"
+    assert study.actions(every, _g2(_passing()), threshold=False)["d2"] == (
+        "three_folds_short_pilot"
+    )
+
+
+def test_repair_credit() -> None:
+    every = dict.fromkeys([*study.GATED, *study.THRESHOLD], study.PASS)
+    nospread = [study.variant_name(a, "nospread") for a in study.REPEATED]
     g1 = {**every, **dict.fromkeys(nospread, study.PASS)}
-    assert study.repair_credit(g1, _g2(_passing() | nospread)) == "aggregation"
-    assert study.repair_credit(g1, _g2(_passing())) == "spread_term"
+    above = pd.DataFrame([{"arm": n, "coverage_high": 0.97} for n in nospread])
+    g2 = _g2(_passing() | set(nospread))
+    assert study.repair_credit(g1, g2, above) == "aggregation"
+    # A no-spread variant that fails G2 needs the spread term.
+    failed = {**g2, nospread[0]: {"pass": False, "pairs": 100}}
+    assert study.repair_credit(g1, failed, above) == "spread_term"
+    # One that fails G1 with a cell below nominal needs it too; one that is unresolved, or
+    # fails only above nominal, says nothing.
+    below = above.assign(coverage_high=[0.94, 0.97])
+    failing = {**g1, nospread[0]: study.FAIL}
+    assert study.repair_credit(failing, g2, below) == "spread_term"
+    assert study.repair_credit(failing, g2, above) == "undetermined"
+    assert study.repair_credit({**g1, nospread[0]: study.UNRESOLVED}, g2, below) == "undetermined"
 
 
 # ---------------------------------------------------------------- (h) sizing
@@ -362,6 +502,31 @@ def test_sizing() -> None:
     plan = study.sizing(cells)
     assert plan["rule"] == "review" and plan["replicates"] is None
     assert ["spline_k5", "r04"] in plan["departed"]
+
+
+def test_failure_bound_pass() -> None:
+    # No failure in a group's 4,000 pilot draws: its eight cells stay within 1% at R.
+    assert study.failure_bound_pass(0, 4_000, [3_500] * 8) > 0.999
+    # A true rate near 0.9% (the review's probe of the repeated GLM arm before the learner
+    # redraw) fails the bound in about a third of cells at 3,000 draws.
+    assert study.failure_bound_pass(180, 20_000, [3_000]) < 0.8
+    cells = _pilot_cells(0.95).assign(draws=500, failures=0)
+    passes = study.failure_bound_passes(cells, 2_800)
+    assert set(passes) == set(study.SIZED_ARMS) and min(passes.values()) > 0.999
+    plan = study.pre_primary(cells, {}, 2_800, floor.PILOT_KEPT)
+    assert plan["failure_bound_family_pass"] > study.FAILURE_PASS
+    assert plan["failure_weakest"] == []
+    # One failure in a repeated cell's 500 draws is no evidence against the bound ...
+    hit = (cells["arm"] == "glm_k2_r11") & (cells["law"] == "r04") & (cells["band"] == "5-10")
+    cells.loc[hit & (cells["n"] == 500), "failures"] = 1
+    plan = study.pre_primary(cells, {}, 2_800, floor.PILOT_KEPT)
+    assert plan["failure_bound_family_pass"] > study.FAILURE_PASS
+    assert [c["band"] for c in plan["failure_weakest"]] == ["5-10"]
+    # ... but a law whose every cell fails 0.8% of its draws returns the plan to review.
+    cells.loc[(cells["arm"] == "glm_k2_r11") & (cells["law"] == "r04"), "failures"] = 4
+    plan = study.pre_primary(cells, {}, 2_800, floor.PILOT_KEPT)
+    assert plan["failure_bound_pass"]["glm_k2_r11"] < study.FAILURE_PASS
+    assert any("failure-bound" in r for r in plan["review_before_primary"])
 
 
 def test_cost_reads_the_tuned_yields() -> None:
@@ -478,7 +643,8 @@ def _fabricated_rows(
                 "k_eff": band.low + 0.1, "estimate": estimate, "std_error": 0.1,
                 "ci_lower": lower, "ci_upper": upper, "effective_df": 30.0,
                 "interval_scale": "skew_t", "realized_folds": float(definition.n_folds),
-                "splits": float(definition.repeats), "redraws": 0.0, "redrawn_splits": 0.0,
+                "splits": float(definition.repeats), "fold_redraws": 0.0,
+                "learner_redraws": 0.0, "redrawn_splits": 0.0,
                 "median_s2": 0.0099, "mean_estimate": estimate, "mean_variance": 0.01,
                 "between_variance": 0.0001, "draw0_estimate": estimate, "draw0_std_error": 0.1,
                 "draw0_ci_lower": lower if first else truth + 0.2,
@@ -488,8 +654,14 @@ def _fabricated_rows(
     return pd.DataFrame(rows)
 
 
-def _fabricated_chunks(directory: Path, replicates: int, low: dict[tuple[str, str], float]) -> None:
-    """A finished one-shard primary of r04 at n = 500, from :func:`_fabricated_rows`."""
+def _fabricated_chunks(
+    directory: Path,
+    replicates: int,
+    low: dict[tuple[str, str], float],
+    changed: dict[str, object] | None = None,
+) -> None:
+    """A finished one-shard primary of r04 at n = 500, from :func:`_fabricated_rows`, drawn on
+    this environment (``changed`` edits its key)."""
     (directory / "chunks").mkdir(parents=True)
     for band in study.BANDS:
         mine = {arm: c for (arm, b), c in low.items() if b == band.name}
@@ -497,11 +669,9 @@ def _fabricated_chunks(directory: Path, replicates: int, low: dict[tuple[str, st
         for chunk, group in frame.groupby("chunk"):
             path = run.chunk_path(directory, "primary", ("r04", 500, band.name), int(chunk))
             group.to_csv(path, index=False, compression="gzip")
-    (directory / "run.json").write_text(
-        json.dumps(
-            {"key": {"stage": "primary", "code": {}, "shard": [1, 1], "replicates": replicates}}
-        )
-    )
+    key = {"stage": "primary", **run._environment(study.TUNING), "shard": [1, 1],
+           "replicates": replicates, "threshold": True}  # fmt: skip
+    (directory / "run.json").write_text(json.dumps({"key": {**key, **(changed or {})}}))
     (directory / "done.json").write_text("{}")
 
 
@@ -514,6 +684,7 @@ def _fabricated_draws(
     jobs: int,
     *,
     credit: bool = True,
+    store: Path | None = None,
 ) -> pd.DataFrame:
     """A ``draw_cells`` for the top-up and the confirmation: calibrated reps, no fits."""
     frames = [
@@ -527,15 +698,20 @@ def _fabricated_draws(
 
 
 def _decide(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, low: dict[tuple[str, str], float]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    low: dict[tuple[str, str], float],
+    *extra: str,
+    changed: dict[str, object] | None = None,
 ) -> tuple[dict, pd.DataFrame]:
     monkeypatch.setattr(floor, "cell_reading", _light_reading)
     monkeypatch.setattr(run, "draw_cells", _fabricated_draws)
     shard = tmp_path / "primary-1"
-    _fabricated_chunks(shard, 1_200, low)
+    _fabricated_chunks(shard, 1_200, low, changed)
     out = tmp_path / "primary"
     run.main(["decide", "--smoke", "--laws", "r04", "--records", "500", "--inputs", str(shard),
-              "--output", str(out), "--jobs", "1"])  # fmt: skip
+              "--output", str(out), "--checkpoint", str(tmp_path / "ckpt"), "--jobs", "1",
+              *extra])  # fmt: skip
     return json.loads((out / "decision.json").read_text()), pd.read_csv(out / "cells_final.csv")
 
 
@@ -557,7 +733,45 @@ def test_decide_on_fabricated_chunks(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert decision["topped_up_first"] == []
     assert {"glm_k2_r11:nospread", "spline_k2_r11:draw0"} <= set(cells["arm"])
     repeated = cells.loc[cells["arm"] == "glm_k2_r11"]
-    assert (repeated["coverage_no_redraw"] == repeated["coverage"]).all()
+    assert (repeated["any_redraw_share"] == 0).all()
+    assert (repeated["coverage_any_clean"] == repeated["coverage"]).all()
+    assert decision["claim_scope"] == study.CLAIM_SCOPE
+    assert decision["repair_credit"] in ("aggregation", "spread_term", "undetermined")
+    # The slim layout: chunks and reps only in the checkpoint, their hashes in decision.json,
+    # and a slim kept.csv.gz in the output.
+    out, ckpt = tmp_path / "primary", tmp_path / "ckpt"
+    assert not (out / "chunks").exists() and not (out / "reps.csv.gz").exists()
+    assert (ckpt / "reps.csv.gz").exists() and len(list((ckpt / "chunks").iterdir())) == 4 * 60
+    record = run.checkpoint_record(ckpt, "slim")
+    assert decision["checkpoint"] == record and record["chunks"] == 4 * 60
+    kept = pd.read_csv(out / "kept.csv.gz")
+    assert {"message", "error", "truth", "c", "seconds"}.isdisjoint(kept.columns)
+    assert {"stream", "draw", "arm", "estimate", "ci_lower", "covered", "median_s2"} <= set(
+        kept.columns
+    )
+
+
+def test_gzip_bytes_depend_only_on_the_rows(tmp_path: Path) -> None:
+    frame = pd.DataFrame({"a": [1.0, 2.5]})
+    run._write_gz(frame, tmp_path / "x.csv.gz")
+    first = (tmp_path / "x.csv.gz").read_bytes()
+    run._write_gz(frame, tmp_path / "x.csv.gz")
+    assert (tmp_path / "x.csv.gz").read_bytes() == first
+
+
+def test_decide_refuses_another_environment_or_r(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    libraries = {**run._environment(study.TUNING)["libraries"], "numpy": "0.0"}
+    with pytest.raises(SystemExit, match="libraries"):
+        _decide(tmp_path / "a", monkeypatch, {}, changed={"libraries": libraries})
+    with pytest.raises(SystemExit, match="tuning"):
+        _decide(tmp_path / "b", monkeypatch, {}, changed={"tuning": "0" * 64})
+    sizing = tmp_path / "sizing.json"
+    sizing.write_text(json.dumps({"family_cells": 288, "replicates": 2_800,
+                                  "threshold_in_primary": True}))  # fmt: skip
+    with pytest.raises(SystemExit, match="R = 1200"):
+        _decide(tmp_path / "c", monkeypatch, {}, "--sizing", str(sizing))
 
 
 def test_decide_tops_up_and_confirms(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -576,7 +790,8 @@ def test_decide_tops_up_and_confirms(tmp_path: Path, monkeypatch: pytest.MonkeyP
     # A failing 5-fold band: G1 reads K = 6, one step above the reference (fold-dependent), and
     # the band's offset fails G2, so the single-split floor rises; the failing cell is confirmed
     # on calibrated draws, which do not confirm: review.
-    decision, _ = _decide(tmp_path / "b", monkeypatch, {("glm_k5", "5-10"): 0.90})
+    decision, _ = _decide(tmp_path / "b", monkeypatch, {("glm_k5", "5-10"): 0.90},
+                          "--layout", "full")  # fmt: skip
     assert decision["g1"]["glm_k5"] == study.FOLD_DEPENDENT
     assert not decision["g2"]["glm_k5"]["pass"]
     assert decision["actions"]["single_split"] == "raise_single_split_floor_to_10"
@@ -584,3 +799,7 @@ def test_decide_tops_up_and_confirms(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert decision["confirmed"][0]["kept"] == study.CONFIRM_KEPT
     assert not decision["confirmed"][0]["confirmed"]
     assert any("confirm" in reason for reason in decision["return_to_review"])
+    assert [r["fail_reason"] for r in decision["failing_cells"]] == ["coverage_low"]
+    # The full layout keeps everything under the output.
+    assert (tmp_path / "b" / "primary" / "reps.csv.gz").exists()
+    assert (tmp_path / "b" / "primary" / "chunks").is_dir()

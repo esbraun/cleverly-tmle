@@ -289,8 +289,10 @@ print(repeated.repeat_spread())
 ```
 
 A repeated fit reads `experimental`, since no registered study covers it. When a fold's training
-rows cannot identify a blip, the fit draws that split again with a new seed, at most three draws
-per requested split in all, and `result.repeats[r].redraws` records how many it replaced. A fit
+rows cannot identify a blip, or a nuisance learner fails on a fold's training rows (for example
+at separation), the fit draws that split again with a new seed, at most three draws per requested
+split in all. `result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` record how
+many it replaced of each kind. A fit
 with `repeats` above 1 has no single split, so `result.folds` and `result.fitted_learners` refuse;
 read them from `result.repeats[r]`. `check_model()` reads the R recorded splits and refits no
 structural estimator.

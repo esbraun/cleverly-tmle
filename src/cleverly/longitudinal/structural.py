@@ -494,6 +494,15 @@ def _is_binary(target: FloatArray) -> bool:
     return bool(np.all((target == 0.0) | (target == 1.0)))
 
 
+class _SplitLearnerError(DataError):  # numpydoc ignore=PR01
+    """A nuisance learner's :class:`~cleverly.exceptions.DataError` on one split's training rows.
+
+    It carries the learner's refusal unchanged.  :meth:`StructuralNestedMean.fit` reads it to
+    draw the split again on a repeated fit; every other path sees the learner's ``DataError``.
+    A check on the full data never raises it.
+    """
+
+
 def _regress(
     data: LongitudinalData,
     learners: _Learners,
@@ -517,18 +526,23 @@ def _regress(
     # outcome learner, because a treatment learner may be a classifier that takes no target
     # outside {0, 1}.
     with kept_as(role=learners.field(role if classification else "regression")):
-        predictions, diagnostics = cross_fit_predictions(
-            learners.get(role if classification else "regression", task, target),
-            design,
-            target,
-            data.weights,
-            folds,
-            task=task,  # type: ignore[arg-type]
-            predict_designs={"history": design},
-            groups=data.cluster,
-            n_jobs=1,
-            constant_folds=constant if classification else None,
-        )
+        learner = learners.get(role if classification else "regression", task, target)
+        try:
+            predictions, diagnostics = cross_fit_predictions(
+                learner,
+                design,
+                target,
+                data.weights,
+                folds,
+                task=task,  # type: ignore[arg-type]
+                predict_designs={"history": design},
+                groups=data.cluster,
+                n_jobs=1,
+                constant_folds=constant if classification else None,
+            )
+        except DataError as error:
+            # The learner failed on the training rows of one of this split's folds.
+            raise _SplitLearnerError(refusal=error.refusal) from error
     sink.n_constant += len(constant)
     sink.diagnostics.extend(diagnostics)
     return np.asarray(predictions["history"], dtype=float)
@@ -1015,9 +1029,13 @@ class StructuralRepeat:
         The draw's ``(n, P)`` influence curves of the stacked coefficients.
     structural_diagnostics : StructuralDiagnostics
         The positivity and learner record of the draw.
-    redraws : int, default 0
-        How many draws of the split this draw replaced because the training rows of a fold
-        could not identify a blip.
+    fold_redraws : int, default 0
+        How many drawn splits this draw replaced because the training rows of a fold could not
+        identify a blip (the training-fold check, before any learner).
+    learner_redraws : int, default 0
+        How many drawn splits this draw replaced because a nuisance learner raised a
+        :class:`~cleverly.exceptions.DataError` while fitting on a fold's training rows, for
+        example at separation.
     fitted_learners : FittedLearners or None, default None
         The draw's fitted fold learners under ``keep_learners=True``, else ``None``.
     """
@@ -1028,8 +1046,14 @@ class StructuralRepeat:
     coefficients: tuple[FloatArray, ...]
     psi_curve: FloatArray
     structural_diagnostics: StructuralDiagnostics
-    redraws: int = 0
+    fold_redraws: int = 0
+    learner_redraws: int = 0
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def redraws(self) -> int:
+        """Every drawn split this draw replaced: ``fold_redraws + learner_redraws``."""
+        return self.fold_redraws + self.learner_redraws
 
 
 class _FitSplits(tuple[Folds, ...]):
@@ -1289,9 +1313,13 @@ class StructuralNestedMean:
         :meth:`StructuralNestedMeanResult.covariance`: the median of the per-split contrasts,
         not the contrast of the medians.  A fit that realizes two to four folds needs
         ``repeats >= 11``.  ``repeats=1`` is the one-split fit, bit for bit.  An in-sample fit
-        has no split to draw, so ``n_folds=1`` takes only ``repeats=1``.  A drawn split whose
-        training rows cannot identify a blip is replaced by a fresh draw, at most
-        ``2 * repeats`` replacements in all, and each split records its count.  No validation
+        has no split to draw, so ``n_folds=1`` takes only ``repeats=1``.  A drawn split is
+        replaced by a fresh draw when its training rows cannot identify a blip, or when a
+        nuisance learner raises a :class:`~cleverly.exceptions.DataError` while fitting on a
+        fold's training rows (for example at separation).  The two share one pool of
+        ``2 * repeats`` replacements, past which the last error is raised, and each split
+        records its count of each kind (``fold_redraws``, ``learner_redraws``).  A check on
+        the full data is never redrawn, and a one-split fit replaces nothing.  No validation
         study covers a repeated fit, so its estimates carry the experimental label.
     learner_folds : int, default=5
         The inner folds of a default Super Learner.
@@ -1592,7 +1620,7 @@ class StructuralNestedMean:
         self._refuse_reference_dose(prepared)
         _refuse_unsupported_levels(prepared, nodes)
         _refuse_weak_cells(prepared, nodes)
-        draws = self._draws(prepared, nodes)
+        draws, replacements = self._draws(prepared, nodes)
         # No refusal of this estimator is a composition that the code computes and no study
         # covers, so the classification carries no condition: the label rests on the rows.
         classification = classify_structural_fit(
@@ -1606,11 +1634,30 @@ class StructuralNestedMean:
         parts: list[StructuralRepeat] = []
         statuses: list[InferenceStatus] = []
         kinds: dict[str, str] = {}
-        for folds, seed, redraws in draws:
-            part, kinds, status = self._fit_draw(
-                prepared, nodes, regimens, reference, folds, seed, classification
-            )
-            parts.append(replace(part, redraws=redraws))
+        for folds, seed, fold_redraws in draws:
+            learner_redraws = 0
+            while True:
+                try:
+                    fitted = self._fit_draw(
+                        prepared, nodes, regimens, reference, folds, seed, classification
+                    )
+                    break
+                except _SplitLearnerError as error:
+                    # A learner that fails on this split's training rows is a property of the
+                    # split, not of the data: a repeated fit draws the split again from the
+                    # pool the training-fold check draws from.  A one-split fit, a frozen
+                    # refit, or an exhausted pool raises the learner's error.
+                    replacement = self._replacement_split(prepared, nodes, len(draws), replacements)
+                    if replacement is None:
+                        cause = error.__cause__
+                        if isinstance(cause, DataError):
+                            raise cause from cause.__cause__
+                        raise
+                    folds, seed, extra = replacement
+                    fold_redraws += extra
+                    learner_redraws += 1
+            part, kinds, status = fitted
+            parts.append(replace(part, fold_redraws=fold_redraws, learner_redraws=learner_redraws))
             statuses.append(status)
         repeated = len(parts) > 1
         diagnostics = _combined_diagnostics([part.structural_diagnostics for part in parts])
@@ -1905,7 +1952,7 @@ class StructuralNestedMean:
 
     def _draws(
         self, data: LongitudinalData, nodes: Sequence[_Node]
-    ) -> list[tuple[Folds, int, int]]:
+    ) -> tuple[list[tuple[Folds, int, int]], Iterator[int]]:
         """Every split of the fit, its seed, and how many drawn splits it replaced.
 
         Each split passes the few-fold rule (:func:`_refuse_few_fold_split`), the cluster
@@ -1914,7 +1961,8 @@ class StructuralNestedMean:
         draws its splits, a split whose training rows cannot identify a blip is replaced by
         the next seed of :meth:`_replacement_seeds`, up to :data:`_REDRAW_FACTOR` times
         ``repeats`` draws in all; past that, the refusal of the last draw is raised.  A
-        one-split fit replaces nothing.
+        one-split fit replaces nothing.  The seeds left in the pool serve the splits whose
+        nuisance learner fails later (:meth:`_replacement_split`).
 
         Parameters
         ----------
@@ -1926,7 +1974,10 @@ class StructuralNestedMean:
         Returns
         -------
         list of tuple
-            ``(folds, seed, redraws)`` per split, in draw order.
+            ``(folds, seed, fold_redraws)`` per split, in draw order.
+        iterator of int
+            The replacement seeds the splits left in the pool, which a split whose learner
+            fails draws from (:meth:`_replacement_split`); empty when the fit replaces nothing.
 
         Raises
         ------
@@ -1988,7 +2039,53 @@ class StructuralNestedMean:
                     continue
                 break
             draws.append((folds, seed, redraws))
-        return draws
+        return draws, replacements
+
+    def _replacement_split(
+        self,
+        data: LongitudinalData,
+        nodes: Sequence[_Node],
+        count: int,
+        replacements: Iterator[int],
+    ) -> tuple[Folds, int, int] | None:
+        """The next split of the pool that passes the checks, its seed and the draws it skipped.
+
+        A repeated fit replaces a split whose nuisance learner raised a
+        :class:`~cleverly.exceptions.DataError` on its training rows with the next seed of
+        :meth:`_replacement_seeds`, the pool the training-fold check draws from, so the fit
+        still makes at most :data:`_REDRAW_FACTOR` times ``repeats`` draws.  A drawn
+        replacement that fails the training-fold check is skipped and counted.  ``None`` when
+        the pool is spent (a one-split fit and a frozen refit hold an empty pool).
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        nodes : sequence of _Node
+            The blip layout of each node.
+        count : int
+            How many splits the fit combines.
+        replacements : iterator of int
+            The pool's remaining seeds.
+
+        Returns
+        -------
+        tuple or None
+            ``(folds, seed, fold_redraws)``, or ``None``.
+        """
+        skipped = 0
+        for seed in replacements:
+            folds = self._folds(data, seed)
+            if not self._exempt_fold_floor:
+                _refuse_few_fold_split(folds, count)
+            check_integrity(folds, cluster=data.cluster)
+            try:
+                _refuse_unidentified_training_folds(data, nodes, folds)
+            except DataError:
+                skipped += 1
+                continue
+            return folds, seed, skipped
+        return None
 
     def _preflight_policies(self, prepared: LongitudinalData) -> None:
         """Run the declaration checks of :meth:`fit` on ``prepared``, fitting nothing.
