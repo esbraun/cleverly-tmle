@@ -16,11 +16,19 @@ fitting"):
   ``LogisticStack``, ``truncation_refusal`` and engine.  So any flip of a rank, ``singular``,
   ``score_not_zero``, mismatch, truncation or correction decision shows;
 * **threads:** one, as the study runs;
+* **a departure from the declaration:** the first declaration took every correction relative to
+  the larger of itself and ``nu2``.  A one-replicate smoke run failed on the rounding zero above
+  (7e-3 relative to its own 1e-18), and the rule was changed before the full run.  Review 1 found
+  that rule looser than declared on the fitted scenarios, by ``nu2 / |correction|`` of 35 to 203,
+  so the floor is now applied to rounding zeros only, and the run was repeated;
 * **asserts:** equal refusal keys and texts; ``nu2``, ``nu2_correction``, every entry of
   ``psi_nu2`` and ``psi_max_bias``, and the bound's ends and limits within :data:`TOLERANCE`,
-  relative to the value's magnitude.  ``nu2_correction`` is taken relative to the larger of
-  itself and ``nu2``, which it corrects: under a known mechanism and a balanced estimand it is
-  a rounding zero near 1e-19, whose own magnitude is no scale;
+  relative to the value's magnitude.  One output is analytically zero: the correction of the
+  known mechanism's ATE, which reads near 1e-18 on both paths with ``nu2`` near 4.  Where the
+  frozen correction is below :data:`ROUNDING_ZERO` times ``nu2``, the head's must be below that
+  line too, and no relative deviation is formed.  ``rows.csv`` records the correction's
+  deviation relative to its own magnitude for every row (``correction_own``) and which rows are
+  rounding zeros (``rounding_zero``);
   each fitted fold's condition number ``kappa`` at most :data:`KAPPA_DOMAIN`.
 
 Run from a cleverly-tmle checkout, one BLAS thread::
@@ -53,6 +61,9 @@ TOLERANCE = 1e-10
 #: The contract's domain: the largest fold condition number of every fit.
 KAPPA_DOMAIN = 1e4
 
+#: A correction below this multiple of ``nu2`` is a rounding zero.
+ROUNDING_ZERO = 16 * np.finfo(float).eps
+
 #: The bound's floats the witness compares.
 BOUND_FIELDS = ("lower", "upper", "ci_lower", "ci_upper")
 
@@ -62,12 +73,23 @@ ELEMENT_FIELDS = ("nu2", "nu2_correction", "psi_nu2", "psi_max_bias")
 HERE = Path(__file__).resolve().parent
 
 
-def _deviation(new: Any, old: Any, scale: float = 0.0) -> float:
+def _deviation(new: Any, old: Any) -> float:
     if new is None or old is None:
         return 0.0 if new is None and old is None else float("inf")
     new, old = np.asarray(new, dtype=float), np.asarray(old, dtype=float)
-    reference = max(float(np.max(np.abs(old))), abs(scale), 1e-300)
-    return float(np.max(np.abs(new - old))) / reference
+    return float(np.max(np.abs(new - old))) / max(float(np.max(np.abs(old))), 1e-300)
+
+
+def _rounding_zero(elements: Any) -> bool:
+    correction = elements.nu2_correction
+    return correction is not None and abs(correction) <= ROUNDING_ZERO * abs(elements.nu2)
+
+
+def _correction_deviation(head: Any, main: Any) -> float:
+    """Relative to its own magnitude; a rounding zero must stay one."""
+    if _rounding_zero(main):
+        return 0.0 if _rounding_zero(head) else float("inf")
+    return _deviation(head.nu2_correction, main.nu2_correction)
 
 
 def _frozen_term(*arguments: Any) -> Any:
@@ -135,15 +157,10 @@ def scenario_rows(scenario: str) -> list[dict[str, Any]]:
             same_text = getattr(head[0].limit_refusal, "text", None) == getattr(
                 main[0].limit_refusal, "text", None
             )
+            fields = [f for f in ELEMENT_FIELDS if f != "nu2_correction"]
             worst = max(
-                [
-                    _deviation(
-                        getattr(head[0], f),
-                        getattr(main[0], f),
-                        main[0].nu2 if f == "nu2_correction" and main[0].nu2 is not None else 0.0,
-                    )
-                    for f in ELEMENT_FIELDS
-                ]
+                [_deviation(getattr(head[0], f), getattr(main[0], f)) for f in fields]
+                + [_correction_deviation(head[0], main[0])]
                 + [
                     _deviation(getattr(head[1], f), getattr(main[1], f))
                     for f in BOUND_FIELDS
@@ -160,6 +177,8 @@ def scenario_rows(scenario: str) -> list[dict[str, Any]]:
                     "main_key": main_key,
                     "same_text": same_text,
                     "worst": worst,
+                    "rounding_zero": _rounding_zero(main[0]),
+                    "correction_own": _deviation(head[0].nu2_correction, main[0].nu2_correction),
                 }
             )
     return rows
@@ -183,10 +202,11 @@ def main(argv: list[str] | None = None) -> int:
         kappa = float(group["kappa"].max())
         worst = float(group["worst"].max())
         refused = int(group["head_key"].notna().sum())
+        zeros = int(group["rounding_zero"].sum())
         ok = keys and texts and worst <= TOLERANCE and kappa <= KAPPA_DOMAIN
         failures += not ok
         print(
-            f"{scenario:32s} rows {len(group):4d}  refused {refused:3d}  keys "
+            f"{scenario:32s} rows {len(group):4d}  refused {refused:3d}  zeros {zeros:3d}  keys "
             f"{'equal' if keys else 'DIFFERENT'}  texts {'equal' if texts else 'DIFFERENT'}  "
             f"worst {worst:.1e}  largest kappa {kappa:.3g}  {'pass' if ok else 'FAIL'}"
         )
