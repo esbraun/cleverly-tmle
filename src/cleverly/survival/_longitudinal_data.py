@@ -24,7 +24,7 @@ import numpy as np
 
 from .._typing import FloatArray, IntArray
 from .._warnings import warn as _warn
-from ..exceptions import DataError
+from ..exceptions import DataError, MethodConfigurationError
 
 __all__ = ["ContinuousLongitudinalData"]
 
@@ -47,6 +47,69 @@ def dropped_visit_text(count: int) -> str:
         f"{count} {noun} a visit and a death at the same time (a last row of zero length with "
         "an event code). Within one time the engine reads death first, so the death's hazard "
         "does not read the visit's covariates, and the visit is dropped."
+    )
+
+
+#: The tolerance of the grid map: ``ceil(t / h - GRID_TOL) * h`` keeps a time already on the grid.
+GRID_TOL: float = 1e-9
+
+
+def on_grid(times: Any, resolution: float) -> np.ndarray:
+    """Each time mapped to the end of its cell on the grid of width ``resolution``.
+
+    Parameters
+    ----------
+    times : array-like
+        The times.
+    resolution : float
+        The grid width ``h``.
+
+    Returns
+    -------
+    ndarray
+        ``ceil(t / h - GRID_TOL) * h``: a time in ``(k h - h, k h]`` maps to ``k h``.
+    """
+    return np.ceil(np.asarray(times, dtype=float) / resolution - GRID_TOL) * resolution
+
+
+def coarsened_visit_text(count: int) -> str:
+    """The warning of a coarsening that drops the visits in the cell of their unit's event.
+
+    Parameters
+    ----------
+    count : int
+        The visits dropped.
+
+    Returns
+    -------
+    str
+        The text.
+    """
+    noun = "visits fall" if count != 1 else "visit falls"
+    return (
+        f"{count} {noun} in the grid cell of the unit's event. On the grid the event and the "
+        "visit share one time, and the engine reads death first, so the visit is dropped."
+    )
+
+
+def treatment_change_text(count: int) -> str:
+    """The warning of a coarsening that merges visits whose treatments differ.
+
+    Parameters
+    ----------
+    count : int
+        The units with a treatment change inside one grid cell.
+
+    Returns
+    -------
+    str
+        The text.
+    """
+    noun = "units change" if count != 1 else "unit changes"
+    return (
+        f"{count} {noun} treatment between visits inside one grid cell. The coarsened data "
+        "keep the cell's last visit, so its treatment acts from the cell's end and the earlier "
+        "value inside the cell is not seen; strict=True refuses such data."
     )
 
 
@@ -86,7 +149,14 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
     ids : ndarray
         ``(n,)`` each unit's identifier, in unit order.
     dropped_visits : int
-        The visits read as coming after a death at the same time and dropped.
+        The visits read as coming after a death at the same time and dropped, including those
+        a coarsening put in the grid cell of the unit's event.
+    resolution : float or None
+        The grid width the times were coarsened to (:meth:`coarsen`); ``None`` for times as
+        recorded.
+    treatment_changes : int
+        The units whose treatment changed between visits inside one grid cell of the
+        coarsening.
     """
 
     time: FloatArray
@@ -104,6 +174,8 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
     backend: str | None = None
     ids: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
     dropped_visits: int = 0
+    resolution: float | None = None
+    treatment_changes: int = 0
     #: Private: one weight per unit, so a test passes a finite law's support points weighted
     #: by their mass (as X70's tests pass law (M)).  No public argument reaches it.
     _weight: FloatArray | None = field(default=None, repr=False)
@@ -150,6 +222,8 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         time_varying: Sequence[str],
         causes: Mapping[int, str] | None = None,
         decision: str | None = None,
+        resolution: float | None = None,
+        strict: bool = False,
     ) -> ContinuousLongitudinalData:
         """Validate a counting-process frame and hold its unit and visit arrays.
 
@@ -176,6 +250,12 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         decision : str or None
             A boolean column marking the visits where the treatment may change.  ``None``
             makes every visit a decision visit.
+        resolution : float or None
+            Coarsen the times to the grid of this width after validation (:meth:`coarsen`);
+            ``None`` keeps them as recorded.
+        strict : bool
+            With ``resolution``, refuse a treatment that changes between visits inside one grid
+            cell instead of warning.
 
         Returns
         -------
@@ -310,7 +390,7 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
             raise DataError(
                 f"event codes {sorted(set(present) - set(causes))} are not named by causes"
             )
-        return cls(
+        out = cls(
             time=stops[tails],
             event=event_codes,
             baseline=W[heads],
@@ -326,6 +406,104 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
             backend=backend_of(frame),
             ids=ids_sorted[heads],
             dropped_visits=count,
+        )
+        return out if resolution is None else out.coarsen(resolution, strict=strict)
+
+    def coarsen(self, resolution: float, *, strict: bool = False) -> ContinuousLongitudinalData:
+        r"""The same units with every time mapped to the end of its cell on a grid of width h.
+
+        A time in :math:`(kh - h, kh]` becomes :math:`kh`. The fit then targets the risk of the
+        process on that grid, an :math:`O(h)` approximation of the continuous-time risk: within
+        a cell censoring is read after an event, and a treatment decided inside a cell acts
+        from the cell's end. Target times must lie on the grid. Per unit, in time order:
+
+        1. Visits that map to one grid time collapse into the last of them, which keeps its
+           covariates and treatment (the state at the end of the cell); the merged visit is a
+           decision visit when any of them was.
+        2. Visits in the cell of the unit's event (a death or a cause) are dropped: the event
+           comes first at that time. :attr:`dropped_visits` counts them, with a warning.
+        3. A visit in the cell of the unit's censoring is kept, then censoring (a last row of
+           zero length with code 0).
+        4. A unit whose treatment changes between visits inside one cell is counted in
+           :attr:`treatment_changes` and warned about, or refused with ``strict=True``.
+
+        Parameters
+        ----------
+        resolution : float
+            The grid width ``h``, positive.
+        strict : bool
+            Refuse a treatment that changes between visits inside one cell, naming the first
+            units, instead of warning.
+
+        Returns
+        -------
+        ContinuousLongitudinalData
+            The coarsened container, with :attr:`resolution` set.
+
+        Raises
+        ------
+        MethodConfigurationError
+            When ``resolution`` is not a positive finite number.
+        DataError
+            When a unit's follow-up maps to time 0, or with ``strict=True`` when a treatment
+            changes inside a cell.
+        """
+        from dataclasses import replace
+
+        h = float(resolution)
+        if not np.isfinite(h) or h <= 0:
+            raise MethodConfigurationError("resolution= is a positive finite grid width")
+        end = on_grid(self.time, h)
+        if np.any(end <= 0):
+            raise DataError(
+                f"{int(np.sum(end <= 0))} units are followed for less than "
+                f"{GRID_TOL:g} of a grid cell; the coarsened follow-up must be positive"
+            )
+        unit = np.asarray(self.unit)
+        mapped = on_grid(self.visit_time, h)
+        mapped[np.asarray(self.visit_index) == 0] = 0.0
+        # Step 2: a visit in the cell of its unit's event comes after the event.
+        late = (np.asarray(self.event)[unit] != 0) & (self.visit_index > 0) & (mapped >= end[unit])
+        dropped = int(late.sum())
+        keep = ~late
+        unit, mapped = unit[keep], mapped[keep]
+        treatment, decision = np.asarray(self.treatment)[keep], np.asarray(self.decision)[keep]
+        covariates = np.asarray(self.covariates)[keep]
+        # Step 1: one group per (unit, grid time), the last visit of each kept.
+        starts = np.r_[True, (unit[1:] != unit[:-1]) | (mapped[1:] != mapped[:-1])]
+        heads = np.flatnonzero(starts)
+        lasts = np.r_[heads[1:] - 1, unit.size - 1]
+        merged = np.logical_or.reduceat(decision, heads)
+        same_group = ~starts[1:]
+        differs = same_group & np.asarray(treatment[1:] != treatment[:-1], dtype=bool)
+        changed_units = np.unique(unit[1:][differs])
+        if changed_units.size and strict:
+            named = ", ".join(repr(v) for v in self.ids[changed_units[:3]].tolist())
+            raise DataError(
+                f"the treatment changes between visits inside one grid cell of width {h:g} for "
+                f"{changed_units.size} units (first: {named}); a finer resolution= keeps them "
+                "apart, and strict=False keeps each cell's last visit"
+            )
+        if changed_units.size:
+            _warn(treatment_change_text(int(changed_units.size)), UserWarning)
+        if dropped:
+            _warn(coarsened_visit_text(dropped), UserWarning)
+        unit = unit[lasts]
+        first = np.r_[True, unit[1:] != unit[:-1]]
+        unit_heads = np.flatnonzero(first)
+        index = np.arange(unit.size) - np.repeat(unit_heads, np.diff(np.r_[unit_heads, unit.size]))
+        return replace(
+            self,
+            time=end,
+            unit=unit,
+            visit_time=mapped[lasts],
+            visit_index=index.astype(int),
+            covariates=covariates[lasts],
+            treatment=treatment[lasts],
+            decision=merged,
+            dropped_visits=int(self.dropped_visits) + dropped,
+            resolution=h,
+            treatment_changes=int(self.treatment_changes) + int(changed_units.size),
         )
 
     def baseline_view(self) -> Any:

@@ -35,13 +35,14 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import pairwise
 from typing import Any, Final, Literal
 
 import numpy as np
 
+from .._cost_check import cost_checked
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._typing import FloatArray, IntArray
 from .._warnings import records_fit
@@ -51,7 +52,7 @@ from ..learners._fitting import seed_unset
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
-from . import _chunked
+from . import _chunked, _walk_cost
 from . import _longitudinal_nuisance as nuisance
 from . import _longitudinal_stream as stream
 from . import _longitudinal_targeting as targeting
@@ -237,6 +238,10 @@ class ContinuousLongitudinalRecord:
         The grid times up to the last target time.
     dropped_visits : int
         The visits read as following a death at the same time and dropped.
+    resolution : float or None
+        The grid width the data were coarsened to, ``None`` for times as recorded.
+    treatment_changes : int
+        The units whose treatment changed between visits inside one cell of that grid.
     treatment_rows : TreatmentRows or None
         The decision-visit rows of the treatment model at the largest cap, with each row's
         out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
@@ -271,6 +276,8 @@ class ContinuousLongitudinalRecord:
     dropped_visits: int
     step_runs: tuple[StepRuns, ...] = field(repr=False, compare=False)
     treatment_rows: TreatmentRows | None = None
+    resolution: float | None = None
+    treatment_changes: int = 0
 
 
 # ------------------------------------------------------------------ the order rule
@@ -622,8 +629,9 @@ class ContinuousLongitudinalTMLE:
     max_memory_bytes : int or None
         The memory budget; the fit refuses before any learner when its predicted peak with
         every node streamed exceeds it, and otherwise keeps as many of each node's row blocks
-        between passes as fit (``None``: a share of the free memory).  Results do not depend
-        on it.
+        between passes as fit (``None``: the smaller of 0.75 of the free memory and 2 GiB,
+        never less than the streamed peak; the default refuses only when the streamed peak
+        exceeds the free memory).  Results do not depend on it.
     n_jobs : int or None
         Threads that build and walk each node's row blocks; results do not depend on it.
     threads_per_fit : int or None, default=None
@@ -686,6 +694,10 @@ class ContinuousLongitudinalTMLE:
         >>> fit["risk_regimen[always @ t=2]"].support.label
         'experimental'
     """
+
+    #: The targeting walk is priced apart from the learner slots, so every fit is cost-checked
+    #: (:func:`cleverly._cost_check.check`).
+    _cost_serial_work = True
 
     def __init__(
         self,
@@ -770,6 +782,7 @@ class ContinuousLongitudinalTMLE:
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -782,6 +795,8 @@ class ContinuousLongitudinalTMLE:
         baseline: Sequence[str],
         time_varying: Sequence[str],
         decision: str | None = None,
+        resolution: float | None = None,
+        strict: bool = False,
     ) -> Any:
         """Fit the nuisances and target every regime's risks.
 
@@ -806,6 +821,14 @@ class ContinuousLongitudinalTMLE:
             The covariates measured at each visit.
         decision : str or None
             A boolean column of the visits where the treatment may change.
+        resolution : float or None
+            Coarsen the times to the grid of this width before the fit
+            (:meth:`ContinuousLongitudinalData.coarsen`): the fit then targets the risk of the
+            process on that grid, and the target times must lie on it. ``None`` fits the times
+            as recorded.
+        strict : bool
+            With ``resolution``, refuse a treatment that changes between visits inside one grid
+            cell instead of warning.
 
         Returns
         -------
@@ -823,6 +846,8 @@ class ContinuousLongitudinalTMLE:
             time_varying=time_varying,
             causes=self.causes,
             decision=decision,
+            resolution=resolution,
+            strict=strict,
         )
         return self.fit_data(container)
 
@@ -838,6 +863,8 @@ class ContinuousLongitudinalTMLE:
         baseline: Sequence[str],
         time_varying: Sequence[str],
         decision: str | None = None,
+        resolution: float | None = None,
+        strict: bool = False,
     ) -> Any:
         """The model fits :meth:`fit` would make on the same arguments, counted unfitted.
 
@@ -855,8 +882,70 @@ class ContinuousLongitudinalTMLE:
             time_varying=time_varying,
             causes=self.causes,
             decision=decision,
+            resolution=resolution,
+            strict=strict,
         )
         return _Fit(self, container).plan()
+
+    def planned_fits(
+        self,
+        data: Any,
+        *,
+        id: str,
+        start: str,
+        stop: str,
+        event: str,
+        treatment: str,
+        baseline: Sequence[str],
+        time_varying: Sequence[str],
+        decision: str | None = None,
+        resolution: float | None = None,
+        strict: bool = False,
+    ) -> Any:
+        """Price the fit :meth:`fit` would make on the same arguments, before any learner.
+
+        Runs every check :meth:`fit` runs before its first learner, including the memory
+        refusal, and fits nothing.
+
+        Parameters
+        ----------
+        data : pandas.DataFrame
+            The counting-process rows, as :meth:`fit` takes them.
+        id, start, stop, event, treatment : str
+            The columns, as :meth:`fit` takes them.
+        baseline, time_varying : sequence of str
+            The covariate columns, as :meth:`fit` takes them.
+        decision : str or None
+            The decision-visit column, as :meth:`fit` takes it.
+        resolution : float or None
+            The grid width to coarsen the times to, as :meth:`fit` takes it.
+        strict : bool
+            Refuse a treatment change inside a grid cell, as :meth:`fit` takes it.
+
+        Returns
+        -------
+        PlannedFits
+            The model fits counted unfitted; ``serial_work`` prices the targeting walk,
+            ``walk_frame()`` lists its cells by regime and node, and ``peak_bytes``
+            holds the memory guard's predicted peak.
+        """
+        return self._planned_fits(
+            data,
+            id=id,
+            start=start,
+            stop=stop,
+            event=event,
+            treatment=treatment,
+            baseline=baseline,
+            time_varying=time_varying,
+            decision=decision,
+            resolution=resolution,
+            strict=strict,
+        )
+
+    def _planned_fits_data(self, data: ContinuousLongitudinalData) -> Any:
+        """The model fits and the walk :meth:`fit_data` would make on a container, unfitted."""
+        return _Fit(self, data).plan()
 
     @carries_threads
     def refit(self, data: Any, *, random_state: int | None = None) -> Any:
@@ -894,6 +983,7 @@ class ContinuousLongitudinalTMLE:
         raise CapabilityError.from_refusal(replay_refusal("refit()"))
 
     @records_fit
+    @cost_checked("_planned_fits_data")
     def fit_data(self, data: ContinuousLongitudinalData) -> Any:
         """Fit a :class:`ContinuousLongitudinalData` container.
 
@@ -1754,6 +1844,22 @@ class _Fit:
         del n
         return psi, curve, scores
 
+    def _on_grid(self) -> None:
+        """Refuse a target time off the grid of coarsened data, naming the nearest grid times."""
+        from ._longitudinal_data import GRID_TOL
+
+        h = self.data.resolution
+        if h is None:
+            return
+        for tau in self.est.horizons:
+            steps = tau / h
+            if abs(steps - round(steps)) > GRID_TOL * max(1.0, abs(steps)):
+                below, above = np.floor(steps) * h, np.ceil(steps) * h
+                raise MethodConfigurationError(
+                    f"the target time {tau:g} is not on the grid of width {h:g} the data were "
+                    f"coarsened to; the nearest grid times are {below:g} and {above:g}"
+                )
+
     def _preflight(self) -> None:
         """Every check before the first learner, which :meth:`run` and :meth:`plan` share.
 
@@ -1761,6 +1867,7 @@ class _Fit:
         regime's followers, refusals C11 and C12, and the visit caps.
         """
         est, data = self.est, self.data
+        self._on_grid()
         self._levels()
         self._causes()
         n = data.n
@@ -1896,15 +2003,105 @@ class _Fit:
                     upper=why + "; a node no unit reaches fits no continuation",
                 )
         builder.multiply("regimes", len(est._regimens))
-        builder.defer("check_longitudinal_memory")
-        return builder.build("realized" if est.random_state is not None else "one draw")
+        record = builder.build("realized" if est.random_state is not None else "one draw")
+        # The grid, the memory check and the walk's price: the same step the fit takes.
+        self._layout()
+        walk = tuple(self._walk_rows())
+        return replace(
+            record,
+            serial_work=(self._walk_work(walk, record),),
+            walk=walk,
+            peak_bytes=int(self.predicted),
+        )
 
-    def run(self) -> Any:
+    def _walk_work(self, walk: tuple[_walk_cost.WalkRow, ...], record: Any) -> Any:
+        """The targeting walk as priced serial work, with the cheaper options it names."""
+        from .._cost_check import _jobs, best_wall_hours, fit_cores
+        from .._planned_fits import SerialWork
+        from ..learners._cost import duration_text
+
+        est = self.est
+        cores = fit_cores(est)
+        speed = _walk_cost.speedup(_jobs(est, cores))
+        point = sum(row.core_seconds[0] for row in walk)
+        core = (
+            point,
+            sum(row.core_seconds[1] for row in walk),
+            sum(row.core_seconds[2] for row in walk),
+        )
+        cells = [
+            sum(row.cells for row in walk if row.regime == regime.label) for regime in est._regimens
+        ]
+        M = int(self.grid.size)
+        extrapolated = (
+            " (extrapolated past the calibrated cells)"
+            if max(cells, default=0) > _walk_cost.CALIBRATED_CELLS
+            else ""
+        )
+        share = min((row.kept_share for row in walk), default=1.0)
+        kept = (
+            "every node walked whole"
+            if self.resident is None
+            else f"at least {100.0 * share:.0f}% of each node's blocks kept between passes"
+        )
+        why = (
+            f"It walks {M:,} grid times, {' and '.join(f'{c:,}' for c in cells)} walked cells "
+            f"by regime (node rows times grid times){extrapolated}, with {kept}; the predicted "
+            f"peak memory is {self.predicted / 2**30:.2f} GiB."
+        )
+        learners = best_wall_hours(record, est, cores, serial=False)
+        options = []
+        resolution = self.data.resolution
+        offers = [
+            h
+            for h in _walk_cost.RESOLUTIONS
+            if (resolution is None or h > float(resolution) + _walk_cost.TOLERANCE)
+            and _walk_cost.on_grid(est.horizons, h)
+        ]
+        chosen = None
+        for h in offers:
+            times = _walk_cost.grid_on(self.grid, h)
+            if times >= M:
+                continue
+            seconds = sum(row.core_seconds[0] for row in self._walk_rows(times)) / speed
+            chosen = (h, times, seconds)
+            if seconds / 3600.0 + learners <= 1.0:
+                break
+        if chosen is not None:
+            h, times, seconds = chosen
+            options.append(
+                f"Coarsening the times to a grid of width {h:g} "
+                f"(resolution= on fit, or ContinuousLongitudinalData.coarsen) walks "
+                f"{times:,} grid times instead, a walk of {duration_text(seconds / 3600.0)} "
+                "on these settings; it changes the estimand to the risk of the process on that "
+                "grid."
+            )
+        options.append("Fewer or earlier target times shorten the walk where they shrink the grid.")
+        options.append(
+            "n_jobs=4 ran the walk about "
+            f"{_walk_cost.speedup(4):.1f} times faster than one thread in calibration."
+        )
+        return SerialWork(
+            name="the targeting walk",
+            core_seconds=core,
+            why=why,
+            speedup=speed,
+            options=" ".join(options),
+        )
+
+    def _layout(self) -> None:
+        """The grid, the node rows and the memory step, which :meth:`run` and :meth:`plan`
+        share: everything the walk's cost and the memory check read, before any learner.
+
+        Sets ``grid``, ``tau_pos``, ``bin_of``, ``visit_grid``, ``targets``, ``floor``,
+        ``floor_cells``, ``node_rows``, ``visits_kept``, ``memory``, ``resident`` and
+        ``predicted``, and raises the memory refusal (:func:`check_longitudinal_memory`).
+        """
         est, data = self.est, self.data
-        self._preflight()
         n = data.n
         last = est.horizons[-1]
         visits_kept = nuisance.kept_visits(data, last)
+        self.visits_kept = visits_kept
         times = np.concatenate(
             [
                 data.time[data.time <= last],
@@ -1922,10 +2119,10 @@ class _Fit:
             float(5.0 / (np.sqrt(n) * np.log(n))) if est.g_bounds == "auto" else float(est.g_bounds)
         )
         self.floor_cells = [0, 0]
-        # Before any learner: the memory check.
         node_rows = [
             int(np.count_nonzero(data.visit_index == k)) for k in range(max(self.caps) + 1)
         ]
+        self.node_rows = node_rows
         covariates = nuisance.design(data, self.coded, np.arange(1)).shape[1]
         libraries = (*est.hazard_library, *est.visit_library, *est.censoring_library)
         memory = longitudinal_memory(
@@ -1948,16 +2145,60 @@ class _Fit:
             step_pairs=self._segment_cells(visits_kept),
             folds=est.n_folds if est.cross_fit else 1,
         )
+        self.memory = memory
         check_longitudinal_memory(memory.streamed, est.max_memory_bytes)
         self.resident, self.predicted = memory.resident(est.max_memory_bytes)
         if self.forced is not None:
             self.resident = self.forced[0]
-        cells = sum(node_rows) * self.grid.size * len(est._regimens)
+
+    def _kept_share(self, rows: int) -> float:
+        """The share of a node's blocks the walk keeps between passes (1 for a whole walk).
+
+        Every node keeps its first ``resident`` blocks; a node of ``rows`` rows has about
+        ``rows / largest`` of the largest node's blocks.
+        """
+        if self.resident is None:
+            return 1.0
+        largest = max(max(self.node_rows), 1)
+        blocks = max(1, -(-self.memory.blocks * int(rows) // largest))
+        return min(1.0, self.resident / blocks)
+
+    def _walk_rows(self, times: int | None = None) -> list[_walk_cost.WalkRow]:
+        """The priced walk per regime and node on a grid of ``times`` (the fit's by default)."""
+        M = int(self.grid.size if times is None else times)
+        rows = []
+        for r, regime in enumerate(self.est._regimens):
+            for k in range(self.caps[r] + 1):
+                count = int(self.node_rows[k])
+                cells = count * M
+                share = self._kept_share(count)
+                rows.append(
+                    _walk_cost.WalkRow(
+                        regime=regime.label,
+                        node=k,
+                        rows=count,
+                        times=M,
+                        cells=cells,
+                        kept_share=share,
+                        core_seconds=_walk_cost.walk_core_seconds(cells, share),
+                    )
+                )
+        return rows
+
+    def run(self) -> Any:
+        est, data = self.est, self.data
+        self._preflight()
+        n = data.n
+        # Before any learner: the grid and the memory check.
+        self._layout()
+        walk = self._walk_rows()
+        cells = sum(row.cells for row in walk)
+        seconds = sum(row.core_seconds[0] for row in walk)
         _LOG.info(
-            "continuous-time longitudinal fit: about %d walked cells per pass over the nodes "
-            "(about %.0f s per pass at 5 us a cell), predicted peak %.2f GiB, %s",
+            "continuous-time longitudinal fit: about %d walked cells (about %.0f s of one core "
+            "for the walk), predicted peak %.2f GiB, %s",
             cells,
-            5e-6 * cells,
+            seconds,
             self.predicted / 2**30,
             "every node walked whole"
             if self.resident is None
@@ -2073,6 +2314,8 @@ class _Fit:
             n_folds=int(np.unique(self.folds).size) if est.cross_fit else 1,
             grid_size=int(self.grid.size),
             dropped_visits=int(data.dropped_visits),
+            resolution=data.resolution,
+            treatment_changes=int(data.treatment_changes),
             treatment_rows=self._treatment_rows(fits[max(self.caps)]),
             step_runs=tuple(runs),
         )
