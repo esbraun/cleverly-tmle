@@ -81,7 +81,8 @@ Design (plan X165-F10b rev 3, section 5):
   blip (``fold_redraws``), or whose nuisance learner raises a ``DataError`` on a fold's
   training rows (``learner_redraws``, for example at separation), from one pool of ``3 S``
   draws in all (``_REDRAW_FACTOR``).  Both re-randomize the partition given the data, so the
-  data draw stays in the kept set; a check on the full data is never redrawn.  A fit that
+  data draw stays in the kept set; a data check (the cell rule, the declaration checks) and
+  the positivity check on a split's fitted equations are never redrawn.  A fit that
   runs out is a ``fold_check`` refusal or a ``data_error`` failure.  The fits that replaced no
   split are easier draws, so each repeated cell reports, per kind, its coverage on the
   redrawn and the clean fits beside the 10-fold arm's coverage on the same draws, and their
@@ -142,10 +143,12 @@ Stages and sizing:
   extension of binding groups (on the pilot's extension stream) and the return to review apply
   as there.  ``sizing.json`` records R before the primary, with the pilot's predictions at R
   (:func:`pre_primary`): each arm's predictive G2 pass, each sized arm's failure-bound pass
-  (multiplied into the reported family pass), and whether the threshold arms enter the
-  primary.  A single-split gated arm with a predictive G2 pass below :data:`G2_REVIEW`, or a
-  failure-bound pass below :data:`FAILURE_PASS`, returns the plan to review before the
-  primary.
+  (multiplied into the family pass), and whether the threshold arms enter the primary.  The
+  plan returns to review before the primary when a single-split gated arm's predictive G2
+  pass is below :data:`G2_REVIEW`, a witness's predictive chance of failing G2 is below
+  :data:`WITNESS_FAIL`, the joint coverage-and-failure family pass is below
+  :data:`JOINT_PASS`, or one cell's own failure-bound pass is below
+  :data:`CELL_FAILURE_REVIEW`.
 * **Primary** at R kept fits per cell on :data:`PRIMARY_SEED`, every arm but the stratified
   ones (:func:`primary_arms`; the witnesses at n = 500 only, the one record G2 reads).  The
   threshold arms enter only if both predict a G2 pass of at least :data:`THRESHOLD_G2`; they
@@ -217,9 +220,14 @@ G2_RECORD: Final[int] = 500
 #: must sit for the primary to fit them (:func:`threshold_in_primary`).
 G2_REVIEW: Final[float] = 0.8
 THRESHOLD_G2: Final[float] = 0.5
-#: The predicted chance that every sized cell stays within the failure bound at R
-#: (:func:`failure_bound_pass`) below which the plan returns to review before the primary.
-FAILURE_PASS: Final[float] = 0.95
+#: The joint predictive family pass (coverage times the failure bound, :func:`pre_primary`)
+#: below which the plan returns to review before the primary; a sized cell whose own plug-in
+#: failure-bound pass (:func:`failure_weakest`) is below :data:`CELL_FAILURE_REVIEW` returns it
+#: too, as does a witness whose predictive chance of failing G2 is below
+#: :data:`WITNESS_FAIL`.
+JOINT_PASS: Final[float] = 0.95
+CELL_FAILURE_REVIEW: Final[float] = 0.5
+WITNESS_FAIL: Final[float] = 0.9
 #: What the gated claims cover, as ``decision.json`` records it.
 CLAIM_SCOPE: Final[str] = (
     "measured at n = 500 and 2,000 only, on the cell-floor study's six laws (discrete nodes, "
@@ -1167,22 +1175,33 @@ def sizing(cells: pd.DataFrame) -> dict[str, Any]:
 
 
 def pre_primary(
-    cells: pd.DataFrame, g2: Mapping[str, Mapping[str, Any]], replicates: int, pilot_kept: int
+    cells: pd.DataFrame,
+    g2: Mapping[str, Mapping[str, Any]],
+    replicates: int,
+    pilot_kept: int,
+    family_pass: float = 1.0,
 ) -> dict[str, Any]:
     """The pilot's predictions at R that decide whether, and with which arms, the primary runs.
 
-    * ``g2_predictive``: each gated, threshold and witness arm's predictive G2 pass
-      (:func:`g2_predictive_pass`) at its pilot pair count scaled by ``replicates /
-      pilot_kept``;
+    * ``g2_predictive``: each gated, threshold and witness arm's predictive G2 pass, and each
+      repeated arm's ``draw0`` variant's (:func:`g2_predictive_pass`), at its pilot pair count
+      scaled by ``replicates / pilot_kept``;
     * ``failure_bound_pass``: each sized arm's chance that every cell stays within the failure
-      bound (:func:`failure_bound_passes`), and their product;
+      bound (:func:`failure_bound_passes`), their product, and the joint
+      ``family_pass_with_failures``: the coverage rule's predictive ``family_pass`` at R times
+      that product;
     * ``threshold_in_primary`` (:func:`threshold_in_primary`);
     * ``review_before_primary``: a single-split gated arm whose predictive G2 pass is below
-      :data:`G2_REVIEW`, or a failure-bound product below :data:`FAILURE_PASS`.  Either returns
-      the plan to review before the primary (the options there, accepting the risk or
-      reconsidering D4, are Eric's), and ``primary`` refuses to start.
+      :data:`G2_REVIEW`; a witness (``glm_k2``, ``spline_k2``, each ``draw0``) whose predictive
+      chance of failing G2 is below :data:`WITNESS_FAIL` (the study would end inconclusive);
+      a joint family pass below :data:`JOINT_PASS`; or a sized cell whose own plug-in
+      failure-bound pass is below :data:`CELL_FAILURE_REVIEW` (a hot cell the law pooling
+      hides).  Any of them returns the plan to review before the primary (the options there,
+      such as accepting the risk or reconsidering D4, are Eric's), and ``primary`` refuses to
+      start.
     """
-    arms = [*GATED, *THRESHOLD, *WITNESS]
+    witnesses = [*WITNESS, *(variant_name(a, "draw0") for a in REPEATED)]
+    arms = [*GATED, *THRESHOLD, *witnesses]
     pairs = {a: round(int(g2.get(a, {}).get("pairs", 0)) * replicates / pilot_kept) for a in arms}
     predictive = {a: g2_predictive_pass(g2.get(a, {"pairs": 0}), pairs[a]) for a in arms}
     failure = failure_bound_passes(cells, replicates)
@@ -1193,10 +1212,23 @@ def pre_primary(
         for a in SINGLE_SPLIT_GATED
         if not predictive[a] >= G2_REVIEW
     ]
-    if not failure_family >= FAILURE_PASS:
-        reasons.append(f"failure-bound pass {failure_family:.3f} < {FAILURE_PASS}")
+    reasons += [
+        f"witness {a}: predictive chance of failing G2 {1.0 - predictive[a]:.3f} < {WITNESS_FAIL}"
+        for a in witnesses
+        if not 1.0 - predictive[a] >= WITNESS_FAIL
+    ]
+    joint = family_pass * failure_family
+    if not joint >= JOINT_PASS:
+        reasons.append(f"joint family pass {joint:.3f} (coverage {family_pass:.3f} x "
+                       f"failure bound {failure_family:.3f}) < {JOINT_PASS}")  # fmt: skip
+    reasons += [
+        f"cell {c['arm']} {c['law']} n={c['n']} {c['band']}: failure-bound pass "
+        f"{c['pass']:.3f} < {CELL_FAILURE_REVIEW}"
+        for c in weakest
+        if c["pass"] < CELL_FAILURE_REVIEW
+    ]
     return {"g2_pairs_at_R": pairs, "g2_predictive": predictive, "failure_bound_pass": failure,
-            "failure_bound_family_pass": failure_family,
+            "failure_bound_family_pass": failure_family, "family_pass_with_failures": joint,
             "failure_weakest": weakest,
             "threshold_in_primary": threshold_in_primary(predictive),
             "review_before_primary": reasons}  # fmt: skip

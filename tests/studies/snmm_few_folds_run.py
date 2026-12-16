@@ -193,8 +193,13 @@ def _write_gz(frame: pd.DataFrame, path: Path) -> None:
 
 def slim(kept: pd.DataFrame) -> pd.DataFrame:
     """The committed ``kept.csv.gz``: keys, reading and repeated summaries, the descriptive
-    variances at 10 significant digits (the interval ends stay exact, so ``covered`` cannot
-    flip on a recomputation)."""
+    variances at 10 significant digits.
+
+    The shipped interval's ends stay exact, so its ``covered`` cannot flip on a recomputation.
+    A variant's interval is rebuilt from the rounded summaries, so its ``covered`` can flip
+    when the truth lies within about 1e-10 (relative) of an end: about 0.002 expected flips
+    over two million reps.
+    """
     columns = [c for c in [*_SLIM_KEYS, *_SLIM_READING, *_SLIM_SUMMARY, *_SLIM_ROUNDED]
                if c in kept.columns]  # fmt: skip
     out = kept[columns].copy()
@@ -642,13 +647,12 @@ def size(args: argparse.Namespace) -> None:
     floors, g1, g2 = gates(cells, kept, laws, records, "pilot")
     (directory / "g2.json").write_text(json.dumps(g2, indent=2, default=_json))
     replicates = plan["replicates"] or floor.REPLICATE_CAP
-    pre = study.pre_primary(cells, g2, replicates, target)
+    pre = study.pre_primary(cells, g2, replicates, target, float(plan["family_pass"]))
     plan.update(pre)
     if plan["replicates"] is None:
         plan["review_before_primary"] = [*pre["review_before_primary"],
                                          f"the sizing rule is {plan['rule']!r} with no R"]  # fmt: skip
     plan.update({
-        "family_pass_with_failures": plan["family_pass"] * pre["failure_bound_family_pass"],
         "head": floor_run._git("rev-parse", "HEAD"), "smoke": args.smoke,
         "read_cells": len(cells), "cpu_hours": floor_run._cpu_hours(all_rows),
         "pilot_floors": floors, "pilot_g1": g1,

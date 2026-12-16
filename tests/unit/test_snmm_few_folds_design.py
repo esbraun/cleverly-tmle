@@ -34,6 +34,7 @@ import json
 import math
 import zlib
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -268,6 +269,12 @@ def test_g2_power_at_the_primary_size() -> None:
     assert 0.3 < half < 0.7
 
 
+def _witness_gaps(gap: dict[str, float]) -> dict[str, dict[str, float]]:
+    """Every witness of :func:`~tests.studies.snmm_few_folds.pre_primary` at the 2-fold gap."""
+    names = [*study.WITNESS, *(study.variant_name(a, "draw0") for a in study.REPEATED)]
+    return dict.fromkeys(names, gap)
+
+
 def test_the_pilots_predictive_g2_pass() -> None:
     pairs = 24 * 2_800
     pilot = 24 * floor.PILOT_KEPT
@@ -280,11 +287,18 @@ def test_the_pilots_predictive_g2_pass() -> None:
     assert math.isnan(study.g2_predictive_pass({"pairs": 0}, pairs))
     # The pilot's conditions: a single-split gated arm below 0.8 returns to review; the
     # threshold arms enter the primary only if both predict a pass of at least 0.5.
-    g2 = dict.fromkeys([*study.GATED, *study.THRESHOLD, *study.WITNESS], zero)
+    g2 = {**dict.fromkeys([*study.GATED, *study.THRESHOLD], zero), **_witness_gaps(gap)}
     cells = _pilot_cells(0.95).assign(draws=500, failures=0)
     plan = study.pre_primary(cells, g2, 2_800, floor.PILOT_KEPT)
     assert plan["review_before_primary"] == [] and plan["threshold_in_primary"]
     assert plan["g2_pairs_at_R"]["glm_k5"] == pairs
+    assert plan["g2_predictive"]["spline_k2_r11:draw0"] < 0.01
+    # A witness that would likely pass G2 (the study would end inconclusive) returns to review,
+    # and so does one the pilot read no pairs for.
+    for witness in ("glm_k2", "glm_k2_r11:draw0"):
+        for reading in (zero, {"pairs": 0}):
+            plan = study.pre_primary(cells, {**g2, witness: reading}, 2_800, floor.PILOT_KEPT)
+            assert [witness in r for r in plan["review_before_primary"]] == [True]
     near = {"pairs": pilot, "difference": -0.004, "discordant": 0.05}
     plan = study.pre_primary(cells, {**g2, "spline_k5": near, "glm_k3": near}, 2_800,
                              floor.PILOT_KEPT)  # fmt: skip
@@ -513,20 +527,43 @@ def test_failure_bound_pass() -> None:
     cells = _pilot_cells(0.95).assign(draws=500, failures=0)
     passes = study.failure_bound_passes(cells, 2_800)
     assert set(passes) == set(study.SIZED_ARMS) and min(passes.values()) > 0.999
-    plan = study.pre_primary(cells, {}, 2_800, floor.PILOT_KEPT)
-    assert plan["failure_bound_family_pass"] > study.FAILURE_PASS
+    gap = {"pairs": 24 * floor.PILOT_KEPT, "difference": -0.0105, "discordant": 0.026}
+    g2 = _witness_gaps(gap)
+    plan = study.pre_primary(cells, g2, 2_800, floor.PILOT_KEPT, 0.97)
+    assert plan["failure_bound_family_pass"] > 0.999
+    assert plan["family_pass_with_failures"] == pytest.approx(
+        0.97 * plan["failure_bound_family_pass"]
+    )
     assert plan["failure_weakest"] == []
-    # One failure in a repeated cell's 500 draws is no evidence against the bound ...
-    hit = (cells["arm"] == "glm_k2_r11") & (cells["law"] == "r04") & (cells["band"] == "5-10")
-    cells.loc[hit & (cells["n"] == 500), "failures"] = 1
-    plan = study.pre_primary(cells, {}, 2_800, floor.PILOT_KEPT)
-    assert plan["failure_bound_family_pass"] > study.FAILURE_PASS
+
+    def failure_reasons(plan: dict[str, Any]) -> list[str]:
+        return [r for r in plan["review_before_primary"] if "failure" in r]
+
+    assert failure_reasons(plan) == []
+    # The gate is joint: coverage 0.96 times a failure-bound pass of 0.98 is below 0.95.
+    hit = (cells["arm"] == "glm_k2_r11") & (cells["law"] == "r04")
+    one = cells.copy()
+    one.loc[hit & (one["band"] == "5-10") & (one["n"] == 500), "failures"] = 1
+    plan = study.pre_primary(one, g2, 2_800, floor.PILOT_KEPT)
+    assert plan["failure_bound_family_pass"] > study.JOINT_PASS
     assert [c["band"] for c in plan["failure_weakest"]] == ["5-10"]
-    # ... but a law whose every cell fails 0.8% of its draws returns the plan to review.
-    cells.loc[(cells["arm"] == "glm_k2_r11") & (cells["law"] == "r04"), "failures"] = 4
-    plan = study.pre_primary(cells, {}, 2_800, floor.PILOT_KEPT)
-    assert plan["failure_bound_pass"]["glm_k2_r11"] < study.FAILURE_PASS
-    assert any("failure-bound" in r for r in plan["review_before_primary"])
+    assert failure_reasons(plan) == []  # one failure in 500 draws is no evidence
+    joint = study.pre_primary(
+        one, g2, 2_800, floor.PILOT_KEPT, 0.95 / plan["failure_bound_family_pass"] - 0.001
+    )
+    assert sum("joint" in r for r in joint["review_before_primary"]) == 1
+    # A hot cell the law pooling hides: 10 failures in one cell's 500 draws, none elsewhere.
+    hot = cells.copy()
+    hot.loc[hit & (hot["band"] == "5-10") & (hot["n"] == 500), "failures"] = 10
+    plan = study.pre_primary(hot, g2, 2_800, floor.PILOT_KEPT)
+    assert plan["failure_weakest"][0]["pass"] < study.CELL_FAILURE_REVIEW
+    assert any("cell glm_k2_r11 r04 n=500 5-10" in r for r in plan["review_before_primary"])
+    # A law whose every cell fails 0.8% of its draws returns the plan to review.
+    every = cells.copy()
+    every.loc[hit, "failures"] = 4
+    plan = study.pre_primary(every, g2, 2_800, floor.PILOT_KEPT)
+    assert plan["failure_bound_pass"]["glm_k2_r11"] < study.JOINT_PASS
+    assert any("joint" in r for r in plan["review_before_primary"])
 
 
 def test_cost_reads_the_tuned_yields() -> None:

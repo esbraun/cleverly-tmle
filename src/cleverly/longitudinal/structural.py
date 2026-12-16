@@ -1318,8 +1318,10 @@ class StructuralNestedMean:
         nuisance learner raises a :class:`~cleverly.exceptions.DataError` while fitting on a
         fold's training rows (for example at separation).  The two share one pool of
         ``2 * repeats`` replacements, past which the last error is raised, and each split
-        records its count of each kind (``fold_redraws``, ``learner_redraws``).  A check on
-        the full data is never redrawn, and a one-split fit replaces nothing.  No validation
+        records its count of each kind (``fold_redraws``, ``learner_redraws``).  A data
+        check (the cell rule, the declaration checks) is never redrawn, nor is the positivity
+        check on a split's fitted equations, which fails the whole fit; a one-split fit
+        replaces nothing.  No validation
         study covers a repeated fit, so its estimates carry the experimental label.
     learner_folds : int, default=5
         The inner folds of a default Super Learner.

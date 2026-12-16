@@ -253,8 +253,9 @@ information matrix). Both redraws re-randomize the partition given the data, and
 kept. The fit holds $2R$ replacement draws for both kinds, so at most $3R$ draws in all.
 `result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` count the draws split
 $r$ replaced of each kind, and `redraws` is their sum. Past the cap the last error is raised. A
-check on the full data (the cell rule, positivity, the declaration checks) is never redrawn. A fit
-of one split, and a refit with frozen folds or seeds, draws nothing again. The replacement seeds form one pool for every split, and none repeats a
+data check (the cell rule, the declaration checks) is never redrawn, and neither is the positivity
+check on a split's fitted equations: a split that fails it fails the whole fit. A fit of one
+split, and a refit with frozen folds or seeds, draws nothing again. The replacement seeds form one pool for every split, and none repeats a
 planned seed or another replacement.
 
 `refit(frozen_folds=, frozen_seeds=)` takes one entry per split and reproduces the fit. The
