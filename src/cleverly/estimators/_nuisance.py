@@ -2520,11 +2520,7 @@ def _mechanism_designs(
         return {_arm_key(arm): data.counterfactual_rows(arm) for arm in arms}
     designs: dict[str, Design] = {_OBSERVED_KEY: design}
     for index, code in enumerate(policy_set.component_keys):
-        if data.treatment_kind == "vector":
-            # A vector treatment keeps its full designs (``CausalData.counterfactual_rows``).
-            designs[_arm_key(code)] = data.counterfactual_design(policy_set.shifted[:, index])
-        else:
-            designs[_arm_key(code)] = data.counterfactual_rows(policy_set.shifted[:, index])
+        designs[_arm_key(code)] = data.counterfactual_rows(policy_set.shifted[:, index])
     return designs
 
 

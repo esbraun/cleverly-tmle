@@ -5391,8 +5391,8 @@ class TMLE:
 
         The model of :mod:`cleverly.estimators._memory` counts the training gathers, the held
         mechanism designs, the kept vectors, the band, the replicates and the refits of a
-        scalar treatment.  A vector treatment builds every counterfactual design whole, a
-        continuous treatment fits a density table or a stacked density-ratio classifier, a
+        scalar treatment.  A vector treatment's component blocks and joint designs are not in
+        the model, a continuous treatment fits a density table or a stacked density-ratio classifier, a
         learned rule copies the data per fold, and a sampling design fits through passes of
         its own, so none of them is checked, and an explicit budget is refused.  A
         continuous-dose MSM with no policy (:meth:`_continuous_msm_only`) stays checked: its
