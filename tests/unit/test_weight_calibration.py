@@ -1170,12 +1170,19 @@ ATMLE_OTHER_DIVISIONS = {
     ("__init__", "np.outer(self.scale, self.scale)"),
     ("__init__", "self.scale"),
     ("__init__", "self.total"),
+    ("_accept", "self.tolerance()"),
     ("_assemble", "n"),
+    # X141 F2's homotopy: the entering times' denominators 1 - v and 1 + v, the leaving
+    # times' direction, a new factor row's pivot and a Givens rotation's norm.
+    ("_entering_times", "above"),
+    ("_entering_times", "below"),
+    ("_leaving_times", "w"),
+    ("add", "root"),
+    ("remove", "h"),
     ("_feature_sign", "direction[moving]"),
     ("_feature_sign", "gram[entering, entering]"),
-    # X141's streamed lasso: a LARS segment's width, the Newton proximal step sigma, and
-    # bytes to MiB or GiB in a refusal message.
-    ("_lars_starts", "width"),
+    # X141's streamed lasso: the Newton proximal step sigma, and bytes to MiB or GiB in a
+    # refusal message.
     ("_pooled_mean", "len(units)"),
     ("_population_weights", "share"),
     ("_shifted_factor", "sigma"),
@@ -1188,7 +1195,6 @@ ATMLE_OTHER_DIVISIONS = {
     ("coefficients", "self.scale"),
     ("kkt", "self.scale"),
     ("kkt", "self.total"),
-    ("path", "self.tolerance()"),
     ("pooled_epsilon", "denominator"),
     ("relaxed_refit", "scale"),
     ("select_working_model", "total"),

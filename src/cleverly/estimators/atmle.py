@@ -37,7 +37,6 @@ from __future__ import annotations
 import math
 import os
 import sys
-import warnings
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -46,8 +45,6 @@ from typing import Any, Literal
 import numpy as np
 import scipy.linalg
 from scipy.special import expit, logit
-from sklearn.exceptions import ConvergenceWarning as SklearnConvergenceWarning
-from sklearn.linear_model import lars_path_gram
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn_at
@@ -305,15 +302,15 @@ class _RLoss:
         multiplier: FloatArray,
         response: FloatArray,
         n_unpenalized: int,
-        lars_columns: int = 5_800,
     ) -> None:
         columns = _as_columns(basis)
         self.columns = columns
-        self.lars_columns = int(lars_columns)
         # Solutions accepted inside the tolerance but outside the slack, and the largest
         # residual among them as a share of the tolerance.
         self.inexact = 0
         self.worst = 0.0
+        # The work of this problem's paths (:class:`_PathCounts`).
+        self.counts = _PathCounts()
         self.multiplier = np.asarray(multiplier, dtype=float)
         self.response = np.asarray(response, dtype=float)
         self.k = k = int(n_unpenalized)
@@ -455,7 +452,14 @@ class _RLoss:
         return KKT_TOLERANCE * (self.lambda_max if self.lambda_max > 0.0 else 1.0)
 
     def path(self, grid: FloatArray) -> list[FloatArray]:
-        """The original-scale coefficients at each penalty, warm-started down the grid."""
+        """The original-scale coefficients at each penalty of a decreasing grid.
+
+        A grid of two or more positive penalties is followed by the homotopy of
+        :func:`_homotopy_path`, whose every point is certified as :func:`_lasso`'s are; one
+        positive penalty is solved by :func:`_lasso` from zero, and a penalty of 0 by least
+        squares. Each solution is checked against the tolerance as it is accepted, and
+        ``counts`` adds the path's work.
+        """
         values = np.asarray(grid, dtype=float)
         if values.size > 1 and np.any(np.diff(values) >= 0.0):
             raise ValueError("the penalty grid must be strictly decreasing")
@@ -463,51 +467,41 @@ class _RLoss:
             raise ValueError("penalties must be non-negative")
         out: list[FloatArray] = []
         gram, linear = self.gram, self.linear
-        standardized = np.zeros(self.usable.size)
-        # The active-set solves are small, so extra BLAS threads only add hand-offs, and
-        # under a busy core they stall each one (audit finding X154-F3).
+        positive = values[values > 0.0]
+        solved: list[FloatArray] = []
+        # The solves are small, so extra BLAS threads only add hand-offs, and under a busy
+        # core they stall each one (audit finding X154-F3).
         with thread_limit(1):
-            # One active-set factor serves the whole path: each penalty starts from the
-            # previous solution, so its active set is mostly the factor's.
-            factor = _ActiveCholesky(gram)
-            starts: list[FloatArray] | None = None
-            tried = False
+            if self.usable.size and positive.size > 1:
+                solved = _homotopy_path(gram, linear, positive, self._accept, self.counts).solutions
+            elif self.usable.size and positive.size:
+                lam = float(positive[0])
+                one = _lasso(gram, linear, lam, np.zeros(self.usable.size), None, None)
+                self._accept(lam, one, _optimality(gram, linear, lam, one))
+                solved = [one]
             for index, lam in enumerate(values):
-                if self.usable.size and lam > 0.0:
-                    start = standardized
-                    if starts is not None:
-                        # Rounding or a tie can leave a LARS point far from the solution;
-                        # the previous penalty's solution is then the better start.
-                        candidate = starts[index]
-                        if _optimality(gram, linear, float(lam), candidate) <= _optimality(
-                            gram, linear, float(lam), standardized
-                        ):
-                            start = candidate
-                    steps = [0]
-                    standardized = _lasso(gram, linear, float(lam), start, steps, factor)
-                    # The solver's work is capped, so a solution that still misses the
-                    # tolerance is refused, not scored or used (X141).
-                    residual = _optimality(gram, linear, float(lam), standardized)
-                    if not residual <= self.tolerance():
-                        _not_optimal(float(lam), residual, self.tolerance())
-                    if residual > _slack(linear, float(lam)):
-                        self.inexact += 1
-                        self.worst = max(self.worst, residual / self.tolerance())
-                    if (
-                        not tried
-                        and steps[0] > _STALLED_STEPS
-                        and self.usable.size <= self.lars_columns
-                    ):
-                        # Warm starts down the grid stopped being close: the LARS path gives
-                        # a start at every later penalty (audit finding X154-F2).
-                        tried = True
-                        starts = _lars_starts(gram, linear, values)
-                elif self.usable.size:
+                if not self.usable.size:
+                    standardized = np.zeros(0)
+                elif lam > 0.0:
+                    standardized = solved[index]
+                else:
                     # Least squares; the minimum-norm solution of the normal equations is the
                     # minimum-norm least-squares solution.
                     standardized = np.linalg.lstsq(gram, linear, rcond=None)[0]
                 out.append(self.coefficients(standardized))
         return out
+
+    def _accept(self, penalty: float, solution: FloatArray, residual: float) -> None:
+        """Refuse a solution outside the tolerance, and count one outside the slack.
+
+        The solvers' work is capped, so a solution that still misses the tolerance is
+        refused, not scored or used (X141).
+        """
+        if not residual <= self.tolerance():
+            _not_optimal(penalty, residual, self.tolerance())
+        if residual > _slack(self.linear, penalty):
+            self.inexact += 1
+            self.worst = max(self.worst, residual / self.tolerance())
 
     def solve(self, grid: FloatArray) -> list[LassoSolution]:
         values = np.asarray(grid, dtype=float)
@@ -552,82 +546,488 @@ def _optimality(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatAr
     return float(np.max(residual)) if residual.size else 0.0
 
 
-#: The most LARS steps per column of the penalty path's Gram (:func:`_lars_starts`). One
-#: step per column keeps scikit-learn from growing the path array, which copies it several
-#: times over (X141 plan review 5); a penalty below an early-stopped path's last knot
-#: starts from that knot, or from the previous penalty's solution where that one is closer
-#: to optimal (:meth:`_RLoss.path` keeps the better of the two).
-_LARS_STEPS_PER_COLUMN = 1
-
-#: The active-set steps of feature-sign search from the previous penalty's solution above
-#: which the path computes its LARS starts.
-_STALLED_STEPS = 8
-
-#: The width up to which a path may always compute LARS starts; :func:`lars_columns` raises
-#: it where the dictionary phase already holds more (X141).
-_LARS_COLUMNS = 5_800
-#: LARS's buffers and path (at most ``q`` steps), with the problem's Gram, in ``q^2``.
-_LARS_FACTOR = 7
-
 #: The bytes of the segment points feature-sign search evaluates at once.
 _SEGMENT_BYTES = 64 * 1024**2
 
+#: The knot cap of one homotopy path, ``_KNOTS_PER_COLUMN * q + _KNOTS_EXTRA``. A count, not
+#: a time, so the hand-over to feature-sign search is the same on every machine.
+_KNOTS_PER_COLUMN = 8
+_KNOTS_EXTRA = 100
 
-def _lars_starts(gram: FloatArray, linear: FloatArray, grid: FloatArray) -> list[FloatArray] | None:
-    """Starting points for the lasso at each penalty of a grid, from the LARS-lasso path.
+#: The columns by which the homotopy's factor grows when it is full.
+_HOMOTOPY_GROWTH = 64
 
-    The lasso modification of least angle regression (Efron, Hastie, Johnstone and
-    Tibshirani 2004, Section 3.1 and Theorem 1) traces the solutions of
-    ``c'Gc / 2 - b'c + lambda |c|_1`` along a path that is linear in ``lambda`` between its
-    knots, so the point at a grid penalty is the interpolation of the two knots around it.
-    scikit-learn's ``lars_path_gram`` computes the path from ``G`` and ``b`` alone; with
-    ``n_samples=1`` its objective is this one up to a constant. The theorem assumes linearly
-    independent columns that join or leave the active set one at a time; dependent or tied
-    columns break both (Tibshirani 2013, Section 3, gives the path for any design), and
-    rounding moves the path off the exact solutions, so each point only starts
-    :func:`_lasso`, which polishes it to the optimality slack. Where
-    the path cannot be computed the result is ``None`` and the caller warm-starts down the
-    grid as before; a penalty below the path's last knot starts from that knot.
+#: An entering time's denominator at or below this gives the column no time.
+_ENTERING_DENOMINATOR = 1e-14
+
+
+@dataclass
+class _PathCounts:
+    """The work of the penalty paths of one problem, for the tests and the C1 hook.
+
+    ``knots`` counts the homotopy's knots; ``bails`` its stops at a dependent entering
+    column, an entering column whose direction disagrees with its sign, a non-finite number
+    or the knot cap; ``restarts`` its successful rebuilds from a certified point. A grid
+    point is a ``raw_accepts`` when the homotopy's candidate met the slack as it stood, a
+    ``polished_accepts`` when :func:`_lasso` started from the candidate, and a
+    ``fallback_solves`` when there was no candidate and :func:`_lasso` started from the
+    previous solution. ``polish_steps`` adds feature-sign search's steps in those solves.
+    ``allocations`` counts the allocations of the factor and ``G[I, A]`` buffers, and
+    ``factorizations`` the full factorizations of a rebuild.
     """
-    penalties = np.asarray(grid, dtype=float)
-    positive = penalties[penalties > 0.0]
-    if not positive.size:
-        return None
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SklearnConvergenceWarning)
-            alphas, _, coefs = lars_path_gram(
-                linear,
-                gram,
-                n_samples=1,
-                method="lasso",
-                alpha_min=float(positive.min()),
-                max_iter=_LARS_STEPS_PER_COLUMN * gram.shape[0],
-                copy_Gram=True,
-            )
-    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
-        return None
-    alphas = np.asarray(alphas, dtype=float)
-    coefs = np.asarray(coefs, dtype=float)
-    if not (alphas.size and np.all(np.isfinite(coefs))):
-        return None
-    starts: list[FloatArray] = []
-    for lam in penalties:
-        if lam >= alphas[0]:
-            starts.append(np.zeros(gram.shape[0]))
-            continue
-        if lam <= alphas[-1]:
-            starts.append(coefs[:, -1].copy())
-            continue
-        right = int(np.searchsorted(-alphas, -lam, side="left"))
-        left = right - 1
-        width = alphas[left] - alphas[right]
-        share = 0.0 if width <= 0.0 else (alphas[left] - lam) / width
-        point = coefs[:, left] + share * (coefs[:, right] - coefs[:, left])
-        # Keep exact zeros where both knots are zero, so the support is the path's.
-        point[(coefs[:, left] == 0.0) & (coefs[:, right] == 0.0)] = 0.0
-        starts.append(point)
-    return starts
+
+    knots: int = 0
+    bails: int = 0
+    restarts: int = 0
+    raw_accepts: int = 0
+    polished_accepts: int = 0
+    fallback_solves: int = 0
+    polish_steps: int = 0
+    allocations: int = 0
+    factorizations: int = 0
+
+
+class _Homotopy:
+    """The state of the LARS-lasso homotopy on a Gram matrix (Efron et al. 2004, Section 3.1).
+
+    At penalty ``lam`` the state holds the active columns ``A`` in entry order with their
+    signs ``s`` and coefficients ``c``, and ``r = b - G c`` on the inactive columns ``I``.
+    Between knots ``c_A`` moves along ``w = G_AA^{-1} s`` and ``r_I`` along ``-G_IA w`` as the
+    penalty falls.
+
+    The lower factor ``L`` of ``G_AA = L L'``, in entry order, is kept in a Fortran-ordered
+    ``(cap, cap)`` view of one buffer of ``q^2`` elements, padded with the identity, so BLAS
+    reads it in place and a solve costs ``O(cap^2)``; when it is full it is laid out again at
+    a larger ``cap`` within the same buffer. A column enters by one triangular solve
+    (``O(a^2)``), and leaves by deleting its row and restoring the triangle with Givens
+    rotations of column pairs. ``u = L^{-1} s`` takes the same updates, so a direction needs
+    only the back solve. ``G[I, A]`` is kept in a second buffer of ``q^2`` elements, its rows
+    compacted by moving the last row into a leaving one and its columns in slots, so each
+    product with it reads ``(q - a) a`` elements without a copy.
+    """
+
+    #: The smallest squared pivot of an entering column, relative to its diagonal entry.
+    PIVOT = 1e-12
+
+    def __init__(self, gram: FloatArray, linear: FloatArray, counts: _PathCounts) -> None:
+        self.gram, self.linear, self.counts = gram, linear, counts
+        self.q = q = int(linear.size)
+        self.cap = 0
+        self.a = 0
+        self.nI = q
+        self.idx: list[int] = []
+        self.slot: list[int] = []
+        self.s = np.zeros(0)
+        self.c = np.zeros(0)
+        self.u = np.zeros(q)
+        self.r = np.zeros(q)
+        self.rowvar = np.arange(q, dtype=np.int64)
+        self.rowpos = np.arange(q, dtype=np.int64)
+        self.lam = float(np.max(np.abs(linear))) if q else 0.0
+        self.knots = 0
+        # The column that entered at the last knot, whose direction sign is checked next.
+        self.entered = -1
+        # A zero active column that left against its sign, and the penalty it left at.
+        self.barred = (-1, np.nan)
+        self._flat_l: FloatArray | None = None
+        self._flat_g: FloatArray | None = None
+        self.L = np.zeros((0, 0), order="F")
+        self.GI = np.zeros((q, 0), order="F")
+
+    @property
+    def allocated(self) -> bool:
+        return self._flat_l is not None
+
+    def release(self) -> None:
+        """Release the two ``q^2`` buffers, as before a fallback solve (plan section 3.4)."""
+        self._flat_l = self._flat_g = None
+        self.L = np.zeros((0, 0), order="F")
+        self.GI = np.zeros((self.q, 0), order="F")
+        self.cap = 0
+
+    def _views(self, cap: int) -> None:
+        assert self._flat_l is not None and self._flat_g is not None
+        self.cap = cap
+        self.L = self._flat_l[: cap * cap].reshape((cap, cap), order="F")
+        self.GI = self._flat_g[: self.q * cap].reshape((self.q, cap), order="F")
+
+    def _grow(self) -> None:
+        """Lay ``L`` out again at a larger ``cap``, in place, with the identity below."""
+        assert self._flat_l is not None
+        old, new = self.cap, min(self.q, self.cap + _HOMOTOPY_GROWTH)
+        flat = self._flat_l
+        # Columns move to higher offsets, so the last moves first and none is overwritten
+        # before it moves.
+        for k in range(old - 1, -1, -1):
+            flat[k * new : k * new + old] = flat[k * old : k * old + old]
+            flat[k * new + old : (k + 1) * new] = 0.0
+        for k in range(old, new):
+            flat[k * new : (k + 1) * new] = 0.0
+            flat[k * new + k] = 1.0
+        self._views(new)
+
+    def _slotted(self, values: FloatArray) -> FloatArray:
+        """Active-set values in the column order of ``GI``."""
+        out = np.empty(self.a)
+        out[self.slot] = values
+        return out
+
+    def rebuild(self, x: FloatArray) -> bool:
+        """Restart from the point ``x``: its support, signs and coefficients, one factorization.
+
+        Returns whether the factor passes the pivot rule; if not, the state is unusable until
+        the next rebuild.
+        """
+        if not self.allocated:
+            self._flat_l = np.empty(self.q * self.q)
+            self._flat_g = np.empty(self.q * self.q)
+            self.counts.allocations += 1
+        gram = self.gram
+        idx = np.flatnonzero(x)
+        inactive = np.flatnonzero(x == 0.0)
+        a, n_inactive = int(idx.size), int(inactive.size)
+        self._views(a)
+        self.a, self.nI = a, n_inactive
+        self.idx, self.slot = idx.tolist(), list(range(a))
+        self.rowvar[:n_inactive] = inactive
+        self.rowpos[:] = -1
+        self.rowpos[inactive] = np.arange(n_inactive)
+        self.s = np.sign(x[idx])
+        self.c = np.array(x[idx], dtype=float)
+        self.entered, self.barred = -1, (-1, np.nan)
+        self.u[:] = 0.0
+        if not a:
+            self.r[:n_inactive] = self.linear[inactive]
+            return True
+        self.counts.factorizations += 1
+        L, GI = self.L, self.GI
+        for k, j in enumerate(idx):
+            L[:, k] = gram[idx, j]
+            GI[:n_inactive, k] = gram[inactive, j]
+        # In place: L is a contiguous Fortran-ordered (a, a) view, and clean zeroes the
+        # upper triangle.
+        _, info = scipy.linalg.lapack.dpotrf(L, lower=1, clean=1, overwrite_a=1)
+        diagonal = np.diag(L)
+        if info or not (
+            np.all(np.isfinite(diagonal)) and np.all(diagonal**2 > self.PIVOT * gram[idx, idx])
+        ):
+            return False
+        self.u[:a] = scipy.linalg.blas.dtrsv(L, self.s, lower=1)
+        self.r[:n_inactive] = self.linear[inactive] - GI[:n_inactive, :a] @ self.c
+        return True
+
+    def _take_row(self, j: int) -> None:
+        """Remove column ``j``'s row from the inactive rows: the last row takes its place."""
+        rho, last = int(self.rowpos[j]), self.nI - 1
+        if rho != last:
+            self.GI[rho, : self.a] = self.GI[last, : self.a]
+            moved = int(self.rowvar[last])
+            self.rowvar[rho] = moved
+            self.rowpos[moved] = rho
+            self.r[rho] = self.r[last]
+        self.nI = last
+        self.rowpos[j] = -1
+
+    def add(self, j: int, sign: float) -> bool:
+        """Enter column ``j`` with ``sign``; ``False`` when its pivot fails the rule."""
+        a = self.a
+        if a == self.cap:
+            self._grow()
+        L, gram = self.L, self.gram
+        x = np.zeros(self.cap)
+        if a:
+            x[:a] = gram[self.idx, j]
+            x = scipy.linalg.blas.dtrsv(L, x, lower=1, overwrite_x=1)
+        pivot = float(gram[j, j] - x[:a] @ x[:a])
+        if not (pivot > self.PIVOT * gram[j, j] and np.isfinite(pivot)):
+            return False
+        root = math.sqrt(pivot)
+        L[a, :a] = x[:a]
+        L[a, a] = root
+        self.u[a] = (sign - x[:a] @ self.u[:a]) / root
+        self._take_row(j)
+        self.GI[: self.nI, a] = gram[self.rowvar[: self.nI], j]
+        self.idx.append(j)
+        self.slot.append(a)
+        self.a = a + 1
+        self.s = np.append(self.s, sign)
+        self.c = np.append(self.c, 0.0)
+        self.entered = j
+        return True
+
+    def remove(self, p: int, lam: float) -> None:
+        """Remove the active column in entry position ``p`` at penalty ``lam``."""
+        a, L, u = self.a, self.L, self.u
+        dropped, sign = self.idx[p], float(self.s[p])
+        if p:
+            L[p : a - 1, :p] = L[p + 1 : a, :p]
+        rotate, hypot = scipy.linalg.blas.drot, math.hypot
+        for k in range(p, a - 1):
+            # Rows k + 1 onward of columns k and k + 1 (row p is deleted): the rotation zeroes
+            # row k + 1 of column k + 1, and column k then moves up one row.
+            x, y = L[k + 1 : a, k], L[k + 1 : a, k + 1]
+            f, g = float(x[0]), float(y[0])
+            h = hypot(f, g)
+            cos, sin = f / h, g / h
+            rotate(x, y, cos, sin, overwrite_x=1, overwrite_y=1)
+            y[0] = 0.0
+            first, second = u[k], u[k + 1]
+            u[k] = cos * first + sin * second
+            u[k + 1] = cos * second - sin * first
+            column = L[:, k]
+            column[k : a - 1] = column[k + 1 : a]
+        u[a - 1] = 0.0
+        L[a - 1, :a] = 0.0
+        L[:a, a - 1] = 0.0
+        L[a - 1, a - 1] = 1.0
+        n_inactive, freed = self.nI, self.slot[p]
+        if freed != a - 1:
+            self.GI[:n_inactive, freed] = self.GI[:n_inactive, a - 1]
+            self.slot[self.slot.index(a - 1)] = freed
+        del self.idx[p]
+        del self.slot[p]
+        self.a = a - 1
+        self.GI[n_inactive, self.slot] = self.gram[dropped, self.idx]
+        self.rowvar[n_inactive] = dropped
+        self.rowpos[dropped] = n_inactive
+        # A column leaves where its correlation is at the penalty, with its sign.
+        self.r[n_inactive] = sign * lam
+        self.nI = n_inactive + 1
+        self.s = np.delete(self.s, p)
+        self.c = np.delete(self.c, p)
+
+    def direction(self) -> tuple[FloatArray, FloatArray]:
+        """``w = G_AA^{-1} s`` in entry order, and ``v = G_IA w`` on the inactive rows."""
+        if not self.a:
+            return np.zeros(0), np.zeros(self.nI)
+        full = scipy.linalg.blas.dtrsv(self.L, self.u[: self.cap], lower=1, trans=1)
+        w = full[: self.a]
+        return w, self.GI[: self.nI, : self.a] @ self._slotted(w)
+
+    def _entering_times(self, v: FloatArray, lam: float) -> FloatArray:
+        """The penalty decrease at which each inactive column's ``|r|`` reaches the penalty.
+
+        ``r_j = lam`` at ``(lam - r_j) / (1 - v_j)`` and ``r_j = -lam`` at
+        ``(lam + r_j) / (1 + v_j)``; a denominator at or below
+        :data:`_ENTERING_DENOMINATOR` gives no time, and a negative time, which rounding gives
+        a column already past the penalty, is zero: it enters now.
+        """
+        r = self.r[: self.nI]
+        below, above = 1.0 - v, 1.0 + v
+        with np.errstate(divide="ignore", invalid="ignore"):
+            upper = np.where(below > _ENTERING_DENOMINATOR, (lam - r) / below, np.inf)
+            lower = np.where(above > _ENTERING_DENOMINATOR, (lam + r) / above, np.inf)
+        return np.asarray(np.minimum(np.maximum(upper, 0.0), np.maximum(lower, 0.0)), dtype=float)
+
+    def _leaving_times(self, w: FloatArray) -> FloatArray:
+        """The penalty decrease at which each active coefficient reaches zero.
+
+        A coefficient moving towards zero reaches it at ``-c / w`` (the lasso modification);
+        a zero coefficient moving against its sign leaves now.
+        """
+        with np.errstate(divide="ignore", invalid="ignore"):
+            times = np.where(self.c * w < 0.0, -self.c / w, np.inf)
+        times[(self.c == 0.0) & (self.s * w < 0.0)] = 0.0
+        return np.asarray(times, dtype=float)
+
+    def run(self, target: float, limit: int, trace: list[dict[str, Any]] | None) -> str:
+        """Follow the path down to ``target``: ``"reached"``, ``"bail"`` or ``"cap"``.
+
+        A knot that falls on ``target`` is taken first, so the support at ``target`` is the
+        one after it.
+        """
+        while self.lam > target:
+            lam = self.lam
+            w, v = self.direction()
+            if not (np.all(np.isfinite(w)) and np.all(np.isfinite(v))):
+                return "bail"
+            if self.entered >= 0:
+                # A column enters moving in the direction of its sign; rounding at a tie can
+                # break that, and the segment is then left to the certifier.
+                if np.sign(w[-1]) != self.s[-1]:
+                    return "bail"
+                self.entered = -1
+            entering = self._entering_times(v, lam)
+            column, at = self.barred
+            if column >= 0 and at == lam and self.rowpos[column] >= 0:
+                entering[self.rowpos[column]] = np.inf
+            leaving = self._leaving_times(w)
+            rho = int(np.argmin(entering)) if entering.size else -1
+            d_in = float(entering[rho]) if entering.size else np.inf
+            p = int(np.argmin(leaving)) if leaving.size else -1
+            d_out = float(leaving[p]) if leaving.size else np.inf
+            d_grid = lam - target
+            delta = min(d_in, d_out)
+            if delta > d_grid:
+                self.c = self.c + d_grid * w
+                self.r[: self.nI] -= d_grid * v
+                self.lam = target
+                break
+            if not np.isfinite(delta):
+                return "bail"
+            if self.knots >= limit:
+                return "cap"
+            self.c = self.c + delta * w
+            self.r[: self.nI] -= delta * v
+            self.lam = target if delta == d_grid else lam - delta
+            self.knots += 1
+            self.counts.knots += 1
+            if d_out <= d_in:
+                # A zero column leaving against its sign at time 0 may not enter again at
+                # this penalty, which would repeat the same zero-length knot.
+                left = self.idx[p]
+                self.remove(p, self.lam)
+                self.barred = (left, self.lam) if d_out == 0.0 else (-1, np.nan)
+                event = "drop"
+            else:
+                j = int(self.rowvar[rho])
+                sign = float(np.sign(self.r[rho]))
+                if sign == 0.0 or not self.add(j, sign):
+                    return "bail"
+                event = "add"
+            if trace is not None:
+                trace.append(self.snapshot(event))
+        return "reached"
+
+    def refresh(self, lam: float) -> None:
+        """The exact point on the active set and signs at ``lam``: ``c_A = G_AA^{-1}(b_A -
+        lam s)``, with ``u`` and ``r_I`` recomputed from it."""
+        a, n_inactive = self.a, self.nI
+        rows = self.rowvar[:n_inactive]
+        if not a:
+            self.r[:n_inactive] = self.linear[rows]
+            return
+        dtrsv, L = scipy.linalg.blas.dtrsv, self.L
+        padded = np.zeros(self.cap)
+        padded[:a] = self.s
+        self.u[: self.cap] = dtrsv(L, padded, lower=1, overwrite_x=1)
+        padded = np.zeros(self.cap)
+        padded[:a] = self.linear[self.idx] - lam * self.s
+        padded = dtrsv(L, padded, lower=1, overwrite_x=1)
+        self.c = dtrsv(L, padded, lower=1, trans=1, overwrite_x=1)[:a].copy()
+        self.r[:n_inactive] = self.linear[rows] - self.GI[:n_inactive, :a] @ self._slotted(self.c)
+
+    def point(self) -> FloatArray:
+        """The coefficients over all ``q`` columns."""
+        x = np.zeros(self.q)
+        x[self.idx] = self.c
+        return x
+
+    def snapshot(self, kind: str) -> dict[str, Any]:
+        """The state for a trace: the active list, signs and coefficients, and the internal
+        ``r`` placed at each inactive row's column (``nan`` elsewhere)."""
+        inner = np.full(self.q, np.nan)
+        inner[self.rowvar[: self.nI]] = self.r[: self.nI]
+        return {
+            "kind": kind,
+            "lam": self.lam,
+            "active": np.array(self.idx, dtype=np.int64),
+            "signs": self.s.copy(),
+            "coef": self.c.copy(),
+            "r": inner,
+        }
+
+
+@dataclass
+class _HomotopyRun:
+    """A path of :func:`_homotopy_path`: the accepted solutions, the homotopy's raw candidates
+    (``None`` where it had none), the work counts and, when asked, the trace."""
+
+    solutions: list[FloatArray]
+    candidates: list[FloatArray | None]
+    counts: _PathCounts
+    trace: list[dict[str, Any]] | None
+
+
+def _homotopy_path(
+    gram: FloatArray,
+    linear: FloatArray,
+    grid: FloatArray,
+    accept: Callable[[float, FloatArray, float], None] | None = None,
+    counts: _PathCounts | None = None,
+    trace: bool = False,
+) -> _HomotopyRun:
+    """Solve ``c'Gc / 2 - b'c + lambda |c|_1`` down a decreasing grid of positive penalties.
+
+    The LARS-lasso homotopy (Efron, Hastie, Johnstone and Tibshirani 2004, Section 3.1;
+    :class:`_Homotopy`) proposes the point at each grid penalty, and acceptance is
+    :func:`_lasso`'s. The candidate is the fixed-support solve on the homotopy's active set
+    and signs; it is accepted as it stands when it meets the optimality slack of
+    :func:`_slack`, and otherwise :func:`_lasso` starts from it. If :func:`_lasso` moves the
+    point, the homotopy restarts from the certified point. The homotopy stops ("bails") for
+    the segment at an entering column whose pivot fails :attr:`_Homotopy.PIVOT` (dependent or
+    tied columns, where the path needs the general algorithm of Tibshirani 2013, Section 3),
+    at an entering column whose direction disagrees with its sign, or at a non-finite
+    number; :func:`_lasso` then solves the penalty from the previous solution, and the
+    homotopy restarts from the result when its active block passes the pivot rule. Past
+    ``_KNOTS_PER_COLUMN * q + _KNOTS_EXTRA`` knots, the rest of the path is solved by
+    :func:`_lasso` from each previous solution, with one active-set factor. So a homotopy
+    defect costs time, never acceptance.
+
+    The two ``q^2`` buffers of the homotopy are released before every :func:`_lasso` call and
+    allocated again for the restart, so a fallback never holds them beside its own (plan
+    section 3.4). ``accept``, when given, receives each penalty, its solution and the
+    solution's optimality residual as the solution is accepted, and may raise. ``counts``
+    adds the path's work; ``trace`` records the state after every knot and at every grid
+    penalty before its fixed-support solve (``kind`` ``"grid"``), for the tests.
+    """
+    q = int(linear.size)
+    counts = _PathCounts() if counts is None else counts
+    record: list[dict[str, Any]] | None = [] if trace else None
+    limit = _KNOTS_PER_COLUMN * q + _KNOTS_EXTRA
+    state = _Homotopy(gram, linear, counts)
+    live = state.rebuild(np.zeros(q))
+    stopped = False
+    factor: _ActiveCholesky | None = None
+    previous = np.zeros(q)
+    solutions: list[FloatArray] = []
+    candidates: list[FloatArray | None] = []
+    for value in grid:
+        target = float(value)
+        slack = _slack(linear, target)
+        candidate: FloatArray | None = None
+        if live:
+            outcome = state.run(target, limit, record)
+            if outcome == "reached":
+                if record is not None:
+                    record.append(state.snapshot("grid"))
+                state.refresh(target)
+                candidate = state.point()
+            else:
+                counts.bails += 1
+                live = False
+                stopped = outcome == "cap"
+        candidates.append(candidate)
+        residual = np.inf if candidate is None else _optimality(gram, linear, target, candidate)
+        if candidate is not None and residual <= slack:
+            counts.raw_accepts += 1
+            solution = candidate
+        else:
+            state.release()
+            if candidate is None:
+                counts.fallback_solves += 1
+                start = previous
+            else:
+                counts.polished_accepts += 1
+                start = candidate
+            if stopped and factor is None:
+                # The rest of the path: warm starts down the grid with one active-set factor.
+                factor = _ActiveCholesky(gram)
+            steps = [0]
+            solution = _lasso(gram, linear, target, start, steps, factor)
+            counts.polish_steps += steps[0]
+            residual = _optimality(gram, linear, target, solution)
+            if not stopped:
+                live = state.rebuild(solution)
+                state.lam = target
+                counts.restarts += int(live)
+                if not live:
+                    state.release()
+        if accept is not None:
+            accept(target, solution, residual)
+        solutions.append(solution)
+        previous = solution
+    return _HomotopyRun(solutions, candidates, counts, record)
 
 
 def _lasso(
@@ -646,15 +1046,22 @@ def _lasso(
     active-set solve is undefined. The problem is convex and always has a solution for
     ``lambda > 0``, so a stall is a solver failure: after :data:`_FEATURE_SIGN_STEPS` steps
     the search continues by the semismooth Newton method of :func:`_newton`, and the point
-    with the smaller optimality residual is returned. ``steps``, when given, receives the number of
-    active-set steps feature-sign search took; ``factor`` is passed to it.
+    with the smaller optimality residual is returned. Newton starts from whichever of the
+    search's start and its result has the smaller residual: on a support wider than the rank
+    the search can step along a null direction of its singular solve, accepted on an
+    objective comparison below rounding, and end orders of magnitude further from the
+    solution than it began (audit finding X141-F1). ``steps``, when given, receives the
+    number of active-set steps feature-sign search took; ``factor`` is passed to it.
     """
     c = _feature_sign(gram, linear, penalty, start, steps, factor)
     slack = _slack(linear, penalty)
     residual = _optimality(gram, linear, penalty, c)
     if residual <= slack:
         return c
-    fallback = _newton(gram, linear, penalty, c)
+    begin = np.asarray(start, dtype=float)
+    if not _optimality(gram, linear, penalty, begin) < residual:
+        begin = c
+    fallback = _newton(gram, linear, penalty, begin)
     return fallback if _optimality(gram, linear, penalty, fallback) < residual else c
 
 
@@ -1218,11 +1625,14 @@ def lasso_solutions(
 
     with ``s_j`` the standard deviation of column ``j`` under the weights ``m^2``. A penalized
     column that is constant on the rows takes no coefficient. The leading ``k`` columns are
-    partialled out exactly, the rest are solved by feature-sign search, an
-    active-set method that solves exactly on the active columns and their signs, along the
-    penalty grid. Where the search stalls short of the optimality conditions, a semismooth
-    Newton augmented Lagrangian method continues from it, and the solution is checked
-    against the optimality conditions. A penalty of 0 gives least squares.
+    partialled out exactly. Along the penalty grid, the LARS-lasso homotopy (Efron, Hastie,
+    Johnstone and Tibshirani 2004, Section 3.1) proposes the solution at each penalty, and
+    it is accepted when it meets the optimality conditions. Otherwise, and where dependent
+    or tied columns stop the homotopy (Tibshirani 2013, Section 3), feature-sign search, an
+    active-set method that solves exactly on the active columns and their signs, continues;
+    where the search stalls short of the optimality conditions, a semismooth Newton augmented
+    Lagrangian method continues from it. Every solution is checked against the optimality
+    conditions. A penalty of 0 gives least squares.
 
     Parameters
     ----------
@@ -1330,7 +1740,6 @@ def select_working_model(
     response: FloatArray,
     n_unpenalized: int,
     inner: IntArray,
-    lars_columns: int = 5_800,
 ) -> Selection:
     """Choose a working model by the cross-validated R-loss lasso.
 
@@ -1353,9 +1762,6 @@ def select_working_model(
         The number of leading columns that carry no penalty.
     inner : ndarray of int
         The inner fold of each selection row.
-    lars_columns : int, default=5800
-        The widest problem whose path may take LARS warm starts; :func:`lars_columns` gives
-        the selection's own, which the memory guard counts.
 
     Returns
     -------
@@ -1367,7 +1773,7 @@ def select_working_model(
     CapabilityError
         When the solution at the chosen penalty misses the Karush-Kuhn-Tucker tolerance.
     """
-    problem = _RLoss(basis, multiplier, response, n_unpenalized, lars_columns)
+    problem = _RLoss(basis, multiplier, response, n_unpenalized)
     grid = problem.grid()
     total = problem.total
     # One problem's moments are held at a time: the full problem is built again for the
@@ -1382,16 +1788,14 @@ def select_working_model(
     if grid.size > 1:
         for fold in np.unique(assignment):
             held = assignment == fold
-            sub = _RLoss(
-                columns.take(~held), multiplier[~held], response[~held], n_unpenalized, lars_columns
-            )
+            sub = _RLoss(columns.take(~held), multiplier[~held], response[~held], n_unpenalized)
             # Each fold path checks every solution against the tolerance (_RLoss.path).
             path = sub.path(grid)
             inexact, worst = inexact + sub.inexact, max(worst, sub.worst)
             del sub
             loss += _held_out_loss(columns.take(held), multiplier[held], response[held], path)
     risk = loss / total
-    problem = _RLoss(basis, multiplier, response, n_unpenalized, lars_columns)
+    problem = _RLoss(basis, multiplier, response, n_unpenalized)
     index = int(np.flatnonzero(risk == risk.min())[0])
     penalty = float(grid[index])
     coef = problem.path(grid[: index + 1])[-1]
@@ -3149,46 +3553,22 @@ def _dictionary_bytes(q_e: int, q_b: int, rows: int, covariates: int) -> int:
     )
 
 
-def lars_columns(q_e: int, q_b: int) -> int:
-    """The widest problem of a selection whose path may take LARS warm starts.
-
-    LARS with its path (at most ``q`` steps) and the problem's Gram holds at most about
-    ``7 q^2`` elements. Above
-    5,800 columns LARS runs only where that stays within the dictionary phase that the
-    memory guard already counts, so it never raises the predicted peak. The rule reads the
-    pre-screen widths only, so the guard and the solver apply the same one.
-
-    Parameters
-    ----------
-    q_e : int
-        The effect dictionary width before the screens.
-    q_b : int
-        The bias dictionary width before the screens.
-
-    Returns
-    -------
-    int
-        The column limit.
-    """
-    return max(_LARS_COLUMNS, math.isqrt(_dictionary_elements(q_e, q_b) // _LARS_FACTOR))
-
-
-def _lasso_bytes(q: int, lars: int, rows: int, covariates: int, raw: int) -> int:
-    """The lasso phase of a problem of at most ``q`` columns, as the largest of its stages,
+def _lasso_bytes(q: int, rows: int, covariates: int, raw: int) -> int:
+    """The lasso phase of a problem of at most ``q`` columns, as the larger of its stages,
     with the selection rows' arrays held throughout.
 
     - Building the problem: the moments (``q^2``) beside the blocks of the streamed passes,
       whose build reads ``raw`` dictionary columns.
-    - Feature-sign search: the Gram, the partialling-out temporary and the active-set
-      buffers (``5 q^2``), with the segment points (at most ``q + 1`` crossings on ``q``
-      coefficients, twice).
-    - LARS starts, where the path may compute them (at most ``lars`` columns): its buffers
-      and path with the Gram.
+    - Solving the path (``5 q^2``), with the segment points of feature-sign search (at most
+      ``q + 1`` crossings on ``q`` coefficients, twice). The homotopy holds the Gram, its
+      factor and ``G[I, A]`` (``3 q^2``), and at most about ``4.25 q^2`` while it factors
+      again; before a solve by feature-sign search it releases its two buffers, so the
+      search holds the Gram and its own buffers (about ``4 q^2``), and the Newton fallback
+      3 to 3.8 ``q^2`` (X141 F2 plan section 3.4).
     """
     building = 8 * q * q + _BLOCK_COPIES * _block_bytes(rows, max(q, raw))
     searching = 8 * 5 * q * q + min(_SEGMENT_BYTES, 16 * (q + 1) * q)
-    starting = 8 * _LARS_FACTOR * min(q, lars) ** 2
-    return max(building, searching, starting) + _row_bytes(rows, covariates)
+    return max(building, searching) + _row_bytes(rows, covariates)
 
 
 @dataclass(frozen=True)
@@ -3268,13 +3648,12 @@ def selection_budget(
         q_b = q_e if controls_only else 2 * q_e
         bases.append(fitted)
         widths.append((q_e, q_b))
-        limit = lars_columns(q_e, q_b)
         n, p = selection.size, covariates.shape[1]
         peak = max(
             peak,
             _dictionary_bytes(q_e, q_b, n, p),
-            _lasso_bytes(min(q_b, n), limit, n, p, q_b),
-            _lasso_bytes(min(q_e, n), limit, n, p, q_e),
+            _lasso_bytes(min(q_b, n), n, p, q_b),
+            _lasso_bytes(min(q_e, n), n, p, q_e),
         )
     return SelectionBudget(tuple(rows), tuple(bases), tuple(widths), int(peak))
 
@@ -3447,9 +3826,7 @@ def _select(
     response_a, response_s = pseudo_responses(data.y[rows], observed, values)
     # The dictionaries are streamed a block of rows at a time (X141).
     phi = _Columns(lambda at: dictionary.phi(w[at]), np.arange(rows.size), dictionary.phi_keep.size)
-    q_e = len(dictionary.names)
-    limit = lars_columns(q_e, q_e if controls_only else 2 * q_e)
-    effect = select_working_model(phi, a - values.g, response_a, 1, inner, limit)
+    effect = select_working_model(phi, a - values.g, response_a, 1, inner)
     psi = _Columns(
         lambda at: dictionary.psi(w[at], a[at]), np.arange(rows.size), dictionary.psi_keep.size
     )
@@ -3473,7 +3850,6 @@ def _select(
         response_s[bias_rows],
         2 if force_arm else 1,
         inner[bias_rows],
-        limit,
     )
     return dictionary, effect, bias if force_arm else arm_hierarchy(bias, dictionary.psi_arm)
 

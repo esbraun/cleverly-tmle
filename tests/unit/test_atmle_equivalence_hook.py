@@ -80,9 +80,33 @@ def test_every_call_is_recorded_and_matches(hooked: list[dict[str, Any]]) -> Non
     values = [v for c in calls if c["kind"] == "dictionary" for v in c["values_relative"].values()]
     assert values and max(values) <= hook.VALUE_TOLERANCE
     assert hook.line_matches(None, calls)
+    # Each selection call counts its paths' work: the homotopy followed knots and its
+    # candidates were accepted, and on continuous covariates no point is flagged non-unique.
+    selections = [c for c in calls if c["kind"] == "selection"]
+    for call in selections:
+        assert set(call["counts"]) == {*hook.PATH_COUNTERS, *hook.COUNTED}
+        assert call["counts"]["knots"] > 0 and call["counts"]["raw_accepts"] > 0
+        assert call["non_unique"] == 0
     # The hook put the shipped functions back.
     assert atmle.select_working_model is not None
     assert atmle.WorkingDictionary is working_basis.WorkingDictionary
+    assert atmle._RLoss.path.__name__ == "path"
+
+
+def test_the_non_unique_flag_reads_the_equicorrelation_set() -> None:
+    # A duplicated column: at a solution using one copy, the other copy is in E, so
+    # rank(G_EE) < |E| although the active block is full rank. Without the duplicate the
+    # same flag is clear (the control).
+    rng = np.random.default_rng(0)
+    z = rng.normal(size=(200, 6))
+    y = z[:, 0] + 0.5 * z[:, 1] + rng.normal(size=200)
+    for duplicated, flagged in ((False, False), (True, True)):
+        x = np.column_stack([z, z[:, 0]]) if duplicated else z
+        gram, linear = x.T @ x / 200, x.T @ y / 200
+        penalty = 0.1 * float(np.max(np.abs(linear)))
+        solution = atmle._lasso(gram, linear, penalty, np.zeros(x.shape[1]))
+        assert np.count_nonzero(solution[[0, -1]] if duplicated else solution[:1]) == 1
+        assert hook.non_unique(gram, linear, penalty, solution) is flagged
 
 
 def test_a_dropped_selected_column_is_a_mismatch(
