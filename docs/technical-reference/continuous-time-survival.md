@@ -261,6 +261,28 @@ survival there when that is lower, holds that (unit, arm) pair
 still for that step and tries the step again; the pair moves on the next step. The record's
 `frozen_share` counts the pairs ever held.
 
+### Run time
+
+Each pass of the walk visits every unit at every time of the walk's grid for each cause, so a
+pass costs about $n G J$, with $G$ the kept times up to the last target time. With the default
+Cox library $G$ is about the number of observed event times before the last target, which grows
+with $n$, so the walk grows about as $n^2$. On one core, with ten covariates and the default
+library, it took about $1.3 \times 10^{-6}$ s per unit, kept time and cause (0.98 to
+$1.78 \times 10^{-6}$ over 2,000 to 12,000 units with one or two causes): 21 s of a 30 s fit at
+4,000 units with two causes and 137 s of a 179 s fit at 12,000. `n_jobs=2` and `n_jobs=4` ran the
+8,000-unit walk in 70.0 s and 69.5 s against 73.0 s on one thread, so more threads do not shorten
+it.
+
+`planned_fits()` and the fit itself price the walk before any learner runs
+(`cleverly.survival._walk_cost.point_walk_seconds`), from $0.7$ to $1.5$ times that rate on the
+event-support grid up to the full grid of distinct times, which a hazard learner that jumps at
+every time walks, once for the fit and once per bootstrap replicate. Past one core-hour the fit
+emits a `CostWarning` that names the units, the grid and the cheaper routes: a binned-time fit
+(`TimeToEvent(grid=...)`), whose cost is about linear in $n$ at a fixed grid but whose target is
+the risk on that grid, or fewer or earlier target times. A price past the largest calibrated cell
+($1.075 \times 10^8$ unit-time-cause cells) says it is extrapolated. `tests/unit/test_continuous_survival_cost.py`
+checks that the priced grid is the walked grid and that the warning comes before any learner.
+
 ## Inference
 
 The switched-variance and both bootstrap studies were rerun on the window fit of
@@ -587,8 +609,8 @@ agrees, and requires `refute`, `truncation_curve` and `simulated_confounding` to
 
 A refute with the default tests and replicates costs 60 refits of the fit (40 on an arm risk), and the curve one refit
 of the nuisances plus one walk per floor. A simulated common-cause surface costs one refit per cell
-other than the anchor, so a 3 by 3 grid costs 8 refits. At n = 4,000 a cross-fitted default fit takes 60 to 120 s
-(`tests/studies/continuous_survival.py`), and the curve holds one extra copy of the initial hazard
+other than the anchor, so a 3 by 3 grid costs 8 refits. At n = 4,000 with ten covariates a default fit took about 30 s on one
+core with two causes, and the walk's share grows about as $n^2$ ([Run time](#run-time)), and the curve holds one extra copy of the initial hazard
 jumps and the weight product, about 600 MB, while it runs. `planned_refits()` counts a refute's
 refits before they run, which leave out the fit's own bootstrap, and `refute(result, sample_limit=m)` refits on
 a random sample of `m` units; [refutation operations](validation-methods.md#refutation-operations)
@@ -883,7 +905,9 @@ and the default keeps blocks up to 2 GiB. After the initial pass the walk keeps 
 budget, or under the default up to the smaller of three quarters of the memory available and
 2 GiB (`cleverly.survival._memory.default_budget`), less a 15% margin for memory the C library's allocator keeps after freeing block arrays (the
 resident set read 7% to 9% above the predicted arrays at 8,000 to 32,000 units).
-The budget sets how many blocks are kept, so how long the walk runs, and never what it returns.
+The budget sets how many blocks are kept and never what the walk returns. Rebuilding a block costs
+little beside the walk's own arithmetic on it: at 10,000 units with 100 covariates a 1 GB budget
+kept about 135 blocks and ran in 211 s, against 212 s for the default's 550 (X170 audit).
 
 The nuisance phase's prediction grows linearly in the training rows $n$ times the Cox design's
 width $q$ (`nuisance_bytes`). A Cox fit holds two arrays of the design's shape and two row blocks
