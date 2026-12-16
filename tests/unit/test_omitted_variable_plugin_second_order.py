@@ -48,6 +48,7 @@ import cleverly.sensitivity.omitted_variable as ov
 import tests.unit._plugin_stack_frozen._second_order as frozen
 from cleverly.estimators import TMLE
 from cleverly.exceptions import PositivityWarning
+from cleverly.learners._sklearn_logistic import logistic_regression
 from cleverly.sensitivity._second_order import PluginStack, StackFold, representer_derivatives
 
 #: The tolerance of a Richardson limit against :math:`n\hat B`, relative to :math:`n\hat B`.
@@ -740,7 +741,7 @@ def wiring_fit(cross_fit: bool, *, seed: int = 3, n: int = 1000) -> Any:
     return (
         TMLE(
             outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            treatment_learner=logistic_regression(C=np.inf, max_iter=2000),
             cross_fit=cross_fit,
             n_folds=5,
             q_bounds=(-20.0, 20.0),
@@ -765,7 +766,7 @@ def _cell_fit(m: int, g1: tuple[float, float], bounds: tuple[float, float]) -> A
     return (
         TMLE(
             outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            treatment_learner=logistic_regression(C=np.inf, max_iter=2000),
             cross_fit=False,
             estimands=("ate",),
             simultaneous=False,
