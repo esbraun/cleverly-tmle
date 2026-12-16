@@ -178,6 +178,18 @@ class PointCounts:
     warm : int
         Worker processes already alive in loky's reusable executor (:func:`warm_workers`); the
         available memory already excludes them, so only the workers beyond them are counted.
+    mechanism : int
+        The bytes the treatment mechanism's largest fold fit holds beside the data, over every
+        draw's folds (:func:`cleverly.learners.density.density_fit_memory`,
+        :func:`cleverly.learners.density_ratio.classifier_fit_memory`); 0 for a binary or
+        discrete treatment.
+    reading : int
+        The binned density's knot reading after its fold loop, over every row; 0 otherwise.
+    kept_density : int
+        One draw's fitted density kept through the later phases; 0 off the density route.
+    kept_ratio : int
+        One draw's classifier ratios at every policy, kept through the later phases; 0 off
+        the classifier route.
     """
 
     n: int
@@ -198,6 +210,10 @@ class PointCounts:
     msm: int = 0
     msm_copies: int = 0
     warm: int = 0
+    mechanism: int = 0
+    reading: int = 0
+    kept_density: int = 0
+    kept_ratio: int = 0
 
 
 @dataclass(frozen=True)
@@ -220,6 +236,8 @@ class PointPrediction:
         The continuous-dose MSM's term inside each phase; 0 without one.
     workers : float
         The started worker processes' bytes inside each parallel phase; 0 without any.
+    mechanism : float
+        The treatment mechanism phase's bytes on a continuous treatment; 0 otherwise.
     predicted : int
         :data:`MARGIN` times the largest phase, in whole bytes.
     """
@@ -232,6 +250,7 @@ class PointPrediction:
     msm: float
     workers: float
     predicted: int
+    mechanism: float = 0.0
 
 
 def band_bytes(n: int, n_multiplier: int = DEFAULT_N_REPLICATES) -> float:
@@ -439,23 +458,56 @@ def predict(counts: PointCounts) -> PointPrediction:
     vec = 8.0 * c.n * vector_count(c)
     msm = float(c.msm) * c.msm_copies
     parallel = k > 1
+    # A continuous treatment's mechanism (all zero otherwise): one draw keeps ``kept``
+    # through the later phases, every draw's is live after the draws, and a replicate or a
+    # refit fits its own mechanism and then its outcome, one after the other.
+    kept = kept_bytes(c)
+    draws_kept = c.repeats * kept
+    # The mechanism's fold fits run on the workers the outcome's do (:func:`fold_jobs`).
+    mechanism = 0.0
+    if c.mechanism or c.reading or kept:
+        mechanism = (
+            mechanism_bytes(c, k)
+            + (c.repeats - 1) * kept
+            + shared_bytes(c)
+            + (started if k > 1 else 0.0)
+            + vec
+        )
     nuisance = (
-        held_bytes(c) + k * gather + shared_bytes(c) + (started if k > 1 else 0.0) + vec + msm
+        held_bytes(c)
+        + k * gather
+        + shared_bytes(c)
+        + (started if k > 1 else 0.0)
+        + vec
+        + msm
+        + draws_kept
     )
-    band = band_bytes(c.n, c.n_multiplier) + vec + msm if c.band else 0.0
+    band = band_bytes(c.n, c.n_multiplier) + vec + msm + draws_kept if c.band else 0.0
     bootstrap = 0.0
     if c.bootstrap:
         running = min(jobs, c.bootstrap)
         parallel = parallel or running > 1
-        bootstrap = running * (design + k * gather) + (started if running > 1 else 0.0) + vec + msm
+        bootstrap = (
+            running * (design + max(k * gather + kept, mechanism_bytes(c, k)))
+            + draws_kept
+            + (started if running > 1 else 0.0)
+            + vec
+            + msm
+        )
     jackknife = 0.0
     for refits in (c.jackknife, c.refits):
         if refits:
             running = min(jobs, refits)
             parallel = parallel or running > 1
-            phase = running * (design + gather) + (started if running > 1 else 0.0) + vec + msm
+            phase = (
+                running * (design + max(gather + kept, mechanism_bytes(c, 1)))
+                + draws_kept
+                + (started if running > 1 else 0.0)
+                + vec
+                + msm
+            )
             jackknife = max(jackknife, phase)
-    peak = max(nuisance, band, bootstrap, jackknife)
+    peak = max(nuisance, mechanism, band, bootstrap, jackknife)
     return PointPrediction(
         counts=c,
         nuisance=nuisance,
@@ -464,9 +516,52 @@ def predict(counts: PointCounts) -> PointPrediction:
         jackknife=jackknife,
         msm=msm,
         workers=started if parallel else 0.0,
+        mechanism=mechanism,
         # The MSM term is an upper bound of its own (its arrays read 0.60 to 0.85 of it), so
         # the margin covers the other arrays only.
         predicted=math.ceil(MARGIN * (peak - msm) + msm),
+    )
+
+
+def kept_bytes(counts: PointCounts) -> float:
+    """What one draw's treatment mechanism keeps through the later phases: density and ratios.
+
+    Parameters
+    ----------
+    counts : PointCounts
+        The fit's counts.
+
+    Returns
+    -------
+    float
+        Bytes.
+    """
+    return float(counts.kept_density + counts.kept_ratio)
+
+
+def mechanism_bytes(counts: PointCounts, jobs: int) -> float:
+    """The treatment mechanism's own peak: ``max(jobs mechanism, reading + 2 density + ratio)``.
+
+    The fold fits hold their tables or stacks at once; the binned density's knot reading runs
+    after them, once, over every row, beside the density it reads and, where the reading
+    stacks its blocks, a second copy of it.  Every phase that refits the mechanism reads it
+    from here.
+
+    Parameters
+    ----------
+    counts : PointCounts
+        The fit's counts.
+    jobs : int
+        The mechanism's fold fits that run at once.
+
+    Returns
+    -------
+    float
+        Bytes; 0 for a binary or discrete treatment.
+    """
+    return max(
+        float(max(1, jobs) * counts.mechanism),
+        float(counts.reading + 2 * counts.kept_density + counts.kept_ratio),
     )
 
 
@@ -504,6 +599,8 @@ def _described(counts: PointCounts) -> str:
         parts.append(f"{counts.repeats} repeats")
     if counts.held:
         parts.append("a whole missingness or intermediate design")
+    if counts.mechanism:
+        parts.append(f"{_size(counts.mechanism)} per treatment-mechanism fold fit")
     if counts.bootstrap:
         parts.append(f"{counts.bootstrap} bootstrap replicates")
     if counts.jackknife:
@@ -519,6 +616,7 @@ def _phase(prediction: PointPrediction) -> str:
     """The phase that sets the prediction, in words."""
     phases = {
         "the nuisance fits": prediction.nuisance,
+        "the treatment mechanism's fits": prediction.mechanism,
         "the simultaneous band": prediction.band,
         "the bootstrap replicates": prediction.bootstrap,
         "the refits": prediction.jackknife,
@@ -607,12 +705,13 @@ def preview_note(prediction: PointPrediction) -> str:
 
 
 def _msm_sentence(prediction: PointPrediction) -> str:
-    """The sentence a continuous-dose MSM fit adds: its density's table is checked apart."""
-    if not prediction.msm:
+    """The sentence a continuous treatment adds: its learners' copies of the table or stack."""
+    if not prediction.counts.mechanism:
         return ""
     return (
-        " The conditional density's hazard table is not counted; the density checks it "
-        "against the memory available when it fits."
+        " On a continuous treatment the treatment mechanism's hazard table or stacked "
+        "classifier design is counted, but not a learner's copies of it: a Super Learner's "
+        "inner folds can add about one more."
     )
 
 
