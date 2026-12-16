@@ -362,7 +362,9 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
     from .learners import _cost
 
     serial = bool(getattr(type(estimator), "_cost_serial_work", False))
-    if not _cost.COSTS or not (serial or may_use_default(estimator)):
+    # The serial work carries its own price, so it is planned while the library's prices are
+    # still empty (X171-F5).
+    if not (serial or (_cost.COSTS and may_use_default(estimator))):
         return None
     record = _plan_quietly(plan)
     if record is None or (record.default_core_hours is None and record.serial_core_hours is None):
