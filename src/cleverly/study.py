@@ -860,6 +860,35 @@ class PointTreatment:
         return "+".join(self.treatment_columns)
 
     @property
+    def _role_columns(self) -> frozenset[str]:
+        """The columns the design reads and the prepared data holds, which ``_source`` drops.
+
+        A ``phase_one`` column that has no other role, and a known treatment-probability
+        column, are left out: the prepared data does not hold them as supplied, and each can
+        be an external score, a function of the adjustment columns.
+        """
+        replicates = self.replicates
+        case_control = self.case_control
+        return _column_names(
+            self.outcome,
+            self.treatment_columns,
+            self.adjustment,
+            self.missingness,
+            self.intermediate,
+            self.weights,
+            self.cluster,
+            self.strata,
+            self.treatment_missingness,
+            self.treatment_adjustment,
+            self.continuous_treatment,
+            self.phase_two,
+            self.sampling_probability,
+            self.certain,
+            None if replicates is None else (replicates.columns, replicates.strata),
+            None if case_control is None else (case_control.matched_set, case_control.matched_on),
+        )
+
+    @property
     def support(self) -> Literal["discrete", "continuous", "vector"]:
         """What the prepared treatment is, as :attr:`CausalData.treatment_kind` records it.
 
@@ -7146,9 +7175,10 @@ class CausalStudy:
         self._design = design
         self._data = design.prepare(data)
         self._protocol = protocol
-        # The caller's frame, kept so a fixed external score that is not an adjustment
-        # column can be read by IdentifiedEffect.assess_score.
-        self._source = data
+        # The caller's columns that the design does not read, kept so that a fixed external
+        # score can be read by IdentifiedEffect.assess_score.  The columns the design reads
+        # are held once, in the prepared data, so a saved result stores the data once.
+        self._source = _unused_columns(data, design)
 
     @property
     def design(self) -> StudyDesign:
@@ -7474,12 +7504,13 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             or not set(computed_from) <= set(adjustment)
         ):
             raise CapabilityError.from_refusal(SCORE_INPUTS_REFUSAL)
-        source = as_frame(self._study._source)
-        if column not in source.columns:
-            raise DataError(f"the score column {column!r} is not in the study's data")
-        score = source[column].to_numpy().astype(float)
         data = self._study.data
         assert isinstance(data, CausalData)
+        source = None if self._study._source is None else as_frame(self._study._source)
+        if source is not None and column in source.columns:
+            score = source[column].to_numpy().astype(float)
+        else:
+            score = _design_score(self._study.design, data, column)
         if score.shape[0] != data.n or not np.all(np.isfinite(score)):
             raise DataError(f"the score column {column!r} must hold one finite value per study row")
         if column.startswith(PREDICTION_PREFIX) or any(
@@ -7805,6 +7836,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         [0.1, 0.2, 0.3]
         """
         from .effect_modification import _resolve_pair
+        from .estimators import _memory as point_memory
         from .targeting_curves import (
             TARGETING_REPEATS_REFUSAL,
             check_draw_memory,
@@ -7867,7 +7899,9 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             edges=check_groups(groups, grid_),
             max_memory_bytes=max_memory_bytes,
         )
-        fit = estimator.fit(data).single()
+        # The diagnostic's budget governs its ATE fit, so the point check does not run on it.
+        with point_memory.suppressed():
+            fit = estimator.fit(data).single()
         return targeting_fit(
             fit,
             data,
@@ -9745,6 +9779,70 @@ def _kept(data: Any, declared: Sequence[str]) -> tuple[str, ...]:
         if not (set(encoding.generated) & (held | stems))
     }
     return tuple(name for name in declared if name not in screened)
+
+
+def _column_names(*roles: Any) -> frozenset[str]:
+    """The column names in ``roles``: names, sequences of them, and mappings to them."""
+    names: set[str] = set()
+    for role in roles:
+        if role is None:
+            continue
+        if isinstance(role, str):
+            names.add(role)
+        elif isinstance(role, Mapping):
+            names |= _column_names(*role.values())
+        else:
+            names |= _column_names(*role)
+    return frozenset(names)
+
+
+def _unused_columns(data: Any, design: StudyDesign) -> Any:
+    """The columns of the caller's frame that ``design`` does not read, or ``None``.
+
+    Only an external score (:meth:`IdentifiedEffect.assess_score`) reads them, and only a
+    :class:`PointTreatment` study can assess one, so every other design keeps none.  The
+    selection holds the unused columns alone, so a saved result does not store the used ones
+    twice: they are in the prepared data.  A pandas selection is copied, so it does not pin
+    the caller's whole block in memory; a polars or arrow column is its own buffer.  ``None``
+    when every column is used or ``data`` is already prepared.
+    """
+    if not isinstance(design, PointTreatment) or not is_dataframe(data):
+        return None
+    roles = design._role_columns
+    frame = as_frame(data)
+    unused = [name for name in frame.columns if name not in roles]
+    if not unused:
+        return None
+    native = frame.select(unused).to_native()
+    return native.copy() if nw.dependencies.is_pandas_dataframe(native) else native
+
+
+def _design_score(design: StudyDesign, data: CausalData, column: str) -> FloatArray:
+    """An external score that names a column the design reads, from the prepared data.
+
+    The study keeps a used column only as prepared, so a numeric adjustment column is read
+    from the covariates, which hold it as supplied (a duplicate reads its retained twin).
+    A two-phase adjustment column that is not in ``phase_one`` is held filled outside phase
+    two, so it is refused.
+    """
+    if not isinstance(design, PointTreatment) or column not in design._role_columns:
+        raise DataError(f"the score column {column!r} is not in the study's data")
+    filled = () if data.two_phase is None else data.two_phase.filled
+    if column in filled and column in design.adjustment:
+        raise DataError(
+            f"the score column {column!r} is an adjustment column recorded in phase two only, "
+            "so the study holds it filled outside phase two. If it is recorded on every row, "
+            "name it in phase_one="
+        )
+    twin = dict(data.duplicate_covariates).get(column, column)
+    if column in design.adjustment and twin in data.covariate_names:
+        return np.asarray(data.covariates[:, data.covariate_names.index(twin)], dtype=float)
+    raise DataError(
+        f"the score column {column!r} has a role in the design, and the study keeps such a "
+        "column only as prepared, where only a retained numeric adjustment column holds its "
+        "values as supplied. An external score is computed from adjustment columns by a rule "
+        "fitted on other rows: add it to the data as a column of its own"
+    )
 
 
 def _source_names(data: Any, names: Sequence[str]) -> tuple[str, ...]:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import matplotlib
@@ -45,6 +46,22 @@ from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import censored_pit_configuration
 
 B = 10
+
+
+@pytest.fixture(autouse=True)
+def _one_openmp_thread() -> Iterator[None]:
+    """Fit this module's boosters on one OpenMP thread.
+
+    The tests fit hundreds of small ``HistGradientBoostingRegressor`` models. Under xdist every
+    worker's booster otherwise starts a thread per core, and the oversubscribed spin-waits took
+    one test past 1,500 s on a CI shard that runs it in 26 s alone. Thread count changes no
+    statistic these tests check.
+    """
+    from threadpoolctl import threadpool_limits
+
+    with threadpool_limits(limits=1, user_api="openmp"):
+        yield
+
 
 # --------------------------------------------------------------------------- the finite law
 

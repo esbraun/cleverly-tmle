@@ -50,6 +50,10 @@ them:
     The fit's last output line is the ``ipsi`` and ``sdr`` points of ``worker-share.json``
     (:func:`share_rows`).
 
+``WORKER_BYTES`` and ``HELPER_BYTES`` live in ``cleverly.estimators._memory``, which the
+point-treatment guard shares, and are not printed; the test checks them against
+``worker-share.json``.
+
 ``python -m tests.diagnostics.x106_j2d_memory.generate`` prints the literals to paste into the
 module and the Markdown tables of ``docs/technical-reference/longitudinal-tmle.md``.
 ``tests/unit/test_longitudinal_memory_guard.py`` checks that the module's literals and the
@@ -755,12 +759,10 @@ def predicate() -> tuple[
 
 def literal() -> str:
     """The Python source of the module's calibration literals."""
-    worker, helper, share = workers()
+    _, _, share = workers()
     fitted, boxes = predicate()
     lines = [
         f"CONSTANTS: dict[str, dict[str, float]] = {constants()!r}",
-        f"WORKER_BYTES = {worker}",
-        f"HELPER_BYTES = {helper}",
         f"WORKER_SHARE: dict[str, tuple[tuple[int, float, float, float], ...]] = {share!r}",
         f"FITTED: dict[str, dict[str, tuple[int, int]]] = {fitted!r}",
         f"EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {boxes!r}",

@@ -733,7 +733,12 @@ class TestTheDeclaredSplit:
         [np.arange(499) % 3, np.arange(500) % 3 + 1, np.zeros(500), np.arange(500) % 3 * 0.5],
     )
     def test_a_bad_split_is_refused(self, frame: Any, labels: Any) -> None:
-        with pytest.raises(ValueError, match=r"selection_split must hold one fold label"):
+        # Labels from 1 are refused when the settings are declared (X153-F5), the others
+        # when the split meets the data.
+        with pytest.raises(
+            ValueError,
+            match=r"selection_split must hold one fold label|selection_split= labels must run 0",
+        ):
             _fit(frame, selection_split=labels)
 
 

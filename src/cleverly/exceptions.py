@@ -194,9 +194,11 @@ class CostWarning(UserWarning):
 
     Before its first learner, a fit that uses the default library prices that library's
     planned fits (:attr:`cleverly.PlannedFits.default_core_hours`) and raises this warning when
-    the best-case wall time passes an hour.  The message states the cost and names cheaper
-    options.  It changes no number and is not recorded on the result; silence it with
-    :func:`warnings.filterwarnings`.
+    the best-case wall time passes an hour.  A C-TMLE fit whose candidate search plans more
+    than 100,000 top-level treatment-learner fits raises it too, whatever its learners are,
+    and states the count (an upper bound under ``patience=``).  One fit raises at most one
+    such warning.  The message states the cost and names cheaper options.  It changes no
+    number and is not recorded on the result; silence it with :func:`warnings.filterwarnings`.
     """
 
 

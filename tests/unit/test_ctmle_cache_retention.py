@@ -40,8 +40,10 @@ def _frame(n: int = 600, seed: int = 11) -> pd.DataFrame:
 Strategy = Literal["greedy", "ordered", "lasso", "discrete"]
 
 
-def _fit(frame: pd.DataFrame, strategy: Strategy) -> Any:
+def _fit(frame: pd.DataFrame, strategy: Strategy, *, patience: int | None = None) -> Any:
     extra: dict[str, Any] = {}
+    if patience is not None:
+        extra["patience"] = patience
     if strategy != "lasso":  # lasso fits its own L1 mechanisms and warns on a learner
         extra["treatment_learner"] = LogisticRegression(max_iter=1000)
     if strategy == "discrete":
