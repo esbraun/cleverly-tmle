@@ -15,7 +15,7 @@ validation entry point raises for this family.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -1063,6 +1063,21 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         False,
         0,
     )
+    from .atmle import selection_budget
+
+    inner = kwargs["inner_folds"]
+    budget = selection_budget(
+        prefix.checked.w, split, kwargs["form"], kwargs["basis"], prefix.seed, controls_only
+    )
+    q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
+    problems = selections * 2 * (inner + 1)
+    builder.note(
+        f"The working-model lasso solves {problems} penalty paths of 100 penalties each "
+        f"({selections} selections, 2 models, {inner} inner folds and all rows) on "
+        f"dictionaries of up to {q_e} effect and {q_b} bias columns before screening; "
+        "peak_bytes is its predicted memory, checked before any learner runs. The working "
+        "units are checked again at their selected widths after the learners."
+    )
     # Every learner reads the covariates, plus the treatment and trial indicators at most.
     from .._cost_check import fit_threads
     from ..learners._cost import add_shapes, design_shape
@@ -1071,7 +1086,10 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
     if sum(narrow) == 0:
         narrow = (1.0, 0.0, 0.0, 0.0)
     wide = add_shapes(narrow, (2.0, 0.0, 0.0, 0.0))
-    return builder.build(state, shape=(narrow, wide), threads=fit_threads(method))
+    return replace(
+        builder.build(state, shape=(narrow, wide), threads=fit_threads(method)),
+        peak_bytes=budget.peak_bytes,
+    )
 
 
 @cost_checked_call(lambda **arguments: plan_trial_effect(**arguments), engine="method")
@@ -1116,6 +1134,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
             random_state=seed,
             outcome_family=family,
             keep_learners=kwargs.get("keep_learners", False),
+            max_memory_bytes=kwargs.get("max_memory_bytes"),
         )
     alpha = method.inference.alpha
     n = data.n

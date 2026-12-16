@@ -34,17 +34,20 @@ plug-ins.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
-from collections.abc import Sequence
+import warnings
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
-from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
 import scipy.linalg
 from scipy.special import expit, logit
+from sklearn.exceptions import ConvergenceWarning as SklearnConvergenceWarning
+from sklearn.linear_model import lars_path_gram
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn_at
@@ -58,10 +61,11 @@ from ..exceptions import (
 )
 from ..learners._fitting import Task, fit_learner, predict_mean
 from ..learners._keeping import check_keep_learners, draw, held_out, keeping, kept_as
+from ..learners._threads import thread_limit
 from ..learners.crossfit import Folds, make_folds, random_partition
 from ..learners.kept import FittedLearners
-from ..utils.memos import without_memos
-from ._working_basis import WorkingDictionary
+from ..utils.memory import check_max_memory_bytes
+from ._working_basis import WorkingDictionary, fit_basis
 
 __all__ = [
     "KKT_TOLERANCE",
@@ -185,6 +189,11 @@ class Selection:
         The cross-validated risk at each penalty.
     kkt : float
         The Karush-Kuhn-Tucker residual of the solution at the chosen penalty.
+    inexact : int, default=0
+        The path solutions, over the inner folds and the final path, accepted inside the
+        selection's tolerance but outside the solver's slack (:func:`_slack`).
+    worst : float, default=0.0
+        The largest residual of those solutions, as a share of the tolerance.
     """
 
     penalty: float
@@ -193,6 +202,75 @@ class Selection:
     grid: FloatArray
     risk: FloatArray
     kkt: float
+    inexact: int = 0
+    worst: float = 0.0
+
+
+#: The bytes of one row block of a dictionary that the lasso streams.
+_BLOCK_BYTES = 32 * 1024**2
+
+
+class _Columns:
+    """The rows of a dictionary, built a block of rows at a time and never held whole.
+
+    ``build`` maps an array of row indices to the ``(len(rows), width)`` dictionary columns
+    on those rows. A dense array is the special case :meth:`dense`. :meth:`take` restricts
+    the rows without building anything.
+    """
+
+    def __init__(self, build: Callable[[IntArray], FloatArray], rows: IntArray, width: int) -> None:
+        self.build = build
+        self.rows = np.asarray(rows, dtype=np.int64)
+        self.width = int(width)
+
+    @classmethod
+    def dense(cls, matrix: FloatArray) -> _Columns:
+        values = np.asarray(matrix, dtype=float)
+        if values.ndim != 2:
+            raise ValueError(f"the dictionary must be a 2-D array; got shape {values.shape}")
+        return cls(lambda rows: values[rows], np.arange(values.shape[0]), values.shape[1])
+
+    @property
+    def n_rows(self) -> int:
+        return int(self.rows.size)
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return (self.n_rows, self.width)
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> FloatArray:
+        """Every row at once, for a caller that needs the dense dictionary."""
+        out = np.empty(self.shape)
+        for where, block in self.blocks():
+            out[where] = block
+            del block
+        return out if dtype is None else out.astype(dtype)
+
+    def take(self, positions: IntArray | BoolArray) -> _Columns:
+        """The same dictionary on a subset of its rows, by position or mask."""
+        return _Columns(self.build, self.rows[np.asarray(positions)], self.width)
+
+    def block_rows(self) -> int:
+        return max(1, _BLOCK_BYTES // (8 * max(self.width, 1)))
+
+    def blocks(self) -> Iterator[tuple[slice, FloatArray]]:
+        """The positions and the columns of each block of rows, in row order.
+
+        Each block is a fresh array that the caller may overwrite. The generator drops its
+        own reference before it builds the next block, so a caller that releases each block
+        at the end of its loop body holds one block at a time.
+        """
+        step = self.block_rows()
+        for start in range(0, self.n_rows, step):
+            where = slice(start, min(start + step, self.n_rows))
+            block = np.asarray(self.build(self.rows[where]), dtype=float)
+            block = block.reshape(block.shape[0], self.width)
+            yield where, block
+            del block
+
+
+def _as_columns(basis: FloatArray | _Columns) -> _Columns:
+    return basis if isinstance(basis, _Columns) else _Columns.dense(basis)
 
 
 class _RLoss:
@@ -210,62 +288,131 @@ class _RLoss:
     weighted least squares of ``r / m`` on ``phi`` with weights ``m^2`` and standardized
     columns, written without the division. The ``k`` unpenalized columns are partialled out
     exactly (Frisch-Waugh) after the scaling, so the penalty scales do not change.
+
+    The problem is built from weighted moments of the dictionary streamed a block of rows
+    at a time (:class:`_Columns`), so no ``(n, J)`` copy of it is held (X141). A first pass
+    takes the weights, the column means, the span of the unpenalized columns and each
+    column's range on the rows with a nonzero weight. A second pass centres each penalized
+    column on that span, which the partialling-out removes exactly and which keeps the moments
+    as accurate as the dense columns: the constant's weighted mean with one unpenalized column,
+    the arm means with the constant and ``A``. It then accumulates the centred cross-products,
+    the scales and the products with the response.
     """
 
     def __init__(
-        self, basis: FloatArray, multiplier: FloatArray, response: FloatArray, n_unpenalized: int
+        self,
+        basis: FloatArray | _Columns,
+        multiplier: FloatArray,
+        response: FloatArray,
+        n_unpenalized: int,
+        lars_columns: int = 5_800,
     ) -> None:
-        self.basis = np.asarray(basis, dtype=float)
+        columns = _as_columns(basis)
+        self.columns = columns
+        self.lars_columns = int(lars_columns)
+        # Solutions accepted inside the tolerance but outside the slack, and the largest
+        # residual among them as a share of the tolerance.
+        self.inexact = 0
+        self.worst = 0.0
         self.multiplier = np.asarray(multiplier, dtype=float)
         self.response = np.asarray(response, dtype=float)
-        self.k = int(n_unpenalized)
-        self.x = self.multiplier[:, None] * self.basis
+        self.k = k = int(n_unpenalized)
+        self.shape = (columns.n_rows, columns.width)
         weights = self.multiplier**2
         self.total = float(np.sum(weights))
         if not self.total > 0.0:
             raise ValueError("the R-loss lasso needs a nonzero multiplier on some row")
-        penalized = self.basis[:, self.k :]
-        center = (weights @ penalized) / self.total
-        scale = np.sqrt((weights @ (penalized - center) ** 2) / self.total)
+        q = columns.width - k
         informative = weights > 0.0
-        constant = np.ptp(penalized[informative], axis=0) == 0.0
+        # Pass 1: the cross-products with the unpenalized columns, the weighted sums and the
+        # range of each penalized column on the informative rows.
+        unpenalized = np.empty((columns.n_rows, k))
+        ku = np.zeros((k, q))
+        sums = np.zeros(q)
+        low = np.full(q, np.inf)
+        high = np.full(q, -np.inf)
+        for where, block in columns.blocks():
+            w = weights[where]
+            fixed, penalized = block[:, :k], block[:, k:]
+            unpenalized[where] = fixed * self.multiplier[where][:, None]
+            ku += (fixed * w[:, None]).T @ penalized
+            sums += w @ penalized
+            seen = informative[where][:, None]
+            if np.any(seen):
+                # Reductions with where= read the informative rows without copying them.
+                np.minimum(low, np.min(penalized, axis=0, where=seen, initial=np.inf), out=low)
+                np.maximum(high, np.max(penalized, axis=0, where=seen, initial=-np.inf), out=high)
+            # The next block is built while this one is still referenced unless it is
+            # released here, which would hold two blocks at once.
+            del block, fixed, penalized
+        self.ku = ku
+        # The k unpenalized columns of x are n x k, held and factored as the dense problem
+        # did, so its collinearity rule is unchanged.
+        factor = np.zeros((0, 0))
+        if k:
+            _, factor = np.linalg.qr(unpenalized)
+            diagonal = np.abs(np.diag(factor))
+            if diagonal.min() <= _RANK_TOLERANCE * max(diagonal.max(), 1e-300):
+                raise ValueError(
+                    "the unpenalized working-model columns are collinear on these rows"
+                )
+            # The coefficients of each penalized column on the unpenalized ones.
+            projection = scipy.linalg.cho_solve((factor, False), ku)
+        else:
+            projection = np.zeros((0, q))
+        del unpenalized
+        mean = sums / self.total
+        # Pass 2: centred moments, the scales and the products with the response.
+        moments = np.zeros((q, q))
+        cross = np.zeros((k, q))
+        spread = np.zeros(q)
+        linear = np.zeros(q)
+        fixed_response = np.zeros(k)
+        for where, block in columns.blocks():
+            m, w, r = self.multiplier[where], weights[where], self.response[where]
+            fixed, penalized = block[:, :k], block[:, k:]
+            # One block-sized temporary at a time: the deviations from the mean, then the
+            # centred and weighted columns, which reuse a single buffer.
+            deviation = penalized - mean
+            deviation *= deviation
+            spread += w @ deviation
+            del deviation
+            if k:
+                weighted = fixed @ projection
+                np.subtract(penalized, weighted, out=weighted)
+            else:
+                weighted = penalized.copy()
+            weighted *= m[:, None]
+            moments += weighted.T @ weighted
+            # (fixed * w)' centred = (fixed * m)' (centred * m), as w = m^2.
+            fixed_m = fixed * m[:, None]
+            cross += fixed_m.T @ weighted
+            linear += weighted.T @ r
+            fixed_response += fixed_m.T @ r
+            del block, fixed, penalized, weighted, fixed_m
+        self.fixed_response = fixed_response
+        scale = np.sqrt(spread / self.total)
+        constant = ~(high > low)
         scale = np.where(constant | ~(scale > 0.0), 0.0, scale)
-        self.usable = np.flatnonzero(scale > 0.0) + self.k
-        self.scale = scale[self.usable - self.k]
-        q, r = np.linalg.qr(self.x[:, : self.k])
-        diagonal = np.abs(np.diag(r))
-        if self.k and diagonal.min() <= _RANK_TOLERANCE * max(diagonal.max(), 1e-300):
-            raise ValueError("the unpenalized working-model columns are collinear on these rows")
-        self.q, self.r = q, r
-        self.y = self.response - q @ (q.T @ self.response)
-        z = self.x[:, self.usable]
-        self.z = (z - q @ (q.T @ z)) / self.scale
-        self.lambda_max = (
-            float(np.max(np.abs(self.z.T @ self.y))) / self.total if self.usable.size else 0.0
-        )
-
-    @cached_property
-    def xu(self) -> FloatArray:
-        """The penalized columns of ``x``, copied once, when coefficients() first needs them.
-
-        Built lazily so that the full-row problem holds no copy while the fold problems are
-        solved, and a problem with no unpenalized column never builds it. It is the same copy,
-        values and layout, that each call used to make.
-        """
-        return self.x[:, self.usable]
-
-    def __getstate__(self) -> dict[str, Any]:
-        """Pickle the problem without the column copy that :attr:`xu` memoized.
-
-        Returns
-        -------
-        dict of str to Any
-            The instance state, without the entries a ``cached_property`` owns.
-        """
-        return without_memos(type(self), self.__dict__)
+        self.usable = np.flatnonzero(scale > 0.0) + k
+        self.scale = scale[self.usable - k]
+        keep = self.usable - k
+        if k:
+            # The exact partialling-out of what the centring left in the unpenalized span.
+            solved = scipy.linalg.cho_solve((factor, False), cross[:, keep])
+            schur = moments[np.ix_(keep, keep)] - cross[:, keep].T @ solved
+            linear_kept = linear[keep] - solved.T @ fixed_response
+        else:
+            schur = moments[np.ix_(keep, keep)]
+            linear_kept = linear[keep]
+        del moments
+        self.factor = factor
+        self.gram = schur / np.outer(self.scale, self.scale) / self.total
+        self.linear = linear_kept / self.scale / self.total
+        self.lambda_max = float(np.max(np.abs(self.linear))) if self.usable.size else 0.0
 
     def grid(self) -> FloatArray:
-        n, p = self.basis.shape
+        n, p = self.shape
         if self.lambda_max == 0.0:
             return np.array([0.0])
         ratio = 1e-4 if n >= p else 1e-2
@@ -275,15 +422,20 @@ class _RLoss:
 
     def coefficients(self, standardized: FloatArray) -> FloatArray:
         """Original-scale coefficients from the penalized standardized ones."""
-        coef = np.zeros(self.basis.shape[1])
+        coef = np.zeros(self.shape[1])
         coef[self.usable] = standardized / self.scale
         if self.k:
-            rest = self.response - self.xu @ coef[self.usable]
-            coef[: self.k] = scipy.linalg.solve_triangular(self.r, self.q.T @ rest)
+            rest = self.fixed_response - self.ku[:, self.usable - self.k] @ coef[self.usable]
+            coef[: self.k] = scipy.linalg.cho_solve((self.factor, False), rest)
         return coef
 
     def kkt(self, coef: FloatArray, penalty: float) -> float:
-        gradient = self.x.T @ (self.x @ coef - self.response) / self.total
+        gradient = np.zeros(self.shape[1])
+        for where, block in self.columns.blocks():
+            block *= self.multiplier[where][:, None]
+            gradient += block.T @ (block @ coef - self.response[where])
+            del block
+        gradient /= self.total
         values = [float(np.max(np.abs(gradient[: self.k]))) if self.k else 0.0]
         if self.usable.size:
             standardized = gradient[self.usable] / self.scale
@@ -310,15 +462,51 @@ class _RLoss:
         if np.any(values < 0.0):
             raise ValueError("penalties must be non-negative")
         out: list[FloatArray] = []
-        gram = self.z.T @ self.z / self.total
-        linear = self.z.T @ self.y / self.total
+        gram, linear = self.gram, self.linear
         standardized = np.zeros(self.usable.size)
-        for lam in values:
-            if self.usable.size and lam > 0.0:
-                standardized = _lasso(gram, linear, float(lam), standardized)
-            elif self.usable.size:
-                standardized = np.linalg.lstsq(self.z, self.y, rcond=None)[0]
-            out.append(self.coefficients(standardized))
+        # The active-set solves are small, so extra BLAS threads only add hand-offs, and
+        # under a busy core they stall each one (audit finding X154-F3).
+        with thread_limit(1):
+            # One active-set factor serves the whole path: each penalty starts from the
+            # previous solution, so its active set is mostly the factor's.
+            factor = _ActiveCholesky(gram)
+            starts: list[FloatArray] | None = None
+            tried = False
+            for index, lam in enumerate(values):
+                if self.usable.size and lam > 0.0:
+                    start = standardized
+                    if starts is not None:
+                        # Rounding or a tie can leave a LARS point far from the solution;
+                        # the previous penalty's solution is then the better start.
+                        candidate = starts[index]
+                        if _optimality(gram, linear, float(lam), candidate) <= _optimality(
+                            gram, linear, float(lam), standardized
+                        ):
+                            start = candidate
+                    steps = [0]
+                    standardized = _lasso(gram, linear, float(lam), start, steps, factor)
+                    # The solver's work is capped, so a solution that still misses the
+                    # tolerance is refused, not scored or used (X141).
+                    residual = _optimality(gram, linear, float(lam), standardized)
+                    if not residual <= self.tolerance():
+                        _not_optimal(float(lam), residual, self.tolerance())
+                    if residual > _slack(linear, float(lam)):
+                        self.inexact += 1
+                        self.worst = max(self.worst, residual / self.tolerance())
+                    if (
+                        not tried
+                        and steps[0] > _STALLED_STEPS
+                        and self.usable.size <= self.lars_columns
+                    ):
+                        # Warm starts down the grid stopped being close: the LARS path gives
+                        # a start at every later penalty (audit finding X154-F2).
+                        tried = True
+                        starts = _lars_starts(gram, linear, values)
+                elif self.usable.size:
+                    # Least squares; the minimum-norm solution of the normal equations is the
+                    # minimum-norm least-squares solution.
+                    standardized = np.linalg.lstsq(gram, linear, rcond=None)[0]
+                out.append(self.coefficients(standardized))
         return out
 
     def solve(self, grid: FloatArray) -> list[LassoSolution]:
@@ -338,9 +526,23 @@ def _slack(linear: FloatArray, penalty: float) -> float:
     return 1e-12 * max(penalty, float(np.max(np.abs(linear))), 1e-300)
 
 
+def _gradient(gram: FloatArray, linear: FloatArray, c: FloatArray) -> FloatArray:
+    """``G c - b``, from the columns of ``G`` where ``c`` is nonzero.
+
+    Above a quarter of the columns the whole product is cheaper than copying the active
+    columns out of ``G`` (X154-F2).
+    """
+    active = np.flatnonzero(c)
+    if not active.size:
+        return -np.asarray(linear, dtype=float)
+    if 4 * active.size > c.size:
+        return np.asarray(gram @ c - linear, dtype=float)
+    return np.asarray(gram[:, active] @ c[active] - linear, dtype=float)
+
+
 def _optimality(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatArray) -> float:
     """The Karush-Kuhn-Tucker residual of ``c'Gc / 2 - b'c + lambda |c|_1`` at ``c``."""
-    gradient = gram @ c - linear
+    gradient = _gradient(gram, linear, c)
     nonzero = c != 0.0
     residual = np.where(
         nonzero,
@@ -350,27 +552,450 @@ def _optimality(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatAr
     return float(np.max(residual)) if residual.size else 0.0
 
 
-def _lasso(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray) -> FloatArray:
+#: The most LARS steps per column of the penalty path's Gram (:func:`_lars_starts`). One
+#: step per column keeps scikit-learn from growing the path array, which copies it several
+#: times over (X141 plan review 5); a penalty below an early-stopped path's last knot
+#: starts from that knot, or from the previous penalty's solution where that one is closer
+#: to optimal (:meth:`_RLoss.path` keeps the better of the two).
+_LARS_STEPS_PER_COLUMN = 1
+
+#: The active-set steps of feature-sign search from the previous penalty's solution above
+#: which the path computes its LARS starts.
+_STALLED_STEPS = 8
+
+#: The width up to which a path may always compute LARS starts; :func:`lars_columns` raises
+#: it where the dictionary phase already holds more (X141).
+_LARS_COLUMNS = 5_800
+#: LARS's buffers and path (at most ``q`` steps), with the problem's Gram, in ``q^2``.
+_LARS_FACTOR = 7
+
+#: The bytes of the segment points feature-sign search evaluates at once.
+_SEGMENT_BYTES = 64 * 1024**2
+
+
+def _lars_starts(gram: FloatArray, linear: FloatArray, grid: FloatArray) -> list[FloatArray] | None:
+    """Starting points for the lasso at each penalty of a grid, from the LARS-lasso path.
+
+    The lasso modification of least angle regression (Efron, Hastie, Johnstone and
+    Tibshirani 2004, Section 3.1 and Theorem 1) traces the solutions of
+    ``c'Gc / 2 - b'c + lambda |c|_1`` along a path that is linear in ``lambda`` between its
+    knots, so the point at a grid penalty is the interpolation of the two knots around it.
+    scikit-learn's ``lars_path_gram`` computes the path from ``G`` and ``b`` alone; with
+    ``n_samples=1`` its objective is this one up to a constant. The theorem assumes linearly
+    independent columns that join or leave the active set one at a time; dependent or tied
+    columns break both (Tibshirani 2013, Section 3, gives the path for any design), and
+    rounding moves the path off the exact solutions, so each point only starts
+    :func:`_lasso`, which polishes it to the optimality slack. Where
+    the path cannot be computed the result is ``None`` and the caller warm-starts down the
+    grid as before; a penalty below the path's last knot starts from that knot.
+    """
+    penalties = np.asarray(grid, dtype=float)
+    positive = penalties[penalties > 0.0]
+    if not positive.size:
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SklearnConvergenceWarning)
+            alphas, _, coefs = lars_path_gram(
+                linear,
+                gram,
+                n_samples=1,
+                method="lasso",
+                alpha_min=float(positive.min()),
+                max_iter=_LARS_STEPS_PER_COLUMN * gram.shape[0],
+                copy_Gram=True,
+            )
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+        return None
+    alphas = np.asarray(alphas, dtype=float)
+    coefs = np.asarray(coefs, dtype=float)
+    if not (alphas.size and np.all(np.isfinite(coefs))):
+        return None
+    starts: list[FloatArray] = []
+    for lam in penalties:
+        if lam >= alphas[0]:
+            starts.append(np.zeros(gram.shape[0]))
+            continue
+        if lam <= alphas[-1]:
+            starts.append(coefs[:, -1].copy())
+            continue
+        right = int(np.searchsorted(-alphas, -lam, side="left"))
+        left = right - 1
+        width = alphas[left] - alphas[right]
+        share = 0.0 if width <= 0.0 else (alphas[left] - lam) / width
+        point = coefs[:, left] + share * (coefs[:, right] - coefs[:, left])
+        # Keep exact zeros where both knots are zero, so the support is the path's.
+        point[(coefs[:, left] == 0.0) & (coefs[:, right] == 0.0)] = 0.0
+        starts.append(point)
+    return starts
+
+
+def _lasso(
+    gram: FloatArray,
+    linear: FloatArray,
+    penalty: float,
+    start: FloatArray,
+    steps: list[int] | None = None,
+    factor: _ActiveCholesky | None = None,
+) -> FloatArray:
     """Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` to the slack of :func:`_slack`.
 
     Feature-sign search (:func:`_feature_sign`) runs first. In floating point it can stop
     short of the optimality conditions, for example when it can no longer lower the
-    objective. The problem is convex and always has a solution for ``lambda > 0``, so a
-    stall is a solver failure: the search then continues by coordinate descent with an
-    exact solve on its support and signs (:func:`_coordinate_descent`), and returns the
-    point with the smaller optimality residual.
+    objective, or cycle between supports wider and narrower than the rank of ``G``, where its
+    active-set solve is undefined. The problem is convex and always has a solution for
+    ``lambda > 0``, so a stall is a solver failure: after :data:`_FEATURE_SIGN_STEPS` steps
+    the search continues by the semismooth Newton method of :func:`_newton`, and the point
+    with the smaller optimality residual is returned. ``steps``, when given, receives the number of
+    active-set steps feature-sign search took; ``factor`` is passed to it.
     """
-    c = _feature_sign(gram, linear, penalty, start)
+    c = _feature_sign(gram, linear, penalty, start, steps, factor)
     slack = _slack(linear, penalty)
     residual = _optimality(gram, linear, penalty, c)
     if residual <= slack:
         return c
-    fallback = _coordinate_descent(gram, linear, penalty, c)
+    fallback = _newton(gram, linear, penalty, c)
     return fallback if _optimality(gram, linear, penalty, fallback) < residual else c
 
 
+#: The most active-set steps of feature-sign search at one penalty before the Newton method
+#: of :func:`_newton` takes over. A step count, not a stall test on the objective, keeps the
+#: hand-over the same on every machine.
+_FEATURE_SIGN_STEPS = 64
+
+#: The proximal parameter of :func:`_newton`'s first outer step, its growth per outer step
+#: and its cap. They are dimensionless because the standardized ``G`` has a unit diagonal.
+_SIGMA_START = 1.0
+_SIGMA_GROWTH = 10.0
+_SIGMA_MAX = 1e7
+
+#: The most outer (proximal point) steps, Newton steps per outer step and step halvings of
+#: the line search in :func:`_newton`.
+_NEWTON_OUTER = 60
+_NEWTON_INNER = 50
+_NEWTON_HALVINGS = 40
+
+#: The most correction steps of the fixed-support refinement :func:`_refine`.
+_REFINE_STEPS = 60
+
+
+def _soft(values: FloatArray, threshold: float) -> FloatArray:
+    """The soft threshold ``sign(v) max(|v| - t, 0)``."""
+    return np.asarray(np.sign(values) * np.maximum(np.abs(values) - threshold, 0.0), dtype=float)
+
+
+def _shifted_factor(gram: FloatArray, active: IntArray, sigma: float) -> Any:
+    """The Cholesky factor of ``G_JJ + I / sigma``, positive definite on any support.
+
+    The shift is what makes a support wider than the rank of ``G`` solvable; without it the
+    factorization of such a support fails.
+    """
+    shifted = gram[np.ix_(active, active)]
+    shifted[np.diag_indices_from(shifted)] += 1.0 / sigma
+    return scipy.linalg.cho_factor(shifted, lower=True, overwrite_a=True, check_finite=False)
+
+
+def _refine(
+    gram: FloatArray,
+    linear: FloatArray,
+    penalty: float,
+    x: FloatArray,
+    sigma: float,
+    slack: float,
+) -> FloatArray | None:
+    """Polish ``x`` on its own support and signs to the slack, or ``None``.
+
+    The proximal point iteration ``c_J += (G_JJ + I / sigma)^{-1} (b_J - lambda s - G_JJ c_J)``
+    for the quadratic on the support ``J`` with signs ``s``. It contracts by
+    ``1 / (1 + sigma mu)`` along each eigen-direction of ``G_JJ`` with eigenvalue
+    ``mu > 0``. Along the null space of ``G_JJ`` it moves by ``sigma`` times the residual's
+    component there, which is not zero when the signs disagree with a dependency of the
+    support; the iterate then drifts until a sign changes, and the sign check returns
+    ``None``.
+    It removes the cancellation error of the outer step's soft threshold, whose argument
+    carries ``sigma`` times the gradient. A sign change, or a point that misses the
+    optimality conditions on any column, gives ``None``, so a wrong support costs one
+    factorization and never a wrong answer.
+    """
+    active = np.flatnonzero(x)
+    if not active.size:
+        return None
+    signs = np.sign(x[active])
+    try:
+        factor = _shifted_factor(gram, active, sigma)
+    except np.linalg.LinAlgError:
+        return None
+    c = x.copy()
+    target = linear[active] - penalty * signs
+    sub = gram[np.ix_(active, active)]
+    for _ in range(_REFINE_STEPS):
+        rho = target - sub @ c[active]
+        if float(np.max(np.abs(rho))) <= slack:
+            return c if _optimality(gram, linear, penalty, c) <= slack else None
+        c[active] += scipy.linalg.cho_solve(factor, rho, check_finite=False)
+        if np.any(np.sign(c[active]) != signs):
+            return None
+    return None
+
+
+def _newton(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray) -> FloatArray:
+    r"""Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` by a semismooth Newton augmented Lagrangian.
+
+    The method of Li, Sun and Toh (2018) written on the Gram matrix alone. Its outer loop is
+    the proximal point algorithm (Rockafellar 1976): from ``x``,
+    ``x+ = argmin c'Gc/2 - b'c + lambda |c|_1 + |c - x|^2 / (2 sigma)``. Writing
+    ``G = Z'Z`` and ``b = Z'y`` (neither formed), the inner problem's dual in the residual
+    ``Z u - y`` is minimized over ``u`` by Newton's method, with
+    ``p(u) = S_{sigma lambda}(x - sigma (G u - b))`` and
+    ``psi(u) = u'Gu / 2 + |p(u)|^2 / (2 sigma)``. With ``w = u - p`` and ``J`` the support
+    of ``p``, the Woodbury identity gives the Newton direction ``delta = -w + E_J z`` with
+    ``z = (G_JJ + I / sigma)^{-1} (G w)_J``, and an Armijo search along it. At the inner
+    optimum ``x+ = p``. The only matrix factored is ``G_JJ + I / sigma``
+    (:func:`_shifted_factor`), positive definite for any support, so a support wider than
+    the rank of ``G``, where feature-sign search's solve is undefined, costs nothing
+    special: the method's convergence theorem needs neither full rank nor a unique solution
+    (Li, Sun and Toh 2018, Theorem 2, under its summable stopping criterion; Rockafellar's 1976
+    rate theorems assume a unique solution). This code stops by step caps instead, so the
+    optimality check of :func:`_slack` decides whether a point is accepted.
+
+    After each outer step the iterate is refined on its support (:func:`_refine`). If no
+    point meets the slack of :func:`_slack` within :data:`_NEWTON_OUTER` steps, the exact
+    solve on the best point's support of :func:`_support_solution`, which handles a single
+    nearly dependent direction, is tried once; otherwise the best point is returned and the
+    caller's tolerance decides.
+    """
+    slack = _slack(linear, penalty)
+    x = np.array(start, dtype=float)
+    best, best_residual = x.copy(), _optimality(gram, linear, penalty, x)
+    if best_residual <= slack:
+        return best
+    u = x.copy()
+    gu = _gradient(gram, linear, u) + linear
+    sigma = _SIGMA_START
+    scale = max(float(np.max(np.abs(linear))), penalty)
+
+    def value(gu_: FloatArray, u_: FloatArray) -> tuple[float, FloatArray]:
+        p_ = _soft(x - sigma * (gu_ - linear), sigma * penalty)
+        return 0.5 * float(u_ @ gu_) + float(p_ @ p_) / (2.0 * sigma), p_
+
+    for _ in range(_NEWTON_OUTER):
+        val, p = value(gu, u)
+        for _ in range(_NEWTON_INNER):
+            active = np.flatnonzero(p)
+            w = u - p
+            gw = gu - gram[:, active] @ p[active]
+            if not float(w @ gw) > (1e-14 * scale) ** 2:
+                break
+            delta, gdelta = -w, -gw
+            if active.size:
+                try:
+                    factor = _shifted_factor(gram, active, sigma)
+                except np.linalg.LinAlgError:
+                    # Rounding can make the shifted block indefinite only when 1 / sigma is
+                    # below its rounding; the outer step then ends here.
+                    break
+                z = scipy.linalg.cho_solve(factor, gw[active], check_finite=False)
+                del factor
+                delta[active] += z
+                gdelta = gdelta + gram[:, active] @ z
+            slope = float(w @ gdelta)
+            step = 1.0
+            trial_u, trial_gu = u + delta, gu + gdelta
+            trial_val, trial_p = value(trial_gu, trial_u)
+            for _ in range(_NEWTON_HALVINGS):
+                if trial_val <= val + 1e-4 * step * slope:
+                    break
+                step *= 0.5
+                trial_u, trial_gu = u + step * delta, gu + step * gdelta
+                trial_val, trial_p = value(trial_gu, trial_u)
+            if not trial_val < val:
+                break
+            u, gu, val, p = trial_u, trial_gu, trial_val, trial_p
+        x = p
+        residual = _optimality(gram, linear, penalty, x)
+        if residual < best_residual:
+            best, best_residual = x.copy(), residual
+        if residual <= slack:
+            return x
+        refined = _refine(gram, linear, penalty, x, sigma, slack)
+        if refined is not None:
+            return refined
+        sigma = min(sigma * _SIGMA_GROWTH, _SIGMA_MAX)
+    exact = _support_solution(
+        gram, linear, penalty, np.sign(best), np.flatnonzero(best), slack, set()
+    )
+    return best if exact is None else exact
+
+
+class _ActiveCholesky:
+    """A Cholesky factor of ``G`` on an active set, kept across feature-sign steps.
+
+    Feature-sign search changes its active set by one entering column, or by the columns a
+    step drops at zero, so the factor ``R`` of ``G_AA = R'R`` is updated rather than
+    refactored: a column enters by one column of ``R`` (``O(a^2)``), and leaves by Givens
+    rotations that restore the triangle (``O(a^2)``), where an LU solve of ``G_AA`` costs
+    ``O(a^3)`` (X154-F2, the plan's first remedy for a missed run-time cell). ``R`` is kept
+    upper triangular and row-major, which LAPACK reads as the lower factor without a copy.
+    The factor keeps its own column order; :meth:`solve` maps to the sorted active set.
+    Where ``G_AA`` is not positive definite beyond rounding the factor is unavailable and
+    the caller solves ``G_AA`` as before.
+    """
+
+    #: Refactor from scratch after this many updates, so rounding cannot accumulate, or
+    #: when more than this share of the columns change at once.
+    REFRESH = 64
+    CHANGED_SHARE = 0.25
+    #: The smallest squared pivot, relative to its column's diagonal entry of ``G``.
+    PIVOT = 1e-12
+
+    def __init__(self, gram: FloatArray) -> None:
+        self.gram = gram
+        self.index = np.empty(0, dtype=np.int64)
+        self.upper = np.zeros((0, 0))
+        self.updates = 0
+        self.valid = True
+
+    def _refactor(self, active: IntArray) -> None:
+        self.index = np.array(active, dtype=np.int64)
+        self.updates = 0
+        try:
+            block = self.gram[np.ix_(active, active)]
+            self.upper = scipy.linalg.cholesky(block, lower=False, check_finite=False)
+            self.valid = bool(
+                np.all(np.isfinite(self.upper))
+                and np.all(np.diag(self.upper) ** 2 > self.PIVOT * np.diag(block))
+            )
+        except np.linalg.LinAlgError:
+            self.valid = False
+
+    def _add(self, j: int) -> None:
+        a = self.index.size
+        column = (
+            scipy.linalg.solve_triangular(
+                self.upper, self.gram[self.index, j], trans="T", check_finite=False
+            )
+            if a
+            else np.zeros(0)
+        )
+        pivot = float(self.gram[j, j] - column @ column)
+        # A pivot at rounding level marks a column dependent on the factor's: the caller
+        # then solves G_AA as before, so a degenerate block behaves as it did.
+        if not (pivot > self.PIVOT * self.gram[j, j] and np.isfinite(pivot)):
+            self.valid = False
+            return
+        upper = np.zeros((a + 1, a + 1))
+        upper[:a, :a] = self.upper
+        upper[:a, a] = column
+        upper[a, a] = np.sqrt(pivot)
+        self.upper = upper
+        self.index = np.append(self.index, j)
+
+    def _remove(self, position: int) -> None:
+        # Dropping column ``position`` leaves an upper Hessenberg matrix; Givens rotations of
+        # the row pairs (k, k + 1) zero its subdiagonal, and the last row is then zero. LAPACK
+        # applies them (``qr_delete``, which also rotates a throwaway identity ``Q``); a
+        # diagonal entry it leaves negative is flipped with its row, which keeps ``R'R``.
+        a = self.upper.shape[0]
+        _, upper = scipy.linalg.qr_delete(
+            np.eye(a), self.upper, position, which="col", check_finite=False
+        )
+        upper = upper[:-1]
+        upper *= np.where(np.diag(upper) < 0.0, -1.0, 1.0)[:, None]
+        self.upper = np.ascontiguousarray(upper)
+        self.index = np.delete(self.index, position)
+
+    def follow(self, active: IntArray) -> bool:
+        """Bring the factor to the columns ``active``; whether it is available."""
+        held = set(self.index.tolist())
+        wanted = set(active.tolist())
+        leaving = [p for p, j in enumerate(self.index) if j not in wanted]
+        entering = [j for j in active if j not in held]
+        changed = len(leaving) + len(entering)
+        if (
+            not self.valid
+            or self.updates + changed > self.REFRESH
+            or changed > self.CHANGED_SHARE * max(active.size, 1) + 1
+        ):
+            self._refactor(active)
+            return self.valid
+        for position in reversed(leaving):
+            self._remove(position)
+        for j in entering:
+            self._add(int(j))
+            if not self.valid:
+                return False
+        self.updates += changed
+        return True
+
+    def order(self, active: IntArray) -> IntArray:
+        """The positions in ``active`` (sorted) of the factor's columns."""
+        return np.asarray(np.searchsorted(active, self.index), dtype=np.int64)
+
+    def solve(self, active: IntArray, rhs: FloatArray) -> FloatArray:
+        where = self.order(active)
+        inner = scipy.linalg.solve_triangular(self.upper, rhs[where], trans="T", check_finite=False)
+        out = np.empty_like(rhs)
+        out[where] = scipy.linalg.solve_triangular(self.upper, inner, check_finite=False)
+        return out
+
+    def curvature(self, active: IntArray, direction: FloatArray) -> float:
+        """``d' G_AA d`` as ``|R d|^2``."""
+        projected = self.upper @ direction[self.order(active)]
+        return float(projected @ projected)
+
+
+def _active_solve(sub: FloatArray, rhs: FloatArray) -> FloatArray:
+    """Solve the quadratic on an active set, by least squares when it is singular."""
+    try:
+        return np.asarray(np.linalg.solve(sub, rhs), dtype=float)
+    except np.linalg.LinAlgError:
+        return np.asarray(np.linalg.lstsq(sub, rhs, rcond=None)[0], dtype=float)
+
+
+def _lasso_objective_at(
+    current: FloatArray, gradient: FloatArray, linear: FloatArray, penalty: float
+) -> float:
+    """The objective at ``c`` from its active block: ``c'Gc / 2 = c'(g + b) / 2``."""
+    return float(0.5 * current @ (gradient + linear) - linear @ current) + penalty * float(
+        np.sum(np.abs(current))
+    )
+
+
+def _segment_values(
+    curvature: float,
+    linear: FloatArray,
+    gradient: FloatArray,
+    current: FloatArray,
+    direction: FloatArray,
+    crossing: FloatArray,
+    t: FloatArray,
+    penalty: float,
+) -> tuple[FloatArray, FloatArray]:
+    """The objective at the points ``c + t d`` of a feature-sign segment, in closed form.
+
+    With ``g = G c - b`` at ``c`` the quadratic part at ``c + t d`` is its value at ``c``
+    plus ``t g'd + t^2 d'G d / 2``, so one curvature ``d'G d`` serves every crossing (audit
+    finding X154-F2). A coefficient that crosses zero at the step is set to exactly zero, and
+    the l1 term is taken at the points so set. All arrays are on the active set; the result
+    is the values and the points.
+    """
+    base = float(0.5 * current @ (gradient + linear) - linear @ current)
+    slope = float(gradient @ direction)
+    # At most two (t, active) arrays at a time: the points, and their absolute values.
+    points = np.multiply.outer(t, direction)
+    points += current
+    points[crossing[None, :] == t[:, None]] = 0.0
+    values = base + t * slope + 0.5 * t**2 * curvature + penalty * np.sum(np.abs(points), axis=1)
+    return values, points
+
+
 def _feature_sign(
-    gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray
+    gram: FloatArray,
+    linear: FloatArray,
+    penalty: float,
+    start: FloatArray,
+    steps: list[int] | None = None,
+    factor: _ActiveCholesky | None = None,
 ) -> FloatArray:
     """Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` exactly by feature-sign search.
 
@@ -388,12 +1013,16 @@ def _feature_sign(
     crosses zero too early in the segment to lower the objective in floating point, the
     search moves to that crossing and drops it. The search ends when the optimality
     conditions hold to the slack of :func:`_slack`, or when it can make no progress; the
-    caller checks them again.
+    caller checks them again. ``factor``, when given, keeps the active block's Cholesky
+    factor across the steps and across the calls of one path (:class:`_ActiveCholesky`).
     """
     c = np.array(start, dtype=float)
     slack = _slack(linear, penalty)
-    for _ in range(20 * c.size + 100):
-        gradient = gram @ c - linear
+    factor = _ActiveCholesky(gram) if factor is None else factor
+    for iteration in range(_FEATURE_SIGN_STEPS):
+        if steps is not None:
+            steps[0] = iteration
+        gradient = _gradient(gram, linear, c)
         signs = np.sign(c)
         active = np.flatnonzero(signs)
         settled = active.size == 0 or bool(
@@ -410,35 +1039,56 @@ def _feature_sign(
         if settled and entering < 0:
             return c
         active = np.flatnonzero(signs)
-        sub = gram[np.ix_(active, active)]
         rhs = linear[active] - penalty * signs[active]
-        try:
-            target = np.linalg.solve(sub, rhs)
-        except np.linalg.LinAlgError:
-            target = np.linalg.lstsq(sub, rhs, rcond=None)[0]
+        factored = factor.follow(active)
+        if factored:
+            target = factor.solve(active, rhs)
+        else:
+            sub = gram[np.ix_(active, active)]
+            target = _active_solve(sub, rhs)
         current = c[active]
         direction = target - current
+        curvature = (
+            factor.curvature(active, direction)
+            if factored
+            else float(direction @ (sub @ direction))
+        )
         moving = (current != 0.0) & (direction != 0.0)
         crossing = np.full(current.size, np.inf)
         crossing[moving] = -current[moving] / direction[moving]
-        steps = np.unique(np.append(crossing[(crossing > 0.0) & (crossing < 1.0)], 1.0))
-        best, best_value = c, _lasso_objective(gram, linear, penalty, c)
-        for step in steps:
-            point = current + step * direction
-            point[crossing == step] = 0.0
-            trial = np.zeros_like(c)
-            trial[active] = point
-            value = _lasso_objective(gram, linear, penalty, trial)
-            if value < best_value:
-                best, best_value = trial, value
+        ts = np.unique(np.append(crossing[(crossing > 0.0) & (crossing < 1.0)], 1.0))
+        best, best_value = (
+            c,
+            _lasso_objective_at(current, gradient[active], linear[active], penalty),
+        )
+        # A chunk's points and their absolute values fit in _SEGMENT_BYTES together.
+        chunk = max(1, _SEGMENT_BYTES // (16 * max(current.size, 1)))
+        for first in range(0, ts.size, chunk):
+            t = ts[first : first + chunk]
+            values, points = _segment_values(
+                curvature,
+                linear[active],
+                gradient[active],
+                current,
+                direction,
+                crossing,
+                t,
+                penalty,
+            )
+            lowest = int(np.argmin(values))
+            if values[lowest] < best_value:
+                best = np.zeros_like(c)
+                best[active] = points[lowest]
+                best_value = float(values[lowest])
+            del values, points
         if best is c and entering < 0:
-            if steps[0] >= 1.0:
+            if ts[0] >= 1.0:
                 return c
             # A coefficient crosses zero at a step too short to lower the objective in
             # floating point. Moving to that crossing drops it from the active set.
             best = np.zeros_like(c)
-            point = current + steps[0] * direction
-            point[crossing == steps[0]] = 0.0
+            point = current + ts[0] * direction
+            point[crossing == ts[0]] = 0.0
             best[active] = point
         elif best is c:
             # The entering coefficient's sign flipped in the active-set solution, so the
@@ -451,9 +1101,6 @@ def _feature_sign(
     return c
 
 
-#: The most sweeps of the coordinate-descent fallback of the lasso.
-_MAX_SWEEPS = 100_000
-
 #: The ratio of the smallest to the largest singular value of a support's Gram block at
 #: or below which its columns count as dependent (the square root of machine epsilon).
 _DEPENDENT = float(np.sqrt(np.finfo(float).eps))
@@ -461,42 +1108,6 @@ _DEPENDENT = float(np.sqrt(np.finfo(float).eps))
 #: The smallest share of a null direction, relative to its largest entry, that marks a
 #: column of a dependent support as one of the dependent columns.
 _DEPENDENT_SHARE = 1e-6
-
-
-def _coordinate_descent(
-    gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray
-) -> FloatArray:
-    """Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` by cyclic coordinate descent.
-
-    Coordinate descent converges to a minimizer of this convex objective from any start
-    when every diagonal entry of ``G`` is positive (Tseng 2001), which holds for the
-    standardized columns. Every ten sweeps the quadratic is solved exactly on the current
-    support with its signs fixed; that point is returned once it meets the optimality
-    conditions to the slack of :func:`_slack`, so the result is the exact solution and not
-    an approximation to the descent's own tolerance (:func:`_support_solution`, which also
-    handles nearly dependent supports). Without such a point the last iterate is returned.
-    """
-    c = np.array(start, dtype=float)
-    slack = _slack(linear, penalty)
-    diagonal = np.diag(gram).copy()
-    gradient = gram @ c - linear
-    searched: set[bytes] = set()
-    for sweep in range(_MAX_SWEEPS):
-        for j in range(c.size):
-            rho = diagonal[j] * c[j] - gradient[j]
-            new = np.sign(rho) * max(abs(rho) - penalty, 0.0) / diagonal[j]
-            change = new - c[j]
-            if change != 0.0:
-                gradient += change * gram[:, j]
-                c[j] = new
-        if sweep % 10 == 9:
-            polished = _support_solution(
-                gram, linear, penalty, np.sign(c), np.flatnonzero(c), slack, searched
-            )
-            if polished is not None:
-                return polished
-            gradient = gram @ c - linear
-    return c
 
 
 def _support_solution(
@@ -523,14 +1134,11 @@ def _support_solution(
     columns with the largest share of the direction first, and a point is returned only once
     it meets the conditions; that costs at most one solve per column, and a support and signs
     already searched in ``searched`` are not searched again. A support with several
-    near-null directions, as in a design with more columns than rows, is left to the descent,
-    since searching its subsets grows factorially with their number. Coordinate descent
-    cannot get there by itself: along a direction of curvature near zero it moves by steps
-    the size of the optimality residual, so it would need far more than :data:`_MAX_SWEEPS`
-    sweeps. Whether the lasso meets such a support at all depends on rounding: on an AMD
-    EPYC runner a near-collinear dictionary sent feature-sign search to the fallback, which
-    then ran all :data:`_MAX_SWEEPS` sweeps, about a second each time, where on an Intel one
-    feature-sign search met the slack.
+    near-null directions, as in a design with more columns than rows, is not searched,
+    since its subsets grow factorially with their number. :func:`_newton` calls this once,
+    as its last resort: a proximal method moves along a direction of curvature near zero
+    (two columns ``1e-8`` apart have curvature ``1e-16`` along their difference) by steps
+    too small to cross it.
     """
     polished = np.zeros_like(signs)
     if not active.size:
@@ -547,7 +1155,11 @@ def _support_solution(
     if key in searched:
         return None
     searched.add(key)
-    null = np.linalg.svd(sub)[2][-1]
+    # The null direction is the eigenvector of the smallest eigenvalue of the symmetric
+    # block; one eigenvector, not a full SVD, so the search holds about two copies of the
+    # block, and both are released before the recursion (X141 plan review 7).
+    null = scipy.linalg.eigh(sub, subset_by_index=[0, 0], check_finite=False)[1][:, 0]
+    del sub, rhs
     share = np.abs(null)
     for k in np.argsort(-share, kind="stable"):
         if share[k] <= _DEPENDENT_SHARE * share.max():
@@ -608,9 +1220,9 @@ def lasso_solutions(
     column that is constant on the rows takes no coefficient. The leading ``k`` columns are
     partialled out exactly, the rest are solved by feature-sign search, an
     active-set method that solves exactly on the active columns and their signs, along the
-    penalty grid. Where the search stalls short of the optimality conditions, coordinate
-    descent with an exact solve on its support continues from it, and the solution is
-    checked against the optimality conditions. A penalty of 0 gives least squares.
+    penalty grid. Where the search stalls short of the optimality conditions, a semismooth
+    Newton augmented Lagrangian method continues from it, and the solution is checked
+    against the optimality conditions. A penalty of 0 gives least squares.
 
     Parameters
     ----------
@@ -668,12 +1280,57 @@ def kkt_residual(
     return problem.kkt(np.asarray(solution.coef, dtype=float), solution.penalty)
 
 
+def _held_out_loss(
+    columns: _Columns, multiplier: FloatArray, response: FloatArray, path: list[FloatArray]
+) -> FloatArray:
+    """``sum (r - m phi'b)^2`` on the held rows for each coefficient vector of a path.
+
+    Each distinct vector is scored once, by one matrix-vector product per block of rows in
+    row order, so identical solutions (common at the top of the grid, where only the
+    unpenalized coefficients are nonzero) get bit-identical losses and the choice of the
+    largest penalty among exact ties is kept (X141).
+    """
+    distinct: dict[bytes, int] = {}
+    owner = np.empty(len(path), dtype=np.int64)
+    vectors: list[FloatArray] = []
+    for index, coef in enumerate(path):
+        key = np.ascontiguousarray(coef).tobytes()
+        if key not in distinct:
+            distinct[key] = len(vectors)
+            vectors.append(coef)
+        owner[index] = distinct[key]
+    totals = np.zeros(len(vectors))
+    for where, block in columns.blocks():
+        m, r = multiplier[where], response[where]
+        for j, coef in enumerate(vectors):
+            fitted = m * (block @ coef)
+            totals[j] += float(np.sum((r - fitted) ** 2))
+        del block
+    return np.asarray(totals[owner], dtype=float)
+
+
+def _not_optimal(penalty: float, residual: float, tolerance: float) -> None:
+    raise CapabilityError(
+        f"The working-model lasso did not reach its optimality tolerance at penalty "
+        f"{penalty:.3g}: the Karush-Kuhn-Tucker residual is {residual:.3g}, "
+        f"above {tolerance:.3g}. The declared dictionary is too collinear or too "
+        "large for these rows.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            "Pass a smaller or less collinear dictionary as "
+            "AdaptiveTMLEMethod(working_basis=...), for example a scikit-learn transformer "
+            "with fewer knots and no pairwise products."
+        ),
+    )
+
+
 def select_working_model(
-    basis: FloatArray,
+    basis: FloatArray | _Columns,
     multiplier: FloatArray,
     response: FloatArray,
     n_unpenalized: int,
     inner: IntArray,
+    lars_columns: int = 5_800,
 ) -> Selection:
     """Choose a working model by the cross-validated R-loss lasso.
 
@@ -685,8 +1342,9 @@ def select_working_model(
 
     Parameters
     ----------
-    basis : ndarray of float
-        The ``(n, J)`` dictionary columns on the selection rows.
+    basis : ndarray of float or _Columns
+        The ``(n, J)`` dictionary columns on the selection rows, or a source that builds
+        them a block of rows at a time.
     multiplier : ndarray of float
         ``A - g`` or ``S - Pi`` on each selection row.
     response : ndarray of float
@@ -695,6 +1353,9 @@ def select_working_model(
         The number of leading columns that carry no penalty.
     inner : ndarray of int
         The inner fold of each selection row.
+    lars_columns : int, default=5800
+        The widest problem whose path may take LARS warm starts; :func:`lars_columns` gives
+        the selection's own, which the memory guard counts.
 
     Returns
     -------
@@ -706,47 +1367,51 @@ def select_working_model(
     CapabilityError
         When the solution at the chosen penalty misses the Karush-Kuhn-Tucker tolerance.
     """
-    problem = _RLoss(basis, multiplier, response, n_unpenalized)
+    problem = _RLoss(basis, multiplier, response, n_unpenalized, lars_columns)
     grid = problem.grid()
+    total = problem.total
+    # One problem's moments are held at a time: the full problem is built again for the
+    # final path, from the same blocks in the same order, so its moments are identical.
+    del problem
     assignment = np.asarray(inner, dtype=np.int64)
+    columns = _as_columns(basis)
+    multiplier = np.asarray(multiplier, dtype=float)
+    response = np.asarray(response, dtype=float)
     loss = np.zeros(grid.size)
+    inexact, worst = 0, 0.0
     if grid.size > 1:
         for fold in np.unique(assignment):
             held = assignment == fold
-            sub = _RLoss(basis[~held], multiplier[~held], response[~held], n_unpenalized)
-            # The held rows are sliced once per fold, not once per penalty. The fold paths
-            # compute no KKT residual: only the final solution's is read.
-            basis_held, multiplier_held = basis[held], multiplier[held]
-            response_held = response[held]
-            for k, coef in enumerate(sub.path(grid)):
-                fitted = multiplier_held * (basis_held @ coef)
-                loss[k] += float(np.sum((response_held - fitted) ** 2))
-            # Released before the next fold's problem is built, which keeps the peak below the
-            # replaced code's.
-            del sub, basis_held, multiplier_held, response_held
-    risk = loss / problem.total
+            sub = _RLoss(
+                columns.take(~held), multiplier[~held], response[~held], n_unpenalized, lars_columns
+            )
+            # Each fold path checks every solution against the tolerance (_RLoss.path).
+            path = sub.path(grid)
+            inexact, worst = inexact + sub.inexact, max(worst, sub.worst)
+            del sub
+            loss += _held_out_loss(columns.take(held), multiplier[held], response[held], path)
+    risk = loss / total
+    problem = _RLoss(basis, multiplier, response, n_unpenalized, lars_columns)
     index = int(np.flatnonzero(risk == risk.min())[0])
     penalty = float(grid[index])
     coef = problem.path(grid[: index + 1])[-1]
     solution = LassoSolution(penalty, coef, problem.kkt(coef, penalty))
     if not solution.kkt <= problem.tolerance():
-        raise CapabilityError(
-            f"The working-model lasso did not reach its optimality tolerance at penalty "
-            f"{solution.penalty:.3g}: the Karush-Kuhn-Tucker residual is {solution.kkt:.3g}, "
-            f"above {problem.tolerance():.3g}. The declared dictionary is too collinear or too "
-            "large for these rows.",
-            reason=RefusalReason.INVALID_DECLARATION,
-            alternative=(
-                "Pass a smaller or less collinear dictionary as "
-                "AdaptiveTMLEMethod(working_basis=...), for example a scikit-learn transformer "
-                "with fewer knots and no pairwise products."
-            ),
-        )
+        _not_optimal(solution.penalty, solution.kkt, problem.tolerance())
     selected = np.union1d(
         np.arange(problem.k, dtype=np.int64),
         np.flatnonzero(solution.coef[problem.k :] != 0.0).astype(np.int64) + problem.k,
     )
-    return Selection(solution.penalty, selected, solution.coef, grid, risk, solution.kkt)
+    return Selection(
+        solution.penalty,
+        selected,
+        solution.coef,
+        grid,
+        risk,
+        solution.kkt,
+        inexact + problem.inexact,
+        max(worst, problem.worst),
+    )
 
 
 @dataclass(frozen=True)
@@ -2100,6 +2765,7 @@ def fit_adaptive_tmle(
     outcome_family: Literal["gaussian", "binomial"] = "gaussian",
     covariate_names: Sequence[str] | None = None,
     keep_learners: bool = False,
+    max_memory_bytes: int | None = None,
 ) -> AdaptiveTMLEFit:
     """Fit adaptive TMLE of a trial's effect with external data pooled in.
 
@@ -2161,6 +2827,10 @@ def fit_adaptive_tmle(
         Keep each fold's fitted nuisance learner on the fit, as ``fit.fitted_learners``
         (:class:`~cleverly.learners.kept.FittedLearners`).  Keeping changes no reported
         number.
+    max_memory_bytes : int or None, default=None
+        The memory budget, in bytes above the arrays already held, of the working-model
+        selection, checked before any learner runs, and of the working units, checked at
+        their selected widths. ``None`` reads the memory available at each check.
 
     Returns
     -------
@@ -2171,6 +2841,8 @@ def fit_adaptive_tmle(
     ------
     MethodConfigurationError
         When ``form="cv"`` has fewer than three outer folds.
+        When the working-model selection or the working units are predicted to need
+        more memory than the budget.
     CapabilityError
         When a refit's selected columns are collinear on the rows it reads.
     """
@@ -2208,6 +2880,7 @@ def fit_adaptive_tmle(
         random_state=random_state,
         outcome_family=outcome_family,
         keep_learners=keep_learners,
+        max_memory_bytes=check_max_memory_bytes(max_memory_bytes),
     )
 
 
@@ -2237,6 +2910,7 @@ def _fit_kept(
     random_state: int,
     outcome_family: Literal["gaussian", "binomial"],
     working_models: Sequence[WorkingModel] | None = None,
+    max_memory_bytes: int | None = None,
 ) -> AdaptiveTMLEFit:
     """Fit :func:`fit_adaptive_tmle` on inputs :func:`check_adaptive_inputs` already checked.
 
@@ -2266,6 +2940,14 @@ def _fit_kept(
         )
     assignment = split.assignment
     every = np.arange(n, dtype=np.int64)
+    budget: SelectionBudget | None = None
+    if working_models is None:
+        # The selection rows are fixed by the outer split, so the dictionaries' widths and
+        # the selection's memory are known before any learner runs (X141, X154-F1).
+        budget = selection_budget(w, split, form, basis, random_state, controls_only)
+        check_selection_budget(
+            budget, w, split, form, basis, random_state, controls_only, max_memory_bytes
+        )
     out_of_fold: list[tuple[IntArray, Nuisances]] = []
     raw_pibar = np.full(n, np.nan)
     raw_g = np.full(n, np.nan)
@@ -2331,7 +3013,8 @@ def _fit_kept(
         raise ValueError(
             f"{len(working_models)} frozen working models for {len(selections)} selections"
         )
-    for index, (fold, rows, values, evaluation) in enumerate(selections):
+    chosen: list[tuple[WorkingDictionary, Selection, Selection, IntArray]] = []
+    for index, (_, rows, values, _) in enumerate(selections):
         if working_models is not None:
             frozen = working_models[index]
             dictionary, effect, bias = frozen.dictionary, frozen.effect, frozen.bias
@@ -2345,9 +3028,45 @@ def _fit_kept(
                 inner_folds,
                 int(seeds[index]),
             ).assignment
+            fitted = None if budget is None else budget.bases[index]
             dictionary, effect, bias = _select(
-                data, rows, values, inner, controls_only, basis, random_state, force_arm
+                data,
+                rows,
+                values,
+                inner,
+                controls_only,
+                basis,
+                random_state,
+                force_arm,
+                fitted=fitted,
             )
+        chosen.append((dictionary, effect, bias, inner))
+    # The working units are built at the selected widths, over every unit the form holds;
+    # they are checked before any is built.
+    from ..utils.memory import check_memory_budget
+
+    shapes = []
+    for (fold, rows, _, evaluation), (_, effect, bias, _) in zip(selections, chosen, strict=True):
+        shapes.append((int(evaluation.size), int(effect.selected.size), int(bias.selected.size)))
+        if fold is not None:
+            shapes.append((int(rows.size), int(effect.selected.size), int(bias.selected.size)))
+    check_memory_budget(
+        _units_bytes(shapes),
+        max_memory_bytes=max_memory_bytes,
+        what=(
+            "Building adaptive TMLE's working units at the selected widths (up to "
+            f"{max(e for _, e, _ in shapes)} effect and {max(b for _, _, b in shapes)} bias "
+            "columns)"
+        ),
+        factor=_BUDGET_FACTOR,
+        alternative=(
+            "Pass a working_basis= (basis= to fit_adaptive_tmle) with fewer columns, such as "
+            "cleverly.WorkingBasis(interactions=False), so fewer columns can be selected."
+        ),
+    )
+    for (fold, rows, values, evaluation), (dictionary, effect, bias, inner) in zip(
+        selections, chosen, strict=True
+    ):
         units.append(
             _unit(
                 data,
@@ -2386,6 +3105,262 @@ def _fit_kept(
         source_raw=raw_source,
         missingness_raw=raw_missingness,
     )
+
+
+#: How far the memory predictions of the working-model selection may exceed the true peak.
+_BUDGET_FACTOR = 1.5
+
+
+def _dictionary_elements(q_e: int, q_b: int) -> int:
+    """The dictionary phase in float64 elements: the larger of the effect screen (two arm
+    factors, their stacked copy and ``independent_columns`` at four times its input) and the
+    bias screen (the bias factor and ``independent_columns`` on it)."""
+    return max(12 * q_e * q_e, 5 * q_b * q_b)
+
+
+#: Block-sized arrays a phase holds at once: a block being built with the raw columns and
+#: the copy with the constant it is built from, or a block with one temporary of a pass
+#: (X141 implementation review 1, M1: measured at most 2.8 blocks).
+_BLOCK_COPIES = 3
+
+#: Float64 vectors over the selection rows held through a selection, in addition to the
+#: covariates: the treatment, source, responses, multipliers, weights, folds, masks and the
+#: unpenalized columns.
+_ROW_VECTORS = 12
+
+
+def _block_bytes(rows: int, width: int) -> int:
+    """One block of ``width`` columns: the whole ``rows`` when they fit in one."""
+    return min(_BLOCK_BYTES, 8 * rows * width)
+
+
+def _row_bytes(rows: int, covariates: int) -> int:
+    """The selection rows' copy of ``W`` and the vectors over them."""
+    return 8 * rows * (covariates + _ROW_VECTORS)
+
+
+def _dictionary_bytes(q_e: int, q_b: int, rows: int, covariates: int) -> int:
+    """The dictionary phase in bytes: the screens, the blocks the TSQR passes hold and the
+    selection rows' arrays."""
+    return (
+        8 * _dictionary_elements(q_e, q_b)
+        + _BLOCK_COPIES * _block_bytes(rows, q_e)
+        + _row_bytes(rows, covariates)
+    )
+
+
+def lars_columns(q_e: int, q_b: int) -> int:
+    """The widest problem of a selection whose path may take LARS warm starts.
+
+    LARS with its path (at most ``q`` steps) and the problem's Gram holds at most about
+    ``7 q^2`` elements. Above
+    5,800 columns LARS runs only where that stays within the dictionary phase that the
+    memory guard already counts, so it never raises the predicted peak. The rule reads the
+    pre-screen widths only, so the guard and the solver apply the same one.
+
+    Parameters
+    ----------
+    q_e : int
+        The effect dictionary width before the screens.
+    q_b : int
+        The bias dictionary width before the screens.
+
+    Returns
+    -------
+    int
+        The column limit.
+    """
+    return max(_LARS_COLUMNS, math.isqrt(_dictionary_elements(q_e, q_b) // _LARS_FACTOR))
+
+
+def _lasso_bytes(q: int, lars: int, rows: int, covariates: int, raw: int) -> int:
+    """The lasso phase of a problem of at most ``q`` columns, as the largest of its stages,
+    with the selection rows' arrays held throughout.
+
+    - Building the problem: the moments (``q^2``) beside the blocks of the streamed passes,
+      whose build reads ``raw`` dictionary columns.
+    - Feature-sign search: the Gram, the partialling-out temporary and the active-set
+      buffers (``5 q^2``), with the segment points (at most ``q + 1`` crossings on ``q``
+      coefficients, twice).
+    - LARS starts, where the path may compute them (at most ``lars`` columns): its buffers
+      and path with the Gram.
+    """
+    building = 8 * q * q + _BLOCK_COPIES * _block_bytes(rows, max(q, raw))
+    searching = 8 * 5 * q * q + min(_SEGMENT_BYTES, 16 * (q + 1) * q)
+    starting = 8 * _LARS_FACTOR * min(q, lars) ** 2
+    return max(building, searching, starting) + _row_bytes(rows, covariates)
+
+
+@dataclass(frozen=True)
+class SelectionBudget:
+    """The predicted memory of the working-model selection, before any learner runs.
+
+    Parameters
+    ----------
+    rows : tuple of ndarray of int
+        The selection rows of each selection.
+    bases : tuple
+        The working basis fitted on each selection's rows, which the selection then uses.
+    widths : tuple of tuple of int
+        ``(effect, bias)`` dictionary widths of each selection, before the support and
+        collinearity screens, so upper bounds on the selected dictionaries.
+    peak_bytes : int
+        The predicted peak in bytes above the arrays already held, the largest over the
+        selections of the dictionary and the lasso phases.
+    """
+
+    rows: tuple[IntArray, ...]
+    bases: tuple[Any, ...]
+    widths: tuple[tuple[int, int], ...]
+    peak_bytes: int
+
+
+def _selection_rows(split: Folds, form: Form) -> list[IntArray]:
+    if form == "cv":
+        return [np.flatnonzero(split.assignment != v) for v in range(split.n_folds)]
+    return [np.arange(split.assignment.size, dtype=np.int64)]
+
+
+def selection_budget(
+    covariates: FloatArray,
+    split: Folds,
+    form: Form,
+    basis: Any,
+    random_state: int,
+    controls_only: bool,
+) -> SelectionBudget:
+    """Fit the working basis on each selection's rows and predict the selection's memory.
+
+    The rows of each selection are fixed by the outer split, so this runs before any
+    learner. The widths are those of ``[1, basis(W)]`` and of the bias dictionary
+    ``[1, A, phi_-0, A phi_-0]`` (``phi`` itself with controls-only external data), before
+    the screens drop columns.
+
+    Parameters
+    ----------
+    covariates : ndarray of float
+        ``W`` on every row.
+    split : Folds
+        The outer split.
+    form : {"cv", "pooled"}
+        The form of the fit.
+    basis : Any
+        The declared working basis, or ``None`` for :class:`WorkingBasis`.
+    random_state : int
+        The fit's seed.
+    controls_only : bool
+        Whether the external data hold controls only.
+
+    Returns
+    -------
+    SelectionBudget
+        The fitted bases, widths and predicted peak.
+    """
+    from ._working_basis import _with_constant
+
+    rows = _selection_rows(split, form)
+    bases, widths = [], []
+    peak = 0
+    for selection in rows:
+        w = covariates[selection]
+        fitted = fit_basis(basis, w, random_state)
+        q_e = int(_with_constant(fitted, w[:1]).shape[1])
+        q_b = q_e if controls_only else 2 * q_e
+        bases.append(fitted)
+        widths.append((q_e, q_b))
+        limit = lars_columns(q_e, q_b)
+        n, p = selection.size, covariates.shape[1]
+        peak = max(
+            peak,
+            _dictionary_bytes(q_e, q_b, n, p),
+            _lasso_bytes(min(q_b, n), limit, n, p, q_b),
+            _lasso_bytes(min(q_e, n), limit, n, p, q_e),
+        )
+    return SelectionBudget(tuple(rows), tuple(bases), tuple(widths), int(peak))
+
+
+def _size(count: int) -> str:
+    return f"{count / 1024.0**3:,.1f} GiB" if count >= 1024**3 else f"{count / 1024.0**2:,.0f} MiB"
+
+
+def check_selection_budget(
+    budget: SelectionBudget,
+    covariates: FloatArray,
+    split: Folds,
+    form: Form,
+    basis: Any,
+    random_state: int,
+    controls_only: bool,
+    max_memory_bytes: int | None,
+) -> None:
+    """Refuse a working-model selection predicted not to fit, before any learner runs.
+
+    Raises
+    ------
+    MethodConfigurationError
+        When the prediction exceeds ``max_memory_bytes``, or the memory available now.
+    """
+    from sklearn.base import clone
+
+    from ..exceptions import MethodConfigurationError
+    from ..utils.memory import check_memory_budget
+    from ._working_basis import WorkingBasis
+
+    q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
+    what = (
+        f"Selecting adaptive TMLE's working models on {q_e:,} effect and {q_b:,} bias "
+        "dictionary columns (the default WorkingBasis adds a product for every pair of "
+        "covariates, so its width grows with the square of their number)"
+    )
+    # The prediction reads the widths before the screens: about 1.5 times the peak where the
+    # screens keep most columns, and up to about 2.6 times where they drop most (implementation
+    # review 2, m2).
+    excess = (
+        f"The prediction is computed at the dictionary widths before the screens, so it may "
+        f"exceed the true peak by up to a factor of {_BUDGET_FACTOR:g} when the screens keep "
+        "most columns and by more when they drop most"
+    )
+    try:
+        check_memory_budget(
+            budget.peak_bytes,
+            max_memory_bytes=max_memory_bytes,
+            what=what,
+            factor=_BUDGET_FACTOR,
+            excess=excess,
+        )
+        return
+    except MethodConfigurationError:
+        pass
+    # Only a refused selection pays for fitting the cheaper basis its refusal names.
+    alternative = (
+        "Pass a working_basis= (basis= to fit_adaptive_tmle) transformer with fewer columns."
+    )
+    if basis is None or (isinstance(basis, WorkingBasis) and basis.interactions):
+        additive = (
+            WorkingBasis(interactions=False)
+            if basis is None
+            else clone(basis).set_params(interactions=False)
+        )
+        cheaper = selection_budget(covariates, split, form, additive, random_state, controls_only)
+        alternative = (
+            f"Pass working_basis=cleverly.{additive!r} (basis= to fit_adaptive_tmle), which has "
+            f"{max(width for _, width in cheaper.widths):,} bias columns and needs about "
+            f"{_size(cheaper.peak_bytes)}, or a transformer with fewer columns."
+        )
+    check_memory_budget(
+        budget.peak_bytes,
+        max_memory_bytes=max_memory_bytes,
+        what=what,
+        factor=_BUDGET_FACTOR,
+        alternative=alternative,
+        excess=excess,
+    )
+
+
+def _units_bytes(units: Sequence[tuple[int, int, int]]) -> int:
+    """The working units' arrays: ``phi`` at the effect width, ``psi``, ``psi0`` and
+    ``psi1`` at the bias width, over each unit's rows."""
+    return int(sum(8 * rows * (effect + 3 * bias) for rows, effect, bias in units))
 
 
 def stratified_partition(
@@ -2449,25 +3424,35 @@ def _select(
     basis: Any,
     random_state: int,
     force_arm: bool,
+    fitted: Any = None,
 ) -> tuple[WorkingDictionary, Selection, Selection]:
-    """Fit the dictionary and select both working models on the selection rows."""
-    a, s = data.a[rows], data.s[rows]
+    """Fit the dictionary and select both working models on the selection rows.
+
+    ``fitted`` is the working basis already fitted on these rows, or ``None`` to fit it.
+    """
+    a, s, w = data.a[rows], data.s[rows], data.w[rows]
     bias_rows = np.flatnonzero(a == 0.0) if controls_only else np.arange(rows.size)
     dictionary = WorkingDictionary.fit(
         basis,
-        data.w[rows],
+        w,
         a,
         s,
         bias_rows,
         controls_only=controls_only,
         covariate_names=data.names,
         random_state=random_state,
+        fitted=fitted,
     )
     observed = None if data.observed is None else data.observed[rows]
     response_a, response_s = pseudo_responses(data.y[rows], observed, values)
-    phi = dictionary.phi(data.w[rows])
-    effect = select_working_model(phi, a - values.g, response_a, 1, inner)
-    psi = dictionary.psi(data.w[rows], a)
+    # The dictionaries are streamed a block of rows at a time (X141).
+    phi = _Columns(lambda at: dictionary.phi(w[at]), np.arange(rows.size), dictionary.phi_keep.size)
+    q_e = len(dictionary.names)
+    limit = lars_columns(q_e, q_e if controls_only else 2 * q_e)
+    effect = select_working_model(phi, a - values.g, response_a, 1, inner, limit)
+    psi = _Columns(
+        lambda at: dictionary.psi(w[at], a[at]), np.arange(rows.size), dictionary.psi_keep.size
+    )
     multiplier_s = s - values.source_at(a)
     # By default only the constant of the bias model is unpenalized, as the intercept of the
     # paper's lasso (Algorithm 1). The arm column A is penalized like every other column:
@@ -2483,11 +3468,12 @@ def _select(
             alternative="Use force_arm=False.",
         )
     bias = select_working_model(
-        psi[bias_rows],
+        psi.take(bias_rows),
         multiplier_s[bias_rows],
         response_s[bias_rows],
         2 if force_arm else 1,
         inner[bias_rows],
+        limit,
     )
     return dictionary, effect, bias if force_arm else arm_hierarchy(bias, dictionary.psi_arm)
 
@@ -2539,10 +3525,10 @@ def _unit(
         treatment=a,
         source=data.s[rows],
         observed=None if data.observed is None else data.observed[rows],
-        phi=dictionary.phi(w)[:, effect.selected],
-        psi=dictionary.psi(w, a)[:, bias.selected],
-        psi0=dictionary.psi(w, 0.0)[:, bias.selected],
-        psi1=dictionary.psi(w, 1.0)[:, bias.selected],
+        phi=dictionary.phi(w, effect.selected),
+        psi=dictionary.psi(w, a, bias.selected),
+        psi0=dictionary.psi(w, 0.0, bias.selected),
+        psi1=dictionary.psi(w, 1.0, bias.selected),
         nuisances=values,
         weights=np.full(rows.size, 1.0 / rows.size),
         controls_only=controls_only,

@@ -128,17 +128,20 @@ coefficient the data cannot identify, and the refit then returns an extreme valu
 goes through the same screen and rank steps. `working_basis=` must be a scikit-learn transformer
 with `fit` and `transform`.
 
-The lasso is the R-loss lasso, solved exactly by feature-sign search on `cv.glmnet`'s standardized
-scale, with only the constant unpenalized. The penalty is the largest one attaining the smallest
-cross-validated R-loss risk over a 100-point grid (`learner_folds` inner folds). Where the search
-stalls short of the optimality conditions, cyclic coordinate descent continues from it, and the
-quadratic is solved exactly on its support and signs. Coordinate descent converges on this convex
-objective from any start ([Tseng 2001](../references.md)). When the support has one near-null
-direction, as a near-duplicate pair of columns gives it, the exact solve is also tried without each
-column on that direction, because descent along it moves by steps the size of the optimality
-residual and does not arrive in practice. The solver checks the
-Karush-Kuhn-Tucker conditions and raises `CapabilityError` with a smaller-basis alternative if
-they still fail.
+The lasso is the R-loss lasso on `cv.glmnet`'s standardized scale, with only the constant
+unpenalized. The penalty is the largest one attaining the smallest cross-validated R-loss risk over
+a 100-point grid (`learner_folds` inner folds); identical fold solutions are scored once, so exact
+ties keep the largest penalty. Each lasso is built from weighted moments of the dictionary, which
+is computed a block of rows at a time and never held whole, and the columns are centred on the
+span of the unpenalized columns before the moments are taken, which the exact partialling-out
+removes again. Each penalty is solved by feature-sign search from the previous penalty's solution,
+or from the point of the LARS-lasso path where the search needed more than eight steps. After 64
+steps without meeting the optimality conditions, a semismooth Newton method on the augmented
+Lagrangian of the lasso continues from it, polished on its support; this is the case of a support
+wider than the rank of the Gram matrix, where the active-set solve is undefined. Every solution, on
+the fold paths and the final path, is checked against the Karush-Kuhn-Tucker conditions to
+$10^{-8}$ of the largest penalty of the grid, and a fit whose solution misses them raises `CapabilityError`
+with a smaller-basis alternative (`tests/unit/test_atmle_streamed.py`).
 
 The arm column $A$ of the bias dictionary is penalized by default; `force_arm=True` leaves it
 unpenalized, as `atmle` does, and then `arm_hierarchy` has nothing to add. Forcing it in gives the external treated
@@ -161,6 +164,34 @@ $D_w$ at $n = 4{,}000$. $A$ added, or centring at the population mean, removes i
 With the rule, the one arm restriction a selection can make is $\tau_S(W, 1) = \tau_S(W, 0)$: the external bias
 is the same in both arms. That restriction does not depend on how the columns are centred, and
 the efficiency gain comes from it.
+
+## Memory and run time
+
+The selection never holds a whole dictionary. Each lasso is built from the $q \times q$ weighted
+moments of its $q$ columns, which are computed in blocks of rows of at most 32 MiB, and the
+collinearity screen runs on the $q \times q$ R factors of the columns on each arm (sequential TSQR),
+not on the columns. The selection's memory therefore grows with $q^2$ and only linearly with the
+rows. Before any learner runs, the fit predicts the peak of each selection from the widths of the
+default or declared dictionary before the screens, $q_e$ for $\phi$ and $q_b$ for $\psi$: the
+larger of the screens ($8 \max(12 q_e^2, 5 q_b^2)$ bytes), the lasso's stages (its Gram and the
+active-set or LARS buffers, at most $8 \cdot 7 q^2$ bytes with $q \le \min(q_b, n)$), three blocks
+and the selection rows' arrays. A prediction above `max_memory_bytes`, or above the free memory when
+it is unset, refuses the fit and names `cleverly.WorkingBasis(interactions=False)` with its widths
+and predicted memory. Once the working models are chosen, the fit checks the working units' arrays
+at the selected widths before building them.
+
+The default `WorkingBasis` adds a product for every pair of covariates, so its width grows with the
+square of their number: with 100 continuous covariates the effect dictionary has 5,551 columns and
+the bias dictionary 11,102, and the prediction is about 4.7 GiB at $n = 4{,}000$ (its screen term
+does not depend on $n$), while the additive basis has 1,202 bias columns and needs about 100 MiB
+(`test_the_default_and_additive_widths_on_100_covariates`). The prediction is an upper bound on
+the selection's own allocations, measured with `tracemalloc` at 0.71 to 0.83 of the prediction
+where the blocks dominate (narrow dictionaries on 40,000 to 400,000 rows) and at least two thirds
+of it where the $q^2$ terms dominate and the screens keep most columns
+(`test_the_block_terms_of_the_prediction_hold_at_the_default_blocks`,
+`test_the_selection_peak_is_within_its_prediction`). It reads the widths before the screens, so
+where they drop most columns it was up to 2.6 times the peak on the fixtures measured. The lasso paths run with one BLAS thread,
+because their active-set solves are small and extra threads only add hand-offs.
 
 ## The estimator
 
@@ -340,7 +371,8 @@ Two exact reductions serve as comparators on the same rows.
 
 ## Refusals
 
-Each refusal is raised before any learner fits. [Scope and refusals](scope-and-refusals.md#adaptive-tmle-refusals)
+Each refusal is raised before any learner fits, except the second check of the memory guard
+([memory and run time](#memory-and-run-time)). [Scope and refusals](scope-and-refusals.md#adaptive-tmle-refusals)
 lists the codes.
 
 | request | refusal | why |
@@ -601,4 +633,10 @@ a deleted sign, mask or counterfactual block fails at least one of them.
 - van der Laan, Qiu, Tarp and van der Laan, J. Causal Inference 14(1):20240025,
   doi:10.1515/jci-2024-0025 (arXiv:2405.07186v2): Sec 2.4 for $\Psi$, Lemma 2, Algorithm 1,
   Theorems 1 and 2, Appendix B (missing outcomes) and Appendix C (CV form).
-- [References](../references.md) lists the entry with the other sources.
+- For the lasso solver: Efron, Hastie, Johnstone and Tibshirani (2004), Section 3.1 (the
+  LARS-lasso path, for independent columns); Tibshirani (2013), Lemma 1 and Algorithm 1 (a unique
+  fit and $\ell_1$ norm, and the path for any design); Lee, Battle, Raina and Ng (2007),
+  Algorithm 1 (feature-sign search); Li, Sun and Toh (2018), Theorems 2 and 3 (the semismooth
+  Newton method, with no uniqueness needed); Demmel, Grigori, Hoemmen and Langou (2012), Section
+  2.1 (sequential TSQR).
+- [References](../references.md) lists these entries with the other sources.

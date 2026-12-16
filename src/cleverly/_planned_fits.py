@@ -353,6 +353,11 @@ class PlannedFits:
     serial_work : tuple of SerialWork
         Priced work of the method's own that runs on one core, such as a serial search.
         Empty for most methods.
+    peak_bytes : int or None
+        The predicted peak of the method's memory-guarded stage, in bytes above the arrays
+        already held, where the method guards one before any learner runs; ``None``
+        elsewhere. Adaptive TMLE reports its working-model selection here, and checks the
+        working units at their selected widths again after the learners.
 
     Attributes
     ----------
@@ -411,6 +416,7 @@ class PlannedFits:
     backend: str | None = None
     threads: tuple[tuple[str, int], ...] = ()
     serial_work: tuple[SerialWork, ...] = ()
+    peak_bytes: int | None = None
 
     @property
     def total_fits(self) -> int:
