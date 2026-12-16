@@ -2126,9 +2126,8 @@ BALANCE_TAIL_WARNING_DENSITY: Final = (
 
 def _indicator_flags(matrix: np.ndarray) -> list[bool]:
     """Which columns are 0/1 indicators (binary covariates and one-hot categorical columns)."""
-    return [
-        bool(np.isin(np.unique(matrix[:, j]), (0.0, 1.0)).all()) for j in range(matrix.shape[1])
-    ]
+    # One vectorized pass; the same flags as testing each column's unique values for {0, 1}.
+    return [bool(flag) for flag in np.all((matrix == 0.0) | (matrix == 1.0), axis=0)]
 
 
 def _one_hot(

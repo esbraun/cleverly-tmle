@@ -251,8 +251,10 @@ def _basis_form(matrix: np.ndarray, flags: np.ndarray) -> tuple[list[int], list[
     """The continuous and binary columns used, and the default form's column count and kind."""
     n, p = matrix.shape
     limit = n / ROWS_PER_COLUMN
-    continuous = [j for j in range(p) if not flags[j] and np.unique(matrix[:, j]).size > 1]
-    binary = [j for j in range(p) if flags[j] and np.unique(matrix[:, j]).size > 1]
+    # A column with more than one value: one pass of min and max, not a sort per column.
+    varying = (matrix.min(axis=0) < matrix.max(axis=0)) if n else np.zeros(p, dtype=bool)
+    continuous = [j for j in range(p) if not flags[j] and varying[j]]
+    binary = [j for j in range(p) if flags[j] and varying[j]]
     spline = 1 + 4 * len(continuous) + len(binary)
     if spline <= limit:
         return continuous, binary, spline, "spline"
