@@ -59,7 +59,7 @@ def test_table_matches_the_stacked_blocks_bitwise(
     expected = _stacked(covariates, bins, n_bins - 1, index_only)
     found = density_module._long_expansion(covariates, bins, n_bins - 1, index_only)
     _assert_same_bytes(found, expected)
-    if records is not None and n:
+    if records is not None:
         assert seen == [3 + (1 if index_only else n_bins - 1)]
 
 

@@ -1543,7 +1543,10 @@ def _bin_block(index: IntArray, n_hazards: int, index_only: bool = False) -> Flo
 
 
 _FILL_ELEMENTS = 1 << 22
-"""Entries of the hazard table one fill block writes (32 MB of float64)."""
+"""Most entries of the hazard table one fill block writes (32 MB of float64).
+
+A record wider than this is written one record a block.
+"""
 
 
 def _fill_records(p: int, width: int) -> int:
@@ -1581,10 +1584,11 @@ def _long_expansion(
         return _long_sparse(covariates, rows, index, n_hazards), target, rows
     # The design is filled in place, a block of records at a time, rather than stacked from
     # whole blocks: the table is most of a fit's memory, and stacking held it twice.  Each
-    # block writes whole contiguous rows; a column-by-column fill writes with a stride of the
-    # table's width and is several times slower.  A block's covariates are one block-sized
-    # temporary (at most ``_FILL_ELEMENTS`` entries).  Every entry is the value
-    # `np.column_stack([covariates[rows], _bin_block(index, ...)])` gives, in C order.
+    # block writes each record's entries contiguously; a column-by-column fill writes with a
+    # stride of the table's width and is several times slower.  A block's covariates are one
+    # block-sized temporary (at most ``_FILL_ELEMENTS`` entries, unless one record is wider).
+    # Every entry is the value ``np.column_stack([covariates[rows], _bin_block(index, ...)])``
+    # gives, in C order.
     p = covariates.shape[1]
     width = 1 if index_only else n_hazards
     design = np.empty((rows.size, p + width), dtype=np.result_type(covariates, float))
