@@ -281,6 +281,19 @@ def _reduced(fit: Fit) -> bool:
 
 # ------------------------------------------------------------------- dense reference
 
+#: How far the final pass's predictable matrix, summed on the walk's grid, may sit from the
+#: dense reference's on the full grid: the two are equal in exact arithmetic and differ only in
+#: the order of their floating-point sums (X170-F3, S1).
+SUMMATION = 1e-12
+
+
+def _assert_summation_order(ours: np.ndarray, dense: np.ndarray) -> None:
+    """``ours`` is ``dense`` to :data:`SUMMATION` of the matrix's largest entry, NaN for NaN."""
+    assert ours.shape == dense.shape
+    assert np.array_equal(np.isnan(ours), np.isnan(dense))
+    scale = float(np.nanmax(np.abs(dense)))
+    np.testing.assert_allclose(ours, dense, rtol=0.0, atol=SUMMATION * scale)
+
 
 @pytest.mark.parametrize("regime", ["canonical", "blocks, none kept"])
 @pytest.mark.parametrize("name", list(FIXTURES))
@@ -300,10 +313,10 @@ def test_the_block_walk_equals_the_dense_walk_bit_for_bit(name: str, regime: str
     assert record.bounded_share == reference.bounded_share
     assert record.last_time_floor_share == reference.last_time_floor_share
     assert record.off_grid_share == reference.off_grid.share
-    # The switched variance's predictable variation, from the targeted jumps the final pass
-    # collects on the full grid.
+    # The switched variance's predictable variation: the final pass sums on the walk's grid,
+    # the dense reference on the full grid (X170-F3), so the two agree to the summation order.
     assert fit.predictable is not None and reference.predictable is not None
-    assert np.array_equal(fit.predictable, reference.predictable)
+    _assert_summation_order(fit.predictable, reference.predictable)
     # R1: the off-grid score, plug-in and spread vectors, not only the share they give.
     assert fit.vectors is not None
     for ours, theirs in zip(
@@ -373,16 +386,25 @@ def test_the_switched_variance_equals_the_dense_one_bit_for_bit(
     reference = _reference(fit, name)
     assert _bitwise(_walk_fields(fit.run.result), _walk_fields(reference.result)) == []
     assert fit.predictable is not None and reference.predictable is not None
-    assert np.array_equal(fit.predictable, reference.predictable)
+    _assert_summation_order(fit.predictable, reference.predictable)
     # The estimates built from the dense matrix: every switched record (its predictable
-    # variance among them) and standard error.
+    # variance among them) and standard error, to the summation order of the matrix.
     ((args, kwargs),) = calls
     dense_estimates, _ = build(*args, **{**kwargs, "predictable": reference.predictable})
     for key, estimate in fit.result.estimates.items():
         other = dense_estimates[key]
-        assert estimate.switched is not None and estimate.switched.predictable_variance > 0
-        assert estimate.std_error == other.std_error, key
-        assert estimate.switched == other.switched, key
+        assert estimate.switched is not None and other.switched is not None
+        assert estimate.switched.predictable_variance > 0
+        np.testing.assert_allclose(estimate.std_error, other.std_error, rtol=SUMMATION, err_msg=key)
+        np.testing.assert_allclose(
+            estimate.switched.predictable_variance,
+            other.switched.predictable_variance,
+            rtol=SUMMATION,
+            err_msg=key,
+        )
+        assert estimate.switched.influence_variance == other.switched.influence_variance
+        assert estimate.switched.relative_sd == other.switched.relative_sd
+        assert estimate.switched.source == other.switched.source, key
 
 
 @pytest.mark.parametrize("jobs", [2, 3])
@@ -531,6 +553,60 @@ def test_restricted_means_and_user_learners_stay_within_the_tolerance(name: str)
         golden = GOLDEN[base]
         for key, (psi, se) in summary(fit.result)["estimates"].items():
             np.testing.assert_allclose((psi, se), golden["estimates"][key], rtol=1e-10)
+        # A restricted mean's weights sit on dropped times too: the final pass sums them onto
+        # the kept time before them, so its matrix is the full grid's (X170-F3, S1).
+        assert fit.predictable is not None and reference.predictable is not None
+        _assert_summation_order(fit.predictable, reference.predictable)
+
+
+def test_the_final_pass_folds_a_restricted_mean_onto_the_kept_grid() -> None:
+    """Each kept time carries its own weight and the dropped times' after it (S1, witness).
+
+    The restricted mean's weights are nonzero at dropped times, so reading them at the kept
+    times alone (the mutation) gives another matrix.
+    """
+    fit = _fit("restricted mean")
+    initial = fit.initial
+    plan = engine._FitPlan(initial, fit.floor)
+    assert plan.reduced and plan.expand is not None
+    weights = initial.target_weights
+    assert np.abs(weights[:, plan.dropped]).sum() > 0, "the witness needs weight on dropped times"
+    folded = engine._Predictable(plan).folded
+    np.testing.assert_allclose(folded.sum(axis=1), weights[:, initial.kept[0] :].sum(axis=1))
+    assert not np.allclose(folded, np.take(weights, initial.kept, axis=1))
+
+
+def test_a_non_finite_jump_gives_the_full_grid_nan_pattern() -> None:
+    """A NaN jump gives the full grid's NaN pattern: it spreads through the later kept times as
+    through the dropped ones (S1), so the final pass needs no full-grid fallback."""
+    fit = _fit("two causes")
+    initial = fit.initial
+    plan = engine._FitPlan(initial, fit.floor)
+    assert plan.reduced
+    n, G = initial.n, initial.kept.size
+    jumps = plan.initial(0)
+    rows = np.concatenate([jumps, *(plan.initial(k) for k in range(1, len(plan.bounds)))], axis=2)
+    assert rows.shape[2] == n and rows.shape[-1] == G
+    rows[0, 0, 3, G // 2] = np.nan
+    variation = engine._Predictable(plan)
+    variation.add(0, 0, n, rows)
+    ours = variation.matrix()
+    full = np.zeros((*rows.shape[:-1], initial.grid.size))
+    full[..., initial.kept] = rows
+    weight = plan._inverse(0, n, plan._product(0, n))
+    floored = np.minimum(plan._product(0, n) / plan.floor, 1.0)
+    problem = T.Problem(
+        initial.A,
+        np.zeros((n, initial.grid.size), dtype=bool),
+        np.zeros((rows.shape[1], n, initial.grid.size), dtype=bool),
+        weight,
+        initial.target_weights,
+    )
+    dense_matrix = T.predictable_covariance(
+        problem, T.Evaluation(T._EMPTY, T._EMPTY, T._EMPTY, *T.curves(full)), full, floored
+    )
+    assert np.isnan(dense_matrix).any() and not np.isnan(dense_matrix).all()
+    _assert_summation_order(ours, dense_matrix)
 
 
 def test_a_restricted_direction_on_the_kept_grid_equals_the_dense_one() -> None:

@@ -2673,15 +2673,23 @@ class _Predictable:
 
     The final pass hands over each block of the walk's targeted jumps on the walk's grid
     (:meth:`take`, on the block's thread), and :meth:`add` takes them in row order on the
-    calling thread, so the result is the same bits for any ``n_jobs``.  They are copied onto
-    the full grid (zero at the dropped times, which no step moves) into a buffer of
-    :func:`~cleverly.survival._targeting.predictable_rows` units, cut where
-    :func:`~cleverly.survival._targeting.predictable_covariance` cuts its blocks.  When the
-    buffer is full its units' curves, bounded weight and floored ratio
+    calling thread, so the result is the same bits for any ``n_jobs``.  They are copied into a
+    buffer of :func:`~cleverly.survival._targeting.predictable_rows` units (sized by the full
+    grid), cut where :func:`~cleverly.survival._targeting.predictable_covariance` cuts its
+    blocks.  When the buffer is full its units' curves, bounded weight and floored ratio
     :math:`\min(1, \hat\pi \hat S_c / g_{\min})` are built and added to a
     :class:`~cleverly.survival._targeting.PredictableVariation`, so the pass holds one buffer
-    and every unit's plug-ins, whatever the walk's blocks, and its martingale term is the
-    dense matrix's bit for bit.
+    and every unit's plug-ins, whatever the walk's blocks.
+
+    The sums run on the walk's grid (X170-F3).  At a dropped time every jump is zero and no
+    step moves it, so its multinomial covariance is zero: its clever covariates repeat the
+    kept time's before it, finite where those are (a deep row's come from the recurrence), so
+    it adds nothing, and a NaN jump at a kept time spreads through the later kept times as it
+    does through the dropped ones.  The weights are read at the kept times from the full
+    grid's censoring product, and each target's weights are summed onto the kept time before
+    them, which gives every tail sum and plug-in of the full grid.  The matrix is the full
+    grid's in exact arithmetic and to about ``1e-12`` in floating point, since the sums run in
+    another order.
     """
 
     def __init__(self, plan: _FitPlan) -> None:
@@ -2690,10 +2698,20 @@ class _Predictable:
         self.J = len(initial.causes)
         self.M = initial.grid.size
         Q = initial.target_weights.shape[0]
+        # Sized by the full grid, so a buffer that falls back to it holds what it always did.
         self.size = predictable_rows(self.J, Q, self.M)
         self.variation = PredictableVariation(initial.n, self.J, Q)
         self.start = 0
         self.buffer: FloatArray | None = None
+        #: The grid the buffer holds: the walk's, or the full grid when the walk keeps it all.
+        self.width = initial.kept.size if plan.reduced else self.M
+        #: Each target's weights summed over each kept time and the dropped times after it,
+        #: so that every tail sum and plug-in on the walk's grid is the full grid's.
+        self.folded = (
+            np.add.reduceat(initial.target_weights, initial.kept, axis=1)
+            if plan.reduced
+            else initial.target_weights
+        )
 
     def take(self, k: int, lo: int, hi: int, state: Any) -> Callable[[], None]:
         """Hold block ``k``'s targeted jumps for :meth:`add`, which the walk calls in block order.
@@ -2743,14 +2761,10 @@ class _Predictable:
         while at < hi:
             stop = min(self.start + self.size, initial.n)
             if self.buffer is None:
-                self.buffer = np.zeros((2, self.J, stop - self.start, self.M))
+                self.buffer = np.empty((2, self.J, stop - self.start, self.width))
             end = min(hi, stop)
             rows = slice(at - self.start, end - self.start)
-            source = jumps[:, :, at - lo : end - lo]
-            if self.plan.reduced:
-                self.buffer[:, :, rows][..., initial.kept] = source
-            else:
-                self.buffer[:, :, rows] = source
+            self.buffer[:, :, rows] = jumps[:, :, at - lo : end - lo]
             at = end
             if end == stop:
                 self._flush(stop)
@@ -2763,6 +2777,10 @@ class _Predictable:
         self.buffer = None
         b = stop - start
         product = plan._product(start, stop)
+        if plan.reduced:
+            # The weights at the kept times, read from the full grid's censoring product.
+            product = np.take(product, initial.kept, axis=-1)
+        M = self.width
         weight = plan._inverse(start, stop, product)
         # pi S_c w^2 = w min(1, pi S_c / floor): the predictable variation reads the floored
         # weight squared, as P_n D^2 does.
@@ -2772,10 +2790,10 @@ class _Predictable:
         # PredictableVariation reads the indicators' shapes only.
         problem = Problem(
             initial.A[start:stop],
-            np.broadcast_to(np.zeros(1, dtype=bool), (b, self.M)),
-            np.broadcast_to(np.zeros(1, dtype=bool), (self.J, b, self.M)),
+            np.broadcast_to(np.zeros(1, dtype=bool), (b, M)),
+            np.broadcast_to(np.zeros(1, dtype=bool), (self.J, b, M)),
             weight,
-            initial.target_weights,
+            self.folded,
         )
         # The curves are passed without a name here, so the incidences are released once the
         # plug-ins are read.
