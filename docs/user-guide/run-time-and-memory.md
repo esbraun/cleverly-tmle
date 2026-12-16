@@ -97,9 +97,9 @@ bound under `patience=`, and names cheaper strategies.
 
 A refit of a fitted result, such as a refutation's, does not check again. The continuous-time
 survival estimators do not check their learners, because their defaults are hazard and logistic
-models rather than the default library. `ContinuousLongitudinalTMLE` prices its targeting walk as
-serial work instead, and warns when the walk and its learners would pass the hour
-([distinct times](#fit-less) below). The cheaper options, in the order the warning gives them:
+models rather than the default library. `ContinuousSurvivalTMLE` and `ContinuousLongitudinalTMLE`
+price their targeting walks as serial work instead, and warn when the walk and its learners would
+pass the hour ([distinct times](#fit-less) below). The cheaper options, in the order the warning gives them:
 
 - **More cores.** With `threads_per_fit=None` the forest and the lasso train on one thread, so a
   default fit leaves most cores idle. `threads_per_fit=` and `n_jobs=`
@@ -145,6 +145,11 @@ ensemble, so each of these is a lever:
   grid of width 1, so the cost grows linearly again. The fit then targets the risk on that grid,
   an approximation of the continuous-time risk, and its label says so
   ([coarsened times](../technical-reference/continuous-time-longitudinal.md#coarsened-times)).
+  A `ContinuousSurvivalTMLE` fit of a treatment at baseline grows the same way: at 100,000
+  people with 100 covariates each pass of its walk took 35 to 46 minutes on one core, and more
+  `n_jobs` do not shorten it. Its warning names the binned-time route,
+  `TimeToEvent(grid=...)`, which targets the risk on that grid
+  ([run time](../technical-reference/continuous-time-survival.md#run-time)).
 - **Kept fits.** `rank_exposures` keeps one shared copy of the covariates and a fixed set of
   per-row numbers for each candidate, and rebuilds a candidate's fit when you read
   it. It keeps no fitted model, so a learner that stores its training data adds nothing per
