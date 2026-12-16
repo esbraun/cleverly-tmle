@@ -272,6 +272,8 @@ $1.78 \times 10^{-6}$ over 2,000 to 12,000 units with one or two causes): 21 s o
 4,000 units with two causes and 137 s of a 179 s fit at 12,000. `n_jobs=2` and `n_jobs=4` ran the
 8,000-unit walk in 70.0 s and 69.5 s against 73.0 s on one thread, so more threads do not shorten
 one walk. The cells above had three target times; more targets or more accepted steps raise the rate.
+At 100,000 units with 100 covariates and two causes (37,913 kept times) each pass took 35 to 46
+minutes on one core, and the walk had not finished after three hours.
 
 `planned_fits()` and the fit itself price the walk before any learner runs
 (`cleverly.survival._walk_cost.point_walk_seconds`), from the event-support grid up to the full
@@ -906,9 +908,17 @@ and the default keeps blocks up to 2 GiB. After the initial pass the walk keeps 
 budget, or under the default up to the smaller of three quarters of the memory available and
 2 GiB (`cleverly.survival._memory.default_budget`), less a 15% margin for memory the C library's allocator keeps after freeing block arrays (the
 resident set read 7% to 9% above the predicted arrays at 8,000 to 32,000 units).
-The budget sets how many blocks are kept and never what the walk returns. Rebuilding a block costs
-little beside the walk's own arithmetic on it: at 10,000 units with 100 covariates a 1 GB budget
-kept about 135 blocks and ran in 211 s, against 212 s for the default's 550 (X170 audit).
+
+The budget sets how many blocks are kept and never what the walk returns: the X170 re-measure's
+pairs returned the same estimates at every budget. On a walk of the default's few steps,
+rebuilding a block costs little beside the walk's own arithmetic on it. At 10,000 units with 100
+covariates, two causes and 455 blocks, the default kept 203 and the fit took 160 s (warm median
+of three), against 153 s with every block kept and 171 s with a 1 GB budget's 82; with the hazard
+models called to rebuild each block, as for a learner other than `CoxHazard`, it took 81 s against
+77 s, predicting 66,000 more rows. A block not kept replays every accepted step, so a long walk
+pays for it: 17 steps (`step_size=0.00125`) took 760 s under the default against 351 s with every
+block kept, and a larger `max_memory_bytes=` keeps more. At 100,000 units the default kept 135 of
+50,000 blocks and the fit's peak was 1.9 GB, against 8.9 GB before the 2 GiB cap.
 
 The nuisance phase's prediction grows linearly in the training rows $n$ times the Cox design's
 width $q$ (`nuisance_bytes`). A Cox fit holds two arrays of the design's shape and two row blocks
