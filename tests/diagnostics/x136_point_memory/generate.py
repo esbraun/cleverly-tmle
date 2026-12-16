@@ -20,8 +20,8 @@ file              what it holds
 :func:`constants` reads ``MARGIN`` and ``FACTOR`` off both files: ``MARGIN`` is the longitudinal
 guard's 1.35 (the largest cold resident set over a traced peak), or the least multiple of 0.05
 that lifts every checked reading to its prediction where that is more; ``FACTOR`` is the
-largest margined prediction over a checked reading (a traced cell, or a record of at least
-:data:`SMALL`), rounded up to a quarter.  The default
+largest margined prediction over a checked reading other than the records of
+:data:`LOWER_ONLY`, rounded up to a quarter.  The default
 learner library's cell (``learner`` not ``L0``) is reported, not checked: the guard does not
 count a learner's own memory.
 
@@ -51,12 +51,13 @@ HERE = Path(__file__).parent
 #: The longitudinal guard's margin, the floor of :data:`MARGIN`.
 FLOOR = 1.35
 
-#: Below this peak a harness record's resident set is mostly the allocator reusing pages the
-#: data build freed, so a small record bounds the prediction from below only: it must lie at
-#: or under its prediction, and it does not set :data:`FACTOR` (X142 part 3: the classifier at
-#: 30,000 x 5 and x 20 reads 7 and 9 MiB).  The traced cells, which ``tracemalloc`` reads
-#: exactly, set it at any size and cover those shapes.
-SMALL = 100 * 2**20
+#: The records that bound the prediction from below only: they must lie at or under their
+#: prediction, and they do not set :data:`FACTOR`.  The classifier at 30,000 x 5 and x 20
+#: (X142 part 3) reads 7 and 9 MiB of resident set, mostly the allocator reusing pages the
+#: data build freed, too little to bound the prediction from above.  The traced classifier
+#: cell at 20,000 x 5, which ``tracemalloc`` reads exactly, covers those shapes.  Named, so a
+#: new small record sets the factor unless it is added here with a reason.
+LOWER_ONLY = ("C-c30-p5", "C-c30-p20")
 
 
 class L0(ClassifierMixin, BaseEstimator):  # numpydoc ignore=PR01
@@ -326,32 +327,26 @@ def constants() -> tuple[float, float]:
     checked = [(r, peak) for _, r, peak, ok in readings() if ok]
     margin = max(FLOOR, _up(max(peak / r for r, peak in checked), 0.05))
     factor = _up(
-        max(
-            margin * r / peak for name, r, peak, ok in readings() if ok and sets_factor(name, peak)
-        ),
+        max(margin * r / peak for name, r, peak, ok in readings() if ok and sets_factor(name)),
         0.25,
     )
     return margin, factor
 
 
-def sets_factor(name: str, peak: int) -> bool:
-    """Whether a checked reading sets :data:`FACTOR`: a traced cell, or a record of at least
-    :data:`SMALL`.
+def sets_factor(name: str) -> bool:
+    """Whether a checked reading sets :data:`FACTOR`: every one but :data:`LOWER_ONLY`'s.
 
     Parameters
     ----------
     name : str
         The reading's name, as :func:`readings` gives it.
-    peak : int
-        Its peak in bytes.
 
     Returns
     -------
     bool
         ``True`` when the reading bounds the prediction from above too.
     """
-    traced = json.loads((HERE / "traced.json").read_text())
-    return peak >= SMALL or name in {f"{r['cell']}-{r['n']}x{r['p']}" for r in traced}
+    return name not in LOWER_ONLY
 
 
 def extract(directory: Path) -> list[dict[str, Any]]:

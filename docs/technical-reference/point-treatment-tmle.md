@@ -3588,11 +3588,12 @@ dose and its atom columns and $S$ every step column of the branch, its three rec
 block of the history gather, and the dose and step blocks the fit keeps referenced, counted twice.
 $\rho$ is the knot reading that follows the density's fold loop, about 30 blocks of at most
 500,000 entries; $K_d = 24 n B$ bytes is what one draw's density of $B$ bins keeps; $K_r = 8 n b^2$
-is one draw's ratios over $b$ branches. With $K = K_d + K_r$ and $R$ draws, $R K$ joins the
+is one draw's ratios over $b$ branches, which the policy set keeps on either route. With $K = K_d + K_r$ and $R$ draws, $R K$ joins the
 nuisance and band phases, a bootstrap replicate holds $D + \max(8 k r w + K, \max(k M, \rho + 2K_d
 + K_r))$ and a jackknife or replicate refit $D + \max(8 r w + K, \max(M, \rho + 2K_d + K_r))$,
-each beside the outer $R K$. The mechanism phase holds no MSM array, so the margin multiplies all
-of it. A learner's copies of the table or stack are not counted: a Super Learner's inner folds
+each beside the outer $R K$. The mechanism phase holds no array of the current draw's MSM, so
+the margin multiplies all of it, and the $R - 1$ earlier draws' MSM arrays are added to it
+unmargined. A learner's copies of the table or stack are not counted: a Super Learner's inner folds
 gather their training rows, and can add about one table more.
 
 $h$ is 1 while a whole $[A, W]$ mechanism design is live (`delta=` or an intermediate), else 0. A
@@ -3617,8 +3618,8 @@ A controlled direct effect that shares its nuisances across levels counts both l
 
 `MARGIN` = 1.35, the longitudinal guard's ratio of the cold resident set to the traced peak, which
 covers every reading below. `FACTOR` = 2.0, the largest margined prediction over a reading rounded
-up to a quarter (a traced cell, or a record of at least 100 MiB), is the over-prediction the
-refusal states; a continuous-dose MSM's term keeps
+up to a quarter (every reading but the two narrow classifier records named below), is the
+over-prediction the refusal states; a continuous-dose MSM's term keeps
 its own bound of 1.7. A fit under about 100 MiB whose band the fit skips, such as a clustered fit with a Student t reference, is over-predicted by more,
 because the band is counted. `tests/diagnostics/x136_point_memory/generate.py` reads both
 constants off the readings, and `tests/unit/test_point_memory_guard.py` checks them, retraces the
@@ -3671,8 +3672,9 @@ with a normal dose, two `Shift` policies, L0 learners, no band) are:
 | density, the default library, n = 5,000 at 11 columns | 69.5 MiB | 0.59 |
 
 The two narrow classifier records lie under their predictions but are too small for a resident set
-to bound from above: below 100 MiB it mostly reuses pages the data build freed, so a record that
-small does not set `FACTOR`, and the traced cells cover those shapes. The default-library record is
+to bound from above: at 7 and 9 MiB it mostly reuses pages the data build freed. The generator
+names them (`LOWER_ONLY`) so they do not set `FACTOR`, and the traced classifier cell covers that
+shape. The default-library record is
 reported, not checked: its Super Learner's inner folds gather a second copy of each table, the
 learner's own memory, which the guard does not count (the prediction says so on a continuous
 dose). The 300,000-row density cell runs at 72 columns and the parallel one at 50,000 rows, because

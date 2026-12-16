@@ -261,7 +261,7 @@ read it.
 
 | fit | what the limit controls | read more |
 | --- | --- | --- |
-| a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; on a continuous dose under a policy it also counts the binned density's table, or the classifier's stacked copies of the data, for each fold fit running at once; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
+| a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; on a continuous dose, under a policy or for a model of the effect over the dose, it also counts the binned density's table, or the classifier's stacked copies of the data, for each fold fit running at once; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | a trial combined with external data | the check before the first model, from the number of candidate terms the working models choose from, and a second check once they are chosen; a refusal names a smaller set of terms and its memory | [trial with external data](trial-with-external-data.md); [memory](../technical-reference/adaptive-tmle.md#memory-and-run-time) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
@@ -271,8 +271,8 @@ read it.
 
 Each check counts the arrays the fit itself holds. A learner's own working memory, the default
 learner library's included, is not counted, so a fit that passes can still run out of memory. On a
-continuous dose the default learner library's inner folds copy the density's table once more,
-which the check does not count. The binned density also keeps a check of its own, which reads the
+continuous dose the default learner library's inner folds copy the density's table, or the
+classifier's stacked data, once more, which the check does not count. The binned density also keeps a check of its own, which reads the
 free memory and not `max_memory_bytes=`. A targeting curve's refit of the effect runs under the curve's own limit, not
 the single-treatment check.
 

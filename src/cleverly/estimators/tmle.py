@@ -340,6 +340,7 @@ from ..interventions.policy import (
     JointPolicy,
     classifier_step_counts,
     declares_fitted,
+    policy_branches,
     preflight_discrete_policies,
     preflight_point_policies,
     preflight_vector_policies,
@@ -5580,17 +5581,18 @@ class TMLE:
         :class:`~cleverly.estimators._memory.PointCounts` reads them: the classifier route's
         ratio fits (:func:`~cleverly.learners.density_ratio.classifier_fit_memory`) when the
         fit evaluates policies by classification, else the binned density's
-        (:func:`~cleverly.learners.density.density_fit_memory`).  A fit that reads no
-        treatment mechanism (the natural course, or the observed law alone) has none.  Reads
-        the grid and the folds; fits nothing and draws no random number.
+        (:func:`~cleverly.learners.density.density_fit_memory`), with the ``n x b x b`` ratios
+        a policy set keeps on either route.  On the classifier route a policy whose map reads
+        the covariates row by row builds the covariate frame here, one transient design.  A
+        fit that reads no treatment mechanism (the natural course, or the observed law alone)
+        has none.  Reads the grid and the folds; fits nothing and draws no random number.
         """
         from ..learners.density import density_fit_memory
         from ..learners.density_ratio import classifier_fit_memory
 
         if not data.is_continuous_treatment or data.is_vector_treatment:
             return 0, 0, 0, 0
-        targets = tuple(estimands)
-        if _is_natural_course(data, targets) or _reads_observed_law_only(data, targets):
+        if not self._plan_flags(data, estimands).get("fit_treatment", True):
             return 0, 0, 0, 0
         learner = screened_learner(
             cast("Learner", self._plan_learners(data, seed)["treatment_learner"]),
@@ -5605,6 +5607,8 @@ class TMLE:
                 learner, int(data.n), p, draws, steps, atoms=len(data.dose_atoms)
             )
             return mechanism, 0, 0, kept_ratio
+        # The density route's policy set keeps the ratios at every branch too (``ratio_at``).
+        branches = sum(len(policy_branches(policy)) for policy in self.policies)
         mechanism, reading, kept = density_fit_memory(
             learner,
             np.asarray(data.treatment, dtype=float),
@@ -5614,7 +5618,7 @@ class TMLE:
             clustered=data.cluster is not None,
             name=data.treatment_name,
         )
-        return mechanism, reading, kept, 0
+        return mechanism, reading, kept, 8 * int(data.n) * branches * branches
 
     def _check_point_memory(
         self,

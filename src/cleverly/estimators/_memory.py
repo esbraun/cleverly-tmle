@@ -6,7 +6,7 @@ of the whole call from counts known once the folds are drawn (:class:`PointCount
 available when that is ``None``.  The prediction is
 
     max(MARGIN * (max(nuisance, band, bootstrap, jackknife, refits) - msm) + msm,
-        MARGIN * mechanism)
+        MARGIN * mechanism + (R - 1) msm_one)
 
 over the phases of the call, with ``D = 8 n w`` one design of ``n`` rows and ``w`` columns,
 ``gather = 8 r w`` one training gather of the ``r`` rows of the largest training fold
@@ -33,7 +33,8 @@ fold fits running at once on ``j`` workers (1 in sample) and ``vec = 8 n c`` the
   (:func:`cleverly.learners.density_ratio.classifier_fit_memory`); ``reading`` is the density's
   knot reading after its fold loop; ``kept = kept_density + kept_ratio`` is what one of the
   ``R`` draws keeps through the later phases (:func:`kept_bytes`, :func:`mechanism_bytes`).
-  The phase holds no MSM array, so the margin applies to all of it.
+  The phase holds no array of the current draw's MSM, so the margin applies to all of it;
+  the ``R - 1`` earlier draws' MSM arrays (``msm_one`` each) are added unmargined.
 - ``band = band_bytes + vec + msm + R kept``: the simultaneous band's buffer, after the
   nuisances.
 - ``bootstrap = min(j, B) (D + max(k gather + kept, mechanism_bytes(k))) + R kept + workers +
@@ -534,7 +535,8 @@ def predict(counts: PointCounts) -> PointPrediction:
         predicted=math.ceil(
             max(
                 MARGIN * (max(nuisance, band, bootstrap, jackknife) - msm) + msm,
-                MARGIN * mechanism,
+                # The earlier draws' MSM arrays are live while a later draw fits its mechanism.
+                MARGIN * mechanism + (c.repeats - 1) * c.msm,
             )
         ),
     )

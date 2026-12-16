@@ -79,12 +79,18 @@ def test_the_installed_constants_are_the_calibration_records() -> None:
     assert (worker, helper) == (_memory.WORKER_BYTES, _memory.HELPER_BYTES)
 
 
+def test_only_the_named_small_records_bound_from_below_only() -> None:
+    names = {name for name, _, _, checked in generate.readings() if checked}
+    assert set(generate.LOWER_ONLY) <= names
+    assert generate.LOWER_ONLY == ("C-c30-p5", "C-c30-p20")
+
+
 def test_every_checked_record_lies_in_the_stated_bound() -> None:
     for name, raw, peak, checked in generate.readings():
         predicted = _memory.MARGIN * raw
         if checked:
             assert peak <= predicted, name
-            if generate.sets_factor(name, peak):
+            if generate.sets_factor(name):
                 assert predicted <= _memory.FACTOR * peak, name
     # The default learner library's cell (CatBoost at 100,000 x 356) reads 0.70 of the
     # prediction: below the factor of 2 at which the plan adds an allowance (review 7, 6b).
@@ -108,7 +114,11 @@ STARTED4 = 4 * 251_658_240 + 67_108_864
 READING = 30 * 8 * 500_000  # the knot reading's blocks at their cap
 KEPT = 3 * 8 * 100_000 * 25  # a density of 25 bins kept: probabilities, knots and links
 KEPT200 = 3 * 8 * 100_000 * 200
-RATIOS3 = 8 * 100_000 * 3 * 3  # three branches' ratios at every branch
+RATIOS3 = 8 * 100_000 * 3 * 3
+KEPT_SMALL = 20_000_000
+BAND100K = _memory.band_bytes(
+    100_000, 10_000
+)  # read once, before any mutant patches it  # three branches' ratios at every branch
 
 #: Counts and their predictions, computed by hand: ``1.35 * (max(phases) - msm) + msm``.
 GOLDEN: dict[str, tuple[PointCounts, float]] = {
@@ -242,6 +252,59 @@ GOLDEN: dict[str, tuple[PointCounts, float]] = {
             kept_density=KEPT,
         ),
         1.35 * (4 * (D100K + 4 * GiB) + KEPT + STARTED4 + 29 * 800_000),
+    ),
+    "density, jackknife": (
+        # Each running refit fits its mechanism, then its outcome, beside the outer kept terms.
+        PointCounts(
+            n=100_000,
+            width=356,
+            folds=10,
+            keys=5,
+            estimates=1,
+            clustered=True,
+            jackknife=40,
+            jobs=2,
+            processes=False,
+            mechanism=GiB,
+            reading=READING,
+            kept_density=KEPT,
+        ),
+        1.35 * (2 * (D100K + GiB) + KEPT + 29 * 800_000),
+    ),
+    "density, band": (
+        # Every draw's kept terms are live while the band is built (one column, so the band
+        # and not a gather sets the peak).
+        PointCounts(
+            n=100_000,
+            width=1,
+            folds=10,
+            keys=5,
+            estimates=7,
+            band=True,
+            mechanism=1,
+            reading=1,
+            kept_density=KEPT_SMALL,
+        ),
+        1.35 * (BAND100K + 47 * 800_000 + KEPT_SMALL),
+    ),
+    "continuous MSM, two draws": (
+        # The first draw's MSM arrays are live while the second fits its density.
+        PointCounts(
+            n=1_000,
+            width=4,
+            folds=2,
+            keys=5,
+            estimates=2,
+            repeats=2,
+            jobs=2,
+            processes=False,
+            msm=1_000_000,
+            msm_copies=2,
+            mechanism=10_000_000,
+            reading=30 * 8 * 12_000,
+            kept_density=3 * 8 * 12_000,
+        ),
+        1.35 * (2 * 10_000_000 + 288_000 + 48 * 8_000) + 1_000_000,
     ),
     "continuous MSM, its density": (
         # The mechanism phase holds no MSM array, so the whole phase is margined.
@@ -644,7 +707,7 @@ def test_the_density_term_is_the_largest_table_built(
         size + _density_extras(records, rows, 2, n_hazards, False) for size, records, rows in tables
     )
     assert counts.mechanism == expected
-    assert counts.kept_ratio == 0
+    assert counts.kept_ratio == 8 * 300 * 2 * 2  # the policy set's ratios at both branches
     assert counts.reading == 30 * 8 * 300 * (n_hazards + 1)
     assert recorded[-1].mechanism > 0
 
@@ -754,14 +817,16 @@ def test_the_unmodelled_continuous_fits_refuse_the_budget(
 ) -> None:
     """Tuned and fitted policies, and declared atoms on the density route, stay out of scope;
     the scope reads the declaration alone, so no tuner fits and no policy's fit is called."""
-    from cleverly.estimators import _tuned_policies
     from cleverly.interventions import DoseQuantile, FittedPolicy, Shift
 
     def no_tuner(*args: Any, **kwargs: Any) -> Any:  # pragma: no cover - must not run
         raise AssertionError("the memory check fitted a tuner")
 
+    import sys
+
+    tmle_module = sys.modules[TMLE.__module__]  # the package re-exports a function named tmle
     monkeypatch.setattr(TMLE, "_tuned_policies", no_tuner)
-    monkeypatch.setattr(_tuned_policies, "resolve_point_policies", no_tuner, raising=False)
+    monkeypatch.setattr(tmle_module, "resolve_point_policies", no_tuner)
     frame = _dose_frame()
     settings: dict[str, Any] = {"max_memory_bytes": 2**40}
     atoms: Any = ()
