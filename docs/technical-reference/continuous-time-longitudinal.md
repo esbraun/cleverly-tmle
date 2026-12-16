@@ -56,8 +56,9 @@ x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k,\ 1\{k = 0\}\bigr), \qqua
 $$
 
 so the fit identifies $\psi$ when the law is window-Markov in this sense. This is a model
-restriction, stated in `ContinuousLongitudinalRecord.history_restriction`. A baseline visit has no
-previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
+restriction, stated in `ContinuousLongitudinalRecord.history_restriction`.
+
+A baseline visit has no previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
 and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
 ($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
 columns, and a standardized column to its own negative, so every default library fits the same
@@ -359,13 +360,15 @@ treatment; a `decision=` column is true for the merged visit when any collapsed 
 decision. A visit in the cell of the unit's event is dropped and counted, since the engine reads
 death before a visit at the same time. A visit in the cell of the unit's censoring is kept. A unit
 whose treatment changes between visits inside one cell is counted and warned; `strict=True`
-refuses such data and names the first units. A target time off the grid is refused with the
+refuses such data and names the first units.
+
+A target time off the grid is refused with the
 nearest grid times named, never moved. The record keeps `resolution` and `treatment_changes`
 beside `dropped_visits`, the summary prints them, and the label's limits gain the line "Coarsened
 times". Coarsening whole-day data to $h = 1$ changes nothing.
 
-One draw of the study's law at $n = 4{,}000$ (`sample_ct`, seed 20261219, probe
-`rows/X171/probes/p19_coarsen_gap.py` in the plans repository) shows the size of the change. The
+One draw of the study's law at $n = 4{,}000$ (`sample_ct`, seed 20261219, the X171 audit's
+coarsening probe) shows the size of the change. The
 exact fit walked 7,893 distinct times in 2,303 seconds; $h = 1$ walked 30 in 34 seconds and $h = 0.5$
 walked 60 in 41 seconds, on the same machine. Over the 18 risk and risk-difference estimates with a
 known truth, coarsening moved an estimate by at most 0.018 (0.74 of its standard error; median 0.0014)
