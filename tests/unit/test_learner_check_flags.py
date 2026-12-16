@@ -129,7 +129,8 @@ def test_the_default_swaps_read_the_fit_route(
 
     monkeypatch.setattr(_learner_assessment, "_default_alternatives", parametric_only)
     swaps = shift_fit.diagnostics.learners(checks=("swaps",), random_state=0)["swaps"]
-    assert routes == ["classifier"]
+    # The plan prices the same default set before the checks run, so it is read twice.
+    assert routes and set(routes) == {"classifier"}
     assert "every refit failed" not in swaps.reading, swaps.reading
 
 

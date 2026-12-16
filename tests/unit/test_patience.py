@@ -243,7 +243,7 @@ def install_stub(
         limit = (fold_lengths or {}).get(tag, len(table))
         for index in range(limit):
             reads.by_branch[tag] = index + 1
-            yield types.SimpleNamespace(targeted=index, submodel=None, tag=tag)
+            yield types.SimpleNamespace(targeted=index, submodel="stub", tag=tag)
 
     def loss(self: Any, targeted: int, rows: Any) -> float:
         return table[targeted] / 2.0
