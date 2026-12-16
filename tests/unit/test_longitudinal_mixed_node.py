@@ -632,6 +632,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
         "reads the declared known-mechanism tuple, not a node column"
     ),
     ("validation/longitudinal.py", "_hazard_nuisances"): "a hazard fit only",
+    ("survival/_path_calibration.py", "_observed_hazards"): (
+        "reads result.initial_hazards, which only a hazard fit has: after refuse_hazard_design"
+    ),
     ("plotting/_overlap_time.py", "baseline"): "after _refuse_ratio_nodes refuses node 1",
     ("plotting/_overlap_time.py", "per_node"): (
         "after _refuse_ratio_nodes refuses a non-categorical node"
