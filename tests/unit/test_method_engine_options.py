@@ -465,7 +465,6 @@ class TestRefusals:
                 "percentile interval only",
                 "api_redirection",
             ),
-            ({"max_memory_bytes": 2**30}, "runs no memory guard", "invalid_declaration"),
             ({"norm": "euclidean"}, "fits no universal submodel", "invalid_declaration"),
         ):
             error = _refuses(
@@ -479,8 +478,8 @@ class TestRefusals:
     def test_an_unguarded_point_method_refuses_the_budget_through_its_translation(
         self, method_type: type[TMLEMethod]
     ) -> None:
-        # The point route forwards the budget for the continuous-dose MSM's guard, so an
-        # engine that never reads it must refuse it in its own translation.
+        # The point route forwards the budget to the point fit's memory guard, so an engine
+        # that never reads it must refuse it in its own translation.
         method = method_type().with_overrides(max_memory_bytes=2**30)
         _refuses(method.estimator_kwargs, MethodConfigurationError, "runs no memory guard")
 
@@ -491,8 +490,8 @@ class TestRefusals:
             "AdaptiveIPTW runs no memory guard",
         )
 
-    @pytest.mark.parametrize("engine", [TMLE, DRTMLE, CTMLE, AdaptiveIPTW])
-    def test_a_point_fit_without_a_continuous_msm_refuses_the_budget(self, engine: type) -> None:
+    @pytest.mark.parametrize("engine", [DRTMLE, CTMLE, AdaptiveIPTW])
+    def test_an_unguarded_point_engine_refuses_the_budget(self, engine: type) -> None:
         frame, _ = make_linear_ate(n=200, seed=0)
         estimator = engine(
             outcome_learner=None if engine is AdaptiveIPTW else LinearRegression(),

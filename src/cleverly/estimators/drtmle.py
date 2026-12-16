@@ -150,7 +150,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
 
@@ -770,6 +770,11 @@ class DRTMLE(TMLE):
     _density_only_ratio = "this estimator reads the density route only"
     #: The refit refits the reduced regressions on the perturbed table.
     simulated_confounding_replay = True
+
+    #: The point-treatment memory check (X136 B3) does not cover this class: its foldwise
+    #: reduced regressions and evaluation= companions build whole designs, and no
+    #: calibration cell measured it.
+    _point_memory_guard: ClassVar[bool] = False
 
     def __init__(
         self,
