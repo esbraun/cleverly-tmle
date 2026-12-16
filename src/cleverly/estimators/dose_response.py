@@ -35,6 +35,7 @@ from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
 from ..dose_response import (
     BOUND,
+    DEFAULT_SUPPORT_FLOOR,
     DoseResponse,
     QuadratureRule,
     _fluctuate,
@@ -81,6 +82,7 @@ from .two_phase import refuse_design_estimator
 
 __all__ = [
     "DOSE_RESPONSE_BAND_MEASURED",
+    "DOSE_RESPONSE_KERNEL",
     "DOSE_RESPONSE_MEASURED",
     "DOSE_RESPONSE_STUDY",
     "DoseNuisanceRecord",
@@ -1130,6 +1132,12 @@ DOSE_RESPONSE_BAND_MEASURED: Final[tuple[str, str, bool]] = ("binary", "logistic
 #: with fewer draws reads experimental.
 DOSE_RESPONSE_BAND_DRAWS: Final[int] = DEFAULT_N_REPLICATES
 
+#: The one smoothing kernel the registered study measures: every scenario declares the default
+#: Epanechnikov kernel.  A curve that smooths with another kernel reads experimental.  The
+#: ``dose-response-npcausal`` comparator fits the triweight kernel, but on a law whose curve is a
+#: line, where kernel bias is zero by construction, so it measures nothing kernel-specific.
+DOSE_RESPONSE_KERNEL: Final[str] = "epanechnikov"
+
 
 def dose_response_support(
     *,
@@ -1142,12 +1150,15 @@ def dose_response_support(
     restricted_mechanism: bool = False,
     multiplier_kind: str = DEFAULT_KIND,
     band_reference: str = DEFAULT_BAND_REFERENCE,
+    kernel: str = DOSE_RESPONSE_KERNEL,
+    support_floor: float = DEFAULT_SUPPORT_FLOOR,
 ) -> tuple[Support, Support]:
     """The support of a dose-response fit's pointwise intervals and of its band.
 
     A fit's intervals read ``supported`` when its configuration is one of
-    :data:`DOSE_RESPONSE_MEASURED` and it is cross-fitted, unweighted and fits its dose density
-    on every adjustment column.  Its band reads ``supported`` when, in addition, the
+    :data:`DOSE_RESPONSE_MEASURED` and it is cross-fitted, unweighted, smooths with
+    :data:`DOSE_RESPONSE_KERNEL`, keeps a support floor of at least the default, and fits its
+    dose density on every adjustment column.  Its band reads ``supported`` when, in addition, the
     configuration is :data:`DOSE_RESPONSE_BAND_MEASURED` and the band is the Mammen multiplier
     band with the normal reference at at least :data:`DOSE_RESPONSE_BAND_DRAWS` draws.  Otherwise
     each reads ``experimental``, with every reason that applies.  A pair below the support
@@ -1174,6 +1185,12 @@ def dose_response_support(
         The multiplier distribution behind the band.
     band_reference : {"normal", "t"}, default="normal"
         The reference distribution of the band's critical values.
+    kernel : {"epanechnikov", "triweight", "uniform"}, default="epanechnikov"
+        The smoothing kernel of the declaration.
+    support_floor : float, default=60.0
+        The node-Kish and row-count floor below which a pair reads experimental.  The study
+        measured the ``supported`` label at the default floor only and validates no lower one,
+        so a lower floor reads experimental; a higher floor is stricter and keeps the label.
 
     Returns
     -------
@@ -1202,6 +1219,17 @@ def dose_response_support(
         reasons.append(
             "No registered study measures a dose-response curve whose dose density reads a "
             "declared subset of the adjustment columns (treatment_adjustment=)."
+        )
+    if kernel != DOSE_RESPONSE_KERNEL:
+        reasons.append(
+            f"The registered {DOSE_RESPONSE_STUDY} study measures the {DOSE_RESPONSE_KERNEL} "
+            f"kernel only, and this curve smooths with the {kernel} kernel."
+        )
+    if support_floor < DEFAULT_SUPPORT_FLOOR:
+        reasons.append(
+            f"The support floor is {support_floor:g}, below the {DEFAULT_SUPPORT_FLOOR:g} the "
+            f"registered {DOSE_RESPONSE_STUDY} study measured, so pairs with less node "
+            "support than any measured pair would read supported."
         )
     if configuration not in DOSE_RESPONSE_MEASURED:
         strata_words = " with baseline strata" if strata else ""
@@ -1668,6 +1696,8 @@ class DoseResponseTMLE:
             restricted_mechanism=_restricted_mechanism(data),
             multiplier_kind=self.multiplier_kind,
             band_reference=self.band_reference,
+            kernel=curve.kernel,
+            support_floor=curve.support_floor,
         )
         coarse, refined = self._target(
             data, nuisance, [(rule, 0), (fine, rule.n_nodes)], configured

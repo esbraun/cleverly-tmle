@@ -365,7 +365,7 @@ cross-fitted row also names the open $\epsilon$-path condition of S5 in
 | `rr` or `or` with an estimated mechanism | no bias cell reads them |
 | an in-sample natural-course fit | no in-sample natural-course cell |
 | a treatment adjustment, or declared-estimated weights with a declared mechanism | a group-A condition or a shown status |
-| fewer than 40 clusters | the study has no cell below 200 clusters |
+| fewer than 200 clusters | the study has no cell below 200 clusters, so such a fit reads experimental |
 | a selecting reduced regression, such as the default | outside the configuration of every row. No cell fits one |
 
 The three flexible-learner cells are red. Their readings are stated in the rows' limits for

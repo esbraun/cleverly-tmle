@@ -508,7 +508,8 @@ def resolve_covariates(
                         alternative=(
                             f"Pass covariate_types={{{name!r}: 'normal'}} for a Gaussian column, "
                             "'categorical' for a column of integer categories, or a tuple of "
-                            "one-hot columns mapped to 'categorical'."
+                            "one-hot columns mapped to 'categorical'. Through a study, pass "
+                            "method=ParametricGFormulaMethod(covariate_types=...)."
                         ),
                     )
             if kind == "binary" and distinct.size and not np.all(np.isin(distinct, (0.0, 1.0))):
@@ -779,6 +780,8 @@ class FittedModel:
 
     def mean(self, x: FloatArray) -> FloatArray:
         """``(N,)`` fitted mean of a Gaussian or outcome response."""
+        if self.constant is not None:
+            return np.full(x.shape[0], float(self.constant[0]))
         if self.is_glm:
             return np.asarray(self.learner.predict(x), dtype=float)
         return predict_mean(self.learner, x, self.task)  # type: ignore[arg-type]
@@ -1124,10 +1127,23 @@ def _fitted_response(
             sigma2=sigma2,
             target=np.where(use, y, 0.0),
         )
-    learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
     values = np.where(use, y, 0.0)
     if task == "classification":
         values = as_target(values, "classification")
+        observed = tuple(float(value) for value in np.unique(values[use]))
+        if len(observed) == 1:
+            # A one-class outcome has no finite binomial fit; it keeps the constant it
+            # predicts, as a one-class covariate does (X166-F7).
+            file_fit(ConstantFit(observed[0]))
+            return FittedModel(
+                **common,
+                learner=None,
+                present=(),
+                sigma2=0.0,
+                target=values,
+                constant=np.array([observed[0]]),
+            )
+    learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
     if isinstance(learner, GLM):
         with inside_learner():
             learner.fit(xs, values[use], ws)
@@ -2506,6 +2522,17 @@ def monte_carlo_share(
 # ------------------------------------------------------------------------------------ driver
 
 
+def _constant_nodes(book: ModelBook, data: LongitudinalData) -> tuple[int, ...]:
+    """The nodes whose outcome or hazard model held one observed class (X166-F7).
+
+    An end-of-study outcome is the last node's model; a survival fit has a hazard model at each
+    node, and one with no event on its rows is the constant "no event".
+    """
+    if book.outcome is not None:
+        return (data.n_times,) if book.outcome.constant is not None else ()
+    return tuple(node for node, model in sorted(book.hazard.items()) if model.constant is not None)
+
+
 def _regimen_fit(
     data: LongitudinalData,
     plan: Plan,
@@ -2515,8 +2542,15 @@ def _regimen_fit(
     psi: float,
     curve: FloatArray,
     simulation: FitSimulation,
+    *,
+    constant_nodes: tuple[int, ...] = (),
 ) -> RegimenFit:
-    """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps."""
+    """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps.
+
+    ``constant_nodes`` are the nodes whose outcome or hazard model held one observed class
+    (:func:`_constant_nodes`).  Their curve term is identically zero, so the parameters read the
+    ``"constant_node_plugin"`` status, as on the sequential baselines.
+    """
     n = data.n
     masks = plan.masks(data)
     numerator = plan.cumulative_numerator(data)
@@ -2556,7 +2590,7 @@ def _regimen_fit(
         obs_weights=np.asarray(data.weights, dtype=float),
         policy=plan.policy,
         cumulative_numerator=numerator,
-        constant_terms=(),
+        constant_terms=tuple(node for node in constant_nodes if node <= cell.horizon),
         simulation=simulation,
     )
 
@@ -2734,6 +2768,7 @@ def run_gformula(
         for (label, _), terms in zip(reading, book.curve_blocks(model, blocks), strict=True):
             for index in range(len(cells)):
                 curves[(label, index)] = curves[(label, index)] + terms[:, index]
+    constant_nodes = _constant_nodes(book, data)
     for plan, result, psi, variance, contrast in simulated:
         for index, cell in enumerate(cells):
             simulation = FitSimulation(
@@ -2752,6 +2787,7 @@ def run_gformula(
                 float(psi[index]),
                 curves[(plan.label, index)],
                 simulation,
+                constant_nodes=constant_nodes,
             )
     fits = {
         (plan.label, cell.cause, cell.horizon): built[(plan.label, cell.cause, cell.horizon)]

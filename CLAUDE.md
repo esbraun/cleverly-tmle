@@ -60,6 +60,12 @@ objects, or `CausalStudy` objects, and not for the public API.
   `tests/ci-budget.json`.
   [CI tiers and the time budget](docs/development/testing-strategy.md#ci-tiers-and-the-time-budget)
   gives the rules.
+- CI runs on a shared pool of about 20 runners. A pull request runs the cut-down `pr` profile; the
+  full interpreter matrix and the whole property differential run on `main` every four hours, and
+  a red run there opens a `Red main` issue. Label a pull request `full-ci` when its change can
+  differ by interpreter or dependency version.
+  [CI profiles and the runner budget](docs/development/testing-strategy.md#ci-profiles-and-the-runner-budget)
+  gives the policy, including how to keep runs few.
 - The `slow` marker holds only the tutorial notebooks' refit cells. After a notebook or callback
   change, also run `pytest -q tests/unit/test_documentation_runtime.py -k <stem> -m slow`.
 - A refactor is not a reason to regenerate a study. The Python module hashes in a study's
