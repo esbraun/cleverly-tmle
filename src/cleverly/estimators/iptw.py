@@ -57,7 +57,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 from sklearn.base import BaseEstimator
@@ -1017,6 +1017,10 @@ class AdaptiveIPTW(TMLE):
     #: ``refit`` refits the targeted propensity on new data, so the simulated common cause
     #: replays an arm-axis fit and, with each density frozen per row, a regime fit.
     simulated_confounding_replay = True
+
+    #: The point-treatment memory check (X136 B3) does not cover this class: it refuses
+    #: max_memory_bytes= at construction.
+    _point_memory_guard: ClassVar[bool] = False
 
     def __init__(
         self,

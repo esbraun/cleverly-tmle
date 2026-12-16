@@ -59,7 +59,7 @@ positivity, so the mechanism diagnostics of the fit stay the check on overlap.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
@@ -508,7 +508,8 @@ def resolve_covariates(
                         alternative=(
                             f"Pass covariate_types={{{name!r}: 'normal'}} for a Gaussian column, "
                             "'categorical' for a column of integer categories, or a tuple of "
-                            "one-hot columns mapped to 'categorical'."
+                            "one-hot columns mapped to 'categorical'. Through a study, pass "
+                            "method=ParametricGFormulaMethod(covariate_types=...)."
                         ),
                     )
             if kind == "binary" and distinct.size and not np.all(np.isin(distinct, (0.0, 1.0))):
@@ -779,6 +780,8 @@ class FittedModel:
 
     def mean(self, x: FloatArray) -> FloatArray:
         """``(N,)`` fitted mean of a Gaussian or outcome response."""
+        if self.constant is not None:
+            return np.full(x.shape[0], float(self.constant[0]))
         if self.is_glm:
             return np.asarray(self.learner.predict(x), dtype=float)
         return predict_mean(self.learner, x, self.task)  # type: ignore[arg-type]
@@ -901,6 +904,69 @@ class FittedModel:
         variance = self.weights * (residual * residual - self.sigma2)
         mass = float(self.weights.sum()) / n
         return np.column_stack([projected, variance / mass])
+
+    def curve_terms(self, x: FloatArray, n: int, derivatives: FloatArray) -> FloatArray:
+        """``projection(x, n) @ derivatives`` without the ``(n, P)`` projection (X166-F1).
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The model's observed design.
+        n : int
+            The units.
+        derivatives : numpy.ndarray
+            ``(P, k)``: one derivative column per plan and cell.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n, k)`` curve terms.
+        """
+        return next(self.curve_blocks(x, n, [derivatives]))
+
+    def curve_blocks(
+        self, x: FloatArray, n: int, blocks: Sequence[FloatArray]
+    ) -> Iterator[FloatArray]:
+        """``projection(x, n) @ block`` for each block, one block at a time (X166-F1).
+
+        The information is symmetric, so ``S I^{-1} D`` is ``S (I^{-1} D)``: one ``(P, k)``
+        solve for every block together, then the score rows times one block's columns. The
+        generator holds the ``(n, P)`` scores and a single block's ``(n, k_b)`` terms, never a
+        projection, and never the terms of every block at once.
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The model's observed design.
+        n : int
+            The units.
+        blocks : sequence of numpy.ndarray
+            ``(P, k_b)`` derivative columns, such as one plan's cells.
+
+        Yields
+        ------
+        numpy.ndarray
+            ``(n, k_b)`` curve terms of each block in turn.
+        """
+        glm = self.learner
+        blocks = [np.asarray(block, dtype=float) for block in blocks]
+        information = np.asarray(glm.information(x, self.weights), dtype=float) / n
+        scores = np.asarray(glm.score_contributions(x, self.target, self.weights), dtype=float)
+        width = scores.shape[1]
+        solved = _solve(information, np.concatenate([block[:width] for block in blocks], axis=1))
+        extra: FloatArray | None = None
+        if self.response == "normal":
+            residual = np.asarray(self.target, dtype=float) - glm.predict(x)
+            variance = self.weights * (residual * residual - self.sigma2)
+            extra = variance / (float(self.weights.sum()) / n)
+        start = 0
+        for block in blocks:
+            stop = start + block.shape[1]
+            terms = scores @ solved[:, start:stop]
+            if extra is not None:
+                terms = terms + np.outer(extra, block[width])
+            start = stop
+            yield np.asarray(terms, dtype=float)
 
 
 def _instance(template: Learner | None, family: str) -> Learner:
@@ -1061,10 +1127,23 @@ def _fitted_response(
             sigma2=sigma2,
             target=np.where(use, y, 0.0),
         )
-    learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
     values = np.where(use, y, 0.0)
     if task == "classification":
         values = as_target(values, "classification")
+        observed = tuple(float(value) for value in np.unique(values[use]))
+        if len(observed) == 1:
+            # A one-class outcome has no finite binomial fit; it keeps the constant it
+            # predicts, as a one-class covariate does (X166-F7).
+            file_fit(ConstantFit(observed[0]))
+            return FittedModel(
+                **common,
+                learner=None,
+                present=(),
+                sigma2=0.0,
+                target=values,
+                constant=np.array([observed[0]]),
+            )
+    learner = _instance(template, template.family if isinstance(template, GLM) else outcome_family)
     if isinstance(learner, GLM):
         with inside_learner():
             learner.fit(xs, values[use], ws)
@@ -1337,7 +1416,6 @@ class ModelBook:
     treatment: dict[int, FittedModel]
     known: dict[int, FloatArray] = field(default_factory=dict)
     tilted: dict[int, FloatArray] = field(default_factory=dict)
-    _projection: dict[str, FloatArray] = field(default_factory=dict)
 
     def natural_law(self, node: int, units: IntArray, x: FloatArray) -> FloatArray:
         """``(N, K)`` natural-treatment law of a node at simulated histories ``x``.
@@ -1383,11 +1461,18 @@ class ModelBook:
         return all(model.parametric for model in self.models if model.stack)
 
     def projection(self, model: FittedModel) -> FloatArray:
-        """The cached ``(n, P)`` curve term of a stacked model."""
-        if model.key not in self._projection:
-            x = self.table[:, : model.prefix]
-            self._projection[model.key] = model.projection(x, self.data.n)
-        return self._projection[model.key]
+        """The ``(n, P)`` curve term of a stacked model, built afresh: nothing caches it."""
+        return model.projection(self.table[:, : model.prefix], self.data.n)
+
+    def curve_terms(self, model: FittedModel, derivatives: FloatArray) -> FloatArray:
+        """``(n, k)``: the stacked model's curve term for each derivative column."""
+        return model.curve_terms(self.table[:, : model.prefix], self.data.n, derivatives)
+
+    def curve_blocks(
+        self, model: FittedModel, blocks: Sequence[FloatArray]
+    ) -> Iterator[FloatArray]:
+        """The stacked model's ``(n, k_b)`` curve terms for each block, one at a time."""
+        return model.curve_blocks(self.table[:, : model.prefix], self.data.n, blocks)
 
     def design(self, model: FittedModel) -> FloatArray:
         """The observed design a model was fitted on."""
@@ -2437,6 +2522,17 @@ def monte_carlo_share(
 # ------------------------------------------------------------------------------------ driver
 
 
+def _constant_nodes(book: ModelBook, data: LongitudinalData) -> tuple[int, ...]:
+    """The nodes whose outcome or hazard model held one observed class (X166-F7).
+
+    An end-of-study outcome is the last node's model; a survival fit has a hazard model at each
+    node, and one with no event on its rows is the constant "no event".
+    """
+    if book.outcome is not None:
+        return (data.n_times,) if book.outcome.constant is not None else ()
+    return tuple(node for node, model in sorted(book.hazard.items()) if model.constant is not None)
+
+
 def _regimen_fit(
     data: LongitudinalData,
     plan: Plan,
@@ -2446,8 +2542,15 @@ def _regimen_fit(
     psi: float,
     curve: FloatArray,
     simulation: FitSimulation,
+    *,
+    constant_nodes: tuple[int, ...] = (),
 ) -> RegimenFit:
-    """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps."""
+    """One cell's :class:`RegimenFit`: the estimate and curve, with the diagnostic steps.
+
+    ``constant_nodes`` are the nodes whose outcome or hazard model held one observed class
+    (:func:`_constant_nodes`).  Their curve term is identically zero, so the parameters read the
+    ``"constant_node_plugin"`` status, as on the sequential baselines.
+    """
     n = data.n
     masks = plan.masks(data)
     numerator = plan.cumulative_numerator(data)
@@ -2487,7 +2590,7 @@ def _regimen_fit(
         obs_weights=np.asarray(data.weights, dtype=float),
         policy=plan.policy,
         cumulative_numerator=numerator,
-        constant_terms=(),
+        constant_terms=tuple(node for node in constant_nodes if node <= cell.horizon),
         simulation=simulation,
     )
 
@@ -2605,7 +2708,6 @@ def run_gformula(
     cells = _cells(data, horizons)
     weights = np.asarray(data.weights, dtype=float)
     mean_weight = float(np.mean(weights))
-    projections = {model.key: book.projection(model) for model in book.stacked}
     built: dict[tuple[str, str | None, int], RegimenFit] = {}
     support: list[SupportRow] = []
     set_doses = has_set_dose(data, plans)
@@ -2613,6 +2715,8 @@ def run_gformula(
     # The reference goes first, so that its copies are the only ones kept in memory: every
     # other plan reads the difference of its copies and the reference's, then drops them.
     reference_copies: FloatArray | None = None
+    simulated: list[tuple[Plan, _PlanResult, FloatArray, FloatArray, FloatArray | None]] = []
+    curves: dict[tuple[str, int], FloatArray] = {}
     for plan in sorted(plans, key=lambda candidate: candidate.label != reference):
         result = _simulate_plan(book, plan, cells, settings)
         support.extend(result.support)
@@ -2623,10 +2727,50 @@ def run_gformula(
         elif reference_copies is not None:
             contrast = (result.copy_values - reference_copies).var(axis=1, ddof=1)
         psi = (weights @ result.phi) / weights.sum()
+        for index in range(len(cells)):
+            curves[(plan.label, index)] = (
+                weights / mean_weight * (result.phi[:, index] - psi[index])
+            )
+        # The copies and phi are read into the curves; the model terms below need only the
+        # derivatives, so no plan keeps its (n, draws, cells) copies or its (n, cells) phi.
+        simulated.append(
+            (
+                plan,
+                replace(result, copy_values=np.empty((0, 0, 0)), phi=np.empty((0, 0))),
+                psi,
+                variance,
+                contrast,
+            )
+        )
+    stacked = {model.key for model in book.stacked}
+    for plan, result, *_ in simulated:
+        unknown = sorted(str(key) for key in result.derivatives if key not in stacked)
+        if unknown:
+            raise RuntimeError(
+                f"Plan {plan.label!r} has curve derivatives for models that are not stacked: "
+                f"{', '.join(unknown)}. Every derivative must belong to a stacked GLM, or its "
+                "term would be dropped from the curve."
+            )
+    # One stacked model at a time, and one plan at a time within it: the model's (n, P)
+    # scores and one plan's (n, cells) terms are all the curve step holds (X166-F1).
+    for model in book.stacked:
+        reading = [
+            (plan.label, result.derivatives[model.key])
+            for plan, result, *_ in simulated
+            if model.key in result.derivatives
+        ]
+        if not reading:
+            continue
+        blocks = [
+            np.column_stack([derivative[index] for index in range(len(cells))])
+            for _, derivative in reading
+        ]
+        for (label, _), terms in zip(reading, book.curve_blocks(model, blocks), strict=True):
+            for index in range(len(cells)):
+                curves[(label, index)] = curves[(label, index)] + terms[:, index]
+    constant_nodes = _constant_nodes(book, data)
+    for plan, result, psi, variance, contrast in simulated:
         for index, cell in enumerate(cells):
-            curve = weights / mean_weight * (result.phi[:, index] - psi[index])
-            for key, derivative in result.derivatives.items():
-                curve = curve + projections[key] @ derivative[index]
             simulation = FitSimulation(
                 n_draws=settings.n_draws,
                 n_derivative_draws=settings.n_derivative_draws,
@@ -2635,7 +2779,15 @@ def run_gformula(
                 exact=result.exact,
             )
             built[(plan.label, cell.cause, cell.horizon)] = _regimen_fit(
-                data, plan, mechanism, g_bounds, cell, float(psi[index]), curve, simulation
+                data,
+                plan,
+                mechanism,
+                g_bounds,
+                cell,
+                float(psi[index]),
+                curves[(plan.label, index)],
+                simulation,
+                constant_nodes=constant_nodes,
             )
     fits = {
         (plan.label, cell.cause, cell.horizon): built[(plan.label, cell.cause, cell.horizon)]

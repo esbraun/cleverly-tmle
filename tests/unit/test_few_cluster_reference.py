@@ -921,6 +921,10 @@ ALLOWED = {
     "inference/delta.py": "the one home of the reference quantile",
     "inference/multiplier.py": "the pointwise critical value of a band, which refuses a t estimate",
     "validation/nuisance.py": "a Bonferroni calibration screen, not an interval",
+    "survival/_pit.py": (
+        "the one-sided p-value of the local calibration split test's studentized mean (Kim and "
+        "Ramdas 2024, Lemma 2.1), a diagnostic, not an interval"
+    ),
     "validation/_reassignment_test.py": (
         "the planned false-alarm rate of the reassignment verdicts, a design calculation, not "
         "an interval"

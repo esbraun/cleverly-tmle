@@ -24,7 +24,7 @@ import copy
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 import numpy as np
 
@@ -273,7 +273,7 @@ def run_history(
         cannot_show=cannot_show,
         values=values,
         # A family of numbers-only models alone sets no flag rule; no flag is never a pass.
-        flagged=bool(flagged_nodes) if family else None,
+        flagged=True if family and flagged_nodes else None,
         detail=(estimate_line, *detail),
     )
 
@@ -1302,26 +1302,29 @@ def cs_default_alternatives() -> dict[str, Any]:
     }
 
 
-#: The swaps' line on a mediation fit read with its default alternatives (plan sec. 2.6).
-MEDIATION_DEFAULT_SWAPS_LINE: Final = (
-    "The default alternative is a main-terms GLM in every role; the default library is "
-    "available through alternatives={'default library': None}."
+#: Why a continuous-time fit's swaps read main-terms choices only (X179-F1 plan sec. 3).
+CS_NO_FLEXIBLE_HAZARD: Final = (
+    "No flexible hazard learner is available to swap in: the default hazard library is Cox "
+    "models, so the swaps read dependence on main-terms choices only."
 )
 
 
 def mediation_default_alternatives(estimator: Any) -> dict[str, Any]:
-    """A main-terms GLM in every mediation role, unless every role is one already (2.6).
+    """A main-terms GLM in every mediation role, and the default library, each where it differs.
 
-    The default library, a Super Learner in all six roles, is left to ``alternatives=``:
-    its refits take minutes where the GLM's take seconds.
+    The default library (a Super Learner in all six roles) is the flexible swap, as on a point
+    fit; its cost is stated before the checks run (X179-F1).
     """
     from ..learners import GLM
     from ._learner_assessment import _same_learner
 
     roles = [getattr(estimator, attr, None) for attr, _ in MEDIATION_ROLES]
-    if all(role is None or _same_learner(role, GLM()) for role in roles):
-        return {}
-    return {"GLM": GLM()}
+    found: dict[str, Any] = {}
+    if not all(role is None or _same_learner(role, GLM()) for role in roles):
+        found["GLM"] = GLM()
+    if not all(role is None for role in roles):
+        found["default library"] = None
+    return found
 
 
 def cs_swapped_estimator(result: Any, learner: Any) -> tuple[Any, str | None]:
@@ -1705,6 +1708,19 @@ class ATMLERefitter:
             setattr(self, attr, result.learners.get(key))
         self.single = bool(result.fit.folds.is_single)
 
+    def _learners(self) -> dict[str, Any]:
+        """The learner of every role the fit has, by role key.
+
+        A role the fit has is passed even at ``None``, which is the default library (the
+        swaps' ``"default library"`` set); a role the fit lacks (missingness under observed
+        outcomes) is passed only when set.
+        """
+        return {
+            key: getattr(self, attr)
+            for attr, key in ATMLE_ROLES
+            if key in self.result.learners or getattr(self, attr) is not None
+        }
+
     def refit(
         self,
         data: Any,
@@ -1718,9 +1734,7 @@ class ATMLERefitter:
         from ..learners.crossfit import Folds
 
         result = self.result
-        learners = {
-            key: getattr(self, attr) for attr, key in ATMLE_ROLES if getattr(self, attr) is not None
-        }
+        learners = self._learners()
         if frozen_folds is not None:
             folds = frozen_folds
         elif self.single == bool(result.fit.folds.is_single) and int(data.n) == int(result.n):
@@ -1740,6 +1754,44 @@ class ATMLERefitter:
             )
         del random_state  # the selection's seed is the fit's: its models are frozen
         return refit_trial_effect(result, data=data, learners=learners, folds=folds)
+
+    def _planned_refit(self, data: Any, **_: Any) -> Any:
+        """The learner fits of :meth:`refit` on the fit's own rows, counted without fitting.
+
+        The working models are frozen and selected by a lasso that fits no learner, so the
+        refit makes the fits of the trial effect's nuisances with this adapter's learners.
+        """
+        from ..estimators.atmle_result import plan_trial_effect
+
+        result = self.result
+        if int(data.n) != int(result.n):
+            raise ValueError("the trial effect's refit is priced on the fit's own rows only")
+        keys = {key: attr for attr, key in ATMLE_ROLES}
+        overrides: dict[str, Any] = {
+            keys[key]: learner for key, learner in self._learners().items()
+        }
+        if self.single != bool(result.fit.folds.is_single):
+            # The overfit gap's other mode: one in-sample fit, or the fit's K folds.
+            overrides["cross_fit"] = not self.single
+            overrides["split_plan"] = None
+            if not self.single:
+                overrides["n_folds"] = 5
+        method = cast("Any", _MethodWithLearners(result.method, overrides))
+        return plan_trial_effect(result.identified_effect, method)
+
+
+class _MethodWithLearners:
+    """A trial method whose engine request carries other role learners; else the method."""
+
+    def __init__(self, method: Any, learners: Mapping[str, Any]) -> None:
+        self._method = method
+        self._learners = dict(learners)
+
+    def estimator_kwargs(self, **options: Any) -> dict[str, Any]:
+        return {**self._method.estimator_kwargs(**options), **self._learners}
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._method, name)
 
 
 def atmle_shared_estimator(result: Any, share: float, seed: int) -> Any:

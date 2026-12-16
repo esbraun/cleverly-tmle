@@ -361,6 +361,7 @@ out the sentence on the calibration test's groups of the score, a test the table
 | witness | what it checks |
 | --- | --- |
 | `tests/unit/test_covariate_balance_bands.py` | the influence curve against a numerical derivative for the ATE, ATT and ATC with two and three arms; the spread term in the scale and in the draws; the clustered cross-products; the null-form scale by hand; the clipped SMD of a correct score on an exact law; the redraw p-value against the enumerated null of six rows; the integer rule's agreement with the band; the unclipped draws and the per-draw tilted weights; the memory budget; the work cap, the large-call reference and its plug-in centre against forced redraws; the seed rule and the stream tag; each with a deliberate-mutation control |
+| `tests/unit/test_balance_point_scale.py` | the point balance table, with and without bands, bit for bit against a frozen copy of the code before its one-copy rewrite, on fitted results that reach every path: two and three arms, the ATE, ATT and ATC, data weights, a categorical covariate, declared functions, cluster, replicate and case-control designs, missing treatments and the direct representer path; the grouped moments against the per-column moments with missing values, infinities, a constant column, one row and a zero weight total, which warns and then raises as before; the table's centring restored after each spread pass and after an error inside it; the score's clip check before any moment pass; four controls that a row-ordered block, permuted group rows, moments read after the centring and a refill without the centre are caught; one table refill per spread arm |
 | `tests/unit/test_balance_redraw_pass.py` | the redraw pass against `math.fsum` sums on two, three and five arms, the ATE, ATT and ATC, with and without data weights and a binding bound, a longitudinal layer and declared functions (and the pass it replaced, at a looser bound); identical tail counts and bands over five seeds; the empty arm's `nan`, including the ATT rest arm on 1,000 rows; the GEMM width of each estimand, the price and the default draws it gives; the memory budget at five arms, one full batch at 3,000,000 rows included, and a longitudinal stratum's batch set by each layer's chunk; categorical level columns; a zero bound refused; five deliberate mutations (the tilt ratio swapped, the squared weight dropped, the rest widened, the ATE weight unclipped, and arm 0 as total minus arm 1), each caught |
 
 ### Truncation stability
@@ -629,7 +630,9 @@ Continuous-time survival results return `ContinuousSurvivalNuisances`: the libra
 censored PIT of the fitted survival and censoring curves with its Wald test, and the time-t table
 of predicted against IPCW observed risk.
 [Calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)
-states the construction, the null and what the test cannot show.
+states the construction, the null and what the test cannot show. The local test of the same
+curves given the covariates, `survival.diagnostics.local_calibration(result)`, is a separate call
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
 
 `loss_name` is `log_loss`, `brier`, or `mse`. `loss` holds that role-specific value. The nested
 `model` is a `NuisanceModelReport`. It retains calibration and learner-library details.
@@ -2381,8 +2384,10 @@ omission for an ATE or an `ey`. The exact-law witnesses carry that term.
 | `TestTheFiniteDifferenceJacobians` and `TestTheNonzeroWitness` | the analytic information, $D_k$ and $\partial g/\partial\theta$ equal finite differences, and the mechanism term is not zero on the witness laws |
 | `TestTheDesignInvariances` and `TestTheReflectionIdentity` | a duplicated column and a scaler before an unpenalized model leave the curve unchanged. The reflection identity holds on a saturated model and fails on a misspecified one |
 | `TestTheNumericalSandwich` | the standard error equals the numerical stacked sandwich of Saul and Hudgens (2020), Equation (2), on a binary, a multinomial and a ridge fit |
-| `TestTheWitnessHasTeeth` | thirteen mutations, M0 to M12, each fail the witnesses that name them. M0 changes nothing and passes |
+| `TestTheWitnessHasTeeth` | thirteen mutations, M0 to M12, each fail the witnesses that name them. M0 changes nothing and passes. A coefficient edited after the stacks are formed reaches the engine: the corrected value equals the dense one, and a stale information matrix misses it by more than 0.03 |
 | `tests/unit/test_omitted_variable_plugin_second_order.py` | the closed forms against central differences, the Cox and Snell bias of a saturated model, and $n\hat B$ against an exact binomial enumeration, in sample and cross-fitted. `TestTheCorrectionRefuses` checks the three correction keys. Eight mutations, M13 to M20, each fail the witnesses that name them |
+| `tests/unit/test_plugin_stack_engine.py` | the row-block engine against a frozen copy of the dense engine (`tests/unit/_plugin_stack_frozen`), whose closed forms the previous row checks. The point, the curve, every root coordinate and each fold's variance agree within 1e-11 relative at block sizes 1, 7 and $n$, on the closed-form grid with and without clusters, the exact laws and the same laws off the truth, the known mechanisms and both null families. Seventeen block mutations, from a dropped cross term to a lost last block, each fail a named witness by a measured margin while the unmutated witness passes. On the engine alone, a covariate scaled by $10^7$ leaves the value unchanged within 1e-9, where the dense engine moves by more than 0.1. A fit at that scale refuses `singular` before any engine runs |
+| `tests/unit/test_plugin_stack_scale.py` | on fitted results, the streamed path equals the frozen path's refusal keys, texts, $\nu^2$, correction and curves within 1e-10: in sample and cross-fitted, three arms, clusters, a deficient design, a known mechanism and a separated fit. Each case runs in one row block and again in blocks of 7 and 64 rows, and a score summed over the first block only, as a control, refuses where the frozen path corrects. The known mechanism's ATE correction is analytically zero, so both paths must read it below $16\epsilon\,\hat\nu^2$. With a covariate scaled so that the largest fold condition number lies between 1e4 and 1e10, the corrected value stays within 1e-10 of the unscaled fit while the frozen path moves by more than 1e-8. The row-blocked QR rank equals `matrix_rank`, and each fold above a condition number of 1e8 or below full rank takes the pseudo-inverse route |
 | `tests/unit/test_omitted_variable_plugin_refusals.py` | each key has a full-string test with its reason, roadmap item and remedy, a qualifying twin of each learner key, and a test of the capture |
 | [omitted-variable bound plug-in standard error](method-evidence/omitted-variable-bound-plugin-standard-error.md) | the registered study `omitted-variable-bound-plugin-se`. It compares the reported standard error of each bound with its sampling spread in eight scenarios, in sample and cross-fitted. The corrected $\nu^2$ is measured and not judged. The page states the declaration, the result and the two conservative cells |
 
@@ -4648,7 +4653,7 @@ units keep their weights. The estimate and its variance are always computed on e
 
 On a continuous-time survival fit the hazard library's and the default propensity's selections rerun
 on the kept units, so drift includes their response; drift's 80 refits on a default-library fit
-take minutes, so run `plan_only=True` first. An augmented trial's refits hold the fit's working
+take minutes, so run `plan_only=True` first, which counts the library's fits in them. An augmented trial's refits hold the fit's working
 models fixed.
 
 **The ladder on these families** [derivation]. A mediation, continuous-time survival or blip fit

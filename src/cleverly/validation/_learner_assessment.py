@@ -32,9 +32,8 @@ On a longitudinal fit every check reads the pipeline per node; the longitudinal 
 
 The pure statistics of the two dose checks live in :mod:`cleverly.validation._density_checks`.
 The opt-in checks, the subsample ladder and the reassignment plasmode, run through
-:func:`~cleverly.validation.refute`. The reassignment check reports a confident fail or
-nothing: its ``flagged`` is ``True`` after a confident fail and ``None`` otherwise, never
-``False``.
+:func:`~cleverly.validation.refute`. Every check reports a confident fail or nothing: its
+``flagged`` is ``True`` after a fail and ``None`` otherwise, never ``False``.
 """
 
 from __future__ import annotations
@@ -145,9 +144,9 @@ class LearnerCheck:
     values : dict of str to float
         Its numbers, by name, for :meth:`LearnerAssessment.to_frame`.
     flagged : bool or None
-        Whether the check met its stated flag rule; ``None`` for a descriptive check. The
-        fail-only ``reassignment`` check is ``True`` after a confident fail and ``None``
-        otherwise, never ``False``, which would read as a learner that passed.
+        ``True`` when the check met its stated flag rule, and ``None`` otherwise or for a
+        descriptive check. It is never ``False``, which would read as a learner that passed:
+        every check reports a confident fail or nothing.
     detail : tuple of str
         More lines for ``summary(detail="full")``.
     """
@@ -196,6 +195,9 @@ class LearnerAssessment:
     route : str or None
         On a conditional effect curve, the first line of the reading: which fit the checks read
         in its place (X130 Part D plan, sec. 1.2.4). ``None`` on any other fit.
+    cost : str or None
+        What the whole request's refits of the default learner library cost, priced before the
+        first check ran; ``None`` when no refit uses the library.
     """
 
     estimand: str
@@ -208,6 +210,7 @@ class LearnerAssessment:
     random_state: int | None = None
     backend: str | None = None
     route: str | None = None
+    cost: str | None = None
 
     def __getitem__(self, name: str) -> LearnerCheck:
         """The check of this name.
@@ -284,7 +287,7 @@ class LearnerAssessment:
                 Cell(check.status, check.status),
                 Cell(
                     check.flagged,
-                    "" if check.flagged is None else ("yes" if check.flagged else "no"),
+                    "yes" if check.flagged else "",
                 ),
                 Cell(check.refits, str(check.refits)),
             )
@@ -294,6 +297,8 @@ class LearnerAssessment:
             ("check", "status", "flagged", "refits"), rows, title=vocabulary.LEARNER_TABLE_TITLE
         )
         notes = [note("learner_route", self.route)] if self.route else []
+        if self.cost:
+            notes.append(note("learner_cost", self.cost))
         notes += [
             note(
                 f"learner_{check.name}",
@@ -1079,7 +1084,7 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             "too slow for the estimator's rate."
         ),
         values=values,
-        flagged=found if family else None,
+        flagged=True if family and found else None,
         detail=detail,
     )
 
@@ -1209,38 +1214,14 @@ def _longitudinal_gap_check(result: Any, estimand: str, seed: int, plan_only: bo
     )
 
 
-def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
+def _point_gap_estimator(result: Any) -> tuple[Any, str, dict[str, Any]]:
+    """The overfit gap's refit on a point fit: the estimator in the other fitting mode, the
+    mode's name, and the refit options (the fit's first repeat seed)."""
     from ..learners.crossfit import resolve_n_folds
-    from . import _learner_longitudinal as longitudinal
-
-    if longitudinal.is_longitudinal(result):
-        return _longitudinal_gap_check(result, estimand, seed, plan_only)
     from . import _learner_families as families
 
-    if families.is_augmented_trial(result) and result.fit.form == "cv":
-        return LearnerCheck(
-            name="overfit_gap",
-            status="refused",
-            measured="One in-sample refit with the same learners.",
-            reading=families.ATMLE_CV_GAP,
-            would_show="",
-            cannot_show="",
-        )
-    if families.is_continuous_survival(result):
-        text = families.cs_gap_refusal(result)
-        if text is not None:
-            return LearnerCheck(
-                name="overfit_gap",
-                status="refused",
-                measured="One in-sample refit with the same learners.",
-                reading=text,
-                would_show="",
-                cannot_show="",
-            )
     estimator = copy.copy(_base_estimator(result))
     in_sample = _is_in_sample(result)
-    from . import _learner_families as families
-
     if families.is_blip(result):
         # A blip projection's split is its n_folds alone: one fold is in sample.
         estimator.n_folds = (
@@ -1269,6 +1250,38 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         other = "in-sample"
     repeats = getattr(result, "repeats", None) or ()
     options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
+    return estimator, other, options
+
+
+def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(result):
+        return _longitudinal_gap_check(result, estimand, seed, plan_only)
+    from . import _learner_families as families
+
+    if families.is_augmented_trial(result) and result.fit.form == "cv":
+        return LearnerCheck(
+            name="overfit_gap",
+            status="refused",
+            measured="One in-sample refit with the same learners.",
+            reading=families.ATMLE_CV_GAP,
+            would_show="",
+            cannot_show="",
+        )
+    if families.is_continuous_survival(result):
+        text = families.cs_gap_refusal(result)
+        if text is not None:
+            return LearnerCheck(
+                name="overfit_gap",
+                status="refused",
+                measured="One in-sample refit with the same learners.",
+                reading=text,
+                would_show="",
+                cannot_show="",
+            )
+    estimator, other, options = _point_gap_estimator(result)
+    in_sample = _is_in_sample(result)
     fit_seed = _fit_seed(result)
     # A cross-fitted refit the estimator refuses on this data (a continuous outcome without
     # a declared q_bounds) is a refusal known before any refit, not a failure.
@@ -1745,14 +1758,35 @@ def _same_learner(left: Any, right: Any) -> bool:
         return False
 
 
-def _default_alternatives(estimator: Any) -> dict[str, Any]:
+def swap_seeds(seed: int) -> list[int]:
+    """The swaps' refit seeds, drawn from the check's seed."""
+    return [int(s) for s in np.random.default_rng(seed).integers(0, 2**31 - 1, size=SWAP_SEEDS)]
+
+
+def _default_alternatives(estimator: Any, route: str | None = None) -> dict[str, Any]:
+    """The default swap sets: the default library and the parametric GLM, each where it differs.
+
+    On the classifier policy-ratio route the unpenalized GLM cannot classify the stacked design
+    wherever the exact ratio is zero (the policy's step columns separate the observed and the
+    policy rows), so the parametric set takes a penalized logistic treatment classifier there,
+    as the route's own guidance advises.
+    """
+    from sklearn.linear_model import LogisticRegression
+
     from ..learners import GLM
 
     roles = [getattr(estimator, attr, None) for attr in ("outcome_learner", "treatment_learner")]
     found: dict[str, Any] = {}
     if not all(role is None for role in roles):
         found["default library"] = None
-    if not all(_same_learner(role, GLM()) for role in roles):
+    if route == "classifier":
+        parametric: Any = {"outcome": GLM(), "treatment": LogisticRegression(max_iter=1000)}
+        if not (
+            _same_learner(roles[0], parametric["outcome"])
+            and _same_learner(roles[1], parametric["treatment"])
+        ):
+            found["GLM"] = parametric
+    elif not all(_same_learner(role, GLM()) for role in roles):
         found["GLM"] = GLM()
     return found
 
@@ -1831,53 +1865,51 @@ def _route_sentences(result: Any, chosen: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _swaps_check(
-    result: Any, estimand: str, seed: int, alternatives: Mapping[str, Any] | None, plan_only: bool
-) -> LearnerCheck:
+@dataclass(frozen=True)
+class _SwapSets:
+    """The swaps' learner sets, built before any refit: priced by the plan, refitted by the run.
+
+    Parameters
+    ----------
+    chosen : dict of str to Any
+        The alternatives by name, as the user or the default set gives them.
+    sets : dict of str to Any
+        The estimator of each set, ``"baseline"`` first.
+    serves : dict of str to list of str
+        On a longitudinal fit, the roles each alternative serves.
+    refused : dict of str to str
+        The sets the estimator refuses before their first learner, with its text.
+    """
+
+    chosen: dict[str, Any]
+    sets: dict[str, Any]
+    serves: dict[str, list[str]]
+    refused: dict[str, str]
+
+
+def _swap_sets(result: Any, alternatives: Mapping[str, Any] | None) -> _SwapSets:
+    """The swaps' learner sets and the refusals known before any refit."""
     from . import _learner_families as families
+    from . import _learner_longitudinal as longitudinal
 
     is_survival = families.is_continuous_survival(result)
-    mediation_defaults = alternatives is None and families.is_mediation(result)
+    # The estimator the refits start from: an augmented trial fit holds none of its own, and
+    # its refitter carries the role learners (reading ``result.estimator`` there crashed).
+    base = _base_estimator(result)
     if alternatives is not None:
         chosen = dict(alternatives)
     elif is_survival:
         chosen = families.cs_default_alternatives()
-    elif mediation_defaults:
-        chosen = families.mediation_default_alternatives(result.estimator)
+    elif families.is_mediation(result):
+        chosen = families.mediation_default_alternatives(base)
     else:
-        chosen = _default_alternatives(result.estimator)
-    refits_planned = SWAP_SEEDS * (len(chosen) + 1)
-    measured = (
-        f"Learner swaps: each alternative learner set refit at {SWAP_SEEDS} seeds, and the fit's "
-        f"own learners at the same {SWAP_SEEDS} seeds as the fold-noise baseline."
-    )
-    would_show = (
-        "A shift of the estimate well beyond the baseline's seed spread says the answer depends "
-        "on the learner choice, the one single-data check that can point at an inconsistent "
-        "learner."
-    )
-    cannot_show = "It does not say which learner is right."
-    if plan_only or not chosen:
-        return LearnerCheck(
-            name="swaps",
-            status="planned" if plan_only else "ran",
-            measured=measured,
-            reading=(
-                f"Plans {refits_planned} refits ({', '.join(chosen)})."
-                if plan_only
-                else "No alternative differs from the fit's own learners."
-            ),
-            would_show=would_show,
-            cannot_show=cannot_show,
-            refits=refits_planned if plan_only else 0,
-        )
-    from . import _learner_longitudinal as longitudinal
-
-    se = _unit_se(result, estimand)
-    seeds = [int(s) for s in np.random.default_rng(seed).integers(0, 2**31 - 1, size=SWAP_SEEDS)]
-    sets = {"baseline": _base_estimator(result)}
+        route = getattr(getattr(result, "config", None), "ratio_route", None)
+        chosen = _default_alternatives(base, None if route is None else str(route.route))
+    sets: dict[str, Any] = {"baseline": base}
     refused: dict[str, str] = {}
     serves: dict[str, list[str]] = {}
+    if not chosen:
+        return _SwapSets(chosen, sets, serves, refused)
     if longitudinal.is_longitudinal(result):
         for name, learner in chosen.items():
             sets[name], serves[name] = longitudinal.swapped_estimator(result, learner)
@@ -1894,8 +1926,6 @@ def _swaps_check(
                 refused[name] = text
     else:
         sets.update({name: _swapped_estimator(result, learner) for name, learner in chosen.items()})
-    estimates: dict[str, list[tuple[float, float]]] = {name: [] for name in sets}
-    failures: dict[str, list[str]] = {name: [] for name in sets}
     for name in chosen:
         if name in refused:
             continue
@@ -1907,6 +1937,47 @@ def _swaps_check(
             found = _route_refusal(sets[name], result.data)
         if found is not None:
             refused[name] = found.message()
+    return _SwapSets(chosen, sets, serves, refused)
+
+
+def _swaps_check(
+    result: Any, estimand: str, seed: int, alternatives: Mapping[str, Any] | None, plan_only: bool
+) -> LearnerCheck:
+    from . import _learner_families as families
+
+    built = _swap_sets(result, alternatives)
+    chosen, sets, serves, refused = built.chosen, built.sets, built.serves, built.refused
+    refits_planned = SWAP_SEEDS * (len(chosen) + 1)
+    measured = (
+        f"Learner swaps: each alternative learner set refit at {SWAP_SEEDS} seeds, and the fit's "
+        f"own learners at the same {SWAP_SEEDS} seeds as the fold-noise baseline."
+    )
+    would_show = (
+        "A shift of the estimate well beyond the baseline's seed spread says the answer depends "
+        "on the learner choice, the one single-data check that can point at an inconsistent "
+        "learner."
+    )
+    cannot_show = "It does not say which learner is right."
+    if families.is_continuous_survival(result):
+        cannot_show += f" {families.CS_NO_FLEXIBLE_HAZARD}"
+    if plan_only or not chosen:
+        return LearnerCheck(
+            name="swaps",
+            status="planned" if plan_only else "ran",
+            measured=measured,
+            reading=(
+                f"Plans {refits_planned} refits ({', '.join(chosen)})."
+                if plan_only
+                else "No alternative differs from the fit's own learners."
+            ),
+            would_show=would_show,
+            cannot_show=cannot_show,
+            refits=refits_planned if plan_only else 0,
+        )
+    se = _unit_se(result, estimand)
+    seeds = swap_seeds(seed)
+    estimates: dict[str, list[tuple[float, float]]] = {name: [] for name in sets}
+    failures: dict[str, list[str]] = {name: [] for name in sets}
     refits = 0
     for name, estimator in sets.items():
         if name in refused:
@@ -1952,8 +2023,8 @@ def _swaps_check(
     else:
         lines.append("Every baseline refit failed.")
     lines.extend(_route_sentences(result, chosen))
-    if mediation_defaults:
-        lines.append(families.MEDIATION_DEFAULT_SWAPS_LINE)
+    if families.is_continuous_survival(result) and alternatives is None:
+        lines.append(families.CS_NO_FLEXIBLE_HAZARD)
     return LearnerCheck(
         name="swaps",
         status="ran" if base else "failed",
@@ -2292,7 +2363,7 @@ def _density_check(
         would_show=would_show,
         cannot_show=COVERAGE_CANNOT_SHOW,
         values=values,
-        flagged=flagged if tested else None,
+        flagged=True if tested and flagged else None,
         detail=tuple(detail),
     )
 
@@ -2495,7 +2566,7 @@ def _balance_check(
         would_show=would_show,
         cannot_show=cannot_show,
         values=values,
-        flagged=test.flagged,
+        flagged=True if test.flagged else None,
         detail=detail,
     )
 
@@ -2758,7 +2829,8 @@ def learner_assessment(
         whose tilt is not all at ``delta = 1``.
     alternatives : mapping or None
         Name to learner (or role to learner mapping) for the swaps. ``None`` swaps to the
-        library default and to ``GLM`` where they differ from the fit's.
+        library default and to ``GLM`` where they differ from the fit's (on a continuous-time
+        survival fit, to main-terms Cox hazards and a GLM propensity).
     n_replicates : int or None
         The draws of the reassignment check. ``None`` is 400.
     reassignment : ReassignmentLaw or None
@@ -2767,7 +2839,8 @@ def learner_assessment(
         Root seed of the checks' draws. ``None`` uses the fit's own seed, or draws one for an
         unseeded fit; the assessment records it either way.
     plan_only : bool
-        Return the planned refits without fitting.
+        Return the planned refits without fitting, each refitting check with the default
+        library's fits it would make (and their time where priced).
     density_points : DataFrame, array_like or None
         The local coverage tests' evaluation points, as rows of the regressor set. Needs the
         ``"density"`` check.
@@ -2896,6 +2969,26 @@ def learner_assessment(
     seed_of = {name: int(value) for name, value in zip(_SEED_ORDER, seeds, strict=True)}
     found: list[LearnerCheck] = []
     precomputed = _precomputed_refusal(result)
+    from . import _learner_cost
+
+    prices = _learner_cost.price_checks(
+        result,
+        [
+            name
+            for name in _learner_cost.REFITTING_CHECKS
+            if name in requested
+            and not _refit_refused_up_front(
+                result, name, estimand, precomputed, is_longitudinal, is_mediation, is_cl, is_atmle
+            )
+        ],
+        estimand=estimand,
+        seeds=seed_of,
+        alternatives=alternatives,
+        n_replicates=n_replicates,
+        reassignment=reassignment,
+    )
+    if not plan_only:
+        _learner_cost.warn_if_long(result, prices)
     for name in ALL_CHECKS:
         if name not in requested:
             continue
@@ -3155,6 +3248,10 @@ def learner_assessment(
             else check
             for check in found
         ]
+    own = _learner_cost.own_fits(result) if prices else None
+    found = [_with_price(check, prices.get(check.name), result, plan_only, own) for check in found]
+    cost, _ = _learner_cost.statement(result, _learner_cost.call_record(prices), own=own)
+    cost = cost.replace("Its refits", "The checks' refits", 1)
     original = result[estimand]
     return LearnerAssessment(
         estimand=estimand,
@@ -3166,7 +3263,47 @@ def learner_assessment(
         log_scale=getattr(original, "scale", "difference") == "ratio",
         random_state=seed,
         backend=getattr(getattr(result, "data", None), "backend", None),
+        cost=cost or None,
     )
+
+
+def _refit_refused_up_front(
+    result: Any,
+    name: str,
+    estimand: str,
+    precomputed: Any,
+    is_longitudinal: bool,
+    is_mediation: bool,
+    is_cl: bool,
+    is_atmle: bool,
+) -> bool:
+    """Whether the call refuses a refitting check before pricing it, as its loop does."""
+    from . import _learner_families as families
+    from . import _learner_longitudinal as longitudinal
+
+    if name == "reassignment":
+        return precomputed is not None
+    if is_longitudinal and longitudinal.refit_refusal(result, name, estimand) is not None:
+        return True
+    if is_atmle and not families.atmle_has_working_models(result):
+        return True
+    if is_mediation and getattr(result, "estimator", None) is None:
+        return True
+    return bool(is_cl or precomputed is not None)
+
+
+def _with_price(
+    check: LearnerCheck, price: Any, result: Any, plan_only: bool, own: int | None
+) -> LearnerCheck:
+    """The check with its priced refits: numbers always, the sentence on a plan."""
+    from . import _learner_cost
+
+    if price is None or check.status not in ("planned", "ran", "failed"):
+        return check
+    text, values = _learner_cost.statement(result, price.record, upper=price.upper, own=own)
+    text = " ".join(part for part in (text, *price.not_priced) if part)
+    reading = f"{check.reading} {text}" if plan_only and text else check.reading
+    return replace(check, reading=reading, values={**check.values, **values})
 
 
 def _subsample_request(result: Any, estimand: str) -> dict[str, Any]:
@@ -3228,7 +3365,7 @@ def _subsample_check(result: Any, *, estimand: str, seed: int, plan_only: bool) 
         would_show=base.would_show,
         cannot_show=base.cannot_show,
         refits=planned,
-        flagged=None if getattr(test, "passed", None) is None else not bool(test.passed),
+        flagged=True if getattr(test, "passed", None) is False else None,
     )
 
 

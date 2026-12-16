@@ -13,7 +13,7 @@ mechanism against the *target parameter* instead.
 
 | your situation | what this method buys | what it costs |
 | --- | --- | --- |
-| a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting |
+| a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting. The greedy search fits $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ top-level treatment models over $p'$ encoded mechanism columns, $V$ outer folds and $S$ selection folds: about 1.6 million at 100,000 rows and 100 covariates ([the search's cost](#the-searchs-cost)) |
 | near-positivity failure driven by strong treatment predictors | a less adaptive mechanism when the data says a less adaptive one estimates better | selection is data-dependent, and post-selection coverage has not been established |
 | the outcome regression is already good | the *empty* propensity model is a legitimate choice, and the selector will make it | that is not evidence the search discriminates. See the validation section |
 | a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: days per horizon at 100,000 rows and 100 covariates ([time-to-event outcomes](#time-to-event-outcomes)) |
@@ -104,6 +104,27 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 [collaborative TMLE](../references.md#collaborative-tmle). Implementation:
 [`estimators/ctmle.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/estimators/ctmle.py).
 
+### The search's cost
+
+The greedy search scores every remaining covariate at each step, so a branch scores
+$p'(p'+1)/2 + 1$ covariate sets over $p'$ encoded mechanism columns: a categorical covariate
+contributes one column per level. The empty set is the intercept and fits no learner. Each other
+set is cross-fitted over the $V$ outer folds on the analysis sample and over $V_{\text{inner}} + 1$
+fits in each of the $S$ selection folds, so the search fits
+$p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ treatment models. At 100,000 rows and 100
+covariates with 355 encoded columns and the defaults, that is
+$63{,}190 \times 25 = 1{,}579{,}750$ fits. `strategy="ordered"` fits $p'$ sets per branch, plus
+a logistic preorder of one fit per column and branch. `strategy="lasso"` fits no treatment learner
+in its search, and `patience=` stops a path once its risk stops falling.
+
+A fit whose search plans more than 100,000 top-level treatment-learner fits
+(`cleverly.estimators.ctmle.SEARCH_FIT_LINE`) raises a `CostWarning` before its first learner,
+whatever its learners are. The line is a count, not a time: the default greedy search passes it at
+about 90 numeric covariates, and a slow learner can take hours below it. The message states the
+count, as an upper bound under `patience=`, the sets per branch and the cheaper strategies. When the
+default library's priced time also passes its line, the fit raises one warning that states both.
+Nested fits (refits, bootstrap replicates) do not warn again.
+
 ## Variations
 
 | option | what it does |
@@ -116,10 +137,10 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 | `strategy="learners"` | each declared treatment learner in the declared order, then `treatment_learner` on every covariate. The analogue of R `build_gn_seq` with `ctmleGeneral(ctmletype = 1)` |
 | `treatment_candidates=` | the declared entries of `strategy="learners"`, least adaptive first. An entry is an unfitted learner or a `PropensityArrays(full=..., cv=...)` pair. Under `strategy="derivative"` it is the pair `(mechanism, partner)`, each an unfitted learner or a full-sample array |
 | `strategy="derivative"` | C-TMLE0: one fluctuation that adds the derivative of each arm's clever covariate. It selects nothing and takes the ordinary TMLE status. The analogue of R `ctmleGlmnet(ctmletype = 3)` and `ctmleGeneral(ctmletype = 3)`. See [C-TMLE0](#c-tmle0-the-derivative-covariate) |
-| `selection_split=` | fold labels `0` to `V - 1`, one for each row, in place of the random selection split. Valid on every selector strategy. `selection_folds=` must equal `V` |
+| `selection_split=` | fold labels `0` to `V - 1`, one for each row and every label used, in place of the random selection split. Valid on every selector strategy. `selection_folds=` must equal `V`. Labels from `1` are refused with the labels named |
 | `strategy="oat"` | the outcome-adaptive mechanism, fitted on the arm-specific outcome predictions. It has no candidate path and no parameter-specific selector |
 | `oat_design=` | the design of `strategy="oat"`. `"per_arm"` (the default) fits one binary mechanism per arm on that arm's own prediction. `"shared"` fits the one categorical mechanism of the archived `ctmle3`. See [the per-arm outcome-adaptive design](#the-per-arm-outcome-adaptive-design) |
-| `candidates=`, `ordering=` | supply the candidate sets or the preorder explicitly. A refit that adds a covariate, such as the `random_common_cause` refutation, places it after the declared ordering. Independent noise has no prior relevance, so it ranks last |
+| `candidates=`, `ordering=` | supply the candidate sets or the preorder explicitly. Every name must be a covariate of the design, named once: an unknown name, an ordering name given twice, or a candidate set declared twice (in any column order) raises `MethodConfigurationError` before any learner fits. A refit that adds a covariate, such as the `random_common_cause` refutation, places it after the declared ordering. Independent noise has no prior relevance, so it ranks last |
 | `selection_folds=` | folds for the stopping-index cross-validation. Default 5. The draw is unstratified, and it reads the row count and the seed |
 | `patience=` | stop the cross-validated scoring of the candidate path after `patience` candidates that score worse than the best so far. `None`, the default, reads the whole path. See [patience](#patience) |
 | `selection_inner_folds=` | the explicit cost control. Default 2, so a selection path uses three fits per nuisance or candidate rather than silently borrowing the outer nuisance fold count. This draw is unstratified as well |
@@ -180,9 +201,11 @@ outcome and mechanism fits, targeting, and plug-in. See the
 The canonical R `ctmle` and archived `ctmle3` implementations provide no weighted comparator.
 This fixed-weight surface claims no numerical parity with either implementation.
 
-**`CTMLE` on an `incremental=` fit is wrong by construction**, not a gap. Each candidate mechanism
+**`CTMLE` on an `incremental=` fit is refused** (`implementation_gap`,
+[F5](../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions)). Each candidate mechanism
 defines a different estimand, so the search would select between estimands rather than between
-estimators.
+estimators, and collaborative consistency fails. F5 keeps the composition until a source derives
+a collaborative score for it.
 
 ### Patience
 

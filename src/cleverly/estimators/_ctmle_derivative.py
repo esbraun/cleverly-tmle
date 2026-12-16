@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from .._typing import BoolArray, FloatArray
-from ..exceptions import CapabilityError, Refusal, RefusalReason
+from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import Fluctuation, InitialFit
 from ..fluctuation.submodel import Submodel, derivative_columns
@@ -173,7 +173,7 @@ def derivative_update(
     ------
     CapabilityError
         Under ``targeting="one_step"`` or ``target_weights=True``.
-    ValueError
+    DataError
         When an arm's derivative column is zero or repeats its clever covariate on every
         row with that treatment and an observed outcome, or when the solve does not
         converge.
@@ -190,14 +190,14 @@ def derivative_update(
         values = ratio[rows, j]
         largest = float(np.max(np.abs(values))) if values.size else 0.0
         if largest <= _ZERO_COLUMN:
-            raise ValueError(
+            raise DataError(
                 "The partner mechanism equals the mechanism after g_bounds on every row "
                 f"with treatment {level:g} and an observed outcome, so that arm's "
                 "derivative column is zero and its derivative equation is empty. Pass a "
                 "partner fitted at another penalty or by another learner."
             )
         if float(np.max(np.abs(values - values.mean()))) <= _ZERO_COLUMN * largest:
-            raise ValueError(
+            raise DataError(
                 "The partner differs from the mechanism by a constant factor on every row "
                 f"with treatment {level:g} and an observed outcome, so that arm's "
                 "derivative column repeats its clever covariate and its derivative "
@@ -214,12 +214,13 @@ def derivative_update(
             np.asarray(fluctuation.score_scale)[k:], 1e-300
         )
         worst = int(np.argmax(relative))
-        raise ValueError(
+        raise DataError(
             "The derivative fluctuation of strategy='derivative' did not converge in "
             f"{spec.max_iter} iterations. The derivative score of arm "
             f"{base.levels[worst]:g} is {relative[worst]:.3g} on the normalized scale "
-            f"against a tolerance of {spec.tol:.3g}. The fit is then not C-TMLE0. Raise "
-            "max_iter, widen g_bounds, or pass a partner further from the mechanism."
+            f"against a tolerance of {spec.tol:.3g}. The fit is then not C-TMLE0. Widen "
+            "g_bounds or pass a partner further from the mechanism; a sparse arm can stall "
+            "the derivative equation at any max_iter."
         )
     epsilon = np.asarray(fluctuation.epsilon, dtype=float).copy()
     epsilon[k:] = epsilon[k:] / scale

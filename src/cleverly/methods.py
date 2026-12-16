@@ -148,8 +148,8 @@ _SDR_NO_FLUCTUATION = Refusal(
 #: which :func:`baseline_no_fluctuation_refusal` fills in.
 _BASELINE_NO_FLUCTUATION = Refusal(
     RefusalReason.INVALID_DECLARATION,
-    "the sequential g-computation and IPW estimators fit no fluctuation, so they have no "
-    "logistic shrink, iteration limit or score tolerance.",
+    "{estimator} fits no fluctuation, so it has no logistic shrink, iteration limit or score "
+    "tolerance.",
     alternative="LTMLE takes {name}=, so pass the setting there.",
 )
 #: Why a baseline estimator refuses ``ratio_trim=``.
@@ -272,22 +272,25 @@ IPSI_POINT_REFUSAL = Refusal(
 )
 
 
-def baseline_no_fluctuation_refusal(name: str) -> Refusal:
-    """The refusal of a fluctuation setting on a sequential g-computation or IPW fit.
+def baseline_no_fluctuation_refusal(name: str, estimator: str) -> Refusal:
+    """The refusal of a fluctuation setting on a baseline fit.
 
     Parameters
     ----------
     name : str
         The engine's name for the refused setting, such as ``"alpha"``.
+    estimator : str
+        The refusing estimator's class name, such as ``"ParametricGFormula"``.
 
     Returns
     -------
     Refusal
-        An :attr:`~cleverly.exceptions.RefusalReason.INVALID_DECLARATION` record whose
-        alternative names ``name`` as the setting ``LTMLE`` takes.
+        An :attr:`~cleverly.exceptions.RefusalReason.INVALID_DECLARATION` record that names
+        ``estimator``, whose alternative names ``name`` as the setting ``LTMLE`` takes.
     """
     return replace(
         _BASELINE_NO_FLUCTUATION,
+        condition=str(_BASELINE_NO_FLUCTUATION.condition).format(estimator=estimator),
         alternative=str(_BASELINE_NO_FLUCTUATION.alternative).format(name=name),
     )
 
@@ -1185,12 +1188,13 @@ class Runtime:
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
-        drift-corrected survival TMLE fit, the continuous-time TMLE and a continuous-dose MSM
-        run before any learner. ``None`` reads the memory available when the fit starts. The
-        budget sets how a fit runs, never what it returns; see
-        :class:`~cleverly.longitudinal.LTMLE`, :class:`~cleverly.survival.ContinuousSurvivalTMLE`
-        and :class:`~cleverly.MSM`. Every other fit runs no memory
-        guard and refuses a value. The ``max_memory_bytes=`` keyword of
+        drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
+        :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
+        continuous-dose MSM run before any learner. ``None``
+        reads the memory available when the fit starts. The budget sets how a fit runs, never
+        what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
+        :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.TMLE`. Every
+        other fit runs no memory guard and refuses a value. The ``max_memory_bytes=`` keyword of
         :meth:`cleverly.IdentifiedEffect.targeting_curve` is a separate budget, for the curve.
     keep_learners : bool, default=False
         Keep each fold's fitted learner of every nuisance on the result, as
@@ -1548,7 +1552,8 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
         "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of the continuous-time TMLE "
-        "and of a continuous-dose MSM (TMLE(msm=...) with doses=). "
+        "and of the TMLE point-treatment fit of a binary or categorical treatment or of a "
+        "continuous-dose MSM. "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
         alternative="Remove it.",
@@ -2009,7 +2014,7 @@ class TMLEMethod:
                 "sampling_learner": models.sampling_learner,
                 "phase_one_learner": models.phase_one_learner,
                 "density_bins": models.density_bins,
-                # The continuous-dose MSM's guard reads it; TMLE refuses it on any other fit.
+                # The point fit's memory guard reads it; an engine without one refuses it.
                 "max_memory_bytes": runtime.max_memory_bytes,
                 "ratio": models.ratio,
                 "screen_treatment": models.screen_treatment,
@@ -3509,9 +3514,9 @@ class _BaselineMethod(TMLEMethod):
                 getattr(self.targeting, field_name), getattr(defaults, field_name)
             ):
                 raise MethodConfigurationError.from_refusal(
-                    baseline_no_fluctuation_refusal(engine_name)
+                    baseline_no_fluctuation_refusal(engine_name, _BASELINE_ENGINES[self.name])
                 )
-        _refuse_node_bounds(self, "the sequential g-computation and IPW estimators")
+        _refuse_node_bounds(self, _BASELINE_ENGINES[self.name])
         _refuse_curve_settings(self, _BASELINE_ENGINES[self.name])
         _refuse_baseline_inference(self)
         kwargs = super().estimator_kwargs(longitudinal=True)

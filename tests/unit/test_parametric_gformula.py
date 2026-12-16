@@ -2257,6 +2257,9 @@ class TestRefusals:
         with pytest.raises(CapabilityError, match=r"covariate_types=\{'L2': 'normal'\}") as raised:
             ParametricGFormula({"a": 1}, outcome_learner=NeverFit()).fit(frame, **ROLES_B)
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+        # A study refuses covariate_types= as an estimate() keyword (X182-F4), so the advice
+        # names the method object that carries it (X166).
+        assert "ParametricGFormulaMethod(covariate_types=...)" in str(raised.value)
 
     @pytest.mark.parametrize(
         ("declared", "match"),
@@ -2294,6 +2297,44 @@ class TestRefusals:
             )
         assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
+    @pytest.mark.parametrize("value", [0.0, 1.0])
+    def test_a_one_class_outcome_is_the_constant_it_holds(self, value: float) -> None:
+        """X166-F7: a binomial fit on one label has no finite estimate; the model is the label."""
+        frame = small_b()
+        frame.loc[frame["Y"].notna(), "Y"] = value
+        result = quiet_fit(ParametricGFormula({"a": 1}, random_state=0), frame)
+        assert result.psi("ey_regimen[a]") == value
+        assert result["ey_regimen[a]"].inference == "constant_node_plugin"
+
+    def test_a_hazard_node_with_no_event_withholds_the_interval_through_it(self) -> None:
+        """X166-F7 review: a node whose hazard holds no event is the constant "no event"."""
+        frame = panel_s(400, seed=3)
+        frame.loc[frame["Y3"].notna(), "Y3"] = 0.0
+        result = quiet_fit(
+            ParametricGFormula({"a": Regimen("a", (1, 1, 1))}, random_state=0),
+            frame,
+            **roles_s(1),
+        )
+        statuses = {name: estimate.inference for name, estimate in result.estimates.items()}
+        reaching = [name for name in statuses if "t=3" in name]
+        assert reaching
+        assert all(statuses[name] == "constant_node_plugin" for name in reaching)
+        assert all(
+            status == "influence_curve" for name, status in statuses.items() if name not in reaching
+        )
+
+    def test_the_outcome_learner_keeps_its_declared_family(self) -> None:
+        """X166-F3: the outcome model is the one whose family a user may choose.
+
+        ``GLM(family="gaussian")`` on a binary outcome fits a linear-probability mean model, so
+        its estimate differs from the default logistic one.
+        """
+        default = ParametricGFormula({"a": 1}, random_state=0).fit(small_b(), **ROLES_B)
+        linear = ParametricGFormula(
+            {"a": 1}, outcome_learner=GLM(family="gaussian"), random_state=0
+        ).fit(small_b(), **ROLES_B)
+        assert linear.psi("ey_regimen[a]") != pytest.approx(default.psi("ey_regimen[a]"), abs=1e-6)
+
     def test_a_learner_that_nothing_reads_is_refused(self) -> None:
         frame = panel_s(200, seed=1)
         with pytest.raises(CapabilityError, match="nothing to fit on a survival outcome"):
@@ -2323,7 +2364,10 @@ class TestRefusals:
 
     @pytest.mark.parametrize("setting", [{"alpha": 0.99}, {"max_iter": 3}, {"tol": 1e-3}])
     def test_a_fluctuation_setting_is_refused(self, setting: Any) -> None:
-        with pytest.raises(MethodConfigurationError, match="fit no fluctuation"):
+        # X166-F2: the refusal names the g-formula, not the sequential estimators.
+        with pytest.raises(
+            MethodConfigurationError, match=r"^ParametricGFormula fits no fluctuation"
+        ):
             ParametricGFormula({"a": 1}, **setting)
 
     @pytest.mark.parametrize("n_draws", [0, -1, 2.5, True])
@@ -2522,6 +2566,57 @@ ROLES_CAT: dict[str, Any] = {
 }
 
 
+class TestCurveMemory:
+    """X166-F1: the curve reads each stacked model's scores once, and never its projection."""
+
+    def _book(self, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
+        store: dict[str, Any] = {}
+        fit_models = gf.fit_models
+
+        def keeping(*args: Any, **kwargs: Any) -> Any:
+            store["book"] = fit_models(*args, **kwargs)
+            return store["book"]
+
+        monkeypatch.setattr(gf, "fit_models", keeping)
+        result = fit_with(
+            panel_r(300, seed=5),
+            [PLANS_R["static"], PLANS_R["dynamic"]],
+            ROLES_R,
+            covariate_types=TYPES_R,
+            n_draws=2,
+        )
+        return result, store["book"]
+
+    def test_the_curve_terms_are_the_projection_product(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Gaussian (its variance column included), multinomial and outcome models alike."""
+        _, book = self._book(monkeypatch)
+        rng = np.random.default_rng(0)
+        responses = set()
+        for model in book.stacked:
+            projection = book.projection(model)
+            derivatives = rng.normal(size=(projection.shape[1], 3))
+            np.testing.assert_allclose(
+                book.curve_terms(model, derivatives),
+                projection @ derivatives,
+                rtol=1e-9,
+                atol=1e-12,
+            )
+            responses.add(model.response)
+        assert {"normal", "multi"} <= responses
+
+    def test_a_fit_builds_no_projection(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The deliberate mutation: holding every projection, as before the fix, fails here."""
+
+        def refused(*_: Any, **__: Any) -> Any:
+            raise AssertionError("the fit built an (n, P) projection")
+
+        monkeypatch.setattr(gf.FittedModel, "projection", refused)
+        result, _ = self._book(monkeypatch)
+        assert np.isfinite(result.psi("ey_regimen[static]"))
+
+
 class TestCategoricalCovariate:
     def test_a_saturated_law_matches_the_nonparametric_g_formula(self) -> None:
         """A three-level covariate with a non-monotone effect: a numeric 0/1/2 column would fail."""
@@ -2690,7 +2785,9 @@ class TestSurface:
 
     def test_the_method_refuses_a_fluctuation_setting(self) -> None:
         method = cleverly.ParametricGFormulaMethod(targeting=cleverly.Targeting(max_iter=3))
-        with pytest.raises(MethodConfigurationError, match="fit no fluctuation"):
+        with pytest.raises(
+            MethodConfigurationError, match=r"^ParametricGFormula fits no fluctuation"
+        ):
             method.estimator_kwargs(longitudinal=True)
 
     def test_the_summary_names_the_estimator_and_its_simulation(self) -> None:

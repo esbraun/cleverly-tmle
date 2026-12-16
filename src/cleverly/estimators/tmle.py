@@ -379,9 +379,9 @@ from ..msm import (
     QUADRATURE_SHIFT_LIMIT,
     MSMSet,
     check_density_breaks,
+    continuous_msm_term,
     quadrature_shift,
     refuse_continuous_msm_mechanisms,
-    refuse_continuous_msm_memory,
     refuse_msm_functions,
 )
 from ..provenance import data_fingerprint
@@ -410,6 +410,7 @@ from ..utils.bounds import (
 from ..utils.frames import as_frame, is_dataframe
 from ..utils.memory import check_max_memory_bytes
 from ..utils.parallel import map_parallel, resolve_n_jobs
+from . import _memory as point_memory
 from ._arm_leverage import arm_counts, with_arm_leverage
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
@@ -1575,11 +1576,21 @@ class TMLE:
         result as ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
         ``False`` (default) keeps none. Keeping changes no reported number.
     max_memory_bytes:
-        The memory, in bytes, a continuous-dose MSM's quadrature arms may need
-        (:func:`~cleverly.msm.continuous_msm_memory`).  ``None`` (default) is the memory
-        available now.  A fit predicted above it is refused before any learner, and
-        :meth:`planned_fits` refuses it too.  Any other fit refuses a value, since it runs
-        no memory guard.
+        The memory budget, in bytes, of the point fit's memory check
+        (:mod:`cleverly.estimators._memory`).  ``None`` (default) is the memory available
+        when the fit starts.  The outer fit predicts the peak of the arrays it holds (the
+        training copies of the covariates, a whole missingness or intermediate design, the
+        kept vectors, the simultaneous band, the bootstrap replicates and refits, the worker
+        processes of ``n_jobs``, and a continuous-dose MSM's quadrature arrays) after the
+        folds are drawn, and refuses a fit predicted above the budget with
+        :class:`~cleverly.estimators._memory.PointMemoryError` before any learner.  A
+        learner's own working memory is not counted.  :meth:`planned_fits` shows the
+        prediction and never refuses.  A vector treatment, a continuous treatment (other
+        than a continuous-dose MSM with no policy), ``learned_rule=`` and a sampling design
+        refuse a value and run no check, since the model does not count their density
+        tables, density-ratio stacks or per-fold copies; so do ``CTMLE``, ``DRTMLE``,
+        ``RieszTMLE`` and ``AdaptiveIPTW``.  The binned density of a continuous treatment
+        keeps its own check, which reads the memory available now and not this budget.
 
     Notes
     -----
@@ -2620,7 +2631,17 @@ class TMLE:
 
         ``levels`` are the levels of the intermediate the call reports; :meth:`fit` reports
         both, and :meth:`_fit_levels` passes one.
+
+        The call holds the outer fit's turn for the memory check
+        (:func:`~cleverly.estimators._memory.outer_check`): the first :meth:`_fit_single` or
+        :meth:`_prepare_shared` below takes it, and every refit, replicate and later level
+        finds it taken.
         """
+        with point_memory.outer_check():
+            return self._fit_prepared_levels(prepared, levels)
+
+    def _fit_prepared_levels(self, prepared: CausalData, levels: Sequence[float]) -> TMLEResultSet:
+        """The body of :meth:`_fit_prepared`, inside the outer fit's turn to check memory."""
         if not prepared.has_intermediate:
             return TMLEResultSet({None: self._fit_single(prepared, intermediate_value=None)})
         levels = tuple(float(level) for level in levels)
@@ -2772,7 +2793,7 @@ class TMLE:
         state = self._plan_fold_state()
         self._plan_deferred(data, builder)
         if not data.has_intermediate:
-            self._plan_single(data, builder, state, None)
+            self._plan_single(data, builder, state, None, memory_note=True)
             return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         levels = tuple(float(level) for level in levels)
         estimands = self._intermediate_preflight(data, levels)
@@ -2781,11 +2802,12 @@ class TMLE:
         if not self._shares_nuisances_across_levels():
             # A variant that chooses its nuisances against a level's targeted loss refits
             # them per level (:meth:`_shares_nuisances_across_levels`).
-            for level in levels:
-                self._plan_single(data, builder, state, level)
+            for index, level in enumerate(levels):
+                self._plan_single(data, builder, state, level, memory_note=index == 0)
             return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         scaler = self._scaler(data)
         draws = self._repeat_draws(data, estimands)
+        self._plan_memory_note(data, estimands, draws, builder)
         self._plan_multipliers(data, draws, builder)
         shared = self._config(data, estimands, scaler, draws[0][0])
         for folds, seed in draws:
@@ -2809,8 +2831,14 @@ class TMLE:
         builder: PlanBuilder,
         state: str,
         intermediate_value: float | None,
+        *,
+        memory_note: bool = False,
     ) -> None:
-        """The fits of :meth:`_fit_single` at one level of the intermediate, or with none."""
+        """The fits of :meth:`_fit_single` at one level of the intermediate, or with none.
+
+        ``memory_note`` adds the memory check's prediction as a note (:meth:`_plan_memory_note`):
+        the outer fit's preview shows it, and a refit's, which runs no check, does not.
+        """
         if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
             from .two_phase import plan_design
 
@@ -2820,6 +2848,8 @@ class TMLE:
         estimands = self._single_preflight(data, intermediate_value).estimands
         self._plan_in_sample_tuners(data, builder)
         _, draws, config = self._draw_preflight(data, estimands)
+        if memory_note:
+            self._plan_memory_note(data, estimands, draws, builder)
         self._plan_multipliers(data, draws, builder)
         flags = self._plan_flags(data, config.estimands)
         for folds, seed in draws:
@@ -2841,6 +2871,30 @@ class TMLE:
             data, draws, flags, builder, config=config, level=intermediate_value
         )
         self._plan_jackknife(data, draws, flags, builder, config=config, level=intermediate_value)
+
+    def _plan_memory_note(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        draws: Sequence[tuple[Folds, int]],
+        builder: PlanBuilder,
+    ) -> None:
+        """Note the memory check's prediction on the preview; a preview never refuses.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+        draws : sequence of (Folds, int)
+            The realized outer draws.
+        builder : PlanBuilder
+            The preview being built.
+        """
+        prediction = self._point_memory_prediction(data, estimands, draws)
+        if prediction is not None:
+            builder.note(point_memory.preview_note(prediction))
 
     def _fits_no_learner(self, data: CausalData, estimands: Sequence[str]) -> bool:
         """Whether this fit reads the observed law alone and its nuisances skip every learner.
@@ -3597,8 +3651,11 @@ class TMLE:
         is shared across both.
         """
         scaler = self._scaler(data)
+        realized = self._repeat_draws(data, estimands)
+        if point_memory.take_outer_check():
+            self._check_point_memory(data, estimands, realized, levels=len(levels))
         draws = []
-        for folds, seed in self._repeat_draws(data, estimands):
+        for folds, seed in realized:
             with keeping_draw(folds, self) as kept:
                 nuisance = self._fit_nuisances(
                     data, folds, scaler, levels[0], tuple(levels[1:]), seed=seed
@@ -4533,6 +4590,8 @@ class TMLE:
         estimates, which is what a band needs. A repeated fit that reports one estimate
         builds no band, so it is allowed.
         """
+        # Taken first, so a sampling design's passes and every nested fit find it taken.
+        check_memory = point_memory.take_outer_check()
         preflight = self._single_preflight(data, intermediate_value)
         if not self._design_pass and (data.two_phase is not None or data.case_control is not None):
             # The sampling designs run their passes through this method on a flagged copy
@@ -4560,6 +4619,9 @@ class TMLE:
             config = self._config(data, estimands, scaler, fold_draws[0])
         else:
             scaler, draws, config = self._draw_preflight(data, estimands)
+            if check_memory:
+                # The last step before the first learner, after every refusal and the draw.
+                self._check_point_memory(data, estimands, draws)
             fold_draws = [folds for folds, _ in draws]
             draw_seeds = [seed for _, seed in draws]
             nuisances = []
@@ -5319,6 +5381,209 @@ class TMLE:
         config = self._config(data, estimands, scaler, draws[0][0])
         return scaler, draws, config
 
+    #: Whether this class runs the point-treatment memory check (X136 B3,
+    #: :mod:`cleverly.estimators._memory`).  A subclass that allocates whole designs the model
+    #: does not count sets it ``False``; it then refuses ``max_memory_bytes`` and runs no check.
+    _point_memory_guard: ClassVar[bool] = True
+
+    def _point_memory_scope(self, data: CausalData) -> str | None:
+        """The fit the memory check does not cover, as a refusal names it, or ``None``.
+
+        The model of :mod:`cleverly.estimators._memory` counts the training gathers, the held
+        mechanism designs, the kept vectors, the band, the replicates and the refits of a
+        scalar treatment.  A vector treatment builds every counterfactual design whole, a
+        continuous treatment fits a density table or a stacked density-ratio classifier, a
+        learned rule copies the data per fold, and a sampling design fits through passes of
+        its own, so none of them is checked, and an explicit budget is refused.  A
+        continuous-dose MSM with no policy (:meth:`_continuous_msm_only`) stays checked: its
+        quadrature arrays dominate, and the model counts them.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+
+        Returns
+        -------
+        str or None
+            The subject of :func:`~cleverly.methods.memory_budget_refusal`, or ``None`` when
+            the check covers the fit.
+        """
+        if not self._point_memory_guard:
+            return type(self).__name__
+        if data.is_vector_treatment:
+            return "A TMLE fit of a vector treatment"
+        if data.is_continuous_treatment and not self._continuous_msm_only():
+            # The conditional density's hazard table and the classifier density ratio's
+            # stacked training copies dominate such a fit and are not modelled.  A tuned-cap
+            # policy, whose tuner fits during the preflight, exists only here and on a vector.
+            return (
+                "A TMLE fit of a continuous treatment (its density table and density-ratio "
+                "stacks are not modelled)"
+            )
+        if self.learned_rule is not None:
+            return "A TMLE fit with learned_rule="
+        if data.two_phase is not None or data.case_control is not None:
+            return "A TMLE fit under a two-phase or case-control sampling design"
+        return None
+
+    def _continuous_msm_only(self) -> bool:
+        """Whether this fit targets a continuous-dose MSM and no policy or regime.
+
+        The one continuous-treatment fit the memory check covers: its quadrature arrays are
+        counted (:func:`~cleverly.msm.continuous_msm_term`), as before the check existed.
+        """
+        return bool(
+            self.msm is not None
+            and self.msm.doses
+            and not self.policies
+            and not self.incremental
+            and not self.interventions
+        )
+
+    def _point_memory_prediction(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        draws: Sequence[tuple[Folds, int]],
+        levels: int = 1,
+    ) -> point_memory.PointPrediction | None:
+        """The memory model's prediction for this fit, or ``None`` where it does not apply.
+
+        Reads the configuration, ``data`` and the realized folds only, and draws no random
+        number.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+        draws : sequence of (Folds, int)
+            The realized outer draws.
+        levels : int
+            The intermediate levels whose results the fit keeps: every level of a
+            controlled direct effect on the shared-nuisance path, else 1.
+
+        Returns
+        -------
+        PointPrediction or None
+            ``None`` outside :meth:`_point_memory_scope`.
+        """
+        if self._point_memory_scope(data) is not None or not draws:
+            return None
+        folds = draws[0][0]
+        n_folds = 1 if folds.is_single else int(folds.n_folds)
+        arms = int(data.n_arms) if data.has_arms else 1
+        treatment_columns = int(
+            data.treatment_block(np.take(data.treatment, [0]).astype(float)).shape[1]
+        )
+        # The mechanism's width read from its names: ``mechanism_covariates`` copies a subset.
+        width = max(
+            int(data.n_covariates) + treatment_columns + int(data.has_intermediate),
+            len(data.mechanism_covariate_names) or 1,
+        )
+        policies = len(self.policies) + len(self.incremental)
+        designs = arms + len(self.interventions) + policies + int(self.natural_course is not None)
+        keys = 1 + designs + arms + policies
+        if data.has_missing_outcome or data.has_missing_treatment:
+            keys += 1 + arms
+        if data.has_intermediate:
+            keys += 2 * arms * (1 + designs)
+        strata = int(data.n_strata) + 1 if data.has_strata else 1
+        estimates = max(1, len(estimands)) * strata * max(1, int(levels))
+        jobs = max(1, int(effective_n_jobs(resolve_n_jobs(self.n_jobs))))
+        bootstrap = int(self.n_bootstrap or 0)
+        msm = 0
+        if self.msm is not None and self.msm.doses and data.is_continuous_treatment:
+            msm = continuous_msm_term(
+                self.msm,
+                data,
+                self.density_bins,
+                fold=bool(self.cross_fit) and self.targeting_scheme == "fold",
+            )
+        jackknife = 0
+        if self.cluster_variance == "jackknife" and data.cluster is not None:
+            weights = data.weights if data.is_weighted else None
+            jackknife = int(positive_mass_clusters(data.cluster, weights).size)
+        refits = 0
+        if data.replicates is not None and self.replicate_variance == "refit":
+            refits = int(data.replicates.n_replicates)
+        band = (
+            self.simultaneous is not False
+            and estimates > 1
+            and not (
+                self.simultaneous is None and len(draws) > 1 and self.effect_modification is None
+            )
+        )
+        counts = point_memory.PointCounts(
+            n=int(data.n),
+            width=width,
+            folds=n_folds,
+            keys=keys,
+            estimates=estimates,
+            repeats=len(draws),
+            # A missing treatment's own mechanism reads the covariates alone, so it holds no
+            # ``[A | W]`` design (traced: the margined prediction of an in-sample fit is 1.28
+            # times its peak).
+            held=bool(data.has_missing_outcome or data.has_intermediate),
+            jobs=jobs,
+            processes=point_memory.process_backend(),
+            clustered=data.cluster is not None,
+            bootstrap=bootstrap,
+            jackknife=jackknife,
+            refits=refits,
+            band=band,
+            n_multiplier=int(self.n_multiplier),
+            msm=msm,
+            msm_copies=(len(draws) + (min(jobs, bootstrap) if bootstrap else 0)) if msm else 0,
+            warm=point_memory.warm_workers(),
+        )
+        return point_memory.predict(counts)
+
+    def _check_point_memory(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        draws: Sequence[tuple[Folds, int]],
+        levels: int = 1,
+    ) -> None:
+        """Refuse the fit before its first learner when its predicted peak exceeds the budget.
+
+        The budget is ``max_memory_bytes``, or the memory available now when that is
+        ``None``; where the platform reports none, nothing is checked.  Only the outer fit
+        calls it (:func:`~cleverly.estimators._memory.take_outer_check`), after every
+        configuration refusal and the fold draw, so a refit, a bootstrap replicate and a
+        jackknife refit never meet it, and it stays out of
+        :meth:`_preflight_fit_configuration`, which the replay slot reads.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+        draws : sequence of (Folds, int)
+            The realized outer draws.
+        levels : int
+            The intermediate levels whose results the fit keeps (see
+            :meth:`_point_memory_prediction`).
+
+        Raises
+        ------
+        PointMemoryError
+            When the prediction exceeds the budget.
+        """
+        from ..utils import memory
+
+        prediction = self._point_memory_prediction(data, estimands, draws, levels)
+        if prediction is None:
+            return
+        explicit = self.max_memory_bytes is not None
+        budget = self.max_memory_bytes if explicit else memory.available_memory()
+        if budget is not None and prediction.predicted > budget:
+            raise point_memory.refusal(prediction, int(budget), explicit=explicit)
+
     def _missing_data_route(self, data: CausalData, estimands: tuple[str, ...]) -> str:
         """The construction this fit records under ``extra["missing_data"]``.
 
@@ -5510,30 +5775,15 @@ class TMLE:
                 raise CapabilityError.from_refusal(refusal)
         if self.msm is not None:
             refuse_continuous_msm_mechanisms(data, subject="An MSM (msm=)", missingness="delta=")
-        continuous_msm = self.msm is not None and self.msm.doses and data.is_continuous_treatment
-        if self.max_memory_bytes is not None and not continuous_msm:
-            from ..methods import memory_budget_refusal
+        if self.max_memory_bytes is not None:
+            # The memory check itself runs at the outer fit, after the fold draw
+            # (:meth:`_check_point_memory`); a budget it would never read is refused here, so
+            # a refit and the replay slot refuse it too.
+            unguarded = self._point_memory_scope(data)
+            if unguarded is not None:
+                from ..methods import memory_budget_refusal
 
-            raise MethodConfigurationError.from_refusal(
-                memory_budget_refusal("A point-treatment fit without a continuous-dose MSM")
-            )
-        if continuous_msm:
-            assert self.msm is not None
-            n_bootstrap = int(self.n_bootstrap or 0)
-            refuse_continuous_msm_memory(
-                self.msm,
-                data,
-                self.density_bins,
-                budget=self.max_memory_bytes,
-                draws=int(self.repeats),
-                concurrent_replicates=(
-                    min(effective_n_jobs(resolve_n_jobs(self.n_jobs)), n_bootstrap)
-                    if n_bootstrap
-                    else 0
-                ),
-                fold=bool(self.cross_fit) and self.targeting_scheme == "fold",
-            )
-        # After the memory guard, which reads the rule's size without building its arms.
+                raise MethodConfigurationError.from_refusal(memory_budget_refusal(unguarded))
         check_stratified_targets(
             data,
             incremental=bool(self.incremental),

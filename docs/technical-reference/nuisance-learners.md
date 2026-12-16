@@ -443,12 +443,26 @@ and rejected the valid pipeline on 41, 38 of them with $\rho < 1$. A rung below 
 scatter less than the SE predicts: the SE may be long, or the variance may not shrink as $1/m$.
 It is not the short-SE direction, which is $\rho > 1$.
 
+Before the first check, every refitting check is priced from the refit preview of the estimator
+it refits, the preview each engine defines beside its `refit`:
+the overfit gap's estimator in the other mode once, drift's at its upper bound of
+$2 \times 40$ draws (plus one for an unseeded fit) on full rows, each swap set at the swaps' first
+seed three times, and the opt-in checks from `planned_refits`. Only the default library's members
+carry a price ([the default library](#the-default-library)); a user learner is counted, not priced.
+The plan, the report's `cost` and `assess()` state the default-library candidate fits against one
+fit's learner fits, and their time where priced. When the whole request's default-library fits
+take over one hour at best on the fit's cores, `learners()` raises one `CostWarning` before any
+check (`tests/unit/test_learner_check_cost.py`).
+
+A check whose flag rule fires sets `flagged` to `True`; otherwise `flagged` is `None`, never
+`False`, because no check can show that a learner is adequate (`tests/unit/test_learner_check_flags.py`).
+
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
 | `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold, and the [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) of each treatment, response and intermediate score: a binned moment of $D/s - 1$ on groups of the score, a Wald statistic with its null variance referred to redraws of the level's indicator from the score (the chi-square reference on a clustered fit or above the redraw cap; above the cap its member-level rate at 0.0125 was 0.0128 on a heavy-tailed law at $n = 10^5$ in the pilot) | one Bonferroni family over the slopes and the inverse-weight members: a slope interval that lies above 0 and excludes 1, or lies wholly below 0; an inverse-weight p-value below $0.05/K$ | a calibrated learner that is the wrong function of the covariates, or too slow; opposite miscalibrations in two folds |
 | `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
 | `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | none; a reading: $\Delta(1/2)$ and $\Delta(1/4)$ with their 95% intervals, and the extrapolation | a learner that converges to the wrong function |
-| `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
+| `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds. The default sets: the default library and a main-terms GLM (point and mediation fits; a penalized logistic treatment model on the classifier policy-ratio route); main-terms Cox hazards and a GLM propensity on a continuous-time survival fit | none; descriptive | which learner is right; on a continuous-time survival fit, dependence on a flexible hazard learner, since the library has none |
 | `density` | on a dose fit, the global and local coverage tests of the out-of-fold dose density (Zhao et al. 2021, Alg. 3 and Alg. 1) | the global Monte Carlo p-value at most 0.05, Bonferroni over the factors of a vector dose | a miscalibration the basis does not span, such as an interaction; [the dose checks](validation-methods.md#refutation-operations) |
 | `ratio_balance` | on a dose fit, the balance identity $E[r(A, W) h(A, W)] = E[h(d(A, W), W)]$ of each policy component over bounded functions $h$ | a moment beyond the Bonferroni-$t$ critical value | a ratio wrong only along functions outside the set |
 | `history` | on a longitudinal fit, and on the estimated binary mechanisms of point, mediation, continuous-time survival and augmented-trial fits, the residual of each estimated binary or categorical mechanism projected on a fixed basis of its history window, $S = n^{-1} \sum_k \lVert Q^\top e_k \rVert^2$, against labels redrawn from the fitted mechanism held fixed | the Monte Carlo p-value at most $0.05/k$ over the $k$ node models, with $M + 1 = \max(200, \lceil 20k/0.05 \rceil)$ redraws and a sequential stop at 20 strict exceedances | a miscalibration the basis does not span, such as an interaction; a cross-fitted parametric mechanism in the directions its model spans; [longitudinal learner checks](validation-methods.md#refutation-operations) and [the remaining families](validation-methods.md#refutation-operations) |
@@ -493,7 +507,7 @@ valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 s
 license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
 `flagged` is `None`.
 
-On a continuous-time survival fit, which `learners()` refuses, the analyst checks the hazard and
+On a continuous-time survival fit, besides `learners()`, the analyst checks the hazard and
 censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
 of the all-cause survival curve and of the censoring curve the fit used, out of fold on a
 cross-fitted fit, with a Wald test of the bin masses
@@ -504,7 +518,13 @@ cross-fitted fits inside the scope it measured; any other reading prints its p-v
 `passed=None`. A rejection says the fitted curves are miscalibrated; a non-rejection does not
 certify a learner, because the test is global over the covariates and blind to heavy early
 censoring. `risk_calibration` sets the predicted risk at each target time beside an IPCW observed
-risk, descriptively.
+risk, descriptively. Because the global test passes a curve equal to the law given fewer
+covariates, the analyst can also run `survival.diagnostics.local_calibration(result)`, which
+tests the same bin masses given the arm and the baseline covariates with a sample-split regression
+and shows where a miss lies
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). Its
+registered [study](method-evidence/survival-calibration-local.md) licenses its verdict with the
+default regressor inside its scope, and its non-rejection certifies no learner either.
 
 ## What the checks do not establish
 
@@ -530,8 +550,9 @@ estimator itself (the binned density and its bins, the classifier ratio, a joint
 paragraphs below state each one.
 
 The censored PIT of a continuous-time fit tests calibration only: an omitted interaction between
-covariates can leave the curves close to the law given fewer covariates, which it passes, and
-calibration is necessary, not sufficient, for the rate below.
+covariates can leave the curves close to the law given fewer covariates, which it passes. The local
+test can see such a miss only where its regressor learns it from half the rows, and calibration is
+necessary, not sufficient, for the rate below.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.

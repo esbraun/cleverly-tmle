@@ -125,7 +125,7 @@ the modules of the `once` tier.
 
 | tier | what it checks | where it runs |
 | --- | --- | --- |
-| `every` | the library's behavior, which can differ between Python versions | 3.11 and 3.13 on a pull request, and 3.12 as well on every push to `main` |
+| `every` | the library's behavior, which can differ between Python versions | 3.11 in every profile; the `full` profile adds 3.12, and 3.13 with the newest releases |
 | `once` | committed study artifacts and their recomputed verdicts, study declarations, documents | 3.13, the default interpreter, with the locked versions |
 
 A new module that imports study code (`tests.studies` or `tests.canonical`) must join a list in
@@ -140,7 +140,7 @@ unit allowed past the cap only with an owner, and that unit fails when it passes
 recorded seconds. Remove the entry once the unit is under the cap.
 
 Each shard uploads the seconds of its units as a `timings-*` artifact. To rebalance the shards,
-download the artifacts of a main run and merge them into the committed table:
+download the artifacts of a `full` run on `main` and merge them into the committed table:
 
 ```text
 python -m tests.ci_timings merge <artifact directories> --python 3.13
@@ -149,6 +149,51 @@ python -m tests.ci_timings merge <artifact directories> --python 3.13
 A stale table only unbalances the shards. The assignment depends on the tests each shard
 collects, and the `tests` check fails when two shards of one row collected different tests, so no
 test is dropped or run twice.
+
+## CI profiles and the runner budget
+
+Every repository of the account shares one pool of about 20 hosted runners, and a run of every CI
+job takes about 1,000 runner-minutes. On 2026-12-15, eleven open pull requests queued about 300
+jobs, and the run on `main` waited hours for a runner. So `.github/workflows/ci.yml` picks one of
+three profiles, and a pull request no longer runs every interpreter.
+
+| profile | when it runs | what it adds or leaves out | runner-minutes |
+| --- | --- | --- | --- |
+| `pr` | each push to a pull request that is not a draft | the `every` tier on 3.11 only; the property differential only when the change touches its summary path | about 440, and about 400 more when the differential runs |
+| `push` | each push to `main` | the `pr` jobs on the merged commit, without the property differential | about 440 |
+| `full` | every four hours on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
+
+The `push` run catches two merges that each passed alone and fail together. The scheduled `full`
+run skips a commit that already had one. GitHub may drop a scheduled run when its runners are
+busy, so a push to `main` also starts a `full` run when none has started there in four hours.
+The latest commit on `main` gets a full run within about four hours of the last merge. When a `push` or `full` run on `main` fails, the `report-main` job
+opens an issue titled `Red main: ci push run` or `Red main: ci full run`, or comments on the open
+one, and the next green run of that profile closes it. Red `main` is a bug: fix it before feature
+or study work.
+
+Some failures now show only after a merge: a difference between interpreters, a new release of a
+dependency, and a property verdict moved by a library module outside the differential's scope.
+Run the `full` profile before the merge when your change is likely to cause one. That covers a
+change to `requires-python`, a dependency floor or `uv.lock`, the packaging, and a change to
+library code that study summaries call. Add the `full-ci` label to the pull request
+(`.github/workflows/full-ci-label.yml` starts the run), or start it yourself:
+
+```text
+gh workflow run ci.yml --ref <branch> -f profile=full
+```
+
+A release needs a green `full` run on the commit it tags.
+
+The pool is shared, so a run costs every other open pull request time. Keep CI for the merge
+signal:
+
+- Run the targeted tests locally before you push, and push fixes together rather than one at a
+  time. Each push to a pull request starts a new run and cancels the old one.
+- Open a pull request when the change is ready to merge. Mark one as a draft while you still
+  expect to push to it: a draft runs no tests, and marking it ready starts its run.
+- Do not merge `main` into an open pull request unless GitHub shows a conflict or a failing check
+  needs it. The merge restarts the run.
+- When a run fails on a flaky runner, re-run the failed jobs rather than the whole run.
 
 ## Memory in the fast suite
 

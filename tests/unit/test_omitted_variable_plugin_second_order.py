@@ -4,7 +4,9 @@ r"""The second-order correction of the plug-in :math:`\nu^2` (X26 plan, section 
 :math:`\hat\nu^2 = E_n[w\hat\alpha^2]`.  The engine has no correction of the variance
 estimate.  The witnesses here are deterministic.
 
-* W10 compares each closed form of the engine with a central difference of the rows.
+* W10 compares each closed form of the dense engine with a central difference of the rows.
+  The dense engine is the frozen copy in ``tests/unit/_plugin_stack_frozen``, which
+  ``tests/unit/test_plugin_stack_engine.py`` compares with the shipped block engine.
 * W11 compares the root bias of a saturated logistic model with the Cox and Snell value per
   cell (Firth 1993, Section 2), and the bias of a misspecified model on a random design with an
   exact multinomial enumeration.
@@ -25,6 +27,7 @@ is the smallest deviation measured under that mutation, rounded down.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import functools
 import warnings
 from collections.abc import Callable, Iterator
@@ -42,8 +45,10 @@ from sklearn.preprocessing import PolynomialFeatures
 import cleverly.sensitivity._mechanism_stack as ms
 import cleverly.sensitivity._second_order as so
 import cleverly.sensitivity.omitted_variable as ov
+import tests.unit._plugin_stack_frozen._second_order as frozen
 from cleverly.estimators import TMLE
 from cleverly.exceptions import PositivityWarning
+from cleverly.learners._sklearn_logistic import logistic_regression
 from cleverly.sensitivity._second_order import PluginStack, StackFold, representer_derivatives
 
 #: The tolerance of a Richardson limit against :math:`n\hat B`, relative to :math:`n\hat B`.
@@ -404,11 +409,19 @@ def random_design_stack(n: float) -> PluginStack:
 
 
 def _random_stack(
-    k: int, group: str, folds: int, *, cluster: bool = False, seed: int = 7
-) -> PluginStack:
+    k: int,
+    group: str,
+    folds: int,
+    *,
+    cluster: bool = False,
+    seed: int = 7,
+    engine: Any = frozen.PluginStack,
+) -> Any:
     """A small random sample with weights, a ridge and ``folds`` folds, at random coefficients.
 
-    The coefficients are not a root, which the closed forms do not need.
+    The coefficients are not a root, which the closed forms do not need.  ``engine`` is the
+    frozen dense engine, whose rows, products and information W10 differentiates, or the
+    shipped :class:`PluginStack`.
     """
     rng = np.random.default_rng(seed)
     n = 36
@@ -429,7 +442,7 @@ def _random_stack(
     arms[:k] = np.arange(k)
     versus = None if group == "ey" else 0
     conditioning = {"att": k - 1, "atc": 0}.get(group)
-    return PluginStack(
+    return engine(
         stack_folds,
         arms,
         k,
@@ -452,11 +465,11 @@ def _w10_id(case: tuple[int, str, int]) -> str:
 
 
 class TestTheClosedForms:
-    """W10: each closed form of the engine against a central difference of the rows."""
+    """W10: each closed form of the frozen dense engine against a central difference."""
 
     STEP = 1e-6
 
-    def point(self, stack: PluginStack) -> np.ndarray:
+    def point(self, stack: Any) -> np.ndarray:
         rng = np.random.default_rng(1)
         eta = stack.root + 0.01 * rng.normal(size=stack.root.size)
         return np.asarray(eta)
@@ -651,8 +664,10 @@ def _parts(design: Design) -> dict[str, float]:
             bracket_theta = np.zeros_like(first)
             bracket_theta[layout.thetas] = (first + 0.5 * curvature + penalty)[layout.thetas]
             captured["D beta"] = float((q @ bracket_theta)[layout.nu])
-            captured["tr(GV)/2"] = float(q[layout.nu, layout.nu] * 0.5 * curvature[layout.nu])
-            captured["c"] = float(q[layout.nu, layout.nu] * first[layout.nu])
+            # q is the block operator of Q: its (nu, nu) entry is read through q @ e_nu.
+            q_nu = float((q @ np.eye(layout.size)[layout.nu])[layout.nu])
+            captured["tr(GV)/2"] = float(q_nu * 0.5 * curvature[layout.nu])
+            captured["c"] = float(q_nu * first[layout.nu])
         return original(q, first, curvature, penalty, layout)
 
     with pytest.MonkeyPatch.context() as patch:
@@ -726,7 +741,7 @@ def wiring_fit(cross_fit: bool, *, seed: int = 3, n: int = 1000) -> Any:
     return (
         TMLE(
             outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            treatment_learner=logistic_regression(C=np.inf, max_iter=2000),
             cross_fit=cross_fit,
             n_folds=5,
             q_bounds=(-20.0, 20.0),
@@ -751,7 +766,7 @@ def _cell_fit(m: int, g1: tuple[float, float], bounds: tuple[float, float]) -> A
     return (
         TMLE(
             outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            treatment_learner=logistic_regression(C=np.inf, max_iter=2000),
             cross_fit=False,
             estimands=("ate",),
             simultaneous=False,
@@ -896,10 +911,13 @@ def _drop_covariance(q: Any, first: Any, curvature: Any, penalty: Any, layout: A
 
 
 def _model_based(q: Any, meat: Any, layout: Any) -> Any:
-    """M16: the model-based ``V_theta theta = Q_theta theta``, right only without weights."""
-    v = q @ meat @ q.T
-    v[layout.thetas, layout.thetas] = q[layout.thetas, layout.thetas]
-    return v
+    """M16: the model-based ``V_theta theta = Q_theta theta``, right only without weights.
+
+    The engine's ``_sandwich`` returns a fold's ``V_kk`` as ``W diag(scale) W'`` with
+    ``W W' = Q_kk``, so the model-based block has a unit scale.
+    """
+    variance = ORIGINAL_SANDWICH(q, meat, layout)
+    return dataclasses.replace(variance, scale=np.ones_like(variance.scale))
 
 
 def _flip_root_curvature(q: Any, first: Any, curvature: Any, penalty: Any, layout: Any) -> Any:
@@ -908,6 +926,9 @@ def _flip_root_curvature(q: Any, first: Any, curvature: Any, penalty: Any, layou
     curvature[layout.thetas] *= -1.0
     return q @ (first + 0.5 * curvature + penalty)
 
+
+#: The engine's own ``_sandwich``, which M16 wraps.
+ORIGINAL_SANDWICH = so._sandwich
 
 MUTATIONS: dict[str, tuple[str, Any]] = {
     "M13-drop-root-bias": ("_assemble", _drop_theta_bracket),
@@ -925,7 +946,9 @@ TEETH: dict[str, tuple[str, float]] = {
     "M13-drop-root-bias": ("W12a-in-sample", 0.3),  # measured 0.326
     "M14-drop-trace": ("W12a-in-sample", 2.0),  # measured 2.674
     "M15-drop-covariance": ("W12a-in-sample", 1.9),  # measured 2.000
-    "M16-model-based-variance": ("W12b-weighted-in-sample", 0.5),  # measured 0.541
+    # measured 0.600 on the exact trace; 0.541 on the eigen route, whose cutoff dropped the
+    # negative directions of the mutated sandwich (X143 part 4)
+    "M16-model-based-variance": ("W12b-weighted-in-sample", 0.5),
     "M17-flip-root-curvature": ("W12a-in-sample", 0.6),  # measured 0.652
     "M18-score-on-every-row": ("W12a-cross-fitted", 0.7),  # measured 0.733
     "M19-fixed-share": ("W12c-att-share", 0.3),  # measured 0.326

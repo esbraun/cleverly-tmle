@@ -246,7 +246,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
         "overfit_gap",
         "swaps",
     ]
-    assert learner_checks["calibration"].flagged is False
+    assert learner_checks["calibration"].flagged is None
     gap = learner_checks["overfit_gap"].values
     assert round(abs(gap["gap_se"]), 2) == 0.06
     assert round(1.0 - gap["outcome_risk_ratio"], 2) == 0.18

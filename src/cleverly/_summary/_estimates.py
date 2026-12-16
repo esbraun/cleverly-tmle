@@ -153,7 +153,14 @@ def plain_support_reason(reason: str) -> str:
         options = re.fullmatch(r"options \(([^)]*)\)", axis)
         if options is not None:
             # Keep the differing settings by name, so the reader can find the keyword to change.
-            return f"{vocabulary.SUPPORT_AXES['options']} ({options[1]})"
+            # A setting of the data, such as the cluster sizes, reads in words of its own.
+            names = [name.strip() for name in options[1].split(" and ") if name.strip()]
+            plain = vocabulary.SUPPORT_OPTIONS
+            data = [plain[name] for name in names if name in plain]
+            rest = [name for name in names if name not in plain]
+            if rest:
+                data.append(f"{vocabulary.SUPPORT_AXES['options']} ({' and '.join(rest)})")
+            return " and ".join(data)
         missing = re.fullmatch(r"missing \(([^)]*)\)", axis)
         if missing is not None:
             structures = [

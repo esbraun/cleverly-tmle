@@ -136,12 +136,13 @@ the iterative fluctuation, at the same peak memory.
 
 The fit holds an `(n, K)` array per arm quantity and an `(n, K, p)` design at the `K` nodes of
 both rules. The result keeps them, so a saved result grows with `K` too: on a simulated fit at
-n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. A
-guard refuses, before any learner and in
-`planned_fits`, a fit whose predicted footprint
-(`cleverly.msm.continuous_msm_memory`, times the `repeats` draws the fit keeps and the bootstrap
-replicates that `n_jobs` runs at once) exceeds `max_memory_bytes`, or the memory available when
-the fit starts if it is `None`.
+n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. The
+point fit's [memory guard](point-treatment-tmle.md#memory) adds this footprint
+(`cleverly.msm.continuous_msm_term`, times the `repeats` draws the fit keeps and the bootstrap
+replicates that `n_jobs` runs at once) to the margined arrays of its nuisance fits, without the
+margin since the footprint is a bound already, and refuses before any
+learner a fit whose sum exceeds `max_memory_bytes`, or the memory available when the fit starts if
+it is `None`. `planned_fits` states the prediction and does not refuse.
 
 The ceiling therefore depends on the machine. On the stratified
 L2 law ($p = 2$, three strata, about 1,070 doses in the two rules) one draw is predicted at about

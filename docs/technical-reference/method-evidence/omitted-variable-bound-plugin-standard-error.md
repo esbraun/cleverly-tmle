@@ -32,6 +32,22 @@ package value. The exact-law witnesses in `tests/unit/test_omitted_variable_plug
 check it. The subtraction of $\hat B$ leaves the curve unchanged, so the variance is the plain
 influence variance.
 
+**The row-block computation.** The package now computes $\hat B$ and the curve from closed forms in
+blocks of rows (`cleverly.sensitivity._second_order`), not from the dense stacked Jacobian the
+study ran. The two agree within 1e-10 relative where every fold's information matrix has a
+condition number $\kappa$ of at most 1e4. The replay witness `tests/diagnostics/x143_plugin_replay`
+refits replicates 0 to 49 of each scenario, 400 of the study's 80,000 fits, on both computations.
+Their largest $\kappa$ is 4.7 and their largest deviation 3.7e-13, and no fit refuses on either
+path, so the witness does not exercise the refusal texts. The correction of the known mechanism's
+ATE is analytically zero and reads near 1e-18 on both paths, so it is compared as a rounding zero:
+both must lie below $16\epsilon\,\hat\nu^2$.
+
+Above $\kappa = 10^4$ the two computations differ by the dense one's rounding error, about
+$c\,\epsilon\,\kappa$ with $c$ measured at most 9.8. That is at most about 2e-5
+near $\kappa = 10^{10}$, above which both refuse `singular`. The row-block value is the accurate one:
+`tests/unit/test_plugin_stack_scale.py` checks that a rescaled covariate leaves it unchanged within
+1e-10 at $\kappa$ near $10^9$. The study was therefore not regenerated.
+
 The study measures the square root of the influence variance of the combined curve of the
 estimate and the bound's bias term. It compares this with the standard error recovered from the
 reported limit after removing any arm leverage correction. The study therefore measures the
@@ -587,7 +603,7 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | The row publishes under the reporting policy, not gated | The fast tier recomputes each verdict and does not fail on a red one |
 | The corrected $\nu^2$ is not judged | At $n = 1000$ its standard error over-reads the sampling spread. The [reading](#the-corrected-nu2-reading) states the size. The bound intervals read near 1.0 to 1.04 in the diagnostic |
-| $\hat B$ is a package value | The study rebuilds the curve and the bias curve of each bound. The exact-law witnesses in `tests/unit/test_omitted_variable_plugin_second_order.py` check $\hat B$ |
+| $\hat B$ is a package value | The study rebuilds the curve and the bias curve of each bound. The exact-law witnesses in `tests/unit/test_omitted_variable_plugin_second_order.py` check $\hat B$. The package now computes it in row blocks, which match the study's dense values within 1e-10 for fold condition numbers up to 1e4. Above that the dense values carry a rounding error of up to about 2e-5, and the row-block value is the accurate one |
 | Refusals are failed replicates | A refusal fails the cells of one parameter. A cell that loses more than 1 percent of its replicates ends with the verdict `bound exceeded`. No cell did: the largest loss is 32 of 10,000 replicates |
 | One cell reads conservative and one reads refusal-limited | The lower bounds of the ATE and the ATT of arm 2 against arm 0 on `multinomial_logistic_crossfit` have SE ratios of 1.05, and their 99% intervals end at 1.07. The ATT cell is red only through the worst-case fill of 32 lost replicates. A user of the cross-fitted three-arm limits at $n = 1000$ should expect a reported standard error up to 7 percent above the sampling spread. At $n = 4000$ the rerun reads SE ratios of 0.998 and 1.002, so the excess contracts |
 | Three scenarios declare wide truncation bounds | `multinomial_logistic`, `multinomial_logistic_crossfit` and `binary_unbalanced` declare `g_bounds=(0.005, 0.995)`. The automatic bounds refuse 27 to 52 percent of draws on those laws. The study does not test an active clip. The exact-law witness covers it |
