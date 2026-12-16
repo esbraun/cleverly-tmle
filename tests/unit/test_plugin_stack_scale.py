@@ -49,6 +49,7 @@ import tests.unit._plugin_stack_frozen._mechanism_stack as frozen
 import tests.unit.test_omitted_variable_plugin_refusals as refusals
 import tests.unit.test_omitted_variable_plugin_second_order as w
 from cleverly.estimators import TMLE
+from cleverly.learners._sklearn_logistic import logistic_regression
 
 #: The tolerance of every value of the shipped path against the frozen one, inside the
 #: contract's domain: relative to the value, and for a curve relative to its largest entry.
@@ -166,7 +167,7 @@ def clustered_fit() -> Any:
     return (
         TMLE(
             outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            treatment_learner=logistic_regression(C=np.inf, max_iter=2000),
             cross_fit=True,
             n_folds=5,
             q_bounds=(-20.0, 20.0),
@@ -188,7 +189,7 @@ def deficient_fit() -> Any:
     return (
         TMLE(
             outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(C=np.inf, max_iter=2000),
+            treatment_learner=logistic_regression(C=np.inf, max_iter=2000),
             cross_fit=True,
             n_folds=5,
             q_bounds=(-20.0, 20.0),
@@ -234,7 +235,7 @@ def separated_fit() -> Any:
         {"Y": 0.5 * arm + 0.3 * z + 0.5 * rng.normal(size=n), "A": arm, "X": 1000.0 * x, "Z": z}
     )
     return refusals.fit_binary(
-        LogisticRegression(C=1e12, max_iter=10000, tol=1e-14), frame, g_bounds=(0.01, 0.99)
+        logistic_regression(C=1e12, max_iter=10000, tol=1e-14), frame, g_bounds=(0.01, 0.99)
     )
 
 
@@ -243,7 +244,7 @@ def scaled_fit(s: float, cross_fit: bool) -> Any:
     """The wiring fit with ``W1`` multiplied by ``s``: the same model, so the same bias."""
     frame = w.wiring_frame(1000, 3)
     frame["W1"] = frame["W1"] * s
-    learner = LogisticRegression(C=np.inf, solver="newton-cholesky", tol=1e-12, max_iter=500)
+    learner = logistic_regression(C=np.inf, solver="newton-cholesky", tol=1e-12, max_iter=500)
     return (
         TMLE(
             outcome_learner=LinearRegression(),
@@ -517,8 +518,17 @@ class TestTheStacks:
         assert len(calls) == len(folds)
         for fold, old in zip(folds, _frozen_stacks(result), strict=True):
             assert fold.root is None
-            # Measured 1.3e-15 and 2.2e-15: J_k is summed in blocks, so not to the bit.
-            assert _deviation(fold.inverse, old.inverse) <= 1e-8
+            # J_k is formed by another formula (a blocked syrk against main's GEMM), and the
+            # pseudo-inverse carries that eps-level difference multiplied by the fold's
+            # condition number.  Measured 1.3e-15 and 2.2e-15 on well-conditioned folds, and
+            # 3.7e-7 on one CI build at the condition route's kappa (about 9e8), 1.9 kappa*eps.
+            # The rank and Cholesky routes keep the fixed bound.
+            bound = 1e-8
+            if route == "condition":
+                values = np.linalg.eigvalsh(fold.information)
+                kappa = float(values[-1] / values[0])
+                bound = max(bound, ROUTED_ROUNDING * kappa * np.finfo(float).eps)
+            assert _deviation(fold.inverse, old.inverse) <= bound, route
             if old.null.size:
                 np.testing.assert_allclose(
                     fold.null @ fold.null.T, old.null @ old.null.T, rtol=0, atol=1e-10
