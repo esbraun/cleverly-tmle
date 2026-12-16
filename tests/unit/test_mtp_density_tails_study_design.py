@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -39,6 +40,23 @@ from tests.studies import mtp_density_tails_pilot as pilot
 from tests.studies import mtp_density_tails_properties as properties
 from tests.studies.evidence.registry import registered
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
+
+
+@pytest.fixture(autouse=True)
+def _one_openmp_thread() -> Iterator[None]:
+    """Fit this module's boosters on one OpenMP thread.
+
+    The control tests fit many small ``HistGradientBoostingClassifier`` models. Under xdist every
+    worker's booster otherwise starts a thread per core, and the oversubscribed spin-waits took
+    ``test_the_signature_fails_a_broken_reading`` to 1,542 s on a CI shard (run 49743286871).
+    The booster's fit does not depend on its thread count, so no statistic these tests check
+    moves (the same fix as ``tests/unit/test_local_calibration.py``).
+    """
+    from threadpoolctl import threadpool_limits
+
+    with threadpool_limits(limits=1, user_api="openmp"):
+        yield
+
 
 MARGINS = study.STUDY.margins
 Z99 = float(norm.ppf(0.995))

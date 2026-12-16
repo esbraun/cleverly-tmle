@@ -336,7 +336,7 @@ it the price runs low: two held-out cells took 1.15 times the point at n = 4,000
 of the blocks streamed and 1.8 times at n = 3,000 with every block streamed, since a rebuilt
 block costs more per cell as the grid grows. The walk runs on `n_jobs` threads at the measured
 speedup, 1.3 times at 2 and 1.5 times at 4, so it adds to the wall time largely undivided.
-`plan.predicted_peak_bytes` holds the memory guard's predicted peak, and `planned_fits` raises the same memory refusal as the fit.
+`plan.peak_bytes` holds the memory guard's predicted peak, and `planned_fits` raises the same memory refusal as the fit.
 
 A fit makes the same price before its first learner and raises a `CostWarning` when the walk and
 the learners together would take more than an hour of wall time at best. The warning states the

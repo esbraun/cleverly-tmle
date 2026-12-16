@@ -103,6 +103,7 @@ categorized API tables.
    cleverly.EPMethod
    cleverly.AdaptiveIPTWMethod
    cleverly.AdaptiveTMLEMethod
+   cleverly.WorkingBasis
    cleverly.CollaborativeTMLEMethod
    cleverly.DRTMLEMethod
    cleverly.SDRMethod

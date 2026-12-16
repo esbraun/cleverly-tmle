@@ -376,9 +376,12 @@ class PlannedFits:
         One row per regime and history node of a continuous-time targeting walk, with the
         rows and grid times it crosses and its priced CPU seconds
         (:class:`cleverly.survival._walk_cost.WalkRow`); empty for other methods.
-    predicted_peak_bytes : int or None
-        The memory guard's predicted peak of the fit, in bytes, for a method that has one;
-        ``None`` otherwise.
+    peak_bytes : int or None
+        The predicted peak of the method's memory-guarded stage, in bytes above the arrays
+        already held, where the method guards one before any learner runs; ``None``
+        elsewhere. Adaptive TMLE reports its working-model selection here, and checks the
+        working units at their selected widths again after the learners; the continuous-time
+        longitudinal engine reports its memory guard's predicted peak of the fit.
 
     Attributes
     ----------
@@ -439,7 +442,7 @@ class PlannedFits:
     threads: tuple[tuple[str, int], ...] = ()
     serial_work: tuple[SerialWork, ...] = ()
     walk: tuple[Any, ...] = ()
-    predicted_peak_bytes: int | None = None
+    peak_bytes: int | None = None
 
     @property
     def total_fits(self) -> int:
