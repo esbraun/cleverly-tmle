@@ -1583,16 +1583,19 @@ class TMLE:
         when the fit starts.  The outer fit predicts the peak of the arrays it holds (the
         training copies of the covariates, a whole missingness or intermediate design, the
         kept vectors, the simultaneous band, the bootstrap replicates and refits, the worker
-        processes of ``n_jobs``, and a continuous-dose MSM's quadrature arrays) after the
-        folds are drawn, and refuses a fit predicted above the budget with
+        processes of ``n_jobs``, a continuous dose's density table or density-ratio stack and
+        what its draws keep, and a continuous-dose MSM's quadrature arrays) after the folds
+        are drawn, and refuses a fit predicted above the budget with
         :class:`~cleverly.estimators._memory.PointMemoryError` before any learner.  A
-        learner's own working memory is not counted.  :meth:`planned_fits` shows the
-        prediction and never refuses.  A vector treatment, a continuous treatment (other
-        than a continuous-dose MSM with no policy), ``learned_rule=`` and a sampling design
-        refuse a value and run no check, since the model does not count their density
-        tables, density-ratio stacks or per-fold copies; so do ``CTMLE``, ``DRTMLE``,
+        learner's own working memory, its copies of a table or stack included, is not
+        counted.  :meth:`planned_fits` shows the prediction and never refuses.  A vector
+        treatment, a continuous treatment with a tuned or fitted policy, or with
+        ``dose_atoms`` on the density route, ``learned_rule=`` and a sampling design refuse a
+        value and run no check, since the model does not count their per-component tables,
+        tuner fits, atom models or per-fold copies; so do ``CTMLE``, ``DRTMLE``,
         ``RieszTMLE`` and ``AdaptiveIPTW``.  The binned density of a continuous treatment
-        keeps its own check, which reads the memory available now and not this budget.
+        also keeps its own check, which covers nested and refit density fits and reads the
+        memory available now, not this budget.
 
     Notes
     -----

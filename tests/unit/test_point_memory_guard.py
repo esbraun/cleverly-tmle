@@ -83,7 +83,9 @@ def test_every_checked_record_lies_in_the_stated_bound() -> None:
     for name, raw, peak, checked in generate.readings():
         predicted = _memory.MARGIN * raw
         if checked:
-            assert peak <= predicted <= _memory.FACTOR * peak, name
+            assert peak <= predicted, name
+            if generate.sets_factor(name, peak):
+                assert predicted <= _memory.FACTOR * peak, name
     # The default learner library's cell (CatBoost at 100,000 x 356) reads 0.70 of the
     # prediction: below the factor of 2 at which the plan adds an allowance (review 7, 6b).
     catboost = next(r for r in generate.readings() if r[0] == "point_tmle-R1")

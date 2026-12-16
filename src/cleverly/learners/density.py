@@ -242,6 +242,11 @@ def _refuse_unaffordable(
     ``designs`` is the bytes the counterfactual predictions of a vector node hold beside the
     table (:class:`PredictionMemory`), which no bin count changes.  When they alone exceed
     half the memory, the refusal names the ways to shrink them.
+
+    A point ``TMLE`` fit also counts its density's tables in its own memory check
+    (:func:`density_fit_memory`, :mod:`cleverly.estimators._memory`), which reads
+    ``max_memory_bytes`` and refuses before any learner.  This check stays: it covers every
+    density fit, nested and refit ones included, against the memory available now.
     """
     free = available_memory()
     table = records * columns * 8

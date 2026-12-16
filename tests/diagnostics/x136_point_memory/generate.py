@@ -20,7 +20,8 @@ file              what it holds
 :func:`constants` reads ``MARGIN`` and ``FACTOR`` off both files: ``MARGIN`` is the longitudinal
 guard's 1.35 (the largest cold resident set over a traced peak), or the least multiple of 0.05
 that lifts every checked reading to its prediction where that is more; ``FACTOR`` is the
-largest margined prediction over a checked reading, rounded up to a quarter.  The default
+largest margined prediction over a checked reading (a traced cell, or a record of at least
+:data:`SMALL`), rounded up to a quarter.  The default
 learner library's cell (``learner`` not ``L0``) is reported, not checked: the guard does not
 count a learner's own memory.
 
@@ -49,6 +50,13 @@ HERE = Path(__file__).parent
 
 #: The longitudinal guard's margin, the floor of :data:`MARGIN`.
 FLOOR = 1.35
+
+#: Below this peak a harness record's resident set is mostly the allocator reusing pages the
+#: data build freed, so a small record bounds the prediction from below only: it must lie at
+#: or under its prediction, and it does not set :data:`FACTOR` (X142 part 3: the classifier at
+#: 30,000 x 5 and x 20 reads 7 and 9 MiB).  The traced cells, which ``tracemalloc`` reads
+#: exactly, set it at any size and cover those shapes.
+SMALL = 100 * 2**20
 
 
 class L0(ClassifierMixin, BaseEstimator):  # numpydoc ignore=PR01
@@ -317,8 +325,33 @@ def constants() -> tuple[float, float]:
     """
     checked = [(r, peak) for _, r, peak, ok in readings() if ok]
     margin = max(FLOOR, _up(max(peak / r for r, peak in checked), 0.05))
-    factor = _up(max(margin * r / peak for r, peak in checked), 0.25)
+    factor = _up(
+        max(
+            margin * r / peak for name, r, peak, ok in readings() if ok and sets_factor(name, peak)
+        ),
+        0.25,
+    )
     return margin, factor
+
+
+def sets_factor(name: str, peak: int) -> bool:
+    """Whether a checked reading sets :data:`FACTOR`: a traced cell, or a record of at least
+    :data:`SMALL`.
+
+    Parameters
+    ----------
+    name : str
+        The reading's name, as :func:`readings` gives it.
+    peak : int
+        Its peak in bytes.
+
+    Returns
+    -------
+    bool
+        ``True`` when the reading bounds the prediction from above too.
+    """
+    traced = json.loads((HERE / "traced.json").read_text())
+    return peak >= SMALL or name in {f"{r['cell']}-{r['n']}x{r['p']}" for r in traced}
 
 
 def extract(directory: Path) -> list[dict[str, Any]]:
@@ -348,14 +381,23 @@ def extract(directory: Path) -> list[dict[str, Any]]:
         delta = bool(law.get("missing_outcome"))
         jobs = int(spec["n_jobs"])
         n = int(law["n"])
+        base = {
+            "cell": path.stem,
+            "measure": record["memory_measure"],
+            "learner": spec["learner"],
+            "above": int(fit - record["baseline_memory"]),
+            "design_bytes": int(record["design_bytes"]),
+            "shm": int(record.get("shm_peak_growth") or 0),
+        }
+        measured = record.get("measured") or {}
+        if measured.get("counts"):
+            # The X142 part 3 cells (``point_mtp_route.py``) record the counts the fit's own
+            # check predicted from.
+            out.append({**base, "counts": measured["counts"]})
+            continue
         out.append(
             {
-                "cell": path.stem,
-                "measure": record["memory_measure"],
-                "learner": spec["learner"],
-                "above": int(fit - record["baseline_memory"]),
-                "design_bytes": int(record["design_bytes"]),
-                "shm": int(record.get("shm_peak_growth") or 0),
+                **base,
                 "counts": {
                     "n": n,
                     "width": int(record["design_bytes"]) // (8 * n),
