@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from ._summary import Summary
     from ._typing import BoolArray, FloatArray, IntArray, Learner
@@ -1997,6 +1997,51 @@ def sample_weight_attempts(learner: Learner, weights: FloatArray | None) -> int:
         return 2
     w = np.asarray(weights, dtype=float)
     return 2 if np.allclose(w / w.mean(), 1.0) else 1
+
+
+def combined(parts: Sequence[tuple[PlannedFits, int]]) -> PlannedFits | None:
+    """One record that counts each part's fits its number of times.
+
+    For a call that makes several refits of priced fits (the learner checks): every property
+    that sums the rows (fits, default-library prices, members not priced) sums over the
+    repeats, so the cost statement and the cost line read the whole call.
+
+    Parameters
+    ----------
+    parts : sequence of (PlannedFits, int)
+        Each record and how many times its fits run; a count below 1 drops the record.
+
+    Returns
+    -------
+    PlannedFits or None
+        The record, the first part's settings with every part's rows, or ``None`` when no
+        part runs.
+    """
+    kept = [(record, int(times)) for record, times in parts if int(times) >= 1]
+    if not kept:
+        return None
+    first = kept[0][0]
+    notes: list[str] = []
+    unpreviewed: list[str] = []
+    threads: dict[str, int] = {}
+    for record, _ in kept:
+        for member, count in record.threads:
+            threads[member] = max(threads.get(member, 1), int(count))
+        notes.extend(note for note in record.notes if note not in notes)
+        unpreviewed.extend(name for name in record.unpreviewed if name not in unpreviewed)
+    return replace(
+        first,
+        rows=tuple(row for record, times in kept for _ in range(times) for row in record.rows),
+        serial_work=tuple(
+            work for record, times in kept for _ in range(times) for work in record.serial_work
+        ),
+        search_work=tuple(
+            work for record, times in kept for _ in range(times) for work in record.search_work
+        ),
+        notes=tuple(notes),
+        unpreviewed=tuple(unpreviewed),
+        threads=tuple(threads.items()),
+    )
 
 
 def refit_plan(result: Any) -> PlannedFits:

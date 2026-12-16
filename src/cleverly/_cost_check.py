@@ -344,7 +344,10 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
     The record's default-library fits are priced over the cores their thread settings use,
     and its :attr:`~cleverly._planned_fits.PlannedFits.serial_work` on one core.  An engine
     whose class sets ``_cost_serial_work = True`` is planned whatever its learner slots
-    hold, since its serial work is priced apart from them.
+    hold, since its serial work is priced apart from them.  An engine with a
+    ``_cost_search_statement(record)`` method is planned whatever its learners are and
+    whether or not any member is priced: the method returns a statement of a candidate
+    search's fit count, or ``None``, and that statement leads the one warning the fit raises.
 
     Parameters
     ----------
@@ -361,30 +364,48 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
     """
     from .learners import _cost
 
+    statement = getattr(estimator, "_cost_search_statement", None)
+    record = None
+    search_text = None
+    if callable(statement):
+        # A candidate search's fit count is stated whatever the learners are and whether or
+        # not they are priced (X153-F2).
+        record = _plan_quietly(plan)
+        search_text = None if record is None else statement(record)
     serial = bool(getattr(type(estimator), "_cost_serial_work", False))
-    # The serial work carries its own price, so it is planned while the library's prices are
+    # Serial work carries its own price, so it is planned while the library's prices are
     # still empty (X171-F5).
     if not (serial or (_cost.COSTS and may_use_default(estimator))):
-        return None
-    record = _plan_quietly(plan)
+        _warn_cost(search_text)
+        return record
+    if record is None and not callable(statement):
+        record = _plan_quietly(plan)
     if record is None or (record.default_core_hours is None and record.serial_core_hours is None):
+        _warn_cost(search_text)
         return record
     cores = fit_cores(estimator)
     best = best_wall_hours(record, estimator, cores)
     if best > LINE_HOURS:
         shortest = best_wall_hours(record, estimator, cores, end="low", serial=False)
         together = best_wall_hours(record, estimator, cores, end="low")
-        from . import _warnings
-        from .exceptions import CostWarning
         from .learners._cost import warning_text
 
-        _warnings.warn(
-            warning_text(record, cores, shortest, together=together),
-            CostWarning,
-            stacklevel=_user_stacklevel(),
-            record=False,
-        )
+        priced = warning_text(record, cores, shortest, together=together)
+        # One warning per fit: the search statement leads the priced one.
+        _warn_cost(priced if search_text is None else f"{search_text} {priced}")
+    else:
+        _warn_cost(search_text)
     return record
+
+
+def _warn_cost(text: str | None) -> None:
+    """Raise a :class:`~cleverly.exceptions.CostWarning` with ``text``, unless it is ``None``."""
+    if text is None:
+        return
+    from . import _warnings
+    from .exceptions import CostWarning
+
+    _warnings.warn(text, CostWarning, stacklevel=_user_stacklevel(), record=False)
 
 
 def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:

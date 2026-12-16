@@ -60,7 +60,8 @@ row labelled by its candidate ([rank candidate exposures](rank-exposures.md)).
 counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
 `result.diagnostics.learners(plan_only=True)` counts the refits of the learner checks the same
-way ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
+way, and the default library's fits inside them, which a swap to the library makes many times over
+([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
 
 ## Know what the default learners cost
 
@@ -86,6 +87,13 @@ range, and the summary shows it as Serial CPU. Work that runs in turn adds to th
 undivided; work that a few threads can share divides by its own measured speedup, and
 `plan.serial_wall_hours` gives the resulting wall range. A method that prices serial work checks
 the cost whichever learners you pass. For most methods `plan.serial_work` is empty.
+
+A collaborative TMLE search states its own fit count. When a `CTMLE` fit's candidate search plans
+more than 100,000 top-level treatment-learner fits, the fit raises a `CostWarning` before its
+first learner, whatever learners you pass and whether or not any is priced. The default greedy
+search crosses that line at about 90 numeric covariates. The message gives the count, as an upper
+bound under `patience=`, and names cheaper strategies.
+[The search's cost](../technical-reference/collaborative-tmle.md#the-searchs-cost) gives the formula.
 
 A refit of a fitted result, such as a refutation's, does not check again. The continuous-time
 survival estimators do not check their learners, because their defaults are hazard and logistic
