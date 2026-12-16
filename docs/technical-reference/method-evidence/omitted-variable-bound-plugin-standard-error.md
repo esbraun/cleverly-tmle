@@ -35,14 +35,18 @@ influence variance.
 **The row-block computation.** The package now computes $\hat B$ and the curve from closed forms in
 blocks of rows (`cleverly.sensitivity._second_order`), not from the dense stacked Jacobian the
 study ran. The two agree within 1e-10 relative where every fold's information matrix has a
-condition number $\kappa$ of at most 1e4, as every fit of this study does. The replay witness
-`tests/diagnostics/x143_plugin_replay` refits replicates 0 to 49 of each scenario on both
-computations. It reads equal refusal keys and texts in all 1,200 rows, a largest deviation of
-1.4e-13 and a largest $\kappa$ of 4.7. Above 1e4 the two differ by the dense computation's rounding
-error, about $c\,\epsilon\,\kappa$ with $c$ measured at most 9.8, so at most about 2e-5
-at $\kappa = 10^{10}$, where both refuse `singular`. The row-block value is the accurate one:
+condition number $\kappa$ of at most 1e4. The replay witness `tests/diagnostics/x143_plugin_replay`
+refits replicates 0 to 49 of each scenario, 400 of the study's 80,000 fits, on both computations.
+Their largest $\kappa$ is 4.7 and their largest deviation 3.7e-13, and no fit refuses on either
+path, so the witness does not exercise the refusal texts. The correction of the known mechanism's
+ATE is analytically zero and reads near 1e-18 on both paths, so it is compared as a rounding zero:
+both must lie below $16\epsilon\,\hat\nu^2$.
+
+Above $\kappa = 10^4$ the two computations differ by the dense one's rounding error, about
+$c\,\epsilon\,\kappa$ with $c$ measured at most 9.8. That is at most about 2e-5
+near $\kappa = 10^{10}$, above which both refuse `singular`. The row-block value is the accurate one:
 `tests/unit/test_plugin_stack_scale.py` checks that a rescaled covariate leaves it unchanged within
-1e-10 at $\kappa$ near $10^9$, and the study was not regenerated.
+1e-10 at $\kappa$ near $10^9$. The study was therefore not regenerated.
 
 The study measures the square root of the influence variance of the combined curve of the
 estimate and the bound's bias term. It compares this with the standard error recovered from the
