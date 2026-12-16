@@ -23,21 +23,66 @@ def _stacked(
     return design, (index == bins[rows]).astype(float), rows
 
 
+def _assert_same_bytes(
+    found: tuple[np.ndarray, np.ndarray, np.ndarray],
+    expected: tuple[np.ndarray, np.ndarray, np.ndarray],
+) -> None:
+    # `tobytes`, not `array_equal`: the latter takes -0.0 for 0.0 and misses a sign slip.
+    for want, got in zip(expected, found, strict=True):
+        assert got.dtype == want.dtype
+        assert got.shape == want.shape
+        assert got.tobytes() == want.tobytes()
+    assert found[0].flags.c_contiguous
+
+
 @pytest.mark.parametrize("n_bins", [3, 4, 30])
 @pytest.mark.parametrize("index_only", [False, True])
-@pytest.mark.parametrize("n", [1, 9, 400])
-def test_table_matches_the_stacked_blocks_bitwise(n_bins: int, index_only: bool, n: int) -> None:
+@pytest.mark.parametrize("n", [0, 1, 9, 400])
+@pytest.mark.parametrize("records", [None, 1, 3, 7])
+def test_table_matches_the_stacked_blocks_bitwise(
+    n_bins: int, index_only: bool, n: int, records: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[int] = []
+    if records is not None:
+        # Short fill blocks end inside a unit's records, so a block seam that dropped or
+        # repeated a record would show here.
+        def fill_records(p: int, width: int) -> int:
+            seen.append(p + width)
+            return records
+
+        monkeypatch.setattr(density_module, "_fill_records", fill_records)
     rng = np.random.default_rng(n * 100 + n_bins)
     covariates = rng.standard_normal((n, 3))
+    covariates[rng.random((n, 3)) < 0.05] = -0.0
     # Leave bins empty on purpose: the indicator of an empty bin is a column of zeros.
     bins = rng.integers(0, max(n_bins - 1, 1), n)
     expected = _stacked(covariates, bins, n_bins - 1, index_only)
     found = density_module._long_expansion(covariates, bins, n_bins - 1, index_only)
-    for want, got in zip(expected, found, strict=True):
-        assert got.dtype == want.dtype
-        assert got.shape == want.shape
-        np.testing.assert_array_equal(got, want)
-    assert found[0].flags.c_contiguous
+    _assert_same_bytes(found, expected)
+    if records is not None:
+        assert seen == [3 + (1 if index_only else n_bins - 1)]
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.float32, np.bool_])
+@pytest.mark.parametrize("records", [None, 3])
+def test_table_matches_the_stacked_blocks_for_other_dtypes(
+    dtype: type, records: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if records is not None:
+        monkeypatch.setattr(density_module, "_fill_records", lambda p, width: records)
+    rng = np.random.default_rng(11)
+    covariates = (rng.standard_normal((60, 4)) * 5).astype(dtype)
+    bins = rng.integers(0, 9, 60)
+    # Capped bins: units past the last hazard contribute every record and never stop.
+    expected = _stacked(covariates, bins, 6, False)
+    found = density_module._long_expansion(covariates, bins, 6)
+    _assert_same_bytes(found, expected)
+
+
+def test_fill_blocks_are_bounded() -> None:
+    assert density_module._fill_records(3, 4) == density_module._FILL_ELEMENTS // 7
+    assert density_module._fill_records(1, density_module._FILL_ELEMENTS) == 1
+    assert density_module._fill_records(10**9, 1) == 1
 
 
 def test_indicator_block_is_not_empty() -> None:
@@ -63,6 +108,26 @@ def test_table_is_held_once(n_bins: int, ceiling: float) -> None:
     # Stacking whole blocks peaked at about two tables. The in-place build holds the table
     # plus the record index vectors, which weigh more when the table is narrow (few bins).
     assert peak < ceiling * design.nbytes
+
+
+def test_fill_holds_one_block_besides_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    # With blocks far smaller than the table, the peak is the table, one block of covariates
+    # and its indicator temporary, and the record vectors (rows, index, bins[rows], the
+    # target and their temporaries: measured about 25 bytes a record).  A table-sized copy
+    # of the covariates would add 160 bytes a record here.
+    records = 64
+    monkeypatch.setattr(density_module, "_fill_records", lambda p, width: records)
+    rng = np.random.default_rng(3)
+    covariates = rng.standard_normal((5_000, 20))
+    bins = rng.integers(0, 40, 5_000)
+    tracemalloc.start()
+    try:
+        design, _, _ = density_module._long_expansion(covariates, bins, 39)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    block = records * design.shape[1] * 8
+    assert peak <= design.nbytes + 2 * block + 32 * design.shape[0]
 
 
 # --- the sparse design (X106 D1b) ------------------------------------------------------------

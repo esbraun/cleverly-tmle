@@ -1542,6 +1542,18 @@ def _bin_block(index: IntArray, n_hazards: int, index_only: bool = False) -> Flo
     return np.column_stack([index.astype(float), indicators])
 
 
+_FILL_ELEMENTS = 1 << 22
+"""Most entries of the hazard table one fill block writes (32 MB of float64).
+
+A record wider than this is written one record a block.
+"""
+
+
+def _fill_records(p: int, width: int) -> int:
+    """Records per fill block of a hazard table with ``p + width`` columns."""
+    return max(1, _FILL_ELEMENTS // (p + width))
+
+
 def _long_expansion(
     covariates: FloatArray,
     bins: IntArray,
@@ -1570,18 +1582,24 @@ def _long_expansion(
             raise ValueError("the sparse hazard design carries the indicator block")
         target = (index == bins[rows]).astype(float)
         return _long_sparse(covariates, rows, index, n_hazards), target, rows
-    # The design is filled in place, block by block, rather than stacked from whole blocks:
-    # the table is most of a fit's memory, and stacking held it twice.  Every entry is the
-    # value `np.column_stack([covariates[rows], _bin_block(index, ...)])` gives, in C order.
+    # The design is filled in place, a block of records at a time, rather than stacked from
+    # whole blocks: the table is most of a fit's memory, and stacking held it twice.  Each
+    # block writes each record's entries contiguously; a column-by-column fill writes with a
+    # stride of the table's width and is several times slower.  A block's covariates are one
+    # block-sized temporary (at most ``_FILL_ELEMENTS`` entries, unless one record is wider).
+    # Every entry is the value ``np.column_stack([covariates[rows], _bin_block(index, ...)])``
+    # gives, in C order.
     p = covariates.shape[1]
     width = 1 if index_only else n_hazards
     design = np.empty((rows.size, p + width), dtype=np.result_type(covariates, float))
-    for j in range(p):
-        # Column by column: `covariates[rows]` would be a second table-sized temporary.
-        np.take(covariates[:, j], rows, out=design[:, j])
-    design[:, p] = index
-    for b in range(1, width):
-        np.equal(index, b, out=design[:, p + b], casting="unsafe")
+    step = _fill_records(p, width)
+    levels = np.arange(1, width, dtype=np.int64)
+    for start in range(0, rows.size, step):
+        stop = min(start + step, rows.size)
+        block = index[start:stop]
+        design[start:stop, :p] = covariates[rows[start:stop]]
+        design[start:stop, p] = block
+        design[start:stop, p + 1 :] = block[:, None] == levels
     target = (index == bins[rows]).astype(float)
     return design, target, rows
 
