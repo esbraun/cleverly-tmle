@@ -1051,11 +1051,11 @@ CS_LADDER_LINE: Final = (
     "no rung here gives a verdict."
 )
 
-#: The hazard-calibration omission until X131 Part A ships its censored PIT (plan 1.2.2).
+#: Where the hazard calibration is read: the censored PIT readings, not this assessment.
 CS_HAZARD_OMISSION: Final = (
-    "No hazard calibration: a calibration test of the cause-specific and censoring hazards "
-    "needs the censored probability integral transform of roadmap X131 Part A, which has not "
-    "shipped."
+    "No hazard calibration here: censored_pit(result) and local_calibration(result) in "
+    "cleverly.survival.diagnostics read the calibration of the cause-specific and censoring "
+    "curves."
 )
 
 #: The remainder sentence of the continuous-survival readings (plan sec. 2.1, REvdL).
@@ -1358,8 +1358,9 @@ CL_REFIT_REFUSAL: Final = (
 
 #: R-D2: the intensities the calibration check does not read.
 CL_INTENSITY_OMISSION: Final = (
-    "No intensity calibration: a test of the visit, death and censoring intensities given a "
-    "time-varying history needs a time-rescaling statistic, which roadmap X131 Part C plans."
+    "No intensity calibration here: censored_pit(result) and local_calibration(result) in "
+    "cleverly.survival.diagnostics read the visit, death and censoring intensities along each "
+    "unit's path."
 )
 
 #: The rows a decision visit needs before the history test reads it (plan 1.2.8).

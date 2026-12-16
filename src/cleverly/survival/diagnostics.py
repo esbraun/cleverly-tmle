@@ -792,7 +792,7 @@ ELIMINATED_PIT_REFUSAL: Final = Refusal(
     "composite retention, and which clock reads the eliminated cause is not derived (X131 "
     "plan, Part C, section 2.6).",
     alternative=NO_ALTERNATIVE,
-    roadmap="X131",
+    roadmap="X91",
 )
 #: The longitudinal estimators the calibration readings do not take: they are not TMLEs.
 NON_TMLE_PIT_REFUSAL: Final = Refusal(

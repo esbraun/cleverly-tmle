@@ -261,7 +261,7 @@ AXIS_WORDS = (
     ("variance rule ", "standard-error rule"),
     ("event share ", "share of events"),
     # The censored PIT rows (X131) restrict the run's observed share.
-    ("observed share ", "observed events or censorings"),
+    ("observed share ", "observed events, censorings or visits"),
     ("strength ", "strength"),
 )
 
