@@ -116,10 +116,10 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 | `strategy="learners"` | each declared treatment learner in the declared order, then `treatment_learner` on every covariate. The analogue of R `build_gn_seq` with `ctmleGeneral(ctmletype = 1)` |
 | `treatment_candidates=` | the declared entries of `strategy="learners"`, least adaptive first. An entry is an unfitted learner or a `PropensityArrays(full=..., cv=...)` pair. Under `strategy="derivative"` it is the pair `(mechanism, partner)`, each an unfitted learner or a full-sample array |
 | `strategy="derivative"` | C-TMLE0: one fluctuation that adds the derivative of each arm's clever covariate. It selects nothing and takes the ordinary TMLE status. The analogue of R `ctmleGlmnet(ctmletype = 3)` and `ctmleGeneral(ctmletype = 3)`. See [C-TMLE0](#c-tmle0-the-derivative-covariate) |
-| `selection_split=` | fold labels `0` to `V - 1`, one for each row, in place of the random selection split. Valid on every selector strategy. `selection_folds=` must equal `V` |
+| `selection_split=` | fold labels `0` to `V - 1`, one for each row and every label used, in place of the random selection split. Valid on every selector strategy. `selection_folds=` must equal `V`. Labels from `1` are refused with the labels named |
 | `strategy="oat"` | the outcome-adaptive mechanism, fitted on the arm-specific outcome predictions. It has no candidate path and no parameter-specific selector |
 | `oat_design=` | the design of `strategy="oat"`. `"per_arm"` (the default) fits one binary mechanism per arm on that arm's own prediction. `"shared"` fits the one categorical mechanism of the archived `ctmle3`. See [the per-arm outcome-adaptive design](#the-per-arm-outcome-adaptive-design) |
-| `candidates=`, `ordering=` | supply the candidate sets or the preorder explicitly. A refit that adds a covariate, such as the `random_common_cause` refutation, places it after the declared ordering. Independent noise has no prior relevance, so it ranks last |
+| `candidates=`, `ordering=` | supply the candidate sets or the preorder explicitly. Every name must be a covariate of the design, named once: an unknown name, an ordering name given twice, or a candidate set declared twice (in any column order) raises `MethodConfigurationError` before any learner fits. A refit that adds a covariate, such as the `random_common_cause` refutation, places it after the declared ordering. Independent noise has no prior relevance, so it ranks last |
 | `selection_folds=` | folds for the stopping-index cross-validation. Default 5. The draw is unstratified, and it reads the row count and the seed |
 | `patience=` | stop the cross-validated scoring of the candidate path after `patience` candidates that score worse than the best so far. `None`, the default, reads the whole path. See [patience](#patience) |
 | `selection_inner_folds=` | the explicit cost control. Default 2, so a selection path uses three fits per nuisance or candidate rather than silently borrowing the outer nuisance fold count. This draw is unstratified as well |
@@ -180,9 +180,11 @@ outcome and mechanism fits, targeting, and plug-in. See the
 The canonical R `ctmle` and archived `ctmle3` implementations provide no weighted comparator.
 This fixed-weight surface claims no numerical parity with either implementation.
 
-**`CTMLE` on an `incremental=` fit is wrong by construction**, not a gap. Each candidate mechanism
+**`CTMLE` on an `incremental=` fit is refused** (`implementation_gap`,
+[F5](../roadmap.md#f5-other-refused-c-tmle-and-dr-tmle-compositions)). Each candidate mechanism
 defines a different estimand, so the search would select between estimands rather than between
-estimators.
+estimators, and collaborative consistency fails. F5 keeps the composition until a source derives
+a collaborative score for it.
 
 ### Patience
 

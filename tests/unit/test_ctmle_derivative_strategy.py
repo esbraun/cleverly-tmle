@@ -30,7 +30,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly import CollaborativeTMLEMethod
 from cleverly.estimators import CTMLE, TMLE, CTMLEDerivativeFit, PropensityArrays, logistic_plugin
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.exposure_ranking import rank_exposures
 from cleverly.learners._l1_logistic import (
     L1ConvergenceError,
@@ -319,11 +319,11 @@ class TestRefusals:
             _fit(frame, lambdas=None, treatment_candidates=[TREATMENT, np.full(599, 0.5)])
 
     def test_a_partner_equal_to_the_mechanism(self, frame: pd.DataFrame) -> None:
-        with pytest.raises(ValueError, match="its derivative equation is empty"):
+        with pytest.raises(DataError, match="its derivative equation is empty"):
             _fit(frame, lambdas=None, treatment_candidates=[TREATMENT, clone(TREATMENT)])
 
     def test_two_constant_learners_give_a_collinear_column(self, frame: pd.DataFrame) -> None:
-        with pytest.raises(ValueError, match="repeats its clever covariate"):
+        with pytest.raises(DataError, match="repeats its clever covariate"):
             _fit(
                 frame,
                 lambdas=None,
@@ -334,7 +334,7 @@ class TestRefusals:
             )
 
     def test_a_solve_that_does_not_converge(self, frame: pd.DataFrame) -> None:
-        with pytest.raises(ValueError, match="did not converge in 1 iterations"):
+        with pytest.raises(DataError, match="did not converge in 1 iterations"):
             _fit(frame, max_iter=1, tol=1e-300)
 
     def test_baseline_strata(self, frame: pd.DataFrame) -> None:
