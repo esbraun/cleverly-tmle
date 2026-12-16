@@ -426,11 +426,13 @@ def mediation_fit() -> Any:
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_mediation_refit_checks_run_end_to_end(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The gap, drift, default swaps and ladder run through ``learners()`` on law S.
+    """The gap, drift, swaps and ladder run through ``learners()`` on law S.
 
-    The default swaps are one main-terms GLM in every role, so the call is quick; the default
-    library is named, not run.
+    The swaps take one main-terms GLM in every role, so the call is quick; the default set
+    (which adds the default library) is read on a plan in
+    ``test_mediation_default_swaps_add_the_default_library``.
     """
+    from cleverly.learners import GLM
     from cleverly.validation import _learner_assessment as assessment
     from cleverly.validation import _subsample_ladder
 
@@ -442,17 +444,26 @@ def test_mediation_refit_checks_run_end_to_end(monkeypatch: pytest.MonkeyPatch) 
         warnings.simplefilter("ignore")
         fit = law.fit(s, s.draw(500, 11), "truth", seed=3)
     report = learner_assessment(
-        fit, checks=("overfit_gap", "drift", "swaps", "subsample"), random_state=0
+        fit,
+        checks=("overfit_gap", "drift", "swaps", "subsample"),
+        alternatives={"GLM": GLM()},
+        random_state=0,
     )
     by = {check.name: check for check in report.checks}
     for name in ("overfit_gap", "drift", "swaps", "subsample"):
         assert by[name].status == "ran", (name, by[name].reading)
         assert by[name].cannot_show, name
     assert "GLM: shift" in by["swaps"].reading
-    assert families.MEDIATION_DEFAULT_SWAPS_LINE in by["swaps"].reading
     assert by["swaps"].refits == 2 * assessment.SWAP_SEEDS
     assert by["subsample"].flagged is None
     assert families.LADDER_NOT_MEASURED in by["subsample"].reading
+
+
+def test_mediation_default_swaps_add_the_default_library(mediation_fit: Any) -> None:
+    """X179-F1: the default set is the main-terms GLM and the default library, each priced."""
+    planned = learner_assessment(mediation_fit, checks=("swaps",), plan_only=True)
+    assert "(GLM, default library)" in planned["swaps"].reading
+    assert planned["swaps"].values["default_library_fits"] > 0
 
 
 def test_t2_mediation_refit_and_share_one_reproduce_the_fit(mediation_fit: Any) -> None:
@@ -777,6 +788,9 @@ def test_continuous_survival_drift_and_swaps_run_end_to_end(
     assert families.CS_DRIFT_SELECTION_LINE in ran["drift"].detail
     assert ran["swaps"].status == "ran", ran["swaps"].reading
     assert "main-terms: shift" in ran["swaps"].reading
+    # X179-F1: no flexible hazard learner exists to swap in, and the reading says so.
+    assert families.CS_NO_FLEXIBLE_HAZARD in ran["swaps"].reading
+    assert families.CS_NO_FLEXIBLE_HAZARD in ran["swaps"].cannot_show
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
@@ -2260,3 +2274,63 @@ def test_refute_redirects_a_design_ladder() -> None:
                 subset_fraction=(0.7, 0.3),
                 n_replicates=3,
             )
+
+
+@pytest.mark.parametrize("family", ["mediation", "survival", "trial"])
+def test_every_family_prices_its_refits_or_says_why(
+    family: str, request: pytest.FixtureRequest
+) -> None:
+    """X179-F1: a plan prices the swaps' default-library refits on every family that has them."""
+    fixture = {"mediation": "mediation_fit", "survival": "cs_fit", "trial": "atmle_fit"}[family]
+    result = request.getfixturevalue(fixture)
+    planned = learner_assessment(
+        result, checks=("overfit_gap", "drift", "swaps"), plan_only=True, random_state=0
+    )
+    swaps = planned["swaps"]
+    if family == "survival":
+        # Main-terms Cox and GLM swaps: no default-library fit to count.
+        assert "default_library_fits" not in swaps.values
+        assert families.CS_NO_FLEXIBLE_HAZARD in swaps.cannot_show
+    else:
+        assert swaps.values["default_library_fits"] > 0, swaps.reading
+        assert "candidate fits of the default learner library" in swaps.reading
+        assert "not priced (" not in swaps.reading, swaps.reading
+
+
+def test_the_trial_default_library_swap_refits_the_library(
+    atmle_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X179-F1: the "default library" swap refits the library for the outcome and treatment
+    learners. ``None`` used to be dropped (the swap refitted the fit's own learners), and then
+    reached the fit unresolved; the refit now resolves it as a fit does."""
+    from cleverly.estimators import atmle_result
+    from cleverly.validation._learner_assessment import _swap_sets
+
+    resolved: list[str] = []
+    original = atmle_result.resolve_learner
+
+    def stand_in(spec: Any, *, task: str, **options: Any) -> Any:
+        if spec is None:
+            # The library itself costs a minute here; a main-terms stand-in shows the route.
+            resolved.append(task)
+            return LinearRegression() if task == "regression" else LogisticRegression()
+        return original(spec, task=task, **options)
+
+    monkeypatch.setattr(atmle_result, "resolve_learner", stand_in)
+    built = _swap_sets(atmle_fit, None)
+    assert "default library" in built.chosen
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        refitted = built.sets["default library"].refit(atmle_fit.data, random_state=0)
+    assert sorted(resolved) == sorted(
+        [
+            "classification",
+            "regression" if atmle_fit.data.family != "binomial" else "classification",
+        ]
+    )
+    assert np.isfinite(next(iter(refitted.estimates.values())).psi)
+    resolved.clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        built.sets["baseline"].refit(atmle_fit.data, random_state=0)
+    assert resolved == []

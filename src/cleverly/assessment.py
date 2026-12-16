@@ -4792,8 +4792,10 @@ class DiagnosticsFacade(_CapabilityFacade):
         mechanism. ``checks=("subsample",)`` adds the subsample ladder,
         ``checks=("reassignment",)`` adds the reassignment plasmode, which reports a confident
         fail or nothing (its ``flagged`` is ``True`` or ``None``), and
-        ``plan_only=True`` counts the refits without running them. No check certifies a
-        learner.
+        ``plan_only=True`` counts the refits without running them, with the default learner
+        library's fits inside them and their time where the cost model prices it. A run whose
+        default-library refits take over an hour at best raises one
+        :class:`~cleverly.CostWarning` before the first check. No check certifies a learner.
 
         Parameters
         ----------
@@ -4803,7 +4805,7 @@ class DiagnosticsFacade(_CapabilityFacade):
             ``alternatives`` (name to learner for the swaps), ``n_replicates`` (the draws of
             the reassignment plasmode, 400 by default), ``reassignment`` (a
             :class:`~cleverly.validation.ReassignmentLaw`), ``random_state``,
-            ``plan_only`` (count the refits without fitting), ``density_points`` and
+            ``plan_only`` (count and price the refits without fitting), ``density_points`` and
             ``coverage_basis`` (the coverage tests' local points and basis), and
             ``balance_functions`` (bounded functions added to the balance check's) and
             ``history_basis`` (the history test's regressors).
@@ -5648,7 +5650,8 @@ def _learners_item(
         return AssessmentItem(
             "learners",
             AssessmentStatus.COMPLETED,
-            f"planned {report.planned_refits} refits; nothing was run",
+            f"planned {report.planned_refits} refits; nothing was run"
+            + (f". {report.cost}" if getattr(report, "cost", None) else ""),
         )
     flagged = [check.name for check in report.checks if check.flagged]
     unread = [

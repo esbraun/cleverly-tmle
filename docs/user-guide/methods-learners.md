@@ -637,14 +637,18 @@ needed, or the estimate's variance may not shrink as $1/m$. That is not the shor
 `report.summary()` prints each check with what it measured, what it would show if the learners
 were not good enough, and what it cannot show. No check says that a learner is adequate. The
 checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
-without fitting.
+without fitting. Before any check runs, the plan also counts the fits of the default learner
+library that the refits make, against the learner fits of one fit of yours, and states their time
+where the [cost model](run-time-and-memory.md#know-what-the-default-learners-cost) prices them.
+When that time passes an hour even with every core busy, `learners()` warns once, before the first
+check, and names the cheaper routes.
 
 | check | what it reads | refits | what it cannot show |
 | --- | --- | --- | --- |
 | `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1), and whether one over each predicted chance is calibrated within groups of that chance ([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)) | none | a calibrated model can still be the wrong function of the covariates |
 | `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
 | `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
-| `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3; a swap to the default library costs three fits with it, so `alternatives=` with one learner is the cheaper route | which learner is right |
 | `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
 | `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
 | `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the declared history window; on a point, mediation or continuous-time survival fit, the same for each estimated yes-or-no treatment, missingness or mediator model given its covariates | none | a miscalibration along a direction the history basis does not read, such as an interaction |
@@ -656,7 +660,12 @@ test on a fit over time and on each estimated yes-or-no model of a point fit, wh
 [refutation tests](refutation.md#run-the-default-checks) and the reassignment check. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
-Without it the check swaps to the default library and to `GLM` where they differ from yours. On
+
+Without `alternatives=` the check swaps to the default library and to `GLM` where they differ
+from yours, on a mediation fit too. The default library is a cross-validated ensemble that, in large samples, does about as well as its
+best member, which is why it is the flexible swap rather than one boosting or forest learner. On a
+continuous-time survival fit the swap is main-terms Cox models, because the library has no flexible
+hazard learner to swap in. On
 the classifier route of a modified treatment policy the `GLM` set takes scikit-learn's penalized
 `LogisticRegression` as its treatment classifier, because that route's step columns separate its
 stacked rows and the unpenalized `GLM` cannot fit them ([modified treatment policies](policies.md#modified-treatment-policies)). A combined report (`result.assess()`) lists these checks but leaves them unrun until you

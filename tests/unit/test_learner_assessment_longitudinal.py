@@ -1290,3 +1290,16 @@ def test_t11_the_user_guide_example_runs() -> None:
     assessment = fit.diagnostics.learners(checks=("calibration", "history"))
     assert [check.status for check in assessment.checks] == ["ran", "ran"]
     assert not any(getattr(check, "passed", None) for check in assessment.checks)
+
+
+def test_a_longitudinal_plan_prices_the_default_library_swap() -> None:
+    """X179-F1: the swaps' default-library refits are counted on a plan, before any refit."""
+    fit, _ = ipsi_fit([1.5])
+    planned = fit.diagnostics.learners(
+        checks=("overfit_gap", "drift", "swaps"), plan_only=True, random_state=0
+    )
+    swaps = planned["swaps"]
+    assert swaps.status == "planned", swaps.reading
+    assert swaps.values["default_library_fits"] > 0
+    assert "candidate fits of the default learner library" in swaps.reading
+    assert planned.cost is not None
