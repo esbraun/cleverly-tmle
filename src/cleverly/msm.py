@@ -726,7 +726,9 @@ class MSM:
     design : callable
         ``(arm_label, covariate_frame) -> (n, p)`` for a point treatment, and
         ``(regimen_label, horizon, baseline_frame) -> (n, p)`` for a longitudinal regimen
-        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.
+        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.  On
+        pandas the covariate frame is a view of the covariates: on pandas 3 a write to it
+        copies first, and below pandas 3 a write to existing values raises.
     terms : tuple of str
         One name per design column, used verbatim in the reported parameter names:
         ``msm[a:W1]``.

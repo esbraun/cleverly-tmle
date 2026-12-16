@@ -3646,7 +3646,7 @@ and an intermediate holds the same design and shared copies as `delta=`.
 | --- | --- |
 | `TMLE` on a scalar binary or categorical treatment, with or without cross-fitting, repeats, fold targeting, strata, clusters, `delta=`, a missing treatment, an intermediate, `interventions=`, `policies=`, effect modification, a bootstrap or a jackknife | runs |
 | `TMLE` with a continuous-dose MSM and no policy | runs, with the MSM's arrays summed into one prediction and one refusal; the conditional density's long table keeps its own check, which reads the memory available now and not `max_memory_bytes=` |
-| any other `TMLE` on a continuous treatment, such as a shift or a tuned-cap policy | does not run; an explicit `max_memory_bytes=` is refused by name. The binned density's long table and the classifier density ratio's stacked training copies set its peak, and the model counts neither |
+| any other `TMLE` on a continuous treatment, such as a shift or a tuned-cap policy | does not run; an explicit `max_memory_bytes=` is refused by name. The binned density's long table and the classifier density ratio's stacked training design (one copy, `2 x 0.9 n` rows per policy fit) set its peak, and the model counts neither |
 | `TMLE` on a vector treatment, with `learned_rule=` (and so a natural course), or on a two-phase or case-control sample | does not run; an explicit `max_memory_bytes=` is refused by name |
 | `CTMLE`, `DRTMLE`, `RieszTMLE`, `AdaptiveIPTW`, the EP learner | does not run; an explicit `max_memory_bytes=` is refused. Each builds whole designs the model does not count, and no calibration cell measured `DRTMLE` |
 | `DoseResponseTMLE`, mediation | keep their own guards, unchanged |

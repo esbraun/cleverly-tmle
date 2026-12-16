@@ -536,7 +536,9 @@ class Support:
     ----------
     lower : float or callable
         The smallest dose a unit can take, or a function of the policy frame that returns
-        one value per row.
+        one value per row.  On pandas the policy frame is a view of the covariates: on
+        pandas 3 a write to it copies first, and below pandas 3 a write to existing values
+        raises.
     upper : float or callable
         The largest dose, in the same form.
     """

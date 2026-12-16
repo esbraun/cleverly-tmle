@@ -350,7 +350,9 @@ class Rule:
 
     ``rule`` is handed a dataframe of the covariates (see :func:`_covariate_frame`) in
     the backend the data arrived in, and returns the *level* -- the user's own label, not
-    an internal code -- to assign to each row.
+    an internal code -- to assign to each row.  On pandas the frame is a view of the
+    covariates, not a copy: on pandas 3 a write to it copies first, and below pandas 3 a
+    write to existing values raises.
 
     .. code-block:: python
 
@@ -441,7 +443,9 @@ class Stochastic:
     ``density_fn`` is handed the covariate frame and returns an ``(n, K)`` array whose
     columns are in :attr:`~cleverly.data.CausalData.arm_codes` order and whose rows sum
     to one, or a dataframe whose columns are exactly the treatment's levels, which is read
-    by label.
+    by label.  On pandas the frame is a view of the covariates, not a copy
+    (:func:`~cleverly.interventions.base._covariate_frame`): on pandas 3 a write to it copies
+    first, and below pandas 3 a write to existing values raises.
 
     The same class is a node of a longitudinal plan, inside a
     :class:`~cleverly.longitudinal.DynamicRegimen`.  There the unit draws its arm at that
