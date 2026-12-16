@@ -951,9 +951,14 @@ class TestLoss:
 
         constant = gradients(Split())
         actual = gradients(live)
+        # The two backward passes sum the same float32 terms in an order the thread pool
+        # chooses, so they agree to float32 rounding (CI saw 9.5e-7 on a 0.07 gradient). A
+        # target that was not detached would add its own gradient, of the size of the
+        # gradient itself, which these tolerances still reject by orders of magnitude.
+        scale = max(float(g.abs().max()) for g in actual)
+        assert scale > 0.0
         for left, right in zip(actual, constant, strict=True):
-            torch.testing.assert_close(left, right, rtol=1e-5, atol=1e-7)
-        assert any(float(g.abs().max()) > 0.0 for g in actual)
+            torch.testing.assert_close(left, right, rtol=1e-4, atol=1e-5 * scale)
 
     def test_the_target_reads_the_regimen_pass(self) -> None:
         learner = TDTransformer(**SMALL, alpha=0.0, beta=0.0, module=_default_module)
