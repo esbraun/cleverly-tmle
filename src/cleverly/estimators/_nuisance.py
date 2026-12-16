@@ -95,10 +95,12 @@ __all__ = [
     "tilt_missingness",
 ]
 
-#: A design a *companion* prediction is taken at: either one matrix every fold's model
-#: predicts at, or one matrix per outer fold.  The second form is what a reduced regression
-#: needs, since fold ``k``'s companion design is fold ``k``'s own primary prediction --
-#: see :func:`~cleverly.estimators.reduced.fit_reduced`.
+#: A design a *companion* prediction is taken at: one matrix every fold's model predicts at,
+#: one matrix per outer fold, or a :class:`RowSource` every fold's model predicts at in row
+#: chunks.  The second form is what a reduced regression needs, since fold ``k``'s companion
+#: design is fold ``k``'s own primary prediction -- see
+#: :func:`~cleverly.estimators.reduced.fit_reduced`.  The third keeps a plug-in rule's
+#: counterfactual designs from being held whole for the length of the cross-fit (X161-F1).
 
 
 class RowSource(Protocol):
@@ -137,7 +139,7 @@ class BlockedRowSource(RowSource, Protocol):
 #: (:class:`RowSource`).
 Design: TypeAlias = "FloatArray | RowSource"
 
-CompanionDesign: TypeAlias = "FloatArray | Sequence[FloatArray]"
+CompanionDesign: TypeAlias = "FloatArray | Sequence[FloatArray] | RowSource"
 
 #: A reduction of one fold's companion predictions, applied inside the fold worker: it takes
 #: the fold index and the fold model's predictions by companion name, and returns the arrays
@@ -1409,8 +1411,9 @@ def cross_fit_companion(
     fold ``k`` held out, so the weights are the held-out counts and sum to ``n``.  Equal
     weights are the same thing only when the split is balanced, which it is not in general.
 
-    A companion design may be one matrix, used for every fold, or one matrix **per fold** --
-    see :data:`CompanionDesign`.
+    A companion design may be one matrix, used for every fold, one matrix **per fold** (a
+    list or tuple), or a row source every fold predicts a block of rows at a time -- see
+    :data:`CompanionDesign`.
 
     ``only``, when given, names the folds to fit (see :func:`cross_fit_predictions`).  The
     rows of the other folds come back ``NaN``, and the companion stack holds the fitted
@@ -1549,7 +1552,7 @@ def cross_fit_companion(
 
     def companion_at(model: Learner, fold: int) -> dict[str, np.ndarray]:
         values = {
-            name: predict(model, _companion_matrix(matrix, fold))
+            name: _companion_predictions(predict, model, matrix, fold)
             for name, matrix in companion_designs.items()
         }
         return values if companion_reduce is None else companion_reduce(fold, values)
@@ -1732,11 +1735,46 @@ class ConstantClassFit:
         return np.tile(np.asarray(self.probabilities, dtype=float), (rows, 1))
 
 
-def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
-    """One matrix from a companion design: the design itself, or this fold's entry."""
+#: The cells (rows x columns) of one chunk of a companion row source: about 64 MB of floats.
+_COMPANION_CHUNK_CELLS = 8_000_000
+
+
+def _companion_predictions(
+    predict: Callable[[Any, FloatArray], np.ndarray],
+    model: Any,
+    design: CompanionDesign,
+    fold: int,
+) -> np.ndarray:
+    """``model``'s predictions at a companion design: the design itself, this fold's entry,
+    or a row source built and predicted one chunk of rows at a time.
+
+    Each row's prediction is the same either way, up to the last bits a BLAS kernel can move
+    with the block's size; the chunks only bound how much of the design exists at once
+    (X161-F1).
+    """
     if isinstance(design, np.ndarray):
-        return design
-    return np.asarray(design[fold], dtype=float)
+        return predict(model, design)
+    if isinstance(design, (list, tuple)):
+        return predict(model, np.asarray(design[fold], dtype=float))
+    source: RowSource = design  # type: ignore[assignment]
+    n, width = source.shape
+    step = max(1, _COMPANION_CHUNK_CELLS // max(width, 1))
+    if step >= n:
+        return predict(model, source.rows(None))
+    # A contiguous block where the source builds one from views (``RowDesign.block``), which
+    # costs about what the whole design does; otherwise the gathered rows.
+    block = getattr(source, "block", None)
+    return np.concatenate(
+        [
+            predict(
+                model,
+                block(start, min(start + step, n))
+                if block is not None
+                else source.rows(np.arange(start, min(start + step, n))),
+            )
+            for start in range(0, n, step)
+        ]
+    )
 
 
 def _design_rows(design: Design, rows: IntArray | None) -> FloatArray:
@@ -2275,7 +2313,10 @@ def _fit_outcome_by_arm(
     for position, arm in enumerate(arms):
         reduce: CompanionReduce | None = None
         if fold_plug_in_rules:
-            companion_designs = {_rule_design_key(level): design_at(level) for level in rule_levels}
+            # The prediction designs themselves, not a second copy of each (X161-F1).
+            companion_designs = {
+                _rule_design_key(level): predict_designs[f"z@{level}"] for level in rule_levels
+            }
             if best_slab is not None:
                 reduce = functools.partial(
                     _by_arm_rule_step,
@@ -3309,11 +3350,9 @@ def fit_nuisances(
             # With an intermediate, at every level z, from the model at (a, z) (X11 (j)).
             for level in levels:
                 for arm in arms:
-                    # Built whole once here: every fold reads every row of it, so a
-                    # per-fold build would repeat the copy K times for no saving.
-                    companion_designs[_rule_key(arm, level)] = _design_rows(
-                        designs[_design_key(arm, level)], None
-                    )
+                    # The arm's row source, which every fold worker builds and predicts a
+                    # chunk of rows at a time: no fit holds an arm's whole design (X161-F1).
+                    companion_designs[_rule_key(arm, level)] = designs[_design_key(arm, level)]
             pooled_reduce = functools.partial(
                 _pooled_rule_arm, arms=tuple(arms), levels=tuple(levels)
             )

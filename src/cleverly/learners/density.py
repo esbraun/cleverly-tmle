@@ -295,7 +295,8 @@ def _refuse_unaffordable(
         f"the binned density's pooled hazard design needs {needed / gib:.1f} GiB "
         f"({records:,} records x {columns:,} columns x 8 bytes{held}) for {n:,} rows and "
         f"{n_bins} bins, and {free / gib:.1f} GiB of memory is available. {advice} The default "
-        "bin count grows as 2 n^(1/3), so the design grows as n^(5/3)."
+        "bin count grows as 2 n^(1/3), so the design grows as n^(5/3). This check reads the "
+        "memory available now; max_memory_bytes= does not change it."
     )
 
 

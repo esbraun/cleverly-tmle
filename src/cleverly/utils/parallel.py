@@ -111,8 +111,12 @@ def available_cpus() -> int:
         At least one.
     """
     try:
-        cpus = len(os.sched_getaffinity(0))
-    except (AttributeError, OSError):
+        cpus = (
+            len(os.sched_getaffinity(0))
+            if hasattr(os, "sched_getaffinity")
+            else os.cpu_count() or 1
+        )
+    except OSError:
         cpus = os.cpu_count() or 1
     quota = _cgroup_cpus(CGROUP, CGROUP_ROOT)
     if quota is not None:

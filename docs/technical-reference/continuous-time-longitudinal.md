@@ -67,6 +67,16 @@ penalizes standardized main terms by a sign-invariant penalty; a penalized
 own negatives. A filler at one code pools "no previous visit" with "previously at
 that level", and the estimates then depend on the coding (audit finding X171-F7).
 
+A baseline visit has no previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
+and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
+($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
+columns, and a standardized column to its own negative, so every default library fits the same
+model whichever level sorts first. A supplied learner is invariant too when it is unpenalized or
+penalizes standardized main terms by a sign-invariant penalty; a penalized
+`CoxHazard("interaction")` is not, since its products with the treatment are not mapped to their
+own negatives. A filler at one code pools "no previous visit" with "previously at
+that level", and the estimates then depend on the coding (audit finding X171-F7).
+
 **Visit cap.** The fit models visits up to a cap $K^*_r$ per regime: the largest $K$ at which
 every outer training fold holds at least five units (`VISIT_CAP_MIN_FOLLOWERS`) that followed
 $r$ through visit $K - 1$ and visit a $K$-th time before the last target time. Rows after visit
@@ -380,7 +390,9 @@ with no block kept (`longitudinal_memory`), and refuses when even the streamed p
 as fit beside the streamed peak. With no `max_memory_bytes` the budget is the smaller of 0.75 of
 the free memory and 2 GiB (the ceiling alone where the platform reports no memory), never less
 than the streamed peak: the ceiling bounds the cache only and refuses nothing, and the refusal
-names it. The nuisance phase, the hazard and treatment selections before the walk, has its own
+names it.
+
+The nuisance phase, the hazard and treatment selections before the walk, has its own
 term (`longitudinal_nuisance_bytes`): the larger of a hazard selection (its Cox design, the
 standardized copy and one streaming block) and the treatment selection (one design of the visits
 and its blocks), beside the data's columns and the fitted models' kept rows;

@@ -273,7 +273,7 @@ def run_history(
         cannot_show=cannot_show,
         values=values,
         # A family of numbers-only models alone sets no flag rule; no flag is never a pass.
-        flagged=bool(flagged_nodes) if family else None,
+        flagged=True if family and flagged_nodes else None,
         detail=(estimate_line, *detail),
     )
 
@@ -1546,7 +1546,8 @@ def blip_history_check(
     from ._learner_assessment import LearnerCheck
     from ._learner_longitudinal import in_sample, node_models
 
-    if all(in_sample(fit) for fit in result.node_fits):
+    # The fold count is on the record; reading it rebuilds no sub-panel.
+    if all(in_sample(fit) for fit in result.node_fits.slim):
         return LearnerCheck(
             name="history",
             status="refused",

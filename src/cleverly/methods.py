@@ -24,7 +24,13 @@ from ._typing import (
     TargetingScheme,
 )
 from .exceptions import MethodConfigurationError, Refusal, RefusalReason
-from .fluctuation._score import check_iterate, check_step_bound, check_stopping_rule
+from .fluctuation._score import (
+    STEP_BOUND_ONE_STEP_REFUSAL,
+    TARGETING_STEP_BOUND_ONE_STEP_REFUSAL,
+    check_iterate,
+    check_step_bound,
+    check_stopping_rule,
+)
 from .inference.bootstrap import Resampling
 from .inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
@@ -55,6 +61,7 @@ from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refus
 from .learners._threads import check_threads_per_fit
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
+from .longitudinal.hazard import HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
 from .longitudinal.pooled_hazards import check_hazard_pooling
 from .longitudinal.ratio_trim import check_ratio_trim
 from .riesz._refusals import R_D1, R_O1, R_O2, R_O3, mechanism_learner_refusal
@@ -81,7 +88,6 @@ __all__ = [
     "BASELINE_POINT_REFUSAL",
     "BASELINE_POLICY_VARIANCE_REFUSAL",
     "BASELINE_RATIO_TRIM_REFUSAL",
-    "DEFAULT_LONGITUDINAL_G_BOUNDS",
     "DOSE_RESPONSE_FIELDS",
     "DOSE_RESPONSE_FOLD_FIELDS",
     "DOSE_RESPONSE_FOLD_REFUSAL",
@@ -128,11 +134,6 @@ __all__ = [
 ]
 
 
-#: What ``g_bounds="auto"`` resolves to on the sequential engine.  It restates that engine's own
-#: signature default rather than importing it, because importing ``cleverly.estimators`` here
-#: would invert this module's place in the dependency order.
-DEFAULT_LONGITUDINAL_G_BOUNDS = (0.01, 1.0)
-
 #: Why the SDR estimator refuses a fluctuation setting. The setting has no meaning on an
 #: estimator with no fluctuation, so the code is the one :data:`IPSI_NO_FLUCTUATION` takes.
 #: The alternative holds ``{name}``, the engine's own name for the setting, which
@@ -147,8 +148,8 @@ _SDR_NO_FLUCTUATION = Refusal(
 #: which :func:`baseline_no_fluctuation_refusal` fills in.
 _BASELINE_NO_FLUCTUATION = Refusal(
     RefusalReason.INVALID_DECLARATION,
-    "the sequential g-computation and IPW estimators fit no fluctuation, so they have no "
-    "logistic shrink, iteration limit or score tolerance.",
+    "{estimator} fits no fluctuation, so it has no logistic shrink, iteration limit or score "
+    "tolerance.",
     alternative="LTMLE takes {name}=, so pass the setting there.",
 )
 #: Why a baseline estimator refuses ``ratio_trim=``.
@@ -271,22 +272,25 @@ IPSI_POINT_REFUSAL = Refusal(
 )
 
 
-def baseline_no_fluctuation_refusal(name: str) -> Refusal:
-    """The refusal of a fluctuation setting on a sequential g-computation or IPW fit.
+def baseline_no_fluctuation_refusal(name: str, estimator: str) -> Refusal:
+    """The refusal of a fluctuation setting on a baseline fit.
 
     Parameters
     ----------
     name : str
         The engine's name for the refused setting, such as ``"alpha"``.
+    estimator : str
+        The refusing estimator's class name, such as ``"ParametricGFormula"``.
 
     Returns
     -------
     Refusal
-        An :attr:`~cleverly.exceptions.RefusalReason.INVALID_DECLARATION` record whose
-        alternative names ``name`` as the setting ``LTMLE`` takes.
+        An :attr:`~cleverly.exceptions.RefusalReason.INVALID_DECLARATION` record that names
+        ``estimator``, whose alternative names ``name`` as the setting ``LTMLE`` takes.
     """
     return replace(
         _BASELINE_NO_FLUCTUATION,
+        condition=str(_BASELINE_NO_FLUCTUATION.condition).format(estimator=estimator),
         alternative=str(_BASELINE_NO_FLUCTUATION.alternative).format(name=name),
     )
 
@@ -821,7 +825,10 @@ class Targeting:
     algorithm : {"iterative", "one_step"}, default="iterative"
         Targeting algorithm.
     g_bounds : {"auto"}, float, or tuple of float, default="auto"
-        Treatment or cumulative-mechanism bounds.
+        Treatment or cumulative-mechanism bounds. On a point fit ``"auto"`` is the
+        sample-size rule of :func:`~cleverly.utils.bounds.resolve_g_bounds`; on a
+        longitudinal fit it is that rate capped at ``0.01``
+        (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`).
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome. ``None`` widens the observed range by
         ten percent, which reads every observed outcome, so a cross-fitted fit of a
@@ -975,7 +982,9 @@ class Targeting:
             )
         check_iterate(self.iterate, self.fluctuation)
         check_stopping_rule(self.stopping, self.fluctuation)
-        check_step_bound(self.step_bound, self.step_search, self.fluctuation, self.algorithm)
+        check_step_bound(
+            self.step_bound, self.step_search, self.fluctuation, self.algorithm, keyword="algorithm"
+        )
         check_ratio_trim(self.ratio_trim)
         _check_targeting_bounds(self)
 
@@ -1179,12 +1188,13 @@ class Runtime:
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
-        drift-corrected survival TMLE fit, the continuous-time TMLE and a continuous-dose MSM
-        run before any learner. ``None`` reads the memory available when the fit starts. The
-        budget sets how a fit runs, never what it returns; see
-        :class:`~cleverly.longitudinal.LTMLE`, :class:`~cleverly.survival.ContinuousSurvivalTMLE`
-        and :class:`~cleverly.MSM`. Every other fit runs no memory
-        guard and refuses a value. The ``max_memory_bytes=`` keyword of
+        drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
+        :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
+        continuous-dose MSM run before any learner. ``None``
+        reads the memory available when the fit starts. The budget sets how a fit runs, never
+        what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
+        :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.TMLE`. Every
+        other fit runs no memory guard and refuses a value. The ``max_memory_bytes=`` keyword of
         :meth:`cleverly.IdentifiedEffect.targeting_curve` is a separate budget, for the curve.
     keep_learners : bool, default=False
         Keep each fold's fitted learner of every nuisance on the result, as
@@ -1540,9 +1550,9 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     """
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
-        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI and "
-        "SurvivalDRTMLE fits, of the continuous-time TMLE and of a continuous-dose MSM "
-        "(TMLE(msm=...) with doses=). "
+        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
+        "SurvivalDRTMLE and SurvivalCTMLE fits, of the continuous-time TMLE and of the TMLE "
+        "point-treatment fit of a binary or categorical treatment or of a continuous-dose MSM. "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
         alternative="Remove it.",
@@ -1695,6 +1705,18 @@ def _refuse_node_bounds(method: TMLEMethod, estimator: str) -> None:
     """Refuse ``node_bounds=`` on an estimator that fits no logistic node fluctuation."""
     if method.targeting.node_bounds is not None:
         raise MethodConfigurationError.from_refusal(node_bounds_refusal(estimator))
+
+
+def _step_bound_one_step_refusal(survival_model: str | None) -> Refusal:
+    """Return the step-bound refusal beside one-step targeting in the study's own keywords.
+
+    :class:`Targeting` names its ``algorithm=`` field.  A study user who typed ``targeting=``
+    meets the same refusal in that keyword, and in the hazard keywords (H13) under
+    ``survival_model="hazard"``.
+    """
+    if survival_model == "hazard":
+        return HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
+    return TARGETING_STEP_BOUND_ONE_STEP_REFUSAL
 
 
 def _refuse_curve_settings(method: TMLEMethod, name: str) -> None:
@@ -1850,10 +1872,15 @@ class TMLEMethod:
                 if shortcut in overrides
             }
             if changes:
-                method = replace(
-                    method,
-                    **{group_name: replace(getattr(method, group_name), **changes)},
-                )
+                try:
+                    group = replace(getattr(method, group_name), **changes)
+                except MethodConfigurationError as exc:
+                    if exc.refusal is STEP_BOUND_ONE_STEP_REFUSAL and "targeting" in overrides:
+                        raise MethodConfigurationError.from_refusal(
+                            _step_bound_one_step_refusal(method.models.survival_model)
+                        ) from None
+                    raise
+                method = replace(method, **{group_name: group})
         return method
 
     def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
@@ -1952,10 +1979,6 @@ class TMLEMethod:
                     # The policy-weighted fit defines each variance as a maximum, which is
                     # not a covariance, so it has no band to build.
                     common["simultaneous"] = False
-            # Longitudinal cumulative bounds have a fixed-pair contract. ``auto`` is a
-            # point-treatment policy and has no sequential meaning.
-            if common["g_bounds"] == "auto":
-                common["g_bounds"] = DEFAULT_LONGITUDINAL_G_BOUNDS
             common["ratio_trim"] = targeting.ratio_trim
             common["hazard_pooling"] = models.hazard_pooling
             return common
@@ -1990,7 +2013,7 @@ class TMLEMethod:
                 "sampling_learner": models.sampling_learner,
                 "phase_one_learner": models.phase_one_learner,
                 "density_bins": models.density_bins,
-                # The continuous-dose MSM's guard reads it; TMLE refuses it on any other fit.
+                # The point fit's memory guard reads it; an engine without one refuses it.
                 "max_memory_bytes": runtime.max_memory_bytes,
                 "ratio": models.ratio,
                 "screen_treatment": models.screen_treatment,
@@ -2404,8 +2427,6 @@ default="greedy"
         """
         if longitudinal:
             kwargs = TMLEMethod.estimator_kwargs(self, longitudinal=True)
-            _refuse_unguarded_memory(self, "SurvivalCTMLE")
-            del kwargs["max_memory_bytes"]
             if self.models.survival_model is None:
                 kwargs["survival_model"] = "hazard"
             if self.inference.simultaneous is None:
@@ -3490,9 +3511,9 @@ class _BaselineMethod(TMLEMethod):
                 getattr(self.targeting, field_name), getattr(defaults, field_name)
             ):
                 raise MethodConfigurationError.from_refusal(
-                    baseline_no_fluctuation_refusal(engine_name)
+                    baseline_no_fluctuation_refusal(engine_name, _BASELINE_ENGINES[self.name])
                 )
-        _refuse_node_bounds(self, "the sequential g-computation and IPW estimators")
+        _refuse_node_bounds(self, _BASELINE_ENGINES[self.name])
         _refuse_curve_settings(self, _BASELINE_ENGINES[self.name])
         _refuse_baseline_inference(self)
         kwargs = super().estimator_kwargs(longitudinal=True)

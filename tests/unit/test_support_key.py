@@ -830,9 +830,12 @@ class TestRecordSwitch:
         monkeypatch.setattr(_support, "longitudinal_key", fail)
         TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A")
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_point_fit_records_and_changes_no_number(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, frame: Any
     ) -> None:
+        # The record's statuses would otherwise name the sparse-arm label (X151-F5) that an
+        # arm of this small in-sample fit carries.
         monkeypatch.delenv(RECORD_ENVIRONMENT_VARIABLE, raising=False)
         off = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
         monkeypatch.setenv(RECORD_ENVIRONMENT_VARIABLE, str(tmp_path / "fast"))

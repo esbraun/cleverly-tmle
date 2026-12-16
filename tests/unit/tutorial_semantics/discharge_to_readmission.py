@@ -220,7 +220,7 @@ def _check_teams(namespace: dict[str, Any]) -> None:
 
 def _check_few_teams(namespace: dict[str, Any]) -> None:
     """ "With fewer than 40 teams the interval widens ..., and with very few teams `cleverly`
-    labels it experimental or reports none".  On this contrast the floor is 4 teams, and the
+    labels it experimental or reports none".  On this contrast the floor is 5 teams, and the
     t reference starts at 3; refits on the first 2 and 3 teams show both ends."""
     from dataclasses import replace
 
@@ -233,7 +233,7 @@ def _check_few_teams(namespace: dict[str, Any]) -> None:
     from cleverly.exceptions import CapabilityError
 
     assert FEW_CLUSTER_THRESHOLD == 40 and MINIMUM_T_REFERENCE_CLUSTERS == 3
-    assert CLUSTER_INTERVAL_FLOORS["ltmle_cross_fitted"] == 4
+    assert CLUSTER_INTERVAL_FLOORS["ltmle_cross_fitted"] == 5
     teams, target = namespace["teams"], namespace["target"]
     estimates = {}
     for count in (2, 3):
@@ -243,7 +243,7 @@ def _check_few_teams(namespace: dict[str, Any]) -> None:
             .identify(RegimeContrast(namespace["schedules"], reference="neither"))
             .estimate(method=method)[target]
         )
-    with pytest.raises(CapabilityError, match="fewer than 3 clusters"):
+    with pytest.raises(CapabilityError, match="fewer than 3 effective clusters"):
         estimates[2].std_error  # noqa: B018
     assert estimates[3].support.label == "experimental" and estimates[3].std_error > 0
 

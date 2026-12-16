@@ -35,7 +35,7 @@ from typing import Any, ParamSpec, TypeVar
 
 import numpy as np
 
-__all__ = ["active", "cached", "fit_cache", "frozen", "in_fit_cache"]
+__all__ = ["active", "cached", "fit_cache", "frozen", "in_fit_cache", "scope"]
 
 _T = TypeVar("_T")
 _P = ParamSpec("_P")
@@ -107,6 +107,18 @@ def in_fit_cache(method: Callable[_P, _T]) -> Callable[_P, _T]:
 def active() -> bool:
     """Whether a fit's cache is active in this context."""
     return _ACTIVE.get() is not None
+
+
+def scope() -> object | None:
+    """The active fit's cache, as an opaque token for a memo valid for one fit.
+
+    Returns
+    -------
+    object or None
+        The token, or ``None`` outside a fit and in a thread the fit did not start the
+        context of (a context variable is not inherited by a pool's worker threads).
+    """
+    return _ACTIVE.get()
 
 
 def frozen(value: _T) -> _T:

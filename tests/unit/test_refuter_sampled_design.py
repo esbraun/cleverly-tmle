@@ -7,6 +7,7 @@ Nothing here fits an estimator except the one clustered-law check, which draws d
 
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
@@ -14,6 +15,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.validation._readings import subset_reference_sd
 from tests.studies import refuter_calibration_point as point
 from tests.studies import refuter_sampled as study
@@ -316,3 +318,33 @@ class TestRules:
 
         for family in study.PROPERTY_CELLS:
             assert pf.rule_for(family, properties) is not None
+
+
+class TestCellConfigurations:
+    """A sparse-arm trial (X151-F5) keeps its rows and does not split its cell's configuration."""
+
+    @staticmethod
+    def _rows(*fits: dict[str, object]) -> pd.DataFrame:
+        return pd.DataFrame(
+            {
+                "cell": [f"I1-F__trial{index}" for index in range(len(fits))],
+                "configuration": [json.dumps(fit, sort_keys=True) for fit in fits],
+            }
+        )
+
+    def test_a_sparse_arm_trial_takes_the_cells_configuration(self) -> None:
+        base = {"n": 1_000, "inference": "influence_curve", "min_event_count": 400}
+        sparse = {**base, "inference": SPARSE_ARM_STATUS, "min_event_count": 38}
+        table = properties.cell_configurations(self._rows(base, sparse))
+        assert table.loc[0, "inference"] == "influence_curve"
+
+    def test_a_sparse_arm_trial_on_another_axis_raises(self) -> None:
+        base = {"n": 1_000, "inference": "influence_curve"}
+        with pytest.raises(RuntimeError, match="sparse-arm trial"):
+            properties.cell_configurations(
+                self._rows(base, {"n": 999, "inference": SPARSE_ARM_STATUS})
+            )
+
+    def test_a_cell_whose_every_trial_is_sparse_raises(self) -> None:
+        with pytest.raises(RuntimeError, match="every trial"):
+            properties.cell_configurations(self._rows({"n": 1_000, "inference": SPARSE_ARM_STATUS}))

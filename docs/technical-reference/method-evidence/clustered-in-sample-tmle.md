@@ -1,11 +1,14 @@
 # Clustered in-sample TMLE on the normal reference at 40 to 100 clusters
 
-This study measures the interval of an in-sample clustered point TMLE at 40 or more clusters,
-where the fit reports a cluster-robust standard error on the normal reference. Below 40 clusters
-the same fit reads Student $t$ with $J-2$ degrees of freedom, and the
-[few-cluster study](clustered-few-cluster-tmle.md) measures it at 10, 20 and 30 clusters. Row
-`T12` covers it, so the fit keeps a `supported` label across the 40-cluster threshold
-([reading the support label](../../user-guide/reading-output.md#read-the-support-label)).
+**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
+The registered study measured the normal-reference interval at 40 to 100 clusters.
+The current fit can use a
+Student $t$ reference even with 40 or more clusters, and the standard error can change.
+See [reading the support label](../../user-guide/reading-output.md#read-the-support-label)
+for the scope of the evidence.
 
 The publication policy is `reporting`. The policy, the laws, the learners, the gated rule, the
 red-cell readings and every budget were declared before the run, and no cell reads red. A pilot
@@ -265,7 +268,7 @@ lowest coverage is 0.941. The IID controls cover 0.57 to 0.86.
 | --- | --- |
 | 40, 60 and 100 clusters | below 40 the fit reads the $t$ reference and row `T11.in_sample`. The calibration band is gated at 100 clusters only; at 40 and 60 the lowest coverage is 0.934 on equal clusters, 0.932 on informative unequal sizes and 0.924 on the cluster-randomized law, each at 40 clusters |
 | no observed cluster-level covariate | the only cluster-level input of the laws is a hidden latent |
-| cluster sizes at most 18 with mild imbalance | sizes uniform on 2 to 18, or 10 each, and no cluster held more than 6.5% of the rows. A fit whose largest cluster holds more than 18 rows, or from 40 clusters more than 7% of the rows, carries the `large_clusters` qualifier and reads experimental |
+| mild cluster imbalance | sizes uniform on 2 to 18, or 10 each. A fit whose largest cluster is more unequal to the mean than any draw measured ([unequal cluster sizes](../inference.md#unequal-cluster-sizes)) reads experimental |
 | binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured with `GLM(family="binomial")` | a declared mechanism, a weighted fit and a continuous outcome are not measured, and a weighted in-sample clustered fit reads experimental |
 | cluster-randomized assignment at probability 1/2 only | stratified or matched cluster-randomized designs are not measured |
 | in-sample fits only | cross-fitted clustered fits rest on their own rows |

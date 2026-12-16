@@ -68,11 +68,29 @@ $\operatorname{logit}\bar Q_\epsilon(a,W)=\operatorname{logit}\bar Q(a,W)+\epsil
 Its score is $P_n[w\,H\,(Y-\bar Q^*)]$, the efficient score, so the reported score, the
 convergence test and the influence curve read $H$.
 
-The influence curve, and so the standard
-error, uses the targeted residual $Y-\bar Q^*$ with the integral term at $\bar Q^*$. The residual at
-the initial fit would be asymptotically equivalent only when the outcome regression is
-consistent; when it is wrong and the density is right, the fluctuation's $\epsilon$ does not
-vanish, and only the targeted residual centres the influence curve at the estimate.
+The influence curve, and so the standard error, takes the residual at the initial outcome
+regression, $Y-\bar Q$, with the integral term at $\bar Q^*$, as the
+[dose-response curve's](dose-response.md#the-estimator) does. The initial regression is the
+out-of-fold prediction when the fit is cross-fitted, the full-sample fit otherwise, and the
+fold's own held-out prediction under `targeting_scheme="fold"`, bounded as the fluctuation
+bounds it.
+
+The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
+$1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
+When $\bar Q$ is consistent the two residuals give the same asymptotic variance. When it is not,
+they estimate different variances. The initial residual's term has a nonzero sample mean, which
+the centred variance rule takes off. Each coefficient records that mean as its `score_offset`, and
+its `score` (the mean of its curve less the offset) is the targeted equation the fluctuation
+solved, so `score_check` holds the coefficient's influence-curve row to that equation.
+
+In a residual probe (alarm law, a misspecified logistic $\bar Q$, R = 2,000 per cell) the $Y-\bar Q^*$ standard error ran 1 to 3% below the
+replicate standard deviation and the initial-residual one within 2% of it, with a paired
+coverage gain of +0.0025 to +0.0105. A check through the library's own cross-fitted path,
+run when the change was planned and not committed with the package, repeated the sign. The
+committed evidence is the regenerated
+[stratified incremental MSM study](method-evidence/stratified-incremental-msm.md). The arm MSMs keep $Y-\bar Q^*$: their clever covariate is bounded by the
+positivity floor. `tests/unit/test_continuous_msm_weighted_fluctuation.py` fails if the targeted
+residual returns.
 
 The fluctuation's $\epsilon$, its standard error and its condition number are in the coordinates
 of $h\phi$, so on this fit they are not comparable with those of a fluctuation along $H$. The
@@ -118,12 +136,13 @@ the iterative fluctuation, at the same peak memory.
 
 The fit holds an `(n, K)` array per arm quantity and an `(n, K, p)` design at the `K` nodes of
 both rules. The result keeps them, so a saved result grows with `K` too: on a simulated fit at
-n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. A
-guard refuses, before any learner and in
-`planned_fits`, a fit whose predicted footprint
-(`cleverly.msm.continuous_msm_memory`, times the `repeats` draws the fit keeps and the bootstrap
-replicates that `n_jobs` runs at once) exceeds `max_memory_bytes`, or the memory available when
-the fit starts if it is `None`.
+n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. The
+point fit's [memory guard](point-treatment-tmle.md#memory) adds this footprint
+(`cleverly.msm.continuous_msm_term`, times the `repeats` draws the fit keeps and the bootstrap
+replicates that `n_jobs` runs at once) to the margined arrays of its nuisance fits, without the
+margin since the footprint is a bound already, and refuses before any
+learner a fit whose sum exceeds `max_memory_bytes`, or the memory available when the fit starts if
+it is `None`. `planned_fits` states the prediction and does not refuse.
 
 The ceiling therefore depends on the machine. On the stratified
 L2 law ($p = 2$, three strata, about 1,070 doses in the two rules) one draw is predicted at about

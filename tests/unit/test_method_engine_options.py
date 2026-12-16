@@ -465,7 +465,6 @@ class TestRefusals:
                 "percentile interval only",
                 "api_redirection",
             ),
-            ({"max_memory_bytes": 2**30}, "runs no memory guard", "invalid_declaration"),
             ({"norm": "euclidean"}, "fits no universal submodel", "invalid_declaration"),
         ):
             error = _refuses(
@@ -479,8 +478,8 @@ class TestRefusals:
     def test_an_unguarded_point_method_refuses_the_budget_through_its_translation(
         self, method_type: type[TMLEMethod]
     ) -> None:
-        # The point route forwards the budget for the continuous-dose MSM's guard, so an
-        # engine that never reads it must refuse it in its own translation.
+        # The point route forwards the budget to the point fit's memory guard, so an engine
+        # that never reads it must refuse it in its own translation.
         method = method_type().with_overrides(max_memory_bytes=2**30)
         _refuses(method.estimator_kwargs, MethodConfigurationError, "runs no memory guard")
 
@@ -491,8 +490,8 @@ class TestRefusals:
             "AdaptiveIPTW runs no memory guard",
         )
 
-    @pytest.mark.parametrize("engine", [TMLE, DRTMLE, CTMLE, AdaptiveIPTW])
-    def test_a_point_fit_without_a_continuous_msm_refuses_the_budget(self, engine: type) -> None:
+    @pytest.mark.parametrize("engine", [DRTMLE, CTMLE, AdaptiveIPTW])
+    def test_an_unguarded_point_engine_refuses_the_budget(self, engine: type) -> None:
         frame, _ = make_linear_ate(n=200, seed=0)
         estimator = engine(
             outcome_learner=None if engine is AdaptiveIPTW else LinearRegression(),
@@ -639,12 +638,6 @@ class TestRefusals:
                 CapabilityError,
                 "percentile bootstrap interval only",
             ),
-            (
-                SurvivalCTMLE,
-                {"max_memory_bytes": 2**30},
-                MethodConfigurationError,
-                "SurvivalCTMLE runs",
-            ),
         ],
     )
     def test_an_engine_refuses_a_setting_it_would_ignore(
@@ -652,13 +645,11 @@ class TestRefusals:
     ) -> None:
         _refuses(lambda: engine(REGIMENS, **overrides), error, match)
 
-    def test_the_collaborative_survival_method_refuses_the_budget(self) -> None:
+    def test_the_collaborative_survival_method_passes_the_budget(self) -> None:
+        """SurvivalCTMLE runs its own memory guard (X169-F2), so the budget reaches it."""
         method = CollaborativeTMLEMethod().with_overrides(max_memory_bytes=2**30)
-        _refuses(
-            lambda: method.estimator_kwargs(longitudinal=True),
-            MethodConfigurationError,
-            "runs no memory guard",
-        )
+        assert method.estimator_kwargs(longitudinal=True)["max_memory_bytes"] == 2**30
+        assert SurvivalCTMLE(REGIMENS, max_memory_bytes=2**30).max_memory_bytes == 2**30
 
     def test_the_drift_method_passes_the_budget(self) -> None:
         """SurvivalDRTMLE runs the memory guard (X168-F7), so the budget reaches it."""

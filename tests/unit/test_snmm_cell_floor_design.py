@@ -624,6 +624,9 @@ def test_each_law_fits_its_target_with_the_floor_off(
     law: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(structural, "_ENFORCE_CELL_FLOOR", False)
+    # The study's two-fold arms measure the split that a shipped fit now refuses; they run
+    # with the single-split fold floor lowered, as the cell floor is switched off above.
+    monkeypatch.setattr(structural, "_MIN_SINGLE_SPLIT_FOLDS", 2)
     value = 60.0 if law == "balanced" else 2.0 if law == "complement" else -2.0
     data, fold_seed = study.draw_data("tune", law, 2_000, "10-20", 0, value)
     assert study.information(law, data) > 0
@@ -642,6 +645,9 @@ def test_each_law_fits_its_target_with_the_floor_off(
 @pytest.mark.parametrize("law", list(study.LAWS))
 def test_no_bias_survives_at_the_thick_cell(law: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(structural, "_ENFORCE_CELL_FLOOR", False)
+    # The study's two-fold arms measure the split that a shipped fit now refuses; they run
+    # with the single-split fold floor lowered, as the cell floor is switched off above.
+    monkeypatch.setattr(structural, "_MIN_SINGLE_SPLIT_FOLDS", 2)
     readings = study.thick_readings(law)
     assert set(readings) == set(study.THICK_ARMS)
     limit = study.thick_bias_limit()

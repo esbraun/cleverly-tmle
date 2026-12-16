@@ -155,12 +155,16 @@ def end_standard_errors(result: Any, name: str, elements: Any, bounds: Any) -> t
 
     The limit reads the estimate's interval rule about the end (the skew-widened t under the
     linear outcome model of both fittings), so a standard error read back with a normal
-    quantile is not the end's.  The read
-    at the rebuilt standard error must reproduce the reported limit, or the run stops.
+    quantile is not the end's. The read after any arm leverage correction must reproduce
+    the reported limit, or the run stops.
     """
     if len(result.repeats) != 1:
         raise RuntimeError(f"the bound of {name!r} reads more than one draw")
     estimate = result[name]
+    # The study records the unscaled influence SE. The package applies arm leverage
+    # to the variance when it constructs a limit (X151-F5).
+    leverage = estimate.leverage
+    factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     curve = np.asarray(estimate.influence_curve, dtype=float)
     bias = bounds.confounding_strength * np.asarray(elements.psi_max_bias, dtype=float)
     errors = []
@@ -175,7 +179,7 @@ def end_standard_errors(result: Any, name: str, elements: Any, bounds: Any) -> t
             level=bounds.level,
             sided="one",
             psi=point,
-            std_error=se,
+            std_error=se * np.sqrt(factor),
             influence_curve=end_curve,
         )
         limit = read.lower if sign < 0 else read.upper

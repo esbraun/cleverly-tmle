@@ -840,6 +840,13 @@ _MARKS = {
 _SAFE = {
     ("_curve_assessment.py", "default_rng(seed)"): "seed from _seed(), an int",
     ("survival/engine.py", "default_rng(seed)"): "seed resolved by _resolved_seed",
+    ("survival/diagnostics.py", "SeedSequence([int(seed), _LOCAL_SEED_KEY"): "list seed",
+    ("survival/_pit.py", "default_rng(seed).permutation(n)"): (
+        "the local split's SeedSequence from diagnostics._local_seed, never None"
+    ),
+    ("survival/_pit.py", "default_rng(seed).spawn(1)"): (
+        "the permute_x mutation's child of the same SeedSequence, never None"
+    ),
     ("survival/longitudinal.py", "default_rng(self.seed)"): "seed resolved by _resolved_seed",
     ("survival/engine.py", "default_rng()"): "state set from the stored rng_state next line",
     (
@@ -909,7 +916,14 @@ _SAFE = {
         "the share draw's int seed, set by the drift check"
     ),
     ("validation/refute.py", "np.random.default_rng(seed), observed"): "child seed",
+    ("validation/refute.py", "_subset_draw(data, np.random.default_rng(0), fraction)[1:]"): (
+        "constant: only the unit and row counts are read, which depend on the data and the "
+        "fraction, not the draw"
+    ),
     ("longitudinal/structural.py", "SeedSequence([int(random_state)"): "list seed",
+    ("longitudinal/structural.py", "SeedSequence([int(self.random_state), _REDRAW_ENTROPY])"): (
+        "list seed: a seeded repeated fit's replacement splits, from random_state and a tag"
+    ),
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
     ("longitudinal/estimator.py", "SeedSequence([entropy"): "list seed",
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
@@ -1048,6 +1062,7 @@ def test_every_operation_is_classified() -> None:
 #: call changes a count and must be classified here (design review finding 26).
 _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
+    "survival/_pit.py": (1, "local_calibration's split regressor, a post-fit check never cached"),
     "estimators/_working_basis.py": (1, "fit time"),
     "estimators/atmle.py": (1, "fit time"),
     "estimators/mediation.py": (
@@ -1073,7 +1088,11 @@ _DIRECT_FITS = {
     "sensitivity/simulated_confounding.py": (3, "simulated_confounding, a refit"),
     "study.py": (7, "fit time, including the mediation fit"),
     "survival/cox.py": (2, "fit time and the refit truncation curve"),
-    "survival/engine.py": (3, "fit time and the refit truncation curve"),
+    "survival/engine.py": (
+        7,
+        "fit time, the refit truncation curve, the treatment fits on a row set and the"
+        " block-wise scaler moments",
+    ),
     "survival/_longitudinal_nuisance.py": (6, "fit time; the engine refuses every refit"),
     "survival/longitudinal.py": (1, "fit time; the engine refuses every refit"),
     "datasets/two_decisions.py": (

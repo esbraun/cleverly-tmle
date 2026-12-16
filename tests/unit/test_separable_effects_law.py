@@ -386,8 +386,7 @@ def test_a_cell_that_starts_at_the_clip_moves_in_when_its_rows_hold_events() -> 
     beta_d[w == 0, 2, 0] = inputs.bounds[0]
     state = SeparableState(beta_d, exact.beta_y)
     targets = _saturating_targets()
-    covariates = [separable_module._covariates(state, inputs, target) for target in targets]
-    delta = separable_module._factor_fit(state, inputs, targets, 0, covariates)
+    delta = separable_module._factor_fit(state, inputs, targets, 0)
     moved = state.moved(delta, np.zeros_like(delta), inputs.bounds)
     np.testing.assert_allclose(moved.lam_d[w == 0, 2, 0], hazard, rtol=1e-6)
 
@@ -723,6 +722,29 @@ def test_nearly_collinear_targets_converge_through_the_jacobian_steps(
     record = _rewalk(captured)
     assert not record.converged
     assert record.failure == "newton_stalled"
+
+
+def test_the_walk_is_unchanged_when_it_runs_in_many_row_blocks(
+    fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The walk forms its hazards and covariates one row block at a time (X137 part 3).  A
+    block size that splits the panel into many uneven blocks gives the same fit, bit for bit."""
+    blocks = separable_module._blocks
+    counts: list[int] = []
+
+    def counted(shape: tuple[int, ...]) -> list[slice]:
+        out = blocks(shape)
+        counts.append(len(out))
+        return out
+
+    monkeypatch.setattr(separable_module, "_BLOCK_CELLS", 997)
+    monkeypatch.setattr(separable_module, "_blocks", counted)
+    split = _fit()
+    assert counts and max(counts) > 2, counts
+    pd.testing.assert_frame_equal(fit.to_frame(), split.to_frame(), check_exact=True)
+    assert list(fit.influence_curves) == list(split.influence_curves)
+    for key, curve in fit.influence_curves.items():
+        assert curve.tobytes() == split.influence_curves[key].tobytes(), key
 
 
 #: A primary draw of the ``separable-effects`` study whose 12 targets per factor and level

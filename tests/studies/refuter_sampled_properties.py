@@ -35,6 +35,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly._inference_status import SPARSE_ARM_STATUS
 from tests.parallel import STUDY_JOBS
 from tests.studies import refuter_sampled as study
 from tests.studies.evidence import property_failures as pf
@@ -305,8 +306,19 @@ def written_cells() -> set[tuple[str, str]]:
 # ---- the artifacts ------------------------------------------------------------------------
 
 
+def _without_inference(fit: dict[str, Any]) -> str:
+    return json.dumps(
+        {key: value for key, value in fit.items() if key != "inference"}, sort_keys=True
+    )
+
+
 def cell_configurations(rows: pd.DataFrame) -> pd.DataFrame:
     """One row per cell: the one fit configuration its trials fitted.
+
+    The sparse-arm label (:data:`~cleverly._inference_status.SPARSE_ARM_STATUS`, X151-F5) is a
+    per-draw label: a trial whose arm fell below the support floor carries it in place of the
+    cell's inference status, and every other axis is the cell's. Those trials are kept as rows
+    and do not set the cell's configuration; a cell whose every trial carries the label raises.
 
     Raises
     ------
@@ -321,6 +333,14 @@ def cell_configurations(rows: pd.DataFrame) -> pd.DataFrame:
         fits = [json.loads(text) for text in found]
         for fit in fits:
             fit.pop("min_event_count", None)
+        labelled = [fit for fit in fits if fit.get("inference") == SPARSE_ARM_STATUS]
+        fits = [fit for fit in fits if fit.get("inference") != SPARSE_ARM_STATUS]
+        if not fits:
+            raise RuntimeError(f"cell {name}: every trial carries the sparse-arm label")
+        if {_without_inference(fit) for fit in labelled} - {
+            _without_inference(fit) for fit in fits
+        }:
+            raise RuntimeError(f"cell {name}: a sparse-arm trial fitted another configuration")
         axes = {json.dumps(fit, sort_keys=True) for fit in fits}
         if len(axes) != 1:
             raise RuntimeError(f"cell {name} fitted {len(axes)} configurations, expected one")
@@ -406,7 +426,8 @@ def trials_table(rows: pd.DataFrame) -> pd.DataFrame:
 def scope_problems(record: dict[str, Any]) -> list[str]:
     """How one cell's printed verdicts break the declared scope, from its reported row.
 
-    Every I2 trial prints a verdict for each rule; every I1 and clustered trial prints none.
+    I2 trials print placebo and negative-control verdicts. The point-treatment subset
+    statistic is a reading only (X130). I1 and clustered trials print no verdicts.
     The run records a break in ``reported.csv`` rather than stopping, and the registry test
     reads it from ``trials.csv``.
     """
@@ -414,7 +435,7 @@ def scope_problems(record: dict[str, Any]) -> list[str]:
     problems = []
     for reading in study.READINGS:
         share = record[f"{reading}_verdict_share"]
-        if name.startswith("I2") and share != 1.0:
+        if name.startswith("I2") and share != float(reading != "subset"):
             problems.append(f"{reading} printed a verdict on {share:.3f} of trials")
         if name.startswith(("I1", "C-")) and share != 0.0:
             problems.append(f"{reading} printed a verdict on {share:.3f} of trials")

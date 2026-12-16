@@ -5,16 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-refute-band",
-      "cleverly_version": "0.2.9",
-      "cleverly_commit": "8090f1bf8a2c88402a3ea92f64fed8373f65a480",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "dfbb07470bac07bcbfeab18dc42584f3a861934c",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.4",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.1.1",
+      "pandas": "3.1.2",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
-      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -95,10 +95,10 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/refuter_calibration_band.py": "b5785120b09708828633584fe711694e78ea0bf5cf6c2d91bf47d944e4503714",
+    "tests/studies/refuter_calibration_band.py": "d5dc39553c88283d21e787c6599356bd9bd0c99ae1dc0b216fb8f8eba3bcb02a",
     "tests/studies/refuter_calibration_band_properties.py": "4842c07ad72545b603ae0dbff9b7122159858e52068fdf4e6d7621c09e428a87",
-    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
-    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/properties.py": "6c4f58258d6741b733cbfab29567aeb099d762a75a16ae12624332b617c025cd",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
@@ -110,6 +110,6 @@
     "performance-tests.csv": "274b0e896dfc8ed9c2e1be191514f7ab2cb76620aa16e9992b8da7441c60b3dd",
     "property-replicates.parquet": "7a919ad8c2f70de096df38ecd01e2e4121f3d999f23d5a0db5080fc933352d0e",
     "properties.csv": "8eac356fe57d33ff6c1c50b9207186fe4832f0676fb61020fdcb47a970052f81",
-    "cells.csv": "458b237d9adfcbf88229e938e9adf001c156ccf4b61e5fac91deeeb79b103a59"
+    "cells.csv": "3108f72a91babdac1442a1a751fe37836a29494b80160ef9c21b8d5c7dd2da69"
   }
 }

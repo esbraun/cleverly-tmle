@@ -243,11 +243,12 @@ confirmation, bootstrap and the design test never share a draw.  The driver is
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
 import warnings
 import zlib
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final
 
@@ -740,10 +741,31 @@ READING: Final[tuple[str, ...]] = (
 )  # fmt: skip
 
 
+@contextlib.contextmanager
+def _pilot_fold_floor(n_folds: int) -> Iterator[None]:
+    """Lower the library's few-fold refusal to ``n_folds`` while one pilot fit runs.
+
+    The library refuses a single split with two to four folds (``n_folds >= 5``, or
+    ``repeats >= 11``, or ``n_folds=1``).  The 2-fold pilot arms measure that very
+    setting, so they need the refusal off, as they need the cell floor off.  The hook is
+    result-neutral: the refusal only stops a fit before any computation, so a fit it lets
+    through runs the same splits, seeds and arithmetic it ran before the refusal existed.
+    The floor is restored on exit.
+    """
+    floor = structural._MIN_SINGLE_SPLIT_FOLDS
+    structural._MIN_SINGLE_SPLIT_FOLDS = min(floor, n_folds)
+    try:
+        yield
+    finally:
+        structural._MIN_SINGLE_SPLIT_FOLDS = floor
+
+
 def fit_arm(
     law: str, arm: Arm, data: pd.DataFrame, fold_seed: int, *, spec: Law | None = None
 ) -> dict[str, Any]:
     """Fit one arm on one draw with the floor off; returns the reading or the refusal.
+
+    A 2-fold arm also runs with the few-fold refusal lowered (:func:`_pilot_fold_floor`).
 
     The reading holds ``psi`` and ``std_err`` and the shipped interval of the target:
     ``ci_lower``, ``ci_upper``, ``effective_df`` and ``interval_scale``.  ``spec`` replaces the
@@ -760,7 +782,7 @@ def fit_arm(
         **learners(arm.learner),
     )
     try:
-        with warnings.catch_warnings():
+        with warnings.catch_warnings(), _pilot_fold_floor(arm.n_folds):
             warnings.simplefilter("ignore")
             result = model.fit(data, family="gaussian", **spec.columns(), **spec.fit_kwargs)
         row = result.to_frame().set_index("estimand").loc[spec.target]

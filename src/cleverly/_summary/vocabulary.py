@@ -493,6 +493,16 @@ SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
+#: Plain names of the key options a support reason names outside "estimator options": a
+#: setting of the data, not a keyword of the estimator, keyed by the option names of
+#: ``cleverly._support.SupportKey.options``.
+SUPPORT_OPTIONS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "cluster_count": "cluster count",
+        "cluster_size": "cluster sizes",
+    }
+)
+
 #: Plain names of the qualifiers a support reason says the nearest validated fit differs
 #: on, keyed by the qualifier names of ``cleverly._support._point_key``. A reason that names
 #: no qualifier reads ``SUPPORT_AXES["qualifiers"]``.
@@ -502,7 +512,6 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
-        "large_clusters": "clusters larger than the measured ones",
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
@@ -659,10 +668,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "not the sample as drawn. result.data.weight_report() describes the weights."
         ),
         "t_reference": (
-            "A row based on fewer than {threshold} clusters with positive weight mass, in "
-            "the fit or in its stratum, or averaged over cross-fitting folds, takes its "
-            "interval and p-value from a t distribution with the degrees of freedom in the df "
-            "column, which widens them; a row marked "
+            "A row based on fewer than {threshold} effective clusters, in the fit or in its "
+            "stratum, or averaged over cross-fitting folds, takes its interval and p-value "
+            "from a t distribution with the degrees of freedom in the df column, which widens "
+            "them. The effective count is the number of clusters with positive weight mass "
+            "when their masses are equal, and fewer when the mass is concentrated in some of "
+            "them. A row marked "
             "normal uses the normal distribution. The full summary gives the rule and its "
             "sources."
         ),
@@ -3805,6 +3816,16 @@ SUPPORT_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 EVERY_ROW: Final = "every row"
+
+#: The sentence a summary adds, after a cluster-count status's reason, for the estimates whose
+#: effective number of clusters falls below their clusters (X151-F1). Two decimals, so a count
+#: just below 3 never prints as 3.0.
+CLUSTERS_CONCENTRATED: Final = (
+    "{names} {verb} {count} clusters, but their mass is concentrated: the effective number of "
+    "clusters is {effective:.2f}."
+)
+#: The same sentence for estimates whose effective count equals their clusters.
+CLUSTERS_EFFECTIVE: Final = "{names} {verb} {effective:.2f} effective clusters."
 SECTION_HOW_TO_READ: Final = "How to read"
 
 #: The notes of the structural, g-formula and overlap summaries (X89 T2).
@@ -5726,6 +5747,12 @@ PLANNED_LEARNERS_TITLE: Final = "Learners"
 PLANNED_LEARNER_COLUMNS: Final = ("model", "learner")
 PLANNED_CANDIDATES_TITLE: Final = "Fits by candidate"
 PLANNED_CANDIDATE_COLUMNS: Final = ("candidate", "fits", "own CV folds")
+PLANNED_SEARCH_TITLE: Final = "Search work outside the learners"
+PLANNED_SEARCH_COLUMNS: Final = ("work", "count")
+PLANNED_SEARCH_PAIRS: Final = "{search}: candidate pairs"
+PLANNED_SEARCH_SOLVES: Final = "{search}: targeting solves"
+PLANNED_SEARCH_FITS: Final = "{search}: {mechanism} Newton fits"
+PLANNED_RANGE: Final = "{low} to {high}"
 PLANNED_UPPER_MARK: Final = "at most {fits}"
 SECTION_MULTIPLIERS: Final = "Where the counts come from"
 SECTION_PLANNED_NOTES: Final = "What the counts include"

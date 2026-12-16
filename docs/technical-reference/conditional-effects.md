@@ -215,8 +215,9 @@ pointwise control whose joint coverage fell below 0.95. That band reads `support
 keys, and any other multiplier kind, draw count or key reads `experimental`.
 
 `heterogeneity_test()` tests $\beta_j = 0$ for every term except the intercept, a Wald
-chi-square on as many degrees of freedom $q$. A clustered fit with $J < 40$ clusters, whose
-coefficients read $t$ on $\nu = J - 2$ degrees of freedom, reads the statistic $T$ by the
+chi-square on as many degrees of freedom $q$. A clustered fit below 40 effective clusters, whose
+coefficients read $t$ on $\nu$ degrees of freedom ($J - 2$ at equal cluster masses,
+[the effective number of clusters](inference.md#the-effective-number-of-clusters)), reads the statistic $T$ by the
 Hotelling law instead: $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$, the square of
 that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused, and so is a
 joint covariance of rank below $q$, as when the outcome is constant within each arm. The test is
@@ -331,6 +332,11 @@ inside its range leaves a first-order remainder that no study measured. The same
 on other rows. From one TMLE fluctuation of an ATE fit on the same study it estimates three
 parameters of the score, and with `compare=` the same three of a second score $s_2$ and the
 paired risk difference of the two. Each carries a Wald interval from its influence curve.
+The score is a column of the study's frame that the `PointTreatment` design gives no role, which
+the study keeps for this purpose, or a numeric or boolean adjustment column, read from the
+prepared covariates. A `phase_one=` column of a two-phase design that has no other role, and a
+known `treatment_probabilities=` column, count as columns with no role here. The study keeps no
+other column of the frame beside its prepared data.
 
 **Difference scale.** The risk of a score is $R(s) = E[s^2 - 2s\tau] = E[(s - \tau)^2] - E[\tau^2]$.
 The best constant is the ATE, with $R = -\mathrm{ATE}^2$, and the **risk difference**
@@ -524,7 +530,10 @@ both routes and on `control_values` caps what the draws add above the arrays alr
 `None` uses the memory available now. It sets the block size and never lowers $B$. A request
 whose setup, outputs and one draw would exceed it raises `MethodConfigurationError` before any
 fit (before the refits on the split route, which bounds the score's ties by the rows); it does
-not bound the fits or the pooled fluctuation.
+not bound the fits or the pooled fluctuation. The curve's own ATE fit runs no
+[point-treatment memory check](point-treatment-tmle.md#memory), which would read the memory
+available now and not this budget; `tests/unit/test_point_memory_guard.py` runs both routes with
+that reading at one byte.
 
 **Guards.** A grid point with fewer than 50 rows in its top fraction (`TARGETING_MIN_TOP_ROWS`,
 a declared guard with no source) keeps its point and withholds its interval and the band; 50 to
@@ -573,9 +582,16 @@ covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 [arm-indexed contract](scope-and-refusals.md#missing-outcome-arm-indexed-contract).
 
 `assess_score` inherits all three from its ATE fit, without a study. A clustered assessment
-follows the library's few-cluster rule: with fewer than 40 clusters the interval takes a $t$
-reference on $J - 2$ degrees of freedom, from 3 to 9 clusters it is labelled
-`few_cluster_plugin`, and below 3 only the point estimate is reported.
+follows the library's few-cluster rule: with fewer than 40 effective clusters the interval takes a
+$t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
+effective clusters it is labelled
+`few_cluster_plugin`, and below 3 only the point estimate is reported. The clustered score
+assessment was measured on 800 equal clusters of 5, so from 40 clusters the clustered
+composition lifts only on equal clusters: an assessment whose largest cluster is more than 1.00
+times the mean cluster size, by rows or by weight (two decimals), reads `experimental` and names
+that limit ([unequal cluster sizes](inference.md#unequal-cluster-sizes);
+`effect_curves.SCORE_CLUSTER_LIMIT`). An assessment with 40 to 799 clusters reads `experimental`
+too, and names the 800 clusters the cell drew (`effect_curves.SCORE_CLUSTER_COUNT`).
 
 ## Missing treatments
 
@@ -900,6 +916,8 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `EPMethod` with `cross_fit=False`, `repeats` above 1, `cv_evaluation=True`, a non-default targeting scheme, or a fluctuation setting | the debiasing pools every row with its own out-of-fold nuisances and fits no fluctuation | `invalid_declaration` |
 | `assess_score` without `score_kind="external"`, with `computed_from` outside the adjustment set, or on an in-sample curve | the interval needs a fixed function of adjustment columns | `invalid_declaration` |
 | `assess_score` with `compare=` naming the score column, or a column with the same value on every row | the paired risk is 0 with no spread | `DataError` |
+| `assess_score` or `targeting_curve` naming another design column: the outcome, the treatment, an indicator, weights, a cluster, replicate or sampling column, an encoded categorical, or an adjustment column dropped as constant | the study keeps such a column only as prepared, and a score computed from adjustment columns by a rule fitted on other rows is none of them | `DataError` |
+| `assess_score` or `targeting_curve` naming a two-phase adjustment column that is not in `phase_one=` | the study holds it filled outside phase two; a column recorded on every row is named in `phase_one=` | `DataError` |
 | `assess_score` with `compare=` a sequence of two or more columns | a joint interval over every pair of three or more scores is not built | `implementation_gap`, roadmap X98 |
 | `assess_score` with `repeats` above 1 | a median over splits of jointly targeted risks has no reviewed joint covariance | `inference_gap` |
 | `assess_score` with `n_bootstrap` above 0 | the refit bootstrap is not built; the influence-curve intervals are reported | `inference_gap` |

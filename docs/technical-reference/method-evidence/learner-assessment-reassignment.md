@@ -46,8 +46,8 @@ stated its expected readings before it ran.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| law L1: four normal covariates and two fair coins, a propensity with a W3 B2 interaction, a nonlinear heteroscedastic continuous outcome, n = 1,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | 0.0026 to 0.0191 | 0.9580 | 1.0408 | pass |
-| law L2: L1's covariates and propensity with a binary outcome whose logit is 0.5 times L1's outcome mean plus the intercept that sets P(Y = 1) = 0.4, n = 4,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | -0.0013 to 0.0021 | 0.9340 | 0.9399 | pass |
+| law L1: four normal covariates and two fair coins, a propensity with a W3 B2 interaction, a nonlinear heteroscedastic continuous outcome, n = 1,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | 0.0026 to 0.0191 | 0.9860 | 1.1351 | **fail** |
+| law L2: L1's covariates and propensity with a binary outcome whose logit is 0.5 times L1's outcome mean plus the intercept that sets P(Y = 1) = 0.4, n = 4,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | -0.0013 to 0.0021 | 0.9500 | 0.9789 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -196,17 +196,17 @@ from the committed results and checked at the precision printed.
 | `replicates` | 1000 | primary replications |
 | `n` | 1000 | observations per primary replication |
 | `independent_tests_total` | 2 | primary tests against truth |
-| `independent_tests_passed` | 2 | of those, passing |
+| `independent_tests_passed` | 1 | of those, passing |
 | `paired_tests_total` | 0 | external comparisons declared |
 | `paired_tests_passed` | 0 | external comparisons passing |
 | `property_cells_total` | 21 | repeated-sampling property cells |
 | `property_cells_passed` | 21 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.1076 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9340 | lowest measured primary-study coverage |
-| `summary[cleverly-learner-assessment-reassignment/L1/ate]:coverage` | 0.9580 | P-ok2's primary coverage on L1 at n = 1,000 |
-| `summary[cleverly-learner-assessment-reassignment/L1/ate]:se_ratio` | 1.0408 | P-ok2's primary SE ratio on L1 at n = 1,000 |
-| `summary[cleverly-learner-assessment-reassignment/L2/ate]:coverage` | 0.9340 | P-ok3's primary coverage on L2 at n = 4,000 |
-| `summary[cleverly-learner-assessment-reassignment/L2/ate]:se_ratio` | 0.9399 | P-ok3's primary SE ratio on L2 at n = 4,000 |
+| `min_coverage` | 0.9500 | lowest measured primary-study coverage |
+| `summary[cleverly-learner-assessment-reassignment/L1/ate]:coverage` | 0.9860 | P-ok2's primary coverage on L1 at n = 1,000 |
+| `summary[cleverly-learner-assessment-reassignment/L1/ate]:se_ratio` | 1.1351 | P-ok2's primary SE ratio on L1 at n = 1,000 |
+| `summary[cleverly-learner-assessment-reassignment/L2/ate]:coverage` | 0.9500 | P-ok3's primary coverage on L2 at n = 4,000 |
+| `summary[cleverly-learner-assessment-reassignment/L2/ate]:se_ratio` | 0.9789 | P-ok3's primary SE ratio on L2 at n = 4,000 |
 | `properties[reassignment_rules/L1-1000-P-mis__detect]:rejection_rate` | 0.9000 | P-mis's detection rate on L1 at n = 1,000 (G1) |
 | `properties[reassignment_rules/L1-4000-P-mis__detect]:rejection_rate` | 1 | P-mis's detection rate on L1 at n = 4,000 (G1) |
 | `properties[reassignment_rules/L2-4000-P-mis__detect]:rejection_rate` | 0.9000 | P-mis's detection rate on L2 at n = 4,000 (B1) |

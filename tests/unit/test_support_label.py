@@ -44,6 +44,7 @@ from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered, make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import CapabilityError
+from cleverly.inference import cluster as cluster_module
 from cleverly.inference import results as results_module
 from cleverly.inference.delta import skew_widened_ci, wald_ci
 from cleverly.longitudinal import SDR, SequentialGComputation
@@ -289,7 +290,10 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
             assert value == golden[key], key
 
 
+@pytest.mark.usefixtures("without_arm_leverage")
 class TestAGoldenCopy:
+    """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
+
     def test_a_supported_fit_is_unmarked(self) -> None:
         result = golden_fit("canonical")
         golden = GOLDEN["canonical"]
@@ -333,8 +337,17 @@ class TestAGoldenCopy:
         assert_repr_reads_the_golden(result["ate"], GOLDEN["canonical"]["repr"])
 
     @pytest.mark.parametrize("clusters", [10, 20, 39, 40])
-    def test_cluster_counts_from_ten_move_no_number(self, clusters: int) -> None:
-        """The few-cluster change touches no fit with 10 or more clusters, to the digit."""
+    def test_cluster_counts_from_ten_move_no_number(
+        self, clusters: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The few-cluster change touches no fit with 10 or more clusters, to the digit.
+
+        The golden copies also predate the delete-one-cluster jackknife (X151-F1), which moves
+        the ATT and ATC variances, whose centring masses differ by cluster. The patch restores
+        the de-meaned cluster sums those copies recorded; ``tests/unit/
+        test_cluster_ratio_variance.py`` tests the jackknife.
+        """
+        monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)
         result = golden_fit(f"clusters_{clusters}")
         golden = GOLDEN[f"clusters_{clusters}"]
         estimate = result["ate"]
@@ -718,6 +731,7 @@ class TestRepeats:
 class TestADerivedEstimate:
     """M5: a ratio takes the combination of its parents' labels."""
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_ratio_of_a_supported_fit_is_supported(self) -> None:
         frame = make_binary_outcome(n=300, seed=2)[0]
         result = (
@@ -730,9 +744,10 @@ class TestADerivedEstimate:
         assert ratio.support.label == "supported"
 
     def test_a_ratio_of_an_experimental_fit_is_experimental(self) -> None:
-        # Clusters of 20 rows carry large_clusters, so no row covers the fit; clusters of 18
-        # rows or fewer at 40 clusters would match T12.
-        frame = make_clustered(n=800, cluster_size=20, seed=5, family="binomial")[0]
+        # 40 clusters whose largest holds 100 rows, 4.55 times the mean: past the imbalance T12
+        # measured (X182-F13), so no row covers the fit.
+        frame = make_clustered(n=880, cluster_size=20, seed=5, family="binomial")[0]
+        frame["cluster"] = np.maximum(frame["cluster"].to_numpy() - 4, 0)
         result = (
             TMLE(**linear_in_sample(estimands=("ey1", "ey0")))
             .fit(frame, outcome="Y", treatment="A", id="cluster")

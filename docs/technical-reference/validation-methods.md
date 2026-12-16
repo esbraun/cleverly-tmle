@@ -237,7 +237,7 @@ The test is of that printed, clipped number.
 | finding and band | a row is a finding when $p < 0.05/m$, evaluated in integers as $40 m (1 + k) < B + 1$ for the smaller tail count. With $k_{\max} = \lceil (B+1)/(40m) \rceil - 2$, `smd_null_low` and `smd_null_high` are the $(k_{\max}+1)$-th smallest and largest draws, so a row is a finding exactly when its SMD lies strictly outside the band. The band is not centred on 0 and is not a confidence interval for the SMD |
 | family | the $m$ rows of the call with a finite SMD, spread and null scale, declared functions included; `band_level` is $1 - 0.05/m$. The family is the call's own, separate from the [calibration family](#calibration-slope-rule) |
 | null-form scale | `smd_weighted_se` $= \sqrt{\sum_i \sum_a s_a(W_i)(\mathrm{IF}_i(a) - c_i)^2}/n$, with $\mathrm{IF}_i(a)$ the delta-method influence value of the SMD that row $i$ would have at arm $a$ and $c_i = \sum_a s_a \mathrm{IF}_i(a)$. The influence curve stacks the two Hajek means and the spread's arm variances, with the spread term $-\mathrm{SMD}\, \mathrm{IF}_s/s_X$ |
-| clustered reference (`"normal_clustered"`) | with clusters the null does not say how treatments depend within a cluster, so redraws would understate the variance. The band is the plug-in centre $\pm z_{1-0.05/(2m)}\,\mathrm{se}$, with $\mathrm{se}^2$ the null-form sum plus the within-cluster cross-products $\sum_c \sum_{i \ne j \in c} (\mathrm{IF}_i - c_i)(\mathrm{IF}_j - c_j)$ over $n^2$, and $p = 2\Phi(-\lvert \mathrm{SMD} - \text{centre}\rvert/\mathrm{se})$. Below 40 clusters the bands are empty |
+| clustered reference (`"normal_clustered"`) | with clusters the null does not say how treatments depend within a cluster, so redraws would understate the variance. The band is the plug-in centre $\pm z_{1-0.05/(2m)}\,\mathrm{se}$, with $\mathrm{se}^2$ the null-form sum plus the within-cluster cross-products $\sum_c \sum_{i \ne j \in c} (\mathrm{IF}_i - c_i)(\mathrm{IF}_j - c_j)$ over $n^2$, and $p = 2\Phi(-\lvert \mathrm{SMD} - \text{centre}\rvert/\mathrm{se})$. Below 40 [effective clusters](inference.md#the-effective-number-of-clusters) the bands are empty |
 | plug-in centre | each Hajek mean with its indicators replaced by the unclipped score: $\sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a) X_i / \sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a)$, with $\omega_i(a)$ the clipped weight at arm $a$ and $s_X$ held at its observed value. Without a clip it is exactly 0, because the score cancels the inverse weight; with a binding clip it carries the clip's shift to first order |
 | cost, work cap and large-call reference (`"normal_large"`) | each draw sums every arm's units through one product of the arm's indicator with a block of per-unit columns, $W$ in all: $K(3m' + 3)$ for the ATE, $(K - 1)(3m' + 3)$ for the ATT and $(2m' + 2) + (K - 1)(m' + 1)$ for the ATC, with $m'$ the contrast's columns (covariates and declared functions) and $K$ the arms. A draw is priced at $n(c_u + c_a K + c_w W) + c_b n W / b$ picoseconds, with $b$ the draws per batch, since the columns are rebuilt once per batch; the integer constants are an upper envelope of one-thread timings (`draw_price` in `_balance_bands.py`), so the price is a deterministic count that replays on any machine. $B$ defaults to $\max(2000, 800m)$, reduced so the call's price stays within 30 seconds but to no fewer than $200 m$. A call that would need fewer uses the normal reference with the plug-in centre and the null-form scale; a binary call with one covariate reaches it between $n = 5 \cdot 10^6$ and $10^7$. `draws=` forces redraws past the cap; `draws=0` gives the SMDs alone. Draws run in batches within a 256 MB budget, the per-unit columns and weights built one row chunk at a time |
 | design references | on a point fit with a sampling design, the plug-in centre $\pm$ a critical value times a design standard error of the influence residuals $\mathrm{IF}_i(A_i) - c_i$, $p$ from the same law. `"replicate_t"`: the replicate variance of their totals, with $t_\nu$ at the design's degrees of freedom. `"normal_case_control"`: the stratified sandwich over the case and control strata or the matched sets. `"normal_two_phase"`: the centre moved by the augmentation with the phase-one regression, and the population null term plus the phase-two sampling term. `DESIGN_BAND_FORMS` sets which give findings; P0-C made the replicate and case-control bands tested and left the two-phase bands descriptive ([sampling designs](#inverse-weight-calibration)), where a row outside its band is printed and is not a finding |
@@ -267,7 +267,7 @@ main-terms logistic with $W_1 W_2$ and $W_1^2$ declared, the redraw reference re
 fits; the large-call normal reference serves learned scores above the cap with no measured
 learned-score rate. The declared $W_1 W_2$ row of an omitted interaction was a finding on 0.9110
 of fits. The package default library, as information only, gave a finding on 0.0067 of its fits
-on a law it could represent.
+on a law it could represent. **Rerun pending** for inverse-weight calibration.
 
 A normal reference with the empirical influence-curve variance was rejected: it under-covers where
 the weights are heavy, because the variance estimate is small when few heavy-weight rows land in a
@@ -279,7 +279,8 @@ non-TMLE fit (the [inverse-weight refusals](#inverse-weight-calibration)), an in
 mechanism (`IW_IN_SAMPLE`), a collaborative C-TMLE working mechanism (`IW_SELECTED`; the working
 mechanism is not meant to balance the covariates it left out), a direct `riesz_tmle` fit (the
 redirect to its representer report), a mechanism whose rows do not sum to one, fewer than 40
-clusters, and `draws=0`. Pass the `CovariateBalance` itself to `plotting.balance` so the figure
+effective clusters ([the effective number of clusters](inference.md#the-effective-number-of-clusters)),
+and `draws=0`. Pass the `CovariateBalance` itself to `plotting.balance` so the figure
 draws that table's bands, with its seed.
 
 **Over time.** On a discrete-time fit, `covariate_balance` returns a `BalanceOverTime` whose
@@ -301,7 +302,7 @@ with its own factor floored at `OWN_FLOOR`, and an eliminated-cause row the comp
 | streams | an exposure draws from `SeedSequence([seed, BALANCE_TAG, crc32("<diagnostic>:<exposure>")])`, so a row's p-value does not depend on which other exposures the call bands, and the point table's stream does not move |
 | feedback rows | no band: a later covariate may depend on the earlier treatment, so its weighted SMD is not zero under a correct mechanism, and no null law follows from the mechanism alone |
 | averages | `average()` and the summary's tables average over strata by stabilized person-time, whose numerator depends on the node's labels, so the averages carry no band; `to_frame()` holds each stratum's band, p-value and `finding` |
-| empty bands | in-sample learned factors (`IW_LONGITUDINAL_IN_SAMPLE`; a declared node keeps its band), a collaborative fit's selected mechanism, fewer than 40 clusters, a law whose rows do not sum to one, and `draws=0`; a clustered fit and a call above the work cap print the null-form error alone (above) |
+| empty bands | in-sample learned factors (`IW_LONGITUDINAL_IN_SAMPLE`; a declared node keeps its band), a collaborative fit's selected mechanism, fewer than 40 effective clusters, a law whose rows do not sum to one, and `draws=0`; a clustered fit and a call above the work cap print the null-form error alone (above) |
 
 The registered [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md)
 measured the bands' any-finding rate at 0.0355 on the true factors, 0.051 with heavy weights and
@@ -360,6 +361,7 @@ out the sentence on the calibration test's groups of the score, a test the table
 | witness | what it checks |
 | --- | --- |
 | `tests/unit/test_covariate_balance_bands.py` | the influence curve against a numerical derivative for the ATE, ATT and ATC with two and three arms; the spread term in the scale and in the draws; the clustered cross-products; the null-form scale by hand; the clipped SMD of a correct score on an exact law; the redraw p-value against the enumerated null of six rows; the integer rule's agreement with the band; the unclipped draws and the per-draw tilted weights; the memory budget; the work cap, the large-call reference and its plug-in centre against forced redraws; the seed rule and the stream tag; each with a deliberate-mutation control |
+| `tests/unit/test_balance_point_scale.py` | the point balance table, with and without bands, bit for bit against a frozen copy of the code before its one-copy rewrite, on fitted results that reach every path: two and three arms, the ATE, ATT and ATC, data weights, a categorical covariate, declared functions, cluster, replicate and case-control designs, missing treatments and the direct representer path; the grouped moments against the per-column moments with missing values, infinities, a constant column, one row and a zero weight total, which warns and then raises as before; the table's centring restored after each spread pass and after an error inside it; the score's clip check before any moment pass; four controls that a row-ordered block, permuted group rows, moments read after the centring and a refill without the centre are caught; one table refill per spread arm |
 | `tests/unit/test_balance_redraw_pass.py` | the redraw pass against `math.fsum` sums on two, three and five arms, the ATE, ATT and ATC, with and without data weights and a binding bound, a longitudinal layer and declared functions (and the pass it replaced, at a looser bound); identical tail counts and bands over five seeds; the empty arm's `nan`, including the ATT rest arm on 1,000 rows; the GEMM width of each estimand, the price and the default draws it gives; the memory budget at five arms, one full batch at 3,000,000 rows included, and a longitudinal stratum's batch set by each layer's chunk; categorical level columns; a zero bound refused; five deliberate mutations (the tilt ratio swapped, the squared weight dropped, the rest widened, the ATE weight unclipped, and arm 0 as total minus arm 1), each caught |
 
 ### Truncation stability
@@ -628,7 +630,9 @@ Continuous-time survival results return `ContinuousSurvivalNuisances`: the libra
 censored PIT of the fitted survival and censoring curves with its Wald test, and the time-t table
 of predicted against IPCW observed risk.
 [Calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)
-states the construction, the null and what the test cannot show.
+states the construction, the null and what the test cannot show. The local test of the same
+curves given the covariates, `survival.diagnostics.local_calibration(result)`, is a separate call
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
 
 `loss_name` is `log_loss`, `brier`, or `mse`. `loss` holds that role-specific value. The nested
 `model` is a `NuisanceModelReport`. It retains calibration and learner-library details.
@@ -853,7 +857,7 @@ with $h = 1\{\cdot \in g\}$).
 | seed | the explicit `random_state`, then the fit's seed, then fresh entropy, which is noted and recorded in `seed`. Each member draws from `SeedSequence([seed, IW_TAG, crc32(name)])`, so its p-value depends neither on the member order nor on another member's draws. `nuisance_models()` takes no argument: it resolves the fit's seed the same way, so passing the recorded seed reproduces its p-values. Neither chi-square reference resolves a seed. `draws=0` gives the statistics with no p-value; any other value below $20 K$ raises `ValueError` |
 | descriptive size | `chi_square_error` is $\sum_g p_g \bar r_g^2$ with $\bar r_g$ the weighted mean of $D/s - 1$ in group $g$, a coarsening of the source's eq. (1). `chi_square_error_null` is its expectation under the null. Neither is tested |
 | family | the slopes and the tested members share one Bonferroni family of size $K$ (the [calibration-slope rule](#calibration-slope-rule)). A member is a finding when $p < 0.05 / K$. The count reads no labels, so a member that turns out `IW_NOT_PSD` stays counted, with no finding. The overfit-gap check of `diagnostics.learners()` reads only this count and the slopes, so it builds the members' eligibility and groups with no statistic, draw or seed |
-| omissions | `IW_IN_SAMPLE` (a fitted score read on its own training rows), `IW_SELECTED` (a C-TMLE working mechanism, a tilted response mechanism, or the per-arm design factor of an outcome-adaptive treatment fit), `IW_FEW_CLUSTERS` (fewer than 40 clusters), `IW_TOO_FEW` (no group reaches the floor) and `IW_NOT_PSD`. An in-sample or selected member keeps its numbers as description; a declared mechanism is tested on an in-sample fit |
+| omissions | `IW_IN_SAMPLE` (a fitted score read on its own training rows), `IW_SELECTED` (a C-TMLE working mechanism, a tilted response mechanism, or the per-arm design factor of an outcome-adaptive treatment fit), `IW_FEW_CLUSTERS` (fewer than 40 effective clusters), `IW_TOO_FEW` (no group reaches the floor) and `IW_NOT_PSD`. An in-sample or selected member keeps its numbers as description; a declared mechanism is tested on an in-sample fit |
 
 Under cross-fitting the rows of fold $k$ are independent of that fold's score given its training
 rows, so the moment is a sum of independent terms. If each fold's score converges in $L^2$ to a
@@ -2380,8 +2384,10 @@ omission for an ATE or an `ey`. The exact-law witnesses carry that term.
 | `TestTheFiniteDifferenceJacobians` and `TestTheNonzeroWitness` | the analytic information, $D_k$ and $\partial g/\partial\theta$ equal finite differences, and the mechanism term is not zero on the witness laws |
 | `TestTheDesignInvariances` and `TestTheReflectionIdentity` | a duplicated column and a scaler before an unpenalized model leave the curve unchanged. The reflection identity holds on a saturated model and fails on a misspecified one |
 | `TestTheNumericalSandwich` | the standard error equals the numerical stacked sandwich of Saul and Hudgens (2020), Equation (2), on a binary, a multinomial and a ridge fit |
-| `TestTheWitnessHasTeeth` | thirteen mutations, M0 to M12, each fail the witnesses that name them. M0 changes nothing and passes |
+| `TestTheWitnessHasTeeth` | thirteen mutations, M0 to M12, each fail the witnesses that name them. M0 changes nothing and passes. A coefficient edited after the stacks are formed reaches the engine: the corrected value equals the dense one, and a stale information matrix misses it by more than 0.03 |
 | `tests/unit/test_omitted_variable_plugin_second_order.py` | the closed forms against central differences, the Cox and Snell bias of a saturated model, and $n\hat B$ against an exact binomial enumeration, in sample and cross-fitted. `TestTheCorrectionRefuses` checks the three correction keys. Eight mutations, M13 to M20, each fail the witnesses that name them |
+| `tests/unit/test_plugin_stack_engine.py` | the row-block engine against a frozen copy of the dense engine (`tests/unit/_plugin_stack_frozen`), whose closed forms the previous row checks. The point, the curve, every root coordinate and each fold's variance agree within 1e-11 relative at block sizes 1, 7 and $n$, on the closed-form grid with and without clusters, the exact laws and the same laws off the truth, the known mechanisms and both null families. Seventeen block mutations, from a dropped cross term to a lost last block, each fail a named witness by a measured margin while the unmutated witness passes. On the engine alone, a covariate scaled by $10^7$ leaves the value unchanged within 1e-9, where the dense engine moves by more than 0.1. A fit at that scale refuses `singular` before any engine runs |
+| `tests/unit/test_plugin_stack_scale.py` | on fitted results, the streamed path equals the frozen path's refusal keys, texts, $\nu^2$, correction and curves within 1e-10: in sample and cross-fitted, three arms, clusters, a deficient design, a known mechanism and a separated fit. Each case runs in one row block and again in blocks of 7 and 64 rows, and a score summed over the first block only, as a control, refuses where the frozen path corrects. The known mechanism's ATE correction is analytically zero, so both paths must read it below $16\epsilon\,\hat\nu^2$. With a covariate scaled so that the largest fold condition number lies between 1e4 and 1e10, the corrected value stays within 1e-10 of the unscaled fit while the frozen path moves by more than 1e-8. The row-blocked QR rank equals `matrix_rank`, and each fold above a condition number of 1e8 or below full rank takes the pseudo-inverse route |
 | `tests/unit/test_omitted_variable_plugin_refusals.py` | each key has a full-string test with its reason, roadmap item and remedy, a qualifying twin of each learner key, and a test of the capture |
 | [omitted-variable bound plug-in standard error](method-evidence/omitted-variable-bound-plugin-standard-error.md) | the registered study `omitted-variable-bound-plugin-se`. It compares the reported standard error of each bound with its sampling spread in eight scenarios, in sample and cross-fitted. The corrected $\nu^2$ is measured and not judged. The page states the declaration, the result and the two conservative cells |
 
@@ -3580,8 +3586,9 @@ unchanged asymptotically. The interval of Imbens and Manski (2004) for the param
 narrower and is not shipped.
 
 **Reference distribution.** A clustered fit below the few-cluster threshold replaces $z$ with
-the fit's own reference, the Student $t$ quantile with $J - 2$ degrees of
-freedom over the clusters the bounded parameter reads (`reference_df` on the result). That is
+the fit's own reference, the Student $t$ quantile with $\max(K_{df} - 2, 1)$ degrees of
+freedom over the clusters the bounded parameter reads (`reference_df` on the result), $J - 2$ at
+equal cluster masses. That is
 the rule of the fit's own clustered interval, except on a fold-evaluated fit, whose estimate reads
 $J - V$ while the bounds pool the cluster variance and keep $J - 2$. Those clustered limits stay
 descriptive.
@@ -4111,7 +4118,17 @@ five tests run each draw from its own seed (the generated tests from
 `_bootstrap_design`), and never from the call's shared generator. A draw's record is therefore a
 function of the fit, the request, the library versions and its seed, so a resume that loads the
 stored draws and refits the missing ones in order returns the uninterrupted report bit for bit.
-The placebo, noise and subset tests draw from the shared generator and are not stored.
+
+The placebo, subset and `random_common_cause` tests draw from the call's shared generator
+(X174-F1). Each of their stored draws is keyed by a SHA-256 digest of the generator's state
+before the draw (`state_key`) and records the state after it. A resume that reaches the draw at
+the recorded state loads it and sets the generator to the recorded state after it, so every
+later draw, of this test or of the next, is the draw an uninterrupted call makes, and the report
+is the same bit for bit. A draw that replays a recorded state (the band-rank placebo sets, the
+structural subset draws) is keyed by that state, and a seed-only refit of `seed_spread=True` by
+its seed; neither moves the generator. A stored draw reached at another state refuses. The
+preview (`planned_refits`) cannot reach those states, so it counts every draw of these three
+tests.
 
 The directory's `request.json` records, on first use:
 
@@ -4119,10 +4136,10 @@ The directory's `request.json` records, on first use:
 | --- | --- |
 | estimator | class and, for each constructor parameter, the attribute of that name, keyed by content: a learner by class and `get_params(deep=True)`, a dataclass by its fields, a function by module and qualname |
 | data | the provenance data fingerprint, plus the weights and cluster ids by content |
-| seeds | the resolved root seed and the fit's repeat seeds (a structural fit's fit seeds) |
+| seeds | the resolved root seed and the fit's repeat seeds |
 | estimates | every estimate and plug-in standard error, as `float.hex` |
 | request | the estimand |
-| per test | draw count; process and bands (generated tests); resolved resampling, and the declaration and rule (measurement error) |
+| per test | draw count; process and bands (generated tests); resolved resampling, and the declaration and rule (measurement error); the draw and bands (`placebo`), `noise_nodes` (`random_common_cause`) and the fractions (`subset`) |
 | library versions | `cleverly`, NumPy, SciPy and scikit-learn |
 | sampling | for a sampled call, the limit, the rule, the unit count and the sample seed, and `null` for an unsampled call; each stored test's part also records the sampled baseline's estimate and standard error |
 
@@ -5212,6 +5229,13 @@ The test uses the outcome and treatment learners and the fold count of the fit. 
 and the learner rule of the negative-control outcome apply to the control. Its p-value is the
 control fit's own Wald test of 0, as for the negative-control outcome.
 
+On a `"mover"` or `"skew_t"` interval that test inverts the asymmetric interval, so its z is the
+normal-equivalent z of the p-value, `Phi^-1(1 - p/2)`, not the estimate over its standard error.
+The p-value stops at the inversion grid's floor of `1e-15`, so this z stops at about 8.03 however
+far the estimate lies. The detail of both control tests names that z, says when it sits at the
+floor, and prints the estimate's distance from the reference in standard errors beside it
+(X174-F2).
+
 The reading is valid only when `C` is measured before `A_{t+1}`, has no effect on `A_{t+1}`, and gets no feedback from `A_{t+1}`. The
 code cannot check this condition, so the report states it and stays at `L0`. `refute()` refuses
 these requests.
@@ -5234,8 +5258,10 @@ control gives `|z| > 6`.
 #### Structural nested mean refutation
 
 A `StructuralNestedMean` result declares the `structural` assessment family. It keeps a copy of
-its settings, its one outer split, and its fit seed in `result.config.fit_seed`. An unseeded fit
-draws that seed once and uses it for the split and for every ensemble that inherits a seed.
+its settings and, in `result.repeats`, each outer split with the seed that drew it. An unseeded fit
+draws each seed once and uses it for its split and for every ensemble that inherits a seed. A fit
+with `repeats` above 1 reads `folds=k,repeats=R` as its cross-fitting, which no verdict scope
+covers.
 
 `refute()` runs the five tests below. The placebo and negative-control rules print a
 verdict on a fit inside the SN1 scope of the
@@ -5247,10 +5273,10 @@ condition, which no cell measured. Every other reading prints its numbers with `
 | test | structural draw | reference |
 | --- | --- | --- |
 | `placebo` | a Markov treatment trajectory per unit, as for a longitudinal fit, with no mask | 0 for a blip coefficient and for a regimen contrast. A level has no reference and refuses the placebo |
-| `random_common_cause` | one baseline noise column; with `noise_nodes=True`, also one per node. Each refit keeps the original split and the fit seed | the paired shift against the original fit |
+| `random_common_cause` | one baseline noise column; with `noise_nodes=True`, also one per node. Each refit keeps every original split and its seed | the paired shift against the original fit |
 | `subset` | units drawn without replacement, with their original fold labels | `SE * sqrt((n/m - 1) * n/(n - 1))`, with the plug-in SE of a fit that reports no interval |
 | `bootstrap_stability` | units drawn with replacement; each copy keeps the unit's fold | no reference |
-| `negative_control_outcome` | the control in place of the outcome. The refit keeps the original split and the fit seed | 0 for a blip coefficient and for a regimen contrast. A level refuses the control |
+| `negative_control_outcome` | the control in place of the outcome. The refit keeps every original split and its seed | 0 for a blip coefficient and for a regimen contrast. A level refuses the control |
 
 The placebo law factorizes as `P(O-) x K`. No covariate and not the outcome reads the drawn
 treatment, so `E[Y | H_t, A_t]` is free of `A_t`. Every true blip is then 0, and `psi = 0` solves

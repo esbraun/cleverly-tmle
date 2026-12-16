@@ -6,6 +6,7 @@ those numbers, and each honesty rule has a mutation control that the check must 
 
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
 import warnings
@@ -44,6 +45,7 @@ from cleverly.plotting import (
     repeats,
 )
 from cleverly.plotting import _diagnostics as diagnostics_module
+from tests.conftest import uncorrected_variance
 from tests.unit.test_plotting_core import assert_no_note_text
 
 pytestmark = pytest.mark.xdist_group("plotting_diagnostics")
@@ -1058,9 +1060,29 @@ def test_v19_fold_evaluated_fit_says_so(single: Any) -> None:
 _NOT_THE_VARIANCE = "so this curve is not the reported variance"
 
 
+def test_v19_names_the_arm_leverage_multiplier(single: Any) -> None:
+    """X151-F5: a corrected estimate names its multiplier, and is compared on the variance
+    before it. Mutation controls: a corrected variance that is not the curve's times the
+    multiplier still gets the gap note, and an estimate without the record names none."""
+    estimate = single["ate"]
+    assert estimate.leverage is not None and estimate.leverage.multiplier > 1.0
+    note = _core.note_text(influence(estimate))
+    assert f"this curve's times {estimate.leverage.multiplier:.3g}, the arm leverage" in note
+    assert _NOT_THE_VARIANCE not in note
+    moved = replace(estimate, variance=estimate.variance * 1.5)
+    assert _NOT_THE_VARIANCE in _core.note_text(influence(moved))
+    plain = replace(estimate, variance=uncorrected_variance(estimate), leverage=None)
+    assert "arm leverage" not in _core.note_text(influence(plain))
+    assert _NOT_THE_VARIANCE not in _core.note_text(influence(plain))
+    unscaled = replace(estimate, leverage=replace(estimate.leverage, scales_variance=False))
+    assert "computed otherwise" in _core.note_text(influence(unscaled))
+
+
 def test_v19_says_when_the_reported_variance_is_not_the_curves(single: Any) -> None:
     """X181-F1: any gap between the reported variance and the curve's gets a note and a reason."""
-    estimate = single["ate"]
+    # The estimate before its arm leverage multiplier, which the test above covers.
+    corrected = single["ate"]
+    estimate = replace(corrected, variance=uncorrected_variance(corrected), leverage=None)
     # control: the in-sample fit reports the curve's own variance, so no note
     assert _NOT_THE_VARIANCE not in _core.note_text(influence(estimate))
     moved = estimate.variance * 1.5
@@ -1100,6 +1122,27 @@ def test_v19_a_clustered_curve_is_compared_on_its_clusters() -> None:
     # mutation control: the row rule on the same values is not the reported variance
     rows = _hand_estimate(curve, variance=exact)
     assert _NOT_THE_VARIANCE in _core.note_text(influence(rows))
+
+
+def test_v19_unequal_clusters_are_compared_on_the_leveraged_sums() -> None:
+    """At unequal cluster sizes the fit reports the leveraged CV3 jackknife, not the de-meaned
+    form, so a curve whose variance is that jackknife gets no note.
+
+    Mutation control: the de-meaned value differs here, and a variance 1.5 times the jackknife
+    still gets the note.
+    """
+    from cleverly.inference.cluster import influence_variance
+
+    codes = np.repeat(np.arange(6), [2, 3, 4, 5, 6, 10])
+    curve = np.random.default_rng(7).normal(size=codes.size)
+    exact = influence_variance(curve, codes)
+    sums = np.bincount(codes, weights=curve)
+    demeaned = 6 * np.var(sums, ddof=1) / codes.size**2
+    assert not math.isclose(exact, demeaned, rel_tol=1e-6)
+    same = _hand_estimate(curve, n_clusters=6, variance=exact)
+    assert _NOT_THE_VARIANCE not in _core.note_text(influence(same, cluster=codes))
+    moved = _hand_estimate(curve, n_clusters=6, variance=1.5 * exact)
+    assert _NOT_THE_VARIANCE in _core.note_text(influence(moved, cluster=codes))
 
 
 def test_v19_uses_the_fits_own_clusters(single: Any) -> None:

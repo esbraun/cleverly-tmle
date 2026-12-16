@@ -1,5 +1,9 @@
 # Inverse-weight calibration
 
+**Rerun pending.** These checks use fits from before the arm leverage correction.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates two readings of a point `TMLE` fit. The first is the inverse-weight
 calibration test of `result.diagnostics.nuisance_models()` and
 `cleverly.validation.inverse_weight_calibration()`. It asks whether the weights the clever

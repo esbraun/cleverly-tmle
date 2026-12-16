@@ -217,7 +217,7 @@ def frame(
     delta: bool = False,
     delta_a: bool = False,
     strata: bool = False,
-    weights: bool = False,
+    weights: bool | str = False,
     clusters: int | None = None,
     known: bool = False,
     intermediate: bool = False,
@@ -239,8 +239,9 @@ def frame(
         Missing outcomes and a missing treatment, as columns ``Delta`` and ``DeltaA``.
     strata : bool, default False
         A baseline stratum column ``V`` with three levels.
-    weights : bool, default False
-        A column ``w`` of positive weights.
+    weights : bool or "cluster_average", default False
+        A column ``w`` of positive weights; ``"cluster_average"`` scales them to sum to 1 in
+        each cluster, so every cluster carries the same mass.
     clusters : int or None, default None
         The cluster count. Each cluster holds the same number of rows.
     known : bool, default False
@@ -284,10 +285,15 @@ def frame(
         data.loc[~recorded, "A"] = np.nan
     if strata:
         data["V"] = np.arange(n) % 3
-    if weights:
-        data["w"] = 0.5 + rng.random(n)
     if clusters is not None:
         data["cluster"] = np.arange(n) * clusters // n
+    if weights == "cluster_average":
+        # Varying weights that sum to 1 in each cluster, as the cluster-average cell's 1 / n_j
+        # do: every cluster carries the same mass.
+        raw = 0.5 + rng.random(n)
+        data["w"] = raw / np.bincount(data["cluster"], weights=raw)[data["cluster"]]
+    elif weights:
+        data["w"] = 0.5 + rng.random(n)
     if intermediate:
         data["Z"] = rng.binomial(1, 0.5, n).astype(float)
     if known:
@@ -560,7 +566,8 @@ def _t_cases() -> tuple[RowCase, ...]:
             "clustered_binary",
             _ST + "canonical_clustered_tmle.py:215",
             _tmle(cross_fit=True, n_folds=5),
-            {"clusters": 50},
+            # The cell's 200 clusters of 10: the row covers no fewer clusters (X182-F14).
+            {"clusters": 200, "n": 2000},
             ATE,
         )
     )
@@ -582,7 +589,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             "unequal_informative_cluster_average",
             _ST + "clustered_unequal_cvtmle.py:237",
             _tmle(cross_fit=True, n_folds=5),
-            {"clusters": 200, "n": 1200, "weights": True},
+            {"clusters": 200, "n": 1200, "weights": "cluster_average"},
             ATE,
         )
     )
@@ -1418,13 +1425,14 @@ def _c_cases() -> tuple[RowCase, ...]:
             "C10.clustered",
             "cluster_robust",
             {"cross_fit": True},
-            {"n": 2000, "clusters": 50},
+            # The cell's 100 clusters of 20: the row covers no fewer clusters (X182-F14).
+            {"n": 2000, "clusters": 100},
             ("ate",),
         ),
     ):
         add(_case(row, "ctmle-derivative", cell, where, derived(**options), data, names))
     parametric = "canonical_ctmle_oat_per_arm_parametric"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:681"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:689"
     for row, cell, data in (
         ("C11.binary", "binary_active__ate__corrected", {}),
         ("C11.bounded", "bounded_outcome__ate__corrected", {"y": "bounded"}),
@@ -1444,7 +1452,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     crossfit = "canonical_ctmle_oat_per_arm_parametric_crossfit"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:625"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:634"
     for row, cell, repeats, names in (
         ("C11.stacked", "crossfit_1500__ate__corrected", 1, ("ey0", "ey1", "ate", "rr", "or")),
         ("C11.repeated", "repeats__ate__corrected", 3, ATE),
@@ -1463,7 +1471,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     extensions = "canonical_ctmle_oat_per_arm_parametric_extensions"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:895"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:906"
     # The configurations of X58b2. A case needs no reference arm: the key reads structure only,
     # and the generator labels the arms by number.
     for row, cell, fit, data, names in (
@@ -2063,12 +2071,16 @@ def _long_cases() -> tuple[RowCase, ...]:
         ),
     )
     for row, cell, stream, line, fit in s2_cases:
+        # The clustered cell drew 800 clusters of 10 (CLUSTER_N), the count its row covers.
+        n = 8000 if row == "G34.clustered" else 2000
         observed(
             row,
             s2_slug,
             cell,
             f"{s2}:{line}",
-            lambda m, stream=stream: m._draw_fit_set(("interval_calibration", stream, 0, 2000, 1)),
+            lambda m, stream=stream, n=n: m._draw_fit_set(
+                ("interval_calibration", stream, 0, n, 1)
+            ),
             fit,
         )
     for row, folds, line in (
@@ -2143,7 +2155,8 @@ def _long_cases() -> tuple[RowCase, ...]:
         ("G44.law_d.tmle", "law_d_ltmle", "d", 600),
         ("G44.law_d.sdr", "law_d_sdr", "d", 600),
         ("G44.law_s", "law_s", "s", 600),
-        ("G44.law_c", "law_c", "c", 1200),
+        # Law C's cells drew 800 clusters of 10, the count its row covers.
+        ("G44.law_c", "law_c", "c", 8000),
         ("G44.law_m", "law_m", "m", 600),
         ("G44.law_i", "law_i", "i", 3000),
     ):
@@ -3894,7 +3907,10 @@ def _case_control_cases() -> tuple[RowCase, ...]:
             f"case_control_{design}_ate",
             f"{module}.py:290",
             module,
-            lambda law: law.draw(design, 300, 0),
+            # 2,000 cases, as the cells drew: design II's row covers only fits with at least
+            # the 2,000 matched sets its cells drew (X182-F14). (At 300 its matched sets also
+            # weigh to fewer than 40 effective clusters, X151-F1.)
+            lambda law: law.draw(design, 2000, 0),
             lambda law, frame: law.fit("case_control", design, frame, 0),
         )
 
@@ -4108,8 +4124,12 @@ def _deep_ltmle_stack_cases() -> tuple[RowCase, ...]:
 def _clustered_in_sample_cases() -> tuple[RowCase, ...]:
     """The case of ``clustered-in-sample-tmle`` (X182-F8): ``T12``.
 
-    It runs the study's own fit, all five estimands, on a draw of 40 clusters of the primary
-    law: the threshold count, where the interval takes the normal reference.
+    It runs the study's own fit, all five estimands, on a draw of 56 clusters of the primary
+    law. Since X151-F1 the key reads the effective cluster count, the fewest in an arm, and the
+    study's 40 drawn clusters weigh to about 32 there, the few-cluster t tier. 56 clusters
+    weigh to 44, past the 40-cluster threshold where the interval takes the normal reference.
+    The record measured that reference at 40 drawn clusters, fewer effective ones than any fit
+    the row covers. Its rerun at the F1 count is an X151 post-release item.
     """
     module = "clustered_in_sample_tmle"
     return (
@@ -4119,7 +4139,7 @@ def _clustered_in_sample_cases() -> tuple[RowCase, ...]:
             "few_cluster_reference",
             f"{module}.py:324",
             module,
-            lambda study: study.draw(study.PRIMARY_LAW, study.PRIMARY_CLUSTERS, 0),
+            lambda study: study.draw(study.PRIMARY_LAW, 56, 0),
             lambda study, frame: study.fit_result(frame),
         ),
     )

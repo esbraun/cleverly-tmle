@@ -111,10 +111,11 @@ def test_m5_a_history_without_the_earlier_flag_is_caught(
 ) -> None:
     """The node-2 mechanism history drops the node-1 flag.  Measured deviation: 3.00."""
     edit = (
-        "columns.append(self.component_design(t))",
-        "columns.append(self.component_design(t)[:, 1:] if t < time else self.component_design(t))",
+        "yield self.component_design(t, components)",
+        "yield self.component_design(t, components)[:, 1:] if t < time "
+        "else self.component_design(t, components)",
     )
-    mutate(monkeypatch, data_module, LongitudinalData, "_arm_columns", [edit])
+    mutate(monkeypatch, data_module, LongitudinalData, "_arm_blocks", [edit])
     _caught()
 
 
@@ -168,11 +169,11 @@ def test_m8_a_censoring_design_without_the_dose_is_caught(
     The end-of-study reading fits no censoring model, so only the censored reading sees it.
     """
     edit = (
-        "columns.append(self.component_design(t))",
-        "columns.append(self.component_design(t)[:, :1] if t == time else "
-        "self.component_design(t))",
+        "yield self.component_design(t, components)",
+        "yield self.component_design(t, components)[:, :1] if t == time "
+        "else self.component_design(t, components)",
     )
-    mutate(monkeypatch, data_module, LongitudinalData, "_arm_columns", [edit])
+    mutate(monkeypatch, data_module, LongitudinalData, "_arm_blocks", [edit])
     _caught("censored")
 
 

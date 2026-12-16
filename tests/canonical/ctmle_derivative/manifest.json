@@ -5,16 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-ctmle-derivative",
-      "cleverly_version": "0.2.6",
-      "cleverly_commit": "553f01077b2941381b0b56988f554a5930b50782",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "daf64b25564789555bce9b1fef1b4aead84dd2be",
       "cleverly_worktree_clean": true,
       "python": "3.13.18",
-      "numpy": "2.5.4",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.1.1",
+      "pandas": "3.1.2",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
-      "dependency_lock_sha256": "97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22"
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": {
       "implementation": "r-ctmle",
@@ -91,13 +91,13 @@
     "tests/studies/canonical_ctmle_derivative.py": "1a49e734a3dedc94508df58f8ba9cea87e29760ed10170b2175dd1617fac5356",
     "tests/studies/ctmle_derivative_properties.py": "e313ecf439c2e5a00e715d7acef99c18e6a1d401a07748d03714144a930f9d4e",
     "tests/studies/ctmle_derivative_laws.py": "924595d6915223e87c2511e5983ea2eebcaed75bc1c7194e0025c95d2058e144",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
-    "tests/conftest.py": "43322ef18a997dc912d7bfdaa6eced9079a1f85f7a30fdcdd718674e548e0e98",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "tests/conftest.py": "ff221421ec039b56d77085200cfd09b8727774beb8ebf7c6a410c6201f6312fe",
     "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "c290ba1046338aeed9f5c44ba307ab0a495afa0592496c906c4bbbd09c148cea",
-    "tests/studies/evidence/property_verdicts.py": "7328e6f3799ffef9128afab0fc2be147bfc7e6907b93230cacaa4a92c8c81cfa",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
     "tests/canonical/ctmle_selector/Dockerfile": "a7ee18b8b4c7a71b75ded567b85daae7995a7099badc45bf30f101c8d8bd430d",
@@ -112,13 +112,13 @@
     "tests/canonical/ctmle_derivative/penalties.csv": "59c59e8dcdbeaa18cb6f7023a648aab163abcdd6026214f20f5b499a9e57be6c"
   },
   "sha256": {
-    "replicates.parquet": "bee19aa19ff92769a11b7590cc7f61371a452cb6552120058e9ab54ce97b407c",
-    "summary.csv": "e55da01892fd34ce557ed03b0d1ba2a3c38b0f49540c5f2c50c1dad0fb9d972d",
-    "equivalence.csv": "b2cdcb7c40454cb7c42811f146e721e764b1cb66800bef524384a7834ddbc284",
-    "performance-tests.csv": "01df14907c1056309341d52ce84b1672dcbad21eff88a5eeba711080e1f6ab64",
-    "property-replicates.parquet": "90162f7e4bb3f93099291ef5774e4a469198f77a20463434e8ea9b82b2dcab58",
-    "properties.csv": "3728d98899fc05f0f0ae0975ada370656acba8ae71cf159e7d8a51e9352448f2",
-    "paired-tmle.csv": "86102a50b36aa47f105d1209cf18f621e91d1ad04048b1cf7395c177fb6d214a",
-    "chosen-penalties.csv": "35ca58d6e2bb4b3544a5469cc51e37bff776a103d16ea1ed040fd402a0913784"
+    "replicates.parquet": "172e4fa6cba7f5eef27123716548b7c315f23ea40efbf0d38c40c3aabe24e6c5",
+    "summary.csv": "f2190a734ae55f83f6c9cc676b18875ffe92703c75cf8e0f81715d3ae0254592",
+    "equivalence.csv": "e151285a0ecd3600bcc94695e34415720e33a58dceeece29c3f373dc0db47645",
+    "performance-tests.csv": "c3bf5e3ed68d9b51d59fbe5ae23d1dec364d7b90232cef46c4cf957c25d2ee20",
+    "property-replicates.parquet": "02fbcb2f1a8a63a807abfe1de7e000b92410812808fcfaade4522440d1cda534",
+    "properties.csv": "ed91f8804105541595f802b48ac7ee4642168061a4df3e935e6ec3cfac25bb9f",
+    "paired-tmle.csv": "2edb92f45bfea1172bc403a288e255c1cdeb8c2c16c0247ff43dcd9cb9c1e74a",
+    "chosen-penalties.csv": "caccb722de59edfe15349ad9cfebc0fa0eca95b8342100fa1c7a1747b0a00f30"
   }
 }

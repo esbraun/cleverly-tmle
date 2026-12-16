@@ -393,7 +393,8 @@ def _check_renewal_fit(namespace: dict[str, Any]) -> None:
     assert ratio_model.steps[2][1].tol == 1e-8 and ratio_model.steps[2][1].max_iter == 100_000
     summary = result.summary()
     assert dict(summary.header)["Out-of-fold predictions"] == "no"
-    assert dict(summary.header)["Probability limits"] == "[0.01, 1]"
+    # The default "auto" floor, min(0.01, 5 / (sqrt(n) log n)) at n = 10000 (X164-F5).
+    assert dict(summary.header)["Probability limits"] == "[0.005429, 1]"
     # "The header's `Policy ratio` line names how the weights are estimated, here the classifier
     # this page asks for."
     assert dict(summary.header)["Policy ratio"] == "classifier (requested)"

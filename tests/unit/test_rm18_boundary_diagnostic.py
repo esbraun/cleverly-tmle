@@ -381,7 +381,7 @@ SUMMARY_LEGS = (
     _registered_cells(),
     ids=lambda value: getattr(value, "slug", None) or getattr(value, "__name__", value),
 )
-def test_the_harness_rule_reproduces_each_registered_red_verdict(
+def test_the_harness_rule_reproduces_each_registered_verdict(
     record: Any, module: Any, property_name: str, cell: str
 ) -> None:
     """The rule a re-read applies is the registered rule.  ``bd.registered_summary`` on the
@@ -397,7 +397,13 @@ def test_the_harness_rule_reproduces_each_registered_red_verdict(
     expected = published.loc[
         (published["property"] == property_name) & (published["cell"] == cell)
     ].iloc[0]
-    assert not bool(expected["passed"]) and not bool(row["passed"])
+    # X151 brought the selector's n=500 coverage above its registered floor.
+    passes = (record.slug, property_name, cell) == (
+        "canonical-multi-arm-ctmle-selector",
+        "root_n_and_efficiency",
+        "n_500",
+    )
+    assert bool(expected["passed"]) == bool(row["passed"]) == passes
     for column in ("bias_equivalent", "bias_discriminated"):
         assert bool(row[column]) == bool(expected[column]), column
     for column in SUMMARY_LEGS:
@@ -405,7 +411,7 @@ def test_the_harness_rule_reproduces_each_registered_red_verdict(
             assert pd.isna(row[column]), column
         else:
             assert float(row[column]) == pytest.approx(float(expected[column]), rel=1e-12), column
-    assert bd.gate_label(row, record.margins) == bd.UNRESOLVED
+    assert bd.gate_label(row, record.margins) == (bd.SATISFIES if passes else bd.UNRESOLVED)
 
 
 @pytest.mark.parametrize(

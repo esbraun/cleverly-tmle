@@ -173,9 +173,10 @@ Numbered notes follow the table, and they appear only when something changes how
 with any warning first; a summary with no notes has nothing to flag. The quickstart's note says its
 interval is widened on the side a skewed outcome misses on. A note can also say that an estimate is
 experimental (see [the support label](#read-the-support-label) below), or that a row has no interval
-and why. `summary(detail="full")` adds the assumptions under which the effect can be read as caused
-by the treatment, one per line, and the settings that change how to read the numbers, such as the
-limits on predicted chances and how many patients reached them.
+and why: where the effective number of clusters is the reason, the note gives that number.
+`summary(detail="full")` adds the assumptions under which the effect can be read as caused by the
+treatment, one per line, and the settings that change how to read the numbers, such as the limits on
+predicted chances and how many patients reached them.
 
 ### Row names
 
@@ -240,7 +241,9 @@ about the study, not as a condition on your fit.
 
 An `experimental` label means that the package computes the estimate but makes no coverage claim: no
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
-rows), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
+rows), fewer clusters than the study drew, clusters more unequal in size than the study drew
+(one cluster much larger than the rest; a study run on equal clusters covers only equal
+clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
 fails). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
 conditions.
 

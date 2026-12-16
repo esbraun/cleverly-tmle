@@ -58,9 +58,19 @@ property cell of :mod:`tests.studies.ctmle_oat_per_arm_parametric_extensions_pro
 module declares ``FAILURE_BOUND = 0.01``, in the form ``docs/development/method-benchmarking.md``
 ("Property fitting failures", "The bound") defines.  A failed replicate is recorded and not
 redrawn, and the run continues.  A fit that raises, and an admitted fit with an estimate whose
-status is not ``"influence_curve"`` (``fit_cleverly`` raises on it), both count as failed
-replicates.  A band cell therefore counts a replicate as lost when any estimate of its declared
-band set has another status (then the band covers a subset or is not built, plan D3).  A cell may
+status is outside
+:data:`~tests.studies.canonical_ctmle_oat_per_arm_parametric.ADMITTED_STATUSES` (``fit_cleverly``
+raises on it), both count as failed replicates.  A band cell therefore counts a replicate as lost
+when any estimate of its declared band set has another status (then the band covers a subset or
+is not built, plan D3).  An estimate under the sparse-arm label (``"sparse_arm_plugin"``, X151-F5) is the corrected
+stacked curve with its interval shown and its support experimental: the label outranks no
+status these fits can take besides ``"influence_curve"``, and a withheld status, such as
+``"stack_failure_plugin"``, outranks it.  Its replicate is kept, its row records
+``sparse_arm = 1``, and every gate reads its shown interval with the other replicates; the
+summary reports each cell's labelled count, their coverage and the coverage of the rest
+(``sparse_arm_replicates``, ``sparse_arm_coverage``, ``supported_coverage``), which gate
+nothing.  A band row records ``sparse_arm = 1`` when
+any estimate of its band set carries the label.  A cell may
 lose ``floor(0.01 R)`` replicates of its ``R``, each clause is judged by its worst case over the
 lost values, and one more lost replicate reads ``bound exceeded``.
 
@@ -89,7 +99,6 @@ import numpy as np
 import pandas as pd
 
 from cleverly.estimators import CTMLE
-from cleverly.exceptions import DataError
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from tests.parallel import STUDY_JOBS
 from tests.studies import oat_multi_arm_quadrature as mq
@@ -98,7 +107,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
-from tests.studies.point_study_helpers import primary_rows
+from tests.studies.point_study_helpers import primary_rows, require_admitted
 
 #: Replicates per law of the primary phase: two laws, 3,200 replicates in all (plan 13.6).  The
 #: smallest multiple of 400 at the per-unit target, on 11 independent rows at a true coverage of
@@ -735,7 +744,10 @@ CONFIGURATION: dict[str, Any] = {
             "0.01 in both phases: a cell may lose floor(0.01 R) replicates, and each clause "
             "is judged by its worst case over the lost values; one more lost replicate reads "
             "bound exceeded. A fit that raises, and an admitted fit with an estimate whose status "
-            "is not influence_curve, both count as failed replicates"
+            "is neither influence_curve nor sparse_arm_plugin, both count as failed replicates. A "
+            "sparse_arm_plugin estimate is kept, recorded as sparse_arm = 1 (a band row when any "
+            "estimate of its band set carries it) and gated with the rest; its count and "
+            "coverage are reported"
         ),
     },
     "shrunken_se_factor": SHRUNKEN_SE_FACTOR,
@@ -922,7 +934,10 @@ def estimator(fit: Fit) -> CTMLE:
 def fit_cleverly(frame: pd.DataFrame, fit: Fit) -> Any:
     """Fit the study's subject on one sample.
 
-    An admitted fit must report ``"influence_curve"`` for every estimate it reports.  A
+    An admitted fit must report a status of
+    :data:`~tests.studies.canonical_ctmle_oat_per_arm_parametric.ADMITTED_STATUSES` for every
+    estimate it reports; a ``"sparse_arm_plugin"`` estimate is the stacked curve under the
+    X151-F5 label, and the property rows record it.  A
     ``"stack_failure_plugin"`` estimate is a failure of the replicate: the study measures the
     stacked curve, and a fall back to the shipped curve would measure a different estimator.  For
     a band fit this is also the declared band set rule: a replicate whose band set holds an
@@ -937,12 +952,7 @@ def fit_cleverly(frame: pd.DataFrame, fit: Fit) -> Any:
             .single()
         )
     if fit.outcome == "parametric":
-        for name, estimate in result.estimates.items():
-            if estimate.inference != "influence_curve":
-                raise DataError(
-                    f"{name} reports the inference status {estimate.inference!r}, not the "
-                    "stacked curve"
-                )
+        require_admitted(result, result.estimates)
     return result
 
 

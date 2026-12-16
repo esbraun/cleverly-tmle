@@ -447,3 +447,21 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
             monkeypatch.setattr(stream, "LADDER", 4)
             short[resident] = _fit(frame, n_jobs=1, **{**settings, "max_iter": 1}).to_frame()
         pd.testing.assert_frame_equal(short[0], short[None], check_exact=True)
+
+
+def test_the_memory_refusal_names_its_budget_and_the_default_ceiling(monkeypatch):
+    """X171-F6: the default refusal names the cache ceiling, which bounds only the kept blocks."""
+    from cleverly.survival import _memory
+
+    monkeypatch.setattr(_memory, "available_memory", lambda: 2**20)
+    with pytest.raises(_memory.ContinuousSurvivalMemoryError) as caught:
+        _memory.check_longitudinal_memory(2**30, None)
+    text = str(caught.value)
+    assert "the memory available now" in text
+    assert "the default ceiling of 2 GiB bounds only the blocks a walk keeps" in text
+    assert caught.value.budget == 2**20
+    with pytest.raises(_memory.ContinuousSurvivalMemoryError) as caught:
+        _memory.check_longitudinal_memory(2**30, 2**20)
+    assert "max_memory_bytes=1048576" in str(caught.value)
+    assert "ceiling" not in str(caught.value)
+    _memory.check_longitudinal_memory(2**20, 2**20)

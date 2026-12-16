@@ -27,15 +27,15 @@ outcome scaler is already the identity.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| three-arm binary-outcome law, outcome-adaptive selector | `ate[low vs high]` | difference in counterfactual means, low versus high | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0020 to 0.0036 | 0.9525 | 0.9675 | pass |
+| three-arm binary-outcome law, outcome-adaptive selector | `ate[low vs high]` | difference in counterfactual means, low versus high | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0020 to 0.0036 | 0.9500 | 0.9675 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `ate[low vs high]` | difference in counterfactual means, low versus high | R `ctmle3` multi-arm outcome-adaptive TMLE | -0.0019 to 0.0036 | 0.9525 | 0.9700 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `ate[medium vs high]` | difference in counterfactual means, medium versus high | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0034 to 0.0020 | 0.9350 | 0.9527 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `ate[medium vs high]` | difference in counterfactual means, medium versus high | R `ctmle3` multi-arm outcome-adaptive TMLE | -0.0033 to 0.0021 | 0.9350 | 0.9527 | pass |
-| three-arm binary-outcome law, outcome-adaptive selector | `ey[high]` | counterfactual mean under treatment arm 'high' | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0020 to 0.0018 | 0.9450 | 0.9780 | pass |
+| three-arm binary-outcome law, outcome-adaptive selector | `ey[high]` | counterfactual mean under treatment arm 'high' | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0020 to 0.0018 | 0.9487 | 0.9780 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `ey[high]` | counterfactual mean under treatment arm 'high' | R `ctmle3` multi-arm outcome-adaptive TMLE | -0.0021 to 0.0018 | 0.9463 | 0.9786 | pass |
-| three-arm binary-outcome law, outcome-adaptive selector | `ey[low]` | counterfactual mean under treatment arm 'low' | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0013 to 0.0027 | 0.9413 | 0.9822 | pass |
+| three-arm binary-outcome law, outcome-adaptive selector | `ey[low]` | counterfactual mean under treatment arm 'low' | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0013 to 0.0027 | 0.9425 | 0.9822 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `ey[low]` | counterfactual mean under treatment arm 'low' | R `ctmle3` multi-arm outcome-adaptive TMLE | -0.0013 to 0.0027 | 0.9413 | 0.9844 | pass |
-| three-arm binary-outcome law, outcome-adaptive selector | `ey[medium]` | counterfactual mean under treatment arm 'medium' | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0027 to 0.0011 | 0.9325 | 0.9386 | pass |
+| three-arm binary-outcome law, outcome-adaptive selector | `ey[medium]` | counterfactual mean under treatment arm 'medium' | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0027 to 0.0011 | 0.9363 | 0.9386 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `ey[medium]` | counterfactual mean under treatment arm 'medium' | R `ctmle3` multi-arm outcome-adaptive TMLE | -0.0027 to 0.0012 | 0.9363 | 0.9391 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `or[low vs high]` | marginal odds ratio, low versus high, reported on the log scale | `cleverly` multi-arm outcome-adaptive C-TMLE | -0.0071 to 0.0158 | 0.9487 | 0.9678 | pass |
 | three-arm binary-outcome law, outcome-adaptive selector | `or[low vs high]` | marginal odds ratio, low versus high, reported on the log scale | R `ctmle3` multi-arm outcome-adaptive TMLE | -0.0070 to 0.0159 | 0.9487 | 0.9703 | pass |
@@ -54,11 +54,11 @@ Comparator-backed: a paired comparison with `ctmle3-multi-arm-oat` on the same s
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| three-arm binary-outcome law, outcome-adaptive selector | `ate[low vs high]` | difference in counterfactual means, low versus high | -0.000020 | 0.0043 | 1.0031 | 0 | matching implementation | 0.000452 vs 0.0500 | equivalent |
+| three-arm binary-outcome law, outcome-adaptive selector | `ate[low vs high]` | difference in counterfactual means, low versus high | -0.000020 | 0.0043 | 1.0031 | -0.0025 | matching implementation | 0.000452 vs 0.0500 | equivalent |
 | three-arm binary-outcome law, outcome-adaptive selector | `ate[medium vs high]` | difference in counterfactual means, medium versus high | -0.000056 | 0.0125 | 1.0005 | 0 | matching implementation | 0.000446 vs 0.0500 | equivalent |
-| three-arm binary-outcome law, outcome-adaptive selector | `ey[high]` | counterfactual mean under treatment arm 'high' | 0.000025 | 0.0080 | 1.0010 | -0.0013 | matching implementation | 0.000390 vs 0.0500 | equivalent |
-| three-arm binary-outcome law, outcome-adaptive selector | `ey[low]` | counterfactual mean under treatment arm 'low' | 0.000006 | 0.0017 | 1.0025 | 0 | matching implementation | 0.000227 vs 0.0500 | equivalent |
-| three-arm binary-outcome law, outcome-adaptive selector | `ey[medium]` | counterfactual mean under treatment arm 'medium' | -0.000030 | 0.0094 | 1.0010 | -0.0037 | matching implementation | 0.000366 vs 0.0500 | equivalent |
+| three-arm binary-outcome law, outcome-adaptive selector | `ey[high]` | counterfactual mean under treatment arm 'high' | 0.000025 | 0.0080 | 1.0010 | 0.0025 | matching implementation | 0.000390 vs 0.0500 | equivalent |
+| three-arm binary-outcome law, outcome-adaptive selector | `ey[low]` | counterfactual mean under treatment arm 'low' | 0.000006 | 0.0017 | 1.0025 | 0.0012 | matching implementation | 0.000227 vs 0.0500 | equivalent |
+| three-arm binary-outcome law, outcome-adaptive selector | `ey[medium]` | counterfactual mean under treatment arm 'medium' | -0.000030 | 0.0094 | 1.0010 | 0 | matching implementation | 0.000366 vs 0.0500 | equivalent |
 | three-arm binary-outcome law, outcome-adaptive selector | `or[low vs high]` | marginal odds ratio, low versus high, reported on the log scale | -0.000074 | 0.0023 | 1.0030 | 0 | matching implementation | 0.000454 vs 0.0500 | equivalent |
 | three-arm binary-outcome law, outcome-adaptive selector | `or[medium vs high]` | marginal odds ratio, medium versus high, reported on the log scale | -0.000709 | 0.0124 | 1.0002 | 0 | matching implementation | 0.000438 vs 0.0500 | equivalent |
 | three-arm binary-outcome law, outcome-adaptive selector | `rr[low vs high]` | marginal risk ratio, low versus high, reported on the log scale | -0.000063 | 0.0045 | 1.0027 | 0 | matching implementation | 0.000477 vs 0.0500 | equivalent |
@@ -70,18 +70,18 @@ Comparator-backed: a paired comparison with `ctmle3-multi-arm-oat` on the same s
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `generated_design` | `estimated` | positive | the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9267 to 0.9677, SE ratio 0.9694 to 1.1026 | **fail** |
-| `generated_design` | `oracle_design` | positive | the outcome-adaptive design is supplied rather than estimated | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9282 to 0.9688, SE ratio 0.9797 to 1.1151 | **fail** |
-| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9357 to 0.9641, SE ratio 0.9668 to 1.0575 | pass |
+| `generated_design` | `estimated` | positive | the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9326 to 0.9717, SE ratio 0.9694 to 1.1026 | **fail** |
+| `generated_design` | `oracle_design` | positive | the outcome-adaptive design is supplied rather than estimated | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9297 to 0.9698, SE ratio 0.9797 to 1.1151 | **fail** |
+| `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9385 to 0.9662, SE ratio 0.9668 to 1.0575 | pass |
 | `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 1, 0.9868 to 1 | pass |
 | `robustness_contract` | `outcome_correct` | positive | the outcome regression is correct and the mechanism is not | bias interval inside the equivalence margin, SE ratio must remain between 0.1 and 10.0 | bias -0.0022 to 0.0022, margin 0.0052, SE ratio 0.9641 | pass |
 | `robustness_contract` | `outcome_wrong` | control | the outcome regression is misspecified | bias interval must fall entirely outside the margin, SE ratio must remain between 0.1 and 10.0 | bias 0.0659 to 0.0733, margin 0.0088, SE ratio 1.0382 | pass |
-| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.0020, coverage 0.9149 to 0.9738, SE ratio 0.9825 | pass |
+| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.0020, coverage 0.9180 to 0.9756, SE ratio 0.9825 | pass |
 | `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias -0.0041, coverage 0.9057 to 0.9683, SE ratio 1.0097 | pass |
 | `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000055, coverage 0.9180 to 0.9756, SE ratio 1.0294 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5645 to -0.4715 | pass |
 | `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5136 to -0.5090 | pass |
-| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0575, 0.0317 to 0.0943 | pass |
+| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0550, 0.0298 to 0.0913 | pass |
 <!-- /generated -->
 
 ## Measured values
@@ -121,6 +121,10 @@ Comparator-backed: a paired comparison with `ctmle3-multi-arm-oat` on the same s
 | `margin:root_n_slope_lower` | -0.6250 | lower contraction band |
 | `margin:root_n_slope_upper` | -0.3750 | upper contraction band |
 | `margin:excluded_slope` | -0.2500 | slower rate the interval must exclude |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

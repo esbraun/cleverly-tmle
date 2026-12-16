@@ -81,7 +81,7 @@ def mutant_bias_over_sd(estimand: str) -> float:
     from cleverly.longitudinal import LongitudinalData
 
     data_module = importlib.import_module("cleverly.longitudinal.data")
-    source = textwrap.dedent(inspect.getsource(LongitudinalData._arm_columns))
+    source = textwrap.dedent(inspect.getsource(LongitudinalData._arm_blocks))
     old = "first = self.window_arm_start(time)"
     assert source.count(old) == 1
     namespace: dict[str, object] = {}
@@ -90,12 +90,12 @@ def mutant_bias_over_sd(estimand: str) -> float:
         vars(data_module),
         namespace,
     )
-    original = LongitudinalData._arm_columns
-    LongitudinalData._arm_columns = namespace["_arm_columns"]  # type: ignore[method-assign, assignment]
+    original = LongitudinalData._arm_blocks
+    LongitudinalData._arm_blocks = namespace["_arm_blocks"]  # type: ignore[method-assign, assignment]
     try:
         limit = law.exact_limit("lf2_order0")[estimand]
     finally:
-        LongitudinalData._arm_columns = original  # type: ignore[method-assign]
+        LongitudinalData._arm_blocks = original  # type: ignore[method-assign]
     return (limit.estimate - law.truth("LF2")[estimand]) / limit.sd(N)
 
 

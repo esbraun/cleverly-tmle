@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import itertools
 import warnings
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -24,13 +25,16 @@ from cleverly.assessment import (
     assessment_capabilities,
 )
 from cleverly.datasets import make_longitudinal
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.learners import GLM, SuperLearner
-from cleverly.longitudinal import StructuralNestedMean
+from cleverly.learners.crossfit import random_partition
+from cleverly.longitudinal import StructuralNestedMean, snmm
 from cleverly.validation import _interpretation, refute
 from cleverly.validation import _structural_refute as structural_refute
 from cleverly.validation.refute import refute_refusal
 from tests.studies import structural_nested_mean_laws as snmm_laws
+
+from .test_structural_nested_mean import GLMS, REGIMENS, SIM, _simulated
 
 BLIP = "blip[A1:1.0:intercept]"
 CONTRAST = "ate_regimen[never vs always]"
@@ -48,7 +52,7 @@ def _fit(frame: pd.DataFrame, **settings: object) -> object:
     options: dict[str, object] = {
         "outcome_learner": GLM(family="binomial"),
         "treatment_learner": GLM(family="binomial"),
-        "n_folds": 2,
+        "n_folds": 5,
         "random_state": 0,
         "simultaneous": False,
     }
@@ -326,10 +330,18 @@ def test_refit_with_the_fit_seed_reproduces_an_unseeded_fit() -> None:
     assert np.array_equal(again.folds.assignment, result.folds.assignment)
 
 
-def test_refit_refuses_more_than_one_split(structural_result) -> None:  # type: ignore[no-untyped-def]
-    folds = structural_result.folds
-    with pytest.raises(ValueError, match="one split"):
-        structural_result.estimator.refit(structural_result.data, frozen_folds=(folds, folds))
+def test_refit_refuses_frozen_seeds_that_do_not_match_the_splits(structural_result) -> None:  # type: ignore[no-untyped-def]
+    folds = structural_result.repeats[0].folds
+    seed = structural_result.repeats[0].seed
+    with pytest.raises(ValueError, match="frozen"):
+        structural_result.estimator.refit(
+            structural_result.data, frozen_folds=(folds, folds), frozen_seeds=(seed,)
+        )
+
+
+def test_refit_refuses_an_empty_frozen_split_sequence(structural_result) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(ValueError, match="frozen"):
+        structural_result.estimator.refit(structural_result.data, frozen_folds=())
 
 
 class _Columns(BaseEstimator):
@@ -431,7 +443,7 @@ def test_the_structural_configuration_reads_the_fit(structural_result) -> None: 
     assert fit.method == "StructuralNestedMean"
     assert fit.estimand_kind == "blip"
     assert fit.nodes == 2
-    assert fit.cross_fitting == "folds=2"
+    assert fit.cross_fitting == "folds=5"
     assert fit.outcome_family == "binomial"
     assert fit.min_event_count is not None
     # The unset regression learner resolves to the outcome learner, not the default library.
@@ -479,6 +491,80 @@ def test_subset_keeps_each_unit_in_its_fold(structural_result) -> None:  # type:
     (folds,) = structural_refute.structural_frozen_folds(structural_result, index)
     original = np.asarray(structural_result.folds.assignment)[index]
     assert np.array_equal(np.asarray(folds.assignment), original)
+
+
+# ------------------------------------------------- the fold floor on a refuter's refit
+
+
+@pytest.fixture(scope="module")
+def clustered_result() -> Any:
+    """A valid five-fold fit over eight clusters: a fold holds one or two clusters."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return snmm(_simulated(clusters=8), regimens=REGIMENS, n_folds=5, id="id", **GLMS, **SIM)
+
+
+def _fold_counts(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Record the fewest realized folds of each structural refit's frozen splits."""
+    seen: list[int] = []
+    original = StructuralNestedMean.refit
+
+    def spy(self, data, **options):  # type: ignore[no-untyped-def]
+        frozen = options.get("frozen_folds")
+        if frozen is not None:
+            seen.append(min(folds.n_folds for folds in frozen))
+        return original(self, data, **options)
+
+    monkeypatch.setattr(StructuralNestedMean, "refit", spy)
+    return seen
+
+
+def test_a_clustered_subset_of_a_valid_fit_refits_below_the_fold_floor(
+    clustered_result: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fold_counts(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        outcome = refute(clustered_result, estimand=CONTRAST, tests=["subset"], n_replicates=10)
+    (test,) = outcome.tests
+    assert test.n_failed == 0
+    # The witness: some subset dropped every unit of a fold, and its refit still ran.
+    assert min(seen) < 5
+
+
+def test_a_clustered_bootstrap_of_a_valid_fit_refits_below_the_fold_floor(
+    clustered_result: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _fold_counts(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        outcome = refute(
+            clustered_result, estimand=CONTRAST, tests=["bootstrap_stability"], n_replicates=10
+        )
+    (test,) = outcome.tests
+    assert test.n_failed == 0 and test.failures == ()
+    assert min(seen) < 5
+
+
+def test_the_public_frozen_refit_keeps_the_fold_floor(clustered_result: Any) -> None:
+    data = clustered_result.data
+    two = random_partition(data.n, 2, cluster=data.cluster, seed=0)
+    with pytest.raises(MethodConfigurationError, match="one split of 2 folds"):
+        clustered_result.estimator.refit(data, frozen_folds=(two,))
+    # The exemption rides on the refuter's own type: the same sliced splits in a plain tuple
+    # are refused.
+    labels = np.asarray(clustered_result.folds.assignment)
+    alone = next(
+        label
+        for label in np.unique(labels)
+        if np.unique(np.asarray(data.cluster)[labels == label]).size == 1
+    )
+    index = np.flatnonzero(labels != alone)
+    sliced = structural_refute.structural_frozen_folds(clustered_result, index)
+    assert [folds.n_folds for folds in sliced] == [4]
+    clustered_result.estimator.refit(data.subset(index), frozen_folds=sliced)
+    with pytest.raises(MethodConfigurationError, match="realized folds"):
+        clustered_result.estimator.refit(data.subset(index), frozen_folds=tuple(sliced))
 
 
 def test_a_thin_subset_refuses_before_the_first_refit(monkeypatch) -> None:  # type: ignore[no-untyped-def]

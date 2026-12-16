@@ -321,12 +321,18 @@ def test_every_engine_defines_a_preview_beside_its_fit() -> None:
     assert frozenset() == UNPRICED
 
 
+#: The modules whose user-facing text says a learner's fits are "not priced".
+COST_VOCABULARY = frozenset({"_planned_fits.py", "learners/_cost.py"})
+
+
 def test_no_preview_is_left_unfinished() -> None:
     """No marker of an unpriced route remains, and no preview raises ``NotImplementedError``."""
     for path in sorted(SOURCE.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert "TODO(X106" not in text, path
-        assert "not priced" not in text, path
+        # The learner cost model names a member it does not price: that text is not a marker.
+        if path.relative_to(SOURCE).as_posix() not in COST_VOCABULARY:
+            assert "not priced" not in text, path
         for node in ast.walk(ast.parse(text)):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue

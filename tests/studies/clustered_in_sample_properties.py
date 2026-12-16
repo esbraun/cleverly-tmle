@@ -12,8 +12,8 @@ for a smoke; a declared run draws neither of the last two.
 ======================  ==========  ==============================================================
 arm                     role        construction
 ======================  ==========  ==============================================================
-``normal_reference``    positive    the reported interval: the cluster-robust SE, normal quantile
-``iid_normal_control``  control     the same point and quantile, the IID row SE
+``normal_reference``    positive    the reported interval (normal in the original record)
+``iid_normal_control``  control     the same point with the IID row SE and normal quantile
 ``t_reference``         diagnostic  the same point and SE, t with ``J - 2`` degrees of freedom
 ======================  ==========  ==============================================================
 
@@ -79,6 +79,7 @@ import pandas as pd
 from scipy.stats import kurtosis, norm, t
 
 from cleverly.inference import influence_variance
+from cleverly.inference.cluster import cluster_reference_df, effective_clusters
 from tests.parallel import STUDY_JOBS
 from tests.studies.clustered_in_sample_tmle import (
     ARMS,
@@ -213,15 +214,15 @@ CLUSTER_SE_TOLERANCE: Final[float] = 1e-9
 def cluster_robust_se(curve: np.ndarray, cluster: np.ndarray) -> float:
     r"""The cluster-robust SE of a curve, computed here from the drawn labels.
 
-    :math:`\sqrt{J \, \widehat{\operatorname{var}}(s_j) / n^2}`, with :math:`s_j` the curve's
-    total over cluster :math:`j`, the variance with ``ddof=1`` and :math:`n` the row count: the
-    convention of ``cleverly.inference.cluster.influence_variance``. It reads none of the
-    package's cluster code, so a wrong cluster sum or a wrong label in the fit shows as a
-    mismatch.
+    Delete one cluster at a time from the linearised mean, centring each cluster
+    total by its share of the overall total. This check uses the drawn labels and
+    no package cluster code. The separate arm multiplier applies after this step.
     """
     codes = np.unique(np.asarray(cluster), return_inverse=True)[1]
     sums = np.bincount(codes, weights=np.asarray(curve, dtype=float))
-    return float(np.sqrt(sums.size * np.var(sums, ddof=1) / curve.size**2))
+    shares = np.bincount(codes) / curve.size
+    deleted = (sums - shares * sums.sum()) / (1.0 - shares)
+    return float(np.sqrt((sums.size - 1) / sums.size * (deleted @ deleted)) / curve.size)
 
 
 #: One key per draw: ``(stream, law, J, replicate, requested)``.
@@ -262,10 +263,6 @@ def _cell_rows(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for estimand in ESTIMANDS:
         estimate = result[estimand]
-        if estimate.reference_df is not None:
-            raise AssertionError(
-                f"{estimand} at J = {clusters} reports reference_df {estimate.reference_df}"
-            )
         truth = truths[TAGS[estimand]]
         cells = {arm: cell_name(law, clusters, estimand, arm) for arm, _ in ARMS}
         common: dict[str, Any] = {
@@ -279,11 +276,24 @@ def _cell_rows(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
         )
         point, standard_error = float(positive["estimate"]), float(positive["std_error"])
         curve = np.asarray(estimate.influence_curve, dtype=float)
-        hand = cluster_robust_se(curve, cluster)
+        leverage = estimate.leverage
+        multiplier = (
+            1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+        )
+        hand = cluster_robust_se(curve, cluster) * math.sqrt(multiplier)
         if not math.isclose(hand, standard_error, rel_tol=CLUSTER_SE_TOLERANCE):
             raise AssertionError(
                 f"{estimand}: the reported SE {standard_error!r} is not the cluster-robust SE "
                 f"{hand!r} of the drawn clusters"
+            )
+        # The registered arm name predates X151. Effective cluster counts can now
+        # require a t reference even with at least 40 distinct cluster labels.
+        arms = tuple(frame["A"].to_numpy() == a for a in (0, 1))
+        expected = cluster_reference_df(effective_clusters(cluster, curve=curve, arms=arms))
+        if estimate.reference_df != expected:
+            raise AssertionError(
+                f"{estimand} at J = {clusters} reports reference_df {estimate.reference_df}, "
+                f"expected {expected}"
             )
         rows.append(positive)
         rows.append(

@@ -337,6 +337,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_inference_status.py",
             S + "inference/*",
+            S + "estimators/_arm_leverage.py",
             S + "estimators/_estimand_kinds.py",
             S + "longitudinal/_estimand_kinds.py",
         ),
@@ -387,6 +388,13 @@ AREAS: tuple[Area, ...] = (
             EX + "survey-nonresponse.ipynb",
             EX + "sampling-weights.ipynb",
         ),
+    ),
+    _area(
+        "point-treatment memory guard",
+        (S + "estimators/_memory.py",),
+        (TR + "point-treatment-tmle.md", UG + "run-time-and-memory.md"),
+        guards=("tests/unit/test_point_memory_guard.py",),
+        see=(UG + "settings.md", TR + "longitudinal-tmle.md"),
     ),
     _area(
         "population impact",
@@ -842,6 +850,7 @@ AREAS: tuple[Area, ...] = (
         "CI",
         (
             ".github/workflows/ci.yml",
+            ".github/workflows/full-ci-label.yml",
             ".github/actions/*",
             "scripts/ci_resources.sh",
             "tests/ci_timings.py",

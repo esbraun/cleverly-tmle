@@ -471,7 +471,8 @@ class TestTheLabelAndTheReference:
             .fit(_misspecified_limit_frame(300, 1), weights="w", **FIT)
             .single(),
             "T37.clustered": support.learned_tmle()
-            .fit(_clustered_frame(60, 5, 1, 1.5), id="cluster", **FIT)
+            # The cells' 200 clusters: the row covers no fewer (X182-F14).
+            .fit(_clustered_frame(200, 5, 1, 1.5), id="cluster", **FIT)
             .single(),
         }
         for row, result in fits.items():

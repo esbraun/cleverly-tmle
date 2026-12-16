@@ -48,7 +48,7 @@ its reduced regressions on every round of its correction loop ([DR-TMLE](#dr-tml
 cross-fitting folds and the size of the learner library multiply each of those fits. With the
 default library the same data can take hours instead of seconds, so choose the learners for these
 two methods yourself. [Know what the default learners
-cost](run-time-and-memory.md#know-what-the-default-learners-cost) says how to price a fit first.
+cost](run-time-and-memory.md#know-what-the-default-learners-cost) explains how to budget learner time.
 
 ### Collaborative TMLE
 
@@ -285,7 +285,9 @@ with a correct outcome model and `hazard_pooling="pooled"`; other settings are m
 Through `CausalStudy` the starting outcome model is cross-fitted with 10 folds, the `CrossFitting`
 default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as the source does.
 [Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
-says when it helps and what the study found.
+says when it helps, what the study found and what the search costs: it runs on one core, and its
+work grows with the square of the covariate count and linearly in the time points, to days per
+time point at 100,000 rows and 100 covariates. `planned_fits` counts that work before the fit.
 
 ### Sequentially doubly robust estimator
 
@@ -528,7 +530,7 @@ like if your learners were not good enough, and none passes or fails a learner. 
 ran the subsample ladder and the drift check on data sets of 1,000 rows from one law, with
 pipelines whose behaviour was known
 ([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
-that both compute what they claim, and it measured how often each one fires on each pipeline.
+that both compute what they claim, and it measured how often each one fires on each pipeline. **Rerun pending** for learner assessment.
 
 The subsample ladder at 70% rejected the standard error on 40% and 46% of the data sets of two
 pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
@@ -654,7 +656,10 @@ test on a fit over time and on each estimated yes-or-no model of a point fit, wh
 [refutation tests](refutation.md#run-the-default-checks) and the reassignment check. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
-Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
+Without it the check swaps to the default library and to `GLM` where they differ from yours. On
+the classifier route of a modified treatment policy the `GLM` set takes scikit-learn's penalized
+`LogisticRegression` as its treatment classifier, because that route's step columns separate its
+stacked rows and the unpenalized `GLM` cannot fit them ([modified treatment policies](policies.md#modified-treatment-policies)). A combined report (`result.assess()`) lists these checks but leaves them unrun until you
 call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
 states what each check assumes and which checks have a flag rule.
 
@@ -930,10 +935,11 @@ of about 0.15 to 0.22 of the estimate's standard deviation, from the network's p
 and the interval does not account for it. A joint fit without the stack stays `experimental`.
 
 The label reads only the structure of the fit: a survival outcome with censoring, one yes-or-no
-treatment at each of five time points, cross-fitting, always or never treat, the Wald interval,
-and the stack. Any such fit carries `supported`, whatever its network, chain of regressions,
-sample size or data. The study measured one network, one chain, 2,000 people and one simulated
-population, so check your own learners' fit before you lean on the label.
+treatment at each of five time points, cross-fitting, any static plan or known rule (the study
+measured always and never treat), the Wald interval, and the stack. Any such fit carries
+`supported`, whatever its network, chain of regressions, sample size or data. The study measured
+one network, one chain, 2,000 people and one simulated population, so check your own learners'
+fit before you lean on the label.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps

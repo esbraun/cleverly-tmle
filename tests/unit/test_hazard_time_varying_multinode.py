@@ -965,6 +965,9 @@ def test_a_continuous_covariate_after_baseline_covers_the_truth() -> None:
             pseudo_learner=ClippedLinear(),
             treatment_learner=Logistic(),
             censoring_learner=Logistic(),
+            # The fixed floor of the coverage cells beside it: under the default "auto" floor
+            # (0.0036 at this n) the fit withholds its interval (X164-F5).
+            g_bounds=(0.01, 1.0),
         ).fit(frame, **columns)
     for label in regimens:
         for t in (1, 2, 3):

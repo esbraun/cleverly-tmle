@@ -16,6 +16,7 @@ mechanism against the *target parameter* instead.
 | a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting |
 | near-positivity failure driven by strong treatment predictors | a less adaptive mechanism when the data says a less adaptive one estimates better | selection is data-dependent, and post-selection coverage has not been established |
 | the outcome regression is already good | the *empty* propensity model is a legitimate choice, and the selector will make it | that is not evidence the search discriminates. See the validation section |
+| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: days per horizon at 100,000 rows and 100 covariates ([time-to-event outcomes](#time-to-event-outcomes)) |
 
 Reach for a different entry when your worry is the *inference* rather than the *selection*
 ([DR-TMLE](dr-tmle/index.md)), or when the adjustment set is small and you would include all of it
@@ -574,13 +575,39 @@ cross-fits $\hat Q_2$ over 10 folds; set `CrossFitting(enabled=False)` for the p
 resolves to `"hazard"` and `False` here. An explicit `"iterated_mean"` or `True` reaches the
 engine and is refused. A hazard clipped at $10^{-12}$ inside the loss is counted in
 `result.selection[...].clipped`. A held cell already keeps every validation hazard away from zero,
-so the clip is a backstop. The default cumulative bound `g_bounds=(0.01, 1.0)` applies, while the
+so the clip is a backstop. The default cumulative bound `g_bounds="auto"` applies, as in
+[`LTMLE`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm), while the
 paper truncated nothing.
 
 Each selection record also counts the search's work. `target_solves` holds the hazard targeting
 solves of the full-data path and of each selection fold's path, and `candidate_pairs` the distinct
 mechanism pairs each path targeted. Regimens on one arm share that arm's search, so their
 records report the same counts, and a sum over regimens counts that search once per regimen.
+
+**Cost.** A path scores every remaining move at each of its $M$ steps, so it targets
+$1 + M(M + 1)/2$ distinct pairs, and a restart can rescore a step once, so its solves lie between
+that and $1 + M(M + 1)$. A fit runs one path per distinct arm, horizon and selection fold plus
+one, serially: `n_jobs` reaches only the outcome learner. Each distinct mechanism term set is one
+Newton fit per split of its branch, cached across arms and horizons, so the Newton fits lie between
+the term sets one path reaches and the sets every path could reach. The full branch fits on each
+outer split and a selection fold once on its training rows; the empty treatment set is a weighted
+share with no fit, while the empty censoring set is fitted, and a censoring split with no fitted
+node makes no fit.
+
+`planned_fits` prints the three counts in its "Search work outside the learners" table, from the
+same preflight the fit runs, and `PlannedFits.search_work` holds them; the learner count stays
+exact, since the search fits no learner. At $n = 100{,}000$, $w = 100$ and 20 nodes that is
+4,872,480 pairs, at least about 7.9 days per horizon on one core counted on pairs and 9.6 counted
+on solves; at $n = 10{,}000$, at least 18.8 to 22.8 hours per horizon. These project a time per
+solve measured at $w \le 20$, which grew linearly in $n$, so they are floors. Naming fewer
+`horizons` cuts the cost linearly.
+
+**Memory.** Before it fits any model, the fit predicts the peak of its search and stops with an
+error when that is more than `max_memory_bytes=` or, without it, the memory the machine has free.
+The pooled $\hat g_2$ fits never build the stacked person-time design: they read it one block of
+rows at a time, so the stack costs four doubles per row.
+[The collaborative selection in the guard](longitudinal-tmle.md#the-collaborative-selection-in-the-guard)
+gives the prediction and its calibration.
 
 **Positivity.** The at-risk positivity check of
 [the longitudinal page](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) reads the full-set candidate,
@@ -841,8 +868,8 @@ result cited in the audit fixes its data-adaptive complexity bound rather than r
 | [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md) | `strategy="derivative"` on three binary scenarios, at a declared penalty pair, at the package's own penalty cross-validation, and with a constant outcome regression. All three paired rows against R `ctmle` `ctmletype = 3` are equivalent. Five of six truth tests and all 21 property cells pass; the `cleverly` declared-pair row's coverage is red on one draw set |
 | [outcome-adaptive point-treatment C-TMLE](method-evidence/outcome-adaptive-point-treatment-c-tmle.md) | the shared design, comparator-backed against the archived `ctmle3`, including a pinned-versus-estimated design pair that measures the finite-sample cost of estimating the design |
 | [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md) | the per-arm design, comparator-backed against R `drtmle` 1.1.2 with `adapt_g = TRUE`, by a binary recode per arm, on two laws with an arm-specific outcome index and an instrument. Its declared revert cells are red, so every per-arm fit with a scikit-learn learner withholds its interval. [The applied revert](#the-applied-revert) gives the cells |
-| [outcome-adaptive per-arm C-TMLE (parametric)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md) | the stacked interval of the in-sample per-arm fit with `ParametricOutcome` and `ParametricMechanism`. Python property evidence, no comparator. Calibration on six laws, two negative controls that read red, the sharp null and power |
-| [outcome-adaptive per-arm C-TMLE (parametric crossfit)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md) | the stacked interval of the cross-fitted per-arm fit at five folds, at one draw and at the median of three draws. Python property evidence, no comparator. Calibration from $n = 500$ to $n = 8000$, two negative controls that read red, and the sharp null |
+| [outcome-adaptive per-arm C-TMLE (parametric)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md) | the stacked interval of the in-sample per-arm fit with `ParametricOutcome` and `ParametricMechanism`. Python property evidence, no comparator. Calibration on six laws, two negative controls that read red, the sharp null and power **Rerun pending** for in-sample parametric C-TMLE. |
+| [outcome-adaptive per-arm C-TMLE (parametric crossfit)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md) | the stacked interval of the cross-fitted per-arm fit at five folds, at one draw and at the median of three draws. Python property evidence, no comparator. Calibration from $n = 500$ to $n = 8000$, two negative controls that read red, and the sharp null **Rerun pending** for cross-fitted parametric C-TMLE. |
 | `tests/diagnostics/x17_generated_design/` | the generated-design term $c^\top \mathrm{IF}_\beta$ restores the standard-error ratio on the binary law |
 | `tests/unit/test_outcome_adaptive_per_arm.py` | an exact law on which the two designs differ, the curve of Theorem 1 row by row, in-sample and cross-fitted longhands to `1e-8`, the joint covariance, and fixed weights against duplicated rows. Its class `TestEachMutationFailsItsCheck` applies 13 mutations by `monkeypatch`, and each one fails its check |
 | `tests/unit/test_shared_oat_replay.py` | the shared design refits replication 0 of each registered `ctmle3` study to its committed rows |
@@ -1107,7 +1134,7 @@ The registered study `ctmle-oat-per-arm-parametric-extensions` measures these ca
 the declared run, and every gated cell passes. The exact SD of each curve comes from the quadrature
 module `tests/studies/oat_multi_arm_quadrature.py`. The tests `tests/unit/test_oat_multi_arm_stack.py`,
 `tests/unit/test_oat_population_weighted.py` and `tests/unit/test_oat_per_arm_k_arm_support.py` give
-each extension a witness on a law where it is nonzero.
+each extension a witness on a law where it is nonzero. **Rerun pending** for parametric C-TMLE extensions.
 
 **The simultaneous band.** An admitted single-split fit with the default `simultaneous=None` builds the max-t
 multiplier band over the stacked curves of its estimates.

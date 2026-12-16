@@ -32,6 +32,7 @@ from cleverly._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
 )
+from cleverly._support_rows import CLUSTER_COUNTS
 from cleverly.datasets import make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.longitudinal import LTMLE, SDR
@@ -42,7 +43,12 @@ from tests.unit._inference_status_support import longitudinal_learners as learne
 from tests.unit.test_longitudinal_cluster_status import one_node_panel
 from tests.unit.test_sequential_design import COLUMNS, panel
 
-pytestmark = pytest.mark.xdist_group("cluster_interval_floors")
+# The subject is the cluster floors, so the arm support floors are zero: a few-cluster in-sample
+# fit's arms sit under the sparse-arm floor (X151-F5), whose label would mask the one read here.
+pytestmark = [
+    pytest.mark.xdist_group("cluster_interval_floors"),
+    pytest.mark.usefixtures("without_sparse_arm_label"),
+]
 
 FEW = "few_cluster_plugin"
 #: The lowered floor of the witnesses: a count every family keeps labelled on its kind's default
@@ -50,8 +56,8 @@ FEW = "few_cluster_plugin"
 LOWERED = 6
 #: Rows per cluster of the point frames.
 SIZE = 30
-#: Rows per cluster of the in-sample T-tier witness: within the 18 rows the in-sample clustered
-#: rows T11 and T12 measured, so the fit carries no ``large_clusters`` qualifier (X182-F8).
+#: Rows per cluster of the in-sample T-tier witness: equal clusters, within the imbalance the
+#: in-sample clustered rows T11 and T12 measured (X182-F13).
 IN_SAMPLE_SIZE = 15
 #: The longitudinal panel's rows, spread over the requested cluster count.
 PANEL_ROWS = 600
@@ -400,7 +406,7 @@ class TestTheSupportKeyReadsTheFamily:
         mutation that keeps the single floor reads it below the floor, so experimental."""
         lowered(tmle_in_sample=LOWERED)
 
-        def label() -> str:
+        def support() -> Any:
             frame = make_clustered(
                 n=LOWERED * IN_SAMPLE_SIZE,
                 cluster_size=IN_SAMPLE_SIZE,
@@ -413,8 +419,21 @@ class TestTheSupportKeyReadsTheFamily:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 result = TMLE(**settings).fit(frame, outcome="Y", treatment="A", id="cluster")
-            return str(result.single().estimates["ate"].support.label)
+            return result.single().estimates["ate"].support
 
+        def label() -> str:
+            return str(support().label)
+
+        # T11's cells drew no fewer than 10 clusters, so at 6 the row's own count keeps the fit
+        # off it (X182-F14). A lowered floor stands for a study that measured the row at 6
+        # clusters, which would lower that count too: read the fit at the row's count, so the
+        # floor alone decides.
+        below = support()
+        assert below.label == "experimental"
+        assert f"The fit has {LOWERED} clusters" in below.reason
+        monkeypatch.setattr(
+            support_module, "_cluster_count", lambda _: CLUSTER_COUNTS["T11.in_sample"]
+        )
         assert label() == "supported"
         monkeypatch.setattr(support_module, "floor_family", lambda _: None)
         assert label() == "experimental"

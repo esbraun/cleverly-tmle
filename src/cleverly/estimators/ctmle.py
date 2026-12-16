@@ -336,7 +336,7 @@ import numbers
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
@@ -874,7 +874,7 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     "run_id": (_anything, "any value"),
     "max_memory_bytes": (
         lambda v: v is None,
-        "max_memory_bytes=None. The memory guard covers only a continuous-dose MSM",
+        "max_memory_bytes=None. CTMLE runs no memory guard",
     ),
     "n_jobs": (_anything, "any value"),
     "threads_per_fit": (_anything, "any value"),
@@ -2486,6 +2486,10 @@ default="greedy"
         if is_per_arm_oat(self):
             return False
         return super()._on_arm_indexed_stacked_surface(data, estimands)
+
+    #: The point-treatment memory check (X136 B3) does not cover this class: its selection
+    #: builds a treatment design per selection fold and per candidate.
+    _point_memory_guard: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -5048,11 +5052,16 @@ class _Selector:
 
         while pool:
             trials = pool[:1] if order is not None else pool
-            scored = [
-                self._candidate((*current.covariates, name), base_fit, rows, train, tag, n_steps)
-                for name in trials
-            ]
-            best = min(scored, key=lambda candidate: candidate.risk)
+            # Keep only the best trial so far: a step holds one candidate's arrays, not one
+            # per covariate left. Strict ``<`` keeps the first of tied risks, as ``min`` does.
+            best = None
+            for name in trials:
+                candidate = self._candidate(
+                    (*current.covariates, name), base_fit, rows, train, tag, n_steps
+                )
+                if best is None or candidate.risk < best.risk:
+                    best = candidate
+            assert best is not None
             if best.risk > current.risk and not stepped:
                 # No addition helps from here.  Take a further fluctuation step and
                 # search again from the targeted fit.  The next pass accepts its best
@@ -5064,6 +5073,11 @@ class _Selector:
                 continue
             stepped = False
             pool.remove(best.covariates[-1])
+            # Every later set extends ``best.covariates``, so the step's other trials are
+            # never looked up again (X153-F1): drop their cached propensities.
+            for name in trials:
+                if name != best.covariates[-1]:
+                    self._cache.pop((tag, (*current.covariates, name)), None)
             yield best
             current = best
 
@@ -5203,15 +5217,18 @@ class _Selector:
         for fold, (train, test) in enumerate(folds):
             fold_selector = self._fold_selector(train)
             self.fold_work.append(fold_selector.work)
-            fold_path = fold_selector.build_path(train=train, tag=f"cv{fold}")
-            if len(fold_path) < len(path):
-                raise RuntimeError(
-                    f"selection fold {fold} produced {len(fold_path)} candidates but the "
-                    f"full-sample search produced {len(path)}; the candidate sequence must "
-                    "have the same length in every fold"
-                )
+            # Score each fold candidate as the path reaches it, so that one fold candidate
+            # is alive at a time rather than the whole fold path (X153-F1).
+            fold_path = fold_selector.iter_path(train=train, tag=f"cv{fold}")
             for index in range(len(path)):
-                candidate = fold_path[index]
+                try:
+                    candidate = next(fold_path)
+                except StopIteration:
+                    raise RuntimeError(
+                        f"selection fold {fold} produced {index} candidates but the "
+                        f"full-sample search produced {len(path)}; the candidate sequence "
+                        "must have the same length in every fold"
+                    ) from None
                 loss[index] += fold_selector.loss(candidate.targeted, test)
                 curve = np.asarray(
                     fold_selector.influence(candidate.targeted, candidate.submodel, test),
@@ -6070,7 +6087,9 @@ def logistic_plugin(result: TMLEResult) -> dict[str, LogisticPlugin]:
         if corrected and projection is not None:
             term1 = (design * pieces[name][:, None]).mean(axis=0)
             curve = curve + projection @ term1
-        variance = influence_variance(curve, data.cluster)
+        variance = influence_variance(
+            curve, data.cluster, centring=data.weights if data.is_weighted else None
+        )
         std_error = float(np.sqrt(variance)) if np.isfinite(variance) else float("nan")
         out[name] = LogisticPlugin(
             name=name,

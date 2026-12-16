@@ -9,7 +9,7 @@ experimental label with the record's ``shown_reason``. A withheld status supplie
 three and names the reason. A consumer reads the table and never branches on a status name, so
 a new status is one new entry here and one new member of the Literal. The one exception is the
 estimator that stamps a parameter status (:data:`PARAMETER_STATUSES`), which names it through
-:data:`CONSTANT_NODE_STATUS`.
+:data:`CONSTANT_NODE_STATUS` or :data:`TRUNCATED_CUMULATIVE_STATUS`.
 
 A leaf module. It imports the standard library and the leaf :mod:`cleverly._refusal` only, so
 :mod:`cleverly.exceptions`, which the rest of the package imports, can read the table at
@@ -28,8 +28,15 @@ from ._refusal import NO_ALTERNATIVE, RefusalReason
 
 __all__ = [
     "ADAPTIVE_BASELINE_STATUS",
+    "ARM_LEVERAGE_ALLOWANCE",
+    "ARM_SUPPORT_FLOOR",
+    "ARM_SUPPORT_FLOOR_IN_SAMPLE",
+    "ATT_ARM_FLOOR",
     "BOUNDARY_NODE_BAND_NOTE",
     "BOUNDARY_NODE_OUT_OF_REACH",
+    "CLUSTER_ARM_ALLOWANCE",
+    "CLUSTER_ARM_LABEL",
+    "CLUSTER_ARM_TRANSFER",
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
@@ -67,10 +74,12 @@ __all__ = [
     "REPLICATE_DF_FLOOR",
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
+    "SPARSE_ARM_STATUS",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
     "TRIMMED_RATIO_STATUS",
+    "TRUNCATED_CUMULATIVE_STATUS",
     "T_REFERENCE_NOTE",
     "UNMEASURED_ESTIMAND_STATUS",
     "UNMEASURED_REASONS",
@@ -104,6 +113,7 @@ InferenceStatus = Literal[
     "reduced_regression_plugin",
     "estimated_weight_plugin",
     "trimmed_ratio_plugin",
+    "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
     "few_cluster_plugin",
@@ -114,7 +124,9 @@ InferenceStatus = Literal[
     "jackknife_refit_plugin",
     "replicate_refit_plugin",
     "replicate_refit_floor_plugin",
+    "concentrated_psu_plugin",
     "low_dose_support_plugin",
+    "sparse_arm_plugin",
     "working_model_projection",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
@@ -122,8 +134,9 @@ InferenceStatus = Literal[
     "riesz_score_unsolved",
 ]
 
-# Below this many clusters with positive weight mass, in the fit or in the stratum an
-# estimate reads, the estimate takes a Student t reference with J - 2 degrees of freedom.
+# Below this many effective clusters, floor(K + 0.5) of cleverly.inference.cluster's
+# effective_clusters, in the fit or in the stratum an estimate reads, the estimate takes a Student
+# t reference with max(K_df - 2, 1) degrees of freedom, which is J - 2 at equal cluster masses.
 # Nugent, Marquez, Charlebois, Abbott and Balzer (2024), Biostatistics 25(3):599-616,
 # Section 2.2, last paragraph: "In CRTs with fewer than 40 clusters randomized (N < 40),
 # we recommend using the Student's t distribution with N - 2 degrees of freedom", citing
@@ -154,6 +167,75 @@ DEFAULT_POINT_INTERVAL_CLUSTERS: Final[int] = 10
 MINIMUM_FOLD_TRAINING_CLUSTERS: Final[Mapping[str, int]] = MappingProxyType(
     {"estimated": 4, "known": 4}
 )
+
+#: The dominance condition: a clustered estimate whose working-model inflation ``I`` of the
+#: delete-one-cluster variance exceeds this reads ``"few_cluster_plugin"`` at any cluster count
+#: (:func:`cleverly.inference.cluster.effective_clusters`). One cluster of share ``s`` among
+#: singletons gives ``I^2 = s/(1-s) + 1 - s``, so the bound holds exactly when ``s <= 0.315``.
+#: A convention: the upper edge of the calibration band.
+DOMINANCE_INFLATION: Final[float] = 1.07
+
+#: The allowance ``b`` of the arm leverage correction: an inverse-propensity arm estimate's
+#: variance takes the factor ``1 + (2 + b)/c`` and its reference the degrees of freedom
+#: ``c - 1``, where ``c`` is the variance-share count of the arm's weights
+#: (:func:`cleverly.inference.influence.arm_variance_share`,
+#: :class:`cleverly.inference.influence.LeverageCorrection`). The ``2`` is the HC3 leverage
+#: term; ``b`` covers what the first-order derivation leaves out, such as learner shrinkage of the
+#: propensity in the sparse stratum (X151-F5, plan section 6b.2). The D5 selection
+#: (rows/X151/fixes/F5/d5, plans commit 83106aa1, ``result/select-output.txt``) chose ``b = 0``:
+#: the smallest allowance whose grid point passes its rules, and its calibration (6b.6) raised no
+#: flag. The registered ``sparse-arm-support`` declaration pins it.
+ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
+
+#: The coefficient ``kappa`` of the clustered arm term: on a clustered fit whose treatment varies
+#: within a cluster, the allowance of the arm leverage correction adds
+#: :func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`. With
+#: :data:`CLUSTER_ARM_TRANSFER` the term is ``kappa (1 - c / r)``, so the factor gains
+#: ``kappa (1/c - 1/r)``, where ``c`` is the cluster-level factor count and ``r`` the row-level
+#: count of the same weights: the Student t term ``kappa / count`` of the interval moved from the
+#: row count, on which the reference stays, to the cluster count, the Satterthwaite degrees of
+#: freedom of the cluster-summed variance. ``kappa = (z^2 + 1) / 2`` at the interval's level is
+#: that term to first order. Without :data:`CLUSTER_ARM_TRANSFER` the term is ``kappa`` itself.
+#: 0 turns the term off.
+#: The D6 selection (X151-F5, plans commit 71d1882a) chose ``kappa = (z^2 + 1) / 2`` at
+#: ``z = 1.959964`` without the transfer (arm A2): with the term off (the D5 rule) and with the
+#: transfer, the clustered sparse stratum (cluster count under the floor) covers about 0.94 pooled
+#: and fails the coverage rules; A2 passes them with the controls unchanged.
+CLUSTER_ARM_ALLOWANCE: Final[float] = 2.4207294103470627
+
+#: Whether the clustered arm term is the transfer ``kappa (1 - c / r)`` (``True``) or the constant
+#: ``kappa`` (``False``); :data:`CLUSTER_ARM_ALLOWANCE` gives ``kappa``. The D6 selection chose
+#: the constant.
+CLUSTER_ARM_TRANSFER: Final[bool] = False
+
+#: Whether a clustered estimate whose treatment varies within a cluster takes
+#: :data:`SPARSE_ARM_STATUS` when its cluster-level factor count is below the floor, with its row
+#: count at or above it: the label alternative to the clustered arm term. The D6 selection
+#: measured it (arm T) and kept the term: the label drops a clustered control's supported fits.
+CLUSTER_ARM_LABEL: Final[bool] = False
+
+#: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
+#: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its
+#: coverage bar (X151-F5, plan section 6b.5). The D5 selection (plans commit 83106aa1) chose 20:
+#: at allowance 0 a floor of 15 fails the per-cell coverage rule and 25 fails the supported-share
+#: rule. The registered ``sparse-arm-support`` declaration pins it.
+ARM_SUPPORT_FLOOR: Final[float] = 20.0
+
+#: The same floor for an in-sample fit (``cross_fit=False``), whose nuisance fits read the rows
+#: they divide by and overfit a sparse arm, which the leverage does not capture. The D5 selection
+#: (plans commit 83106aa1) read the in-sample group on the rungs ``F, 2F, ..., 16F`` at the
+#: selected allowance and floor: rungs 20, 40 and 80 fail, so 160 is the smallest that passes.
+#: The registered ``sparse-arm-support`` declaration pins it.
+ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 160.0
+
+#: The cross-fitted floor of an ATT or an ATC, on its pooled label count. The registered
+#: ``sparse-arm-support`` design review (X151-F15) found ATT fits with a pooled label count in
+#: ``[ARM_SUPPORT_FLOOR, 2 ARM_SUPPORT_FLOOR)`` covering about 0.932, under the 0.935 per-cell bar.
+#: Provisional at ``2 ARM_SUPPORT_FLOOR`` until the D7 selection (X151-F5, plans
+#: ``rows/X151/fixes/F5/d7``) picks the smallest of 20, 24, 28, 32 and 40 that passes. An ATT or
+#: ATC reads the larger of this and its fit's floor (:func:`sparse_arm_floor`), so an in-sample fit
+#: keeps :data:`ARM_SUPPORT_FLOOR_IN_SAMPLE`.
+ATT_ARM_FLOOR: Final[float] = 2.0 * ARM_SUPPORT_FLOOR
 
 #: The fewest clusters with positive weight mass for which a Student t reference has a positive
 #: degree of freedom, ``J - 2 >= 1``. A fit that reads fewer takes ``"no_cluster_variance_plugin"``
@@ -206,7 +288,7 @@ CLUSTER_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType(
         "tmle_fold_evaluated": 8,
         "drtmle_cross_fitted_known_mechanism": 9,
         "ltmle_in_sample": 6,
-        "ltmle_cross_fitted": 4,
+        "ltmle_cross_fitted": 5,
     }
 )
 
@@ -562,8 +644,8 @@ LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] 
     {
         ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "contrast_always_never"): 6,
         ("ltmle_in_sample", IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never"): 12,
-        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "contrast_always_never"): 4,
-        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never"): 9,
+        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "contrast_always_never"): 5,
+        ("ltmle_cross_fitted", CROSS_FITTED_LTMLE_DESIGN, "arm_mean_always_never"): 5,
     }
 )
 
@@ -831,15 +913,21 @@ _STACKED_COUNTS = ADAPTIVE_MEASURED_COUNTS["point"]
 _LTMLE_COUNTS = ADAPTIVE_MEASURED_COUNTS["longitudinal"]
 
 #: The paragraph a result summary prints under a table whose estimates use a t reference.
-#: ``{clusters}`` is the positive-mass cluster count of the fit, and ``{stratum}`` is
+#: ``{clusters}`` is the positive-mass cluster count of the fit, followed by its effective count
+#: when the two differ (:func:`cleverly.inference.cluster.clusters_text`), and ``{stratum}`` is
 #: :data:`T_REFERENCE_STRATUM` on a fit with strata and empty otherwise.
 T_REFERENCE_NOTE: Final[str] = (
     "An estimate based on fewer than "
-    f"{FEW_CLUSTER_THRESHOLD} clusters with positive weight mass reports its interval and "
-    "p-value on a Student t reference with J - 2 degrees of freedom, where J is that cluster "
-    "count (Nugent et al. (2024), Section 2.2); an estimate averaged over V cross-fitting "
-    "folds takes J - V at every cluster count. The fit has {clusters} clusters with positive "
-    "weight "
+    f"{FEW_CLUSTER_THRESHOLD} effective clusters reports its interval and p-value on a "
+    "Student t reference with K - 2 degrees of freedom, where K is the effective number of "
+    "clusters: the count of clusters with positive weight mass at equal cluster masses, and "
+    "fewer when the mass is concentrated in some clusters or the treated rows in few of them "
+    "(Nugent et al. (2024), Section 2.2's J - 2, carried to the effective count). Where the "
+    "influence curve is correlated within clusters and a few clusters carry its variance, the "
+    "degrees of freedom are smaller still, at least 1, and the interval is wider. An estimate "
+    "averaged over V cross-fitting folds takes J - V at every cluster count, or less below "
+    f"{FEW_CLUSTER_THRESHOLD} effective clusters. "
+    "The fit has {clusters} clusters with positive weight "
     "mass{stratum}. The df "
     "column gives each estimate's degrees of freedom, and 'normal' marks the normal "
     "reference. The validation evidence for few clusters uses parametric models for the "
@@ -870,7 +958,7 @@ NO_SIMULTANEOUS_BANDS: Final[str] = (
 #: carries a Student t reference.
 NO_T_REFERENCE_BANDS: Final[str] = (
     "No simultaneous bands: an estimate of this fit uses a t reference, because it is based on "
-    f"fewer than {FEW_CLUSTER_THRESHOLD} clusters with positive weight mass or because it is "
+    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters or because it is "
     "averaged over cross-fitting folds, and no source gives a band calibrated to a t "
     "reference, so the fit reports one-at-a-time intervals only."
 )
@@ -1250,6 +1338,47 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "evidence covers."
             ),
         ),
+        "truncated_cumulative_plugin": StatusRecord(
+            plain_reason=(
+                "The cumulative bound (g_bounds=) clipped more than 5% of a regimen's scored "
+                "rows, or admitted weights so large that a few rows carry the influence curve, "
+                "and no result gives an interval for that fit. Lower a bound that clips, or "
+                "add data."
+            ),
+            reason=(
+                "An LTMLE or SDR estimate reports no confidence interval, no p-value and no "
+                "standard error when its regimen's cumulative bound (g_bounds=) clips more "
+                "than 5% of a scored node's rows, or when the resolved bound lies below 0.01, "
+                "the regimen admits a cumulative probability below 0.01, and a few rows carry "
+                "the influence curve (relative SD of the variance above 0.125). A binding "
+                "bound leaves the term (1 - g/g_b)(Q* - Q0) on the clipped rows, of the size "
+                "of the error of the outcome regressions, and the plug-in curve omits it; "
+                "large admitted weights make the plug-in standard error run low. No result "
+                "read here gives an interval for either fit. The point estimate stands. The "
+                "plug-in standard error of the efficient influence curve at the bounded "
+                "mechanism remains as a diagnostic under plugin_std_error and "
+                "plugin_interval. F33 in docs/roadmap.md reopens this with a bound-selection "
+                "rule that carries interval theory."
+            ),
+            assessment_note=(
+                "the reported curve is a truncated-mechanism diagnostic: no confidence "
+                "interval or p-value is available for a regimen whose cumulative bound binds "
+                "or admits weights that a few rows dominate, and F33 in the roadmap is the "
+                "condition that reopens it"
+            ),
+            bootstrap_note=(
+                "a sensitivity check; the full-refit bootstrap repairs the variance at the "
+                "fixed bound but centres on the truncated parameter, so it does not reopen "
+                "the interval"
+            ),
+            diagnostic_noun="plug-in interval",
+            reopened_by="F33",
+            alternative=(
+                "When the bound clips, lower it (g_bounds='auto' or a smaller lower limit); "
+                "when a few rows dominate, add data. The opt-in full-refit bootstrap "
+                "(n_bootstrap=) is a sensitivity check, not an interval."
+            ),
+        ),
         "adaptive_baseline_plugin": StatusRecord(
             plain_reason=(
                 "This fit reads a regression from a learner other than cleverly.learners.GLM, and "
@@ -1289,29 +1418,36 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "no_cluster_variance_plugin": StatusRecord(
             plain_reason=(
-                f"The fit reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters with positive "
-                "weight mass, in the whole fit or in one reported stratum, which is too few for "
-                "any cluster-based standard error."
+                f"The estimate reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} effective "
+                "clusters, in the whole fit or in one reported stratum: its clusters with "
+                "positive weight mass are too few, or their mass is concentrated in too few of "
+                "them. A cluster-robust variance needs at least "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} effective clusters, so no interval is reported."
             ),
             reason=(
-                "A clustered fit reports no confidence interval, no p-value and no standard "
-                f"error when it reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters with "
-                "positive weight mass, in the fit or in one reported baseline stratum. A Student "
-                "t reference with J - 2 degrees of freedom needs at least one degree of "
-                "freedom, and at 1 or 2 clusters no independent-cluster argument applies. The "
-                "point estimate stands. The plug-in standard error of the reported curve "
-                "remains as a diagnostic under plugin_std_error and plugin_interval. F28 in "
-                "docs/roadmap.md holds fits below 3 clusters."
+                "A clustered estimate reports no confidence interval, no p-value and no "
+                f"standard error when it reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} "
+                "effective clusters over the rows, arms and centring mass it reads, in the fit "
+                "or in one reported baseline stratum. The effective count is the number of "
+                "clusters with positive weight mass at equal cluster masses, and fewer when the "
+                "mass is concentrated in some clusters or an arm's rows in few of them "
+                "(docs/technical-reference/inference.md, The effective number of clusters). A "
+                "Student t reference with K - 2 degrees of freedom needs at least one degree of "
+                f"freedom, and below {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters no "
+                "independent-cluster argument applies. The point estimate stands. The plug-in "
+                "standard error of the reported curve remains as a diagnostic under "
+                "plugin_std_error and plugin_interval. F28 in docs/roadmap.md holds estimates "
+                f"below {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters."
             ),
             assessment_note=(
                 "the reported curve is a no-cluster-variance diagnostic: no confidence "
-                "interval or p-value is available for a fit with fewer than "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters, and F28 in the roadmap is the "
-                "condition that reopens it"
+                "interval or p-value is available for an estimate that reads fewer than "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} effective clusters, and F28 in the roadmap is "
+                "the condition that reopens it"
             ),
             bootstrap_note=(
-                "a diagnostic; no result validates the bootstrap of a clustered fit with fewer "
-                f"than {MINIMUM_T_REFERENCE_CLUSTERS} clusters"
+                "a diagnostic; no result validates the bootstrap of a clustered estimate that "
+                f"reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters"
             ),
             diagnostic_noun="no-cluster-variance plug-in diagnostic",
             reopened_by="F28",
@@ -1319,20 +1455,27 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "few_cluster_plugin": StatusRecord(
             plain_reason=(
-                f"With {MINIMUM_T_REFERENCE_CLUSTERS} clusters up to one below the fit's "
-                f"interval floor ({floor_table()}) the interval uses a t distribution with "
-                "the degrees of freedom in the df column, and no validation study supports "
-                "intervals at so few clusters for this fit, so cleverly marks it experimental. "
+                f"With {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters up to one below the "
+                f"fit's interval floor ({floor_table()}), or with one cluster holding so much "
+                "of the weight mass that its variance is seen through one draw, the interval "
+                "uses a t distribution with the degrees of freedom in the df column, and no "
+                "validation study supports intervals at such a design for this fit, so "
+                "cleverly marks it experimental. "
                 "A fold-evaluated fit takes the same mark when the clusters outside one "
                 "validation fold, which fit that fold's models, number fewer than "
                 f"{min(MINIMUM_FOLD_TRAINING_CLUSTERS.values())}."
             ),
             reason=(
-                "A clustered fit that reads from "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters with positive weight mass up to one "
-                "below its interval floor, in the fit or in one reported baseline stratum, "
-                "reports its interval and p-value on a Student t reference with J - 2 degrees "
-                "of freedom, as Nugent et al. (2024), Section 2.2, last paragraph, recommend. "
+                "A clustered fit whose effective number of clusters K "
+                "(cleverly.inference.cluster.effective_clusters: Carter, Schnepel and "
+                "Steigerwald's G*(0) on the summed squared weights, or the treated arm's "
+                "count where assignment varies by cluster) rounds, as floor(K + 0.5), to "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} up to one below its interval floor, in the "
+                "fit or in one reported baseline stratum, or in which one cluster holds so "
+                "much of the mass that the delete-one-cluster variance's inflation I exceeds "
+                f"{DOMINANCE_INFLATION}, reports its interval and p-value on a Student t "
+                "reference with max(Kdf - 2, 1) degrees of freedom, Nugent et al. (2024), "
+                "Section 2.2's J - 2 carried to the effective count. "
                 f"The floors by fit are: {floor_table()}. Each measured fit's floor is the "
                 "smallest count from which every count the registered few-cluster-floor-tmle, "
                 "few-cluster-floor-stacked or few-cluster-floor-cross-fitted-ltmle study "
@@ -1364,8 +1507,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The interval uses a Student t reference with J - 2 degrees of freedom, and no "
-                "registered study supports a clustered interval of this fit below its floor "
+                "The interval uses a Student t reference with max(Kdf - 2, 1) degrees of "
+                "freedom, and no registered study supports a clustered interval of this fit "
+                "below its floor in effective clusters, or with one cluster this dominant "
                 f"({floor_table()}), or a fold-evaluated interval whose smallest training "
                 "complement holds fewer than MINIMUM_FOLD_TRAINING_CLUSTERS. F28 in "
                 "docs/roadmap.md records the measured limits."
@@ -1459,10 +1603,11 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "experimental."
             ),
             reason=(
-                "A smoothed dose-response estimate whose clever covariate has a Kish effective "
-                "size below the declaration's support_floor reports its interval with the "
-                "experimental label. The floor of 50 is provisional until a registered study "
-                "measures the intervals near it. The estimate stays in the simultaneous band. "
+                "A smoothed dose-response estimate whose clever covariate has a node Kish "
+                "effective size, or a window row count, below the declaration's support_floor "
+                "reports its interval with the experimental label. The floor of 60 is "
+                "provisional until an acceptance study on fresh seeds measures the intervals "
+                "near it. The estimate stays in the simultaneous band. "
                 "X95 in docs/roadmap.md holds the measurements below the floor."
             ),
             assessment_note=(
@@ -1479,6 +1624,45 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "The effective number of rows behind this dose-response point is below the "
                 "declared floor, where no registered study measures the interval. X95 in "
                 "docs/roadmap.md holds the measurements."
+            ),
+        ),
+        "sparse_arm_plugin": StatusRecord(
+            plain_reason=(
+                "The inverse-propensity weights behind this estimate sit on few effective rows of "
+                "one treatment arm, so cleverly widens its interval for the leverage of those rows "
+                "and still marks it experimental: no validation study measures the widened "
+                "interval at so few rows."
+            ),
+            reason=(
+                "An inverse-propensity arm estimate of a point-treatment TMLE-family fit (an arm "
+                "mean, a difference, ratio or odds ratio of arm means, an ATT or an ATC) whose "
+                "variance-share count, the smallest over the arms it reads, is below "
+                "ARM_SUPPORT_FLOOR (ARM_SUPPORT_FLOOR_IN_SAMPLE for an in-sample fit) reports its "
+                "leverage-corrected interval with the experimental label. An estimator that "
+                "exposes no fitted treatment mechanism to the count takes the label on every "
+                "such estimate, because the count is not available. Both floors are provisional "
+                "until the registered sparse-arm-support study pins them. The estimate stays in "
+                "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
+                "holds the measurements below the floor."
+            ),
+            assessment_note=(
+                "the reported interval is experimental: the inverse-propensity weights of an arm "
+                "this estimate reads sit on fewer effective rows than the arm support floor, and "
+                "F44 in the roadmap holds the measurements below it"
+            ),
+            bootstrap_note=(
+                "a diagnostic; in the development pilot the bootstrap interval on sparse arms "
+                "covered 0.90 to 0.94, short of the 0.95 bar, and no registered result validates "
+                "it there"
+            ),
+            diagnostic_noun="sparse-arm leverage-corrected interval",
+            reopened_by="F44",
+            alternative=NO_ALTERNATIVE,
+            interval="shown",
+            shown_reason=(
+                "The inverse-propensity weights of an arm this estimate reads sit on fewer "
+                "effective rows than the arm support floor, where no registered study measures "
+                "the leverage-corrected interval. F44 in docs/roadmap.md holds the measurements."
             ),
         ),
         "constant_node_plugin": StatusRecord(
@@ -1661,6 +1845,45 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             code=RefusalReason.INFERENCE_GAP,
         ),
+        "concentrated_psu_plugin": StatusRecord(
+            plain_reason=(
+                "The replicate design's PSUs hold unequal weight mass, and the PSUs that carry "
+                "this estimate amount to fewer effective PSUs than the default interval floor "
+                "of the fit's kind, so cleverly marks the interval experimental. The interval "
+                "keeps the replicate variance and the design's degrees of freedom."
+            ),
+            reason=(
+                "A replicate-weight fit keeps R survey's replicate variance and design degrees "
+                "of freedom, and labels an estimate experimental when the PSU groups holding "
+                "its non-zero curve rows differ in weight mass and their effective number "
+                "(cleverly.inference.cluster.effective_clusters, rounded as floor(K + 0.5)) is "
+                "below the default floor of the fit's kind "
+                f"({DEFAULT_POINT_INTERVAL_CLUSTERS} for a point fit, "
+                f"{DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS} for a longitudinal one). No "
+                "replicate study measured a floor on concentrated PSU mass, and equal-mass "
+                "designs never take the label. F28 in docs/roadmap.md records the measured "
+                "limits."
+            ),
+            assessment_note=(
+                "the reported interval is experimental: the PSUs that carry it hold "
+                "concentrated weight mass, and no replicate study measured such a design (F28 "
+                "in the roadmap)"
+            ),
+            bootstrap_note=(
+                "a diagnostic; no result validates the bootstrap of a replicate design with "
+                "concentrated PSU mass"
+            ),
+            diagnostic_noun="concentrated-PSU replicate interval",
+            reopened_by="F28",
+            alternative=NO_ALTERNATIVE,
+            interval="shown",
+            shown_reason=(
+                "The PSUs that carry the estimate hold concentrated weight mass, fewer "
+                "effective PSUs than the default interval floor of the fit's kind, and no "
+                "replicate study measured such a design. F28 in docs/roadmap.md records the "
+                "measured limits."
+            ),
+        ),
         "constant_arm_cell_plugin": StatusRecord(
             plain_reason=(
                 "One treatment group in this estimate's subgroup shows a single outcome value "
@@ -1840,9 +2063,16 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
 #: The status of a longitudinal fit whose ``ratio_trim=`` moved a positive per-node ratio.
 #: The estimator stamps it by name, so the name lives here once.
 TRIMMED_RATIO_STATUS: Final = "trimmed_ratio_plugin"
+#: The status of an LTMLE or SDR estimate whose regimen's cumulative bound clips more than
+#: 5% of a scored node's rows, or whose sub-0.01 "auto" bound admits weights that a few rows
+#: dominate. A parameter status, which the estimator stamps by name.
+TRUNCATED_CUMULATIVE_STATUS: Final = "truncated_cumulative_plugin"
 #: The status of a sequential g-computation or IPW fit that reads a regression fitted by a
 #: learner other than :class:`~cleverly.learners.GLM`.
 ADAPTIVE_BASELINE_STATUS: Final = "adaptive_baseline_plugin"
+#: The status of an inverse-propensity arm estimate whose arm count is below
+#: :data:`ARM_SUPPORT_FLOOR`. The estimator stamps it by name, so the name lives here once.
+SPARSE_ARM_STATUS: Final = "sparse_arm_plugin"
 #: The status of every adaptive TMLE estimate of a trial with external data.
 WORKING_MODEL_STATUS: Final = "working_model_projection"
 
@@ -1937,20 +2167,24 @@ ESTIMAND_FLOOR_STATUSES: Final[frozenset[str]] = frozenset(
 
 #: The statuses one parameter takes beside the status of its fit. Every other status holds
 #: for the whole fit. :data:`CONSTANT_NODE_STATUS` marks a longitudinal parameter whose
-#: recursion read a constant node regression, and the other parameters of that fit keep their
+#: recursion read a constant node regression, and :data:`TRUNCATED_CUMULATIVE_STATUS` one
+#: whose regimen's cumulative bound binds; the other parameters of that fit keep their
 #: status. A derived estimate that reads such a parameter takes it too. A reader therefore
 #: asks each estimate's ``supplies_inference``, and never the fit's status alone.
 PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
     {
         CONSTANT_NODE_STATUS,
+        TRUNCATED_CUMULATIVE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
         UNMEASURED_ESTIMAND_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
         "replicate_refit_plugin",
         "replicate_refit_floor_plugin",
+        "concentrated_psu_plugin",
         "constant_arm_cell_plugin",
         "out_of_range_plugin",
+        SPARSE_ARM_STATUS,
     }
 )
 

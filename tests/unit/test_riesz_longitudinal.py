@@ -173,10 +173,20 @@ def test_the_weighted_analytic_fit_is_ltmle(case: str) -> None:
         other = shipped.estimates[name]
         assert estimate.psi == other.psi, name
         assert np.array_equal(estimate.influence_curve, other.influence_curve), name
-        assert estimate.std_error == other.std_error, name
-        assert estimate.ci == other.ci, name
-        assert estimate.pvalue == other.pvalue, name
         assert estimate.inference == other.inference, name
+        if estimate.inference == "truncated_cumulative_plugin":
+            # The clustered panel clips more than 5% of a node's rows, so both fits
+            # withhold the interval and keep the plug-in one as a diagnostic.
+            assert estimate.plugin_std_error == other.plugin_std_error, name
+            assert estimate.plugin_interval == other.plugin_interval, name
+            # The status withholds what it says: no standard error, not a relabelled one.
+            for withheld in (estimate, other):
+                with pytest.raises(CapabilityError, match="std_error is not defined"):
+                    _ = withheld.std_error
+        else:
+            assert estimate.std_error == other.std_error, name
+            assert estimate.ci == other.ci, name
+            assert estimate.pvalue == other.pvalue, name
         assert estimate.support.label == other.support.label, name
         assert estimate.support.row == other.support.row, name
     for key, fit in riesz.repeats[0].fits.items():
@@ -827,6 +837,9 @@ def _point_fit(frame: pd.DataFrame, estimand: Any, design: dict[str, Any], **opt
 def _assert_median(estimate: Any, points: list[float], variances: list[float]) -> None:
     assert estimate.psi == pytest.approx(float(np.median(points)), rel=0, abs=1e-15)
     expected = _median_adjusted_variance(np.asarray(points), variances)
+    if estimate.leverage is not None:
+        # The arm leverage correction (X151-F5) scales the median-rule variance.
+        expected *= estimate.leverage.multiplier
     assert estimate.std_error**2 == pytest.approx(expected, rel=1e-12)
 
 
@@ -849,7 +862,8 @@ def test_a_repeated_point_ate_reports_the_median_rule(strategy: str) -> None:
     _assert_median(estimate, points, variances)
     # The joint matrix is the rule of equation 3.14 over the draws, whose one-name selection is
     # the reported variance (X148-F7).
-    assert result.covariance(["ate"])[0, 0] == estimate.variance
+    # The leverage scaling (X151-F5) of the joint matrix rounds in the last place.
+    assert result.covariance(["ate"])[0, 0] == pytest.approx(estimate.variance, rel=1e-14)
 
 
 @pytest.mark.parametrize("strategy", ["analytic", "direct"])

@@ -200,9 +200,17 @@ the registered study `parametric-gformula`, which includes cells at `n_draws = 1
 
 | fit | status | what the result reports |
 | --- | --- | --- |
-| every model that the estimate reads is a `GLM`, or a node with one observed class | `influence_curve` | the stacked curve, with an interval |
+| every model that the estimate reads is a `GLM`, or a covariate, hazard or treatment node with one observed class | `influence_curve` | the stacked curve, with an interval |
+| a binary outcome with one observed class | `constant_node_plugin` | the point estimate, that class. `std_error`, `ci` and `pvalue` raise `CapabilityError`. The plug-in standard error, zero, stays under `plugin_std_error` as a diagnostic |
 | a model that the estimate reads uses another learner | `adaptive_baseline_plugin` | the point estimate. `std_error`, `ci` and `pvalue` raise `CapabilityError`. A diagnostic curve stays under `plugin_std_error`, and it drops each non-`GLM` block |
 | `weights_estimated=True` | `estimated_weight_plugin` | the stacked curve as an interval under the `experimental` label. The interval conditions on the weights |
+
+A binary or categorical model whose fit rows hold one class predicts that class with probability
+one. So does a binary outcome model: when every observed outcome is 0, or every one is 1, the
+estimate is that value. Its curve term is then identically zero, so the parameters take the
+`"constant_node_plugin"` status and report no interval, as on the
+[sequential baselines](sequential-baselines.md).
+`test_a_one_class_outcome_is_the_constant_it_holds` checks it.
 
 The models that the estimate reads are every covariate model, the outcome model, every hazard
 model, and the natural-treatment model of each tilt node and each policy node $t \ge 2$. A node
@@ -216,7 +224,7 @@ percentile interval and a sup-t band under the `experimental` label, and under
 `adaptive_baseline_plugin` the bootstrap SD and percentile range as diagnostics only.
 `bootstrap_interval="bca"` is refused.
 
-With `id=`, a cluster is the unit of the curve, and the default longitudinal floor of 20 positive-mass clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures that floor
+With `id=`, a cluster is the unit of the curve, and the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures that floor
 for this estimator, and no support row lists a clustered fit.
 
 ### Support label
@@ -326,8 +334,10 @@ caveat. `TestOrderAndNodeOne` checks that the simulation uses the order of the f
 | `random_state=` | seeds the simulation. A fit repeats exactly |
 | `reference=`, `horizons=`, `alpha_sig=`, `simultaneous=`, `n_multiplier=`, `multiplier_kind=`, `band_scale=`, `band_reference=`, `n_bootstrap=`, `bootstrap_resampling=`, `learner_folds=`, `n_jobs=`, `run_id=`, `keep_learners=` | as for the [sequential baselines](sequential-baselines.md#settings) |
 
-The default learner library is a `GLM`. A `GLM` family other than `"auto"` is refused, because the
-fit chooses the family of each model from its response.
+The default learner library is a `GLM`. A `GLM` family other than `"auto"` is refused for the
+covariate, hazard and treatment models, because the fit chooses the family of each of them from its
+response. The outcome model keeps a declared family: `GLM(family="gaussian")` fits a continuous
+outcome on its own scale, and a linear-probability model of a binary one.
 
 ## Refusals
 
@@ -361,6 +371,14 @@ fit chooses the family of each model from its response.
 and [longitudinal refutation and sensitivity](longitudinal-tmle.md#refutation-and-sensitivity-checks)
 state. `CausalStudy.planned_fits` counts the learner fits before a run. The memory guard does not
 cover these estimators, so `max_memory_bytes=` raises `TypeError`.
+
+The simulation's chunk tables hold about 160 MB each, set by a fixed element budget, though a
+single unit with many draws and cells can pass that budget. The rest of the peak grows with the
+sample size. The fit holds the history table, the reference regimen's copies (units by derivative
+draws by cells) and each plan's curves. For the curve it reads the score rows of one stacked model
+at a time and adds that model's term to one plan's cells at a time, so it never holds a full
+projection of a model. `TestCurveMemory` in `tests/unit/test_parametric_gformula.py` checks that
+a fit builds no full projection.
 
 ## How it differs from `gfoRmula` and `pygformula`
 

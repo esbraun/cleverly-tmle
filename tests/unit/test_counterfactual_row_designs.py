@@ -926,3 +926,147 @@ def test_a_vector_treatment_gets_its_whole_observed_design() -> None:
     built = data.observed_rows()
     assert isinstance(built, np.ndarray)
     assert built.tobytes() == data.treatment_design().tobytes()
+
+
+# --- a plug-in rule's every-fold, every-row designs (X161-F1) ------------------------------
+
+
+def _learned_rule_three_arm_fit() -> Any:
+    """A plug-in rule over three arms: one rule design per arm."""
+    frame = _frame(arms=3)
+    return TMLE(
+        learned_rule=LearnedRule(),
+        outcome_learner=LOGIT,
+        treatment_learner=LOGIT,
+        n_folds=3,
+        random_state=4,
+        simultaneous=False,
+    ).fit(frame, outcome="Y", treatment="A", covariates=_covariates(frame))
+
+
+#: Each plug-in-rule fit and the number of rule designs (arms x intermediate levels) its
+#: outcome cross-fit predicts every fold's model at.
+RULE_FITS: dict[str, tuple[Callable[[], Any], int]] = {
+    "two arms": (_learned_rule_fit, 2),
+    "three arms": (_learned_rule_three_arm_fit, 3),
+    # The engine fit takes the rule at both levels of the binary intermediate.
+    "intermediate": (_learned_rule_intermediate_fit, 4),
+}
+
+
+@pytest.mark.parametrize("name", list(RULE_FITS))
+def test_no_rule_design_reaches_the_cross_fit_whole(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each arm's rule design is the arm's ``RowDesign``, not a materialized ``(n, width)`` copy.
+
+    Built whole, these held one extra design per arm for the whole outcome cross-fit, about
+    three designs above the input against the ATE's one (X161-F1). The bitwise comparison
+    above passes either way, so the route is checked here.
+    """
+    fit, count = RULE_FITS[name]
+    seen: list[dict[str, Any]] = []
+    original = _nuisance.cross_fit_companion
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        rules = {k: v for k, v in kwargs["companion_designs"].items() if k.startswith("rule@")}
+        if rules:
+            seen.append(rules)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(_nuisance, "cross_fit_companion", spy)
+    fit()
+    assert len(seen) == 1
+    (rules,) = seen
+    assert len(rules) == count
+    assert all(isinstance(design, RowDesign) for design in rules.values())
+
+
+@pytest.mark.parametrize("name", list(RULE_FITS))
+def test_rule_designs_predicted_in_chunks_move_no_number(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Predicting a rule design a few rows at a time gives the fit of one call per fold."""
+    fit, _ = RULE_FITS[name]
+    reference = _fingerprint(fit())
+    blocks: list[int] = []
+    block = RowDesign.block
+
+    def counting(self: RowDesign, start: int, stop: int) -> Any:
+        blocks.append(stop - start)
+        return block(self, start, stop)
+
+    with monkeypatch.context() as patch:
+        # Blocks of 7 or 9 rows: 600 rows leave a shorter last block.
+        patch.setattr(_nuisance, "_COMPANION_CHUNK_CELLS", 37)
+        patch.setattr(RowDesign, "block", counting)
+        chunked = _fingerprint(fit())
+    assert blocks and max(blocks) < 10 and min(blocks) < max(blocks)
+    assert len(reference) > 4
+    assert [key for key in reference if reference[key] != chunked[key]] == []
+
+
+class _Rows:
+    """A row source without ``block``: the gathered-rows fallback."""
+
+    def __init__(self, matrix: np.ndarray) -> None:
+        self.matrix = matrix
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return self.matrix.shape  # type: ignore[return-value]
+
+    def rows(self, index: Any = None) -> np.ndarray:
+        return self.matrix if index is None else self.matrix[index]
+
+
+@pytest.mark.parametrize("columns", [1, 3])
+@pytest.mark.parametrize("source", ["row design", "fallback"])
+def test_a_chunked_companion_predicts_every_row_once_in_order(
+    source: str, columns: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each row's prediction comes back once, in row order, through a short last block."""
+    n = 103
+    covariates = np.asfortranarray(np.arange(n, dtype=float).reshape(-1, 1) * np.ones((1, 4)))
+    design: Any = (
+        RowDesign(np.broadcast_to(np.ones((1, 2)), (n, 2)), covariates, None)
+        if source == "row design"
+        else _Rows(np.hstack([np.ones((n, 2)), covariates]))
+    )
+    monkeypatch.setattr(_nuisance, "_COMPANION_CHUNK_CELLS", 6 * 10)  # blocks of 10 rows
+
+    def predict(model: Any, matrix: np.ndarray) -> np.ndarray:
+        ids = matrix[:, 2]
+        return ids if columns == 1 else np.column_stack([ids] * columns)
+
+    out = _nuisance._companion_predictions(predict, None, design, 0)
+    expected = np.arange(n, dtype=float)
+    assert np.array_equal(out if columns == 1 else out[:, 0], expected)
+    assert out.shape == ((n,) if columns == 1 else (n, columns))
+
+
+def _block_cases() -> Iterator[tuple[str, Any, Any]]:
+    for name, data, value, level in _row_cases():
+        yield (
+            name,
+            data.counterfactual_design(value, intermediate_value=level),
+            data.counterfactual_rows(value, intermediate_value=level),
+        )
+    frame = _frame()
+    frame["Z"] = np.random.default_rng(9).binomial(1, 0.4, len(frame)).astype(float)
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", covariates=_covariates(frame), intermediate="Z"
+    )
+    observed = data.observed_rows(include_intermediate=True)
+    yield "observed, intermediate", observed.rows(None), observed
+
+
+@pytest.mark.parametrize("case", list(_block_cases()), ids=lambda case: case[0])
+def test_a_row_block_is_the_full_designs_rows(case: tuple[str, Any, Any]) -> None:
+    """A block has the whole design's values and memory order, which a learner's BLAS reads."""
+    _, full, lazy = case
+    n = full.shape[0]
+    for start, stop in ((0, n), (0, 7), (5, 301), (n - 3, n)):
+        built = lazy.block(start, stop)
+        assert np.array_equal(built, full[start:stop])
+        assert _layout(built) == _layout(np.array(full[start:stop], order="K"))

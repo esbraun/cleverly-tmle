@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
+from scipy.special import expit, logit
 
 from cleverly.inference import implied_correlation, mover_ci, skew_widened_ci
 from cleverly.utils.quantiles import beta_quantile
@@ -359,11 +360,22 @@ def test_the_vector_skew_t_is_the_library_rule(gaussian_rows: pd.DataFrame) -> N
     np.testing.assert_allclose(high, gaussian_rows["rule_upper"], rtol=1e-12)
 
 
-def test_the_study_reads_the_shipped_arm_interval() -> None:
+def test_the_study_and_shipped_arm_intervals_use_their_declared_quantiles() -> None:
     result = stratified_tmle.fit_cleverly(l1.sample(2_000, 104))
     for name in ("ey[1][V=2]", "ey[0][V=2]", "ey[1][V=0]"):
         estimate = result[name]
-        assert study._range_logit(estimate, 0.05) == pytest.approx(estimate.ci, rel=1e-12)
+        # The study declared the normal quantile before X151. Today's arm reads
+        # the leverage t quantile on the same logit scale.
+        psi = float(estimate.psi)
+        scale = float(estimate.plugin_std_error) / (psi * (1.0 - psi))
+        tails = np.array([0.025, 0.975])
+        normal = expit(logit(psi) + scale * stats.norm.ppf(tails))
+        assert study._range_logit(estimate, 0.05) == pytest.approx(normal, rel=1e-12)
+        assert estimate.leverage is not None
+        df = max(estimate.leverage.df, 5.0)
+        shipped = expit(logit(psi) + scale * stats.t.ppf(tails, df))
+        assert estimate.ci == pytest.approx(shipped, rel=1e-12)
+        assert shipped[0] < normal[0] < normal[1] < shipped[1]
 
 
 def _gaussian_rows(count: int = 50, seed: int = 4) -> pd.DataFrame:

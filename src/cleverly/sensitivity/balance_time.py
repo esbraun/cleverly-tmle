@@ -40,6 +40,7 @@ from .._refusal import RefusalReason
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError
 from ._balance_time_bands import TimeReference
+from .balance import _block_moments
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -840,28 +841,6 @@ def _column_of(column: FloatArray) -> tuple[np.ndarray | None, FloatArray, int]:
         if not remainder and 0 <= index < view.shape[1]:
             return owner, view, int(index)
     return none
-
-
-def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray, FloatArray]:
-    """:func:`~.balance._weighted_moments` of every column of an F-ordered block, bit for bit.
-
-    Each column of an F-ordered array is contiguous, so numpy's ``axis=0`` sum adds it in the
-    same pairwise order as the one-column sum, and every product is the same elementwise
-    product. The arrays summed are allocated F-ordered so that holds.
-    """
-    if not values.flags.f_contiguous:
-        raise ValueError("the block moments need an F-ordered block")
-    total = float(weights.sum())
-    product = np.empty(values.shape, order="F")
-    np.multiply(weights[:, None], values, out=product)
-    mean = np.sum(product, axis=0) / total
-    spread = total - float(np.sum(weights**2)) / total
-    if spread <= 0.0:
-        return mean, np.full(values.shape[1], np.nan)
-    np.subtract(values, mean, out=product)
-    np.square(product, out=product)
-    np.multiply(weights[:, None], product, out=product)
-    return mean, np.sum(product, axis=0) / spread
 
 
 _Moments2 = tuple[tuple[float, float], tuple[float, float]]
@@ -1806,7 +1785,11 @@ def _band_omissions(
     result: Any, exposures: Sequence[_Exposure]
 ) -> tuple[str | None, dict[int, str]]:
     """Why the whole call, or each exposure, carries no band (X132 plan B sec. 2.7)."""
-    from ..validation._weight_calibration import IW_FEW_CLUSTERS, IW_MIN_CLUSTERS, IW_SELECTED
+    from ..validation._weight_calibration import (
+        IW_FEW_CLUSTERS,
+        IW_SELECTED,
+        few_effective_clusters,
+    )
     from ..validation._weight_longitudinal import IW_LONGITUDINAL_IN_SAMPLE
     from ..validation._weight_refusals import weight_tools_refusal
     from .balance import WORKING_MECHANISM
@@ -1817,7 +1800,8 @@ def _band_omissions(
     if getattr(result, "selection", None) is not None:
         return f"{IW_SELECTED}, and {WORKING_MECHANISM}", {}
     cluster = result.data.cluster
-    if cluster is not None and np.unique(np.asarray(cluster)).size < IW_MIN_CLUSTERS:
+    weights = result.data.weights if getattr(result.data, "is_weighted", False) else None
+    if cluster is not None and few_effective_clusters(cluster, weights):
         return IW_FEW_CLUSTERS, {}
     mechanism = result.mechanism
     folds = getattr(result, "folds", None)

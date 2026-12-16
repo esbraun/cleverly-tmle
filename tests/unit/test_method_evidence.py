@@ -1388,6 +1388,23 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
+        local = published.loc[published["property"] == "censored_pit_local"]
+        if not local.empty:
+            declared = study.runner()
+            for row in local.itertuples():
+                name, reading = str(row.cell).split("__", 1)
+                cell = declared.CELLS[name]
+                count = round(row.rejection_rate * row.replicates)
+                verdict = declared.reading_verdict(cell, reading, count, int(row.replicates))
+                if verdict["role"] == declared.READING:
+                    assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                else:
+                    assert row.role != property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                expected = verdict["verdict"] in {"pass", "reading"}
+                assert bool(row.passed) is expected, (
+                    f"{row.cell} publishes passed={row.passed} against its own count {count}"
+                )
+
         relative = published.loc[
             published["property"].isin({"refuter_size_relative", "refuter_mutation"})
         ]
@@ -1696,6 +1713,34 @@ class TestPublishedVerdicts:
                     expected = declared.passes(cell, count, int(row.replicates))
                 assert bool(row.passed) is bool(expected), (
                     f"{row.cell} publishes passed={row.passed} against its own rule"
+                )
+
+        # ``cumulative-bound-rate`` (X164-F5): a positive cell passes when every gate that
+        # reads it passes. The gates are recomputed here from the committed rows by the study's
+        # own gate table and held to ``gates.csv``; a cell no gate reads is diagnostic.
+        bound = published["property"] == "cumulative_bound_rate"
+        if bound.any():
+            assert study.slug == "cumulative-bound-rate", (
+                f"{study.slug} reuses the cumulative_bound_rate family name, which only "
+                f"X164-F5's rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            recomputed = declared.gate_table(rows).set_index("gate")["verdict"]
+            committed = pd.read_csv(study.artifact(declared.GATES_ARTIFACT)).set_index("gate")
+            assert recomputed.to_dict() == committed["verdict"].to_dict(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            expected_cells = study.properties().cell_verdicts(rows)
+            for row in published.loc[bound].itertuples():
+                if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                    assert row.cell not in expected_cells, f"{row.cell} is gated and diagnostic"
+                    expected = True
+                else:
+                    assert row.cell in expected_cells, f"{row.cell} is gated by no gate"
+                    expected = expected_cells[row.cell]
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own gates"
                 )
 
         gain = published.loc[
@@ -2807,6 +2852,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # power or mutation row to its own Wilson lower limit (checked below against the
         # study's declared gates); the D-cell size, blind-spot and "either" rows are readings.
         "censored_pit",
+        # X131 Part B: the local test's size, power, mutation and M2 control rows answer to
+        # their own Wilson limits (checked below against the study's declared gates); the
+        # D-cell other runs, D5 to D7, L1 and "either" rows are readings.
+        "censored_pit_local",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",
@@ -2985,6 +3034,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # row by row above.
         "g_targeting_necessity",
         "slow_g_coverage",
+        # ``cumulative-bound-rate`` (X164-F5): a positive cell answers to every declared gate
+        # that reads it (the absolute and paired-relative lines, the controls, the
+        # near-violation floor, the identity and the trigger reconstruction), recomputed from
+        # the committed rows. Checked row by row above.
+        "cumulative_bound_rate",
     }
 )
 
@@ -3640,6 +3694,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "tests/unit/test_inverse_weight_calibration_longitudinal_design.py::"
         "test_every_committed_property_truth_is_declared binds every committed row"
     ),
+    "cumulative-bound-rate": (
+        "a declared cell names a group and an arm, not a DGP, and both of its laws share one "
+        "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
+        "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
+    ),
     "inverse-weight-calibration": (
         "a rate cell's truth is the nominal level 0.05 and B1's the SMD's null centre 0, which "
         "no draw of a law integrates; tests/unit/test_inverse_weight_calibration_design.py::"
@@ -3879,6 +3938,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "cumulative-bound-rate": (
+        "tests/unit/test_cumulative_bound_rate_design.py::"
+        "test_the_draws_are_shared_within_a_cell_and_disjoint_across_streams"
+    ),
     "inverse-weight-calibration-families": (
         "tests/unit/test_inverse_weight_calibration_families_declared_design.py::"
         "test_every_sample_seed_of_the_run_and_the_pilot_is_distinct"
@@ -6049,6 +6112,10 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         ("reassignment_rules", "B5 L2-1000 on L2-1000-P-qg__false_alarm"),
         ("reassignment_rules", "c1 L2-4000 on L2-4000-P-mis-main__c1"),
         ("reassignment_rules", "S6 on L1-1000-P-ins__below"),
+        # cumulative-bound-rate (X164-F5): each gate reads a paired metric across arms, a
+        # control's metric, a floor over the fits that show an interval, an exact identity or a
+        # trigger count, and a lost fit has no candidate value the study can defend.
+        ("cumulative_bound_rate", "the declared gates of cumulative-bound-rate on the cell"),
     }
 )
 
@@ -6205,13 +6272,22 @@ class TestPropertyDifferential:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         assert "property-differential:" in workflow
         assert "tests/canonical/property_differential.py" in workflow
-        job = workflow.split("property-differential:", 1)[1].split("\n  # ", 1)[0]
-        # M3: a change to the package or its dependencies can move a verdict, a failed diff
-        # fails the job rather than skip it, and the job cannot hang.
-        for path in ("tests/(studies|canonical)/", "src/cleverly/", "pyproject", "uv"):
-            assert path in job, path
+        job = workflow.split("\n  property-differential:", 1)[1].split("\n  # ", 1)[0]
+        scope = workflow.split("\n  scope:", 1)[1].split("\n  # ", 1)[0]
+        # M3: a change to the study code, the library's summary path or the dependencies runs
+        # it on a pull request, the full profile always runs it, a failed diff fails the scope
+        # rather than skip the job, and the job cannot hang.
+        assert "if: needs.scope.outputs.property == 'true'" in job
+        for path in (
+            "tests/(studies|canonical)/",
+            "src/cleverly/(validation|inference|utils)/",
+            "pyproject",
+            "uv",
+        ):
+            assert path in scope, path
+        assert 'if [ "$full" = true ]; then\n            property=true' in scope
         assert "timeout-minutes:" in job
-        assert '="$(git diff' in job and "|| git diff" not in job
+        assert '="$(git diff' in scope and "|| git diff" not in scope
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
         """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""

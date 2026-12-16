@@ -36,6 +36,9 @@ from tests.unit._capability_sweep_support import (
 
 
 @pytest.mark.parametrize("kind", list(KINDS))
+# The subject is capability routing: the sweep's small fits sit below the X151-F5 arm floors, whose
+# label withholds the marginal bounds row that each kind must run.
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_every_row_a_request_resolves_available_answers_it(
     kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

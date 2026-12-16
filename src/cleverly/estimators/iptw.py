@@ -57,7 +57,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 from sklearn.base import BaseEstimator
@@ -107,7 +107,7 @@ from ._strata import (
     embed_stratum_curve,
     stratum_probabilities,
 )
-from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
+from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands, treatment_arms
 from .composite import composite_state, composite_view
 from .reduced import _reduced_column
 from .tmle import TMLE, _in_report_order, _is_natural_course
@@ -1018,6 +1018,10 @@ class AdaptiveIPTW(TMLE):
     #: replays an arm-axis fit and, with each density frozen per row, a regime fit.
     simulated_confounding_replay = True
 
+    #: The point-treatment memory check (X136 B3) does not cover this class: it refuses
+    #: max_memory_bytes= at construction.
+    _point_memory_guard: ClassVar[bool] = False
+
     def __init__(
         self,
         *,
@@ -1814,6 +1818,7 @@ class AdaptiveIPTW(TMLE):
                 weights=data.weights if data.is_weighted else None,
                 strata=data.strata,
                 stratum_of=stratum_of,
+                arms=treatment_arms(data),
             )
         )
         ordered = stamp_inference(

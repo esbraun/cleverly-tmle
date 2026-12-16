@@ -42,6 +42,13 @@ because its alternating updates can stop before their limit of 50 rounds. Adapti
 bootstrap replicates, and folds where a regression target turns out constant give upper bounds for
 the same kind of reason. The `why` column of `plan.to_frame()` names the reason for each row.
 
+Some work trains no learner and so is not a fit. Collaborative TMLE of a risk curve searches
+pairs of treatment and censoring models, serially, and the search can dwarf the learner fits:
+days per horizon at 100,000 rows and 100 covariates. Its plan adds a table, "Search work outside
+the learners", with the pairs, the targeting solves and the model fits the search makes, and
+`plan.search_work` holds the same counts ([let the data choose the treatment and censoring
+models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)).
+
 If the fit would refuse your data or settings before training its first model, `planned_fits`
 raises the same error. To cut the count, use fewer outer folds, fewer inner folds, or a smaller
 library, as [Two fold layers](methods-learners.md#two-fold-layers) describes.
@@ -66,35 +73,12 @@ There, an LTMLE fit over 5 time points at 100,000 rows and 100 covariates had no
 Incremental treatment-policy (IPSI) and discrete-time survival fits of the same size behaved
 the same way: no result after 5 hours with the default learners, about an hour with CatBoost.
 
-`planned_fits` prices the default library's own candidate fits. `plan.default_core_hours` holds
-an estimate of their CPU time in single-thread hours, with a low and a high end, and
-`print(plan.summary())` prints it. `plan.priced_fits` and `plan.unpriced_fits` count the candidate
-fits the estimate covers and leaves out, and `plan.member_hours` splits it by candidate: the
-point, low and high CPU hours and the wall time of each (`plan.member_core_hours` keeps only the
-points).
-
-Each candidate fit is priced from its training rows, its covariates by kind (binary, coded with
-fewer than 33 values, or continuous), the prevalence of a binary target, whether treatment
-screening may drop covariates first, and the threads it runs on. When a fit falls outside what
-the candidates were timed on (fewer than 500 or more than 90,000 rows, very wide designs, or more
-threads than were measured), or when only the number of covariates is known, the summary and the
-warning say so. `plan.extrapolated`, `plan.beyond_threads` and `plan.shape_unknown` record the
-same cases. On k busy cores the wall time is at best that CPU time divided by k, and at worst
-the CPU time itself. The warning below states the wall time over the whole range: from the low
-end with every usable core busy to the high end on one thread.
-
-The estimate comes from a cost model fitted to timed fits of each candidate, so it is a guide for
-planning, not a measurement. Its range allows for that model's error. It also allows, as an
-assumption, for a machine different from the one the candidates were timed on. A learner you
-pass yourself is not priced, unless it is a `SuperLearner` left on the default library.
-
-Before it trains its first model, a fit that uses the default library makes the same estimate.
-It raises a `CostWarning` when the estimate's point would take more than an hour even with every
-core the fit's settings let each learner use busy. With `threads_per_fit=None` that counts the
-forest and the lasso on one thread each, as they run, and gradient boosting on its OpenMP
-threads (`OMP_NUM_THREADS` caps them). The warning states the cost and names cheaper options. It changes no number and is
-not stored on the result, and
-`warnings.filterwarnings("ignore", category=cleverly.CostWarning)` silences it.
+In 0.2.11, `planned_fits` counts the candidate fits but cannot estimate the default
+library's CPU time. The cost model failed its holdout check. Read `plan.unpriced_members`
+for the learners without a price and `plan.unpriced_fits` for their fit count.
+`plan.default_core_hours` returns `None`. A fit can take hours without triggering a
+`CostWarning` for learner time. To budget a run, time a representative fit on your
+machine with the same thread settings.
 
 A method can also price serial work of its own, outside any learner fit, such as a search whose
 steps each wait on the last. `plan.serial_work` lists it, `plan.serial_core_hours` gives its CPU
@@ -209,7 +193,8 @@ imported, and child processes inherit it.
 Each job holds its own copy of the rows it trains on, which with the default folds is most of the
 data, plus whatever the learner needs while it fits. So memory grows with `n_jobs`: four jobs hold
 four training copies and four learners at once. By default the jobs run as separate Python
-processes, which also receive a shared copy of the data the jobs read.
+processes, which also receive a shared copy of the data the jobs read. Each process also loads
+Python and `cleverly` before its first job, a fixed cost of roughly 200 MB per worker.
 
 A learner that starts its own threads, such as CatBoost (`thread_count`), LightGBM or XGBoost
 (`n_jobs`), gains little from `n_jobs`. In a 2026 measurement on 4 cores with 100,000 rows, 100
@@ -240,26 +225,39 @@ about three times as long on threads as in processes. Keep the default processes
 
 ## Set a memory limit
 
-Three kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
-`SDR`, `IPSI`, and the drift-corrected survival fit `SurvivalDRTMLE`), fits with exact event
-times, and a straight-line or other simple model of the effect over a continuous dose
-(`MSMProjection` with `doses=`). They estimate what the whole fit needs and stop
-with an error when that is more than the memory the machine has free. Pass `max_memory_bytes=` to
-`estimate` to set the limit yourself, higher or lower; where the system does not report free
-memory, as on macOS, only a limit you set is checked. Every other fit refuses the keyword, as the
-[settings reference](settings.md#seeds-run-labels-and-parallel-jobs-runtime) shows. The limit changes how a fit runs, never the number it
-returns.
+Four kinds of fit check their memory before they train anything: a single treatment fitted with
+`TMLE` (the default method), treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
+survival fit `SurvivalDRTMLE`, and the collaborative survival fit `SurvivalCTMLE`), fits with exact
+event times, and a straight-line or other simple model of the effect over a continuous dose
+(`MSMProjection` with `doses=`). They estimate what the whole fit needs and stop with an error when
+that is more than the memory the machine has free. Pass `max_memory_bytes=` to `estimate` to set
+the limit yourself, higher or lower; where the system does not report free memory, as on macOS,
+only a limit you set is checked. Some systems report less free memory than they could release, so
+a fit can be refused that would have run; a limit you set overrides the reading. The limit changes
+how a fit runs, never the number it returns.
+
+A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
+the Riesz-representer TMLE, adaptive IPTW, the EP learner, a treatment of several columns, a
+continuous treatment other than a model of the effect over its dose, a learned rule
+(`learned_rule=`) and a two-phase or case-control sample. Those fits build arrays the check does
+not count, such as a continuous treatment's density table. The
+[settings reference](settings.md#seeds-run-labels-and-parallel-jobs-runtime) lists the fits that
+read it.
 
 | fit | what the limit controls | read more |
 | --- | --- | --- |
+| a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
-| a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the check, which counts the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
+| a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the single-treatment check, which adds the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
-Each check counts the arrays the fit itself holds. A learner's own working memory is not counted,
-so a fit that passes can still run out of memory.
+Each check counts the arrays the fit itself holds. A learner's own working memory, the default
+learner library's included, is not counted, so a fit that passes can still run out of memory. A
+continuous dose's binned density has a check of its own, which reads the free memory and not
+`max_memory_bytes=`. A targeting curve's refit of the effect runs under the curve's own limit, not
+the single-treatment check.
 
 A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the
 number of draws, folds and models. DR-TMLE and adaptive IPTW keep their reduced regressions

@@ -71,6 +71,10 @@ def _fit(name: str, monkeypatch: pytest.MonkeyPatch) -> Any:
     spec = case["spec"]
     folds = Folds(np.asarray(case["folds"], dtype=int), 2)
     monkeypatch.setattr(StructuralNestedMean, "_folds", lambda self, data, seed=None: folds)
+    # The fixture's folds are EconML's two-fold split, which a shipped fit refuses because its
+    # intervals under-cover.  Parity compares the arithmetic on given folds, not coverage, so
+    # the floor is lowered here and nowhere else.
+    monkeypatch.setattr(module, "_MIN_SINGLE_SPLIT_FOLDS", 2)
     logistic = spec["nuisance"] == "logistic"
     regimens = None
     if spec["contrast"] is not None:

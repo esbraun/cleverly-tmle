@@ -496,7 +496,9 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ("src/cleverly/fluctuation/iterative.py", "the fluctuation has nothing to fit"): "a "
     "statement about the sample: no outcome is observed",
     ("src/cleverly/fluctuation/mechanism.py", "has no mechanism covariate"): _MALFORMED,
-    ("src/cleverly/inference/cluster.py", "Only a fit whose status shows an interval"): (_INTERNAL),
+    ("src/cleverly/inference/cluster.py", "Only an estimate whose status shows an interval"): (
+        _INTERNAL
+    ),
     ("src/cleverly/inference/influence.py", "ratio estimands are only defined"): _INTERNAL,
     (
         "src/cleverly/inference/influence.py",

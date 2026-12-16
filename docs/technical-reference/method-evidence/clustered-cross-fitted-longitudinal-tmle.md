@@ -75,11 +75,11 @@ Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row
 | `clustered_inference` | `cluster_robust_dynamic` | positive | cross-fitted clustered LTMLE, the dynamic rule against never, on the primary fits | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9425 to 0.9571, SE ratio 0.9753 to 1.0221, paired coverage gain 0.2133 to 0.2410 | pass |
 | `clustered_inference` | `cluster_robust_static` | positive | cross-fitted clustered LTMLE, ate_regimen[always vs never], 100 clusters of 40 rows | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9386 to 0.9537, SE ratio 0.9690 to 1.0177, paired coverage gain 0.2235 to 0.2513 | pass |
 | `clustered_inference` | `cluster_robust_survival` | positive | cross-fitted clustered survival LTMLE, the risk contrast at t=2 | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9407 to 0.9556, SE ratio 0.9676 to 1.0154, paired coverage gain 0.1353 to 0.1590 | pass |
-| `clustered_inference` | `cluster_robust_unequal` | positive | cross-fitted clustered LTMLE at cluster sizes uniform on 10 to 70 | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9402 to 0.9551, SE ratio 0.9753 to 1.0217, paired coverage gain 0.2553 to 0.2847 | pass |
+| `clustered_inference` | `cluster_robust_unequal` | positive | cross-fitted clustered LTMLE at cluster sizes uniform on 10 to 70 | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9403 to 0.9553, SE ratio 0.9782 to 1.0247, paired coverage gain 0.2555 to 0.2848 | pass |
 | `clustered_inference` | `iid_control_dynamic` | control | the dynamic contrast's curve treated as independent rows | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7079 to 0.7378, SE ratio 0.5424 to 0.5683, paired coverage gain 0.2133 to 0.2410 | pass |
 | `clustered_inference` | `iid_control_static` | control | the static LTMLE contrast's curve treated as independent rows | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.6940 to 0.7243, SE ratio 0.5252 to 0.5508, paired coverage gain 0.2235 to 0.2513 | pass |
 | `clustered_inference` | `iid_control_survival` | control | the survival contrast's curve treated as independent rows | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.7876 to 0.8143, SE ratio 0.6415 to 0.6720, paired coverage gain 0.1353 to 0.1590 | pass |
-| `clustered_inference` | `iid_control_unequal` | control | the unequal-size contrast's curve treated as independent rows | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.6622 to 0.6935, SE ratio 0.4952 to 0.5191, paired coverage gain 0.2553 to 0.2847 | pass |
+| `clustered_inference` | `iid_control_unequal` | control | the unequal-size contrast's curve treated as independent rows | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.6622 to 0.6935, SE ratio 0.4952 to 0.5191, paired coverage gain 0.2555 to 0.2848 | pass |
 | `simultaneous_coverage` | `clustered_regimens__pointwise_joint_control` | control | the three regimen means and two contrasts of the cross-fitted clustered LTMLE, with cluster multipliers: the pointwise 95% intervals of the same fits, read jointly | joint coverage upper endpoint must fall below the nominal rate | joint coverage 0.8111 to 0.8509 | pass |
 | `simultaneous_coverage` | `clustered_regimens__simultaneous_band` | positive | the three regimen means and two contrasts of the cross-fitted clustered LTMLE, with cluster multipliers: the max-t multiplier band over every estimand the law reports, from the same-row centered influence curves | joint coverage interval inside the calibration coverage band | joint coverage 0.9255 to 0.9511 | pass |
 <!-- /generated -->
@@ -137,6 +137,10 @@ over the five reported names with cluster multipliers, at 2,400 replications.
 | `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude. No cell of this study reads it |
 | `margin:type_i_ceiling` | 0.1000 | largest supported type-I rate. No cell of this study reads it |
 | `margin:minimum_power` | 0.8000 | rejection lower bound a power cell must clear. No cell of this study reads it |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 16 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 16 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limits
 

@@ -57,7 +57,7 @@ nothing else.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | binary-outcome law | `ate` | average treatment effect | `cleverly` outcome-adaptive C-TMLE | -0.0031 to 0.0024 | 0.9425 | 0.9787 | pass |
 | binary-outcome law | `ate` | average treatment effect | R `ctmle3` | -0.0032 to 0.0024 | 0.9425 | 0.9785 | pass |
-| binary-outcome law | `ey0` | counterfactual mean under no treatment | `cleverly` outcome-adaptive C-TMLE | -0.000870 to 0.0031 | 0.9625 | 1.0049 | pass |
+| binary-outcome law | `ey0` | counterfactual mean under no treatment | `cleverly` outcome-adaptive C-TMLE | -0.000870 to 0.0031 | 0.9637 | 1.0049 | pass |
 | binary-outcome law | `ey0` | counterfactual mean under no treatment | R `ctmle3` | -0.000869 to 0.0031 | 0.9625 | 1.0049 | pass |
 | binary-outcome law | `ey1` | counterfactual mean under treatment | `cleverly` outcome-adaptive C-TMLE | -0.0013 to 0.0028 | 0.9475 | 0.9814 | pass |
 | binary-outcome law | `ey1` | counterfactual mean under treatment | R `ctmle3` | -0.0013 to 0.0028 | 0.9475 | 0.9813 | pass |
@@ -75,7 +75,7 @@ Comparator-backed: a paired comparison with `tlverse-ctmle3-oat` on the same sam
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | binary-outcome law | `ate` | average treatment effect | 0.000005 | 0.0011 | 1.0003 | 0 | matching implementation | 0.000826 vs 0.0500 | equivalent |
-| binary-outcome law | `ey0` | counterfactual mean under no treatment | 3.839e-08 | 0.000012 | 1.0005 | 0 | matching implementation | 0.000388 vs 0.0500 | equivalent |
+| binary-outcome law | `ey0` | counterfactual mean under no treatment | 3.839e-08 | 0.000012 | 1.0005 | 0.0012 | matching implementation | 0.000388 vs 0.0500 | equivalent |
 | binary-outcome law | `ey1` | counterfactual mean under treatment | 0.000005 | 0.0016 | 1.0002 | 0 | matching implementation | 0.000605 vs 0.0500 | equivalent |
 | binary-outcome law | `or` | marginal odds ratio, reported on the log scale | 0.000043 | 0.0011 | 1.0004 | 0 | matching implementation | 0.000804 vs 0.0500 | equivalent |
 | binary-outcome law | `rr` | marginal risk ratio, reported on the log scale | 0.000014 | 0.000940 | 1.0004 | 0.0012 | matching implementation | 0.000755 vs 0.0500 | equivalent |
@@ -86,20 +86,20 @@ Comparator-backed: a paired comparison with `tlverse-ctmle3-oat` on the same sam
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `crossfit_overfitting` | `cross_fitted_oat` | positive | outcome-adaptive C-TMLE with cross-fitted nuisances and a flexible learner | SE ratio clears the overfitting floor and stays inside the sanity band | SE ratio 0.9066 to 1.0969 | pass |
-| `crossfit_overfitting` | `in_sample_control` | control | the same flexible learner fitted in sample, with no cross-fitting | SE ratio must fall below the overfitting ceiling | SE ratio 0.4327 to 0.5200 | pass |
-| `generated_design` | `estimated` | positive | the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9295 to 0.9475, SE ratio 0.9381 to 0.9904 | pass |
-| `generated_design` | `oracle_design` | positive | the outcome-adaptive design is supplied rather than estimated | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9380 to 0.9549, SE ratio 0.9632 to 1.0153 | pass |
+| `crossfit_overfitting` | `cross_fitted_oat` | positive | outcome-adaptive C-TMLE with cross-fitted nuisances and a flexible learner | SE ratio clears the overfitting floor and stays inside the sanity band | SE ratio 0.9049 to 1.0954 | pass |
+| `crossfit_overfitting` | `in_sample_control` | control | the same flexible learner fitted in sample, with no cross-fitting | SE ratio must fall below the overfitting ceiling | SE ratio 0.4334 to 0.5207 | pass |
+| `generated_design` | `estimated` | positive | the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9300 to 0.9479, SE ratio 0.9381 to 0.9904 | pass |
+| `generated_design` | `oracle_design` | positive | the outcome-adaptive design is supplied rather than estimated | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9382 to 0.9551, SE ratio 0.9632 to 1.0153 | pass |
 | `interval_calibration` | `correctly_specified` | positive | both nuisances are correctly specified | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9269 to 0.9522, SE ratio 0.9328 to 1.0042 | pass |
 | `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 1, 0.9868 to 1 | pass |
 | `robustness_contract` | `outcome_correct` | positive | the outcome regression is correct and the mechanism is not | bias interval inside the equivalence margin, SE ratio must remain between 0.1 and 10.0 | bias -0.000598 to 0.000924, margin 0.0026, SE ratio 0.9850 | pass |
 | `robustness_contract` | `outcome_wrong` | control | the outcome regression is misspecified | bias interval must fall entirely outside the margin, SE ratio must remain between 0.1 and 10.0 | bias -0.0216 to -0.0195, margin 0.0036, SE ratio 0.9977 | pass |
 | `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000200, coverage 0.9208 to 0.9637, SE ratio 0.9749 | pass |
-| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias 0.000727, coverage 0.9136 to 0.9585, SE ratio 0.9753 | pass |
+| `root_n_and_efficiency` | `n_500` | positive | bias, coverage and SE calibration at n = 500 | bias inside the margin, coverage clears the floor, SE ratio inside the band | bias 0.000727, coverage 0.9165 to 0.9606, SE ratio 0.9753 | pass |
 | `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000082, coverage 0.9371 to 0.9747, SE ratio 1.0179 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5516 to -0.4852 | pass |
 | `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5040 to -0.5020 | pass |
-| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0712, 0.0498 to 0.0980 | pass |
+| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0700, 0.0488 to 0.0965 | pass |
 <!-- /generated -->
 
 ## Measured values
@@ -125,7 +125,7 @@ the committed results and checked at the precision printed.
 | `max_se_ratio_ci_upper` | 1.0769 | highest bootstrap SE-ratio endpoint |
 | `max_margin_utilization` | 0.0016 | largest share of the paired similarity margin used |
 | `max_rmse_ratio_upper` | 1.0005 | largest paired RMSE-ratio upper bound |
-| `min_coverage_difference_lower` | 0 | smallest paired coverage-difference lower bound |
+| `min_coverage_difference_lower` | -0.0063 | smallest paired coverage-difference lower bound |
 | `max_calibration_excess_upper` | 0.000592 | largest paired SE-calibration-excess upper bound |
 | `properties[robustness_contract/outcome_correct]:standardized_bias` | 0.0160 | outcome-correct OAT bias |
 | `properties[robustness_contract/outcome_wrong]:standardized_bias` | -1.4208 | outcome-wrong negative control |
@@ -137,16 +137,16 @@ the committed results and checked at the precision printed.
 | `properties[interval_calibration/correctly_specified]:se_ratio` | 0.9665 | calibration-cell SE ratio |
 | `properties[interval_calibration/correctly_specified]:se_ratio_ci_lower` | 0.9328 | its 99% lower endpoint, against a band of 0.93--1.07 |
 | `properties[interval_calibration/correctly_specified]:se_ratio_ci_upper` | 1.0042 | its 99% upper endpoint |
-| `properties[type_i_error/sharp_null]:rejection_rate` | 0.0712 | rejection under the confounded sharp null |
-| `properties[type_i_error/sharp_null]:rejection_ci_upper` | 0.0980 | its 99% upper endpoint, against 0.05 + 0.05 |
-| `properties[type_i_error/sharp_null]:coverage_ci_lower` | 0.9020 | its exact 99% coverage endpoint, against a floor of 0.90 |
+| `properties[type_i_error/sharp_null]:rejection_rate` | 0.0700 | rejection under the confounded sharp null |
+| `properties[type_i_error/sharp_null]:rejection_ci_upper` | 0.0965 | its 99% upper endpoint, against 0.05 + 0.05 |
+| `properties[type_i_error/sharp_null]:coverage_ci_lower` | 0.9035 | its exact 99% coverage endpoint, against a floor of 0.90 |
 | `properties[power/alternative]:rejection_rate` | 1 | rejection under the power control |
-| `properties[crossfit_overfitting/cross_fitted_oat]:coverage` | 0.9200 | coverage with cross-fitted tree predictions |
-| `properties[crossfit_overfitting/cross_fitted_oat]:standardized_bias` | 0.3398 | that arm's bias, in empirical standard deviations |
-| `properties[crossfit_overfitting/in_sample_control]:coverage` | 0.5400 | coverage with the in-sample tree control |
-| `properties[crossfit_overfitting/cross_fitted_oat]:se_ratio` | 0.9916 | SE ratio with cross-fitting |
-| `properties[crossfit_overfitting/in_sample_control]:se_ratio` | 0.4728 | SE ratio without cross-fitting |
-| `properties[crossfit_overfitting/cross_fitted_oat]:coverage_gain_ci_lower` | 0.3050 | paired 99% lower bound for coverage gained by cross-fitting |
+| `properties[crossfit_overfitting/cross_fitted_oat]:coverage` | 0.9225 | coverage with cross-fitted tree predictions |
+| `properties[crossfit_overfitting/cross_fitted_oat]:standardized_bias` | 0.3386 | that arm's bias, in empirical standard deviations |
+| `properties[crossfit_overfitting/in_sample_control]:coverage` | 0.5425 | coverage with the in-sample tree control |
+| `properties[crossfit_overfitting/cross_fitted_oat]:se_ratio` | 0.9900 | SE ratio with cross-fitting |
+| `properties[crossfit_overfitting/in_sample_control]:se_ratio` | 0.4734 | SE ratio without cross-fitting |
+| `properties[crossfit_overfitting/cross_fitted_oat]:coverage_gain_ci_lower` | 0.3075 | paired 99% lower bound for coverage gained by cross-fitting |
 | `properties[generated_design/oracle_design]:se_ratio` | 0.9889 | SE ratio with the design pinned at the truth |
 | `properties[generated_design/oracle_design]:se_ratio_ci_lower` | 0.9632 | its 99% lower endpoint, against a band of 0.93--1.07 |
 | `properties[generated_design/oracle_design]:se_ratio_ci_upper` | 1.0153 | its 99% upper endpoint |
@@ -183,6 +183,10 @@ the committed results and checked at the precision printed.
 | `margin:overfit_se_floor` | 0.8500 | cross-fit SE-ratio lower limit |
 | `margin:overfit_control_ceiling` | 0.7500 | in-sample SE-ratio upper limit |
 | `margin:overfit_coverage_gain` | 0.1500 | cross-fit coverage-gain lower limit |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 The final generated-design law and replication budget followed an earlier branch run.
 That earlier declaration used the positive oracle cell's SE-ratio verdict to choose both.

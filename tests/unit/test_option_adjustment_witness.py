@@ -275,6 +275,7 @@ class TestDroppedConfounderAgainstDroppedInstrument:
         assert abs(expected) > FLOOR
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestTheStudyFits:
     def test_the_declared_fits_hand_the_mechanism_the_subset(
         self, monkeypatch: pytest.MonkeyPatch

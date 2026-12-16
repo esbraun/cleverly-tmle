@@ -32,16 +32,34 @@ from scipy.stats import f as f_distribution
 from ._assessment_cache import AssessmentCache
 from ._inference_status import FEW_CLUSTER_THRESHOLD, REPLICATE_DF_FLOOR
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
-from ._support import REPLICATE_BELOW_FLOOR_REASON, Support, truncation_reason
+from ._support import (
+    CLUSTER_SIZE,
+    REPLICATE_BELOW_FLOOR_REASON,
+    Support,
+    fit_imbalance,
+    option_covered,
+    truncation_reason,
+)
 from ._typing import FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
 from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
-from .inference.cluster import cluster_inference_status, cluster_reference_df, fewest_clusters
+from .inference.cluster import (
+    cluster_inference_status,
+    cluster_reference_df,
+    effective_clusters,
+    fewest_clusters,
+)
 from .inference.delta import reference_quantile
-from .inference.influence import ParameterEstimate, family_of, make_estimate
+from .inference.influence import (
+    ClusterReference,
+    ParameterEstimate,
+    family_of,
+    make_estimate,
+    restamp_cluster_reference,
+)
 from .inference.multiplier import (
     MultiplierKind,
     _t_quantile,
@@ -59,6 +77,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "SCORE_ASSESSMENT_MEASURED",
+    "SCORE_CLUSTER_COUNT",
+    "SCORE_CLUSTER_LIMIT",
     "SCORE_COMPOSITIONS_MEASURED",
     "SCORE_PAIRED_MEASURED",
     "CurveBand",
@@ -181,7 +201,7 @@ def heterogeneity_test(
     ------
     CapabilityError
         If the basis has no intercept column, or no non-constant term, or a clustered fit has
-        more tested terms than the J - 2 degrees of freedom of its Hotelling reference.
+        more tested terms than the degrees of freedom of its Hotelling reference.
     DataError
         If the joint covariance of the tested coefficients is singular or not finite, as when
         the outcome is constant within each arm.
@@ -207,8 +227,9 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
-    # The coefficients' own t reference, J - 2 below the few-cluster threshold or a replicate
-    # design's df, which the fit stamped on each estimate; None reads the asymptotic reference.
+    # The coefficients' own t reference, max(Kdf - 2, 1) below the few-cluster threshold or a
+    # replicate design's df, which the fit stamped on each estimate; None reads the asymptotic
+    # reference.
     stamped = [estimates[name].reference_df for name in selected]
     reference_df = min((d for d in stamped if d is not None), default=None)
     replicate = any(estimates[name].replicate is not None for name in selected)
@@ -216,7 +237,7 @@ def heterogeneity_test(
         source = (
             f"a replicate design with {reference_df:g} degrees of freedom"
             if replicate
-            else f"{reference_df + 2} clusters"
+            else f"{reference_df + 2:.1f} effective clusters"
         )
         raise CapabilityError(
             f"the test reads the joint covariance of {df} coefficients from {source}; the "
@@ -225,7 +246,8 @@ def heterogeneity_test(
             reason=RefusalReason.INFERENCE_GAP,
             alternative=(
                 "Declare a basis with at most as many non-constant terms as the design's "
-                "degrees of freedom (J - 2 for J clusters), or read each coefficient's own "
+                "degrees of freedom (K - 2 for K effective clusters), or read each coefficient's "
+                "own "
                 "interval."
             ),
         )
@@ -1133,12 +1155,27 @@ SCORE_PAIRED_MEASURED: Final[Mapping[tuple[str, str, str], str]] = {
     ("log_ratio", "binary", "estimated"): "score-assessment: paired_crr_4k",
 }
 
+#: The cluster imbalance ``(by_rows, by_weight)`` the clustered score-assessment cell
+#: (``score-assessment-compositions: assess_clustered_4k``) drew: 800 equal clusters of 5. A
+#: clustered assessment lifts the ``clusters`` composition only up to it (X182-F18,
+#: :func:`cleverly._support.cluster_imbalance`, two decimals).
+SCORE_CLUSTER_LIMIT: Final[tuple[float, float]] = (1.0, 1.0)
+
+#: The positive-mass clusters the clustered score-assessment cell
+#: (``score-assessment-compositions: assess_clustered_4k``) drew in every replicate. A clustered
+#: assessment lifts the ``clusters`` composition only at this many clusters or more (X182-F14,
+#: :func:`cleverly.inference.cluster.fewest_clusters`).
+SCORE_CLUSTER_COUNT: Final[int] = 800
+
+
 #: The compositions of a measured configuration that a validation study measures, keyed by
 #: ``((scale, outcome, mechanism), code)`` with ``code`` a key of :data:`SCORE_REASONS`, in the
 #: value form of :data:`SCORE_ASSESSMENT_MEASURED`.  A listed code is dropped from the single-score
 #: and paired rows of that configuration; ``"clusters"`` only at
-#: :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more.  Each group
-#: measured one composition alone, so a fit with two listed codes keeps both.  The study
+#: :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, and only within the
+#: cell's draw: outside it the codes ``"cluster_sizes"`` and ``"cluster_count"`` keep the row
+#: experimental.
+#: Each group measured one composition alone, so a fit with two listed codes keeps both.  The study
 #: ``score-assessment-compositions`` measured its weighted, clustered, missing-outcome,
 #: three-arm and in-sample groups on ``("difference", "binary", "estimated")``, every cell
 #: passing; every other composition stays experimental.
@@ -1173,6 +1210,15 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
     ),
     "clusters": (
         "clustered rows, which no study of the score assessment measures in this configuration"
+    ),
+    "cluster_sizes": (
+        "clusters more unequal in size than the clustered score-assessment cell drew (800 "
+        "equal clusters of 5): the largest cluster is more than 1.00 times the mean cluster "
+        "size, by rows or by weight"
+    ),
+    "cluster_count": (
+        f"fewer clusters than the clustered score-assessment cell drew ({SCORE_CLUSTER_COUNT} "
+        "clusters), which no study of the score assessment measures"
     ),
     "few_clusters": (
         f"fewer than {FEW_CLUSTER_THRESHOLD} clusters, where the interval takes a t(J-2) "
@@ -1259,6 +1305,7 @@ def score_assessment_codes(
     reduced_span: bool = False,
     replicate: bool = False,
     truncated: bool = False,
+    unequal_clusters: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1291,6 +1338,13 @@ def score_assessment_codes(
         Whether the ATE fit truncates an estimated treatment mechanism at a fixed bound
         narrower than every covered bound (:func:`cleverly._support.truncation_reason`), which
         no study lifts.
+    unequal_clusters : bool, default False
+        Whether the clusters are more unequal than :data:`SCORE_CLUSTER_LIMIT`, the imbalance
+        the clustered cell drew (X182-F18). It adds the code ``"cluster_sizes"``, which no
+        study lifts, in a configuration whose clustered cell was measured; elsewhere the
+        ``"clusters"`` code already keeps the row experimental. Likewise ``clusters`` below
+        :data:`SCORE_CLUSTER_COUNT`, the clusters that cell drew, adds the code
+        ``"cluster_count"`` (X182-F14).
 
     Returns
     -------
@@ -1311,6 +1365,22 @@ def score_assessment_codes(
             (weighted, "weights"),
             (clustered and not few, "clusters"),
             (few, "few_clusters"),
+            # Only a configuration whose clustered cell was measured has a draw to exceed.
+            (
+                clustered
+                and not few
+                and unequal_clusters
+                and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
+                "cluster_sizes",
+            ),
+            (
+                clustered
+                and not few
+                and clusters is not None
+                and clusters < SCORE_CLUSTER_COUNT
+                and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
+                "cluster_count",
+            ),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
             (not cross_fitted, "not_cross_fitted"),
@@ -1342,6 +1412,7 @@ def score_assessment_support(
     reduced_span: bool = False,
     replicate: bool = False,
     truncated: bool = False,
+    unequal_clusters: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1350,7 +1421,9 @@ def score_assessment_support(
     complete outcomes and cross-fitted nuisances, and its fluctuation settled on the full span.
     One departure that :data:`SCORE_COMPOSITIONS_MEASURED` lists for the configuration does not
     make it experimental, and its study joins the evidence; clustered rows need
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more for that.  Two
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, of sizes no
+    more unequal than :data:`SCORE_CLUSTER_LIMIT`, and at least :data:`SCORE_CLUSTER_COUNT`
+    clusters, for that.  Two
     listed departures together keep their reasons, since each was measured alone.
     The paired row also needs its configuration in :data:`SCORE_PAIRED_MEASURED`.  Otherwise a
     row reads ``experimental``, with every reason of :data:`SCORE_REASONS` that applies.
@@ -1383,6 +1456,9 @@ def score_assessment_support(
     truncated : bool, default False
         Whether the ATE fit truncates an estimated treatment mechanism at a fixed bound
         narrower than every covered bound, which no study measures.
+    unequal_clusters : bool, default False
+        Whether the clusters are more unequal in size, by rows or by weight, than
+        :data:`SCORE_CLUSTER_LIMIT`, which no study measures.
 
     Returns
     -------
@@ -1417,6 +1493,7 @@ def score_assessment_support(
         reduced_span=reduced_span,
         replicate=replicate,
         truncated=truncated,
+        unequal_clusters=unequal_clusters,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -1928,17 +2005,20 @@ def _one_step_estimates(
     return out
 
 
-def _cluster_inference(cluster: Any, weights: FloatArray) -> tuple[str, int | None]:
-    """The inference status and the t reference's degrees of freedom of a clustered fit.
+def _cluster_inference(cluster: Any, weights: FloatArray) -> tuple[str, float | None]:
+    """The inference status and the design t reference's degrees of freedom of a clustered fit.
 
-    Below three clusters with positive weight mass there is no interval, and no reference.
+    Below three effective clusters there is no interval, and no reference. Each estimate's
+    df is then lowered where its curve is correlated within clusters
+    (:func:`~cleverly.inference.influence.restamp_cluster_reference`).
     """
     if cluster is None:
         return "influence_curve", None
-    status = cluster_inference_status(cluster, weights=weights)
+    effective = effective_clusters(cluster, weights=weights)
+    status = cluster_inference_status(effective)
     if status == "no_cluster_variance_plugin":
         return status, None
-    return status, cluster_reference_df(cluster, weights)
+    return status, cluster_reference_df(effective)
 
 
 def score_assessment(
@@ -2095,6 +2175,14 @@ def score_assessment(
         "truncated": not divides_by_declaration(data)
         and truncation_reason([(tuple(fit.config.g_bounds), False)], float(data.effective_n))
         is not None,
+        "unequal_clusters": data.cluster is not None
+        and not option_covered(
+            CLUSTER_SIZE,
+            fit_imbalance(
+                np.asarray(data.cluster), weights=raw, strata=getattr(data, "strata", None)
+            ),
+            SCORE_CLUSTER_LIMIT,
+        ),
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
@@ -2127,6 +2215,10 @@ def score_assessment(
         }
         if extra is not None:
             estimates[extra[0]] = estimate(*extra, paired_support)
+        if data.cluster is not None and data.replicates is None:
+            estimates = restamp_cluster_reference(
+                estimates, ClusterReference(np.asarray(data.cluster), weights=raw)
+            )
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)

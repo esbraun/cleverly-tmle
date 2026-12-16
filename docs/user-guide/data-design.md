@@ -38,8 +38,11 @@ it to a numeric dtype; if it is a true category, group its rare values first. A 
 equals another column's name is refused, so rename one of the two.
 
 A column with one value, numeric or not, is dropped with a warning, as is an exact copy of another
-column. The fit never uses a dropped copy, so a request that names it, as a modifier or in a
-[benchmark](sensitivity.md), is refused and names the column that was kept.
+column. The fit never uses a dropped copy, so a request that names it, as a modifier, in a
+[benchmark](sensitivity.md) or as a measurement-error variable, is refused and names the column
+that was kept. Strata declared by a dropped copy are read through the kept column, so a benchmark
+on a stratum value refuses the kept column and `bootstrap_measurement_error` holds it at its
+recorded values.
 
 ## Point treatment
 
@@ -86,7 +89,11 @@ study = CausalStudy(
 
   Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
-  freedom. Below the fit's floor the interval carries the `experimental` label, and below 3
+  freedom. When a few clusters hold most of the weight, or most of one treatment arm, these rules
+  count the effective number of clusters instead, which is smaller, so the interval is wider and
+  the label stricter ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
+
+  Below the fit's floor the interval carries the `experimental` label, and below 3
   clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
   once and 20 for fits over time. It differs only for the estimates a simulation study measured at
   few clusters for that kind of fit: the treatment effect, which can hold from fewer clusters, and
@@ -606,7 +613,7 @@ $(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information
 `data.weight_report()` prints it. Below a quarter of the rows the data warn with
 `WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
 million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
-defined.
+defined. The sample-size rule of `g_bounds="auto"` reads this effective size, not the row count.
 
 ### Replicate-weight designs
 

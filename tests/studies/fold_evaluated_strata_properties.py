@@ -329,7 +329,7 @@ def necessity_rows(fitted: law.Measured, where: tuple[int, int, int]) -> list[di
                 where,
                 truth[name],
                 law.untargeted(fitted.result, parameter_label),
-                float(estimate.std_error),
+                float(estimate.plugin_std_error),
                 fitted.warnings,
             )
         )
@@ -363,7 +363,7 @@ def sparse_rows(
             {
                 "solver_warnings": warnings,
                 "stacked_estimate": float(stacked.psi),
-                "stacked_std_error": float(stacked.std_error),
+                "stacked_std_error": float(stacked.plugin_std_error),
                 "stratum_arm_events": law.stratum_arm_events(frame, parameter_label),
             }
         )

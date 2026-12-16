@@ -49,12 +49,15 @@ from typing import Any, Final, Literal, cast
 import numpy as np
 
 from .._inference_status import (
+    DEFAULT_POINT_INTERVAL_CLUSTERS,
     ESTIMAND_FLOOR_STATUSES,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
+    SPARSE_ARM_STATUS,
+    precedent_status,
     supplies_inference,
 )
 from .._refusal import Refusal, RefusalReason
@@ -64,6 +67,7 @@ from ..data.replicates import ReplicateWeights, replicate_df
 __all__ = [
     "BOOTSTRAP_REFUSAL",
     "CLUSTER_STATUSES",
+    "CONCENTRATED_PSU_STATUS",
     "CROSS_FIT_REFIT_REFUSAL",
     "FOLD_EVALUATION_REFUSAL",
     "POLICY_WEIGHTED_REFUSAL",
@@ -110,6 +114,9 @@ REPLICATE_VARIANCES: Final[tuple[str, ...]] = ("linearized", "refit")
 CLUSTER_STATUSES: Final = frozenset(
     {"few_cluster_plugin", "no_cluster_variance_plugin", *ESTIMAND_FLOOR_STATUSES}
 )
+
+#: The status of a replicate estimate whose PSUs hold concentrated weight mass.
+CONCENTRATED_PSU_STATUS: Final = "concentrated_psu_plugin"
 
 #: The status of an estimate whose design df is below 1.
 _NO_DF_STATUS: Final = "no_cluster_variance_plugin"
@@ -727,11 +734,55 @@ def _own_status(estimate: Any) -> str:
     return "influence_curve" if status in CLUSTER_STATUSES else status
 
 
+def concentrated_psus(
+    curve: FloatArray,
+    rw: ReplicateWeights,
+    weights: FloatArray | None = None,
+    floor: int = DEFAULT_POINT_INTERVAL_CLUSTERS,
+) -> bool:
+    """Whether the PSUs that carry a curve hold concentrated weight mass.
+
+    True when the PSU groups holding the curve's non-zero rows differ in weight mass and their
+    effective number (:func:`~cleverly.inference.cluster.effective_clusters`), rounded as
+    ``floor(K + 0.5)``, is below ``floor``. Equal-mass designs never are, whatever their PSU
+    count.
+
+    Parameters
+    ----------
+    curve : ndarray
+        ``(n,)`` the estimate's influence curve.
+    rw : ReplicateWeights
+        The design, whose PSU groups are read.
+    weights : ndarray or None, default=None
+        ``(n,)`` the full-sample weights, or ``None`` for one per row.
+    floor : int, default=DEFAULT_POINT_INTERVAL_CLUSTERS
+        The default interval floor of the fit's kind.
+
+    Returns
+    -------
+    bool
+        Whether the estimate takes ``"concentrated_psu_plugin"``.
+    """
+    from .cluster import effective_clusters, unequal_positive_cluster_mass
+
+    values = np.asarray(curve, dtype=float).reshape(-1)
+    groups = np.asarray(rw.groups).reshape(-1)
+    w = np.ones(values.size) if weights is None else np.asarray(weights, dtype=float).reshape(-1)
+    rows = (values != 0.0) & (w > 0.0)
+    if not rows.any():
+        return False
+    if unequal_positive_cluster_mass(groups[rows], w[rows], w[rows]) is None:
+        return False
+    return effective_clusters(groups, weights=w, rows=rows).rounded < floor
+
+
 def with_linearized(
     estimate: Any,
     rw: ReplicateWeights,
     *,
     support_of: Callable[[str, Any], Any] | None = None,
+    weights: FloatArray | None = None,
+    psu_floor: int = DEFAULT_POINT_INTERVAL_CLUSTERS,
 ) -> Any:
     """``estimate`` with its linearized replicate variance and design-df reference.
 
@@ -744,6 +795,11 @@ def with_linearized(
     support_of : callable or None, default=None
         The support of the fit at a status and a reference, or ``None`` to keep the
         estimate's.
+    weights : ndarray or None, default=None
+        ``(n,)`` the full-sample weights, which the PSU masses read; ``None`` for one per row.
+    psu_floor : int, default=DEFAULT_POINT_INTERVAL_CLUSTERS
+        The default interval floor of the fit's kind, against which
+        :func:`concentrated_psus` reads the effective PSU count.
 
     Returns
     -------
@@ -752,7 +808,14 @@ def with_linearized(
         variance the replicate variance (plus the boundary-node supplement), the cluster-count
         statuses mapped to the curve's, and ``reference_df`` its design df. A df below 1 takes
         ``"no_cluster_variance_plugin"``, which :func:`replicate_estimates` gives the whole fit.
+        An estimate whose PSUs hold concentrated mass (:func:`concentrated_psus`) takes
+        ``"concentrated_psu_plugin"``, which labels the interval and keeps it. An estimate
+        that already carries an arm leverage record (X151-F5,
+        :func:`~cleverly.inference.influence.apply_leverage`) takes it again on the linearized
+        variance: its degrees-of-freedom cap, without the multiplier.
     """
+    from .influence import apply_leverage
+
     curve = np.asarray(estimate.influence_curve, dtype=float)
     # A curve with no non-zero row (a contrast of two arms that coincide by construction,
     # such as a separable arm and its parent before the first event) has variance zero under
@@ -761,6 +824,8 @@ def with_linearized(
     status = _own_status(estimate)
     if supplies_inference(status) and df < 1.0:
         status = _NO_DF_STATUS
+    elif supplies_inference(status) and concentrated_psus(curve, rw, weights, psu_floor):
+        status = precedent_status((status, CONCENTRATED_PSU_STATUS))
     variance = replicate_variance(curve, rw)
     if estimate.node is not None:
         variance += estimate.node.node_variance
@@ -771,7 +836,7 @@ def with_linearized(
         df=df,
     )
     reference = _reference(df) if supplies_inference(status) else None
-    return replace(
+    linearized = replace(
         estimate,
         replicate=record,
         variance=float(variance),
@@ -780,11 +845,15 @@ def with_linearized(
         # The cluster-count floor fields speak of the PSU groups as clusters, which the
         # replicate interval never reads, so no derived estimate inherits them (X2).
         floor_family=None,
-        floor_count=None,
+        effective_clusters=None,
         estimand_floor=None,
         floor_reason=None,
         support=estimate.support if support_of is None else support_of(status, reference),
+        leverage=None,
     )
+    if estimate.leverage is None:
+        return linearized
+    return apply_leverage(linearized, estimate.leverage)
 
 
 def replicate_estimates(
@@ -792,6 +861,8 @@ def replicate_estimates(
     rw: ReplicateWeights,
     *,
     support_of: Callable[[str, Any], Any] | None = None,
+    weights: FloatArray | None = None,
+    psu_floor: int = DEFAULT_POINT_INTERVAL_CLUSTERS,
 ) -> dict[str, Any]:
     """Every centred estimate of a fit with its linearized replicate variance.
 
@@ -803,6 +874,10 @@ def replicate_estimates(
         The design.
     support_of : callable or None, default=None
         The support of the fit at a status and a reference.
+    weights : ndarray or None, default=None
+        ``(n,)`` the full-sample weights, as in :func:`with_linearized`.
+    psu_floor : int, default=DEFAULT_POINT_INTERVAL_CLUSTERS
+        The default interval floor of the fit's kind, as in :func:`with_linearized`.
 
     Returns
     -------
@@ -825,7 +900,9 @@ def replicate_estimates(
             raise CapabilityError.from_refusal(POLICY_WEIGHTED_REFUSAL)
         if estimate.covariance_rule == "fold_evaluated":
             raise CapabilityError.from_refusal(FOLD_EVALUATION_REFUSAL)
-        out[name] = with_linearized(estimate, rw, support_of=support_of)
+        out[name] = with_linearized(
+            estimate, rw, support_of=support_of, weights=weights, psu_floor=psu_floor
+        )
     if any(item.inference == _NO_DF_STATUS for item in out.values()):
         # A design df below 1 is a fit status, as the cluster count it replaces is: a report
         # holds one fit status, so every estimate that showed an interval withholds it.
@@ -851,7 +928,9 @@ def refit_withheld(status: str) -> bool:
     The jackknife's rule (:func:`~cleverly.inference.cluster_jackknife.refit_withheld`): a
     parameter status other than ``"out_of_range_plugin"`` and the estimand-floor statuses
     ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``, which a refit on
-    the PSU groups takes from their count and which only label a shown interval.
+    the PSU groups takes from their count and which only label a shown interval, and
+    ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm counts and which
+    also only labels a shown interval.
 
     Parameters
     ----------
@@ -867,6 +946,7 @@ def refit_withheld(status: str) -> bool:
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
         and status not in ESTIMAND_FLOOR_STATUSES
+        and status != SPARSE_ARM_STATUS
     )
 
 
@@ -877,6 +957,8 @@ def refit_estimates(
     *,
     support_of: Callable[[str, Any], Any] | None = None,
     floor: float | None = REPLICATE_DF_FLOOR,
+    weights: FloatArray | None = None,
+    psu_floor: int = DEFAULT_POINT_INTERVAL_CLUSTERS,
 ) -> dict[str, Any]:
     """Each reported estimate with its refitted replicate variance, or withheld.
 
@@ -894,6 +976,10 @@ def refit_estimates(
     floor : float or None, default=REPLICATE_DF_FLOOR
         The df below which an estimate takes ``"replicate_refit_floor_plugin"``, the
         backstop of the in-sample TMLE floor. ``None`` applies no floor.
+    weights : ndarray or None, default=None
+        ``(n,)`` the full-sample weights, as in :func:`with_linearized`.
+    psu_floor : int, default=DEFAULT_POINT_INTERVAL_CLUSTERS
+        The default interval floor of the fit's kind, as in :func:`with_linearized`.
 
     Returns
     -------
@@ -904,7 +990,10 @@ def refit_estimates(
         ``"replicate_refit_floor_plugin"``; both keep the curve's replicate variance as the
         plug-in diagnostic.
     """
-    linear = {name: with_linearized(item, rw) for name, item in estimates.items()}
+    linear = {
+        name: with_linearized(item, rw, weights=weights, psu_floor=psu_floor)
+        for name, item in estimates.items()
+    }
     names = tuple(name for name, item in linear.items() if item.supplies_inference)
     values = np.full((len(refits), len(names)), np.nan)
     full = np.array([float(linear[name].inference_value) for name in names])
@@ -1155,7 +1244,7 @@ class VarianceOperator:
             return replicate_variance(curve, self.replicates)
         from .cluster import influence_variance
 
-        return float(influence_variance(curve, self.cluster))
+        return float(influence_variance(curve, self.cluster, centring=self.weights))
 
     def covariance(self, curves: FloatArray) -> FloatArray:
         """The covariance of several curves.
@@ -1174,7 +1263,10 @@ class VarianceOperator:
             return replicate_covariance(curves, self.replicates)
         from .cluster import influence_covariance
 
-        return np.asarray(influence_covariance(curves, cluster=self.cluster), dtype=float)
+        return np.asarray(
+            influence_covariance(curves, cluster=self.cluster, centring=self.weights),
+            dtype=float,
+        )
 
     def reference_df(self, rows: BoolArray | None = None) -> float | int | None:
         """The t reference of an estimate that reads ``rows``.
@@ -1194,9 +1286,11 @@ class VarianceOperator:
             return _reference(estimate_df(self.replicates, curve))
         if self.cluster is None:
             return None
-        from .cluster import cluster_reference_df
+        from .cluster import cluster_reference_df, effective_clusters
 
-        return cluster_reference_df(self.cluster, self.weights, rows=rows)
+        return cluster_reference_df(
+            effective_clusters(self.cluster, weights=self.weights, rows=rows)
+        )
 
 
 def variance_operator(data: Any) -> VarianceOperator:

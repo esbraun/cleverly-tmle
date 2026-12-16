@@ -41,9 +41,9 @@ network per fold ([the Deep LTMLE joint learner](../technical-reference/longitud
 It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
 experimental. A fit that blends the network with a chain of regressions,
 `joint_initial="stack"`, is supported on any cross-fitted survival panel of five time points
-with censoring, always or never treat, and the Wald interval, with a slightly wide interval and a
-small bias stated as limits. The label does not read the network, the chain of regressions, the
-sample size or the data: the
+with censoring, any static plan or known rule (the study measured always and never treat), and
+the Wald interval, with a slightly wide interval and a small bias stated as limits. The label does
+not read the network, the chain of regressions, the sample size or the data: the
 [validation study](../technical-reference/method-evidence/deep-ltmle-stack.md) measured one
 network, one chain, 2,000 people and one simulated population.
 [One network for every time point](methods-learners.md#one-network-for-every-time-point)
@@ -222,7 +222,7 @@ result = StructuralNestedMean(
     blip_features={1: ["W1"], 2: ["W1", "A1"]},
     outcome_learner=GLM(family="binomial"),
     treatment_learner=GLM(family="binomial"),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 ).fit(
     frame,
@@ -254,8 +254,46 @@ coefficients answer a different question.
 The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
 [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
-covers known weights and 40 or more clusters. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
+covers known weights and 200 or more equal clusters, as many as its clustered law drew. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
 prints a `support` column and the reason.
+
+A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
+four folds, or one that the row count or the cluster count caps below five, raises
+`MethodConfigurationError`: one split with that few folds gives intervals that under-cover. Pass
+`n_folds=5` or more, `repeats=11` or more, or `n_folds=1` to fit in sample
+([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
+
+`repeats=R` draws R independent splits into folds and fits the whole estimator on each, at its own
+seed. Each estimate is the median of the R draws, and its variance adds each draw's distance from
+that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
+computed in every draw and then combined, so the reported contrast is the median of the draws'
+contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
+and estimates, and `result.repeat_spread()` shows how much the split moves each estimate.
+
+```python
+repeated = StructuralNestedMean(
+    {"always": 1, "never": 0},
+    outcome_learner=GLM(family="binomial"),
+    treatment_learner=GLM(family="binomial"),
+    n_folds=2,
+    repeats=11,
+    random_state=0,
+).fit(
+    frame,
+    outcome="Y",
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+)
+print(repeated.repeat_spread())
+```
+
+A repeated fit reads `experimental`, since no registered study covers it. When a fold's training
+rows cannot identify a blip, the fit draws that split again with a new seed, at most three draws
+per requested split in all, and `result.repeats[r].redraws` records how many it replaced. A fit
+with `repeats` above 1 has no single split, so `result.folds` and `result.fitted_learners` refuse;
+read them from `result.repeats[r]`. `check_model()` reads the R recorded splits and refits no
+structural estimator.
 
 Check the model against `LTMLE`.
 
@@ -399,7 +437,7 @@ print(result.simulation.summary())
 
 `gformula()` is the one-call form. The fit refuses an undeclared time-varying column that is not
 coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `"categorical"` or
-`"normal"`. A text column with three or more levels measured after the first decision is refused
+`"normal"`; on a study, pass `method=ParametricGFormulaMethod(covariate_types=...)`. A text column with three or more levels measured after the first decision is refused
 too: recode it as integer codes and declare it `"categorical"`
 ([text and category columns](longitudinal.md#text-and-category-columns)).
 
@@ -421,8 +459,10 @@ main answer and compares it with structural blips and longitudinal TMLE.
 ### Use GLM for the parametric g-formula
 
 `ParametricGFormula` fits a `GLM` for every covariate, outcome and hazard model by default. The
-fit chooses the family of each model from its response: binomial for a binary column, multinomial
-for a categorical one and Gaussian for a normal one. A `GLM` with another family is refused.
+fit chooses the family of each covariate, hazard and treatment model from its response: binomial
+for a binary column, multinomial for a categorical one and Gaussian for a normal one, and a `GLM`
+with another family is refused there. The outcome model keeps a declared family:
+`GLM(family="gaussian")` fits a continuous outcome on its own scale.
 The forward draw of a Gaussian column needs the residual variance of the fit, so a Gaussian
 covariate accepts a `GLM` only. A data-adaptive learner for any other model gives the status
 `adaptive_baseline_plugin`. See
@@ -434,7 +474,7 @@ covariate law, because it models no covariate.
 
 ## Weight trimming, shorter histories, and node bounds
 
-Four settings change how `LTMLE` and `SDR` fit their models. None of them changes the quantity
+Five settings change how `LTMLE` and `SDR` fit their models. None of them changes the quantity
 being estimated.
 
 `ratio_trim=q` caps each node's weight at the `q` quantile of all the node weights, the rule of
@@ -467,6 +507,18 @@ hazard fit on 100,000 people, 20 time points and 100 covariates allocated about 
 GB before the rows were built this way, and about 2.4 GB when nearly everyone stays at risk to the
 last time point. The memory check before the fit counts them
 ([pooled hazards in the guard](../technical-reference/longitudinal-tmle.md#pooled-hazards-in-the-guard)).
+
+`LTMLE(g_bounds=...)` sets the lower bound on each cumulative treatment and censoring probability.
+The default `"auto"` resolves once per fit to 0.01, or to a smaller value from about 3,700 effective
+rows, and the settings line prints the pair it chose. An `LTMLE` or `SDR` estimate whose bound clips
+many rows, or whose admitted weights rest on a few rows, reports no interval under the status
+`truncated_cumulative_plugin`. The rule was tuned in the literature for a single treatment
+decision. `cleverly`'s own
+[simulation study](../technical-reference/method-evidence/cumulative-bound-rate.md) checks it over
+five time points on one family of simulated data, for `LTMLE` and `SDR`, and at 2,000 rows its
+intervals cover less often than the stated 95%.
+[Finite-sample choices](../technical-reference/longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
+states the rule, its source and both triggers.
 
 `LTMLE(node_bounds={t: (lower, upper)})` declares the known range of the outcome regression at chosen
 nodes, keyed by grid time. Through a study, pass `Targeting(node_bounds=...)`. The node's

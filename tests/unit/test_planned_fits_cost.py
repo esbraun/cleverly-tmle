@@ -17,13 +17,13 @@ import pytest
 
 from cleverly._planned_fits import Count, PlanBuilder, count_learner
 from cleverly.learners import SuperLearner, _cost
-from cleverly.learners._cost import SPREAD, LogLinear, MemberCost
+from cleverly.learners._cost import SPREAD, Boosting, MemberCost
 
 
 @pytest.fixture
 def linear_costs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every member and task costs ``rows * width / 1e6`` seconds."""
-    model = MemberCost(cpu={1: LogLinear(log_c=float(np.log(1e-6)), a=1.0, b=1.0)})
+    model = MemberCost(cpu=Boosting(f0=0.0, f1=0.0, a=(0.0,) * 4, b=(1e-6,) * 4))
     costs = {(m, t): model for m in _cost.DEFAULT_MEMBERS for t in ("classification", "regression")}
     monkeypatch.setattr(_cost, "COSTS", costs)
 
@@ -68,7 +68,7 @@ def test_build_prices_rows_at_the_role_shape_range() -> None:
     builder = PlanBuilder()
     count = Count(fits=1, sizes=Counter({("random_forest", "regression", 1000, 0.5, False): 2}))
     builder.add("outcome_learner", "per fold", "SuperLearner", count)
-    shapes = {"outcome_learner": ((4.0, 2.0, 4.0), (10.0, 10.0, 10.0))}
+    shapes = {"outcome_learner": ((4.0, 2.0, 1.0, 3.0), (10.0, 10.0, 5.0, 5.0))}
     row = builder.build("realized", shapes).rows[0]
     assert row.core_seconds == pytest.approx(
         (2 * 1000 * 20 / 1e6, 2 * 1000 * 10 / 1e6 / SPREAD, 2 * 1000 * 30 / 1e6 * SPREAD)
@@ -92,9 +92,12 @@ def test_a_member_with_no_model_is_counted_unpriced(monkeypatch: pytest.MonkeyPa
     builder = PlanBuilder()
     count = Count(fits=1, sizes=Counter({("lasso", "classification", 500, 0.5, False): 6}))
     builder.add("treatment_learner", "per fold", "SuperLearner", count)
-    plan = builder.build("realized", shape=((5.0, 0.0, 0.0), (5.0, 0.0, 0.0)))
+    plan = builder.build("realized", shape=((5.0, 0.0, 0.0, 0.0), (5.0, 0.0, 0.0, 0.0)))
     assert plan.unpriced_fits == 6
     assert plan.default_core_hours is None
+    (item,) = plan.unpriced_members
+    assert (item.member, item.task, item.fits, item.ceiling) == ("lasso", "classification", 6, None)
+    assert item.reason == _cost.NO_MODEL
 
 
 @pytest.mark.usefixtures("linear_costs")
@@ -102,7 +105,7 @@ def test_absorb_keeps_a_priced_row() -> None:
     inner = PlanBuilder()
     count = Count(fits=1, sizes=Counter({("random_forest", "regression", 3600, 0.5, False): 1}))
     inner.add("outcome_learner", "per fold", "SuperLearner", count)
-    plan = inner.build("realized", shape=((0.0, 0.0, 1000.0), (0.0, 0.0, 1000.0)))
+    plan = inner.build("realized", shape=((0.0, 0.0, 0.0, 1000.0), (0.0, 0.0, 0.0, 1000.0)))
     outer = PlanBuilder()
     outer.absorb(plan, lambda scope: f"replicate, {scope}")
     outer.absorb(plan, lambda scope: f"replicate, {scope}")
@@ -114,11 +117,11 @@ def test_absorb_keeps_a_priced_row() -> None:
 
 
 @pytest.mark.usefixtures("linear_costs")
-def test_a_fit_beyond_the_calibrated_sizes_is_marked() -> None:
+def test_a_fit_below_the_calibrated_rows_is_marked() -> None:
     builder = PlanBuilder()
-    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 200_000, 0.5, False): 1}))
+    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 200, 0.5, False): 1}))
     builder.add("outcome_learner", "per fold", "SuperLearner", count)
-    row = builder.build("realized", shape=((0.0, 0.0, 10.0), (0.0, 0.0, 10.0))).rows[0]
+    row = builder.build("realized", shape=((0.0, 0.0, 0.0, 10.0), (0.0, 0.0, 0.0, 10.0))).rows[0]
     assert row.extrapolated
 
 
@@ -165,9 +168,15 @@ def test_columns_are_classed_by_distinct_values() -> None:
     rng = np.random.default_rng(0)
     binary = _binary(500)
     coded = (np.arange(500) % 7).astype(float)
-    continuous = rng.normal(size=500)
-    assert [column_class(c) for c in (binary, coded, continuous)] == [0, 1, 2]
-    assert design_shape(np.column_stack([binary, coded, continuous, binary])) == (2.0, 1.0, 1.0)
+    mid = (np.arange(500) % 200).astype(float)
+    dense = rng.normal(size=500)
+    assert [column_class(c) for c in (binary, coded, mid, dense)] == [0, 1, 2, 3]
+    assert design_shape(np.column_stack([binary, coded, mid, dense, binary])) == (
+        2.0,
+        1.0,
+        1.0,
+        1.0,
+    )
 
 
 def test_point_shapes_read_the_treatment_and_outcome_designs() -> None:
@@ -183,11 +192,11 @@ def test_point_shapes_read_the_treatment_and_outcome_designs() -> None:
         treatment=_binary(400),
     )
     narrow, wide = point_shapes(data)
-    assert narrow == (1.0, 0.0, 0.0)
-    assert wide == (2.0, 0.0, 1.0)  # both covariates and the binary treatment
+    assert narrow == (1.0, 0.0, 0.0, 0.0)
+    assert wide == (2.0, 0.0, 0.0, 1.0)  # both covariates and the binary treatment
 
 
-def test_a_width_without_classes_prices_continuous_and_says_so(
+def test_a_width_without_classes_prices_dense_and_says_so(
     linear_costs: None,
 ) -> None:
     builder = PlanBuilder()
@@ -203,18 +212,18 @@ def test_a_width_without_classes_prices_continuous_and_says_so(
 def test_threads_beyond_the_measured_counts_scale_cpu_and_hold_wall(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    one = LogLinear(log_c=0.0, a=0.0, b=0.0)  # 1 second on one thread
-    model = MemberCost(
-        cpu={1: one, 4: LogLinear(log_c=float(np.log(2.0)), a=0.0, b=0.0)},
-        wall={4: LogLinear(log_c=float(np.log(0.5)), a=0.0, b=0.0)},
-    )
-    assert model.seconds(1000, (1.0, 0.0, 0.0), threads=4) == pytest.approx((2.0, 0.5, False))
-    cpu, wall, beyond = model.seconds(1000, (1.0, 0.0, 0.0), threads=8)
+    one = Boosting(f0=1.0, f1=0.0, a=(0.0,) * 4, b=(0.0,) * 4)  # 1 second on one thread
+    model = MemberCost(cpu=one, cpu_offset={4: 1.0}, wall_offset={4: -0.5})
+    assert model.price(1000, (1.0, 0.0, 0.0, 0.0), threads=4) == pytest.approx((2.0, 0.5, False))
+    cpu, wall, beyond = model.price(1000, (1.0, 0.0, 0.0, 0.0), threads=8)
     assert (cpu, wall, beyond) == pytest.approx((4.0, 0.5, True))
-    # Between measured counts the log seconds interpolate in log threads.
-    cpu, wall, beyond = model.seconds(1000, (1.0, 0.0, 0.0), threads=2)
+    # Between modelled counts the log seconds interpolate in log threads.
+    cpu, wall, beyond = model.price(1000, (1.0, 0.0, 0.0, 0.0), threads=2)
     assert cpu == pytest.approx(np.sqrt(2.0)) and wall == pytest.approx(np.sqrt(0.5))
     assert not beyond
+    # The literal's own method prices only the modelled counts, as p03c's reference does.
+    with pytest.raises(KeyError):
+        model.seconds(1000, (1.0, 0.0, 0.0, 0.0), threads=2)
     monkeypatch.setattr(_cost, "COSTS", {("hist_gradient_boosting", "regression"): model})
     builder = PlanBuilder()
     count = Count(
@@ -223,20 +232,25 @@ def test_threads_beyond_the_measured_counts_scale_cpu_and_hold_wall(
     builder.add("outcome_learner", "per fold", "SuperLearner", count)
     plan = builder.build(
         "realized",
-        shape=((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
+        shape=((1.0, 0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0)),
         threads={"hist_gradient_boosting": 8},
     )
     assert plan.beyond_threads
     assert dict(plan.threads) == {"hist_gradient_boosting": 8}
 
 
-def test_a_screened_fit_is_priced_at_its_costliest_corner() -> None:
-    # Cost falls with width per column of the binary class: the empty-binary corner wins.
-    model = MemberCost(cpu={1: LogLinear(log_c=0.0, a=0.0, b=0.0, d=(0.0, 3.0))})
-    full = model.seconds(1000, (4.0, 0.0, 2.0))[0]
-    corner = model.seconds(1000, (0.0, 0.0, 2.0))[0]
+def test_a_screened_forest_is_priced_at_its_costliest_corner() -> None:
+    # With beta < 1 the width penalty falls as binary columns join: the corner without them
+    # costs more than the full design.
+    forest = _cost.Forest(f0=0.0, f1=0.0, beta=0.5, a=(1e-6, 1e-6, 1e-3), r="power", e=(1.0,) * 3)
+    model = MemberCost(cpu=forest)
+    full = model.price(1000, (4.0, 0.0, 1.0, 1.0))[0]
+    corner = model.price(1000, (0.0, 0.0, 1.0, 1.0))[0]
     assert corner > full
-    assert model.screened(1000, (4.0, 0.0, 2.0))[0] == pytest.approx(corner)
+    assert model.screened(1000, (4.0, 0.0, 1.0, 1.0))[0] == pytest.approx(corner)
+    # At beta = 1 the forest grows in every count, so the full design is the maximum.
+    flat = MemberCost(cpu=_cost.Forest(0.0, 0.0, 1.0, (1e-6, 1e-6, 1e-3), "power", (1.0,) * 3))
+    assert flat.screened(1000, (4.0, 0.0, 1.0, 1.0)) == flat.price(1000, (4.0, 0.0, 1.0, 1.0))
 
 
 def test_a_screened_treatment_is_recorded_as_screened() -> None:
@@ -252,3 +266,9 @@ def test_the_prevalence_of_a_binary_target_is_recorded() -> None:
     target = (np.arange(1000) % 10 == 0).astype(float)
     count = count_learner(SuperLearner(task="classification", n_folds=2), target)
     assert {key[3] for key in count.sizes} == {0.1}
+
+
+def test_a_rare_prevalence_keeps_four_decimals() -> None:
+    target = (np.arange(10_000) % 400 == 0).astype(float)
+    count = count_learner(SuperLearner(task="classification", n_folds=2), target)
+    assert {key[3] for key in count.sizes} == {0.0025}

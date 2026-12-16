@@ -39,7 +39,7 @@ from tests.studies.default_band_properties import (
     design,
 )
 from tests.studies.evidence import property_verdicts
-from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR
+from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR, within_cluster_df
 from tests.studies.evidence.registry import Margins
 from tests.studies.evidence.seeds import stream_seed
 
@@ -241,10 +241,12 @@ class TestTheFewClusterStudy:
             # The positive arm reads a calibrated ratio on the same stream.
             assert 0.90 < cluster_ratio < 1.10, cell
 
-    def test_every_cell_reads_t_with_j_minus_two(self) -> None:
+    def test_every_cell_reads_t_at_most_j_minus_two(self) -> None:
+        """At unequal sizes the X151 F1 rule reads the effective count, below J - 2."""
         for clusters in few.CLUSTER_COUNTS:
             estimate, _ = few_properties.fit_cell("unequal40", clusters, 1)
-            assert estimate.reference_df == clusters - 2
+            assert within_cluster_df(estimate.reference_df, clusters - 2)
+            assert estimate.reference_df < clusters - 2
 
     def test_the_descriptions_mirror_the_grid(self) -> None:
         from tests.studies.evidence import descriptions

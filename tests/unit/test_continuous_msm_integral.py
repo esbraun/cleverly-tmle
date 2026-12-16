@@ -471,26 +471,30 @@ class _NeverFitRegressor(RegressorMixin, BaseEstimator):
 def test_the_memory_guard_refuses_before_any_learner(monkeypatch: pytest.MonkeyPatch) -> None:
     import cleverly.utils.memory as memory_module
     from cleverly import CausalStudy, MSMProjection
-    from cleverly.exceptions import MethodConfigurationError
+    from cleverly.estimators._memory import PointMemoryError
 
     monkeypatch.setattr(memory_module, "available_memory", lambda: 1024)
     frame, design = _probe_frame(300)
     study = CausalStudy(frame, design=design)
     projection = MSMProjection(MSM.linear(doses=(-1.0, 1.0)))
     options = {"outcome_learner": _NeverFitRegressor(), "treatment_learner": _NeverFit()}
-    with pytest.raises(MethodConfigurationError, match="quadrature doses") as raised:
+    with pytest.raises(PointMemoryError, match="continuous-dose MSM's quadrature") as raised:
         study.estimate(projection, q_bounds=(-20.0, 20.0), random_state=0, **options)
     assert "nodes_per_piece" in str(raised.value)
-    with pytest.raises(MethodConfigurationError, match="quadrature doses"):
-        study.planned_fits(projection, q_bounds=(-20.0, 20.0), **options)
+    # The preview states the prediction and never refuses (X136 B3).
+    planned = study.planned_fits(projection, q_bounds=(-20.0, 20.0), **options)
+    assert any("continuous-dose MSM's quadrature" in note for note in planned.notes)
 
 
-def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate() -> None:
-    """Each kept cross-fitting draw and each bootstrap replicate running at once adds a copy."""
+def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each kept cross-fitting draw and each bootstrap replicate running at once adds a copy,
+    summed into the point fit's nuisance phase."""
     from cleverly import CausalStudy, MSMProjection
     from cleverly.data import CausalData
-    from cleverly.exceptions import MethodConfigurationError
-    from cleverly.msm import continuous_msm_memory, msm_rule, refuse_continuous_msm_memory
+    from cleverly.estimators import _memory
+    from cleverly.msm import continuous_msm_memory, continuous_msm_term, msm_rule
 
     frame, design = _probe_frame(300)
     model = MSM.linear(doses=(-1.0, 1.0))
@@ -505,23 +509,24 @@ def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate() -> Non
     one = continuous_msm_memory(
         data.n, the_rule.nodes.size + the_rule.fine_nodes.size, len(model.terms), 1
     )
-    budget = int(2.5 * one)
-    refuse_continuous_msm_memory(model, data, None, budget=budget, draws=2)
-    with pytest.raises(MethodConfigurationError, match="3 copies held at once"):
-        refuse_continuous_msm_memory(model, data, None, budget=budget, draws=3)
-    with pytest.raises(MethodConfigurationError, match="3 copies held at once"):
-        refuse_continuous_msm_memory(model, data, None, budget=budget, concurrent_replicates=2)
-    # The fit passes its repeats to the guard before any learner.
+    assert continuous_msm_term(model, data, None) == one
+    seen: list[Any] = []
+    original = _memory.predict
+
+    def recording(counts: Any) -> Any:
+        seen.append(counts)
+        return original(counts)
+
+    monkeypatch.setattr(_memory, "predict", recording)
     study = CausalStudy(frame, design=design)
     options = {"outcome_learner": _NeverFitRegressor(), "treatment_learner": _NeverFit()}
-    with pytest.raises(MethodConfigurationError, match="3 copies held at once"):
-        study.planned_fits(
-            MSMProjection(model),
-            repeats=3,
-            max_memory_bytes=budget,
-            q_bounds=(-20.0, 20.0),
-            **options,
-        )
+    for settings in ({"repeats": 3}, {"n_bootstrap": 4, "n_jobs": 2}):
+        study.planned_fits(MSMProjection(model), q_bounds=(-20.0, 20.0), **settings, **options)
+        counts = seen[-1]
+        assert (counts.msm, counts.msm_copies) == (one, 3)
+        prediction = original(counts)
+        without = original(replace(counts, msm=0, msm_copies=0))
+        assert prediction.nuisance == pytest.approx(without.nuisance + 3 * one)
 
 
 @pytest.mark.parametrize("n", [1_000, 2_000])

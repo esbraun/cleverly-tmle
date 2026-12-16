@@ -46,7 +46,11 @@ from cleverly.plotting import (
 from cleverly.plotting import _forest as forest_module
 from cleverly.sensitivity import marginal_sensitivity_bounds
 
-pytestmark = pytest.mark.xdist_group("plotting_core")
+pytestmark = [
+    pytest.mark.xdist_group("plotting_core"),
+    # The shared fits are small; their subject is not the sparse-arm label (X151-F5).
+    pytest.mark.usefixtures("module_without_sparse_arm_label"),
+]
 
 WITHHELD = "estimated_mechanism_plugin"
 
@@ -1351,9 +1355,10 @@ def test_a_null_left_off_by_hand_is_really_off_the_axis(
     binary_fit: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ate = binary_fit["ate"]
-    # An interval close to 0, about (0.003, 0.188): the autoscale margin would reach 0.
+    # An interval close to 0, about (0.003, 0.188): the autoscale margin would reach 0. The
+    # Wald interval is built without the arm leverage df cap (X151-F5), which would widen it.
     close = dataclasses.replace(
-        ate, psi=0.0955, variance=ate.variance * (0.0473 / ate.std_error) ** 2
+        ate, psi=0.0955, variance=ate.variance * (0.0473 / ate.std_error) ** 2, leverage=None
     )
     low, high = close.ci
     assert 0.0 < low < 0.01 and high == pytest.approx(0.188, abs=0.002)

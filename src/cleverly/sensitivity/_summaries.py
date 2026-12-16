@@ -38,6 +38,7 @@ from .._summary import (
 )
 from .._summary._cells import number_cell
 from .._summary._estimates import plain_support_reason, without_roadmap
+from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -1184,8 +1185,8 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
             settings.append("The standard errors of the ends are on the log scale.")
         if bounds.reference_df is not None:
             settings.append(
-                f"Reference distribution of the interval: t, {bounds.reference_df} df, the "
-                "fit's own few-cluster rule."
+                "Reference distribution of the interval: t, "
+                f"{_df_text(bounds.reference_df)} df, the fit's own few-cluster rule."
             )
         sentences = dict.fromkeys(
             row.limit_reading.sentence for row in bounds.rows if row.limit_reading is not None

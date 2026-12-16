@@ -429,9 +429,16 @@ _CONDITION_BUILDERS = frozenset(
 )
 
 
+#: Context managers that only re-raise a ``DataError`` raised inside their block, with the
+#: model's name prefixed to its condition (X166-F6).  They refuse nothing of their own, so the
+#: refusal belongs to the fit they wrap and a preview has nothing of theirs to run.
+#: :func:`test_the_renaming_wrappers_only_reraise` pins each one.
+_RENAMING_WRAPPERS = frozenset({"_naming_fit"})
+
+
 def _refuses(code: types.CodeType) -> bool:
     """Whether ``code`` raises a ``CleverlyError`` subclass or builds a ``Refusal``."""
-    if code.co_qualname in _CONDITION_BUILDERS:
+    if code.co_qualname in _CONDITION_BUILDERS | _RENAMING_WRAPPERS:
         return False
     return bool(_REFUSING & set(code.co_names))
 
@@ -443,6 +450,24 @@ def test_the_condition_builders_never_refuse() -> None:
         code = getattr(_support, name).__code__
         assert "Refusal" in code.co_names, name
         assert not (_REFUSING - {"Refusal"}) & set(code.co_names), name
+
+
+def test_the_renaming_wrappers_only_reraise() -> None:
+    """Each wrapper re-raises the ``DataError`` it caught, renamed, and builds no refusal."""
+    from cleverly.exceptions import DataError
+    from cleverly.longitudinal import sequential
+
+    for name in _RENAMING_WRAPPERS:
+        wrapper = getattr(sequential, name)
+        code = wrapper.__wrapped__.__code__
+        assert set(code.co_names) & _REFUSING == {"DataError", "from_refusal"}, name
+        with wrapper("the model"):
+            pass
+        inner = DataError("inner condition")
+        with pytest.raises(DataError) as raised, wrapper("the model"):
+            raise inner
+        assert raised.value.__cause__ is inner, name
+        assert "the model" in str(raised.value), name
 
 
 class _Tuner(GradientBoostingRegressor):
@@ -552,6 +577,7 @@ def _called(run: Callable[[], Any]) -> set[types.CodeType]:
 _SAME_GUARD: dict[str, str] = {
     "LongitudinalData.window_covariates": "LongitudinalData.history_width",
     "LongitudinalData.covariate_history": "LongitudinalData.history_width",
+    "LongitudinalData.history_rows": "LongitudinalData.history_width",
 }
 
 

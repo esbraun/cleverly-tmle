@@ -189,10 +189,26 @@ A cluster is a group of rows that are not independent of each other, such as pat
 declared when you describe the data ([data and study design](data-design.md)). With clusters, the
 independent unit is the cluster, not the row. A cluster counts when at least one of its rows has a
 nonzero weight. Below 40 such clusters, the interval uses a t distribution with the cluster count
-minus 2 degrees of freedom, and the summary prints a `df` column.
+minus 2 degrees of freedom, and the summary prints a `df` column. When the clusters differ in
+size or weight, these rules read the effective number of clusters instead, a smaller count when a
+few clusters hold most of the weight or most of one treatment group, and the summary prints both
+counts ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
+
+A fit with 40 or more clusters of unequal size or weight can therefore read an effective count
+below 40. It then takes the t distribution, and its estimates are labelled `experimental` rather
+than `supported` until a study registers that design: the validated rows were measured at 40 or
+more equal clusters on the normal reference, and no row yet covers a t reference at that many
+clusters. The summary says that no registered study covers the configuration. The rows are added
+when the few-cluster studies are regenerated on the effective count. Each clustered row also
+covers only fits with at least as many clusters, and clusters no more unequal, than its own study
+drew; many were measured at 200 or 800 clusters, and a fit with fewer reads `experimental`
+([unequal cluster sizes](../technical-reference/inference.md#unequal-cluster-sizes)).
 
 Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
-clusters the fit reports no interval. A floor under 40 holds only for an estimate that a
+effective clusters the fit reports no interval. The note under the table then gives the estimate's
+effective count, such as 2.32 effective clusters among 3.
+
+A floor under 40 holds only for an estimate that a
 simulation study measured at few clusters for that kind of fit. For example, the average treatment
 effect of an in-sample TMLE fit holds from 9 clusters, the mean outcome under each treatment (the
 arm means) and the effect on the treated from 15, and a mean under a rule the fit learned from 40.
@@ -210,6 +226,18 @@ diagnostics ([few clusters](../technical-reference/inference.md#few-clusters)).
 
 [Flexible models and shared teams](../examples/cross-fitting.ipynb) compares the interval with
 patients and with navigator teams as the units.
+
+### Treatment groups with few effective rows
+
+When the model of who receives each treatment (the propensity model) puts a treatment group's weight on a few rows, a TMLE interval for that
+group's mean, or for an effect that reads it, is widened for the leverage of those rows and read
+from a t distribution. Below a floor of effective rows the estimate is labelled `experimental`
+(`sparse_arm_plugin`), and the note under the table says so. The widening and its floors are
+provisional: they were chosen on development simulations, and no registered study has validated
+them yet, so read an interval close to the floor with care. With few clusters the widening is
+conservative: the registered studies measured such intervals about 10% to 30% wider than needed.
+[Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
+factor, the floors and what the development runs measured.
 
 ### Bands that cover several estimates at once
 

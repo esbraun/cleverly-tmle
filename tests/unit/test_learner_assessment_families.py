@@ -21,6 +21,7 @@ from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._reruns_pending import pending_limits
 from cleverly.validation import _learner_families as families
 from cleverly.validation._learner_assessment import learner_assessment
+from tests.conftest import uncorrected_variance
 
 pytestmark = pytest.mark.filterwarnings("ignore::FutureWarning")
 
@@ -148,7 +149,7 @@ def test_t1_point_history_joins_the_defaults_and_names_its_remainder() -> None:
     report = learner_assessment(fit, plan_only=True)
     assert "history" in [check.name for check in report.checks]
     ran = learner_assessment(fit, checks=("history",))["history"]
-    assert ran.status == "ran" and ran.flagged in (True, False)
+    assert ran.status == "ran" and ran.flagged in (True, None)
     assert families.POINT_HISTORY_REMAINDER in ran.reading
     for word in ("pass", "adequate", "valid"):
         assert word not in ran.reading.lower()
@@ -660,7 +661,7 @@ def test_t5_pseudo_slopes_read_the_stored_target_and_join_the_family(mediation_f
     # inverse-weight members, in one family.
     assert "pseudo v[" in check.reading and "18 tested model(s)" in check.reading
     assert check.values["family_size"] == 18.0
-    assert check.flagged in (True, False)
+    assert check.flagged in (True, None)
 
 
 def test_r_d12_in_sample_mediation_omits_history_and_tested_pseudo_slopes() -> None:
@@ -949,12 +950,16 @@ def test_cl_storage_keeps_every_decision_row_out_of_fold(cl_fit: Any) -> None:
     """3.6: one row per decision visit, its coded treatment, its outer fold and ``TX``."""
     rows = cl_fit.record.treatment_rows
     assert rows.p1.shape == rows.treatment.shape == rows.unit.shape == rows.visit.shape
-    assert rows.window.shape == (rows.p1.size, 6)
+    assert rows.window.shape == (rows.p1.size, 7)
     assert np.all((rows.p1 > 0.0) & (rows.p1 < 1.0))
-    # The window's previous-treatment column is zero at the first visit, and the visit-index
-    # column is the row's visit.
+    # The window's previous-treatment column holds the midpoint filler at the first visit, the
+    # visit-index column is the row's visit, and the last column is the first-visit indicator
+    # (X171-F7).
+    from cleverly.survival._longitudinal_nuisance import NO_PREVIOUS
+
     np.testing.assert_array_equal(rows.window[:, 4], rows.visit)
-    assert np.all(rows.window[rows.visit == 0, 3] == 0.0)
+    assert np.all(rows.window[rows.visit == 0, 3] == NO_PREVIOUS)
+    np.testing.assert_array_equal(rows.window[:, 6], (rows.visit == 0).astype(float))
     # Every unit decides at visit 0; a unit's rows come from one model, never its own fold's
     # training fit: two units in the same fold share the index, and the five folds all occur.
     assert np.unique(rows.unit[rows.visit == 0]).size == 200
@@ -1095,7 +1100,7 @@ def test_t1_blip_reads_every_node_in_one_family(blip_fit: Any) -> None:
     assert "node 1: " in by["calibration"].reading and "node 2: " in by["calibration"].reading
     assert by["history"].status == "ran"
     assert "node 1: treatment[t=1]" in by["history"].reading
-    assert by["history"].flagged in (True, False)
+    assert by["history"].flagged in (True, None)
     assert report.estimand == next(iter(blip_fit))
     # X132 Part B: each node fit's inverse-weight members join the slopes in one family.
     from cleverly.validation import inverse_weight_calibration
@@ -2067,8 +2072,9 @@ def test_t9_two_phase_ladder_feeds_the_reference_end_to_end(
     assert design is not None
     name = next(iter(fit.estimates))
     stored = np.asarray(fit[name].influence_curve, dtype=float)
-    se = float(fit[name].plugin_std_error)
-    # The stored curve is on the inference scale: the plug-in SE is its sample SD over sqrt(n).
+    se = math.sqrt(uncorrected_variance(fit[name]))
+    # The stored curve is on the inference scale: the plug-in SE, before the arm leverage
+    # multiplier, is its sample SD over sqrt(n).
     assert se == pytest.approx(np.std(stored, ddof=1) / math.sqrt(stored.size), rel=1e-12)
     calls = _recording_references(monkeypatch)
     check = learner_assessment(fit, estimand=name, checks=("subsample",), random_state=0).checks[0]

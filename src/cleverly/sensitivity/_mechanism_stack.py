@@ -61,6 +61,7 @@ not qualify.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -70,7 +71,13 @@ from .._refusal import RefusalReason
 from .._typing import BoolArray, FloatArray
 from ..estimators._mechanism_fit import MechanismFit
 from ..learners.screeners import ScreenMask
-from ._second_order import PluginStack, StackFold, representer_derivatives
+from ._second_order import (
+    GramSum,
+    PluginStack,
+    StackFold,
+    representer_derivatives,
+    rows_per_block,
+)
 
 __all__ = [
     "CONDITION_LIMIT",
@@ -107,6 +114,11 @@ CORRECTION_STABILITY = 0.25
 
 #: Relative eigenvalue cutoff below which a direction counts as outside the design's range.
 _RANK_CUTOFF = 1e-12
+
+#: The largest fold condition number at which a full-rank fold inverts its information by a
+#: Cholesky factor.  Above it, or at deficient rank, :func:`_pseudo_inverse` decides the fold's
+#: condition, rank and inverse, so every decision near :data:`CONDITION_LIMIT` is its own.
+ROUTE_LIMIT = 1e8
 
 _STEM = (
     "the plug-in nu^2 has a standard error only through the score of the fit's own treatment "
@@ -353,13 +365,78 @@ def _learner_refusal(fit: MechanismFit) -> MechanismRefusal | None:
     return None
 
 
+class FoldDesign:
+    """One fold's design, built per block of rows: ``design[rows]`` is ``_design`` of those rows.
+
+    No ``(n, d)`` design is held.  ``np.asarray(design)``, and any tuple index such as
+    ``design[:, [j]]``, builds the whole design; the package never does.
+
+    Parameters
+    ----------
+    fit : MechanismFit
+        The fold's treatment model, whose pipeline steps and intercept build the design.
+    covariates : ndarray
+        ``(n, p)`` covariates of every row.
+    """
+
+    def __init__(self, fit: MechanismFit, covariates: FloatArray) -> None:
+        self.fit = fit
+        self.covariates = covariates
+        self.shape = (covariates.shape[0], covariates.shape[1] + (1 if fit.fit_intercept else 0))
+        self.ndim = 2
+
+    def __getitem__(self, rows: Any) -> FloatArray:
+        if isinstance(rows, tuple):
+            return np.asarray(np.asarray(self)[rows], dtype=float)
+        return _design(self.fit, self.covariates[rows])
+
+    def __array__(self, dtype: Any = None, copy: Any = None) -> FloatArray:
+        # Every call builds a new array, so ``copy`` needs no action: True is met, and None or
+        # False allow a new array.
+        out = _design(self.fit, self.covariates)
+        return out if dtype is None else out.astype(dtype, copy=False)
+
+    def __len__(self) -> int:
+        return int(self.shape[0])
+
+
+def _index(rows: Any) -> Any:
+    """Row indices of an index array or a boolean mask."""
+    rows = np.asarray(rows)
+    return np.flatnonzero(rows) if rows.dtype == bool else rows
+
+
+def _row_blocks(design: Any, rows: Any, block: int) -> Iterator[tuple[FloatArray, Any]]:
+    """``(design rows, their indices)`` over ``rows`` in blocks.
+
+    Increasing indices (every fold's training and test rows) are read as contiguous slices of the
+    design, then selected, which is cheaper than gathering rows of column-major covariates.  Any
+    other index (repeats, any order) is gathered as given, so a sum keeps the caller's order.
+    """
+    rows = np.asarray(rows)
+    if rows.size and np.all(np.diff(rows) > 0):
+        n = int(rows[-1]) + 1
+        mask = np.zeros(n, dtype=bool)
+        mask[rows] = True
+        for lo in range(0, n, block):
+            hi = min(lo + block, n)
+            on = mask[lo:hi]
+            if on.any():
+                x = np.asarray(design[lo:hi], dtype=float)
+                yield (x if on.all() else x[on]), lo + np.flatnonzero(on)
+        return
+    for lo in range(0, rows.size, block):
+        chosen = rows[lo : lo + block]
+        yield np.asarray(design[chosen], dtype=float), chosen
+
+
 @dataclass(frozen=True)
 class LogisticStack:
     """One fold's logistic mechanism in reference form.
 
     Parameters
     ----------
-    design : ndarray
+    design : FoldDesign or ndarray
         ``(n, d)`` design of every row: the pipeline transform of the covariates, with the
         intercept column first when the model fits one.
     theta : ndarray
@@ -370,7 +447,7 @@ class LogisticStack:
         ``(n, K)`` mechanism the coefficients give at every row.
     """
 
-    design: FloatArray
+    design: Any
     theta: FloatArray
     penalty: FloatArray
     probabilities: FloatArray
@@ -383,31 +460,19 @@ class LogisticStack:
     def dimension(self) -> int:
         return int(self.theta.size)
 
-    def score(self, treatment_index: Any, rows: Any, weights: FloatArray) -> FloatArray:
-        """``(len(rows), p)`` weighted unpenalized score rows ``w x (e_A - g)_{-r}``."""
-        g = self.probabilities[rows]
-        indicator = np.zeros_like(g)
-        indicator[np.arange(g.shape[0]), np.asarray(treatment_index)[rows]] = 1.0
-        residual = (indicator - g)[:, 1:]
-        x = self.design[rows]
-        rows_score = residual[:, :, None] * x[:, None, :]
-        return np.asarray(weights[rows][:, None] * rows_score.reshape(g.shape[0], -1), dtype=float)
-
     def information(self, rows: Any, weights: FloatArray) -> FloatArray:
-        """``H + P / C`` over ``rows``."""
-        g = self.probabilities[rows][:, 1:]
-        x = self.design[rows]
-        w = weights[rows]
-        k = g.shape[1]
-        d = x.shape[1]
-        out = np.zeros((k, d, k, d))
-        for m in range(k):
-            for q in range(m, k):
-                factor = g[:, m] * ((1.0 if m == q else 0.0) - g[:, q])
-                block = (x * (w * factor)[:, None]).T @ x
-                out[m, :, q, :] = block
-                out[q, :, m, :] = block.T
-        return np.asarray(out.reshape(k * d, k * d) + self.penalty, dtype=float)
+        """``H + P / C`` over ``rows``, summed in blocks of rows.
+
+        This is the only code that forms a fold's information: :func:`_stacks` checks the
+        fold with it, and the engine reuses it.
+        """
+        rows = _index(rows)
+        k_1 = self.n_classes - 1
+        total = GramSum(k_1, self.design.shape[1])
+        weights = np.asarray(weights, dtype=float)
+        for x, chosen in _row_blocks(self.design, rows, rows_per_block(self.dimension)):
+            total.add(x, self.probabilities[chosen][:, 1:], weights[chosen])
+        return np.asarray(total.full() + self.penalty, dtype=float)
 
 
 def _reference_form(fit: MechanismFit, n_arms: int) -> FloatArray:
@@ -471,13 +536,60 @@ def _pseudo_inverse(matrix: FloatArray, rank: int) -> tuple[FloatArray, float, i
     return np.asarray(inverse, dtype=float), float(kept[0] / kept[-1]), above
 
 
+class CholeskyInverse:
+    """``M = C^{-T} C^{-1}`` as an operator, from ``C^{-1}`` of the Cholesky factor ``C``.
+
+    Parameters
+    ----------
+    root : ndarray
+        ``(r, r)`` ``C^{-1}``.
+    """
+
+    def __init__(self, root: FloatArray) -> None:
+        self.root = root
+
+    def __matmul__(self, vector: Any) -> FloatArray:
+        return np.asarray(self.root.T @ (self.root @ vector), dtype=float)
+
+    def diagonal(self) -> FloatArray:
+        """The diagonal of ``M``."""
+        return np.asarray((self.root * self.root).sum(axis=0), dtype=float)
+
+
 @dataclass(frozen=True)
 class _FoldStack:
+    """One fold that passed checks 8 to 11.
+
+    Parameters
+    ----------
+    stack : LogisticStack
+        The fold's mechanism in reference form.
+    train, test : ndarray
+        The fold's training and evaluation rows.
+    inverse : CholeskyInverse or ndarray
+        ``J_k^{-1}``: the Cholesky operator, or ``_pseudo_inverse``'s matrix.
+    null : ndarray or None, default None
+        ``(r, r - rank)`` null directions of ``J_k`` on the pseudo-inverse route.
+    information : ndarray or None, default None
+        ``J_k`` as the checks formed it.
+    root : ndarray or None, default None
+        ``C^{-1}`` of the Cholesky route; ``None`` on the pseudo-inverse route.
+    checked_stack : LogisticStack or None, default None
+        The stack ``information`` belongs to.  The engine reuses ``information`` and ``root``
+        only while ``stack`` is this object.
+    checked_train : ndarray or None, default None
+        The training rows ``information`` was summed over, under the same rule.
+    """
+
     stack: LogisticStack
     train: Any
     test: Any
-    inverse: FloatArray
+    inverse: Any
     null: FloatArray | None = None
+    information: FloatArray | None = None
+    root: FloatArray | None = None
+    checked_stack: LogisticStack | None = None
+    checked_train: Any = None
 
 
 def _fold_rows(folds: Any, n: int) -> list[tuple[Any, Any]]:
@@ -485,6 +597,59 @@ def _fold_rows(folds: Any, n: int) -> list[tuple[Any, Any]]:
         everything = np.arange(n)
         return [(everything, everything)]
     return list(folds)
+
+
+def _probabilities_and_score(
+    design: FoldDesign,
+    theta: FloatArray,
+    treatment_index: Any,
+    train: Any,
+    weights: FloatArray,
+    k: int,
+) -> tuple[FloatArray, FloatArray]:
+    """One pass over every row: the ``(n, K)`` probabilities and the training-row score sum."""
+    n = design.shape[0]
+    probabilities = np.empty((n, k))
+    on_train = np.zeros(n, dtype=bool)
+    on_train[train] = True
+    score = np.zeros((k - 1) * design.shape[1])
+    block = rows_per_block(score.size)
+    for lo in range(0, n, block):
+        rows = slice(lo, min(lo + block, n))
+        x = design[rows]
+        g = _softmax_reference(x, theta)
+        probabilities[rows] = g
+        on = on_train[rows]
+        if on.any():
+            g_train = g[on]
+            indicator = np.zeros_like(g_train)
+            indicator[np.arange(g_train.shape[0]), treatment_index[rows][on]] = 1.0
+            residual = (weights[rows][on][:, None] * (indicator - g_train))[:, 1:]
+            score += (residual.T @ x[on]).reshape(-1)
+    return probabilities, score
+
+
+def _design_rank(
+    design: FoldDesign, train: Any, weights: FloatArray, *, block: int | None = None
+) -> int:
+    """The rank of ``sqrt(w) X`` over the training rows, by a row-blocked Householder QR.
+
+    The tolerance is ``numpy.linalg.matrix_rank``'s on the stacked rows,
+    ``s_max max(n_train, d) eps``, applied to the singular values of the final ``R``.
+    """
+    train = np.asarray(train)
+    d = design.shape[1]
+    triangle = np.zeros((0, d))
+    block = max(rows_per_block(d), 2 * d) if block is None else int(block)
+    for lo in range(0, train.size, block):
+        rows = train[lo : lo + block]
+        stacked = np.vstack([triangle, design[rows] * np.sqrt(weights[rows])[:, None]])
+        triangle = np.linalg.qr(stacked, mode="r")
+    values = np.linalg.svd(triangle, compute_uv=False)
+    if values.size == 0:
+        return 0
+    tolerance = values.max() * max(train.size, d) * np.finfo(float).eps
+    return int((values > tolerance).sum())
 
 
 def _stacks(
@@ -505,6 +670,8 @@ def _stacks(
             "mismatch",
             f"the fit records {len(fits)} treatment models for {len(rows)} folds",
         )
+    covariates = np.asarray(data.covariates, dtype=float)
+    penalties: dict[tuple[Any, ...], FloatArray] = {}
     out: list[_FoldStack] = []
     for fold, (fit, (train, test)) in enumerate(zip(fits, rows, strict=True)):
         classes = None if fit.classes is None else tuple(float(c) for c in fit.classes)
@@ -516,23 +683,48 @@ def _stacks(
                 f"the training rows of fold {fold} hold no unit of arm {missing:g}, so the "
                 f"LogisticRegression of that fold is not the {k}-arm model",
             )
-        design = _design(fit, data.covariates)
+        design = FoldDesign(fit, covariates)
         theta = _reference_form(fit, k)
+        d = design.shape[1]
+        # One read-only penalty matrix for every fold with the same penalty.
+        key = (_resolved_penalty(fit), float(fit.C), bool(fit.fit_intercept), d)
+        if key not in penalties:
+            penalties[key] = np.asarray(_penalty_matrix(fit, k, d), dtype=float)
+            penalties[key].setflags(write=False)
+        penalty = penalties[key]
+        probabilities, score = _probabilities_and_score(
+            design, theta, treatment_index, np.asarray(train), weights, k
+        )
         stack = LogisticStack(
-            design=design,
-            theta=theta,
-            penalty=_penalty_matrix(fit, k, design.shape[1]),
-            probabilities=_softmax_reference(design, theta),
+            design=design, theta=theta, penalty=penalty, probabilities=probabilities
         )
         information = stack.information(train, weights)
-        design_rank = int(np.linalg.matrix_rank(design[train] * np.sqrt(weights[train])[:, None]))
-        expected = stack.dimension if _resolved_penalty(fit) == "l2" else (k - 1) * design_rank
-        inverse, condition, above = _pseudo_inverse(information, expected)
-        residual = stack.score(treatment_index, train, weights).sum(axis=0) - (
-            stack.penalty @ theta.reshape(-1)
-        )
+        r = stack.dimension
+        # Under an L2 penalty every direction is identified, so the rank is not read.
+        l2 = _resolved_penalty(fit) == "l2"
+        expected = r if l2 else (k - 1) * _design_rank(design, np.asarray(train), weights)
+        symmetric = (information + information.T) / 2.0
+        values = np.linalg.eigvalsh(symmetric)
+        condition = float(values[-1] / values[0]) if values[0] > 0.0 else float("inf")
+        root = None
+        if expected == r and condition <= ROUTE_LIMIT:
+            try:
+                root = np.linalg.solve(np.linalg.cholesky(symmetric), np.eye(r))
+            except np.linalg.LinAlgError:
+                root = None
+        if root is not None:
+            # At condition <= ROUTE_LIMIT every eigenvalue is above _RANK_CUTOFF times the
+            # largest, so ``above`` is r here; it is counted as _pseudo_inverse counts it.
+            above = int(np.sum(values > _RANK_CUTOFF * max(float(values[-1]), 0.0)))
+            inverse: Any = CholeskyInverse(root)
+            diagonal = inverse.diagonal()
+        else:
+            # Main's eigen route near the limits: every decision there is _pseudo_inverse's.
+            inverse, condition, above = _pseudo_inverse(information, expected)
+            diagonal = np.diag(inverse)
+        residual = score - penalty @ theta.reshape(-1)
         step = inverse @ residual
-        scale = np.sqrt(np.clip(np.diag(inverse), 0.0, None))
+        scale = np.sqrt(np.clip(diagonal, 0.0, None))
         visible = scale > 0.0
         largest = float(np.max(np.abs(step[visible]) / scale[visible])) if visible.any() else 0.0
         if not np.isfinite(largest) or largest > ROOT_TOLERANCE:
@@ -563,9 +755,21 @@ def _stacks(
                 "the stored treatment mechanism does not equal the LogisticRegression's own "
                 "predictions",
             )
-        vectors = np.linalg.eigh((information + information.T) / 2.0)[1]
-        null = vectors[:, : stack.dimension - expected]
-        out.append(_FoldStack(stack=stack, train=train, test=test, inverse=inverse, null=null))
+        # The null directions are main's: the bottom eigenvectors of the same matrix.
+        null = np.linalg.eigh(symmetric)[1][:, : r - expected] if expected < r else np.zeros((r, 0))
+        out.append(
+            _FoldStack(
+                stack=stack,
+                train=train,
+                test=test,
+                inverse=inverse,
+                null=null,
+                information=information,
+                root=root,
+                checked_stack=stack,
+                checked_train=train,
+            )
+        )
     return out
 
 
@@ -655,21 +859,19 @@ def truncation_refusal(
     edges = [np.log(b / (1.0 - b)) for b in (lower, upper) if 0.0 < b < 1.0]
     if not edges:
         return None
-    variance = engine.root_variance()
+    # x_i' V_kk x_i of each test row under its own fold: the variance of its linear predictors.
+    omega, _ = engine.test_forms()
     k = engine.k
     checked = [1] if k == 2 else list(columns)
     closest = np.inf
     for f, fold in enumerate(engine.folds):
-        block = variance[engine.layout.theta(f), engine.layout.theta(f)].reshape(
-            k - 1, engine.d, k - 1, engine.d
-        )
-        g = _softmax_reference(fold.design, np.asarray(fold.theta))[fold.test]
-        x = fold.design[fold.test]
+        test = np.flatnonzero(np.asarray(fold.test, dtype=bool))
+        g = engine.fold_probabilities(f, test)
+        variance = omega[test][:, 1:, 1:]
         for c in checked:
             coefficient = (np.eye(k)[c][None, 1:] - g[:, 1:]) / (1.0 - g[:, [c]])
-            gradient = coefficient[:, :, None] * x[:, None, :]
             se = np.sqrt(
-                np.clip(np.einsum("imj,mjlo,ilo->i", gradient, block, gradient), 0.0, None)
+                np.clip(np.einsum("im,iml,il->i", coefficient, variance, coefficient), 0.0, None)
             )
             logit = np.log(g[:, c] / (1.0 - g[:, c]))
             for edge in edges:
@@ -739,7 +941,7 @@ def plugin_mechanism_term(
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         engine = _engine(result, parameter, arms, (), known=truncation.values)
-        return _corrected(np.zeros(data.n), engine)
+        return _corrected(_TermRows.zero(data.n), engine)
     fits: tuple[MechanismFit, ...] | None = nuisance.treatment_fits
     if not fits:
         return _refusal(
@@ -775,32 +977,120 @@ def plugin_mechanism_term(
         )
     moved: BoolArray = np.asarray(truncation.clipped, dtype=bool)
     b = np.where(moved, 0.0, d_alpha)
-    n = data.n
     weights = np.asarray(data.weights, dtype=float)
     treatment_index = np.searchsorted(np.asarray(arms), np.asarray(data.treatment, dtype=float))
-    term = np.zeros(n)
+    directions: list[FloatArray] = []
+    shift = 0.0
     for fold in folds:
         stack = fold.stack
-        g = stack.probabilities
-        # dalpha/dtheta_m = x * g_m (b_m - sum_c b_c g_c), with the reference column dropped.
-        inner = (b * g).sum(axis=1)
-        t = g[:, 1:] * (b[:, 1:] - inner[:, None])
-        test = fold.test
-        coefficient = (weights[test] * 2.0 * alpha[test])[:, None] * t[test]
-        gradient = (coefficient[:, :, None] * stack.design[test][:, None, :]).sum(axis=0) / n
-        direction = fold.inverse @ gradient.reshape(-1)
-        rows = stack.score(treatment_index, fold.train, weights)
-        term[fold.train] += n * rows @ direction
-        fold_shift = float(direction @ (stack.penalty @ stack.theta.reshape(-1)))
-        term -= weights * fold_shift
+        gradient = _representer_gradient(stack, fold.test, b, alpha, weights)
+        direction = np.asarray(fold.inverse @ gradient.reshape(-1), dtype=float)
+        directions.append(direction)
+        shift += float(direction @ (stack.penalty @ stack.theta.reshape(-1)))
     engine = _engine(result, parameter, arms, folds)
+    term = _TermRows(
+        [(fold.stack, fold.train) for fold in folds],
+        directions,
+        weights,
+        treatment_index,
+        shift,
+    )
+    # The engine's pass 2 forms the term's training-row part.  Each fold's J_k and factor then
+    # live only until the engine's dense step for that fold.
+    engine.term_directions = directions
+    term.engine = engine
+    del folds
     columns = tuple(
         arms.index(level) for level in (parameter.arm, parameter.versus) if level is not None
     )
     refusal = truncation_refusal(truncation.clipped, columns, bounds, engine)
     if refusal is not None:
-        return MechanismTerm(term, refusal=refusal)
+        return MechanismTerm(term.values(), refusal=refusal)
     return _corrected(term, engine)
+
+
+def _representer_gradient(
+    stack: LogisticStack,
+    test: Any,
+    b: FloatArray,
+    alpha: FloatArray,
+    weights: FloatArray,
+    *,
+    block: int | None = None,
+) -> FloatArray:
+    r"""``D_k = n^{-1} \sum_{j \in test} w_j \partial_\theta \alpha_j^2``, ``(K - 1, d)``.
+
+    The rows are summed in order, block by block, so the sum is the one a single pass over
+    every test row gives, bit for bit.
+    """
+    test = _index(test)
+    n = weights.shape[0]
+    block = rows_per_block(stack.dimension) if block is None else int(block)
+    total = None
+    for lo in range(0, test.size, block):
+        rows = test[lo : lo + block]
+        g = stack.probabilities[rows]
+        # dalpha/dtheta_m = x * g_m (b_m - sum_c b_c g_c), with the reference column dropped.
+        inner = (b[rows] * g).sum(axis=1)
+        t = g[:, 1:] * (b[rows][:, 1:] - inner[:, None])
+        coefficient = (weights[rows] * 2.0 * alpha[rows])[:, None] * t
+        product = coefficient[:, :, None] * stack.design[rows][:, None, :]
+        # Carry the running sum as the first row: numpy adds the rows of axis 0 in order.
+        if total is not None:
+            product = np.concatenate([total[None], product])
+        total = product.sum(axis=0)
+    return np.asarray((np.zeros_like(stack.theta) if total is None else total) / n, dtype=float)
+
+
+class _TermRows:
+    r"""The mechanism term :math:`n \sum_k D_k J_k^{+} u_{k,i}`, by row.
+
+    The training-row part :math:`n \sum_k u_{k,i}^\top J_k^{+} D_k` comes from the engine's
+    pass 2 once :meth:`PluginStack.bias` has run, and from a pass of its own otherwise.  The
+    penalty part is the row allocation of :math:`D_k^\top J_k^{+} P\theta_k`.
+    """
+
+    def __init__(
+        self,
+        folds: list[tuple[LogisticStack, Any]],
+        directions: list[FloatArray],
+        weights: FloatArray,
+        treatment_index: Any,
+        shift: float,
+    ) -> None:
+        self.folds = folds
+        self.directions = directions
+        self.weights = weights
+        self.treatment_index = treatment_index
+        self.shift = shift
+        self.engine: PluginStack | None = None
+
+    @classmethod
+    def zero(cls, n: int) -> _TermRows:
+        """The term of a declared known mechanism: zero."""
+        return cls([], [], np.ones(n), np.zeros(n, dtype=int), 0.0)
+
+    def values(self) -> FloatArray:
+        """The ``(n,)`` term."""
+        n = self.weights.shape[0]
+        rows = getattr(self.engine, "term_rows", None)
+        training = self._own_pass() if rows is None else n * rows
+        return np.asarray(training - self.weights * self.shift, dtype=float)
+
+    def _own_pass(self) -> FloatArray:
+        n = self.weights.shape[0]
+        term = np.zeros(n)
+        for (stack, train), direction in zip(self.folds, self.directions, strict=True):
+            for x, rows in _row_blocks(
+                stack.design, _index(train), rows_per_block(stack.dimension)
+            ):
+                g = stack.probabilities[rows]
+                indicator = np.zeros_like(g)
+                indicator[np.arange(rows.size), self.treatment_index[rows]] = 1.0
+                c = self.weights[rows][:, None] * (indicator - g)[:, 1:]
+                along = x @ direction.reshape(c.shape[1], -1).T
+                term[rows] += n * np.einsum("bm,bm->b", c, along)
+        return term
 
 
 def _engine(
@@ -815,13 +1105,33 @@ def _engine(
     data = result.data
     n = data.n
     column = {level: j for j, level in enumerate(arms)}
+    weights = np.asarray(data.weights, dtype=float)
 
     def mask(rows: Any) -> BoolArray:
         out = np.zeros(n, dtype=bool)
         out[np.asarray(rows)] = True
         return out
 
+    information = []
+    for fold in folds:
+        # Reuse J_k only for the fold _stacks built: the same LogisticStack (theta, the
+        # probabilities, the design, the penalty) and the same training rows.  A fold edited
+        # after _stacks returned forms its J_k again, through the same method.
+        checked = (
+            isinstance(fold, _FoldStack)
+            and fold.information is not None
+            and fold.stack is fold.checked_stack
+            and fold.train is fold.checked_train
+        )
+        # The engine reads g from ``stack.probabilities``, not from softmax(design, theta):
+        # a LogisticStack carries the probabilities of its own theta, so an edit of theta
+        # must replace them too, as the theta-edit control of the limits tests does.
+        if checked:
+            information.append((fold.information, fold.root))
+        else:
+            information.append((fold.stack.information(fold.train, weights), None))
     conditioning = parameter.conditions_on
+    r = folds[0].stack.dimension if len(folds) else 1
     return PluginStack(
         [
             StackFold(
@@ -836,15 +1146,19 @@ def _engine(
         ],
         np.searchsorted(np.asarray(arms), np.asarray(data.treatment, dtype=float)),
         len(arms),
-        np.asarray(data.weights, dtype=float),
+        weights,
         parameter.group,
         column[parameter.arm],
         None if parameter.versus is None else column[parameter.versus],
         None if conditioning is None else column[conditioning],
         known=known,
         cluster=data.cluster,
+        block=rows_per_block(r),
+        probabilities=[fold.stack.probabilities for fold in folds] if len(folds) else None,
+        information=information,
     )
 
 
-def _corrected(term: FloatArray, engine: PluginStack) -> MechanismTerm:
-    return MechanismTerm(term, correction=engine.bias().point)
+def _corrected(term: _TermRows, engine: PluginStack) -> MechanismTerm:
+    correction = engine.bias().point
+    return MechanismTerm(term.values(), correction=correction)

@@ -201,9 +201,9 @@ POST_FLIP = {
 #: made; :func:`regenerated_findings` holds each entry to its committed manifest.
 REGENERATED = {
     "dose-response": (
-        "58538bfa7ce7a5395afa2137aa447db1b707e81e",
-        "Fix-9: regenerated in full on the refined conditional density, whose bin edges and "
-        "log-linear read move every fit",
+        "d04af48c35f5f27587d864a1c52791e950df2aec",
+        "X158-F6: regenerated in full on the weighted fluctuation, the initial-Q residual "
+        "standard error and the vanishing score-weight cap, which move every fit",
     ),
     "longitudinal-mtp": (
         "58538bfa7ce7a5395afa2137aa447db1b707e81e",
@@ -211,20 +211,54 @@ REGENERATED = {
         "continuous-dose and classifier-route fits",
     ),
     "canonical-stratified-incremental-msm": (
-        "bdd6024ebc9b917bb77bd923e47668befbe294fb",
-        "X158-F2: regenerated in full at bdd6024 on the integral dose-MSM targeting, with the "
-        "logit dose and n = 8,000 cells (earlier: Fix-9 at 9bb2e74)",
+        "dd485959139d3e001104aa11ccadea9274032db8",
+        "X158-F6: regenerated in full at dd48595 with the continuous dose MSM's influence curve "
+        "on the initial-Q residual (earlier: X158-F2 at bdd6024, Fix-9 at 9bb2e74)",
     ),
     "adaptive-iptw": (
-        "e4138ae57ff5d91470495a4c131c71896ea6664b",
-        "Fix-7 part E: regenerated in full at the family-wise sizes R_BIAS 1,200, R_LADDER "
-        "1,400 and R_CAL 4,400, which add draws to every stream, from a clean checkout of "
-        "e4138ae; the results were committed at 7d33cb3",
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the pairing-SE harness fix daf64b2",
     ),
     "stochastic-categorical-ltmle": (
         "d54dd2e193d4fcffede2be326b8ef5b64fc3fb07",
         "Fix-7 part A: regenerated in full with the power cell re-declared at n = 10,000 on "
         "fresh seeds, from a clean checkout of d54dd2e; the results were committed at 218292b",
+    ),
+    "canonical-multi-arm-tmle": (
+        "48b65a74d3d1ff1fed1462f187cd9fccb1260963",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the joint-control harness fix 48b65a7",
+    ),
+    "canonical-stratified-tmle": (
+        "ded3efe56d2e78cc7a573c4c71e5e5b6b56a8e1d",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the necessity-control harness fix ded3efe",
+    ),
+    "clustered-cross-fitted-ltmle": (
+        "130aedd9c3362a7ba301019d29a818b250a8c37a",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, from the runner's results commit 130aedd, whose code is the run commit 9029c60",
+    ),
+    "composite-missing-drtmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "ctmle-oat-per-arm": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "default-simultaneous-bands": (
+        "48b65a74d3d1ff1fed1462f187cd9fccb1260963",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the joint-control harness fix 48b65a7",
+    ),
+    "mar-attributable-tmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "multi-arm-mar-drtmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+    ),
+    "stacked-mar-arm-indexed-cvtmle": (
+        "daf64b25564789555bce9b1fef1b4aead84dd2be",
+        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
     ),
 }
 #: Each :data:`REGENERATED` study whose run used the plain driver form, and why its record

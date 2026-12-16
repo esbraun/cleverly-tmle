@@ -277,15 +277,16 @@ describes. `times=` cannot coarsen a grid. To model fewer decisions, aggregate t
 coarser decision times before you read it.
 
 Long panels, many regimens and parallel workers also need memory. Before it fits any model,
-`LTMLE`, `SDR`, `IPSI` or the drift-corrected survival fit `SurvivalDRTMLE` estimates how much
+`LTMLE`, `SDR`, `IPSI`, the drift-corrected survival fit `SurvivalDRTMLE` or the collaborative
+survival fit `SurvivalCTMLE` estimates how much
 memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
 
-The estimate counts the arrays the package holds with simple regression learners, and the default
-learners' own memory when they model a continuous treatment, the usual case when you pass no
-learner. A fit with other heavy learners can still pass the check and run out of memory. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
+The estimate counts the arrays the package holds with simple regression learners. When the
+default learners, or the package's `GLM`, model a continuous treatment, it also counts their own
+memory. Passing no learner is the usual case. A fit with other heavy learners can still pass the check and run out of memory. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
 
 ## Repeated outcomes
 
@@ -398,13 +399,14 @@ for variance in ("influence_curve", "jackknife"):
 The default standard error gives an interval from 0.165 to 0.504 for the difference between
 treating at both time points and at neither, and it reads `supported`. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
-with the cluster count minus 2 degrees of freedom, which widens it. Below 3 clusters the fit
+with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
+weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 clusters the fit
 reports no interval.
 
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
-at every count from 4 clusters, so it reads `supported` here. They measured the mean under each of
-the two plans, which `RegimeMean` reports, from 9 clusters. With a flexible learner (anything but a
+at every count from 4 clusters, and from 5 every count passed, so it reads `supported` here. They measured the mean under each of
+the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
 other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
 because no study measured it with fewer. [Few
@@ -531,8 +533,8 @@ for everyone still in the study, with a declared chance of 1.
 The fit checks the chances against the data. It refuses a declared chance of zero for the treatment
 a person took, and a plan that needs a treatment whose declared chance is zero for people it covers.
 It also stops when the product of a person's declared chances over time points falls outside
-`g_bounds`, the limits it puts on each person's chance of following the plan; the lower end is 0.01
-by default. With many time points the product falls fast, so pass a lower end below the smallest
+`g_bounds`, the limits it puts on each person's chance of following the plan. By default the
+lower end is 0.01 up to about 3,700 people and shrinks slowly with more. With many time points the product falls fast, so pass a lower end below the smallest
 product, such as `g_bounds=(1e-8, 1.0)`. Beside weights that differ between people, also pass
 `mechanism_law=`, as [Known chances beside weights](data-design.md#known-chances-beside-weights)
 explains, and

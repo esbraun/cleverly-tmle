@@ -576,6 +576,23 @@ def read_planned_fits(plan: Any, text: str) -> None:
     expected = [plan.total_fits, plan.total_candidate_fits, plan.min_fits]
     expected += [value for row in plan.rows for value in (row.fits, row.candidate_fits)]
     expected += [value for _, fits, folds in plan.candidates for value in (fits, folds or 0)]
+    if plan.search_work:
+        rows = table_rows(text, vocabulary.PLANNED_SEARCH_TITLE)
+        shown = {cells[0]: cells[1] for cells in rows}
+        wanted: dict[str, tuple[int, int]] = {}
+        for work in plan.search_work:
+            search = work.name
+            wanted[vocabulary.PLANNED_SEARCH_PAIRS.format(search=search)] = (work.pairs,) * 2
+            wanted[vocabulary.PLANNED_SEARCH_SOLVES.format(search=search)] = work.solves
+            for name, low, high in work.mechanism_fits:
+                label = vocabulary.PLANNED_SEARCH_FITS.format(search=search, mechanism=name)
+                wanted[label] = (low, high)
+            learners |= {search} | {name for name, _, _ in work.mechanism_fits}
+        assert list(shown) == list(wanted), (shown, wanted)
+        for label, (low, high) in wanted.items():
+            text_range = vocabulary.PLANNED_RANGE.format(low=f"{low:,}", high=f"{high:,}")
+            assert shown[label] == (f"{low:,}" if low == high else text_range), (label, shown)
+            expected += [low, high]
     _check_accounted(text, learners, expected)
 
 

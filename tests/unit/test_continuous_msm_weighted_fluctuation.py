@@ -177,11 +177,15 @@ def weighted_reference(
     g_obs: np.ndarray,
     nodes: np.ndarray,
     mass: np.ndarray,
+    *,
+    residual: str = "initial",
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(beta, se)`` of the weighted fluctuation: covariate ``phi`` (``h = 1``), weights ``1/g``.
 
     The outer loop shrinks the targeted predictions to ``[1 - alpha, alpha]`` after each
-    solve and re-solves until the score on the rows is zero, as the library's does.
+    solve and re-solves until the score on the rows is zero, as the library's does.  The
+    curve's residual is at the (bounded) initial ``Q`` (X158-F6); ``residual="targeted"``
+    gives the ``Y - Q*`` curve the library used before, as a mutation.
     """
     n = y.size
     inside = ((a >= INTERVAL[0]) & (a <= INTERVAL[1])).astype(float)
@@ -199,8 +203,9 @@ def weighted_reference(
             break
     beta = gram_inverse @ (phi_nodes.T @ (mass * current_nodes.mean(0)))
     fitted = phi_nodes @ beta
+    at = shrink(q_obs) if residual == "initial" else current_obs
     curve = (
-        phi_obs * (inverse_g * (y - current_obs))[:, None]
+        phi_obs * (inverse_g * (y - at))[:, None]
         + (current_nodes - fitted[None, :]) @ (mass[:, None] * phi_nodes)
     ) @ gram_inverse.T
     return beta, curve.std(0, ddof=1) / np.sqrt(n)
@@ -229,6 +234,101 @@ def test_the_fit_is_the_weighted_fluctuation_of_an_independent_reimplementation(
     reported = [result[f"msm[{term}]"] for term in ("(intercept)", "a")]
     np.testing.assert_allclose([r.psi for r in reported], beta, rtol=0, atol=1e-8)
     np.testing.assert_allclose([r.std_error for r in reported], se, rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_the_curve_reads_the_initial_residual_and_the_targeted_one_fails(cross_fit: bool) -> None:
+    """With a wrong initial ``Q`` the fluctuation moves the rows by ``O(1)``, so the two
+    residuals give materially different standard errors: the library's matches the
+    initial-``Q`` curve and a mutation back to ``Y - Q*`` misses it (X158-F6).  The existing
+    Gateaux test cannot see this, because the two curves agree at the truth."""
+    frame = alarm_sample(2000, 500_006)
+    result = alarm_fit(frame, wrong=True, cross_fit=cross_fit)
+    msm = result.nuisance.msm
+    nodes = np.asarray(msm.dose_values[: msm.coarse])
+    mass = np.asarray(msm.coarse_weights[0])
+    a = frame["A"].to_numpy()
+    w1, w2 = frame["W1"].to_numpy(), frame["W2"].to_numpy()
+    arguments = (
+        frame["Y"].to_numpy(),
+        a,
+        q_wrong(a, w1, w2),
+        q_wrong(nodes[None, :], w1[:, None], w2[:, None]),
+        result.nuisance.density.density_at(a),
+        nodes,
+        mass,
+    )
+    beta, initial = weighted_reference(*arguments)
+    _, targeted = weighted_reference(*arguments, residual="targeted")
+    reported = [result[f"msm[{term}]"] for term in ("(intercept)", "a")]
+    np.testing.assert_allclose([r.psi for r in reported], beta, rtol=0, atol=1e-8)
+    np.testing.assert_allclose([r.std_error for r in reported], initial, rtol=0, atol=1e-8)
+    assert np.max(np.abs(targeted / initial - 1.0)) > 0.02
+
+
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_the_score_row_reads_the_solved_equation_not_the_initial_residual_mean(
+    cross_fit: bool,
+) -> None:
+    """The initial-residual curve's mean is not zero by design, so the score row subtracts the
+    part it carries by construction and reads the targeted equation, which the fluctuation
+    solved.  Witness: under a wrong ``Q`` the raw mean is far past the row's threshold, and a
+    mutation that drops the offset fails the row (X158-F6)."""
+    from dataclasses import replace
+
+    from cleverly.validation.score import score_check
+
+    frame = alarm_sample(2000, 500_006)
+    result = alarm_fit(frame, wrong=True, cross_fit=cross_fit)
+    rows = {row.name: row for row in score_check(result).rows}
+    for term in ("(intercept)", "a"):
+        name = f"msm[{term}]"
+        estimate = result[name]
+        row = rows[name]
+        assert row.kind == "influence curve"
+        assert row.passed, (name, row.score, row.threshold)
+        raw = abs(float(np.mean(estimate.influence_curve)))
+        assert raw > 10.0 * row.threshold, (name, raw, row.threshold)
+        assert abs(replace(estimate, score_offset=0.0).score) > row.threshold
+
+
+def test_the_linear_fluctuation_curve_reads_the_initial_residual() -> None:
+    """The linear fluctuation's curve also reads ``Y - Q``: the reference solves the closed-form
+    least squares with the ``1/g`` weights, moves the nodes by ``h phi(a_k)^T eps``, and its
+    initial-residual curve gives the library's standard errors, while the targeted residual's
+    differs by more than 2%."""
+    frame = alarm_sample(2000, 500_006)
+    result = alarm_fit(frame, wrong=True, fluctuation="linear")
+    msm = result.nuisance.msm
+    nodes = np.asarray(msm.dose_values[: msm.coarse])
+    mass = np.asarray(msm.coarse_weights[0])
+    a, y = frame["A"].to_numpy(), frame["Y"].to_numpy()
+    w1, w2 = frame["W1"].to_numpy(), frame["W2"].to_numpy()
+    g = result.nuisance.density.density_at(a)
+    q_obs = q_wrong(a, w1, w2)
+    q_nodes = q_wrong(nodes[None, :], w1[:, None], w2[:, None])
+    inside = ((a >= INTERVAL[0]) & (a <= INTERVAL[1])).astype(float)
+    phi_obs = np.column_stack([inside, a * inside])
+    phi_nodes = np.column_stack([np.ones_like(nodes), nodes])
+    inverse_g = np.divide(1.0, g, out=np.zeros(a.size), where=g > 0)
+    eps = np.linalg.solve(
+        phi_obs.T @ (inverse_g[:, None] * phi_obs), phi_obs.T @ (inverse_g * (y - q_obs))
+    )
+    targeted_nodes = q_nodes + (phi_nodes @ eps)[None, :]
+    gram = np.linalg.inv(phi_nodes.T @ (mass[:, None] * phi_nodes))
+    beta = gram @ (phi_nodes.T @ (mass * targeted_nodes.mean(axis=0)))
+    plugin = (targeted_nodes - (phi_nodes @ beta)[None, :]) @ (mass[:, None] * phi_nodes)
+
+    def standard_error(fitted: np.ndarray) -> np.ndarray:
+        curve = (phi_obs * (inverse_g * (y - fitted))[:, None] + plugin) @ gram.T
+        return np.asarray(curve.std(axis=0, ddof=1) / np.sqrt(a.size))
+
+    initial = standard_error(q_obs)
+    targeted = standard_error(q_obs + phi_obs @ eps)
+    reported = [result[f"msm[{term}]"] for term in ("(intercept)", "a")]
+    np.testing.assert_allclose([r.psi for r in reported], beta, rtol=0, atol=1e-8)
+    np.testing.assert_allclose([r.std_error for r in reported], initial, rtol=0, atol=1e-8)
+    assert np.max(np.abs(targeted / initial - 1.0)) > 0.02
 
 
 # ------------------------------------------------------------------------- the efficient score

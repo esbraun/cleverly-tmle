@@ -60,9 +60,9 @@ variance rules and the variance terms.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| learned-rule law with the blip 0.1 + W1 and a cluster effect of SD 1.0 on the logit scale, 200 clusters of size 5 + Binomial(10, expit(1.5 z)) that rises with the effect | `ey_learned_rule[learned rule]` | fold-mass-weighted average of the value of the rule learned on each fold's training rows | `cleverly` stacked report of the learned-rule value: one pooled fluctuation over every validation row, each fold weighted by its share of the weight mass, and the curve centred at the pooled estimate | -0.000563 to 0.0016 | 0.9565 | 1.0088 | pass |
+| learned-rule law with the blip 0.1 + W1 and a cluster effect of SD 1.0 on the logit scale, 200 clusters of size 5 + Binomial(10, expit(1.5 z)) that rises with the effect | `ey_learned_rule[learned rule]` | fold-mass-weighted average of the value of the rule learned on each fold's training rows | `cleverly` stacked report of the learned-rule value: one pooled fluctuation over every validation row, each fold weighted by its share of the weight mass, and the curve centred at the pooled estimate | -0.000563 to 0.0016 | 0.9565 | 1.0093 | pass |
 | learned-rule law with the blip 0.1 + W1, rows only, ten equal folds | `ey_learned_rule[learned rule]` | fold-mass-weighted average of the value of the rule learned on each fold's training rows | `cleverly` stacked report of the learned-rule value: one pooled fluctuation over every validation row, each fold weighted by its share of the weight mass, and the curve centred at the pooled estimate | -0.000936 to 0.000759 | 0.9520 | 1.0153 | pass |
-| learned-rule law with the blip 0.8 W1 + W1^2 - 0.3 and the known weight 1 + 1.5 * 1{W1 > 0}, a misspecified outcome learner | `ey_learned_rule[learned rule]` | fold-mass-weighted average of the value of the rule learned on each fold's training rows | `cleverly` stacked report of the learned-rule value: one pooled fluctuation over every validation row, each fold weighted by its share of the weight mass, and the curve centred at the pooled estimate | -0.000423 to 0.0014 | 0.9515 | 1.0136 | pass |
+| learned-rule law with the blip 0.8 W1 + W1^2 - 0.3 and the known weight 1 + 1.5 * 1{W1 > 0}, a misspecified outcome learner | `ey_learned_rule[learned rule]` | fold-mass-weighted average of the value of the rule learned on each fold's training rows | `cleverly` stacked report of the learned-rule value: one pooled fluctuation over every validation row, each fold weighted by its share of the weight mass, and the curve centred at the pooled estimate | -0.000423 to 0.0014 | 0.9525 | 1.0136 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -83,15 +83,15 @@ drew the same partition; its truth weights the same fold values by $1/V$.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `fold_evaluated_reporting` | `clustered__fold_evaluated` | diagnostic | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: the fold-evaluated fit (cv_evaluation=True) on every clustered calibration draw, with the same folds and rules, read against the 1/V average of the same fold values | none. The cell reports the fold-evaluated bias beside the stacked bias and their paired error difference | bias -0.0026 to -0.0015, coverage 0.9386 to 0.9512, paired error difference -0.0021 | reported |
-| `interval_calibration` | `clustered__declared` | positive | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: the declared stacked fit with the study's logistic learners | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9365 to 0.9494, SE ratio 0.9684 to 1.0066 | pass |
-| `interval_calibration` | `clustered__noise_control` | control | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8191 to 0.8399, SE ratio 0.6933 to 0.7211 | pass |
+| `fold_evaluated_reporting` | `clustered__fold_evaluated` | diagnostic | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: the fold-evaluated fit (cv_evaluation=True) on every clustered calibration draw, with the same folds and rules, read against the 1/V average of the same fold values | none. The cell reports the fold-evaluated bias beside the stacked bias and their paired error difference | bias -0.0026 to -0.0015, coverage 0.9398 to 0.9523, paired error difference -0.0021 | reported |
+| `interval_calibration` | `clustered__declared` | positive | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: the declared stacked fit with the study's logistic learners | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9366 to 0.9495, SE ratio 0.9689 to 1.0071 | pass |
+| `interval_calibration` | `clustered__noise_control` | control | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8192 to 0.8400, SE ratio 0.6936 to 0.7214 | pass |
 | `interval_calibration` | `clustered__row_variance_control` | control | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: the same estimate with the row-level centred standard error that ignores the clusters | the SE-ratio interval must fall below the calibration band | coverage 0.8535 to 0.8725, SE ratio 0.7476 to 0.7771 | pass |
-| `interval_calibration` | `clustered__shrunken_se_control` | control | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8652 to 0.8835, SE ratio 0.7743 to 0.8054 | pass |
+| `interval_calibration` | `clustered__shrunken_se_control` | control | the learned-rule law with the blip 0.1 + W1 and a cluster effect, in 200 clusters whose size rises with the effect: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8654 to 0.8837, SE ratio 0.7747 to 0.8057 | pass |
 | `interval_calibration` | `rows__declared` | positive | the learned-rule law with the blip 0.1 + W1 on rows, in ten equal folds: the declared stacked fit with the study's logistic learners | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9400 to 0.9525, SE ratio 0.9740 to 1.0128 | pass |
 | `interval_calibration` | `rows__noise_control` | control | the learned-rule law with the blip 0.1 + W1 on rows, in ten equal folds: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8263 to 0.8467, SE ratio 0.6978 to 0.7247 | pass |
 | `interval_calibration` | `rows__shrunken_se_control` | control | the learned-rule law with the blip 0.1 + W1 on rows, in ten equal folds: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8698 to 0.8878, SE ratio 0.7793 to 0.8109 | pass |
-| `interval_calibration` | `weighted__declared` | positive | the learned-rule law with the blip 0.8 W1 + W1^2 - 0.3 and the known weight 1 + 1.5 * 1{W1 > 0}: the declared stacked fit with the study's logistic learners | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9425 to 0.9547, SE ratio 0.9674 to 1.0042 | pass |
+| `interval_calibration` | `weighted__declared` | positive | the learned-rule law with the blip 0.8 W1 + W1^2 - 0.3 and the known weight 1 + 1.5 * 1{W1 > 0}: the declared stacked fit with the study's logistic learners | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9424 to 0.9546, SE ratio 0.9674 to 1.0042 | pass |
 | `interval_calibration` | `weighted__noise_control` | control | the learned-rule law with the blip 0.8 W1 + W1^2 - 0.3 and the known weight 1 + 1.5 * 1{W1 > 0}: a declared scale of independent noise is added to each estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8145 to 0.8354, SE ratio 0.6887 to 0.7154 | pass |
 | `interval_calibration` | `weighted__shrunken_se_control` | control | the learned-rule law with the blip 0.8 W1 + W1^2 - 0.3 and the known weight 1 + 1.5 * 1{W1 > 0}: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8675 to 0.8857, SE ratio 0.7734 to 0.8040 | pass |
 <!-- /generated -->
@@ -170,7 +170,8 @@ The readings do not show the items in this list.
 
 - Strata, fold targeting, a rule-learner loss or `repeats` above 1 under the stacked report. Each
   reads experimental.
-- Weights with clusters, or fewer than 40 clusters on the $t$ reference.
+- Weights with clusters, fewer than 200 clusters, or unequal clusters: the `T42` cells drew
+  200 equal clusters.
 - Another sample size, fold count or learner.
 
 ## Measured values
@@ -193,12 +194,12 @@ the committed results and checked at the precision printed.
 | `property_cells_reported` | 1 | diagnostic cells, reported with no verdict |
 | `subject_failures` | 0 | failed primary fits |
 | `max_standardized_bias` | 0.0309 | largest absolute primary bias in error SDs |
-| `min_coverage` | 0.9515 | lowest measured primary coverage |
-| `min_coverage_ci_lower` | 0.9378 | lowest exact 99% primary coverage endpoint, against 0.90 |
-| `min_se_ratio_ci_lower` | 0.9704 | lowest bootstrap primary SE-ratio endpoint |
+| `min_coverage` | 0.9520 | lowest measured primary coverage |
+| `min_coverage_ci_lower` | 0.9383 | lowest exact 99% primary coverage endpoint, against 0.90 |
+| `min_se_ratio_ci_lower` | 0.9709 | lowest bootstrap primary SE-ratio endpoint |
 | `max_se_ratio_ci_upper` | 1.0600 | highest bootstrap primary SE-ratio endpoint |
 | `performance[cleverly-learned-rule-stacked/clustered/ey_learned_rule[learned rule]]:coverage` | 0.9565 | primary coverage, clustered |
-| `performance[cleverly-learned-rule-stacked/clustered/ey_learned_rule[learned rule]]:se_ratio` | 1.0088 | primary SE ratio, clustered |
+| `performance[cleverly-learned-rule-stacked/clustered/ey_learned_rule[learned rule]]:se_ratio` | 1.0093 | primary SE ratio, clustered |
 | `performance[cleverly-learned-rule-stacked/weighted/ey_learned_rule[learned rule]]:standardized_bias` | 0.0309 | the largest primary standardized bias |
 | `summary[cleverly-learned-rule-stacked/clustered/ey_learned_rule[learned rule]]:truth_min` | 0.5943 | the smallest clustered truth |
 | `summary[cleverly-learned-rule-stacked/clustered/ey_learned_rule[learned rule]]:truth_max` | 0.6187 | the largest clustered truth |
@@ -212,24 +213,24 @@ the committed results and checked at the precision printed.
 | `properties[interval_calibration/rows__declared]:coverage` | 0.9465 | calibration coverage, rows |
 | `properties[interval_calibration/weighted__declared]:se_ratio` | 0.9855 | calibration SE ratio, weighted |
 | `properties[interval_calibration/weighted__declared]:se_ratio_ci_lower` | 0.9674 | its lower endpoint, against 0.93 |
-| `properties[interval_calibration/weighted__declared]:coverage` | 0.9489 | calibration coverage, weighted |
-| `properties[interval_calibration/clustered__declared]:se_ratio` | 0.9871 | calibration SE ratio, clustered |
-| `properties[interval_calibration/clustered__declared]:se_ratio_ci_lower` | 0.9684 | its lower endpoint |
-| `properties[interval_calibration/clustered__declared]:se_ratio_ci_upper` | 1.0066 | its upper endpoint |
-| `properties[interval_calibration/clustered__declared]:coverage` | 0.9432 | calibration coverage, clustered |
-| `properties[interval_calibration/clustered__declared]:coverage_ci_lower` | 0.9365 | its lower endpoint, against 0.92 |
-| `properties[interval_calibration/clustered__declared]:coverage_ci_upper` | 0.9494 | its upper endpoint |
+| `properties[interval_calibration/weighted__declared]:coverage` | 0.9487 | calibration coverage, weighted |
+| `properties[interval_calibration/clustered__declared]:se_ratio` | 0.9875 | calibration SE ratio, clustered |
+| `properties[interval_calibration/clustered__declared]:se_ratio_ci_lower` | 0.9689 | its lower endpoint |
+| `properties[interval_calibration/clustered__declared]:se_ratio_ci_upper` | 1.0071 | its upper endpoint |
+| `properties[interval_calibration/clustered__declared]:coverage` | 0.9433 | calibration coverage, clustered |
+| `properties[interval_calibration/clustered__declared]:coverage_ci_lower` | 0.9366 | its lower endpoint, against 0.92 |
+| `properties[interval_calibration/clustered__declared]:coverage_ci_upper` | 0.9495 | its upper endpoint |
 | `properties[interval_calibration/clustered__declared]:standardized_bias` | 0.0024 | calibration standardized bias, clustered |
 | `properties[interval_calibration/clustered__declared]:failed_replicates` | 0 | clustered calibration fits lost |
 | `properties[interval_calibration/clustered__row_variance_control]:se_ratio` | 0.7621 | row-variance control SE ratio |
 | `properties[interval_calibration/clustered__row_variance_control]:se_ratio_ci_upper` | 0.7771 | its upper endpoint, against 0.93 |
-| `properties[interval_calibration/clustered__shrunken_se_control]:se_ratio_ci_upper` | 0.8054 | shrunken-SE control upper endpoint, clustered |
-| `properties[interval_calibration/clustered__noise_control]:se_ratio_ci_upper` | 0.7211 | noise control upper endpoint, clustered |
+| `properties[interval_calibration/clustered__shrunken_se_control]:se_ratio_ci_upper` | 0.8057 | shrunken-SE control upper endpoint, clustered |
+| `properties[interval_calibration/clustered__noise_control]:se_ratio_ci_upper` | 0.7214 | noise control upper endpoint, clustered |
 | `properties[interval_calibration/rows__shrunken_se_control]:se_ratio_ci_upper` | 0.8109 | the highest shrunken-SE control upper endpoint |
 | `properties[interval_calibration/rows__noise_control]:se_ratio_ci_upper` | 0.7247 | the highest noise-control upper endpoint |
 | `properties[fold_evaluated_reporting/clustered__fold_evaluated]:standardized_bias` | -0.1070 | the fold-evaluated report's standardized bias |
-| `properties[fold_evaluated_reporting/clustered__fold_evaluated]:se_ratio` | 0.9858 | its SE ratio |
-| `properties[fold_evaluated_reporting/clustered__fold_evaluated]:coverage` | 0.9451 | its coverage |
+| `properties[fold_evaluated_reporting/clustered__fold_evaluated]:se_ratio` | 0.9912 | its SE ratio |
+| `properties[fold_evaluated_reporting/clustered__fold_evaluated]:coverage` | 0.9463 | its coverage |
 | `properties[fold_evaluated_reporting/clustered__fold_evaluated]:stacked_standardized_bias` | 0.0024 | the stacked report's standardized bias on the same draws |
 | `properties[fold_evaluated_reporting/clustered__fold_evaluated]:paired_error_difference` | -0.0021 | fold-evaluated error minus stacked error |
 | `properties[fold_evaluated_reporting/clustered__fold_evaluated]:paired_error_difference_se` | 0.000015 | its Monte Carlo SE |

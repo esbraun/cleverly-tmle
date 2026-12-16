@@ -60,7 +60,7 @@ from ..fluctuation._score import relative_score, score_columns, score_scale
 from ..fluctuation.iterative import _newton_logistic
 from ..learners._fitting import fit_learner, predict_mean
 from ..utils.bounds import expit, logit, shrink_probabilities
-from ._mediation_nuisance import MediationNuisance, NuisanceView, arm_design, out_of_fold
+from ._mediation_nuisance import MediationNuisance, NuisanceView, _ArmDesign, out_of_fold
 
 __all__ = [
     "IncrementalTargeting",
@@ -546,13 +546,15 @@ def target_static(
     influence = np.empty((n, len(blocks)))
     final: dict[str, float] = {}
     v_fits: list[list[object]] = [[] for _ in range(nuisance.folds.n_folds)]
-    observed_design = arm_design(data, treatment, covariates)
+    # One design, rewritten between the observed and the control arm: the observed
+    # design and each block's control design differ only in the treatment columns (X136 B2a).
+    design = _ArmDesign(data, covariates)
     v_target = np.empty((n, len(blocks)))
     v_observed = np.empty((n, len(blocks)))
     for k, (treated, control) in enumerate(blocks):
         tilted = applied(k, view, nuisance.oof_du)
         pseudo = _pseudo_outcome(tilted, treated, has_z)
-        at_control = arm_design(data, np.full(n, float(control)), covariates)
+        control_codes = np.full(n, float(control))
         predictions = []
         targets: list[FloatArray] = []
         observed_predictions: list[FloatArray] = []
@@ -564,16 +566,22 @@ def target_static(
             target = _pseudo_outcome(fold_tilted, treated, has_z)
             model = fit_learner(
                 nuisance.learners.pseudo,
-                observed_design[train],
+                design.at(treatment)[train],
                 target[train],
                 weights[train],
                 units=np.asarray(train, dtype=np.int64),
                 warn_unweighted=False,
             )
             v_fits[fold].append(model)
-            predictions.append(np.clip(predict_mean(model, at_control, "regression"), 0.0, 1.0))
+            predictions.append(
+                np.clip(predict_mean(model, design.at(control_codes), "regression"), 0.0, 1.0)
+            )
             targets.append(target)
-            observed_predictions.append(predict_mean(model, observed_design, "regression"))
+            # A copy: a learner may return a view of its input, and the next ``at`` call
+            # rewrites the buffer (``np.clip`` above already copies).
+            observed_predictions.append(
+                np.array(predict_mean(model, design.at(treatment), "regression"), copy=True)
+            )
         v_target[:, k] = out_of_fold(nuisance.folds, targets)
         v_observed[:, k] = out_of_fold(nuisance.folds, observed_predictions)
         v_initial = shrink_probabilities(out_of_fold(nuisance.folds, predictions), alpha)

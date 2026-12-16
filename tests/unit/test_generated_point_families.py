@@ -469,6 +469,9 @@ class TestRefusals:
 
 
 class TestRegistry:
+    # The subject is the registry's rows; the in-sample n=300 fit would otherwise carry the
+    # sparse-arm label (X151-F5), which no evidence row covers.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_levels_and_ratios_resolve_to_the_rows_of_the_ate(self, frame: pd.DataFrame) -> None:
         """Nit of the E plan review: no new row, the exact rows cover every point target."""
         from cleverly.validation import _interpretation

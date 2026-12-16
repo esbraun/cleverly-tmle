@@ -33,6 +33,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from cleverly import CollaborativeTMLEMethod
+from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.datasets import instrument_dgp, make_instrument, make_multi_arm
 from cleverly.estimators import CTMLE, TMLE, PropensityArrays, logistic_plugin
 from cleverly.estimators import ctmle as ctmle_module
@@ -532,7 +533,9 @@ def test_an_empty_learners_list_is_the_ordinary_tmle(case: FullCandidateCase) ->
             .single()
         )
         plain = TMLE(**settings).fit(frame, **case.fit).single()
-    assert mine.inference_status == plain.inference_status == "influence_curve"
+    # A sparse arm of the small multi-arm frame reads the sparse-arm status (X151-F5).
+    assert mine.inference_status == plain.inference_status
+    assert plain.inference_status in {"influence_curve", SPARSE_ARM_STATUS}
     for name, estimate in plain.estimates.items():
         assert mine[name].psi == pytest.approx(estimate.psi, abs=1e-12)
         assert mine[name].std_error == pytest.approx(estimate.std_error, abs=1e-12)

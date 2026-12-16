@@ -118,7 +118,7 @@ FIXTURES: dict[str, Callable[[], tuple[Any, dict[str, Any]]]] = {
     ),
     "a fit that warns": lambda: (_one_candidate_warns(), {}),
     "clustered and weighted": lambda: (
-        _frame().assign(cid=np.repeat(np.arange(40), 4), wt=np.linspace(0.5, 1.5, 160)),
+        _frame().assign(cid=np.repeat(np.arange(80), 2), wt=np.linspace(0.5, 1.5, 160)),
         {"id": "cid", "weights": "wt"},
     ),
     "polars": lambda: (pl.from_pandas(_frame()), {}),
@@ -367,7 +367,7 @@ REFUSALS: dict[str, Callable[[], tuple[pd.DataFrame, dict[str, Any], type[Except
         (frame := _frame()).assign(cid=np.arange(len(frame)) % 2),
         {"id": "cid", "estimator": _estimator(cross_fit=True, q_bounds=_bounded(frame))},
         CapabilityError,
-        "fewer than 3 clusters",
+        "fewer than 3 effective clusters",
     ),
 }
 # The derivative-array refusal (a declared propensity array cannot follow a changed

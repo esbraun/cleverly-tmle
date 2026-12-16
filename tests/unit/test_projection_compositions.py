@@ -1096,7 +1096,8 @@ class TestRepeatedSplits:
         # readings stay gated on the projection.
         assert fit.repeats[0].estimates is not None
         assert fit.se_without_displacement == {}
-        assert fit.covariance(["ate"])[0, 0] == fit["ate"].variance
+        # The leverage scaling (X151-F5) rounds the diagonal by the last bits.
+        assert fit.covariance(["ate"])[0, 0] == pytest.approx(fit["ate"].variance, rel=1e-14)
 
 
 # ===================================================================== bootstrap

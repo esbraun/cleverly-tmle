@@ -76,7 +76,7 @@ which follow-up was checked, such as scheduled calls; a finer grid costs more ti
 | Record a censoring time as a grid time, or as a time after the last grid time | a censoring between two grid times cannot be ordered against that interval's events, so the fit refuses it |
 | Give `horizons=` and the `tau` of `rmst` as grid times | the parameter name keeps the position on the grid, and `curve()` and `to_frame()` report the grid time in a `time` column |
 | Expect $K(K+1)/2$ regressions per regimen and cause for $K$ grid times | a default grid on day-level times can hold thousands of time points |
-| Expect a risk of zero with no interval at a grid time before any person in an arm had the event | with no event there is nothing to vary, so the fit reports no interval and warns |
+| Expect a risk of zero with no interval at a grid time before any person in an arm had the event | with no event there is nothing to vary, so the fit reports no interval and warns. A contrast against that arm at that time loses its interval, standard error and p-value too ([a node with no event](../technical-reference/longitudinal-tmle.md#a-node-with-no-event)) |
 :::
 
 An event after the last grid time leaves the person event-free at the end of the grid. For a

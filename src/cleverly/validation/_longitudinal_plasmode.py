@@ -226,7 +226,9 @@ class LongitudinalPlasmodeLaw:
             else:
                 censoring.append(None)
         flat = np.column_stack(blocks) if any(b.shape[1] for b in blocks) else np.zeros((data.n, 0))
-        bounds = getattr(result.estimator, "g_bounds", None)
+        # The pair the fit ran at: ``result.config`` records ``g_bounds="auto"`` resolved
+        # at the fit's effective size, where the estimator keeps the unresolved spec.
+        bounds = getattr(getattr(result, "config", None), "g_bounds", None)
         lower = 0.0 if bounds is None else float(bounds[0])
         return cls(
             support=data,

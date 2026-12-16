@@ -42,6 +42,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly._summary import vocabulary
 from cleverly.datasets import make_linear_ate, make_multi_arm
 from cleverly.estimators import TMLE
+from cleverly.inference import cluster as cluster_module
 from cleverly.learners.crossfit import random_partition
 from cleverly.validation import nuisance as nuisance_module
 
@@ -253,7 +254,12 @@ class TestTheStatistic:
             > 1e-3
         )
 
-    def test_w3_the_clusters_move_the_se_to_the_cluster_sum_sandwich(self) -> None:
+    def test_w3_the_clusters_move_the_se_to_the_cluster_sum_sandwich(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The hand-built sandwich is the cluster sum at equal centring shares; the X151-F1
+        # jackknife on each cluster's weight share is tested in test_cluster_ratio_variance.
+        monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)
         sample = _sample()
         clustered = _report(sample, cluster=sample["cluster"])
         rows = _report(sample)
@@ -284,9 +290,10 @@ class TestTheStatistic:
 
     @pytest.mark.parametrize("clustered", [False, True])
     def test_a_fold_with_zero_weight_keeps_the_active_slope_and_full_sandwich(
-        self, clustered: bool
+        self, clustered: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """An inactive fold adds no intercept, but its rows and clusters keep their count."""
+        monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)  # as in W3
         sample = _sample()
         weights = sample["weights"] * (sample["folds"] != 2)
         cluster = sample["folds"] * 10 + np.arange(len(weights)) // 60 if clustered else None

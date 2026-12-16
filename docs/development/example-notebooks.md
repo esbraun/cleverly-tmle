@@ -37,6 +37,13 @@ The TWINS notebook downloads its data, so the offline fast tier does not execute
 `tests/unit/tutorial_semantics/twins_causal_inference.py` defines no `check`. It defines
 `UNPRINTED_DECIMALS` and `check_stored()`, which read committed outputs only.
 
+For TWINS, allow extra time per cell when executing the notebook or running `--check`.
+The refutation cell alone can exceed the default 900 seconds.
+
+```bash
+python scripts/execute_notebook.py docs/examples/twins-causal-inference.ipynb --timeout 7200
+```
+
 ### Refit cells and the slow tier
 
 A refit cell calls `refute`, `simulated_confounding`, `benchmark`, a curve's `stability`, or

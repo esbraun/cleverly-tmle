@@ -17,11 +17,11 @@ directly.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome randomized law with MAR outcomes | `ate` | average treatment effect | `cleverly` randomized missing-outcome DR-TMLE | -0.000928 to 0.0050 | 0.9537 | 1.0224 | pass |
+| binary-outcome randomized law with MAR outcomes | `ate` | average treatment effect | `cleverly` randomized missing-outcome DR-TMLE | -0.000928 to 0.0050 | 0.9613 | 1.0268 | pass |
 | binary-outcome randomized law with MAR outcomes | `ate` | average treatment effect | R `drtmle` with a joint treatment-response mechanism | -0.000917 to 0.0050 | 0.9550 | 1.0238 | pass |
-| binary-outcome randomized law with MAR outcomes | `ey0` | counterfactual mean under no treatment | `cleverly` randomized missing-outcome DR-TMLE | -0.0032 to 0.0013 | 0.9575 | 1.0294 | pass |
+| binary-outcome randomized law with MAR outcomes | `ey0` | counterfactual mean under no treatment | `cleverly` randomized missing-outcome DR-TMLE | -0.0032 to 0.0013 | 0.9613 | 1.0339 | pass |
 | binary-outcome randomized law with MAR outcomes | `ey0` | counterfactual mean under no treatment | R `drtmle` with a joint treatment-response mechanism | -0.0032 to 0.0013 | 0.9613 | 1.0307 | pass |
-| binary-outcome randomized law with MAR outcomes | `ey1` | counterfactual mean under treatment | `cleverly` randomized missing-outcome DR-TMLE | -0.000839 to 0.0030 | 0.9513 | 1.0065 | pass |
+| binary-outcome randomized law with MAR outcomes | `ey1` | counterfactual mean under treatment | `cleverly` randomized missing-outcome DR-TMLE | -0.000839 to 0.0030 | 0.9537 | 1.0100 | pass |
 | binary-outcome randomized law with MAR outcomes | `ey1` | counterfactual mean under treatment | R `drtmle` with a joint treatment-response mechanism | -0.000814 to 0.0031 | 0.9500 | 1.0075 | pass |
 <!-- /generated -->
 
@@ -32,9 +32,9 @@ Comparator-backed: a paired comparison with `drtmle-r-mar` on the same samples. 
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome randomized law with MAR outcomes | `ate` | average treatment effect | -0.000009 | 0.0018 | 1.0022 | -0.0012 | different estimator | 0.0038 vs 0.0500 | equivalent |
-| binary-outcome randomized law with MAR outcomes | `ey0` | counterfactual mean under no treatment | -0.000015 | 0.0040 | 1.0016 | -0.0037 | different estimator | 0.0035 vs 0.0500 | equivalent |
-| binary-outcome randomized law with MAR outcomes | `ey1` | counterfactual mean under treatment | -0.000023 | 0.0073 | 1.0021 | 0.0013 | different estimator | 0.0030 vs 0.0500 | equivalent |
+| binary-outcome randomized law with MAR outcomes | `ate` | average treatment effect | -0.000009 | 0.0018 | 1.0022 | 0.0063 | different estimator | 0.0015 vs 0.0500 | superior |
+| binary-outcome randomized law with MAR outcomes | `ey0` | counterfactual mean under no treatment | -0.000015 | 0.0040 | 1.0016 | 0 | different estimator | 0.0015 vs 0.0500 | equivalent |
+| binary-outcome randomized law with MAR outcomes | `ey1` | counterfactual mean under treatment | -0.000023 | 0.0073 | 1.0021 | 0.0038 | different estimator | 0.0013 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Repeated-sampling properties
@@ -42,20 +42,20 @@ Comparator-backed: a paired comparison with `drtmle-r-mar` on the same samples. 
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `corrected_mar_inference` | `both_correct` | positive | the outcome regression and observation mechanism are correctly specified | bias interval inside the margin, coverage clears the floor, SE ratio inside the band, SE ratio must remain between 0.1 and 10.0 | bias -0.0051 to 0.0012, coverage 0.9121 to 0.9575, SE ratio 0.9701 | pass |
-| `corrected_mar_inference` | `both_wrong` | control | the outcome regression and observation mechanism are both misspecified | bias interval must fall entirely outside the margin, SE ratio must remain between 0.1 and 10.0 | bias -0.1327 to -0.1268, coverage 0.0070 to 0.0316, SE ratio 0.9983 | pass |
-| `corrected_mar_inference` | `observation_drift` | positive | the outcome regression is correct and the observation mechanism is misspecified | bias interval inside the margin, coverage clears the floor, SE ratio inside the band, SE ratio must remain between 0.1 and 10.0 | bias 0.000650 to 0.0063, coverage 0.9194 to 0.9627, SE ratio 1.0103 | pass |
-| `corrected_mar_inference` | `outcome_drift` | positive | the outcome regression is misspecified and the observation mechanism is correct | bias interval inside the margin, coverage clears the floor, SE ratio inside the band, SE ratio must remain between 0.1 and 10.0 | bias -0.0017 to 0.0043, coverage 0.9341 to 0.9727, SE ratio 1.0282 | pass |
+| `corrected_mar_inference` | `both_correct` | positive | the outcome regression and observation mechanism are correctly specified | bias interval inside the margin, coverage clears the floor, SE ratio inside the band, SE ratio must remain between 0.1 and 10.0 | bias -0.0051 to 0.0012, coverage 0.9136 to 0.9585, SE ratio 0.9743 | pass |
+| `corrected_mar_inference` | `both_wrong` | control | the outcome regression and observation mechanism are both misspecified | bias interval must fall entirely outside the margin, SE ratio must remain between 0.1 and 10.0 | bias -0.1327 to -0.1268, coverage 0.0070 to 0.0316, SE ratio 1.0005 | pass |
+| `corrected_mar_inference` | `observation_drift` | positive | the outcome regression is correct and the observation mechanism is misspecified | bias interval inside the margin, coverage clears the floor, SE ratio inside the band, SE ratio must remain between 0.1 and 10.0 | bias 0.000650 to 0.0063, coverage 0.9311 to 0.9708, SE ratio 1.0125 | pass |
+| `corrected_mar_inference` | `outcome_drift` | positive | the outcome regression is misspecified and the observation mechanism is correct | bias interval inside the margin, coverage clears the floor, SE ratio inside the band, SE ratio must remain between 0.1 and 10.0 | bias -0.0017 to 0.0043, coverage 0.9356 to 0.9737, SE ratio 1.0327 | pass |
 | `correction_necessity` | `five_reduction_cycle__closed_score` | positive | five-reduction correction cycle: the correction scores after the complete five-reduction cycle | the upper confidence endpoint is below the declared fraction of the initial-score lower endpoint | score -3.342e-08 to 2.323e-07 | pass |
 | `correction_necessity` | `five_reduction_cycle__initial_score_control` | control | five-reduction correction cycle: the same correction scores before the cycle is run | the lower confidence endpoint clears the declared unresolved-score floor | score 0.0033 to 0.0038 | pass |
-| `interval_calibration` | `ate__correctly_specified` | positive | average treatment effect: all three required nuisance functions are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9319 to 0.9563, SE ratio 0.9581 to 1.0289, empirical efficiency ratio 0.9717 to 1.0435, reported efficiency ratio 0.9985 to 1.0012 | pass |
-| `interval_calibration` | `ate__noise_control` | control | average treatment effect: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.8146 to 0.8540, SE ratio 0.6781 to 0.7297, empirical efficiency ratio 1.3703 to 1.4743, reported efficiency ratio 0.9985 to 1.0013 | pass |
-| `interval_calibration` | `ate__shrunken_se_control` | control | average treatment effect: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8059 to 0.8461, SE ratio 0.6694 to 0.7213, empirical efficiency ratio 0.9701 to 1.0456, reported efficiency ratio 0.6989 to 0.7009 | pass |
-| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000264, coverage 0.9392 to 0.9704, SE ratio 1.0032 | pass |
-| `root_n_and_efficiency` | `n_500` | control | bias, coverage and SE calibration at n = 500 | coverage interval lies below nominal or clears the declared floor | bias 0.000770, coverage 0.9248 to 0.9599, SE ratio 0.9935 | pass |
-| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000680, coverage 0.9267 to 0.9613, SE ratio 0.9861 | pass |
+| `interval_calibration` | `ate__correctly_specified` | positive | average treatment effect: all three required nuisance functions are correctly specified with an independently computed efficiency bound | SE ratio and coverage intervals both inside their calibration bands, with both efficiency-ratio intervals inside their bands | coverage 0.9351 to 0.9589, SE ratio 0.9623 to 1.0334, empirical efficiency ratio 0.9717 to 1.0435, reported efficiency ratio 1.0029 to 1.0056 | pass |
+| `interval_calibration` | `ate__noise_control` | control | average treatment effect: one efficiency-bound unit of independent noise is added to each estimate | the empirical efficiency ratio must rise above the band | coverage 0.8168 to 0.8560, SE ratio 0.6810 to 0.7328, empirical efficiency ratio 1.3703 to 1.4743, reported efficiency ratio 1.0029 to 1.0057 | pass |
+| `interval_calibration` | `ate__shrunken_se_control` | control | average treatment effect: the reported standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8063 to 0.8465, SE ratio 0.6723 to 0.7244, empirical efficiency ratio 0.9701 to 1.0456, reported efficiency ratio 0.7020 to 0.7039 | pass |
+| `root_n_and_efficiency` | `n_2000` | positive | bias, coverage and SE calibration at n = 2,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias -0.000264, coverage 0.9411 to 0.9718, SE ratio 1.0075 | pass |
+| `root_n_and_efficiency` | `n_500` | control | bias, coverage and SE calibration at n = 500 | coverage interval lies below nominal or clears the declared floor | bias 0.000770, coverage 0.9421 to 0.9725, SE ratio 1.0109 | pass |
+| `root_n_and_efficiency` | `n_8000` | positive | bias, coverage and SE calibration at n = 8,000 | bias inside the margin, coverage clears the floor, SE ratio inside the sanity band | bias 0.000680, coverage 0.9286 to 0.9627, SE ratio 0.9872 | pass |
 | `root_n_rate` | `empirical_sd` | positive | log empirical spread of the estimates regressed on log n across three sizes | slope interval inside the root-n band and excluding -1/4 | slope -0.5237 to -0.4723 | pass |
-| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5015 to -0.4987 | pass |
+| `root_n_rate` | `reported_se` | positive | the same regression applied to the mean reported standard error | slope interval inside the root-n band and excluding -1/4 | slope -0.5074 to -0.5045 | pass |
 <!-- /generated -->
 
 The property grid reports the both-correct limit, outcome drift, observation drift, and a
@@ -107,6 +107,10 @@ and the five-reduction cycle's empirical score reduction against the same scores
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:correction_score_ratio` | 0.0100 | maximum closed-to-initial score-endpoint ratio |
 | `margin:uncorrected_score_floor` | 0.0010 | unresolved initial-score floor |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limits
 

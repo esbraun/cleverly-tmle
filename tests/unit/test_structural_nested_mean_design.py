@@ -40,7 +40,8 @@ from scipy.optimize import brentq
 from scipy.stats import binom, chi2, norm
 
 import cleverly.longitudinal.structural as snmm_module
-from cleverly._support import RECORD_ENVIRONMENT_VARIABLE
+from cleverly._support import CLUSTER_COUNT, CLUSTER_SIZE, RECORD_ENVIRONMENT_VARIABLE
+from cleverly._support_rows import CLUSTER_LIMITS
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean
 from cleverly.utils.quantiles import beta_quantile
@@ -480,6 +481,13 @@ def test_the_declared_order_is_the_lowest_exact_order(name: str) -> None:
         assert _exact_error(name, order - 1) > 1e-6, name
 
 
+def _materialise(design: Any) -> np.ndarray:
+    """The regression design as a matrix; history designs arrive as row sources."""
+    if isinstance(design, np.ndarray):
+        return np.array(design, dtype=float)
+    return np.array(design.rows(np.arange(design.shape[0])), dtype=float)
+
+
 def _regression_gaps(
     name: str, learners: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> dict[str, float]:
@@ -492,13 +500,13 @@ def _regression_gaps(
     original = snmm_module._regress
 
     def recording(
-        data: Any, learners: Any, role: str, design: np.ndarray, target: np.ndarray, *rest: Any
+        data: Any, learners: Any, role: str, design: Any, target: np.ndarray, *rest: Any
     ) -> np.ndarray:
         prediction = original(data, learners, role, design, target, *rest)
         captured.append(
             (
                 role,
-                np.array(design, dtype=float),
+                _materialise(design),
                 np.array(target, dtype=float),
                 np.array(data.weights, dtype=float),
                 np.array(prediction, dtype=float),
@@ -586,9 +594,17 @@ def test_each_setup_records_its_declared_support_key(
         assert tuple(key["treatment"]) == declared.treatment, name
         assert key["weighting"] == declared.weighting, name
         assert key["dependence"] == declared.dependence, name
-        assert dict(map(tuple, key["options"])) == {
-            "covariate_features": declared.covariate_features,
-        }, name
+        # A clustered fit's key also holds its cluster imbalance and count, read from the data
+        # (X182-F13, F14); the declared key predates them. The equal-size S2C law draws the
+        # imbalance (1.0, 1.0), the limit of G42.clustered.
+        options = dict(map(tuple, key["options"]))
+        clustered = declared.dependence in ("clustered", "t")
+        size = options.pop(CLUSTER_SIZE, None)
+        assert (size is not None) == clustered, name
+        if size is not None:
+            assert tuple(size) == CLUSTER_LIMITS["G42.clustered"], name
+        assert (options.pop(CLUSTER_COUNT, None) is not None) == clustered, name
+        assert options == {"covariate_features": declared.covariate_features}, name
         assert learners == {
             "outcome": _qualified(declared.learners["outcome"]),
             "treatment": _qualified(declared.learners["treatment"]),

@@ -228,36 +228,6 @@ class DraftEntry:
 LIMIT = SUPPORTED_WITH_LIMIT
 _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
-        "canonical-stratified-tmle",
-        "truth",
-        "cleverly-stratified-tmle/stratified_binary/ey[1][V=2]",
-        "T13",
-        ("wald",),
-        LIMIT,
-        "F3-normal-reference: coverage 0.950 under the shipped logit interval on the committed estimates and standard errors (interval-audit.parquet); the identity interval read bias -0.0027 to 0.000813, coverage 0.9170, SE ratio 0.9850",
-        "",
-    ),
-    (
-        "canonical-stratified-tmle",
-        "property",
-        "interval_calibration/v2_ey1__correctly_specified",
-        "T13",
-        ("wald",),
-        LIMIT,
-        "F3-normal-reference: coverage 0.9496 under the shipped logit interval on the committed estimates and standard errors (interval-audit.parquet); the identity interval read coverage 0.9056 to 0.9344, SE ratio 0.9315 to 1.0094, empirical efficiency ratio 0.9753 to 1.0552, reported efficiency ratio 0.9742 to 0.9931",
-        "",
-    ),
-    (
-        "canonical-stratified-tmle",
-        "property",
-        "simultaneous_coverage/strata__simultaneous_band",
-        "T13",
-        ("band",),
-        EXPERIMENTAL,
-        "",
-        "",
-    ),
-    (
         "canonical-stratified-incremental-msm",
         "property",
         "interval_calibration/logit_v2_a__correctly_specified",
@@ -296,16 +266,6 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         ("wald",),
         LIMIT,
         "X8-identity-small-stratum: coverage 0.9233 to 0.9515, SE ratio 0.9264 to 1.0042, empirical efficiency ratio 0.9925 to 1.0766, reported efficiency ratio 0.9937 to 1.0005",
-        "",
-    ),
-    (
-        "canonical-stratified-drtmle",
-        "truth",
-        "cleverly-stratified-drtmle/stratified_both_correct/ey[1][V=2]",
-        "D03",
-        ("wald",),
-        LIMIT,
-        "X8-drtmle-small-stratum: bias 0.0023 to 0.0112, coverage 0.9000, SE ratio 0.9388",
         "",
     ),
     (
@@ -359,18 +319,6 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "",
     ),
     (
-        "stratified-drtmle-foldwise",
-        "truth",
-        "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
-        "D13",
-        ("wald",),
-        # A defect suspect under the S1 reading, not a finite-sample limit: the row's Wald
-        # shortfall marks every D13 interval experimental until Fix-3 re-reads it.
-        EXPERIMENTAL,
-        "",
-        "",
-    ),
-    (
         "canonical-ctmle-selector",
         "property",
         "selector_necessity/collaborative",
@@ -403,16 +351,6 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
     (
         "canonical-multi-arm-ctmle-selector",
         "property",
-        "root_n_and_efficiency/n_500",
-        "C02.greedy",
-        ("point",),
-        LIMIT,
-        "RM18-boundary: bias 0.0010, coverage 0.8965 to 0.9627, SE ratio 0.9892",
-        "",
-    ),
-    (
-        "canonical-multi-arm-ctmle-selector",
-        "property",
         "selector_necessity/discrete",
         "C02.greedy",
         ("point",),
@@ -436,16 +374,6 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "selector_necessity/ordered",
         "C02.greedy",
         ("point",),
-        WITHHELD,
-        "",
-        "Q1",
-    ),
-    (
-        "canonical-multi-arm-ctmle-selector",
-        "property",
-        "type_i_error/sharp_null",
-        "C02.greedy",
-        ("wald",),
         WITHHELD,
         "",
         "Q1",
@@ -568,26 +496,6 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         ("point", "wald"),
         LIMIT,
         "RM18-boundary: bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 0.9888",
-        "",
-    ),
-    (
-        "multi-arm-mar-drtmle",
-        "property",
-        "interval_calibration/ate__correctly_specified",
-        "D09",
-        ("wald",),
-        LIMIT,
-        "F4-calibration-draws: coverage 0.9287 to 0.9537, SE ratio 0.9294 to 1.0000, empirical efficiency ratio 0.9994 to 1.0751, reported efficiency ratio 0.9980 to 1.0008",
-        "",
-    ),
-    (
-        "ctmle-derivative",
-        "truth",
-        "cleverly-ctmle-derivative/binary_declared_pair/ate",
-        "C10.in_sample",
-        ("wald",),
-        LIMIT,
-        "ctmle-derivative-coverage-draws: bias -0.0030 to 0.0013, coverage 0.9263, SE ratio 0.9318",
         "",
     ),
     (
@@ -1496,6 +1404,83 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
     ),
 )
 
+#: The X151 F1+F5 regeneration's positive red rows (2026-12-12). The owner chose on 2026-12-13 to
+#: ship the sparse-arm leverage correction as it is, own these cells as ``X151-F5`` and fix its
+#: over-width in 0.2.12: each interval over-covers, so each row keeps its label with the measured
+#: numbers as a stated limit.
+_X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
+    (
+        "case-control-known-prevalence",
+        "property",
+        "interval_calibration/case_control_design_ii_j2_ate__gated",
+        "T-case-control.design-ii",
+        ("wald",),
+        LIMIT,
+        "X151-F5: design II's interval is conservative after the sparse-arm leverage correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 and the risk ratio, past the 1.07 bound",
+        "",
+    ),
+    (
+        "case-control-known-prevalence",
+        "property",
+        "interval_calibration/case_control_design_ii_j2_ey1__gated",
+        "T-case-control.design-ii",
+        ("wald",),
+        LIMIT,
+        "X151-F5: design II's interval is conservative after the sparse-arm leverage correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 and the risk ratio, past the 1.07 bound",
+        "",
+    ),
+    (
+        "case-control-known-prevalence",
+        "property",
+        "interval_calibration/case_control_design_ii_j2_rr__gated",
+        "T-case-control.design-ii",
+        ("wald",),
+        LIMIT,
+        "X151-F5: design II's interval is conservative after the sparse-arm leverage correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 and the risk ratio, past the 1.07 bound",
+        "",
+    ),
+    (
+        "stacked-mar-arm-indexed-cvtmle",
+        "property",
+        "interval_calibration/l3_ate_low__learned_nuisances",
+        "T26.three_arm",
+        ("wald",),
+        LIMIT,
+        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
+        "",
+    ),
+    (
+        "stacked-mar-arm-indexed-cvtmle",
+        "property",
+        "interval_calibration/l3_rr_low__learned_nuisances",
+        "T26.three_arm",
+        ("wald",),
+        LIMIT,
+        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
+        "",
+    ),
+    (
+        "clustered-unequal-cvtmle",
+        "property",
+        "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
+        "T10.fold_evaluated",
+        ("wald_t",),
+        LIMIT,
+        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9593 to 0.9741, SE ratio 1.0486 to 1.1106",
+        "",
+    ),
+    (
+        "canonical-stratified-drtmle",
+        "paired",
+        "stratified_both_correct/ate[V=2]",
+        "D03",
+        ("wald",),
+        LIMIT,
+        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
+        "",
+    ),
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1507,6 +1492,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X39,
         *_X121,
         *_X94_STACK,
+        *_X151_F5,
     )
 }
 

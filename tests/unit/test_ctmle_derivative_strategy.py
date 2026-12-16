@@ -360,7 +360,11 @@ class TestRefusals:
 
 
 class TestStatus:
-    def test_the_fit_reports_the_tmle_interval(self, lasso_fit: Any) -> None:
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    def test_the_fit_reports_the_tmle_interval(self, frame: pd.DataFrame) -> None:
+        # A fresh fit: the module's shared fit is made before the floors are patched, and at
+        # n=300 its arm sits below the sparse-arm floor (X151-F5, tests/unit/test_arm_leverage.py).
+        lasso_fit = _fit(frame)
         estimate = lasso_fit["ate"]
         assert lasso_fit.inference_status == "influence_curve"
         assert np.isfinite(estimate.std_error) and np.isfinite(estimate.pvalue)

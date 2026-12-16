@@ -93,6 +93,7 @@ from tests.studies.evidence.properties import (
     PropertyCell,
     control_row,
     replicate_row,
+    within_cluster_df,
 )
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
@@ -277,7 +278,7 @@ def _cell_rows(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     common = {"property_name": FAMILY, "replicate": replicate, "requested": requested}
     estimate = fit_estimate(fit, frame, clusters)
     standard_error = estimate.plugin_std_error
-    if estimate.reference_df != expected_reference_df(fit, clusters):
+    if not within_cluster_df(estimate.reference_df, expected_reference_df(fit, clusters)):
         raise AssertionError(
             f"{fit} at J = {clusters} reports reference_df {estimate.reference_df}"
         )

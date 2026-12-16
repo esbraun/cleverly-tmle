@@ -80,11 +80,11 @@ records the pinned `ife` behavior and the archive it pins.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law with ten rows per cluster and shared effect modification | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE | -0.0056 to 0.000556 | 0.9525 | 0.9721 | pass |
+| binary-outcome law with ten rows per cluster and shared effect modification | `ate` | average treatment effect | `cleverly` clustered point-treatment CV-TMLE | -0.0056 to 0.000556 | 0.9587 | 0.9863 | pass |
 | binary-outcome law with ten rows per cluster and shared effect modification | `ate` | average treatment effect | R `lmtp` | -0.0056 to 0.000558 | 0.9537 | 0.9737 | pass |
-| binary-outcome law with ten rows per cluster and shared effect modification | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE | -0.000789 to 0.0025 | 0.9500 | 1.0306 | pass |
+| binary-outcome law with ten rows per cluster and shared effect modification | `ey0` | counterfactual mean under no treatment | `cleverly` clustered point-treatment CV-TMLE | -0.000789 to 0.0025 | 0.9525 | 1.0453 | pass |
 | binary-outcome law with ten rows per cluster and shared effect modification | `ey0` | counterfactual mean under no treatment | R `lmtp` | -0.000841 to 0.0024 | 0.9513 | 1.0305 | pass |
-| binary-outcome law with ten rows per cluster and shared effect modification | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE | -0.0049 to 0.0015 | 0.9437 | 0.9841 | pass |
+| binary-outcome law with ten rows per cluster and shared effect modification | `ey1` | counterfactual mean under treatment | `cleverly` clustered point-treatment CV-TMLE | -0.0049 to 0.0015 | 0.9475 | 0.9980 | pass |
 | binary-outcome law with ten rows per cluster and shared effect modification | `ey1` | counterfactual mean under treatment | R `lmtp` | -0.0049 to 0.0015 | 0.9425 | 0.9837 | pass |
 <!-- /generated -->
 
@@ -95,9 +95,9 @@ Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row
 
 | law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| binary-outcome law with ten rows per cluster and shared effect modification | `ate` | average treatment effect | -0.000005 | 0.000986 | 1.0031 | -0.0012 | different estimator | 0.0020 vs 0.0500 | equivalent |
-| binary-outcome law with ten rows per cluster and shared effect modification | `ey0` | counterfactual mean under no treatment | 0.000049 | 0.0183 | 1.0016 | -0.0013 | different estimator | 0.0026 vs 0.0500 | equivalent |
-| binary-outcome law with ten rows per cluster and shared effect modification | `ey1` | counterfactual mean under treatment | 0.000044 | 0.0084 | 1.0006 | 0.0012 | different estimator | 0.0021 vs 0.0500 | equivalent |
+| binary-outcome law with ten rows per cluster and shared effect modification | `ate` | average treatment effect | -0.000005 | 0.000986 | 1.0031 | 0.0050 | different estimator | 0.0270 vs 0.0500 | equivalent |
+| binary-outcome law with ten rows per cluster and shared effect modification | `ey0` | counterfactual mean under no treatment | 0.000049 | 0.0183 | 1.0016 | 0.0012 | different estimator | 0.0029 vs 0.0500 | equivalent |
+| binary-outcome law with ten rows per cluster and shared effect modification | `ey1` | counterfactual mean under treatment | 0.000044 | 0.0084 | 1.0006 | 0.0050 | different estimator | 0.0303 vs 0.0500 | equivalent |
 <!-- /generated -->
 
 ## Theory properties
@@ -105,8 +105,8 @@ Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `clustered_inference` | `cluster_robust` | positive | five-fold point-treatment TMLE with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9346 to 0.9585, SE ratio 0.9698 to 1.0455, paired coverage gain 0.0908 to 0.1229 | pass |
-| `clustered_inference` | `iid_control` | control | the identical rows, point estimates, and influence curves treated as independent | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.8212 to 0.8600, SE ratio 0.6909 to 0.7454, paired coverage gain 0.0908 to 0.1229 | pass |
+| `clustered_inference` | `cluster_robust` | positive | five-fold point-treatment TMLE with cluster-robust ATE inference | SE-ratio and coverage intervals both stay inside their calibration bands | coverage 0.9393 to 0.9622, SE ratio 0.9838 to 1.0606, paired coverage gain 0.0950 to 0.1271 | pass |
+| `clustered_inference` | `iid_control` | control | the identical rows, point estimates, and influence curves treated as independent | the SE-ratio upper endpoint must not exceed the declared IID-control ceiling | coverage 0.8212 to 0.8600, SE ratio 0.6909 to 0.7454, paired coverage gain 0.0950 to 0.1271 | pass |
 <!-- /generated -->
 
 The property study fits each sample once. Its IID control reuses the same rows, ATE estimate, and
@@ -132,14 +132,14 @@ the committed artifacts. The documentation gate checks every printed value.
 | `min_coverage` | 0.9425 | lowest primary coverage |
 | `min_coverage_ci_lower` | 0.9179 | lowest primary 99% coverage endpoint |
 | `max_margin_utilization` | 0.0183 | largest share of the paired margin used |
-| `properties[clustered_inference/cluster_robust]:coverage` | 0.9475 | cluster-robust ATE coverage |
-| `properties[clustered_inference/cluster_robust]:se_ratio` | 1.0055 | cluster-robust ATE SE ratio |
-| `properties[clustered_inference/cluster_robust]:se_ratio_ci_lower` | 0.9698 | cluster-robust SE-ratio lower endpoint |
-| `properties[clustered_inference/cluster_robust]:se_ratio_ci_upper` | 1.0455 | cluster-robust SE-ratio upper endpoint |
+| `properties[clustered_inference/cluster_robust]:coverage` | 0.9517 | cluster-robust ATE coverage |
+| `properties[clustered_inference/cluster_robust]:se_ratio` | 1.0200 | cluster-robust ATE SE ratio |
+| `properties[clustered_inference/cluster_robust]:se_ratio_ci_lower` | 0.9838 | cluster-robust SE-ratio lower endpoint |
+| `properties[clustered_inference/cluster_robust]:se_ratio_ci_upper` | 1.0606 | cluster-robust SE-ratio upper endpoint |
 | `properties[clustered_inference/iid_control]:coverage` | 0.8413 | IID-control ATE coverage |
 | `properties[clustered_inference/iid_control]:se_ratio` | 0.7176 | IID-control ATE SE ratio |
 | `properties[clustered_inference/iid_control]:se_ratio_ci_upper` | 0.7454 | IID-control SE-ratio upper endpoint |
-| `properties[clustered_inference/cluster_robust]:coverage_gain_ci_lower` | 0.0908 | paired coverage-gain lower endpoint |
+| `properties[clustered_inference/cluster_robust]:coverage_gain_ci_lower` | 0.0950 | paired coverage-gain lower endpoint |
 | `margin:confidence_level` | 0.9900 | confidence level for Monte Carlo intervals |
 | `margin:alpha` | 0.0500 | nominal size of the estimator's own intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
@@ -165,6 +165,10 @@ the committed artifacts. The documentation gate checks every printed value.
 | `margin:excluded_slope` | -0.2500 | the slower rate the interval must exclude |
 | `margin:iid_control_se_ceiling` | 0.8000 | IID-control SE-ratio ceiling |
 | `margin:clustered_coverage_gain` | 0.0300 | paired coverage-gain floor |
+| `margin:reference_failure_bound` | 0.0100 | the reference failed-fit bound of the committed run |
+| `margin:reference_failures_allowed` | 8 | failed reference primary fits per cell that bound allows |
+| `margin:subject_failure_bound` | 0.0100 | the `cleverly` failed-fit bound of the committed run |
+| `margin:subject_failures_allowed` | 8 | failed `cleverly` primary fits per cell that bound allows |
 
 ## Limitations
 

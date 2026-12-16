@@ -56,6 +56,8 @@ __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
     "ADAPTIVE_NUISANCE",
     "ADAPTIVE_UNMEASURED_REASON",
+    "CLUSTER_COUNT",
+    "CLUSTER_SIZE",
     "DEFAULT_BAND_OPTION",
     "IN_SAMPLE_ADAPTIVE",
     "IN_SAMPLE_ADAPTIVE_REASON",
@@ -102,11 +104,13 @@ __all__ = [
     "classify_longitudinal_fit",
     "classify_point_fit",
     "classify_structural_fit",
+    "cluster_imbalance",
     "combine_support",
     "default_library_learner",
     "density_bins_reading",
     "density_learner_kind",
     "donsker",
+    "fit_imbalance",
     "in_sample_learned_rule_learners",
     "is_nuisance_floor_condition",
     "is_policy_map_condition",
@@ -118,6 +122,7 @@ __all__ = [
     "longitudinal_policy_maps",
     "longitudinal_score_reason",
     "longitudinal_truncation",
+    "measured_imbalance",
     "nuisance_class",
     "nuisance_family",
     "nuisance_floor_reason",
@@ -427,8 +432,7 @@ class SupportKey:
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
         learned-rule fit with clusters of unequal
-        sizes, ``unequal_clusters``. An in-sample clustered fit whose largest cluster
-        exceeds the measured sizes (:func:`_large_clusters`) adds ``large_clusters``. A
+        sizes, ``unequal_clusters``. A
         learned-rule fit with a rule learner adds
         ``rule_learner_blip``, ``rule_learner_weighted_classification`` or
         ``rule_learner_ep``, and one with a comparator beside the rule (a known regime of
@@ -629,7 +633,7 @@ def interval_floor(key: SupportKey) -> int:
 
 
 def _dependence(clusters: int | None, floor: int) -> str:
-    """The dependence tier of a fit that reads ``clusters`` positive-mass clusters."""
+    """The dependence tier of a fit that reads ``clusters`` effective clusters, rounded."""
     if clusters is None:
         return "iid"
     if clusters >= FEW_CLUSTER_THRESHOLD:
@@ -641,6 +645,12 @@ def _dependence(clusters: int | None, floor: int) -> str:
 
 def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
     """``key`` with its dependence tier, read against the floor of its floor family.
+
+    A fit on the ``clustered`` or ``t`` tier also holds the option :data:`CLUSTER_SIZE`, its
+    cluster imbalance (:func:`_cluster_imbalance`), which a clustered row covers only up to the
+    imbalance its cells drew (X182-F13), and the option :data:`CLUSTER_COUNT`, its fewest
+    positive-mass clusters (:func:`_cluster_count`), which a clustered row covers only down to
+    the fewest clusters its cells drew (X182-F14).
 
     A replicate fit reads ``"replicate"`` when the smallest design df over the whole design and
     each declared baseline stratum is at least
@@ -656,7 +666,19 @@ def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
             else "replicate_below_floor"
         )
         return replace(key, dependence=tier)
-    return replace(key, dependence=_dependence(_positive_mass_clusters(data), interval_floor(key)))
+    key = replace(key, dependence=_dependence(_effective_cluster_count(data), interval_floor(key)))
+    if key.dependence in ("clustered", "t"):
+        imbalance = _cluster_imbalance(data)
+        if imbalance is not None:
+            # X182-F13: a clustered row covers only clusters no more unequal than its cells drew.
+            options = {**dict(key.options), CLUSTER_SIZE: imbalance}
+            key = replace(key, options=tuple(sorted(options.items())))
+        count = _cluster_count(data)
+        if count is not None:
+            # X182-F14: and only fits with at least as many clusters as its cells drew.
+            options = {**dict(key.options), CLUSTER_COUNT: count}
+            key = replace(key, options=tuple(sorted(options.items())))
+    return key
 
 
 def replicate_below_floor(key: SupportKey, reference_df: float | None) -> bool:
@@ -765,14 +787,176 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
     return False
 
 
-def _positive_mass_clusters(data: Any) -> int | None:
-    """The fewest positive-mass clusters one estimate reads, or ``None`` without clusters."""
+def _effective_cluster_count(data: Any) -> int | None:
+    """``floor(K + 0.5)`` of the fewest effective clusters one estimate reads, ``None`` unclustered.
+
+    The design-only count the fit's status reads
+    (:func:`~cleverly.inference.cluster.effective_clusters`): the conservative reading over the
+    baseline strata, with the treatment arms of a point fit with an arm-coded treatment.
+    """
     cluster = getattr(data, "cluster", None)
     if cluster is None:
         return None
+    from .data.causal_data import CausalData
+    from .inference.cluster import effective_clusters
+
+    arms = None
+    if isinstance(data, CausalData):
+        from .estimators.base import treatment_arms
+
+        arms = treatment_arms(data) or None
+    weights = data.weights if getattr(data, "is_weighted", True) else None
+    return effective_clusters(
+        cluster, weights=weights, strata=getattr(data, "strata", None), arms=arms
+    ).rounded
+
+
+#: The option of a clustered fit's key that holds its cluster imbalance ``(by_rows, by_weight)``
+#: (:func:`_cluster_imbalance`). A row holds the largest imbalance its licensing cells drew
+#: (``CLUSTER_LIMITS`` of :mod:`cleverly._support_rows`), and covers a fit only up to it.
+CLUSTER_SIZE: Final[str] = "cluster_size"
+
+
+def cluster_imbalance(cluster: Any, weights: Any = None, strata: Any = None) -> tuple[float, float]:
+    """The largest cluster over the mean cluster, by rows and by weight mass, unrounded.
+
+    Over the clusters with positive weight mass: ``by_rows`` is the most rows with positive
+    weight in one cluster over the mean such count, and ``by_weight`` is the largest cluster
+    weight mass over the mean mass. Each maximum is taken on its own. With baseline strata,
+    each number is the largest over the whole fit and each stratum, since each stratum's
+    estimate has its own sandwich (as :func:`~cleverly.inference.cluster.fewest_clusters`
+    counts clusters).
+
+    Parameters
+    ----------
+    cluster : array-like
+        The cluster label of each row.
+    weights : array-like or None, default None
+        The observation weight of each row; ``None`` weighs every row 1.
+    strata : array-like or None, default None
+        The baseline stratum code of each row.
+
+    Returns
+    -------
+    tuple of float
+        ``(by_rows, by_weight)``, both 1.0 for equal, equally weighted clusters.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly._support import cluster_imbalance
+    >>> cluster_imbalance(np.repeat(np.arange(4), [2, 2, 2, 6]))
+    (2.0, 2.0)
+    """
+    import numpy as np
+
+    labels = np.asarray(cluster).reshape(-1)
+    w = (
+        np.ones(labels.size, dtype=float)
+        if weights is None
+        else np.asarray(weights, dtype=float).reshape(-1)
+    )
+
+    def one(mask: Any) -> tuple[float, float]:
+        positive = mask & (w > 0.0)
+        if not positive.any():
+            return 1.0, 1.0
+        _, codes = np.unique(labels[positive], return_inverse=True)
+        rows = np.bincount(codes).astype(float)
+        mass = np.bincount(codes, weights=w[positive])
+        return float(rows.max() / rows.mean()), float(mass.max() / mass.mean())
+
+    parts = [one(np.ones(labels.size, dtype=bool))]
+    if strata is not None:
+        levels = np.asarray(strata).reshape(-1)
+        parts.extend(one(levels == level) for level in np.unique(levels))
+    return max(p[0] for p in parts), max(p[1] for p in parts)
+
+
+def _half_up(value: float) -> float:
+    """``value`` rounded half up to two decimals, as a fit's imbalance reads."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    return float(Decimal(repr(float(value))).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def measured_imbalance(value: float) -> float:
+    """A measured imbalance rounded up to two decimals, as a row declares it.
+
+    Examples
+    --------
+    >>> from cleverly._support import measured_imbalance
+    >>> measured_imbalance(2.0833), measured_imbalance(1.0)
+    (2.09, 1.0)
+    """
+    return math.ceil(float(value) * 100 - 1e-9) / 100
+
+
+def _cluster_imbalance(data: Any) -> tuple[float, float] | None:
+    """A clustered fit's :func:`cluster_imbalance`, each number rounded half up to two decimals.
+
+    ``None`` for data without a cluster column or with a replicate-weight design, which reads
+    its own tier. The rounding keeps an equal-size fit with a row dropped in cleaning on its
+    equal-size row from about 200 rows (18 / 17.99 reads 1.00).
+    """
+    cluster = getattr(data, "cluster", None)
+    if cluster is None or getattr(data, "replicates", None) is not None:
+        return None
+    weights = data.weights if getattr(data, "is_weighted", False) else None
+    return fit_imbalance(cluster, weights=weights, strata=getattr(data, "strata", None))
+
+
+#: The option of a clustered fit's key that holds its fewest positive-mass clusters
+#: (:func:`_cluster_count`). A row holds the fewest clusters its licensing cells drew
+#: (``CLUSTER_COUNTS`` of :mod:`cleverly._support_rows`), and covers a fit only down to it.
+CLUSTER_COUNT: Final[str] = "cluster_count"
+
+
+def _cluster_count(data: Any) -> int | None:
+    """A clustered fit's fewest positive-mass clusters, over the fit and each baseline stratum.
+
+    :func:`~cleverly.inference.cluster.fewest_clusters` of the rows :func:`_cluster_imbalance`
+    reads, the raw count rather than the effective count the dependence tier reads, so a row's
+    declared count is the number of clusters its cells drew. ``None`` where
+    :func:`_cluster_imbalance` is ``None``.
+    """
+    cluster = getattr(data, "cluster", None)
+    if cluster is None or getattr(data, "replicates", None) is not None:
+        return None
     from .inference.cluster import fewest_clusters
 
-    return int(fewest_clusters(cluster, getattr(data, "strata", None), data.weights))
+    weights = data.weights if getattr(data, "is_weighted", False) else None
+    return fewest_clusters(
+        np.asarray(cluster), strata=getattr(data, "strata", None), weights=weights
+    )
+
+
+def fit_imbalance(cluster: Any, weights: Any = None, strata: Any = None) -> tuple[float, float]:
+    """A fit's :func:`cluster_imbalance`, each number rounded half up to two decimals.
+
+    Parameters
+    ----------
+    cluster : array-like
+        The cluster label of each row.
+    weights : array-like or None, default None
+        The observation weight of each row.
+    strata : array-like or None, default None
+        The baseline stratum code of each row.
+
+    Returns
+    -------
+    tuple of float
+        ``(by_rows, by_weight)`` as a fit's key holds them.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly._support import fit_imbalance
+    >>> fit_imbalance(np.repeat(np.arange(20), [17] + [18] * 19))
+    (1.0, 1.0)
+    """
+    by_rows, by_weight = cluster_imbalance(cluster, weights=weights, strata=strata)
+    return _half_up(by_rows), _half_up(by_weight)
 
 
 def _weighting(data: Any) -> str:
@@ -790,7 +974,15 @@ def _weighting(data: Any) -> str:
 
 
 #: Options a row holds as the measured range rather than one value (X157-F3, F10).
-RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta"})
+RANGE_OPTIONS: Final[frozenset[str]] = frozenset(
+    {"tilt_ratio", "rr_delta", "cluster_size", "cluster_count"}
+)
+
+#: Range options a row may hold that a fit without them still reaches: a regimen row's measured
+#: tilt range binds no fit without a tilt. ``cluster_size`` and ``cluster_count`` are not among
+#: them: a clustered row covers no fit key that lacks either, and a fit that holds either matches
+#: no row that lacks it.
+_ROW_ONLY_RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta"})
 
 #: The relative slack of a range comparison, so that a ratio computed as 2.0000000001 from the
 #: factors 0.5 and 1 still reads the row measured at 2.
@@ -814,7 +1006,9 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
     bool
         For ``tilt_ratio``, whether the fit's ratio is at most the row's measured largest. For
         ``rr_delta``, whether the fit's ``(smallest, largest)`` delta lies in the row's range.
-        For every other option, whether the two values are equal.
+        For ``cluster_size``, whether each of the fit's ``(by_rows, by_weight)`` imbalances is at
+        most the row's. For ``cluster_count``, whether the fit has at least the row's fewest
+        clusters. For every other option, whether the two values are equal.
 
     Examples
     --------
@@ -823,7 +1017,20 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
     (True, False)
     >>> option_covered("rr_delta", (0.25, 2.0), (0.25, 1.0))
     False
+    >>> option_covered("cluster_size", (1.0, 1.0), (2.09, 2.09))
+    True
+    >>> option_covered("cluster_size", (1.0, 2.1), (2.09, 2.09))
+    False
+    >>> option_covered("cluster_count", 200, 200), option_covered("cluster_count", 199, 200)
+    (True, False)
     """
+    if name == CLUSTER_COUNT:
+        return int(fit) >= int(row)
+    if name == CLUSTER_SIZE:
+        return all(
+            float(mine) <= float(theirs) * (1.0 + _RANGE_SLACK)
+            for mine, theirs in zip(fit, row, strict=True)
+        )
     if name == "tilt_ratio":
         return float(fit) <= float(row) * (1.0 + _RANGE_SLACK)
     if name == "rr_delta":
@@ -848,8 +1055,8 @@ def options_covered(fit: tuple[tuple[str, Any], ...], row: tuple[tuple[str, Any]
     Returns
     -------
     bool
-        ``True`` when both hold the same option names, apart from a range option
-        (:data:`RANGE_OPTIONS`) that only the row holds, and :func:`option_covered` holds for
+        ``True`` when both hold the same option names, apart from a ``tilt_ratio`` or
+        ``rr_delta`` range that only the row holds, and :func:`option_covered` holds for
         each. A row of several regimen kinds holds the measured tilt range, which a fit with
         no tilt does not reach.
     """
@@ -858,7 +1065,7 @@ def options_covered(fit: tuple[tuple[str, Any], ...], row: tuple[tuple[str, Any]
     ):
         return fit == row
     mine, theirs = dict(fit), dict(row)
-    row_names = {name for name in theirs if name not in RANGE_OPTIONS or name in mine}
+    row_names = {name for name in theirs if name not in _ROW_ONLY_RANGE_OPTIONS or name in mine}
     return mine.keys() == row_names and all(
         option_covered(name, value, theirs[name]) for name, value in mine.items()
     )
@@ -877,8 +1084,9 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     Returns
     -------
     str or None
-        One sentence when both keys hold ``tilt_ratio`` or ``rr_delta`` and the fit's value is
-        outside the row's, else ``None``.
+        One sentence for each of ``tilt_ratio``, ``rr_delta``, ``cluster_size`` and
+        ``cluster_count`` that both keys hold and whose fit value is outside the row's, or
+        ``None`` when there is none.
     """
     mine, theirs = dict(key.options), dict(row_key.options)
     sentences = []
@@ -903,6 +1111,28 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
             f"The fit's RiskRatioTilt deltas run from {float(low):g} to {float(high):g}; "
             f"the nearest row's study measured deltas from {float(row_low):g} to "
             f"{float(row_high):g}."
+        )
+    if (
+        CLUSTER_SIZE in mine
+        and CLUSTER_SIZE in theirs
+        and not option_covered(CLUSTER_SIZE, mine[CLUSTER_SIZE], theirs[CLUSTER_SIZE])
+    ):
+        by_rows, by_weight = mine[CLUSTER_SIZE]
+        row_rows, row_weight = theirs[CLUSTER_SIZE]
+        sentences.append(
+            f"The fit's largest cluster is {float(by_rows):.2f} times the mean cluster size "
+            f"({float(by_weight):.2f} times the mean cluster weight); the nearest row's study "
+            f"measured clusters up to {float(row_rows):.2f} times the mean "
+            f"({float(row_weight):.2f} by weight)."
+        )
+    if (
+        CLUSTER_COUNT in mine
+        and CLUSTER_COUNT in theirs
+        and not option_covered(CLUSTER_COUNT, mine[CLUSTER_COUNT], theirs[CLUSTER_COUNT])
+    ):
+        sentences.append(
+            f"The fit has {int(mine[CLUSTER_COUNT])} clusters; the nearest row's study measured "
+            f"no fewer than {int(theirs[CLUSTER_COUNT])}."
         )
     return " ".join(sentences) or None
 
@@ -1696,48 +1926,6 @@ def _unequal_clusters(data: Any) -> bool:
     return bool(sizes.min() != sizes.max())
 
 
-#: The qualifier of an in-sample clustered fit whose clusters are larger than any in-sample
-#: clustered study of the ``P1`` and ``P2`` families measured (:func:`_large_clusters`). It is
-#: not soft: a row covers such a fit only if it declares the qualifier.
-LARGE_CLUSTERS: Final[str] = "large_clusters"
-
-#: The largest cluster, in rows, that ``clustered-few-cluster-tmle`` (``T11``) and
-#: ``clustered-in-sample-tmle`` (``T12``) measured: their laws draw sizes uniform on 2 to 18.
-MEASURED_CLUSTER_ROWS: Final[int] = 18
-
-#: The share of the rows above which one cluster is larger than ``clustered-in-sample-tmle``
-#: measured at 40 clusters or more. The largest share in any of its draws is 0.065, one cluster
-#: of 18 rows at 40 clusters (``tests/unit/test_support_rows.py`` recomputes it).
-MEASURED_CLUSTER_SHARE: Final[float] = 0.07
-
-
-def _large_clusters(data: Any) -> bool:
-    """Whether ``data``'s clusters exceed the sizes the in-sample clustered studies measured.
-
-    True when the largest cluster holds more than :data:`MEASURED_CLUSTER_ROWS` rows, or, at
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` positive-mass clusters or more,
-    where the interval takes the normal reference, more than :data:`MEASURED_CLUSTER_SHARE` of
-    the rows. Below the threshold the share is not read: ``T11`` measured 10 clusters, where
-    one cluster of 18 rows can hold a third of them. A replicate-weight design reads its own
-    tier, so it is never large here.
-    """
-    import numpy as np
-
-    cluster = getattr(data, "cluster", None)
-    if cluster is None or getattr(data, "replicates", None) is not None:
-        return False
-    _, sizes = np.unique(np.asarray(cluster), return_counts=True)
-    largest = int(sizes.max())
-    if largest > MEASURED_CLUSTER_ROWS:
-        return True
-    clusters = _positive_mass_clusters(data)
-    return (
-        clusters is not None
-        and clusters >= FEW_CLUSTER_THRESHOLD
-        and largest > MEASURED_CLUSTER_SHARE * int(sizes.sum())
-    )
-
-
 def _stopping_options(estimator: Any) -> dict[str, str]:
     """The stopping rule of a fit and, under a declared rule, its step bound and iterate.
 
@@ -1919,11 +2107,6 @@ def point_key(
         # stacked row T42.clustered does: its study's declared cluster cell, whose sizes rise
         # with the outcome effect, passed the pre-declared rule (X11 (e)).
         qualifiers.add("unequal_clusters")
-    if scheme == "in_sample" and _large_clusters(data):
-        # X182-F8: the in-sample clustered rows T11.in_sample and T12 measured clusters of at
-        # most 18 rows, each at most 6.5% of the rows from 40 clusters. A larger or dominant
-        # cluster is outside them, so only a row that declares it covers the fit.
-        qualifiers.add(LARGE_CLUSTERS)
     known_regimes = tuple(getattr(estimator, "interventions", None) or ())
     natural_course = getattr(estimator, "natural_course", None)
     if getattr(estimator, "learned_rule", None) is not None and (
@@ -2528,7 +2711,9 @@ def structural_key(
     data : LongitudinalData
         The prepared panel.
     cross_fitted : bool
-        Whether the outer split holds more than one fold.
+        Whether the outer split holds more than one fold.  A cross-fitted fit that combines
+        more than one split (``estimator.repeats``) reads the splitting
+        ``("cross_fitted", "repeated")``.
     has_regimens : bool
         Whether the fit declares static regimens.
     covariate_features : bool
@@ -2555,7 +2740,13 @@ def structural_key(
         missing=("complete",),
         treatment=levels,
         weighting=_weighting(data),
-        splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
+        splitting=(
+            ("cross_fitted", "repeated")
+            if cross_fitted and getattr(estimator, "repeats", 1) != 1
+            else ("cross_fitted",)
+            if cross_fitted
+            else ("in_sample",)
+        ),
         dependence="",
         qualifiers=frozenset(),
         options=(("covariate_features", bool(covariate_features)),),
@@ -3051,14 +3242,16 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     for name in sorted(mine.keys() | theirs.keys()):
         if name in mine and name in theirs and option_covered(name, mine[name], theirs[name]):
             continue
-        if name in RANGE_OPTIONS and name not in mine:
+        if name in _ROW_ONLY_RANGE_OPTIONS and name not in mine:
             # A row's measured tilt range does not bind a fit with no tilt (options_covered).
             continue
         if other_method and name not in theirs:
             continue
         value = mine.get(name)
-        plain = isinstance(value, (bool, int, type(None))) or (
-            isinstance(value, str) and value.isidentifier()
+        # A range option reads its bare name: the reason's own sentence gives its value.
+        plain = name not in RANGE_OPTIONS and (
+            isinstance(value, (bool, int, type(None)))
+            or (isinstance(value, str) and value.isidentifier())
         )
         named.append(f"{name}={value!r}" if name in mine and plain else name)
     return f"options ({' and '.join(named)})" if named else axis
@@ -3244,8 +3437,9 @@ TRUNCATION_OPENING: Final[str] = "The treatment mechanism is truncated at g_boun
 #: :func:`~cleverly._inference_status.measured_truncation` applies.
 DEFAULT_STUDIED_POINT_G_BOUNDS: Final[tuple[float, float]] = STACKED_MEASURED_G_BOUNDS
 
-#: The cumulative bound a longitudinal fit's studies are read as running: the LTMLE default.
-#: No longitudinal study ran a bound narrower than 0.01.
+#: The cumulative bound a longitudinal fit's studies are read as running: R ``ltmle``'s fixed
+#: default, which ``g_bounds="auto"`` equals up to an effective size of 3,702 and is narrower
+#: than above it. No longitudinal study ran a bound narrower than 0.01.
 DEFAULT_STUDIED_CUMULATIVE_G_BOUNDS: Final[tuple[float, float]] = (0.01, 1.0)
 
 #: The advice the truncation condition gives.
@@ -3254,10 +3448,11 @@ TRUNCATION_ALTERNATIVE: Final[str] = (
     "diagnostics.support()."
 )
 
-#: The advice the truncation condition gives on a longitudinal fit, which has no ``"auto"``.
+#: The advice the truncation condition gives on a longitudinal fit, whose ``"auto"`` is never
+#: narrower than the studied bound.
 TRUNCATION_LONGITUDINAL_ALTERNATIVE: Final[str] = (
-    "Keep the default g_bounds=(0.01, 1.0), or a bound at least as wide, and report the share "
-    "truncated with diagnostics.support()."
+    "Keep g_bounds='auto', or a bound at least as wide, and report the share truncated with "
+    "diagnostics.support()."
 )
 
 #: The relative tolerance of a bound comparison, so that a pair resolved from ``"auto"`` and
@@ -3291,14 +3486,15 @@ def truncation_reason(
     interval misses it and the estimate is no longer doubly robust (X182-F5). A bound is covered
     when it is at least as wide as the bound the studies ran (``studied``, else the default
     threshold) or as ``"auto"`` resolved at ``n``, which truncates a subset of the rows the
-    default does. A longitudinal bound has no ``"auto"``.
+    default does. A longitudinal ``"auto"`` resolves to at most the studied ``(0.01, 1)``, so
+    a longitudinal bound is compared with the studied bound alone.
 
     Parameters
     ----------
     pairs : iterable of (tuple of float, bool)
         Each bound the estimate divides by, with whether it is the ATT/ATC bound.
     n : float or None
-        The sample size ``"auto"`` is resolved at, or ``None`` when there is no ``"auto"``.
+        The sample size a point ``"auto"`` is resolved at, or ``None`` to skip that comparison.
     studied : tuple of float or None, default None
         The bound the matched row's studies ran, or ``None`` for the default threshold.
     longitudinal : bool, default False
@@ -3859,8 +4055,6 @@ def longitudinal_truncation(
     Classification
         The classification, with any earlier truncation condition replaced.
     """
-    from .utils.bounds import resolve_cumulative_g_bounds
-
     if classification.row is None or getattr(estimator, "_direct", False):
         return _with_truncation(classification, None)
     ratio = _resolved_ratio(estimator, data) if hasattr(estimator, "ratio") else "density"
@@ -3869,7 +4063,9 @@ def longitudinal_truncation(
         data,
         known_nodes,
         ratio,
-        resolve_cumulative_g_bounds(estimator.g_bounds),
+        # The pair the fit runs at: "auto" resolved at the panel's effective size, or the
+        # pair a parent fit froze, so the classification and the fit read one bound.
+        estimator._cumulative_bounds(data),
         classification.row.id,
     )
     return _with_truncation(classification, reason)

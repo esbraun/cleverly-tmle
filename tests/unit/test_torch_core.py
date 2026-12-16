@@ -424,7 +424,7 @@ class TestOptimizer:
                 torch,
                 layer,
                 lambda net, batch: net(batch[0]).reshape(-1) ** 2,
-                (inputs,),
+                lambda rows: [inputs[rows]],
                 torch.as_tensor(np.r_[np.zeros(100), np.ones(200)], dtype=torch.float32),
                 train_rows=np.arange(100),
                 validation_rows=np.arange(100, 300),

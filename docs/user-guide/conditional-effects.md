@@ -35,7 +35,9 @@ A simulation study checked these intervals in repeated samples: they covered the
 coefficients about 95% of the time, on both scales and with three treatment levels, weights,
 clusters and missing outcomes. The `support` column of `fit.to_frame()` reads `supported` for a
 fit like the one the study ran, with one outcome model per arm (`outcome_by_arm=True`), and
-`curve.summary()` prints the same label on its `Status:` line. A second study checked one pooled
+`curve.summary()` prints the same label on its `Status:` line. The clustered fits in that study
+had 800 equal clusters, so a fit with fewer clusters, or with clusters of unequal size, reads
+`experimental`. A second study checked one pooled
 outcome model on plain rows, so that fit reads `supported` too. A combination no study ran (a
 pooled model with weights, or weights together with clusters, for example) reads
 `experimental`: it is computed the same way, and no study has checked it. The label appears in
@@ -110,8 +112,9 @@ slope to a ratio per unit of its modifier.
 
 `fit.heterogeneity_test()` tests whether every coefficient but the intercept is zero, with a
 chi-square test on as many degrees of freedom as there are such terms. With fewer than 40
-clusters it uses an $F$ reference that allows for the few clusters, and it refuses a basis with
-more non-constant terms than the number of clusters minus 2. A small p-value says the
+effective clusters it uses an $F$ reference that allows for the few clusters, and it refuses a
+basis with more non-constant terms than the coefficients' degrees of freedom, the number of
+effective clusters minus 2. A small p-value says the
 effect changes along the basis. A large one does not say the effect is constant: it can change
 in a way the basis cannot draw.
 
