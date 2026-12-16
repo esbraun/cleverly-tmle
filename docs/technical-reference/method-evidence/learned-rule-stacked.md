@@ -170,7 +170,8 @@ The readings do not show the items in this list.
 
 - Strata, fold targeting, a rule-learner loss or `repeats` above 1 under the stacked report. Each
   reads experimental.
-- Weights with clusters, or fewer than 40 clusters on the $t$ reference.
+- Weights with clusters, fewer than 200 clusters, or unequal clusters: the `T42` cells drew
+  200 equal clusters.
 - Another sample size, fold count or learner.
 
 ## Measured values

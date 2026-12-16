@@ -744,9 +744,10 @@ class TestADerivedEstimate:
         assert ratio.support.label == "supported"
 
     def test_a_ratio_of_an_experimental_fit_is_experimental(self) -> None:
-        # Clusters of 20 rows carry large_clusters, so no row covers the fit; clusters of 18
-        # rows or fewer at 40 clusters would match T12.
-        frame = make_clustered(n=800, cluster_size=20, seed=5, family="binomial")[0]
+        # 40 clusters whose largest holds 100 rows, 4.55 times the mean: past the imbalance T12
+        # measured (X182-F13), so no row covers the fit.
+        frame = make_clustered(n=880, cluster_size=20, seed=5, family="binomial")[0]
+        frame["cluster"] = np.maximum(frame["cluster"].to_numpy() - 4, 0)
         result = (
             TMLE(**linear_in_sample(estimands=("ey1", "ey0")))
             .fit(frame, outcome="Y", treatment="A", id="cluster")

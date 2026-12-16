@@ -1163,7 +1163,9 @@ def test_the_slow_tier_is_deselected_by_default_and_run_by_its_own_job() -> None
     pytest_lines = [line for line in tests_job.splitlines() if "pytest" in line]
     assert pytest_lines and not any(" -m " in line for line in pytest_lines)
     assert "pytest -q -n auto --dist loadgroup -m slow" in slow_job
-    assert "if:" not in slow_job, "the slow tier runs on every change"
+    # No path filter: the only gate is the one every job has, which skips a draft.
+    gates = [line.strip() for line in slow_job.splitlines() if "if:" in line]
+    assert gates == ["if: needs.scope.outputs.run == 'true'"], "the slow tier runs on every change"
 
 
 def test_the_derived_refit_cells_are_the_reviewed_ones() -> None:

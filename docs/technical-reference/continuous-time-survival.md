@@ -564,7 +564,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.023 to 0.031 of correctly specified fitted curves |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.023 to 0.031 of correctly specified fitted curves. The [local calibration test](#local-calibration-of-the-fitted-curves) is a separate call, `survival.diagnostics.local_calibration(result)` |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -687,9 +687,10 @@ evidence only: no maintained package computes a censored PIT Wald test, so it ha
 Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, at most 0.0015
 covariates per row, and a censoring burden inside its size cells' range: the run's observed
 occurrences at or before $u_M$ over $n$ lie in 0.1725 to 0.5705 for the survival run and in 0.236
-to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5% and
-`passed=True` otherwise, with the row's sentence in `scope_sentence`; every other reading prints
-its p-value with `passed=None`, and `reason` names how the fit differs.
+to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5%. Otherwise
+it prints `passed=None` with the row's sentence in `scope_sentence`, since a non-rejection certifies
+nothing; every other reading prints its p-value with `passed=None`, and `reason` names how the fit
+differs.
 
 On correctly specified fitted curves the study measured a rejection rate of 0.009 to 0.016 in each
 run, and 0.048 to 0.064 on the true curves, which estimate the test's own size; the gate holds
@@ -727,6 +728,70 @@ weighted indicator has mean $F_j(t_k \mid x)$ when $\hat S_c$ is the true censor
 gives a variance, so the table is descriptive, and it is biased when the censoring model is wrong
 (Mogensen et al., Section 6.2), which the censoring run tests. `plotting.calibration(result,
 horizon=k)` draws it at `result.horizons[k]`.
+
+### Local calibration of the fitted curves
+
+The censored PIT above is global over the covariates. A curve equal to the true law given fewer
+covariates, for instance an event model that omits an interaction, has bin means equal to the
+widths and passes it at any sample size (Zhao, Dalmasso, Izbicki and Lee 2021, Theorem 1).
+`cleverly.survival.diagnostics.local_calibration(result)` tests the stronger claim the censored
+PIT's construction gives: under true curves, and censoring independent of the event times given
+$(A, L)$, each row's ten bin masses $c_i$ have mean $w = (1/10, \dots, 1/10)$ given its own
+$(A_i, L_i)$, not only on average. The proof above holds for each covariate value, so no model of
+the other curve is needed.
+
+The test splits the rows in half at random. On the training half it regresses each bin's mass on
+$X = (A, L)$, with the arm entered as the fit's own 0/1 code, giving $\hat r(X)$. On the held-out
+half it forms $f_i = (c_i - w)^\top (\hat r(X_i) - w)$, which has mean 0 given the training half
+under the null and a positive mean when the regression found a direction in which the masses
+differ from uniform, and reads $t = \sqrt{m}\, \bar f / s_f$ on the standard normal, one-sided
+(Kim and Ramdas 2024, Lemma 2.1 and Remark 2.4). The studentization is what makes the limit
+normal: under the null $\hat r$ shrinks towards $w$ and the variance of $f_i$ with it. The
+regressor is `default_regressor()`, a histogram gradient boosting regressor with fixed settings
+and early stopping off, cloned once per bin; `regressor=` accepts any scikit-learn regressor, and
+its reading prints a p-value with no verdict, even when it equals the default (only
+`regressor=None` reads the registry). The split and the regressor's seed derive from the
+fit's recorded `random_state`, so a repeated call reads the same split; `seed=` overrides it.
+`LocalCalibration.n_train` and `n_test` count the rows of the two halves.
+
+`LocalCalibration.where` sorts the held-out rows into ten groups of rising predicted deviation
+$\lVert \hat r(X_i) - w \rVert^2$ and gives each group's predicted and observed bin masses and the
+mean and absolute mean of each covariate, so a rejection shows where the curve misses.
+`cleverly.plotting.calibration(reading)` draws the most and least deviating groups' predicted
+masses against the uniform line. The table is descriptive and carries no interval: inference on
+$\hat r(x)$ at a point needs a rate and a bias bound for the regression there, which a generic
+learner does not give. For the same reason no local p-value at a chosen covariate value is offered.
+Zhao et al.'s pointwise test (Algorithm 1) draws its null with the PIT independent of $X$, and
+under censoring whether a row's PIT is observed depends on the censoring law, so that null would
+need a model of the other curve.
+
+The curves are read as in the censored PIT: at the received arm, out of fold, on $[0, u_M]$. $X$
+holds only the covariates the fit received, so a curve that ignores a covariate the fit never saw,
+such as an unrecorded cause of censoring, is outside the test: that is the estimator's own
+independent-censoring assumption, which these data cannot check. On correctly specified
+cross-fitted Cox curves the Part B pilot measured the test as conservative (mean $t$ of $-0.37$ and
+$-0.17$ in the two runs). The argument, not a proof, is that a test row's curve was fitted on
+training-half rows, so a correct model's estimation error moves the row's contribution against
+their noise, and $\hat r$, learned partly from that noise, points away from the test rows'
+deviation. Another learner's error can move the test either way.
+
+The test is withheld on an in-sample fit,
+on a result without its data or its estimator, with fewer than 200 rows, and when every held-out
+term is the same.
+
+A reading prints a verdict only with the default regressor and only inside the
+scope of the registered study [`survival-calibration-local`](method-evidence/survival-calibration-local.md):
+a ten-fold cross-fitted fit of at least 2,000 rows, at most 0.0015 covariates per row, one or two
+causes and an observed share inside its size cells' range. Elsewhere it prints its p-value with
+`passed=None`, and `reason` names how the fit differs. On correctly specified fitted curves the
+study measured a rejection rate of 0.024 to 0.032 in each run, and 0.037 to 0.051 on the true
+curves. It detected an interaction between covariates that the fitted hazard omits in 0.870 to
+0.993 of fits, where the global censored PIT rejected 0.016 to 0.030 of the same fits.
+
+What a reading cannot show is printed with it
+(`LocalCalibration.caveats`): a miss that keeps every bin's local mass at its width, a pattern the
+regressor cannot learn from half the rows, and a miss hidden by heavy censoring at late times. A
+non-rejection never certifies a curve.
 
 ### Covariate balance
 

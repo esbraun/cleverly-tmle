@@ -493,6 +493,16 @@ SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
+#: Plain names of the key options a support reason names outside "estimator options": a
+#: setting of the data, not a keyword of the estimator, keyed by the option names of
+#: ``cleverly._support.SupportKey.options``.
+SUPPORT_OPTIONS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "cluster_count": "cluster count",
+        "cluster_size": "cluster sizes",
+    }
+)
+
 #: Plain names of the qualifiers a support reason says the nearest validated fit differs
 #: on, keyed by the qualifier names of ``cleverly._support._point_key``. A reason that names
 #: no qualifier reads ``SUPPORT_AXES["qualifiers"]``.
@@ -502,7 +512,6 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
-        "large_clusters": "clusters larger than the measured ones",
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),

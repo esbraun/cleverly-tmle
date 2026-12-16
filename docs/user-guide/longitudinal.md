@@ -284,9 +284,9 @@ if that is more than the memory the machine has free. Pass `max_memory_bytes=` t
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
 
-The estimate counts the arrays the package holds with simple regression learners, and the default
-learners' own memory when they model a continuous treatment, the usual case when you pass no
-learner. A fit with other heavy learners can still pass the check and run out of memory. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
+The estimate counts the arrays the package holds with simple regression learners. When the
+default learners, or the package's `GLM`, model a continuous treatment, it also counts their own
+memory. Passing no learner is the usual case. A fit with other heavy learners can still pass the check and run out of memory. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
 
 ## Repeated outcomes
 

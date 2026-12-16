@@ -50,8 +50,9 @@ fixed-mechanism curve for IPW.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -419,53 +420,72 @@ def _solve(information: FloatArray, vector: FloatArray) -> FloatArray:
 
 @dataclass(frozen=True)
 class _Factor:
-    """One estimated mechanism factor: its score rows and its log-derivative at the follower.
+    """One estimated GLM mechanism factor, without any ``(n, p)`` array (X166-F9).
+
+    The weighted score rows are ``fit_weights`` times the unit-weight ones, so the curve term
+    :math:`S I^{-1} b` is ``fit_weights * (S_1 @ solve(I, b))``, with :math:`S_1` the unit-weight
+    rows, which are also the factor's log-derivative at each row's observed value. They are
+    rebuilt from the history design when a mean reads them, one factor at a time.
 
     Parameters
     ----------
     node : int
         The node, counted from one.
-    projected : FloatArray
-        ``(n, p)`` score rows, already multiplied by the inverse information:
-        :math:`S I^{-1}`, with :math:`I` over ``n``.
-    log_derivative : FloatArray
-        ``(n, p)`` derivative of the factor's log at each row's observed value.
+    model : GLM
+        The fitted factor.
+    design : callable
+        Builds the ``(n, p)`` history design the model was fitted on.
+    label : FloatArray
+        The fitted target on every row.
+    fit_weights : FloatArray
+        The fit's weights, zero off its rows.
+    information : FloatArray
+        ``(p, p)`` information over ``n``.
     """
 
     node: int
-    projected: FloatArray
-    log_derivative: FloatArray
+    model: GLM
+    design: Callable[[], FloatArray]
+    label: FloatArray
+    fit_weights: FloatArray
+    information: FloatArray
+
+    def unit_scores(self) -> FloatArray:
+        """``(n, p)`` unit-weight score rows: the log-derivative at each observed value."""
+        design = self.design()
+        return np.asarray(
+            self.model.score_contributions(design, self.label, np.ones(design.shape[0])),
+            dtype=float,
+        )
 
 
 def _mechanism_factors(data: LongitudinalData, mechanism: Mechanism) -> list[_Factor]:
-    """Every estimated GLM factor of the IPW denominator, with its projected score rows."""
+    """Every estimated GLM factor of the IPW denominator."""
     n = data.n
     weights = np.asarray(data.weights, dtype=float)
     masks = data.regimen_masks(data.treatment)
     factors: list[_Factor] = []
-    ones = np.ones(n)
     for time in range(1, data.n_times + 1):
         at_risk = masks.uncensored[:, time - 1] & masks.event_free[:, time - 1]
         fit_weights = np.where(at_risk, weights, 0.0)
         models = mechanism.treatment_models
         model = models[time - 1] if models else None
         if isinstance(model, GLM):
-            design = data.history_design(time)
             # A GLM treatment model is fitted at a categorical node only, and ``node_codes``
             # refuses a mixed node rather than read its ``0.0`` slot.
             arm = as_target(np.nan_to_num(data.node_codes(time), nan=0.0), "classification")
             factors.append(
-                _factor(time, model, design, arm, fit_weights, ones, n),
+                _factor(time, model, partial(data.history_design, time), arm, fit_weights, n)
             )
         censoring = mechanism.censoring_models
         model = censoring[time - 1] if censoring else None
+        current = partial(data.history_design, time, include_current=True)
         if isinstance(model, GLM):
-            design = data.history_design(time, include_current=True)
             stayed = as_target(
                 np.where(at_risk, data.censoring_target[:, time - 1].astype(float), 0.0),
                 "classification",
             )
-            factors.append(_factor(time, model, design, stayed, fit_weights, ones, n))
+            factors.append(_factor(time, model, current, stayed, fit_weights, n))
         # The competing factor of data that eliminates competing causes, fitted on the rows
         # at risk that passed the censoring node, with the composite as its label.
         competing = mechanism.competing_models
@@ -473,28 +493,25 @@ def _mechanism_factors(data: LongitudinalData, mechanism: Mechanism) -> list[_Fa
         if isinstance(model, GLM):
             assert data.retained is not None
             passed = at_risk & data.retained[:, time - 1]
-            design = data.history_design(time, include_current=True)
             free = as_target(
                 np.where(passed, data.uncensored[:, time - 1].astype(float), 0.0),
                 "classification",
             )
-            factors.append(
-                _factor(time, model, design, free, np.where(passed, weights, 0.0), ones, n)
-            )
+            factors.append(_factor(time, model, current, free, np.where(passed, weights, 0.0), n))
     return factors
 
 
 def _factor(
     time: int,
     model: GLM,
-    design: FloatArray,
+    design: Callable[[], FloatArray],
     label: FloatArray,
     fit_weights: FloatArray,
-    ones: FloatArray,
     n: int,
 ) -> _Factor:
-    information = model.information(design, fit_weights) / n
-    score = model.score_contributions(design, label, fit_weights)
+    built = design()
+    information = np.asarray(model.information(built, fit_weights), dtype=float) / n
+    score = model.score_contributions(built, label, fit_weights)
     # The rows, design and label are rebuilt here, not read from the fit.  At the fitted
     # coefficients the score sums to zero on the fit's own rows only, so a drift between the
     # two constructions shows here rather than as a wrong curve.
@@ -504,11 +521,13 @@ def _factor(
             f"the GLM mechanism at node {time} does not solve its score equation on the rows "
             "the stacked curve reads"
         )
-    projected = _solve(information, score.T).T
     return _Factor(
         node=time,
-        projected=np.asarray(projected, dtype=float),
-        log_derivative=np.asarray(model.score_contributions(design, label, ones), dtype=float),
+        model=model,
+        design=design,
+        label=label,
+        fit_weights=fit_weights,
+        information=information,
     )
 
 
@@ -544,8 +563,10 @@ class _Means:
         for factor in self.factors:
             if factor.node > time:
                 continue
-            slope = -(moving[:, None] * factor.log_derivative).sum(axis=0) / self.n
-            curve = curve + factor.projected @ slope
+            unit = factor.unit_scores()
+            slope = -(moving @ unit) / self.n
+            curve = curve + factor.fit_weights * (unit @ _solve(factor.information, slope))
+            del unit
         return mean, np.asarray(curve, dtype=float)
 
 

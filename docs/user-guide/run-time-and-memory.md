@@ -191,7 +191,8 @@ imported, and child processes inherit it.
 Each job holds its own copy of the rows it trains on, which with the default folds is most of the
 data, plus whatever the learner needs while it fits. So memory grows with `n_jobs`: four jobs hold
 four training copies and four learners at once. By default the jobs run as separate Python
-processes, which also receive a shared copy of the data the jobs read.
+processes, which also receive a shared copy of the data the jobs read. Each process also loads
+Python and `cleverly` before its first job, a fixed cost of roughly 200 MB per worker.
 
 A learner that starts its own threads, such as CatBoost (`thread_count`), LightGBM or XGBoost
 (`n_jobs`), gains little from `n_jobs`. In a 2026 measurement on 4 cores with 100,000 rows, 100

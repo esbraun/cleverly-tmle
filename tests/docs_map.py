@@ -843,6 +843,7 @@ AREAS: tuple[Area, ...] = (
         "CI",
         (
             ".github/workflows/ci.yml",
+            ".github/workflows/full-ci-label.yml",
             ".github/actions/*",
             "scripts/ci_resources.sh",
             "tests/ci_timings.py",

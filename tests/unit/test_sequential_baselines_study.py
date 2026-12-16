@@ -172,7 +172,8 @@ def test_baseline_methods_refuse_a_fluctuation_setting(
     method = method_class(targeting=Targeting(**{field: value}))
     with pytest.raises(MethodConfigurationError) as raised:
         method.estimator_kwargs(longitudinal=True)
-    assert raised.value.refusal == baseline_no_fluctuation_refusal(engine)
+    estimator = {GComputationMethod: SequentialGComputation, IPWMethod: SequentialIPW}[method_class]
+    assert raised.value.refusal == baseline_no_fluctuation_refusal(engine, estimator.__name__)
 
 
 def test_baseline_methods_translate_to_engine_settings() -> None:

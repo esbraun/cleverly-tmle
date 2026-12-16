@@ -830,9 +830,15 @@ def test_t9_the_targeted_fit_stays_in_range_where_one_step_weights_turn_negative
 # ----------------------------------------------------------------- clusters (T12)
 
 
-def _clustered(clusters: int, *, cross_fit: bool = False) -> Any:
+def _clustered(
+    clusters: int,
+    *,
+    cross_fit: bool = False,
+    dominant: int = 0,
+    weights: np.ndarray | None = None,
+) -> Any:
     rng = np.random.default_rng(clusters)
-    n = 400
+    n = 400 + dominant
     w = rng.uniform(-1, 1, n)
     a = rng.binomial(1, expit(0.5 * w))
     y = rng.binomial(1, expit(-0.2 + 0.6 * w + a * (0.3 + 0.5 * w)))
@@ -841,14 +847,23 @@ def _clustered(clusters: int, *, cross_fit: bool = False) -> Any:
             "Y": y,
             "A": a,
             "W": w,
-            "site": np.arange(n) % clusters,
+            # ``dominant`` extra rows join cluster 0, which then outweighs the rest.
+            "site": np.where(np.arange(n) < 400, np.arange(n) % clusters, 0),
             "S": 0.1 + 0.2 * w,
             "SB": 0.1 + 0.1 * w**2,
         }
     )
+    if weights is not None:
+        frame["wt"] = weights
     study = CausalStudy(
         frame,
-        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",), cluster="site"),
+        design=PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=("W",),
+            cluster="site",
+            weights=None if weights is None else "wt",
+        ),
     )
     effect = study.identify(ConditionalContrast(Modifiers(["W"])))
     with warnings.catch_warnings():
@@ -1122,6 +1137,9 @@ def test_t20_clusters_lift_only_at_the_few_cluster_threshold(
 
     assert FEW_CLUSTER_THRESHOLD == 40
     _with_compositions(monkeypatch, "clusters")
+    # Isolate the threshold from the cell's own count (800, X182-F14), which
+    # test_x182_f14_the_count_is_a_lower_bound covers.
+    monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
     single, pair = _base_support(clusters=clusters)
     assert single.label == pair.label == label
     codes, _ = ec.score_assessment_codes(
@@ -1221,6 +1239,9 @@ def test_t20_a_fitted_clustered_assessment_counts_its_clusters(
     monkeypatch: pytest.MonkeyPatch, clusters: int, status: str
 ) -> None:
     _with_compositions(monkeypatch, "clusters", "not_cross_fitted")
+    # Isolate the threshold from the cell's own count (800, X182-F14): a fit of 400 rows
+    # cannot reach it. test_x182_f14_a_fit_reads_its_cluster_count covers that rule.
+    monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
     assessment, _ = _clustered(clusters, cross_fit=True)
     assert assessment.status == status, assessment.status_reason
     # Witness: in sample at 40 clusters two measured compositions stack, and a stack stays
@@ -1449,3 +1470,134 @@ def test_t19_the_refusal_is_not_an_assertion_and_survives_python_optimize() -> N
         timeout=300,
     )
     assert done.stdout.strip().splitlines()[-1] == "refused X63"
+
+
+# ------------------------------------------------------- cluster sizes (X182-F18)
+
+
+def test_x182_f18_unequal_clusters_stay_experimental() -> None:
+    """The clustered cell drew 800 equal clusters of 5, so only equal clusters lift it."""
+    assert ec.SCORE_CLUSTER_LIMIT == (1.0, 1.0)
+    single, pair = _base_support(clusters=40, unequal_clusters=True)
+    assert single.label == pair.label == "experimental"
+    assert "more unequal in size" in single.reason
+    codes, _ = ec.score_assessment_codes(
+        scale="difference",
+        outcome="binary",
+        known_mechanism=False,
+        **{**_MEASURED_FLAGS, "clusters": 40, "unequal_clusters": True},
+    )
+    assert "cluster_sizes" in codes
+    # A configuration with no measured clustered cell keeps its clusters code alone.
+    codes, _ = ec.score_assessment_codes(
+        scale="log_ratio",
+        outcome="binary",
+        known_mechanism=False,
+        **{**_MEASURED_FLAGS, "clusters": 40, "unequal_clusters": True},
+    )
+    assert "clusters" in codes
+    assert "cluster_sizes" not in codes
+
+
+def test_x182_f18_a_fit_reads_its_cluster_sizes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 40 cross-fitted clusters of 10 read supported. 30 extra rows in one cluster (3.72 times
+    # the mean by rows) read experimental with the size reason alone. The mutation that reads
+    # every fit's clusters as equal lifts the row again, so the label is the sizes' alone.
+    size_reason = "more unequal in size"
+    # Isolate the sizes from the cell's own count (800, X182-F14): a fit of 400 rows cannot
+    # reach it. test_x182_f14_a_fit_reads_its_cluster_count covers that rule.
+    monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
+    equal, _ = _clustered(40, cross_fit=True)
+    assert equal.status == "supported"
+    unequal, _ = _clustered(40, cross_fit=True, dominant=30)
+    assert unequal.status == "experimental"
+    assert size_reason in unequal.status_reason
+    assert "no study of the score assessment measures" not in unequal.status_reason
+    monkeypatch.setattr(ec, "fit_imbalance", lambda *args, **kwargs: (1.0, 1.0))
+    mutated, _ = _clustered(40, cross_fit=True, dominant=30)
+    assert mutated.status == "supported"
+
+
+def test_x182_f18_cluster_weight_mass_counts() -> None:
+    # 40 clusters of 10 rows. Weights of 1.9 on all of cluster 0 make its weight mass 1.86
+    # times the mean; 1.9 on every other row in every cluster keeps the masses equal. Both
+    # fits are weighted, so only the first may carry the size reason.
+    site = np.arange(400) % 40
+    lopsided, _ = _clustered(40, cross_fit=True, weights=np.where(site == 0, 1.9, 1.0))
+    even, _ = _clustered(
+        40, cross_fit=True, weights=np.where((np.arange(400) // 40) % 2 == 0, 1.9, 1.0)
+    )
+    size_reason = "more unequal in size"
+    assert size_reason in lopsided.status_reason
+    assert size_reason not in even.status_reason
+
+
+def test_x182_f18_the_limit_is_the_cell_draw() -> None:
+    """``assess_clustered_4k`` drew 800 clusters of 5 rows: the limit is (1.0, 1.0)."""
+    from cleverly._support import cluster_imbalance, measured_imbalance
+    from tests.studies import score_assessment_compositions as study
+
+    frame, _ = study.draw_from_seed("assess_clustered_4k", 4_000, 0)
+    assert np.unique(np.asarray(frame["cluster"])).size == 800
+    by_rows, by_weight = cluster_imbalance(np.asarray(frame["cluster"]))
+    assert (measured_imbalance(by_rows), measured_imbalance(by_weight)) == ec.SCORE_CLUSTER_LIMIT
+
+
+# ------------------------------------------------------- cluster count (X182-F14)
+
+#: The reason a clustered assessment with fewer clusters than the cell drew reads, after its
+#: first word (which opens a sentence or not by position).
+_COUNT_REASON = "clusters than the clustered score-assessment cell drew (800 clusters)"
+
+
+@pytest.mark.parametrize(
+    ("clusters", "codes"),
+    [(39, ("few_clusters",)), (40, ("cluster_count",)), (799, ("cluster_count",)), (800, ())],
+)
+def test_x182_f14_the_count_is_a_lower_bound(clusters: int, codes: tuple[str, ...]) -> None:
+    """The clustered cell drew 800 clusters, so fewer, from 40 up, stay experimental."""
+    assert ec.SCORE_CLUSTER_COUNT == 800
+    single, pair = _base_support(clusters=clusters)
+    assert single.label == pair.label == ("supported" if not codes else "experimental")
+    assert (_COUNT_REASON in single.reason) == (codes == ("cluster_count",))
+    found, _ = ec.score_assessment_codes(
+        scale="difference",
+        outcome="binary",
+        known_mechanism=False,
+        **{**_MEASURED_FLAGS, "clusters": clusters},
+    )
+    assert found == codes
+    # A configuration with no measured clustered cell keeps its clusters code alone.
+    found, _ = ec.score_assessment_codes(
+        scale="log_ratio",
+        outcome="binary",
+        known_mechanism=False,
+        **{**_MEASURED_FLAGS, "clusters": clusters},
+    )
+    assert "cluster_count" not in found
+
+
+def test_x182_f14_a_fit_reads_its_cluster_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 40 equal cross-fitted clusters of 10 read experimental with the count reason alone. The
+    # mutation that lowers the cell's count to 40 lifts the row, so the label is the count's.
+    few, _ = _clustered(40, cross_fit=True)
+    assert few.status == "experimental"
+    assert _COUNT_REASON in few.status_reason
+    assert "more unequal in size" not in few.status_reason
+    assert "no study of the score assessment measures this configuration" not in (few.status_reason)
+    monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
+    mutated, _ = _clustered(40, cross_fit=True)
+    assert mutated.status == "supported"
+
+
+def test_x182_f14_the_count_is_the_cell_draw() -> None:
+    """``assess_clustered_4k`` drew 800 positive-mass clusters in every replicate."""
+    from cleverly.inference.cluster import fewest_clusters
+    from tests.studies import score_assessment_compositions as study
+
+    # Equal clusters by construction: the draw at seed 0 holds 800 clusters of 5 rows each, and
+    # the law fixes the layout, so every replicate holds 800.
+    frame, _ = study.draw_from_seed("assess_clustered_4k", 4_000, 0)
+    cluster = np.asarray(frame["cluster"])
+    assert set(np.unique(cluster, return_counts=True)[1]) == {5}
+    assert fewest_clusters(cluster) == ec.SCORE_CLUSTER_COUNT

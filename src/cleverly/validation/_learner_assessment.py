@@ -32,9 +32,8 @@ On a longitudinal fit every check reads the pipeline per node; the longitudinal 
 
 The pure statistics of the two dose checks live in :mod:`cleverly.validation._density_checks`.
 The opt-in checks, the subsample ladder and the reassignment plasmode, run through
-:func:`~cleverly.validation.refute`. The reassignment check reports a confident fail or
-nothing: its ``flagged`` is ``True`` after a confident fail and ``None`` otherwise, never
-``False``.
+:func:`~cleverly.validation.refute`. Every check reports a confident fail or nothing: its
+``flagged`` is ``True`` after a fail and ``None`` otherwise, never ``False``.
 """
 
 from __future__ import annotations
@@ -145,9 +144,9 @@ class LearnerCheck:
     values : dict of str to float
         Its numbers, by name, for :meth:`LearnerAssessment.to_frame`.
     flagged : bool or None
-        Whether the check met its stated flag rule; ``None`` for a descriptive check. The
-        fail-only ``reassignment`` check is ``True`` after a confident fail and ``None``
-        otherwise, never ``False``, which would read as a learner that passed.
+        ``True`` when the check met its stated flag rule, and ``None`` otherwise or for a
+        descriptive check. It is never ``False``, which would read as a learner that passed:
+        every check reports a confident fail or nothing.
     detail : tuple of str
         More lines for ``summary(detail="full")``.
     """
@@ -284,7 +283,7 @@ class LearnerAssessment:
                 Cell(check.status, check.status),
                 Cell(
                     check.flagged,
-                    "" if check.flagged is None else ("yes" if check.flagged else "no"),
+                    "yes" if check.flagged else "",
                 ),
                 Cell(check.refits, str(check.refits)),
             )
@@ -1079,7 +1078,7 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
             "too slow for the estimator's rate."
         ),
         values=values,
-        flagged=found if family else None,
+        flagged=True if family and found else None,
         detail=detail,
     )
 
@@ -1745,14 +1744,30 @@ def _same_learner(left: Any, right: Any) -> bool:
         return False
 
 
-def _default_alternatives(estimator: Any) -> dict[str, Any]:
+def _default_alternatives(estimator: Any, route: str | None = None) -> dict[str, Any]:
+    """The default swap sets: the default library and the parametric GLM, each where it differs.
+
+    On the classifier policy-ratio route the unpenalized GLM cannot classify the stacked design
+    wherever the exact ratio is zero (the policy's step columns separate the observed and the
+    policy rows), so the parametric set takes a penalized logistic treatment classifier there,
+    as the route's own guidance advises.
+    """
+    from sklearn.linear_model import LogisticRegression
+
     from ..learners import GLM
 
     roles = [getattr(estimator, attr, None) for attr in ("outcome_learner", "treatment_learner")]
     found: dict[str, Any] = {}
     if not all(role is None for role in roles):
         found["default library"] = None
-    if not all(_same_learner(role, GLM()) for role in roles):
+    if route == "classifier":
+        parametric: Any = {"outcome": GLM(), "treatment": LogisticRegression(max_iter=1000)}
+        if not (
+            _same_learner(roles[0], parametric["outcome"])
+            and _same_learner(roles[1], parametric["treatment"])
+        ):
+            found["GLM"] = parametric
+    elif not all(_same_learner(role, GLM()) for role in roles):
         found["GLM"] = GLM()
     return found
 
@@ -1845,7 +1860,10 @@ def _swaps_check(
     elif mediation_defaults:
         chosen = families.mediation_default_alternatives(result.estimator)
     else:
-        chosen = _default_alternatives(result.estimator)
+        route = getattr(getattr(result, "config", None), "ratio_route", None)
+        chosen = _default_alternatives(
+            result.estimator, None if route is None else str(route.route)
+        )
     refits_planned = SWAP_SEEDS * (len(chosen) + 1)
     measured = (
         f"Learner swaps: each alternative learner set refit at {SWAP_SEEDS} seeds, and the fit's "
@@ -2292,7 +2310,7 @@ def _density_check(
         would_show=would_show,
         cannot_show=COVERAGE_CANNOT_SHOW,
         values=values,
-        flagged=flagged if tested else None,
+        flagged=True if tested and flagged else None,
         detail=tuple(detail),
     )
 
@@ -2495,7 +2513,7 @@ def _balance_check(
         would_show=would_show,
         cannot_show=cannot_show,
         values=values,
-        flagged=test.flagged,
+        flagged=True if test.flagged else None,
         detail=detail,
     )
 
@@ -3228,7 +3246,7 @@ def _subsample_check(result: Any, *, estimand: str, seed: int, plan_only: bool) 
         would_show=base.would_show,
         cannot_show=base.cannot_show,
         refits=planned,
-        flagged=None if getattr(test, "passed", None) is None else not bool(test.passed),
+        flagged=True if getattr(test, "passed", None) is False else None,
     )
 
 

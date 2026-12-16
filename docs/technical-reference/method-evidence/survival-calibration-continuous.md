@@ -146,8 +146,8 @@ events of any cause at or before the grid's end over $n$ for the survival run, 0
 and the censorings for the censoring run, 0.236 to 0.6375. The learners are a record, not a scope
 axis.
 
-A covered reading prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which
-means only that the test did not reject. Its `scope_sentence` carries the row's sentence, with the
+A covered reading prints `passed=False` on a rejection at 5% and `passed=None` otherwise, since a
+non-rejection certifies nothing. Its `scope_sentence` carries the row's sentence, with the
 measured size, power and blind spot. Every other reading prints its p-value with `passed=None`,
 and an in-sample fit withholds the test.
 `tests/unit/test_survival_calibration_continuous_registry.py` checks each scope against the

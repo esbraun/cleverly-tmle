@@ -82,7 +82,7 @@ def _frame(n: int = 400, seed: int = 3, *, gaussian: bool = False) -> pd.DataFra
     return pd.DataFrame({"Y": y, "A": a, "W1": w1, "W2": w2, "wt": weights})
 
 
-def _curve(floor: float = 0.0, doses: tuple[float, ...] = (1.5, 2.5, 3.5)) -> DoseResponse:
+def _curve(floor: float = 60.0, doses: tuple[float, ...] = (1.5, 2.5, 3.5)) -> DoseResponse:
     return DoseResponse(doses=doses, bandwidths=(0.75,), support=(0.5, 4.5), support_floor=floor)
 
 
@@ -186,7 +186,7 @@ def test_the_route_equals_the_direct_fit(name: str) -> None:
 
 
 def test_the_measured_configuration_reads_supported() -> None:
-    """The baseline of the label witnesses below: a floor of zero, every label supported."""
+    """The baseline of the label witnesses below: the default floor, every label supported."""
     result = _route(_frame(), _curve())
     assert _labels(result) == {"supported"}
     assert result.band.support.label == "supported"

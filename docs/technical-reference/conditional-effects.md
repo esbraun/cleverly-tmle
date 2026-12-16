@@ -577,7 +577,13 @@ covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 follows the library's few-cluster rule: with fewer than 40 effective clusters the interval takes a
 $t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
 effective clusters it is labelled
-`few_cluster_plugin`, and below 3 only the point estimate is reported.
+`few_cluster_plugin`, and below 3 only the point estimate is reported. The clustered score
+assessment was measured on 800 equal clusters of 5, so from 40 clusters the clustered
+composition lifts only on equal clusters: an assessment whose largest cluster is more than 1.00
+times the mean cluster size, by rows or by weight (two decimals), reads `experimental` and names
+that limit ([unequal cluster sizes](inference.md#unequal-cluster-sizes);
+`effect_curves.SCORE_CLUSTER_LIMIT`). An assessment with 40 to 799 clusters reads `experimental`
+too, and names the 800 clusters the cell drew (`effect_curves.SCORE_CLUSTER_COUNT`).
 
 ## Missing treatments
 

@@ -840,6 +840,13 @@ _MARKS = {
 _SAFE = {
     ("_curve_assessment.py", "default_rng(seed)"): "seed from _seed(), an int",
     ("survival/engine.py", "default_rng(seed)"): "seed resolved by _resolved_seed",
+    ("survival/diagnostics.py", "SeedSequence([int(seed), _LOCAL_SEED_KEY"): "list seed",
+    ("survival/_pit.py", "default_rng(seed).permutation(n)"): (
+        "the local split's SeedSequence from diagnostics._local_seed, never None"
+    ),
+    ("survival/_pit.py", "default_rng(seed).spawn(1)"): (
+        "the permute_x mutation's child of the same SeedSequence, never None"
+    ),
     ("survival/longitudinal.py", "default_rng(self.seed)"): "seed resolved by _resolved_seed",
     ("survival/engine.py", "default_rng()"): "state set from the stored rng_state next line",
     (
@@ -1055,6 +1062,7 @@ def test_every_operation_is_classified() -> None:
 #: call changes a count and must be classified here (design review finding 26).
 _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
+    "survival/_pit.py": (1, "local_calibration's split regressor, a post-fit check never cached"),
     "estimators/_working_basis.py": (1, "fit time"),
     "estimators/atmle.py": (1, "fit time"),
     "estimators/mediation.py": (
