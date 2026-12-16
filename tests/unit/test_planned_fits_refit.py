@@ -63,14 +63,15 @@ from tests.unit._capability_sweep_support import (
 def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
     """The cost check off, so the counts below are the fit's own (X138).
 
-    C-TMLE's search statement plans every fit whatever its learners (X153-F2), so it is
-    turned off too.
+    C-TMLE's search statement plans every fit whatever its learners (X153-F2), and so does
+    the continuous-time survival walk's price (X170-F3), so both are turned off too.
     """
     from cleverly.estimators import CTMLE
     from cleverly.learners import _cost
 
     monkeypatch.setattr(_cost, "COSTS", {})
     monkeypatch.setattr(CTMLE, "_cost_search_statement", None)
+    monkeypatch.setattr(ContinuousSurvivalTMLE, "_cost_serial_work", False)
 
 
 SOURCE = Path(cleverly.__file__).parent

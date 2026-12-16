@@ -53,7 +53,11 @@ regressions and the treatment with logistic regression, picks among a few of eac
 cross-validation, and fits each person's predictions on the other rows. It then nudges the
 predicted rates, in small steps, until the risks satisfy the equations that make their intervals
 valid, the method of Rytgaard and van der Laan (2024). It needs no learners, and a fit takes
-a few seconds at 1,000 people.
+a few seconds at 1,000 people. Its time grows about as the square of the number of people, since
+the number of distinct event times grows with them: about half a minute at 4,000 people and three
+minutes at 12,000 on one core. Before fitting anything it warns when it expects to pass an hour
+and names cheaper settings
+([run time](../technical-reference/continuous-time-survival.md#run-time)).
 
 The fit works through the people in small groups, so its memory grows with the number of people
 and of estimates, not with the number of distinct follow-up times. With one kind of event, 100,000

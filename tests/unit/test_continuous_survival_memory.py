@@ -277,8 +277,8 @@ def _terms(measured: Measured) -> dict[str, int]:
     spread = 8 * n * 2 * J * _memory.OFF_GRID
     if shape["switched"]:
         # The switched variance's predictable variation: its buffer of targeted jumps on the
-        # full grid, (2, J, b, M), which outweighs the spread.
-        spread = 16 * J * min(n, predictable_rows(J, shape["rows"], M)) * M
+        # walk's grid, (2, J, b, G), with b sized by the full grid, which outweighs the spread.
+        spread = max(spread, 16 * J * min(n, predictable_rows(J, shape["rows"], M)) * G)
     return {
         # The widest Cox fit's (n_train, d) design arrays.
         "nuisance": _memory.COX_FIT * shape["train_size"] * shape["design_width"],

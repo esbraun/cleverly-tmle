@@ -408,6 +408,11 @@ def _warn_cost(text: str | None) -> None:
     _warnings.warn(text, CostWarning, stacklevel=_user_stacklevel(), record=False)
 
 
+def _replayable(value: Any) -> Any:
+    """``value``, or a list of its items when it is a one-pass iterator."""
+    return list(value) if isinstance(value, Iterator) else value
+
+
 def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
     """Wrap an engine's fit so the outermost call states the default library's cost first.
 
@@ -427,6 +432,10 @@ def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
         def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             if in_fit():
                 return fit(self, *args, **kwargs)
+            # The plan and the fit both read the arguments: a one-pass iterator, such as a
+            # generator of column names, is drawn once into a list so the fit still sees it.
+            args = tuple(_replayable(value) for value in args)
+            kwargs = {name: _replayable(value) for name, value in kwargs.items()}
             with marked():
                 check(self, lambda: getattr(self, plan_method)(*args, **kwargs))
                 return fit(self, *args, **kwargs)
