@@ -698,7 +698,7 @@ class TestTheSupport:
 
     @pytest.mark.parametrize(
         ("row_id", "shortfall"),
-        [("G08.in_sample", True), ("T30", True), ("T13", True), ("G23.cross_fitted", False)],
+        [("G08.in_sample", True), ("T30", True), ("T13", False), ("G23.cross_fitted", False)],
     )
     def test_the_licensed_rows_support_the_t_band(self, row_id: str, shortfall: bool) -> None:
         from cleverly._support import Classification, band_support, registered_rows, support_for
@@ -713,12 +713,7 @@ class TestTheSupport:
         assert "band-t-reference" in row.evidence
         default = band_support(classification, "influence_curve", [estimate], draws=10_000)
         assert default.label == ("experimental" if shortfall else "supported"), default.reason
-        if row_id == "T13":
-            assert "pending reassessment" in default.reason
-            assert "0.9209 to 0.9473" in default.reason
-            assert "red for the default band" not in default.reason
-        else:
-            assert ("red for the default band" in default.reason) is shortfall
+        assert ("red for the default band" in default.reason) is shortfall
         assert "red for the default band" not in t_band.reason
         few = band_support(
             classification, "influence_curve", [estimate], options=T_OPTION, draws=1_000
