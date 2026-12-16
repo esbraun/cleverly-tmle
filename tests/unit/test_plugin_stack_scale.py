@@ -359,9 +359,14 @@ INVARIANCE_RTOL = 1e-10
 #: The floor of the frozen correction's drift at ``s = 6e4``.  Measured 6.2e-8 to 9.5e-7.
 EIGEN_DRIFT_FLOOR = 1e-8
 
-#: ``psi_nu2`` of a fold above ``ROUTE_LIMIT`` is formed from ``_pseudo_inverse``, as on main.
-#: Measured 3.5e-15.
-ROUTED_RTOL = 1e-12
+#: ``psi_nu2`` of a fold above ``ROUTE_LIMIT`` is formed from ``_pseudo_inverse``, as on main,
+#: but from an information formed by another formula (a weighted syrk in row blocks, where main
+#: takes one GEMM).  A difference of order eps in the information reaches ``psi_nu2`` multiplied
+#: by ``kappa``, so the two agree to a multiple of ``kappa * eps``, not to a fixed tolerance.
+#: Measured 3.5e-15 on CI's 3.13 build and 4.0e-7 on its 3.11 build at ``kappa`` 3.7e9, which
+#: is 4.9 ``kappa * eps``.  Which route a fold takes is pinned by ``spied("_pseudo_inverse")``
+#: in ``TestTheStacks``.
+ROUTED_ROUNDING = 64.0
 
 INVARIANCE_CASES = [(cf, estimand) for cf in (False, True) for estimand in ("ate", "att")]
 
@@ -383,7 +388,8 @@ class TestTheScaleInvariance:
             assert head.limit_refusal is None and main.limit_refusal is None
             drift = abs(head.nu2_correction / head_base.nu2_correction - 1.0)
             assert drift <= INVARIANCE_RTOL, (s, drift)
-            assert _deviation(head.psi_nu2, main.psi_nu2) <= ROUTED_RTOL, s
+            routed = ROUTED_ROUNDING * kappa * np.finfo(float).eps
+            assert _deviation(head.psi_nu2, main.psi_nu2) <= routed, (s, kappa)
         # The control: the eigen route's correction moves with the condition number.
         main_drift = abs(main.nu2_correction / main_base.nu2_correction - 1.0)
         assert main_drift > EIGEN_DRIFT_FLOOR
