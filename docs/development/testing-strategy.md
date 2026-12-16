@@ -164,8 +164,9 @@ three profiles, and a pull request no longer runs every interpreter.
 | `full` | every four hours on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
 
 The `push` run catches two merges that each passed alone and fail together. The scheduled `full`
-run skips a commit that already had one, so the latest commit on `main` gets a full run within
-four hours of the last merge. When a `push` or `full` run on `main` fails, the `report-main` job
+run skips a commit that already had one. GitHub may drop a scheduled run when its runners are
+busy, so a push to `main` also starts a `full` run when none has started there in four hours.
+The latest commit on `main` gets a full run within about four hours of the last merge. When a `push` or `full` run on `main` fails, the `report-main` job
 opens an issue titled `Red main: ci push run` or `Red main: ci full run`, or comments on the open
 one, and the next green run of that profile closes it. Red `main` is a bug: fix it before feature
 or study work.
