@@ -87,10 +87,13 @@ assert type(restored.method.models.outcome_learner) is type(result.method.models
 Change the file name to your own. The three `assert` lines only show that the loaded result names
 the same estimates, method and models; you do not need them. The file holds the whole result,
 including unfitted copies of the outcome and treatment models, so a loaded result can still run
-the checks that refit its models. `save()` writes the result with `cloudpickle`. It saves an
-importable function or class by reference, and a lambda, a closure, or an object defined in a
-notebook or in `__main__` by value, so a result keeps the treatment rules, models and other
-functions you wrote inline. A by-value object loads only under the Python minor version that saved
+the checks that refit its models. It holds your data once: the columns the design uses, as the
+study checked and encoded them, and, for a point-treatment design, the other columns of your
+frame, which `assess_score` can read as a score.
+
+`save()` writes the result with `cloudpickle`. It saves an importable function or class by
+reference, and a lambda, a closure, or an object defined in a notebook or in `__main__` by value,
+so a result keeps the treatment rules, models and other functions you wrote inline. A by-value object loads only under the Python minor version that saved
 it. A [mediation fit](mediation.md) saves and loads the same way.
 
 The loader is `joblib.load`, which uses pickle. Loading can execute arbitrary code, so load only
