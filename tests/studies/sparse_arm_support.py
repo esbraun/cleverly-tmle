@@ -117,8 +117,8 @@ than D6's pooled lower end; D6's per-cell test is not gated. Both of D6's rules 
 run and reported (``d6_stratum``). The ATT pool reads D7's rule 2' on two bands, where D7 pooled
 three (``[F_att, 2F_att)``, ``[2F_att, 4F_att)``, ``[4F_att, inf)``): about 0.617 against 0.609
 on D7's twelve cells, immaterial. Reported (``att_reported``): D7's twelve-cell pool judged as
-D7 judged it, and the eight cells' pooled ``[F_att, 4F_att/3)`` band (D7 read ``[24, 32)`` at
-0.933 on its twelve cells). Rule 4' reads every ATT cell and band. Between ``F = 20`` and
+D7 judged it, the eight cells' pooled ``[F_att, 4F_att/3)`` band and D7's twelve cells' (D7 read
+that band, ``[24, 32)``, at 0.933 on its twelve cells). Rule 4' reads every ATT cell and band. Between ``F = 20`` and
 ``F_att = 24`` ``mix6_noid`` and ``ATT6_0.9_noid`` lose about 360 supported fits. The
 development counts of the ATT calibration and coverage readings and of their expected supported
 counts are D5's and D6's at ``F = 20``: those cells had at most 2 of 2,000 fits in ``[20, 24)``.

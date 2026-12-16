@@ -303,6 +303,12 @@ def test_att_weight_reads_only_the_fits_it_newly_supports() -> None:
     sas._mutations(_att_weight_rows(shipped, np.ones(n, bool), covered), rep)
     got = rep["mutations"][0]
     assert got["n"] == n - 265 and got["fires"]
+    # under ATT_WEIGHT_MIN newly supported fits do not fire, however badly they cover
+    rep = {"mutations": []}
+    mutated = np.arange(n) < 265 + sas.ATT_WEIGHT_MIN - 1
+    sas._mutations(_att_weight_rows(shipped, mutated, np.zeros(n, bool)), rep)
+    got = rep["mutations"][0]
+    assert got["n"] == sas.ATT_WEIGHT_MIN - 1 and got["coverage"] == 0.0 and not got["fires"]
     # newly supported fits that cover at 0.95 do not fire
     rep = {"mutations": []}
     covered = np.arange(n) % 20 >= 1
