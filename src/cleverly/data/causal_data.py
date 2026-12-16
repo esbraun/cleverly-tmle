@@ -251,13 +251,13 @@ _GATHER_BYTES = 8 << 20
 
 
 class RowDesign:
-    """A counterfactual design matrix that is built for the rows asked, not held whole.
+    """A counterfactual or observed design matrix, built for the rows asked, not held whole.
 
     :meth:`CausalData.counterfactual_rows` and :meth:`CausalData.observed_rows` make one.  It
     holds the treatment block (a vector treatment's component block), a reference to the
-    covariates and the intermediate level, so
-    a cross-fitted prediction builds one fold's rows at a time instead of every key keeping
-    an ``(n, width)`` copy of the covariates for the whole fit.  Every block is row-wise, so
+    covariates and the intermediate level, so a cross-fitted prediction builds one fold's rows
+    at a time instead of every key keeping an ``(n, width)`` copy of the covariates for the
+    whole fit.  Every block is row-wise, so
     :meth:`rows` returns, byte for byte, ``CausalData.counterfactual_design(...)[index]``
     (``CausalData.treatment_design(...)[index]`` for an observed design).
 
@@ -1843,22 +1843,19 @@ class CausalData:
         if self.treatment_kind == "vector":
             if missing_as is not None:
                 self._refuse_vector("treatment_design(missing_as=...)")
-            level = None
-            if include_intermediate:
-                if self.intermediate is None:
-                    raise DataError("no intermediate variable was supplied")
-                level = self.intermediate
-            return RowDesign(self.component_design(), self.covariates, level)
-        codes = self.treatment
-        if missing_as is not None:
-            self.arm_label(float(missing_as))  # validates the code against the support
-            codes = np.where(np.isfinite(codes), codes, float(missing_as))
+            block = self.component_design()
+        else:
+            codes = self.treatment
+            if missing_as is not None:
+                self.arm_label(float(missing_as))  # validates the code against the support
+                codes = np.where(np.isfinite(codes), codes, float(missing_as))
+            block = self.treatment_block(codes)
         level: FloatArray | None = None
         if include_intermediate:
             if self.intermediate is None:
                 raise DataError("no intermediate variable was supplied")
             level = self.intermediate
-        return RowDesign(self.treatment_block(codes), self.covariates, level)
+        return RowDesign(block, self.covariates, level)
 
     def missingness_design(self) -> FloatArray:
         """``[A, W]`` -- the conditioning set for ``P(Delta = 1 | A, W)``.
