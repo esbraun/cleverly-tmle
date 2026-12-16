@@ -2,6 +2,7 @@
  "_source": {
   "a0_stratum": "D6 arm A0 (no clustered term): the stratum counts",
   "att_pool": "D7 (rows/X151/fixes/F5/d7, key 3b952a27cf_17bbd63c2b, the ATT/ATC floor selection) at F_att = 24, per gated D7 cell: N fits (D7's R), and the supported (n) and covered (x) ATT fits with c_lab in [F_att, 2F_att) (n1, x1) and [2F_att, inf) (n2, x2), read by d7_select.supported at 24",
+  "att_rule1": "D7 (rows/X151/fixes/F5/d7/result/select-3b952a27cf_17bbd63c2b.json, candidate 24) rule 1' readings of the eight E1 cells' ATT: per band [F,2F), [2F,4F), [4F,inf) and [F,4F/3) of c_lab at F_att = 24, the supported (n) and covered (x) fits; N is D7's R",
   "d5_units": "rows/X151/fixes/F5/d5/result/units/9daf50e223_a8e33bfe54",
   "d6_units": "rows/X151/fixes/F5/d6/result/units/9b388841fb_f07a51ada9",
   "d7_plans_commit": "f6b729424",
@@ -548,6 +549,176 @@
    "n2": 0,
    "x1": 233,
    "x2": 0
+  }
+ },
+ "att_rule1": {
+  "ATT15_0.85_noid": {
+   "N": 4800,
+   "bands": {
+    "[2F,4F)": {
+     "n": 2591,
+     "x": 2436
+    },
+    "[4F,inf)": {
+     "n": 1,
+     "x": 1
+    },
+    "[F,2F)": {
+     "n": 2095,
+     "x": 1990
+    },
+    "[F,4F/3)": {
+     "n": 266,
+     "x": 254
+    }
+   }
+  },
+  "ATT15_0.8_noid": {
+   "N": 4800,
+   "bands": {
+    "[2F,4F)": {
+     "n": 3852,
+     "x": 3656
+    },
+    "[4F,inf)": {
+     "n": 664,
+     "x": 624
+    },
+    "[F,2F)": {
+     "n": 274,
+     "x": 265
+    },
+    "[F,4F/3)": {
+     "n": 19,
+     "x": 19
+    }
+   }
+  },
+  "ATT30_0.9_noid": {
+   "N": 2400,
+   "bands": {
+    "[2F,4F)": {
+     "n": 1892,
+     "x": 1801
+    },
+    "[4F,inf)": {
+     "n": 3,
+     "x": 3
+    },
+    "[F,2F)": {
+     "n": 489,
+     "x": 466
+    },
+    "[F,4F/3)": {
+     "n": 41,
+     "x": 40
+    }
+   }
+  },
+  "L0.01_noid": {
+   "N": 2400,
+   "bands": {
+    "[2F,4F)": {
+     "n": 1735,
+     "x": 1635
+    },
+    "[4F,inf)": {
+     "n": 2,
+     "x": 1
+    },
+    "[F,2F)": {
+     "n": 642,
+     "x": 611
+    },
+    "[F,4F/3)": {
+     "n": 58,
+     "x": 57
+    }
+   }
+  },
+  "L0.02_noid": {
+   "N": 2400,
+   "bands": {
+    "[2F,4F)": {
+     "n": 1852,
+     "x": 1747
+    },
+    "[4F,inf)": {
+     "n": 4,
+     "x": 3
+    },
+    "[F,2F)": {
+     "n": 533,
+     "x": 515
+    },
+    "[F,4F/3)": {
+     "n": 38,
+     "x": 38
+    }
+   }
+  },
+  "L0.03_noid": {
+   "N": 2400,
+   "bands": {
+    "[2F,4F)": {
+     "n": 1970,
+     "x": 1878
+    },
+    "[4F,inf)": {
+     "n": 5,
+     "x": 5
+    },
+    "[F,2F)": {
+     "n": 421,
+     "x": 409
+    },
+    "[F,4F/3)": {
+     "n": 24,
+     "x": 23
+    }
+   }
+  },
+  "SATT0.02_3": {
+   "N": 2400,
+   "bands": {
+    "[2F,4F)": {
+     "n": 1094,
+     "x": 1024
+    },
+    "[4F,inf)": {
+     "n": 3,
+     "x": 3
+    },
+    "[F,2F)": {
+     "n": 1303,
+     "x": 1221
+    },
+    "[F,4F/3)": {
+     "n": 0,
+     "x": 0
+    }
+   }
+  },
+  "SATT0.03_3": {
+   "N": 2400,
+   "bands": {
+    "[2F,4F)": {
+     "n": 941,
+     "x": 886
+    },
+    "[4F,inf)": {
+     "n": 25,
+     "x": 25
+    },
+    "[F,2F)": {
+     "n": 1434,
+     "x": 1363
+    },
+    "[F,4F/3)": {
+     "n": 18,
+     "x": 18
+    }
+   }
   }
  },
  "mutations": {

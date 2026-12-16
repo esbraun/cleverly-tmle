@@ -22,7 +22,12 @@ def test_cells_and_sizes_are_declared() -> None:
     for cell in sas.CELLS:
         assert cell.R % sas.R_STEP == 0, cell.name
         assert cell.R % cell.unit == 0, cell.name
-        assert cell.gated or cell.R == 2000, cell.name
+        if cell.name in sas.ATT_FILED:
+            assert not cell.gated and sas.ATT_FILED[cell.name] == cell.R, cell.name
+        elif cell.name in ("ct_equal100", "iid_equal100_noid"):  # rule 3' at twice R
+            assert not cell.gated and cell.R == 2 * 2000, cell.name
+        else:
+            assert cell.gated or cell.R == 2000, cell.name
         base = 20.0 if cell.cross_fit else 160.0
         for est in cell.estimands:
             treated = est.split("[", 1)[0] in ("att", "atc")
@@ -34,12 +39,20 @@ def test_cells_and_sizes_are_declared() -> None:
     assert readings <= gated
     for cell, est in sas.CALIBRATION + sas.COVERAGE:
         assert est in sas.BY_NAME[cell].estimands, (cell, est)
-    assert sum(cell.R for cell in sas.CELLS) == 164_400
+    assert sas.BY_NAME["iid_equal100"].R == 2 * 4000
+    assert sum(cell.R for cell in sas.CELLS) == 172_400
 
 
 def test_att_pool_mirrors_d7s_gated_cells() -> None:
     recorded = sas.inputs()["att_pool"]
-    assert {cell: d["N"] for cell, d in recorded.items()} == sas.ATT_POOL
+    assert {cell: d["N"] for cell, d in recorded.items()} == sas.ATT_POOL_D7
+    # E1 (Eric 2026-12-16): D7's gated cells less the families its rule 4' filed
+    assert set(sas.ATT_FILED) == {"mix6_noid", "ATT6_0.9_noid", "SATT0.015_3", "SATT0.02_4"}
+    assert len(sas.ATT_POOL) == 8 and not set(sas.ATT_POOL) & set(sas.ATT_FILED)
+    assert set(sas.inputs()["att_rule1"]) == set(sas.ATT_POOL)
+    for name, N in sas.ATT_FILED.items():
+        cell = sas.BY_NAME[name]
+        assert not cell.gated and cell.R >= N and "att" in cell.estimands, name
     for name, N in sas.ATT_POOL.items():
         cell = sas.BY_NAME[name]
         assert cell.gated and cell.cross_fit and not cell.clustered, name
@@ -71,17 +84,20 @@ def test_primaries_are_over_the_minimum_and_likely_to_pass() -> None:
     for block, readings in (("calibration", sas.CALIBRATION), ("coverage", sas.COVERAGE)):
         for cell, est in readings:
             assert each[f"{block} {cell}/{est}"].expected >= sas.MIN_SUPPORTED, (cell, est)
-    open_decision = {"att_pool", "rule3a att"}
-    assert all(f.pass_probability > 0.98 for k, f in each.items() if k not in open_decision)
+    # the ATT gates and the stratum forecast under 0.98; Eric chose on 2026-12-16 to run with the
+    # family forecast stated rather than lower FAMILY_BAR or drop the ATT gates
+    stated = {"att_pool", "att_rule1", "rule3a att", "stratum arm"}
+    assert all(f.pass_probability > 0.98 for k, f in each.items() if k not in stated)
+    assert all(each[k].pass_probability > 0.97 for k in stated)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the ATT pool forecasts 0.62 against its 0.945 null and rule 3' (a) on the ATT 0.97 "
-    "at F_att = 24, so the family is 0.57: how to meet FAMILY_BAR is an open decision",
-)
-def test_family_meets_its_bar() -> None:
-    assert sas.family() >= sas.FAMILY_BAR
+def test_the_family_forecast_is_the_stated_one() -> None:
+    # Eric 2026-12-16: keep FAMILY_BAR at 0.95 and state the forecast (about 0.89) in the
+    # declaration; doubling the rule 3' cells' R lifts rule 3' (a) on the ATT to about 0.98
+    got = sas.family()
+    assert 0.87 < got < sas.FAMILY_BAR
+    assert "0.888" in (sas.__doc__ or "")
+    assert sas.forecasts()["rule3a att"].pass_probability > 0.98
 
 
 def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None:
@@ -157,9 +173,9 @@ def test_safety_reads_the_att_floor() -> None:
 def test_att_pool_fails_when_the_floor_admits_an_undercovered_band() -> None:
     # A nonzero witness: [20, 24) covers at 0.80, every fit at or above 24 at 0.95. Labelled
     # and read at 24 the pool passes; labelled and read at 20 it admits [20, 24) and fails.
-    cell = sas.BY_NAME["SATT0.02_4"]
+    cell = sas.BY_NAME["ATT15_0.85_noid"]
     N = sas.ATT_POOL[cell.name]
-    blocks = ((22.0, 1500, 0.80), (30.0, 2000, 0.95), (100.0, 2500, 0.95))
+    blocks = ((22.0, 1200, 0.80), (30.0, 1600, 0.95), (100.0, 2000, 0.95))
     c_lab = np.concatenate([np.full(n, c) for c, n, _p in blocks])
     covered = np.concatenate([np.arange(n) < round(p * n) for _c, n, p in blocks])
     # replicates past D7's N are not read: they never cover, and the pool still passes at 24
@@ -168,15 +184,33 @@ def test_att_pool_fails_when_the_floor_admits_an_undercovered_band() -> None:
     assert c_lab.size == N + 1000
     at24 = {cell.name: _att_rows(cell, c_lab, covered, 24.0)}
     at20 = {cell.name: _att_rows(cell, c_lab, covered, 20.0)}
-    assert sas.att_pool_counts(at24) == [(2000, 1900), (2500, 2375)]
+    assert sas.att_pool_counts(at24) == [(1600, 1520), (2000, 1900)]
     assert sas.att_pool_judge(sas.att_pool_counts(at24))["pass"]
     low = sas.att_pool_counts(at20, floor=20.0)
-    assert low == [(3500, 3100), (2500, 2375)]
+    assert low == [(2800, 2480), (2000, 1900)]
     assert not sas.att_pool_judge(low)["pass"]
     assert sas.summarize(at24)["gates"]["att_pool"]
     assert not sas.summarize(at24 | {cell.name: _att_rows(cell, c_lab, ~covered, 24.0)})["gates"][
         "att_pool"
     ]
+
+
+def test_att_rule1_rejects_one_undercovered_cell_band() -> None:
+    # A nonzero witness for rule 1': one member's [F_att, 2F_att) covers at 0.88 on 400 fits,
+    # which the pooled bands of a large pool can absorb; the per-cell test rejects it.
+    cell = sas.BY_NAME["ATT15_0.85_noid"]
+    N = sas.ATT_POOL[cell.name]
+    blocks = ((30.0, 400, 0.88), (60.0, N - 400, 0.95))
+    c_lab = np.concatenate([np.full(n, c) for c, n, _p in blocks])
+    covered = np.concatenate([np.arange(n) < round(p * n) for _c, n, p in blocks])
+    rows = sas.att_rule1({cell.name: _att_rows(cell, c_lab, covered, 24.0)})
+    got = {r["band"]: r for r in rows}
+    assert (got["[F,2F)"]["n"], got["[F,2F)"]["x"]) == (400, 352)
+    assert got["[F,2F)"]["rejected"] and not got["[2F,4F)"]["rejected"]
+    assert not got["[4F,inf)"]["tested"] and got["[4F,inf)"]["pass"]
+    good = sas.att_rule1({cell.name: _att_rows(cell, c_lab, np.ones(N, bool), 24.0)})
+    assert all(r["pass"] for r in good)
+    assert sas.att_rule1({}) == []
 
 
 @pytest.mark.parametrize(
