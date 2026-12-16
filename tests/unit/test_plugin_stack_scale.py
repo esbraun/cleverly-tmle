@@ -126,7 +126,7 @@ def assert_same_path(result: Any, estimand: str) -> Any:
     for name in ("nu2", "psi_nu2", "psi_max_bias"):
         assert _deviation(getattr(head, name), getattr(main, name)) <= PATH_RTOL, name
     if main.nu2_correction is not None and _rounding_zero(main):
-        assert _rounding_zero(head), head.nu2_correction
+        assert head.nu2_correction is not None and _rounding_zero(head), head.nu2_correction
     else:
         assert _deviation(head.nu2_correction, main.nu2_correction) <= PATH_RTOL
     return head
@@ -547,7 +547,7 @@ class TestTheStacks:
                 stack.information(rows, weights),
                 expected,
                 rtol=0,
-                atol=GRADIENT_RTOL * np.abs(expected).max(),
+                atol=ORDER_RTOL * np.abs(expected).max(),
             )
 
     @pytest.mark.parametrize("cross_fit", [False, True])
@@ -580,6 +580,9 @@ class TestTheStacks:
 
 #: Blocked sums against one-pass sums: reduction-order rounding only.
 GRADIENT_RTOL = 1e-13
+
+#: The information over rows in any order against the frozen dense sum: summation order only.
+ORDER_RTOL = 1e-13
 
 
 #: The rank designs the Gram rank misses: the five in the band of relative distances near
