@@ -137,7 +137,7 @@ from .exceptions import (
     Refusal,
     RefusalReason,
 )
-from .interventions.base import _as_array, _covariate_frame
+from .interventions.base import _as_array, _covariate_frame, lazy_frame
 
 __all__ = [
     "LINKS",
@@ -726,14 +726,18 @@ class MSM:
     design : callable
         ``(arm_label, covariate_frame) -> (n, p)`` for a point treatment, and
         ``(regimen_label, horizon, baseline_frame) -> (n, p)`` for a longitudinal regimen
-        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.
+        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.  For
+        a point treatment on pandas, the covariate frame is a view of the covariates: on
+        pandas 3 a write to it copies first, and below pandas 3 a write to existing values
+        raises.
     terms : tuple of str
         One name per design column, used verbatim in the reported parameter names:
         ``msm[a:W1]``.
     weights : callable or None
         ``h(a, V)``, as ``(arm_label, covariate_frame) -> (n,)``.  ``None`` means uniform,
         which weights every arm and every unit equally.  It must be a **known** function,
-        and ``weights_kind`` declares that it is.
+        and ``weights_kind`` declares that it is.  It reads the same covariate frame as
+        ``design``.
     link : {"identity", "log", "logit"}
         ``"identity"``, ``"log"`` or ``"logit"``.  The link also chooses the projection's
         loss: least squares for the identity, the quasi-Poisson loss for the log and the
@@ -1300,7 +1304,8 @@ class MSMSet:
             if isinstance(function, _DataBoundArmFunction):
                 function.check_data(data)
         _check_support(link_for(str(msm.link)), data)
-        frame = _covariate_frame(data)
+        # Each design and weights call reads its own shallow frame (lazy_frame).
+        frame = lazy_frame(lambda: _covariate_frame(data))
         if data.is_continuous_treatment:
             if not msm.doses:
                 raise DataError(
@@ -1909,12 +1914,12 @@ def _newton_step(jacobian: FloatArray, u: FloatArray) -> FloatArray:
         return np.asarray(np.linalg.lstsq(jacobian, u, rcond=None)[0], dtype=float)
 
 
-def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
+def _arm_design(msm: MSM, label: Any, frame: Callable[[], Any], n: int) -> FloatArray:
     from .learners._keeping import inside_learner
 
     # A working model's own fits are part of its declaration: they keep nothing.
     with inside_learner():
-        returned = msm.design(label, frame)
+        returned = msm.design(label, frame())
     values = np.asarray(_as_array(returned), dtype=float)
     if values.ndim == 1:
         values = values.reshape(-1, 1)
@@ -1927,13 +1932,13 @@ def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
     return values
 
 
-def _arm_weights(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
+def _arm_weights(msm: MSM, label: Any, frame: Callable[[], Any], n: int) -> FloatArray:
     if msm.weights is None:
         return np.ones(n)
     from .learners._keeping import inside_learner
 
     with inside_learner():
-        returned = msm.weights(label, frame)
+        returned = msm.weights(label, frame())
     values = np.asarray(_as_array(returned), dtype=float).reshape(-1)
     if values.shape != (n,):
         raise DataError(

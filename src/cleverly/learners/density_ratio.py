@@ -227,7 +227,7 @@ def classifier_ratio(
                 np.column_stack([part, column[:, retained]])
                 for part, column in zip(parts, columns, strict=True)
             ]
-        design = np.vstack([np.column_stack([part, h[keep]]) for part in parts])
+        design = _stacked_design(parts, h, keep)
         target = np.concatenate([np.full(keep.size, label) for label, _, _ in stacked])
         weight = np.concatenate([w[keep] * share for _, share, _ in stacked])
         unit = np.concatenate([units[keep] for _ in stacked])
@@ -275,6 +275,30 @@ def classifier_ratio(
         for target, column in zip(results, parts, strict=True):
             target[test] = column
     return results
+
+
+_STACK_ELEMENTS = 1 << 22
+"""Most entries of the history one stacking block copies (32 MB of float64)."""
+
+
+def _stacked_design(parts: Sequence[FloatArray], h: FloatArray, keep: IntArray) -> FloatArray:
+    """``np.vstack([np.column_stack([part, h[keep]]) for part in parts])``, built in place.
+
+    The stacked design is the classifier's training matrix and most of a ratio fit's memory;
+    stacking whole blocks held it twice.  The history rows are copied a block of rows at a
+    time, so the only temporary is one block.
+    """
+    k = keep.size
+    t = parts[0].shape[1] if parts else 0
+    design = np.empty((k * len(parts), t + h.shape[1]), dtype=np.result_type(*parts, h))
+    step = max(1, _STACK_ELEMENTS // max(1, h.shape[1]))
+    for i, part in enumerate(parts):
+        top = i * k
+        design[top : top + k, :t] = part
+        for start in range(0, k, step):
+            stop = min(start + step, k)
+            design[top + start : top + stop, t:] = h[keep[start:stop]]
+    return design
 
 
 class _Fitted:

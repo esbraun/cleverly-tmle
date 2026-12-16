@@ -3570,6 +3570,7 @@ def _policy_laws(result: Any, functional: Any, key: Any, name: str) -> dict[str,
     treatment each branch of a policy gets its own code, the code's dose at each row is the
     branch applied to the held dose, and the law puts the branch's probability on that code.
     """
+    from ..interventions.base import _covariate_frame
     from ..interventions.policy import discrete_assignments, lazy_frame, policy_branches
 
     data = result.data
@@ -3584,11 +3585,7 @@ def _policy_laws(result: Any, functional: Any, key: Any, name: str) -> dict[str,
         )
     wanted = [key.value] if reference is None else [key.value, reference]
     policies = {str(policy.name): policy for policy in declared}
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {column: data.covariates[:, j] for j, column in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     try:
         if data.is_continuous_treatment:
             return _continuous_policy_laws(policies, wanted, data, frame, policy_branches)
@@ -5934,6 +5931,7 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
     no ``fit`` is called. A tuned or fitted regimen is not checked here: its maps are fitted on
     the refit's split, so it relies on the per-draw preflight of :func:`_band_placebo_states`.
     """
+    from ..interventions.base import _covariate_frame
     from ..interventions.policy import (
         ModifiedPolicy,
         Piecewise,
@@ -5955,11 +5953,7 @@ def _band_extremes_check(result: Any, bands: PointBands | PanelBands) -> None:
 
         if declares_data_dependent(policies):
             policies = _evaluated_maps(result, policies)
-        frame = lazy_frame(
-            lambda: data.frame_like(
-                {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-            )
-        )
+        frame = lazy_frame(lambda: _covariate_frame(data))
         rows = np.zeros(data.n, dtype=bool)
         rows[bands.pool] = True
         for doses in extremes:
