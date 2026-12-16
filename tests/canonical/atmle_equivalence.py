@@ -42,12 +42,13 @@ A study control that replaces ``select_working_model`` itself (the K2 and K4 mut
 its inputs under ``DIR/mismatch/`` for a one-call replay.
 
 Each selection call also records the work of its penalty paths (``counts``: the homotopy's
-knots, bails and restarts, the grid points accepted raw, polished or solved by the fallback,
-feature-sign steps, allocations and factorizations, and the Newton and refinement calls), and
-``non_unique``, the accepted points where the lasso solution may be non-unique: the Gram block
-of the equicorrelation set ``E = {j : |r_j| >= lambda (1 - 1e-9)}`` has rank below ``|E|``
-(Tibshirani 2013, Lemmas 2 and 16), by pivoted Cholesky at ``1e-12`` of its largest diagonal
-entry (X141 F2 plan section 7, step 5). The summary adds both over the calls.
+knots, bails, restarts and failed rebuilds, the grid points accepted raw, polished or solved by
+the fallback, feature-sign steps, allocations and factorizations, and the Newton and refinement
+calls), and ``non_unique``, the accepted points where the lasso solution may be non-unique: the
+Gram block of the equicorrelation set ``E`` (the active columns, and every column with
+``|r_j| >= lambda - max(1e-9 lambda, tolerance)``) has rank below ``|E|`` (Tibshirani 2013,
+Lemma 2), by pivoted Cholesky at ``1e-12`` of its largest diagonal entry (X141 F2 plan
+section 7, step 5). The summary adds both over the calls.
 """
 
 from __future__ import annotations
@@ -93,6 +94,7 @@ PATH_COUNTERS = (
     "polish_steps",
     "allocations",
     "factorizations",
+    "rebuild_failures",
 )
 #: Every counter of a selection call: the paths', the functions' and the non-unique points.
 COUNTERS = (*PATH_COUNTERS, *COUNTED, "non_unique")
@@ -276,20 +278,27 @@ def _save_inputs(arrays: dict[str, Any]) -> str | None:
     return str(path)
 
 
-def non_unique(gram: Any, linear: Any, penalty: float, solution: Any) -> bool:
+def non_unique(
+    gram: Any, linear: Any, penalty: float, solution: Any, tolerance: float = 0.0
+) -> bool:
     """Whether the lasso solution at ``solution`` may be non-unique.
 
     The solution is unique when the columns of the equicorrelation set ``E`` are linearly
     independent (Tibshirani 2013, Lemma 2), so the flag is ``rank(G_EE) < |E|``, with the rank
     from pivoted Cholesky stopped at a pivot of :data:`RANK_TOLERANCE` times the largest
-    diagonal entry. The active block alone is always full rank under the homotopy's pivot rule,
-    so it would say nothing.
+    diagonal entry. ``E`` holds the active columns and every column whose ``|r_j|`` is within
+    ``max(EQUICORRELATION * penalty, tolerance)`` of the penalty: an accepted point meets the
+    optimality conditions only to the path's ``tolerance``, so ``|r_j|`` of an active column
+    can sit that far from the penalty. The active block alone is always full rank under the
+    homotopy's pivot rule, so it would say nothing.
     """
     import scipy.linalg
 
     gram = np.asarray(gram, dtype=float)
-    correlation = np.asarray(linear, dtype=float) - gram @ np.asarray(solution, dtype=float)
-    equal = np.flatnonzero(np.abs(correlation) >= penalty * (1.0 - EQUICORRELATION))
+    point = np.asarray(solution, dtype=float)
+    correlation = np.asarray(linear, dtype=float) - gram @ point
+    margin = max(EQUICORRELATION * penalty, tolerance)
+    equal = np.flatnonzero((point != 0.0) | (np.abs(correlation) >= penalty - margin))
     if not equal.size:
         return False
     block = gram[np.ix_(equal, equal)]
@@ -311,7 +320,7 @@ def _path_counting(path: Callable[..., Any]) -> Callable[..., Any]:
             if penalty > 0.0 and problem.usable.size:
                 standardized = np.asarray(coef)[problem.usable] * problem.scale
                 _COUNTS["non_unique"] += non_unique(
-                    problem.gram, problem.linear, float(penalty), standardized
+                    problem.gram, problem.linear, float(penalty), standardized, problem.tolerance()
                 )
         return out
 

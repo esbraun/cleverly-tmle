@@ -109,6 +109,58 @@ def test_the_non_unique_flag_reads_the_equicorrelation_set() -> None:
         assert hook.non_unique(gram, linear, penalty, solution) is flagged
 
 
+def test_the_flag_marks_differing_optimal_solutions() -> None:
+    # Test 7b of the X141 F2 plan: where the homotopy and feature-sign search reach different
+    # optimal points of a design with a duplicate and a sum column, both are flagged; on the
+    # independent columns alone no point is (the control).
+    from tests.unit.test_atmle_streamed import non_unique_paths
+
+    gram, linear, grid, points = non_unique_paths()
+    differing = [(lam, mine, x) for lam, mine, x in points if np.linalg.norm(mine - x) > 1e-9]
+    assert differing
+    for lam, mine, x in differing:
+        assert hook.non_unique(gram, linear, lam, mine)
+        assert hook.non_unique(gram, linear, lam, x)
+    independent = np.arange(12)
+    sub_gram, sub_linear = gram[np.ix_(independent, independent)], linear[independent]
+    alone = atmle._homotopy_path(sub_gram, sub_linear, grid)
+    assert not any(
+        hook.non_unique(sub_gram, sub_linear, float(lam), point)
+        for lam, point in zip(grid, alone.solutions, strict=True)
+    )
+
+
+def test_the_flag_keeps_active_columns_off_the_penalty_in_e() -> None:
+    # An accepted point meets the optimality conditions only to the path's tolerance, so an
+    # active column's |r| can sit further from the penalty than 1e-9 of it. Witness: the
+    # duplicated column's coefficient moved so both copies sit 1e-7 of the penalty inside it,
+    # within a tolerance of 1e-8 of lambda_max. E keeps the active column and the duplicate,
+    # so the point is flagged; E from |r| >= lambda (1 - 1e-9) alone misses both (control).
+    import scipy.linalg
+
+    rng = np.random.default_rng(0)
+    z = rng.normal(size=(300, 6))
+    x = np.column_stack([z, z[:, 0]])
+    y = z[:, 0] + 0.5 * z[:, 1] + rng.normal(size=300)
+    gram, linear = x.T @ x / 300, x.T @ y / 300
+    top = float(np.max(np.abs(linear)))
+    penalty = 1e-3 * top
+    solution = atmle._lasso(gram, linear, penalty, np.zeros(7))
+    # Any split of the weight between the copies is optimal; keep it all on column 0.
+    solution[0], solution[6] = solution[0] + solution[6], 0.0
+    assert solution[0] != 0.0
+    moved = solution.copy()
+    moved[0] += np.sign(solution[0]) * 1e-7 * penalty / gram[0, 0]
+    r = linear - gram @ moved
+    assert 1e-9 * penalty < penalty - abs(r[0]) < 1e-8 * top
+    assert penalty - abs(r[6]) > 1e-9 * penalty
+    assert hook.non_unique(gram, linear, penalty, moved, 1e-8 * top)
+    narrow = np.flatnonzero(np.abs(r) >= penalty * (1.0 - hook.EQUICORRELATION))
+    block = gram[np.ix_(narrow, narrow)]
+    _, _, rank, _ = scipy.linalg.lapack.dpstrf(block, tol=1e-12 * float(np.max(np.diag(block))))
+    assert rank == narrow.size
+
+
 def test_a_dropped_selected_column_is_a_mismatch(
     hooked: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

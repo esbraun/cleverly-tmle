@@ -141,9 +141,11 @@ active columns and signs, is accepted when it meets the optimality conditions to
 problem's scale, and otherwise feature-sign search continues from it and the homotopy restarts from
 the result. Dependent or tied columns, which the LARS step does not cover (Tibshirani 2013, Section
 3), stop the homotopy for that penalty, and feature-sign search solves it from the previous
-penalty's solution. After 64 steps without meeting the optimality conditions, a semismooth Newton
-method on the augmented Lagrangian of the lasso continues from the better of the search's start and
-its result, polished on its support; this is the case of a support wider than the rank of the Gram
+penalty's solution. After $8 q + 100$ knots on one path the homotopy stops for the rest of that
+path, and each later penalty is solved by feature-sign search from the previous solution, where
+$q$ is the number of penalized columns. After 64 steps without meeting the optimality conditions,
+a semismooth Newton method on the augmented Lagrangian of the lasso continues from the better of
+the search's start and its result, polished on its support; this is the case of a support wider than the rank of the Gram
 matrix, where the active-set solve is undefined. Where the solution is not unique, as with
 duplicated columns, the solver returns whichever optimal solution it reaches. Every solution, on
 the fold paths and the final path, is checked against the Karush-Kuhn-Tucker conditions to

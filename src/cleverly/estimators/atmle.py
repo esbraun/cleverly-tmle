@@ -572,8 +572,11 @@ class _PathCounts:
     ``polished_accepts`` when :func:`_lasso` started from the candidate, and a
     ``fallback_solves`` when there was no candidate and :func:`_lasso` started from the
     previous solution. ``polish_steps`` adds feature-sign search's steps in those solves.
-    ``allocations`` counts the allocations of the factor and ``G[I, A]`` buffers, and
-    ``factorizations`` the full factorizations of a rebuild.
+    ``allocations`` counts the allocations of the factor and ``G[I, A]`` buffers,
+    ``factorizations`` the full factorizations of a rebuild, and ``rebuild_failures`` the
+    rebuilds whose factor failed the pivot rule. Every rebuild after the first allocates, so
+    ``allocations == 1 + restarts + rebuild_failures`` on a path that never reaches the knot
+    cap, and ``factorizations`` is the same count less the rebuilds from an empty support.
     """
 
     knots: int = 0
@@ -585,6 +588,7 @@ class _PathCounts:
     polish_steps: int = 0
     allocations: int = 0
     factorizations: int = 0
+    rebuild_failures: int = 0
 
 
 class _Homotopy:
@@ -822,12 +826,12 @@ class _Homotopy:
     def _leaving_times(self, w: FloatArray) -> FloatArray:
         """The penalty decrease at which each active coefficient reaches zero.
 
-        A coefficient moving towards zero reaches it at ``-c / w`` (the lasso modification);
-        a zero coefficient moving against its sign leaves now.
+        A coefficient moving against its sign ``s`` reaches zero at ``-c / w`` (the lasso
+        modification). The test reads ``s``, not the sign of ``c``: a zero coefficient, or one
+        that rounding left just past zero at a tied drop, moving against its sign leaves now.
         """
         with np.errstate(divide="ignore", invalid="ignore"):
-            times = np.where(self.c * w < 0.0, -self.c / w, np.inf)
-        times[(self.c == 0.0) & (self.s * w < 0.0)] = 0.0
+            times = np.where(self.s * w < 0.0, np.maximum(-self.c / w, 0.0), np.inf)
         return np.asarray(times, dtype=float)
 
     def run(self, target: float, limit: int, trace: list[dict[str, Any]] | None) -> str:
@@ -1021,6 +1025,7 @@ def _homotopy_path(
                 live = state.rebuild(solution)
                 state.lam = target
                 counts.restarts += int(live)
+                counts.rebuild_failures += int(not live)
                 if not live:
                     state.release()
         if accept is not None:
