@@ -36,6 +36,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.datasets.two_decisions", "learned_regimen_truth"): _GENERATOR,
     ("cleverly.estimators._working_basis", "fit"): "A-TMLE's working basis, a transformer",
     ("cleverly.estimators.atmle", "_select"): "A-TMLE's working dictionary, not a learner",
+    ("cleverly.estimators.atmle", "_fitted_basis"): "A-TMLE's working basis, a transformer",
     ("cleverly.estimators.ep", "_nuisances"): "EP's inner TMLE, an engine_fit of the outer store",
     ("cleverly.estimators.ep", "refit"): _CHECK,
     ("cleverly.estimators.mediation", "refit"): "a mediation refit, which refuses keep_learners",
