@@ -507,7 +507,6 @@ def predict(counts: PointCounts) -> PointPrediction:
                 + msm
             )
             jackknife = max(jackknife, phase)
-    peak = max(nuisance, mechanism, band, bootstrap, jackknife)
     return PointPrediction(
         counts=c,
         nuisance=nuisance,
@@ -518,8 +517,13 @@ def predict(counts: PointCounts) -> PointPrediction:
         workers=started if parallel else 0.0,
         mechanism=mechanism,
         # The MSM term is an upper bound of its own (its arrays read 0.60 to 0.85 of it), so
-        # the margin covers the other arrays only.
-        predicted=math.ceil(MARGIN * (peak - msm) + msm),
+        # the margin covers the other arrays only.  The mechanism phase holds no MSM array.
+        predicted=math.ceil(
+            max(
+                MARGIN * (max(nuisance, band, bootstrap, jackknife) - msm) + msm,
+                MARGIN * mechanism,
+            )
+        ),
     )
 
 

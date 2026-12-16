@@ -3923,6 +3923,12 @@ class TMLE:
         """The resolved ``ratio``; a fit reads it only after :meth:`_resolved`."""
         return "density" if self.ratio is None else str(self.ratio)
 
+    def _resolved_route(self, data: CausalData) -> str:
+        """The route this fit reads on ``data``: a default ``ratio=None`` read as it resolves."""
+        if self.ratio is not None or not self.policies:
+            return self._route
+        return str(self.ratio_route(data).route)
+
     def _configured_for_refit(self, data: CausalData) -> TMLE:
         """The estimator a refit on ``data`` runs, which is this one.
 
@@ -5422,7 +5428,11 @@ class TMLE:
             # this check; their fits and per-fold maps are not modelled.  The declaration
             # alone decides, so the check fits no tuner and calls no policy's fit.
             return "A TMLE fit of a continuous treatment with a tuned or fitted policy"
-        if data.is_continuous_treatment and data.dose_atoms and self._route == "density":
+        if (
+            data.is_continuous_treatment
+            and data.dose_atoms
+            and self._resolved_route(data) == "density"
+        ):
             return (
                 "A TMLE fit of a continuous treatment with declared atoms on the density "
                 "route (its atom model is not modelled)"
@@ -5586,7 +5596,7 @@ class TMLE:
             self.min_retain,
         )
         p = int(data.mechanism_covariates.shape[1])
-        if self.policies and self._route == "classifier":
+        if self.policies and self._resolved_route(data) == "classifier":
             steps = classifier_step_counts(self.policies, data)
             mechanism, kept_ratio = classifier_fit_memory(
                 learner, int(data.n), p, draws, steps, atoms=len(data.dose_atoms)

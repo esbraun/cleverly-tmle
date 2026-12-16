@@ -103,6 +103,10 @@ GiB = 2**30
 D100K = 8 * 100_000 * 356  # one 100,000 x 356 design
 G100K = 9 * D100K // 10  # its training gather at ten folds
 STARTED4 = 4 * 251_658_240 + 67_108_864
+READING = 30 * 8 * 500_000  # the knot reading's blocks at their cap
+KEPT = 3 * 8 * 100_000 * 25  # a density of 25 bins kept: probabilities, knots and links
+KEPT200 = 3 * 8 * 100_000 * 200
+RATIOS3 = 8 * 100_000 * 3 * 3  # three branches' ratios at every branch
 
 #: Counts and their predictions, computed by hand: ``1.35 * (max(phases) - msm) + msm``.
 GOLDEN: dict[str, tuple[PointCounts, float]] = {
@@ -152,6 +156,107 @@ GOLDEN: dict[str, tuple[PointCounts, float]] = {
         PointCounts(n=100_000, width=356, folds=10, keys=5, estimates=1, jobs=4, warm=2),
         1.35 * (4 * G100K + D100K + 2 * 251_658_240 + 29 * 800_000),
     ),
+    # X142 part 3: a continuous dose's mechanism.  Its phase is the fold fits at once, or the
+    # knot reading beside two densities, plus the earlier draws' kept terms, the shared design,
+    # the workers and the vectors; every draw's kept terms join the later phases.
+    "density, four workers": (
+        PointCounts(
+            n=100_000,
+            width=356,
+            folds=10,
+            keys=5,
+            estimates=1,
+            jobs=4,
+            mechanism=GiB,
+            reading=READING,
+            kept_density=KEPT,
+        ),
+        1.35 * (4 * GiB + D100K + STARTED4 + 29 * 800_000),
+    ),
+    "density, two draws": (
+        PointCounts(
+            n=100_000,
+            width=356,
+            folds=10,
+            keys=5,
+            estimates=1,
+            repeats=2,
+            mechanism=GiB,
+            reading=READING,
+            kept_density=KEPT,
+        ),
+        1.35 * (GiB + KEPT + 42 * 800_000),
+    ),
+    "density, the knot reading": (
+        PointCounts(
+            n=100_000,
+            width=356,
+            folds=10,
+            keys=5,
+            estimates=1,
+            mechanism=1,
+            reading=READING,
+            kept_density=KEPT200,
+        ),
+        1.35 * (READING + 2 * KEPT200 + 29 * 800_000),
+    ),
+    "classifier, four workers": (
+        PointCounts(
+            n=100_000,
+            width=356,
+            folds=10,
+            keys=5,
+            estimates=1,
+            jobs=4,
+            mechanism=GiB,
+            kept_ratio=RATIOS3,
+        ),
+        1.35 * (4 * GiB + D100K + STARTED4 + 29 * 800_000),
+    ),
+    "classifier, the kept ratios": (
+        PointCounts(
+            n=100_000,
+            width=356,
+            folds=10,
+            keys=5,
+            estimates=1,
+            jobs=4,
+            mechanism=1,
+            kept_ratio=RATIOS3,
+        ),
+        1.35 * (4 * G100K + D100K + STARTED4 + 29 * 800_000 + RATIOS3),
+    ),
+    "density, bootstrap": (
+        PointCounts(
+            n=100_000,
+            width=356,
+            folds=10,
+            keys=5,
+            estimates=1,
+            jobs=4,
+            bootstrap=4,
+            mechanism=GiB,
+            reading=READING,
+            kept_density=KEPT,
+        ),
+        1.35 * (4 * (D100K + 4 * GiB) + KEPT + STARTED4 + 29 * 800_000),
+    ),
+    "continuous MSM, its density": (
+        # The mechanism phase holds no MSM array, so the whole phase is margined.
+        PointCounts(
+            n=1_000,
+            width=4,
+            folds=1,
+            keys=5,
+            estimates=2,
+            msm=1_000_000,
+            msm_copies=3,
+            mechanism=10_000_000,
+            reading=30 * 8 * 12_000,
+            kept_density=3 * 8 * 12_000,
+        ),
+        1.35 * (10_000_000 + 32 * 8_000),
+    ),
 }
 
 
@@ -183,6 +288,23 @@ def test_the_golden_predictions() -> None:
         ("no concurrent folds", "fold_jobs", lambda counts: 1),
         ("no band", "band_bytes", lambda n, replicates=0: 0.0),
         ("no shared copy", "shared_bytes", lambda counts: 0.0),
+        (
+            "no concurrent mechanism fits",
+            "mechanism_bytes",
+            lambda counts, jobs: max(
+                counts.mechanism,
+                counts.reading + 2 * counts.kept_density + counts.kept_ratio,
+            ),
+        ),
+        (
+            "no knot reading",
+            "mechanism_bytes",
+            lambda counts, jobs: max(
+                jobs * counts.mechanism, 2 * counts.kept_density + counts.kept_ratio
+            ),
+        ),
+        ("no kept density", "kept_bytes", lambda counts: float(counts.kept_ratio)),
+        ("no kept ratios", "kept_bytes", lambda counts: float(counts.kept_density)),
     ],
 )
 def test_each_mutant_breaks_a_golden_value_or_a_bound(
@@ -412,21 +534,289 @@ def test_the_density_table_check_reads_the_available_memory_only(
         _shift_fit("density")
 
 
-@pytest.mark.parametrize("ratio", ["density", "classifier"])
-def test_a_continuous_treatment_refuses_the_budget_and_skips_the_check(
-    ratio: str, recorded: list[Any], checks: list[str], monkeypatch: pytest.MonkeyPatch
+# ------------------------------------------------------------------ a continuous dose (X142 part 3)
+
+
+def _dose_frame(n: int = 300, p: int = 2) -> pd.DataFrame:
+    rng = np.random.default_rng(1)
+    w = rng.normal(size=(n, p))
+    a = rng.normal(0.3 * w[:, 0], 1.0)
+    out = pd.DataFrame(w, columns=[f"W{k}" for k in range(p)])
+    out["A"], out["Y"] = a, a + w.sum(axis=1) + rng.normal(size=n)
+    return out
+
+
+def _dose_fit(
+    learner: Any = None, *, frame: pd.DataFrame | None = None, atoms: Any = (), **settings: Any
+) -> Any:
+    from cleverly.interventions import Shift
+
+    frame = _dose_frame() if frame is None else frame
+    # With an atom at 0, the capped shift holds it and the natural course keeps it.
+    second = Shift(0.0, cap=None) if atoms else Shift(0.2, cap=None)
+    settings = {
+        "policies": [Shift(0.5, cap=0.0), second],
+        "q_bounds": (-20.0, 20.0),
+        "n_folds": 3,
+        "random_state": 0,
+        "simultaneous": False,
+        **settings,
+    }
+    estimator = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression() if learner is None else learner,
+        **settings,
+    )
+    covariates = [c for c in frame.columns if c.startswith("W")]
+    return _quiet(
+        lambda: estimator.fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=covariates,
+            treatment_kind="continuous",
+            dose_atoms=atoms,
+        )
+    )
+
+
+@pytest.fixture
+def tables(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
+    """Every hazard table a density builds: its bytes, its records and its training rows."""
+    from cleverly.learners import density
+
+    built: list[tuple[int, int, int]] = []
+    original = density._long_expansion
+
+    def recording(covariates: Any, bins: Any, *args: Any, **kwargs: Any) -> Any:
+        out = original(covariates, bins, *args, **kwargs)
+        table = out[0]
+        size = (
+            table.nbytes
+            if isinstance(table, np.ndarray)
+            else table.data.nbytes + table.indices.nbytes + table.indptr.nbytes
+        )
+        built.append((int(size), int(out[2].size), int(bins.size)))
+        return out
+
+    monkeypatch.setattr(density, "_long_expansion", recording)
+    return built
+
+
+@pytest.fixture
+def stacks(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
+    """Every stacked classifier design: its bytes, its stacked records and its columns."""
+    from cleverly.learners import density_ratio
+
+    built: list[tuple[int, int, int]] = []
+    original = density_ratio._stacked_design
+
+    def recording(parts: Any, h: Any, keep: Any) -> Any:
+        out = original(parts, h, keep)
+        built.append((int(out.nbytes), int(out.shape[0]), int(out.shape[1])))
+        return out
+
+    monkeypatch.setattr(density_ratio, "_stacked_design", recording)
+    return built
+
+
+def _density_extras(records: int, rows: int, p: int, width: int, sparse: bool) -> int:
+    """The bytes a fold fit holds beside its table: record vectors, gather and fill block."""
+    from cleverly.learners.density import _fill_records
+
+    block = 0 if sparse else p * min(records, _fill_records(p, width))
+    return 8 * (4 * records + rows * p + block)
+
+
+@pytest.mark.parametrize("repeats", [1, 2])
+def test_the_density_term_is_the_largest_table_built(
+    repeats: int, recorded: list[Any], tables: list[tuple[int, int, int]]
 ) -> None:
-    """Review 6, finding 1: the density table and the classifier ratio's stacked copies are
-    not modelled, so a continuous-treatment fit is out of scope.  With the memory read as one
-    byte, a fit that ran the check would refuse."""
-    with pytest.raises(
-        MethodConfigurationError, match=r"A TMLE fit of a continuous treatment .* runs no memory"
-    ):
-        _shift_fit(ratio, max_memory_bytes=2**40)
-    monkeypatch.setattr(memory_module, "available_memory", lambda: 1)
-    _shift_fit(ratio)
-    assert checks == ["TMLE"]  # called, and it predicted nothing
-    assert recorded == []
+    """The mechanism counts the table the largest fold builds, over every draw, on the grid
+    the fit reads (10 core bins refine), with the vectors and gathers beside it."""
+    _dose_fit(density_bins=10, repeats=repeats, max_memory_bytes=2**40)
+    counts = recorded[-1].counts
+    assert len(tables) == 3 * repeats
+    n_hazards = (counts.kept_density // (3 * 8 * 300)) - 1
+    expected = max(
+        size + _density_extras(records, rows, 2, n_hazards, False) for size, records, rows in tables
+    )
+    assert counts.mechanism == expected
+    assert counts.kept_ratio == 0
+    assert counts.reading == 30 * 8 * 300 * (n_hazards + 1)
+    assert recorded[-1].mechanism > 0
+
+
+@pytest.mark.parametrize("learner", ["sparse", "index_only"])
+def test_the_density_term_on_the_sparse_and_index_routes(
+    learner: str, tables: list[tuple[int, int, int]]
+) -> None:
+    """A liblinear learner's CSR build, counted per record as the density's own check counts
+    it, bounds the CSR arrays; an index-only learner's table is counted exactly.  A fit mask
+    drops rows from every fold."""
+    from cleverly.learners import density
+    from cleverly.learners.crossfit import Folds
+
+    rng = np.random.default_rng(2)
+    n, p = 400, 3
+    w = rng.normal(size=(n, p))
+    a = w[:, 0] + rng.normal(size=n)
+    mask = rng.random(n) < 0.8
+    folds = Folds(assignment=np.arange(n) % 4, n_folds=4)
+    if learner == "sparse":
+        model: Any = LogisticRegression(solver="liblinear")
+    else:
+        model = generate.L0()
+        model.bin_design = density.INDEX_ONLY
+    mechanism, reading, kept = density.density_fit_memory(
+        model, a, [folds], p, n_bins=40, mask=mask
+    )
+    _quiet(
+        lambda: density.fit_conditional_density(
+            model, w, a, np.ones(n), folds, n_bins=40, fit_mask=mask
+        )
+    )
+    assert len(tables) == 4
+    assert all(rows < n * 3 // 4 for _, _, rows in tables)  # the mask drops rows
+    grid = density._grid(a, mask, 40, None, None)
+    sparse = learner == "sparse"
+    width = 1 if not sparse else grid.n_hazards
+    counted = [
+        8 * records * density._record_columns(p, grid.n_hazards, not sparse, sparse)
+        + _density_extras(records, rows, p, width, sparse)
+        for _, records, rows in tables
+    ]
+    assert mechanism == max(counted)
+    built = max(size + _density_extras(r, rows, p, width, sparse) for size, r, rows in tables)
+    if sparse:
+        assert built <= mechanism
+    else:
+        assert built == mechanism
+    assert (reading, kept) == (30 * 8 * n * grid.n_total, 3 * 8 * n * grid.n_total)
+
+
+def test_the_classifier_term_is_the_largest_stack_built(
+    recorded: list[Any], stacks: list[tuple[int, int, int]]
+) -> None:
+    """Each branch stacks its own fit: the capped shift's two step columns are both retained,
+    so its stack is the largest, and the term adds the vectors, the gather block and the step
+    arrays.  The declared atom adds a dose column."""
+    frame = _dose_frame()
+    frame.loc[frame.index[:40], "A"] = 0.0
+    _dose_fit(frame=frame, atoms=(0.0,), ratio="classifier", max_memory_bytes=2**40)
+    counts = recorded[-1].counts
+    assert len(stacks) == 2 * 3
+    size, records, columns = max(stacks)
+    assert columns == 2 + 2 + 2  # the dose and its atom, two steps, two covariates
+    r = records // 2
+    expected = size + 8 * (3 * records + r * 2 + 2 * records * (columns - 2))
+    assert counts.mechanism == expected
+    assert (counts.reading, counts.kept_density) == (0, 0)
+    assert counts.kept_ratio == 8 * 300 * 2 * 2
+
+
+@pytest.mark.parametrize("ratio", ["density", "classifier"])
+def test_a_continuous_fit_is_checked_before_any_learner(
+    ratio: str, recorded: list[Any], checks: list[str]
+) -> None:
+    """The check now covers a continuous dose: under the prediction it refuses before any
+    learner fits, and at the prediction it runs."""
+    settings: dict[str, Any] = {"ratio": ratio} if ratio == "classifier" else {"density_bins": 10}
+    _dose_fit(**settings, max_memory_bytes=2**40)
+    predicted = recorded[-1].predicted
+    assert recorded[-1].mechanism > 0
+    _Counting.fits = 0
+    with pytest.raises(PointMemoryError, match="the treatment mechanism's fits"):
+        _dose_fit(_Counting(), **settings, max_memory_bytes=predicted - 1)
+    assert _Counting.fits == 0
+    _dose_fit(_Counting(), **settings, max_memory_bytes=predicted)
+    assert _Counting.fits > 0
+    assert checks == ["TMLE"] * 3
+
+
+def _never_fitted(frame: Any) -> Any:  # pragma: no cover - the check must not call it
+    raise AssertionError("the memory check called a policy's fit")
+
+
+@pytest.mark.parametrize(
+    ("case", "subject"),
+    [
+        ("tuned", "with a tuned or fitted policy"),
+        ("fitted", "with a tuned or fitted policy"),
+        ("atoms, density", "with declared atoms on the density route"),
+        ("atoms, default route", "with declared atoms on the density route"),
+    ],
+)
+def test_the_unmodelled_continuous_fits_refuse_the_budget(
+    case: str, subject: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tuned and fitted policies, and declared atoms on the density route, stay out of scope;
+    the scope reads the declaration alone, so no tuner fits and no policy's fit is called."""
+    from cleverly.estimators import _tuned_policies
+    from cleverly.interventions import DoseQuantile, FittedPolicy, Shift
+
+    def no_tuner(*args: Any, **kwargs: Any) -> Any:  # pragma: no cover - must not run
+        raise AssertionError("the memory check fitted a tuner")
+
+    monkeypatch.setattr(TMLE, "_tuned_policies", no_tuner)
+    monkeypatch.setattr(_tuned_policies, "resolve_point_policies", no_tuner, raising=False)
+    frame = _dose_frame()
+    settings: dict[str, Any] = {"max_memory_bytes": 2**40}
+    atoms: Any = ()
+    if case == "tuned":
+        settings["policies"] = [Shift(1.0, cap=DoseQuantile(0.5), target="fold_average")]
+    elif case == "fitted":
+        settings["policies"] = [FittedPolicy("f", fit=_never_fitted, target="fold_average")]
+    else:
+        frame.loc[frame.index[:40], "A"] = 0.0
+        atoms = (0.0,)
+        # density_bins= resolves the default route to the density.
+        settings["ratio" if case == "atoms, density" else "density_bins"] = (
+            "density" if case == "atoms, density" else 10
+        )
+    with pytest.raises(MethodConfigurationError, match=f"continuous treatment {subject}"):
+        _dose_fit(frame=frame, atoms=atoms, **settings)
+
+
+def test_atoms_on_the_classifier_route_are_checked(recorded: list[Any]) -> None:
+    """The default route of a policy on a dose is the classifier, which counts the atoms."""
+    frame = _dose_frame()
+    frame.loc[frame.index[:40], "A"] = 0.0
+    _dose_fit(frame=frame, atoms=(0.0,), max_memory_bytes=2**40)
+    assert recorded and recorded[-1].counts.kept_ratio > 0
+
+
+def test_a_vector_treatment_still_refuses_the_budget() -> None:
+    from cleverly.estimators.tmle import TMLE as Engine
+
+    class _Vector:  # numpydoc ignore=PR01
+        is_vector_treatment = True
+
+    assert Engine()._point_memory_scope(_Vector()) == "A TMLE fit of a vector treatment"  # type: ignore[arg-type]
+
+
+def test_the_preview_names_the_mechanism_phase() -> None:
+    """The planned-fit preview reports the phase that sets the prediction, the fold fit's
+    size, and that a learner's copies of the table are not counted."""
+    frame = _dose_frame()
+    estimator = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        policies=[__import__("cleverly.interventions", fromlist=["Shift"]).Shift(0.5, cap=0.0)],
+        density_bins=10,
+        simultaneous=False,
+        q_bounds=(-20.0, 20.0),
+        n_folds=3,
+        random_state=0,
+    )
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", covariates=["W0", "W1"], treatment_kind="continuous"
+    )
+    planned = _quiet(lambda: estimator._resolved(data)._planned_fits(data))
+    note = next(note for note in planned.notes if "predicted to need about" in note)
+    assert "its largest phase is the treatment mechanism's fits" in note
+    assert "per treatment-mechanism fold fit" in note
+    assert "a Super Learner's inner folds can add about one more" in note
 
 
 def test_the_study_route_forwards_the_budget_to_the_point_guard() -> None:

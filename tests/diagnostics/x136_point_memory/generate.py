@@ -72,11 +72,17 @@ class L0(ClassifierMixin, BaseEstimator):  # numpydoc ignore=PR01
 
 def frame(n: int, p: int, *, arms: int = 2, seed: int = 0) -> pd.DataFrame:
     """A point-treatment frame: ``p`` normal covariates, a binary outcome, and the role
-    columns every cell may declare (``D`` missingness, ``Z`` intermediate, ``S`` strata,
+    columns every cell may declare; ``arms=0`` draws a continuous dose (``D`` missingness, ``Z`` intermediate, ``S`` strata,
     ``G`` clusters, ``DA`` the treatment's recording)."""
     rng = np.random.default_rng(seed)
     w = rng.normal(size=(n, p))
-    a = rng.binomial(1, expit(0.3 * w[:, 0])) if arms == 2 else rng.integers(0, arms, size=n)
+    a: np.ndarray[Any, Any]
+    if arms == 0:  # a continuous dose
+        a = w[:, 0] + rng.normal(size=n)
+    elif arms == 2:
+        a = rng.binomial(1, expit(0.3 * w[:, 0]))
+    else:
+        a = rng.integers(0, arms, size=n)
     y = rng.binomial(1, expit(-0.3 + 0.4 * a + 0.3 * w[:, 1])).astype(float)
     out = pd.DataFrame(w, columns=[f"W{k}" for k in range(p)])
     out["A"], out["Y"] = a, y
@@ -107,14 +113,23 @@ CELLS: dict[str, tuple[dict[str, Any], int, dict[str, Any]]] = {
     "effect_modification": ({}, 2, {"effect_modification": "linear", **NO_BAND}),
     "missing_treatment": ({"treatment_delta": "DA"}, 2, {"cross_fit": False, **NO_BAND}),
     "band": ({}, 2, {}),
+    # A continuous dose under two shifts (X142 part 3): the density's hazard table, and the
+    # classifier ratio's stacked design, set the peak.
+    "density": ({}, 0, {"policies": "shifts", "density_bins": 10, "n_folds": 3, **NO_BAND}),
+    "classifier": ({}, 0, {"policies": "shifts", "ratio": "classifier", "n_folds": 3, **NO_BAND}),
 }
+
+#: The continuous cells' shapes: wide, where the table or stack holds the covariates, and
+#: narrow, where the record and step vectors and the knot reading count.
+CONTINUOUS = ("density", "classifier")
 
 #: The traced cells: every design cell at 10,000 x 400, where the design terms set the peak, and
 #: the band cell at 10,000 x 10, where the band and the vectors set it.  The bound is a ratio,
 #: so the size only has to keep the design terms dominant.
 SHAPES: tuple[tuple[str, int, int], ...] = (
-    *((name, 10_000, 400) for name in CELLS if name != "band"),
+    *((name, 10_000, 400) for name in CELLS if name != "band" and name not in CONTINUOUS),
     ("band", 10_000, 10),
+    *((name, 20_000, p) for name in CONTINUOUS for p in (100, 5)),
 )
 
 
@@ -140,6 +155,8 @@ def cell_data(name: str, n: int, p: int) -> Any:
     if "delta" in roles:
         data.loc[data["D"] == 0, "Y"] = np.nan
     covariates = [f"W{k}" for k in range(p)] + (["S"] if "strata" in roles else [])
+    if arms == 0:
+        roles = {**roles, "treatment_kind": "continuous"}
     return CausalData.from_frame(data, outcome="Y", treatment="A", covariates=covariates, **roles)
 
 
@@ -165,6 +182,10 @@ def cell_estimator(name: str, **overrides: Any) -> Any:
         from cleverly.interventions import Static
 
         settings["interventions"] = [Static(0, name="never"), Static(1, name="always")]
+    if settings.get("policies") == "shifts":
+        from cleverly.interventions import Shift
+
+        settings["policies"] = [Shift(1.0, cap=0.0), Shift(0.0, cap=None)]
     if settings.get("effect_modification") == "linear":
         from cleverly.bases import Linear
         from cleverly.effect_modification import EffectModification, Modifiers
@@ -260,7 +281,7 @@ def raw(counts: dict[str, Any]) -> float:
     from cleverly.estimators._memory import PointCounts, predict
 
     p = predict(PointCounts(**counts))
-    return max(p.nuisance, p.band, p.bootstrap, p.jackknife)
+    return max(p.nuisance, p.mechanism, p.band, p.bootstrap, p.jackknife)
 
 
 def readings() -> list[tuple[str, float, int, bool]]:
