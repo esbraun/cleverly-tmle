@@ -5476,7 +5476,7 @@ class TMLE:
         n_folds = 1 if folds.is_single else int(folds.n_folds)
         arms = int(data.n_arms) if data.has_arms else 1
         treatment_columns = int(
-            data.treatment_block(np.asarray(data.treatment[:1], dtype=float)).shape[1]
+            data.treatment_block(np.take(data.treatment, [0]).astype(float)).shape[1]
         )
         # The mechanism's width read from its names: ``mechanism_covariates`` copies a subset.
         width = max(
