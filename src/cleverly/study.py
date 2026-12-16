@@ -861,7 +861,12 @@ class PointTreatment:
 
     @property
     def _role_columns(self) -> frozenset[str]:
-        """Every column the design reads: each declared role, its sampling and replicates."""
+        """The columns the design reads and the prepared data holds, which ``_source`` drops.
+
+        A ``phase_one`` column that has no other role, and a known treatment-probability
+        column, are left out: the prepared data does not hold them as supplied, and each can
+        be an external score, a function of the adjustment columns.
+        """
         replicates = self.replicates
         case_control = self.case_control
         return _column_names(
@@ -874,11 +879,9 @@ class PointTreatment:
             self.cluster,
             self.strata,
             self.treatment_missingness,
-            None if self.treatment_probabilities is None else dict(self.treatment_probabilities),
             self.treatment_adjustment,
             self.continuous_treatment,
             self.phase_two,
-            self.phase_one,
             self.sampling_probability,
             self.certain,
             None if replicates is None else (replicates.columns, replicates.strata),
@@ -1269,17 +1272,6 @@ class MediatedTreatment:
         """The treatment column."""
         return self.treatment
 
-    @property
-    def _role_columns(self) -> frozenset[str]:
-        """Every column the design reads."""
-        return _column_names(
-            self.outcome,
-            self.treatment,
-            self.mediators,
-            self.adjustment,
-            self.intermediate_confounder,
-        )
-
     def prepare(self, data: Any) -> MediationData:
         """Validate data and encode the declared column roles.
 
@@ -1555,25 +1547,6 @@ class TrialWithExternalData:
     def treatment_name(self) -> str:
         """The treatment's column."""
         return self.treatment
-
-    @property
-    def _role_columns(self) -> frozenset[str]:
-        """Every column the design reads, the trial membership column included."""
-        replicates = self.replicates
-        return _column_names(
-            self.outcome,
-            self.treatment,
-            self.adjustment,
-            self.source,
-            self.missingness,
-            self.weights,
-            self.cluster,
-            self.strata,
-            self.intermediate,
-            self.treatment_missingness,
-            None if self.treatment_probabilities is None else dict(self.treatment_probabilities),
-            None if replicates is None else (replicates.columns, replicates.strata),
-        )
 
     def prepare(self, data: Any) -> CausalData:
         """Validate the pooled data and encode the declared column roles.
@@ -7205,7 +7178,7 @@ class CausalStudy:
         # The caller's columns that the design does not read, kept so that a fixed external
         # score can be read by IdentifiedEffect.assess_score.  The columns the design reads
         # are held once, in the prepared data, so a saved result stores the data once.
-        self._source = _unused_columns(data, design, self._data)
+        self._source = _unused_columns(data, design)
 
     @property
     def design(self) -> StudyDesign:
@@ -9820,23 +9793,25 @@ def _column_names(*roles: Any) -> frozenset[str]:
     return frozenset(names)
 
 
-def _unused_columns(data: Any, design: StudyDesign, prepared: Any) -> Any:
+def _unused_columns(data: Any, design: StudyDesign) -> Any:
     """The columns of the caller's frame that ``design`` does not read, or ``None``.
 
-    Only an external score (:meth:`IdentifiedEffect.assess_score`) reads them, on a design
-    whose prepared data is ``CausalData``; every other design keeps none.  The selection
-    holds the unused columns alone, so a saved result does not store the used ones twice:
-    they are in the prepared data.  ``None`` when every column is used or ``data`` is
-    already prepared.
+    Only an external score (:meth:`IdentifiedEffect.assess_score`) reads them, and only a
+    :class:`PointTreatment` study can assess one, so every other design keeps none.  The
+    selection holds the unused columns alone, so a saved result does not store the used ones
+    twice: they are in the prepared data.  A pandas selection is copied, so it does not pin
+    the caller's whole block in memory; a polars or arrow column is its own buffer.  ``None``
+    when every column is used or ``data`` is already prepared.
     """
-    roles = getattr(design, "_role_columns", None)
-    if roles is None or not isinstance(prepared, CausalData) or not is_dataframe(data):
+    if not isinstance(design, PointTreatment) or not is_dataframe(data):
         return None
+    roles = design._role_columns
     frame = as_frame(data)
     unused = [name for name in frame.columns if name not in roles]
     if not unused:
         return None
-    return frame.select(unused).to_native()
+    native = frame.select(unused).to_native()
+    return native.copy() if nw.dependencies.is_pandas_dataframe(native) else native
 
 
 def _design_score(design: StudyDesign, data: CausalData, column: str) -> FloatArray:
@@ -9844,15 +9819,20 @@ def _design_score(design: StudyDesign, data: CausalData, column: str) -> FloatAr
 
     The study keeps a used column only as prepared, so a numeric adjustment column is read
     from the covariates, which hold it as supplied (a duplicate reads its retained twin).
-    A two-phase column filled outside phase two held no value there, so it is not finite.
+    A two-phase adjustment column that is not in ``phase_one`` is held filled outside phase
+    two, so it is refused.
     """
-    if column not in getattr(design, "_role_columns", frozenset()):
+    if not isinstance(design, PointTreatment) or column not in design._role_columns:
         raise DataError(f"the score column {column!r} is not in the study's data")
     filled = () if data.two_phase is None else data.two_phase.filled
-    if column in filled:
-        raise DataError(f"the score column {column!r} must hold one finite value per study row")
+    if column in filled and column in design.adjustment:
+        raise DataError(
+            f"the score column {column!r} is an adjustment column recorded in phase two only, "
+            "so the study holds it filled outside phase two. If it is recorded on every row, "
+            "name it in phase_one="
+        )
     twin = dict(data.duplicate_covariates).get(column, column)
-    if column in getattr(design, "adjustment", ()) and twin in data.covariate_names:
+    if column in design.adjustment and twin in data.covariate_names:
         return np.asarray(data.covariates[:, data.covariate_names.index(twin)], dtype=float)
     raise DataError(
         f"the score column {column!r} has a role in the design, and the study keeps such a "

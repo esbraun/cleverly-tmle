@@ -332,9 +332,11 @@ inside its range leaves a first-order remainder that no study measured. The same
 on other rows. From one TMLE fluctuation of an ATE fit on the same study it estimates three
 parameters of the score, and with `compare=` the same three of a second score $s_2$ and the
 paired risk difference of the two. Each carries a Wald interval from its influence curve.
-The score is a column of the study's frame that the design gives no role, which the study keeps
-for this purpose, or a numeric adjustment column, read from the prepared covariates. The study
-keeps no other column of the frame beside its prepared data.
+The score is a column of the study's frame that the `PointTreatment` design gives no role, which
+the study keeps for this purpose, or a numeric or boolean adjustment column, read from the
+prepared covariates. A `phase_one=` column of a two-phase design that has no other role, and a
+known `treatment_probabilities=` column, count as columns with no role here. The study keeps no
+other column of the frame beside its prepared data.
 
 **Difference scale.** The risk of a score is $R(s) = E[s^2 - 2s\tau] = E[(s - \tau)^2] - E[\tau^2]$.
 The best constant is the ATE, with $R = -\mathrm{ATE}^2$, and the **risk difference**
@@ -911,7 +913,8 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `EPMethod` with `cross_fit=False`, `repeats` above 1, `cv_evaluation=True`, a non-default targeting scheme, or a fluctuation setting | the debiasing pools every row with its own out-of-fold nuisances and fits no fluctuation | `invalid_declaration` |
 | `assess_score` without `score_kind="external"`, with `computed_from` outside the adjustment set, or on an in-sample curve | the interval needs a fixed function of adjustment columns | `invalid_declaration` |
 | `assess_score` with `compare=` naming the score column, or a column with the same value on every row | the paired risk is 0 with no spread | `DataError` |
-| `assess_score` or `targeting_curve` naming a design column other than a retained numeric adjustment column (the outcome, treatment, weights, an encoded categorical) | the study keeps such a column only as prepared, and a score computed from adjustment columns is none of them | `DataError` |
+| `assess_score` or `targeting_curve` naming another design column: the outcome, the treatment, an indicator, weights, a cluster, replicate or sampling column, an encoded categorical, or an adjustment column dropped as constant | the study keeps such a column only as prepared, and a score computed from adjustment columns by a rule fitted on other rows is none of them | `DataError` |
+| `assess_score` or `targeting_curve` naming a two-phase adjustment column that is not in `phase_one=` | the study holds it filled outside phase two; a column recorded on every row is named in `phase_one=` | `DataError` |
 | `assess_score` with `compare=` a sequence of two or more columns | a joint interval over every pair of three or more scores is not built | `implementation_gap`, roadmap X98 |
 | `assess_score` with `repeats` above 1 | a median over splits of jointly targeted risks has no reviewed joint covariance | `inference_gap` |
 | `assess_score` with `n_bootstrap` above 0 | the refit bootstrap is not built; the influence-curve intervals are reported | `inference_gap` |
