@@ -155,3 +155,41 @@ class WalkRow:
     cells: int
     kept_share: float
     core_seconds: tuple[float, float, float]
+
+
+# ----------------------------------------------------------- the point engine's walk (X170-F3)
+
+#: Single-core seconds of a :class:`~cleverly.survival.ContinuousSurvivalTMLE` walk per unit,
+#: walk-grid time and cause, over the whole fit: the initial pass, the trials, the off-grid
+#: diagnostic and the switched variance's final pass.  Calibrated on the default library, one
+#: BLAS thread, two causes at n = 2,000 to 12,000 and one cause at 4,000 (plans
+#: ``rows/X170/scale/calibration-c1/``): the cells read 0.98e-6 to 1.78e-6, mean 1.3e-6, as the
+#: steps and halvings a fit takes vary.
+POINT_SECONDS = 1.3e-6
+#: ``(low, high)`` factors on the point price: the calibration cells' spread, widened.
+POINT_SPREAD = (0.7, 1.5)
+#: The largest calibration cell's units times walk-grid times times causes, past which a
+#: price is extrapolated.
+POINT_CALIBRATED_CELLS = 107_500_000
+
+
+def point_walk_seconds(cells: int) -> tuple[float, float, float]:
+    """``(point, low, high)`` single-core seconds of a point walk over ``cells`` cells.
+
+    Parameters
+    ----------
+    cells : int
+        Units times walk-grid times times causes.
+
+    Returns
+    -------
+    tuple of float
+        Seconds.
+
+    Notes
+    -----
+    The walk gains little on ``n_jobs`` threads (at n = 8,000 with two causes, 70.0 s on two
+    threads and 69.5 s on four against 73.0 s on one), so the price is one core's.
+    """
+    point = float(cells) * POINT_SECONDS
+    return point, POINT_SPREAD[0] * point, POINT_SPREAD[1] * point

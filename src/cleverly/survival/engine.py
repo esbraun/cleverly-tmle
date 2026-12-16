@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
+from .._cost_check import cost_checked
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
 from .._typing import FloatArray, IntArray
@@ -781,6 +782,9 @@ class ContinuousSurvivalTMLE:
         from the estimate's own influence curve.
     """
 
+    #: The targeting walk is priced as serial work, so the cost check plans every fit (X170-F3).
+    _cost_serial_work = True
+
     def __init__(
         self,
         horizons: Sequence[float],
@@ -1021,6 +1025,7 @@ class ContinuousSurvivalTMLE:
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -1112,6 +1117,7 @@ class ContinuousSurvivalTMLE:
         return container
 
     @records_fit
+    @cost_checked("_planned_fit_data")
     def fit_data(self, data: Any) -> ContinuousSurvivalResult:
         """Fit a :class:`~cleverly.survival.data.ContinuousSurvivalData` container.
 
@@ -1614,13 +1620,64 @@ class ContinuousSurvivalTMLE:
                 "A hazard selection's refit is filed under the first member's class; the "
                 "winner is known only after the cross-validation."
             )
-        return builder.build(
+        record = builder.build(
             "realized"
             if self.random_state is not None
             else "one draw"
             if folds is None
             else "outer realized"
         )
+        if nominal:
+            # A replicate's record, which the caller absorbs into its own: the caller prices
+            # the walks.
+            return record
+        return replace(record, serial_work=(self._walk_work(inputs),))
+
+    def _walk_work(self, inputs: tuple[Any, ...]) -> Any:
+        """The targeting walk as priced serial work, with the cheaper options it names (X170-F3).
+
+        The walk visits every unit at every walk-grid time for each cause on each pass, so it
+        costs about ``n G J`` per pass with ``G`` about the observed event times before the last
+        target: about :math:`n^2`.  ``G`` is known only once the hazards are fitted (the walk
+        keeps every time where an initial hazard jumps, :func:`walk_grid`), so the price runs
+        from the event-support grid, which the default Cox library walks, to the full grid of
+        distinct times, which a hazard learner that jumps everywhere walks.
+        """
+        from .._planned_fits import SerialWork
+        from ._walk_cost import POINT_CALIBRATED_CELLS, point_walk_seconds
+
+        n, J = inputs[6], inputs[8]
+        low_times, high_times = walk_times(inputs[3], inputs[4], inputs[9], inputs[10])
+        walks = 1 + int(self.n_bootstrap or 0)
+        low_cells, high_cells = n * low_times * J, n * high_times * J
+        point, low, _ = point_walk_seconds(low_cells)
+        high = point_walk_seconds(high_cells)[2]
+        core = (walks * point, walks * low, walks * high)
+        extrapolated = (
+            " (extrapolated past the calibrated cells)"
+            if low_cells > POINT_CALIBRATED_CELLS
+            else ""
+        )
+        replicates = (
+            f" It runs once for the fit and once for each of the {walks - 1} bootstrap replicates."
+            if walks > 1
+            else ""
+        )
+        causes = "its cause" if J == 1 else f"each of its {J} causes"
+        why = (
+            f"It visits each of the {n:,} units at about {low_times:,} grid times for {causes} "
+            f"on every pass ({high_times:,} times with a hazard learner that jumps at every "
+            f"time){extrapolated}, so it grows about as the square of the units: the observed "
+            f"event times grow with them.{replicates}"
+        )
+        options = (
+            "A binned-time fit (TimeToEvent(grid=...) on the study route) costs about linearly "
+            "in the units at a fixed grid, but targets the risk on that grid. Fewer or earlier "
+            "target times shorten the walk where they shrink the grid. More n_jobs do not "
+            "shorten it: n_jobs=2 and 4 ran it about 1.05 times faster than one thread in "
+            "calibration."
+        )
+        return SerialWork(name="the targeting walk", core_seconds=core, why=why, options=options)
 
     def _plan_bootstrap(
         self, builder: Any, data: Any, seed: int, causes: Mapping[int, str]
@@ -2812,6 +2869,37 @@ class _Predictable:
             targeted jumps on the full grid.
         """
         return self.variation.matrix()
+
+
+def walk_times(
+    T: FloatArray, D: IntArray, grid: FloatArray, target_index: IntArray
+) -> tuple[int, int]:
+    """``(low, high)`` the walk grid's size as it can be known before any hazard is fitted.
+
+    ``low`` is the event-support grid, every observed event time and target on the grid,
+    which :func:`walk_grid` keeps whatever the hazards; a hazard model that jumps only at
+    observed event times (the default Cox library) walks exactly it.  ``high`` is the full
+    grid, which a hazard learner that jumps at every time walks.
+
+    Parameters
+    ----------
+    T : ndarray
+        ``(n,)`` the follow-up times.
+    D : ndarray
+        ``(n,)`` the event codes, ``0`` censored.
+    grid : ndarray
+        ``(M,)`` the full grid.
+    target_index : ndarray
+        The risks' positions on the grid.
+
+    Returns
+    -------
+    tuple of int
+        The two sizes.
+    """
+    support = np.isin(grid, T[D > 0])
+    support[target_index] = True
+    return int(support.sum()), int(grid.size)
 
 
 def walk_grid(

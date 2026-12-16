@@ -848,25 +848,29 @@ $s$ steps, so a walk of $S$ accepted steps replays about $S (S + 1) / 2$ steps p
 and a larger `max_iter` lengthens a long walk quadratically.
 
 The switched variance (`variance="switched"`, the default) adds its predictable variation in the
-final pass. Each block's targeted jumps are copied onto the full grid into a buffer of
-$b = \max(1, \lfloor 6 \times 10^6 / (J^2 Q M) \rfloor)$ units, the blocks over which
+final pass. Each block's targeted jumps are copied, on the walk's grid of $G$ times, into a
+buffer of $b = \max(1, \lfloor 6 \times 10^6 / (J^2 Q M) \rfloor)$ units, the blocks over which
 `cleverly.survival._targeting.predictable_covariance` sums. When the buffer fills, its units'
 survival, incidences, bounded weight and floored ratio $\min(1, \hat\pi \hat S_c / g_{\min})$
 are built and its martingale term is added, and every unit's plug-ins, $(n, P)$, are kept for
-the centred plug-in covariance. The pass holds $16 J b M$ bytes for the buffer and about
-$8 b M (J^2 Q + 3 J Q + 8)$ more while a buffer's term is formed: at most about 0.4 GB with one
-cause and two targets, whatever $n$. So the default's peak grows with $n P$ too, plus that bounded
+the centred plug-in covariance. The pass holds $16 J b G$ bytes for the buffer and at most about
+$8 b G (J^2 Q + 3 J Q + 8)$ more while a buffer's term is formed, besides the censoring weight
+formed on the full grid: at most about 0.4 GB with one cause and two targets, whatever $n$. So the default's peak grows with $n P$ too, plus that bounded
 term: about 0.7 GB at $n = 100{,}000$ with one cause, two target times and $M = 59{,}980$.
 `variance="influence_curve"` skips the pass and needs the 0.3 GB above. A refusal whose peak is
 this pass's names the final pass and `variance="influence_curve"` with its own prediction.
 
-The buffer is cut where the sum's blocks are, so the
-pass adds the same blocks whatever the walk's block size or the blocks kept, and the martingale
-term equals the one-pass computation's bit for bit. The plug-ins' matrix products run over a
-buffer's rows rather than all $n$, so for a restricted mean the plug-in covariance can differ in
-the last bit. Over 61 study fits refitted both ways, every standard error, both variances and
-every choice between them matched a pass over all units at once bit for bit, and one matrix entry
-pair of one restricted-mean fit differed by $1.5 \times 10^{-16}$ relative.
+At a time the walk's grid drops every targeted jump is zero, since no step moves it, so the
+multinomial covariance there is zero and the pass sums over the kept times only. It reads the
+weights at the kept times from the full grid's censoring product, and adds each target's weights
+at a dropped time onto the kept time before it, which keeps every tail sum and plug-in of the full
+grid. The matrix is the full grid's in exact arithmetic; in floating point the sums run in another
+order, and the block tests hold it to $10^{-12}$ of its largest entry against a pass on the full
+grid (`tests/unit/test_continuous_survival_blocks.py`). At 6,000 units with two causes the pass
+took 6.7 s instead of 11.1 s on one core.
+
+The buffer is cut where the sum's blocks are, so the pass adds the same blocks whatever the walk's
+block size, the blocks kept or `n_jobs`, and gives the same bits under each.
 
 Before fitting any nuisance, the fit predicts each phase's peak with no block kept and the walk on
 the full grid (`cleverly.survival._memory.peak_bytes`), and refuses with
@@ -875,9 +879,9 @@ available at that moment (`cleverly.utils.memory.available_memory`, which reads 
 group's limit on Linux), or `max_memory_bytes=` (on `ContinuousSurvivalTMLE`, or on `estimate()` and
 `Runtime` on the study route), which overrides it in
 either direction. Where the platform reports no available memory, as on macOS, nothing is checked
-and every block is kept unless `max_memory_bytes=` is passed. After the initial pass the walk
-keeps blocks up to the budget, or up to three quarters of the memory available under the default,
-less a 15% margin for memory the C library's allocator keeps after freeing block arrays (the
+and the default keeps blocks up to 2 GiB. After the initial pass the walk keeps blocks up to the
+budget, or under the default up to the smaller of three quarters of the memory available and
+2 GiB (`cleverly.survival._memory.default_budget`), less a 15% margin for memory the C library's allocator keeps after freeing block arrays (the
 resident set read 7% to 9% above the predicted arrays at 8,000 to 32,000 units).
 The budget sets how many blocks are kept, so how long the walk runs, and never what it returns.
 
