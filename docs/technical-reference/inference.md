@@ -768,13 +768,35 @@ while its coverage does not rise with it.
 | baseline strata | the stratum curve, embedded at $n/n_s$ and summed over the full cluster vector |
 | longitudinal node and policy estimates in a weighted fit | the leveraged cluster variance at row shares, a convention |
 
-The variance holds at any sizes, but the support label reads the sizes the studies measured.
-The in-sample clustered rows `T11.in_sample` and `T12` drew clusters of at most 18 rows, and
-from 40 clusters no cluster of
-[the in-sample study](method-evidence/clustered-in-sample-tmle.md) held more than 6.5% of the
-rows. An in-sample clustered fit whose largest cluster holds more than 18 rows, or from 40
-clusters more than 7% of the rows, carries the qualifier `large_clusters`. It reads experimental
-unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters. **Rerun pending** for clustered in-sample TMLE.
+The variance holds at any sizes, but the support label reads how unequal the clusters are
+against what the studies measured. Cluster-robust variance is consistent as the largest
+cluster's share of the information vanishes; at a given cluster count its accuracy depends on
+how unequal the clusters are, not on how many rows each holds. A clustered fit's support key
+holds its cluster imbalance: the largest cluster over the mean cluster, by rows with positive
+weight and by weight mass, each to two decimals, and the largest over the whole fit and each
+baseline stratum.
+
+Each clustered row declares the largest imbalance its licensing cells drew,
+rounded up, and covers a fit only up to it. A row measured on equal clusters covers only equal
+clusters. The two decimals keep a fit of about 200 rows or more with one row dropped in
+cleaning on such a row; a smaller one, such as 40 clusters of 5 with one row dropped (1.01),
+reads experimental. The in-sample rows `T11.in_sample` and `T12`
+([the in-sample study](method-evidence/clustered-in-sample-tmle.md)) drew sizes uniform on 2
+to 18, with largest clusters up to 3.33 and 2.61 times the mean. A fit past its row's
+imbalance reads experimental, and the reason names the cluster sizes and both imbalances.
+**Rerun pending** for clustered in-sample TMLE.
+
+A clustered row also covers only fits with at least as many clusters as its licensing cells drew.
+At a fixed imbalance the largest cluster's share of the information grows as the cluster count
+falls, so a row measured only at 200 clusters says nothing about a fit at 40. The fit's key holds
+its fewest clusters with positive weight mass, over the whole fit and each baseline stratum
+(`fewest_clusters`), and each row declares the fewest clusters any registered draw of its cells
+held (`CLUSTER_COUNTS` in `cleverly._support_rows`, recomputed from the draws by
+`tests/unit/test_cluster_limits.py`). This bound sits on top of the library-wide floors: 40
+effective clusters for the `clustered` tier and the few-cluster $t$ rules below it. Rows measured
+only at large counts, such as `T10.unweighted` and `T42.clustered` at 200 clusters or `T49.clustered`
+and `G44.law_c` at 800, cover no fit with fewer. A fit with fewer clusters than its nearest row's
+study drew reads experimental, and the reason names both counts.
 
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with
 this package at unequal sizes.

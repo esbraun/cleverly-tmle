@@ -243,15 +243,27 @@ def test_an_estimated_prevalence_reads_experimental_and_a_declared_one_supported
 
 
 def test_the_registered_rows_are_the_declared_rows() -> None:
-    """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged."""
-    from cleverly._support_rows import POINT_ROWS
+    """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged.
+
+    A clustered row also holds the cluster imbalance and the fewest clusters its cells drew
+    (X182-F13, ``CLUSTER_LIMITS``; X182-F14, ``CLUSTER_COUNTS``), which the declaration
+    predates; each is compared on its own.
+    """
+    from dataclasses import replace
+
+    from cleverly._support import CLUSTER_COUNT, CLUSTER_SIZE
+    from cleverly._support_rows import CLUSTER_COUNTS, CLUSTER_LIMITS, POINT_ROWS
 
     held = {row.id: row for row in POINT_ROWS if study.SLUG in row.evidence}
     declared = {row.id: row for row in study.support_rows()}
     assert set(held) == set(declared)
     for row_id, row in declared.items():
+        options = dict(held[row_id].key.options)
+        assert options.pop(CLUSTER_SIZE, None) == CLUSTER_LIMITS.get(row_id), row_id
+        assert options.pop(CLUSTER_COUNT, None) == CLUSTER_COUNTS.get(row_id), row_id
+        key = replace(held[row_id].key, options=tuple(sorted(options.items())))
         assert (
-            held[row_id].key,
+            key,
             held[row_id].kinds,
             held[row_id].evidence,
             held[row_id].cells,
@@ -261,11 +273,17 @@ def test_the_registered_rows_are_the_declared_rows() -> None:
 
 
 def test_the_support_rows_match_the_primary_arms_alone() -> None:
-    rows = dict(zip(("I", "II"), study.support_rows(), strict=True))
+    # The registered rows: the declared ones with design II's cluster imbalance (X182-F13)
+    # and its fewest clusters (X182-F14).
+    from cleverly._support_rows import POINT_ROWS
+
+    held = {row.id: row for row in POINT_ROWS}
+    rows = dict(zip(("I", "II"), (held[row.id] for row in study.support_rows()), strict=True))
     for design, (kind, _) in law.DESIGNS.items():
-        # 600 cases: at 300 the matched sets of design II weigh to fewer than 40 effective
-        # clusters (X151-F1), which keys the fit on the few-cluster t tier, not ``clustered``.
-        frame = law.draw(design, 600, 14)
+        # 2,000 cases, as the cells drew: design II's row covers only fits with at least the
+        # 2,000 matched sets its cells drew (X182-F14). (At 300 the matched sets also weigh to
+        # fewer than 40 effective clusters, X151-F1, which keys the fit on the t tier.)
+        frame = law.draw(design, 2000, 14)
         for arm in law.ARMS[kind]:
             result = law.fit(arm, design, frame, 7)
             key = point_key(result.estimator, result.data, tuple(result.estimates))

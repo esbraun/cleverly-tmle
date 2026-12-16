@@ -21,6 +21,8 @@ from typing import Any, Final
 
 from ._reruns_pending import pending_limits
 from ._support import (
+    CLUSTER_COUNT,
+    CLUSTER_SIZE,
     DEFAULT_BAND_OPTION,
     KEY_AXES,
     T_BAND_OPTION,
@@ -36,6 +38,8 @@ __all__ = [
     "ADAPTIVE_LEARNER_NOTES",
     "BAND_CELLS",
     "BAND_OPTION_DRAWS",
+    "CLUSTER_COUNTS",
+    "CLUSTER_LIMITS",
     "DEFAULT_BAND_DRAWS",
     "EXEMPT_STUDIES",
     "FAMILY_THEORY",
@@ -488,9 +492,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "The fold-evaluated cells use equal cluster sizes only, because "
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
                 "count for att) differs.",
-                "The in-sample cells draw clusters of 2 to 18 rows; an in-sample fit whose "
-                "largest cluster holds more than 18 rows carries large_clusters and reads "
-                "experimental.",
+                "The in-sample cells draw clusters of 2 to 18 rows.",
             ],
         ),
         "splitting",
@@ -515,9 +517,6 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
                 "an estimated parametric (Donsker-class) propensity, measured with "
                 '`GLM(family="binomial")`.',
-                "A fit whose largest cluster holds more than 18 rows, or from 40 clusters more "
-                "than 7% of the rows, carries large_clusters and reads experimental: no draw "
-                "measured a cluster past 18 rows or 6.5% of the rows.",
                 "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
                 "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
                 "band is gated at 100 clusters only.",
@@ -1955,18 +1954,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
             False,
         ),
         ("weighted", {"weighting": "fixed"}, "binary_mar_attributable_weighted", True),
-        # The clustered cell measured 100 clusters of 20 rows, past the 18 rows of the in-sample
-        # clustered rows T11 and T12, so its fits carry large_clusters and the row declares it.
         (
             "clustered",
             {
                 "dependence": "clustered",
-                "qualifiers": ["large_clusters"],
-                "limits": [
-                    "Measured at 100 equal clusters of 20 rows; the row declares large_clusters "
-                    "because its clusters exceed 18 rows. A fit with clusters of 18 rows or "
-                    "fewer reads experimental, and unequal or dominant clusters are not measured."
-                ],
+                "limits": ["Measured at 100 equal clusters of 20 rows."],
             },
             "binary_mar_attributable_clustered",
             True,
@@ -3334,14 +3326,125 @@ _POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
 }
 
 
+#: The cluster imbalance each clustered row's licensing cells drew, ``(by_rows, by_weight)``:
+#: the largest cluster over the mean cluster, by rows with positive weight and by weight mass
+#: (:func:`cleverly._support.cluster_imbalance`), the realised maximum over every registered
+#: replicate rounded up to two decimals (:func:`cleverly._support.measured_imbalance`). A row
+#: covers a clustered fit only up to it (X182-F13); keyed by exact row id, and
+#: ``tests/unit/test_cluster_limits.py`` recomputes each entry from the cells' draws. Every
+#: row on the ``clustered`` or ``t`` tier has an entry.
+CLUSTER_LIMITS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
+    {
+        "T10.unweighted": (2.05, 2.05),
+        "T10.cluster_average": (2.0, 1.0),
+        "T10.fold_evaluated": (1.0, 1.0),
+        "T11.in_sample": (3.34, 3.34),
+        "T11.stacked": (3.34, 3.34),
+        "T11.fold_evaluated": (1.0, 1.0),
+        "D05": (3.34, 3.34),
+        "G06": (2.56, 2.56),
+        "T12": (2.61, 2.61),
+        "T37.clustered": (1.0, 1.0),
+        "T37.few_cluster": (1.0, 1.0),
+        "T42.clustered": (1.64, 1.64),
+        "T42.clustered_equal_sizes": (1.64, 1.64),
+        "T29.clustered": (1.0, 1.0),
+        "D04": (2.04, 2.04),
+        "C10.clustered": (1.0, 1.0),
+        "AI.known_clustered": (2.08, 2.08),
+        "AI.points_clustered": (2.06, 2.06),
+        "T49.clustered": (1.0, 1.0),
+        "T-case-control.design-ii": (1.0, 6.66),
+        "G05.cross_fitted": (1.0, 1.0),
+        "G05.in_sample": (1.0, 1.0),
+        "G07": (2.76, 2.76),
+        "G16": (1.0, 1.0),
+        "G31.clustered": (1.0, 1.0),
+        "G31.clustered_per_horizon": (1.0, 1.0),
+        "G26.clusters_200": (1.0, 1.0),
+        "G26.clusters_20": (1.0, 1.0),
+        "G34.clustered": (1.0, 1.0),
+        "G42.clustered": (1.0, 1.0),
+        "G44.law_c": (1.0, 1.0),
+    }
+)
+
+
+#: The fewest clusters each clustered row's licensing cells drew: the smallest
+#: :func:`cleverly.inference.cluster.fewest_clusters` over every registered replicate of every
+#: licensing cell. A row covers a clustered fit only when the fit has at least that many
+#: positive-mass clusters, over the fit and each baseline stratum (X182-F14); the library-wide
+#: floors of the ``clustered`` and ``t`` tiers still apply beneath it. Keyed like
+#: :data:`CLUSTER_LIMITS`, and ``tests/unit/test_cluster_limits.py`` recomputes each entry from
+#: the cells' draws.
+CLUSTER_COUNTS: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        "T10.unweighted": 200,
+        "T10.cluster_average": 200,
+        "T10.fold_evaluated": 40,
+        "T11.in_sample": 10,
+        "T11.stacked": 10,
+        "T11.fold_evaluated": 10,
+        "D05": 10,
+        "G06": 20,
+        "T12": 40,
+        "T37.clustered": 200,
+        "T37.few_cluster": 30,
+        "T42.clustered": 200,
+        "T42.clustered_equal_sizes": 200,
+        "T29.clustered": 100,
+        "D04": 200,
+        "C10.clustered": 100,
+        "AI.known_clustered": 200,
+        "AI.points_clustered": 200,
+        "T49.clustered": 800,
+        "T-case-control.design-ii": 2000,
+        "G05.cross_fitted": 100,
+        "G05.in_sample": 60,
+        "G07": 20,
+        "G16": 25,
+        "G31.clustered": 25,
+        "G31.clustered_per_horizon": 25,
+        "G26.clusters_200": 200,
+        "G26.clusters_20": 20,
+        "G34.clustered": 800,
+        "G42.clustered": 200,
+        "G44.law_c": 800,
+    }
+)
+
+
+def _cluster_limit_text(limit: tuple[float, float], count: int) -> str:
+    """The limit sentence of a clustered row: the imbalance and fewest clusters its cells drew."""
+    by_rows, by_weight = limit
+    fewest = (
+        f" Its cells drew no fewer than {count} clusters, so a clustered fit with fewer reads "
+        "experimental."
+    )
+    if by_rows == 1.0 and by_weight == 1.0:
+        return (
+            "Measured on equal, equally weighted clusters only: a clustered fit reads this row "
+            "only while its largest cluster is at most 1.00 times the mean cluster size, by rows "
+            "and by weight (two decimals), so a fit with unequal clusters reads experimental."
+            + fewest
+        )
+    return (
+        f"Measured clusters up to {by_rows:.2f} times the mean cluster size ({by_weight:.2f} "
+        "by weight): a clustered fit with a larger cluster relative to the mean reads "
+        "experimental." + fewest
+    )
+
+
 def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the shortfall, limit, ``t`` band and band-draw tables to their rows.
 
     The tables are :data:`SHORTFALLS`, :data:`MEASURED_LIMITS`, :data:`T_BAND_CELLS`,
     :data:`BAND_OPTION_DRAWS`, :data:`POLICY_CELLS`, :data:`POLICY_NOTES`,
-    :data:`TAIL_NOTES`, :data:`ADAPTIVE_LEARNER_NOTES` and the policy-map limit of each row of
-    :data:`STUDIED_POLICY_MAPS`. A ``t`` band cell measured the band at
-    :data:`DEFAULT_BAND_DRAWS` draws.
+    :data:`TAIL_NOTES`, :data:`ADAPTIVE_LEARNER_NOTES`, the policy-map limit of each row of
+    :data:`STUDIED_POLICY_MAPS` and the cluster imbalance of each row of
+    :data:`CLUSTER_LIMITS` and fewest clusters of :data:`CLUSTER_COUNTS`, which also join the
+    row's key as the options ``cluster_size`` and ``cluster_count``. A
+    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws.
     """
     out = []
     for row in rows:
@@ -3361,9 +3464,21 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                         if row.id in STUDIED_POLICY_MAPS
                         else ()
                     ),
+                    *(
+                        (_cluster_limit_text(CLUSTER_LIMITS[row.id], CLUSTER_COUNTS[row.id]),)
+                        if row.id in CLUSTER_LIMITS
+                        else ()
+                    ),
                 )
             )
         )
+        if row.id in CLUSTER_LIMITS:
+            keyed = {
+                **dict(row.key.options),
+                CLUSTER_SIZE: CLUSTER_LIMITS[row.id],
+                CLUSTER_COUNT: CLUSTER_COUNTS[row.id],
+            }
+            row = replace(row, key=replace(row.key, options=tuple(sorted(keyed.items()))))
         if POLICY_CELLS.get(row.id):
             row = replace(
                 row,
@@ -8782,6 +8897,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the size and power of the censored PIT of a continuous-time survival "
         "fit's survival and censoring curves. A verdict on a nuisance curve is no estimate, and "
         "VERDICT_EVIDENCE, not a support row, records what the study licenses."
+    ),
+    "survival-calibration-local": (
+        "It measures the size and power of the local calibration test of a continuous-time "
+        "survival fit's survival and censoring curves. A verdict on a nuisance curve is no "
+        "estimate, and VERDICT_EVIDENCE, not a support row, records what the study licenses."
     ),
     "refuter-sampled": (
         "It measures the size and power of refutation verdict rules on a sample of the units. A "

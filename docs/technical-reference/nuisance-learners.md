@@ -518,7 +518,13 @@ cross-fitted fits inside the scope it measured; any other reading prints its p-v
 `passed=None`. A rejection says the fitted curves are miscalibrated; a non-rejection does not
 certify a learner, because the test is global over the covariates and blind to heavy early
 censoring. `risk_calibration` sets the predicted risk at each target time beside an IPCW observed
-risk, descriptively.
+risk, descriptively. Because the global test passes a curve equal to the law given fewer
+covariates, the analyst can also run `survival.diagnostics.local_calibration(result)`, which
+tests the same bin masses given the arm and the baseline covariates with a sample-split regression
+and shows where a miss lies
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). Its
+registered [study](method-evidence/survival-calibration-local.md) licenses its verdict with the
+default regressor inside its scope, and its non-rejection certifies no learner either.
 
 ## What the checks do not establish
 
@@ -544,8 +550,9 @@ estimator itself (the binned density and its bins, the classifier ratio, a joint
 paragraphs below state each one.
 
 The censored PIT of a continuous-time fit tests calibration only: an omitted interaction between
-covariates can leave the curves close to the law given fewer covariates, which it passes, and
-calibration is necessary, not sufficient, for the rate below.
+covariates can leave the curves close to the law given fewer covariates, which it passes. The local
+test can see such a miss only where its regressor learns it from half the rows, and calibration is
+necessary, not sufficient, for the rate below.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.
