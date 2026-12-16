@@ -26,6 +26,7 @@ import numpy as np
 
 __all__ = [
     "HISTORY_CANNOT_SHOW",
+    "HISTORY_WARNING_SECONDS",
     "IPSI_CENSORED_LINE",
     "RC3_JOINT_LEARNER",
     "RC4_DIRECT_REPRESENTER",
@@ -36,7 +37,6 @@ __all__ = [
     "RC11_LADDER",
     "RC11_NOT_RUN",
     "RC11_NO_BEARING",
-    "REDRAW_WARNING_SECONDS",
     "is_longitudinal",
 ]
 
@@ -185,8 +185,9 @@ CUMULATIVE_HILL: Final = (
     "every moment finite reads below 2.5 at the rate the documentation gives."
 )
 
-#: The estimated redraw time, in seconds, above which ``learners()`` warns before the redraws.
-REDRAW_WARNING_SECONDS: Final = 600.0
+#: The bound of a history check's whole call, in seconds, above which ``learners()`` warns
+#: before the first node runs.
+HISTORY_WARNING_SECONDS: Final = 600.0
 
 #: The roles the share refits wrap on a longitudinal fit, with the task each is resolved for
 #: (``None``: the outcome's family decides).
@@ -909,16 +910,107 @@ def redraw_rate() -> float:
     return _RATE["rate"]
 
 
-def redraw_seconds(rows: int, columns: int, draws: int, levels: int = 1) -> float:
-    """The upper bound of a node's redraw time: ``n_t x dim(B) x M`` per level at the rate."""
-    return float(rows) * float(columns) * float(draws) * float(max(levels, 1)) / redraw_rate()
+def basis_rate() -> float:
+    """Design cells per second of the default spline basis, its fit and one pass of its map at
+    :data:`~cleverly.validation._density_checks.BLOCK_ROWS` rows, measured once per session."""
+    if "basis" not in _RATE:
+        from ._density_checks import BLOCK_ROWS, coverage_basis
+
+        x = np.random.default_rng(0).normal(size=(BLOCK_ROWS, 8))
+        start = _time.perf_counter()
+        for _ in range(3):
+            built = coverage_basis(x, [False] * 8)
+            built.transform(x)
+        elapsed = max(_time.perf_counter() - start, 1e-6)
+        _RATE["basis"] = 3 * BLOCK_ROWS * built.columns / elapsed
+    return _RATE["basis"]
 
 
-def _basis_columns(x: np.ndarray, indicator: Sequence[bool], basis: Any) -> int:
-    from ._density_checks import _history_design, _orthonormal
+def draw_rate() -> float:
+    """Redrawn cells per second (uniforms, level codes and residuals), measured once.
 
-    design, _ = _history_design(x, indicator, basis if callable(basis) else None)
-    return int(_orthonormal(design).shape[1])
+    Measured on one block of :data:`~cleverly.validation._density_checks.BLOCK_ROWS` rows, the
+    size the history test draws, so the arrays leave the cache as they do in a call.
+    """
+    if "draw" not in _RATE:
+        from ._density_checks import BLOCK_ROWS, _redraw_labels
+
+        rng = np.random.default_rng(0)
+        cumulative = np.cumsum(np.full((BLOCK_ROWS, 2), 0.5), axis=1)
+        probability = np.full((BLOCK_ROWS, 1), 0.5)
+        start = _time.perf_counter()
+        for _ in range(3):
+            codes = _redraw_labels(cumulative, rng, 256)
+            (codes == 1).astype(float) - probability
+        elapsed = max(_time.perf_counter() - start, 1e-6)
+        _RATE["draw"] = 3 * BLOCK_ROWS * 256 / elapsed
+    return _RATE["draw"]
+
+
+def qr_rate() -> float:
+    """Multiply-adds per second of a block's Householder QR, measured once at 64 columns."""
+    if "qr" not in _RATE:
+        from ._density_checks import BLOCK_ROWS
+
+        block = np.random.default_rng(0).normal(size=(BLOCK_ROWS, 64))
+        start = _time.perf_counter()
+        for _ in range(3):
+            np.linalg.qr(block)
+        elapsed = max(_time.perf_counter() - start, 1e-6)
+        _RATE["qr"] = 3 * 2 * BLOCK_ROWS * 64 * 64 / elapsed
+    return _RATE["qr"]
+
+
+def history_seconds(
+    rows: int, columns: int, draws: int, levels: int = 1, basis_seconds: float | None = None
+) -> float:
+    """The upper bound of a node's history test, at the measured rates (X142 part 1).
+
+    The basis (``n c`` cells, at :func:`basis_rate`, or ``basis_seconds`` measured on a user
+    basis), its blocked QR (``2 n c^2`` multiply-adds at :func:`qr_rate`), and per redraw and
+    level the projection (``n c``) and the merge of the blocks (``c^2`` per block), both at
+    :func:`redraw_rate`, plus the redrawn labels and residuals (``n`` cells per redraw and
+    level) at :func:`draw_rate`.
+
+    Parameters
+    ----------
+    rows : int
+        ``n_t``.
+    columns : int
+        ``c``, the basis's columns before collinear ones are dropped.
+    draws : int
+        ``M``.
+    levels : int
+        Residual blocks (``K - 1``).
+    basis_seconds : float or None
+        The time a user basis took on these rows, in place of the default basis's rate.
+
+    Returns
+    -------
+    float
+        Seconds, an upper bound of the call when the redraws run to ``M``.
+    """
+    from ._density_checks import block_bounds
+
+    n, c, m, k = float(rows), float(columns), float(draws), float(max(levels, 1))
+    blocks = float(len(block_bounds(int(rows), int(columns))))
+    madds = m * k * (n * c + blocks * c * c)
+    built = n * c / basis_rate() if basis_seconds is None else float(basis_seconds)
+    return 2.0 * n * c * c / qr_rate() + madds / redraw_rate() + n * m * k / draw_rate() + built
+
+
+def _basis_width(x: np.ndarray, indicator: Sequence[bool], basis: Any) -> tuple[int, float | None]:
+    """``c`` of a node's basis, and the seconds a user basis took (it is called on all rows)."""
+    from ._density_checks import basis_width
+
+    if not callable(basis):
+        return basis_width(x, indicator), None
+    start = _time.perf_counter()
+    design = np.asarray(basis(x), dtype=float)
+    seconds = _time.perf_counter() - start
+    width = 1 if design.ndim == 1 else int(design.shape[1])
+    del design
+    return width, seconds
 
 
 @dataclass(frozen=True)
