@@ -77,6 +77,52 @@ _BOOSTER_CLASSES: Final[tuple[str, ...]] = (
 )
 
 
+#: Parameters whose default a later scikit-learn release changed, with the default the recorded
+#: fingerprints print. A learner left at the installed default names the recorded one, so the
+#: same model names the same rows on every release: scikit-learn 1.10 changed ``Pipeline``'s
+#: ``transform_input`` default from ``None`` to ``("X_val",)``, which a fit without validation
+#: data never reads.
+_RECORDED_DEFAULTS: Final[Mapping[str, Mapping[str, Any]]] = {
+    "Pipeline": {"transform_input": None},
+}
+
+
+def _is_signature_default(cls: type, key: str, value: Any) -> bool:
+    """Whether ``value`` is the installed default of ``cls``'s keyword ``key``."""
+    import inspect
+
+    try:
+        parameter = inspect.signature(cls).parameters[key]
+    except (KeyError, TypeError, ValueError):
+        return False
+    default = parameter.default
+    return default is not inspect.Parameter.empty and bool(default == value)
+
+
+def _penalty_as_c(value: Any) -> Any:
+    """``value`` with any ``LogisticRegression`` in it spelled by ``C`` rather than ``alpha``.
+
+    scikit-learn 1.10 spells the logistic penalty ``alpha = 1 / C``, and a learner built that way
+    prints ``alpha=...`` where the recorded fingerprints print ``C=...``. The same model must
+    name the same rows under either spelling, so the fingerprint reads it by ``C``, the spelling
+    every record keeps (:mod:`cleverly.learners._sklearn_logistic`). Pipeline steps and other
+    nested estimators are read the same way.
+    """
+    if isinstance(value, list | tuple):
+        mapped = [_penalty_as_c(item) for item in value]
+        return type(value)(mapped) if isinstance(value, tuple) else mapped
+    if type(value).__name__ != "LogisticRegression" or not hasattr(value, "get_params"):
+        return value
+    from ..learners._sklearn_logistic import inverse_penalty
+
+    params = value.get_params(deep=False)
+    if not isinstance(params.get("C"), str):
+        return value
+    from sklearn.base import clone
+
+    return clone(value).set_params(C=inverse_penalty(params), alpha=1.0)
+
+
 def learner_fingerprint(learner: Any, n: int) -> str:
     """Name a nuisance learner by its class and its resolved parameters.
 
@@ -101,6 +147,7 @@ def learner_fingerprint(learner: Any, n: int) -> str:
     """
     if learner is None:
         return "default-library"
+    learner = _penalty_as_c(learner)
     name = type(learner).__name__
     getter = getattr(learner, "get_params", None)
     if getter is None:
@@ -115,13 +162,16 @@ def learner_fingerprint(learner: Any, n: int) -> str:
         # Name only the parameters that differ from the class default, so the line stays
         # short. A class that cannot be built without arguments names all of them.
         try:
-            defaults = dict(type(learner)().get_params(deep=False))
+            defaults = dict(_penalty_as_c(type(learner)()).get_params(deep=False))
         except Exception:
             defaults = {}
         params = {
             key: value for key, value in params.items() if defaults.get(key, object()) != value
         }
-    fields = ",".join(f"{key}={params[key]!r}" for key in sorted(params))
+    for key, recorded in _RECORDED_DEFAULTS.get(name, {}).items():
+        if key in params and _is_signature_default(type(learner), key, params[key]):
+            params[key] = recorded
+    fields = ",".join(f"{key}={_penalty_as_c(params[key])!r}" for key in sorted(params))
     return f"{name}({fields})"
 
 
