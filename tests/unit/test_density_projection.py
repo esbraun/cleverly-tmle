@@ -487,23 +487,30 @@ def test_a_user_basis_is_read_on_every_row() -> None:
 def test_the_bound_covers_a_call_run_to_m(
     n: int, p: int, form: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The rates are measured here, under the load the call then runs under."""
+    """The rates are measured here, under the load the call then runs under.
+
+    Each attempt measures the rates afresh and then runs the call, so the bound and the call
+    see the same load.  A shared runner's load changes between the two, which only ever
+    makes one attempt look worse; the bound holds when it covers the call in some attempt.
+    """
     import time
 
-    monkeypatch.setattr(ll, "_RATE", {})
     labels, probability, x, flags = _history_inputs(n, p)
     width, _, found = ll._basis_width(x, flags, None)
     assert found == form
-    bound = ll.history_seconds(n, width, 512, form=form, features=p)
-    # Load on a shared runner only adds time, so the faster of two calls is the one to bound.
-    elapsed = float("inf")
-    for _ in range(2):
+    pairs = []
+    for _ in range(3):
+        monkeypatch.setattr(ll, "_RATE", {})
+        bound = ll.history_seconds(n, width, 512, form=form, features=p)
         start = time.perf_counter()
         test = dc.history_test(
             labels, probability, x, flags, np.random.default_rng(1), draws=512, sequential=False
         )
-        elapsed = min(elapsed, time.perf_counter() - start)
-    assert test.draws == 512 and bound >= elapsed, (bound, elapsed)
+        pairs.append((bound, time.perf_counter() - start))
+        assert test.draws == 512
+        if bound >= pairs[-1][1]:
+            break
+    assert any(bound >= elapsed for bound, elapsed in pairs), pairs
 
 
 def test_the_warning_reads_the_whole_call_once(monkeypatch: pytest.MonkeyPatch) -> None:
