@@ -87,6 +87,13 @@ range, and the summary shows it as Serial CPU. Since it runs on one core, it add
 undivided, and a method that prices it checks the cost whichever learners you pass. For most
 methods `plan.serial_work` is empty.
 
+A collaborative TMLE search states its own fit count. When a `CTMLE` fit's candidate search plans
+more than 100,000 top-level treatment-learner fits, the fit raises a `CostWarning` before its
+first learner, whatever learners you pass and whether or not any is priced. The default greedy
+search crosses that line at about 90 numeric covariates. The message gives the count, as an upper
+bound under `patience=`, and names cheaper strategies.
+[The search's cost](../technical-reference/collaborative-tmle.md#the-searchs-cost) gives the formula.
+
 A refit of a fitted result, such as a refutation's, does not check again. The continuous-time
 survival estimators do not check at all, because their defaults are hazard and logistic models
 rather than the default library. To reduce learner time, consider these options.

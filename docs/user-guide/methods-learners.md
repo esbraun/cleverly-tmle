@@ -58,13 +58,17 @@ out of it. `strategy=` chooses how collaborative TMLE builds and picks its candi
 
 | strategy | what it selects | cost |
 | --- | --- | --- |
-| `"greedy"` (default) | adds, at each step, the covariate whose treatment model best improves the corrected fit | one treatment model per covariate tried at each step |
+| `"greedy"` (default) | adds, at each step, the covariate whose treatment model best improves the corrected fit | one treatment model per covariate tried at each step: $p'(p'+1)/2$ models per search branch over $p'$ encoded mechanism columns, about 1.6 million top-level fits at 100,000 rows and 100 covariates (355 encoded) |
 | `"ordered"` | adds covariates in a fixed order, set by `preorder=` or `ordering=` | one treatment model per step |
 | `"discrete"` | picks among adjustment sets you declare in `candidates=` | one treatment model per set |
 | `"lasso"` | walks a lasso penalty grid, `lambdas=` | one lasso fit per penalty |
 | `"learners"` | picks among treatment learners you declare, least to most flexible | one fit per learner |
 | `"derivative"` | selects nothing; adds one extra term per option to the correction step, along the lasso penalty | one TMLE |
 | `"oat"` | fits, for each option, a treatment model on that option's predicted outcome | one treatment model per option |
+
+A search that plans more than 100,000 top-level treatment-learner fits raises a `CostWarning`
+before its first learner, whatever the learners are. The warning states the count, as an upper
+bound under `patience=`, and names cheaper strategies. `planned_fits()` gives the same count.
 
 The selecting strategies (`"greedy"`, `"ordered"`, `"discrete"`, `"lasso"` and `"learners"`)
 report no confidence interval, p-value or standard error, and each estimate keeps
