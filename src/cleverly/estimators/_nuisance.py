@@ -495,6 +495,16 @@ class UnfittedOutcome(InitialFit):
         del fn
         return self
 
+    def shrunk(self, alpha: float) -> UnfittedOutcome:
+        """The unfitted regression itself, as :meth:`map_arms` returns it."""
+        del alpha
+        return self
+
+    def restrict(self, index: IntArray) -> UnfittedOutcome:
+        """The unfitted regression itself, as :meth:`map_arms` returns it."""
+        del index
+        return self
+
     def __repr__(self) -> str:
         return "UnfittedOutcome()"
 
