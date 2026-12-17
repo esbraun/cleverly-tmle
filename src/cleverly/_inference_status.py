@@ -1641,8 +1641,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "ARM_SUPPORT_FLOOR (ARM_SUPPORT_FLOOR_IN_SAMPLE for an in-sample fit) reports its "
                 "leverage-corrected interval with the experimental label. An estimator that "
                 "exposes no fitted treatment mechanism to the count takes the label on every "
-                "such estimate, because the count is not available. Both floors are provisional "
-                "until the registered sparse-arm-support study pins them. The estimate stays in "
+                "such estimate, because the count is not available. The registered "
+                "sparse-arm-support study pins both floors. The estimate stays in "
                 "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
                 "holds the measurements below the floor."
             ),
