@@ -151,6 +151,12 @@ influence curve. A tile holds at most 64 MiB (`cleverly.fluctuation.node_arms.TI
 from the arrays a pass was traced to hold. Each stratum's estimates, and under fold-wise targeting
 each fold's, read the by-row arrays of those rows, one at a time.
 
+The fit builds the held arrays
+after the treatment mechanism, so they never sit beside the density's hazard table; every
+refusal of the working model (a weight, a design value, a rank, a link, the dose range) still
+runs before any learner, on `MSMSet.precheck`, which evaluates one node at a time and keeps
+nothing.
+
 The result keeps the held arrays, so a saved result grows with `K` too. The
 point fit's [memory guard](point-treatment-tmle.md#memory) adds this footprint
 (`cleverly.msm.continuous_msm_term`, times the `repeats` draws the fit keeps and the bootstrap
