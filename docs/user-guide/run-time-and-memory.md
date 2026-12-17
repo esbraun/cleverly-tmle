@@ -238,11 +238,12 @@ about three times as long on threads as in processes. Keep the default processes
 
 ## Set a memory limit
 
-Five kinds of fit check their memory before they train anything: a single treatment fitted with
+Six kinds of fit check their memory before they train anything: a single treatment fitted with
 `TMLE` (the default method), treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
 survival fit `SurvivalDRTMLE`, and the collaborative survival fit `SurvivalCTMLE`), fits with exact
 event times, a straight-line or other simple model of the effect over a continuous dose
-(`MSMProjection` with `doses=`), and a trial combined with external data (`AdaptiveTMLEMethod`).
+(`MSMProjection` with `doses=`), the smoothed dose-response curve (`DoseResponseCurve`), and a
+trial combined with external data (`AdaptiveTMLEMethod`).
 They estimate what the whole fit needs and stop with an error when that is more than the memory the
 machine has free. Pass `max_memory_bytes=` to `estimate` to set
 the limit yourself, higher or lower; where the system does not report free memory, as on macOS,
@@ -267,6 +268,7 @@ read it.
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
 | treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
 | a simple model of the effect over a continuous dose, `MSMProjection(MSM.linear(doses=...))` | the single-treatment check, which adds the arrays the fit holds at every dose where it evaluates the model; the fit grows with the number of rows and with `nodes_per_piece` and `density_bins` | [marginal structural models](estimands.md#marginal-structural-models); [memory](../technical-reference/msm-projections.md#the-algorithm-as-implemented) |
+| the smoothed dose-response curve, `DoseResponseCurve` | the check after the folds are drawn and before the first model, which counts the binned density's table for each fold fit running at once and, after it, the node predictions with the fitted density; the fit grows with the number of rows, `density_bins`, the pairs and `nodes_per_piece` | [dose-response curves](../technical-reference/dose-response.md) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
 Each check counts the arrays the fit itself holds. A learner's own working memory, the default
