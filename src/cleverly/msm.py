@@ -1403,6 +1403,7 @@ class MSMSet:
                     design[:, k, :] = _arm_design(msm, nodes[k], frame, data.n)
             else:
                 design = np.stack([_arm_design(msm, dose, frame, data.n)[0] for dose in nodes])
+            clever: FloatArray  # (n, K) by row, or (K,) row-constant
             if weights_by_row:
                 clever = np.empty((data.n, nodes.size))
                 for k, dose in enumerate(nodes):
