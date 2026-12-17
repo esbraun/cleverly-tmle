@@ -40,7 +40,9 @@ from ..dose_response import (
     DEFAULT_SUPPORT_FLOOR,
     DoseResponse,
     QuadratureRule,
+    _clipped_logit,
     _fluctuate,
+    _fluctuate_from_logit,
     cap_score_weight,
     density_breaks,
     influence_curve,
@@ -271,6 +273,8 @@ def _node_pass(
             elif chosen.any():
                 np.minimum(minimum[s], g_block[chosen].min(axis=0), out=minimum[s])
         inverse_block = inverse_density(g_block)
+        # Every solved cell fluctuates the same initial values: one clipped logit per tile.
+        log_odds = _clipped_logit(q_block, BOUND) if fluctuation == "logistic" else None
         # Pair by pair: the shift at a node is epsilon w(a_k), the same for every row.
         for pair, members in by_pair.items():
             weights = rule.weights[pair]
@@ -283,10 +287,14 @@ def _node_pass(
                     untargeted[i][rows] = q_block @ weights
                 if i not in integral:
                     continue
-                targeted = _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
+                targeted = (
+                    _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
+                    if log_odds is None
+                    else _fluctuate_from_logit(log_odds, node_weight, cells[i].epsilon)
+                )
                 integral[i][rows] = targeted @ weights
                 del targeted
-        del inverse_block
+        del inverse_block, log_odds
     return _NodeReading(integral, untargeted, zero, minimum, inverse)
 
 

@@ -404,11 +404,16 @@ class RowDesign:
             The rows, as positions or as a contiguous range.
         """
         p = self.covariates.shape[1]
-        k = self._fill_edges(out, index)
+        k = self.fill_edges(out, index)
         out[:, k : k + p] = base
 
-    def _fill_edges(self, out: FloatArray, index: IntArray | slice) -> int:
-        """Write the treatment block and the level column of rows ``index``; return ``k``."""
+    def fill_edges(self, out: FloatArray, index: IntArray | slice) -> int:
+        """Write the treatment block and the level column of rows ``index``; return ``k``.
+
+        Every column of :meth:`rows` but the covariates: what differs between two designs over
+        the same covariates, so a caller that already holds a block's covariates in ``out``
+        writes only these (:func:`cleverly.estimators._nuisance._stacked_predictions`).
+        """
         level = self.level
         k = self.treatment.shape[1]
         p = self.covariates.shape[1]
@@ -434,7 +439,7 @@ class RowDesign:
         k = self.treatment.shape[1]
         p = self.covariates.shape[1]
         out = np.empty((index.shape[0], self.shape[1]), dtype=self.dtype)
-        self._fill_edges(out, index)
+        self.fill_edges(out, index)
         step = max(1, _GATHER_BYTES // max(1, p * self.covariates.itemsize))
         for start in range(0, index.shape[0], step):
             chunk = index[start : start + step]
