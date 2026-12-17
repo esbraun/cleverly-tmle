@@ -2536,8 +2536,11 @@ def plan_selection(
     )
 
 
-def _split_shapes(data: LongitudinalData, outer: Folds, selection: Folds) -> list[SplitShape]:
-    """The rows each split of every branch fits the two mechanisms on, as the fit splits them."""
+def _split_shapes(
+    data: LongitudinalData, outer: Folds, selection: Folds
+) -> tuple[list[SplitShape], int]:
+    """The rows each split of every branch fits the two mechanisms on, as the fit splits them,
+    and the treatment levels the candidates are built at."""
     mechanisms = _Mechanisms(data, outer, (0.0, 1.0))
     trains: list[BoolArray | None] = [None]
     for fit_rows, _test in selection:
@@ -2556,7 +2559,7 @@ def _split_shapes(data: LongitudinalData, outer: Folds, selection: Folds) -> lis
                     int(np.count_nonzero(mechanisms.eligible[:, k] & fit_rows)) for k in fitted
                 )
             shapes.append(SplitShape(rows, stacked, nodes))
-    return shapes
+    return shapes, mechanisms.n_levels
 
 
 def price_selection(
@@ -2598,16 +2601,17 @@ def price_selection(
     paths = work.pairs // (1 + m * (m + 1) // 2)
     arms = len({int(np.asarray(plan.values)[0, 0]) for plan in plans})
     n_horizons = len(tuple(horizons))
+    splits, levels = _split_shapes(data, outer, selection)
     core, extrapolated = selection_core_seconds(
         n=data.n,
         n_times=data.n_times,
-        levels=len(data.treatment_levels[0]),
+        levels=levels,
         w=w,
         pairs=work.pairs,
         solves=work.solves,
         paths=paths,
         branch_paths=arms * n_horizons,
-        splits=_split_shapes(data, outer, selection),
+        splits=splits,
     )
     beyond = (
         "The price is extrapolated past the calibrated sizes, and the paths' sharing of "
