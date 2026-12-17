@@ -728,7 +728,13 @@ def _arm_factors(
         parts = [block[np.ix_(~arm, columns)], block[np.ix_(arm, columns)]]
         del block
         for t in (0, 1):
-            if parts[t].shape[0]:
+            if parts[t].shape[0] and factors[t].shape[0] == columns.size > 0:
+                # A square factor so far: the QR of [R; block] by LAPACK's triangular-
+                # pentagonal QR, which leaves R's zeros alone, so a block costs about
+                # 2 rows q^2 and not 2 (rows + q) q^2 - 2 q^3 / 3 (X141 F2).
+                factors[t] = _stacked_r(factors[t], parts[t])
+                parts[t] = np.zeros((0, 0))
+            elif parts[t].shape[0]:
                 stacked = np.empty(
                     (factors[t].shape[0] + parts[t].shape[0], columns.size), order="F"
                 )
@@ -766,6 +772,25 @@ def _bias_factor(
     factor[top:, plain] = treated[:, order[plain]]
     factor[top:, ~plain] = treated[:, order[~plain] - q]
     return factor
+
+
+#: The block size of LAPACK's triangular-pentagonal QR in :func:`_stacked_r`.
+_TPQRT_BLOCK = 32
+
+
+def _stacked_r(factor: FloatArray, rows: FloatArray) -> FloatArray:
+    """The ``R`` of ``[factor; rows]`` for a square upper-triangular ``factor``, by LAPACK's
+    ``tpqrt`` (the compact WY form of Elmroth and Gustavson 2000 on a triangular-pentagonal
+    matrix)."""
+    q = factor.shape[1]
+    top = np.asfortranarray(factor)
+    below = np.asfortranarray(rows)
+    r, _, _, info = scipy.linalg.lapack.dtpqrt(
+        0, min(_TPQRT_BLOCK, q), top, below, overwrite_a=1, overwrite_b=1
+    )
+    if info != 0:
+        raise np.linalg.LinAlgError(f"the QR of a dictionary block failed (LAPACK info {info})")
+    return np.triu(r)
 
 
 def _r_in_place(stacked: FloatArray) -> FloatArray:

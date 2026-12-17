@@ -858,6 +858,40 @@ def test_a_union_of_folds_equals_the_problem_on_its_rows(kind: str, k: int) -> N
             assert k + 1 not in union.usable
 
 
+@pytest.mark.parametrize("k", [1, 2])
+def test_the_shift_terms_are_load_bearing_off_the_folds_own_span(
+    monkeypatch: pytest.MonkeyPatch, k: int
+) -> None:
+    """Nonzero witness: on its own least-squares span a fold's cross-products with the
+    unpenalized columns vanish, and with them the shift terms ``C'D + D'C`` and ``U D``.
+    Centring is exact for any coefficients, so with every fold centred off its span (its
+    coefficients plus 0.3) a union still equals the problem on its rows; dropping one of
+    those terms then breaks it (the controls)."""
+    x, m, r, inner = _union_fixture("ordinary", k)
+    shipped = atmle._FoldMoments._own_projection
+
+    def off(gram: Any, ku: Any) -> Any:
+        return shipped(gram, ku) + 0.3
+
+    monkeypatch.setattr(atmle._FoldMoments, "_own_projection", staticmethod(off))
+    moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, k, inner)
+    assert max(float(np.max(np.abs(c))) for c in moments.cross) > 1.0
+
+    def gap(source: Any) -> float:
+        rows = inner != 2
+        union = atmle._RLoss.from_moments(source, 2)
+        alone = atmle._RLoss(x[rows], m[rows], r[rows], k)
+        return max(_relative(union.gram, alone.gram), _relative(union.linear, alone.linear))
+
+    assert gap(moments) < 1e-12
+    for zeroed in ("cross", "u_gram"):
+        # cross carries C'D + D'C; u_gram carries U D (and D'UD).
+        broken = atmle._FoldMoments.__new__(atmle._FoldMoments)
+        broken.__dict__.update(moments.__dict__)
+        setattr(broken, zeroed, [np.zeros_like(piece) for piece in getattr(moments, zeroed)])
+        assert gap(broken) > 1e-6
+
+
 def test_one_inner_fold_refuses_as_an_empty_problem() -> None:
     """With one inner fold its fold path has no rows; the refusal is the empty problem's."""
     x, m, r, _ = _union_fixture("ordinary", 1)

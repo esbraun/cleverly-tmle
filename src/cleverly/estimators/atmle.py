@@ -353,7 +353,7 @@ class _FoldMoments:
             if k and weight > 0.0:
                 # Least squares on the fold's rows, by the minimum-norm solution where its
                 # unpenalized columns are dependent: any coefficients centre exactly.
-                projection = np.linalg.lstsq(gram, self.ku[f], rcond=None)[0]
+                projection = self._own_projection(gram, self.ku[f])
             else:
                 projection = np.zeros((k, q))
             self.projection.append(projection)
@@ -403,6 +403,13 @@ class _FoldMoments:
             self.fixed_response.append(fixed_response)
             self.square.append(square)
         del accumulator
+
+    @staticmethod
+    def _own_projection(gram: FloatArray, ku: FloatArray) -> FloatArray:
+        """A fold's coefficients of each penalized column on the unpenalized ones: least
+        squares on its rows, the minimum-norm solution where its unpenalized columns are
+        dependent. Any coefficients centre exactly; these keep the moments accurate."""
+        return np.asarray(np.linalg.lstsq(gram, ku, rcond=None)[0])
 
     def sum(self, name: str, parts: list[int]) -> Any:
         """The sum of a piece over the folds ``parts``, in fold order."""
