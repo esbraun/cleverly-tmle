@@ -252,17 +252,40 @@ learner raises a `DataError` while fitting a fold's training rows (separation, a
 information matrix). Both redraws re-randomize the partition given the data, and the data are
 kept. The fit holds $2R$ replacement draws for both kinds, so at most $3R$ draws in all.
 `result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` count the draws split
-$r$ replaced of each kind, and `redraws` is their sum. Past the cap the last error is raised. A
-data check (the cell rule, the declaration checks) is never redrawn, and neither is the positivity
-check on a split's fitted equations: a split that fails it fails the whole fit. A fit of one
-split, and a refit with frozen folds or seeds, draws nothing again. The replacement seeds form one pool for every split, and none repeats a
-planned seed or another replacement.
+$r$ replaced of each kind, and `redraws` is their sum. Past the cap the last error is raised.
+
+A data check (the cell rule, the declaration checks) is never redrawn, and neither is the
+positivity check on a split's fitted equations: a split that fails it fails the whole fit. A fit
+of one split, and a refit with frozen folds or seeds, draws nothing again. The replacement seeds
+form one pool for every split, and none repeats a planned seed or another replacement.
 
 `refit(frozen_folds=, frozen_seeds=)` takes one entry per split and reproduces the fit. The
 refuters and the planned refits pass every split and seed, and `check_model()` reads the
 recorded splits and refits no structural estimator, so it refuses an `n_splits` other than
 $R$. A repeated fit reads `experimental` on its
 splitting ([support label](#support-label)).
+
+The few-fold study (`tests/studies/snmm_few_folds.py`, results in
+`tests/canonical/snmm_few_folds/`) measured both routes around the five-fold floor:
+
+- **Design.** The study used the cell-floor study's six laws at n = 500 and 2,000 and its bands
+  from [5, 10) to [10, 20), with GLM and spline learners and 7,200 kept fits per cell. Each arm
+  was paired with the same learner at ten folds on the same draws.
+- **Five folds, one split.** All 48 cells of each learner passed the coverage rule (coverage
+  0.934 to 0.954), so the floor at five folds equals the ten-fold floor. The paired coverage
+  difference against ten folds at n = 500 was -0.0004 (GLM) and -0.0016 (spline), inside the
+  margin of -0.005.
+- **Two folds, 11 splits.** All cells also passed (0.938 to 0.960 with GLM, 0.946 to 0.972 with
+  the spline). The paired differences were +0.0057 and +0.0232, so the rule is conservative: the
+  spline interval's paired median width is 1.05 times the ten-fold one (1.01 to 1.13 by cell).
+- **What repairs the split.** The median of the splits with the median split variance and no
+  spread term already passed, at +0.0005 (GLM) and +0.0081 (spline). Aggregation over splits
+  repairs the two-fold defect, and the spread term of equation 3.14 adds width on top.
+- **Controls.** The first split of each repeated fit, read alone, and an unrepeated two-fold
+  fit both under-covered as before (-0.007 and -0.014), and both failed the gate as designed.
+
+No study measures three or four folds with repeats, other laws or a dose, clustered or weighted
+fit. No support row covers repeated fits yet, so they keep the experimental label.
 
 With `id=`, the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
@@ -411,7 +434,7 @@ that returns a misleading number. The last column classifies each refusal of thi
 | `repeats` above 1 with `n_folds=1` | `invalid_declaration` (`ValueError`) | `n_folds > 1`, or `repeats=1` | invalid declaration. An in-sample fit has no split to draw again |
 | `result.folds` or `result.fitted_learners` on a fit of more than one split | `invalid_declaration` (`CapabilityError`) | `result.repeats[r].folds` and `result.repeats[r].fitted_learners` | invalid declaration. No one split is the fit's |
 | `check_model` on a status that withholds its interval | `inference_gap` | cross-fit | no interval to compare. A shown status runs the check under the experimental label |
-| a cross-fitted split that realizes two to four folds, whether requested or capped by the row or cluster count (`n_folds=10` over three clusters realizes three), in a fit of fewer than 11 splits (`repeats`) | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `repeats >= 11`, or `n_folds=1` | misleading. One split with few folds adds variance that the influence-curve standard error and the Satterthwaite degrees of freedom do not see. The pilot of the cell-floor study (`tests/studies/snmm_cell_floor.py`) read two-fold coverage below nominal at n = 500 (0.942 with `GLM` and 0.931 with a spline learner, against 0.951 and 0.948 at ten folds), and Chernozhukov et al. (2018, Remark 3.1) find that few folds do worse than a moderate number. The library sets its floor for one split at five folds, the module constant `_MIN_SINGLE_SPLIT_FOLDS`. At `_MIN_REPEATS` (11) splits the median rule carries the split spread into the variance ([repeated splits](#repeated-splits)), so the check passes. The check reads every realized split, in a fit and in a refit with frozen folds. A refuter's subset or clustered-resample refit is exempt: it keeps each drawn unit's fold, so a split of a valid fit can lose a fold, and the refit measures that fit rather than reporting an interval of its own. An in-sample fit runs |
+| a cross-fitted split that realizes two to four folds, whether requested or capped by the row or cluster count (`n_folds=10` over three clusters realizes three), in a fit of fewer than 11 splits (`repeats`) | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `repeats >= 11`, or `n_folds=1` | misleading. One split with few folds adds variance that the influence-curve standard error and the Satterthwaite degrees of freedom do not see. The pilot of the cell-floor study (`tests/studies/snmm_cell_floor.py`) read two-fold coverage below nominal at n = 500 (0.942 with `GLM` and 0.931 with a spline learner, against 0.951 and 0.948 at ten folds), and Chernozhukov et al. (2018, Remark 3.1) find that few folds do worse than a moderate number. The library sets its floor for one split at five folds, the module constant `_MIN_SINGLE_SPLIT_FOLDS`, and the few-fold study measured that floor: on the same laws, five-fold cells covered as ten-fold cells did ([repeated splits](#repeated-splits)). At `_MIN_REPEATS` (11) splits the median rule carries the split spread into the variance ([repeated splits](#repeated-splits)), so the check passes. The check reads every realized split, in a fit and in a refit with frozen folds. A refuter's subset or clustered-resample refit is exempt: it keeps each drawn unit's fold, so a split of a valid fit can lose a fold, and the refit measures that fit rather than reporting an interval of its own. An in-sample fit runs |
 
 The refusals that the data decide, from the per-feature count to the training-fold check, raise `DataError`. A refusal raised in a placebo or subset refit of `refute()` names the refit.
 
