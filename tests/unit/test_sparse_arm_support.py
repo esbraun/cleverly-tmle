@@ -100,6 +100,28 @@ def test_the_family_forecast_is_the_stated_one() -> None:
     assert sas.forecasts()["rule3a att"].pass_probability > 0.98
 
 
+def test_wrong_arm_reads_only_the_fits_it_newly_supports() -> None:
+    # The registered run at c3eaa04e read every mutation-supported L0.02_id EY1 fit (0.932 over
+    # 10,395): the 82% the shipped rule supports cover as shipped and hid the failure. The
+    # control reads the fits it newly supports, as att_weight does.
+    cell = sas.BY_NAME["L0.02_id"]
+    n = 4000
+    shipped = np.arange(n) < 3300
+    raw = _att_rows(cell, np.where(shipped, 30.0, 10.0), np.ones(n, bool), 20.0)
+    raw["wrong_arm_sup"][:] = 1.0
+    raw["wrong_arm_lab"][:] = 0.0
+    # the shipped fits cover; the 700 newly supported cover 0.80
+    covered = shipped | (np.arange(n) % 10 >= 2)
+    raw["wrong_arm_lo"][:] = np.where(covered, -1.0, 0.5)[:, None]
+    raw["wrong_arm_hi"][:] = 1.0
+    rep: dict = {"mutations": []}
+    sas._mutations({"L0.02_id": raw}, rep)
+    got = rep["mutations"][0]
+    assert (got["mutation"], got["n"], got["fires"]) == ("wrong_arm", n - 3300, True)
+    # pooled with the shipped fits the same replay reads 0.965 and would not fire
+    assert sas.coverage(np.ones(n, bool), covered)["pass"]
+
+
 def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None:
     for cell, est in sas.COVERAGE:
         if sas.BY_NAME[cell].kind == "is":
@@ -303,12 +325,12 @@ def test_att_weight_reads_only_the_fits_it_newly_supports() -> None:
     sas._mutations(_att_weight_rows(shipped, np.ones(n, bool), covered), rep)
     got = rep["mutations"][0]
     assert got["n"] == n - 265 and got["fires"]
-    # under ATT_WEIGHT_MIN newly supported fits do not fire, however badly they cover
+    # under NEWLY_SUPPORTED_MIN newly supported fits do not fire, however badly they cover
     rep = {"mutations": []}
-    mutated = np.arange(n) < 265 + sas.ATT_WEIGHT_MIN - 1
+    mutated = np.arange(n) < 265 + sas.NEWLY_SUPPORTED_MIN - 1
     sas._mutations(_att_weight_rows(shipped, mutated, np.zeros(n, bool)), rep)
     got = rep["mutations"][0]
-    assert got["n"] == sas.ATT_WEIGHT_MIN - 1 and got["coverage"] == 0.0 and not got["fires"]
+    assert got["n"] == sas.NEWLY_SUPPORTED_MIN - 1 and got["coverage"] == 0.0 and not got["fires"]
     # newly supported fits that cover at 0.95 do not fire
     rep = {"mutations": []}
     covered = np.arange(n) % 20 >= 1

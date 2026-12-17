@@ -98,10 +98,10 @@ on every gated cell.
   uncorrected) has median at most :data:`RULE3_MEDIAN` and 90th percentile at most
   :data:`RULE3_P90`; (c) ``ct_equal100``'s multiplier and coverage are reported.
 - **mutations** (:data:`MUTATIONS`), each must show its failure: ``raw`` fails the boundary band in
-  both groups; ``wrong_arm`` (``L0.02_id`` EY1) reads a mutated supported coverage whose 99%
-  lower end is under :data:`COVERAGE_BAR`; ``att_weight`` (``mix6_noid`` ATT) reads the same on
-  the fits it newly supports (labelled under the shipped rule), at least
-  :data:`ATT_WEIGHT_MIN` of them; ``A0`` fails the
+  both groups; ``wrong_arm`` (``L0.02_id`` EY1) and ``att_weight`` (``mix6_noid`` ATT) each read
+  a mutated coverage whose 99% lower end is under :data:`COVERAGE_BAR` on the fits the mutation
+  newly supports (labelled under the shipped rule), at least :data:`NEWLY_SUPPORTED_MIN` of
+  them; ``A0`` fails the
   stratum in at least one group; ``weights_ignored`` on ``C4`` EY1 lowers the labelled share by at
   least :data:`C4_SHARE_DROP` with a median width ratio (shipped over mutated) of at least
   :data:`C4_WIDTH_RATIO`. That mutation shows a change in the label count and the width, not a
@@ -257,8 +257,8 @@ ATT_POOL_NULL: Final[float] = 0.945
 ATT_RULE1_NULL: Final[float] = 0.935
 ATT_RULE1_ALPHA: Final[float] = 0.01
 ATT_RULE1_MIN: Final[int] = 200
-#: The fewest fits ``att_weight`` must newly support before its coverage is read.
-ATT_WEIGHT_MIN: Final[int] = 200
+#: The fewest fits ``wrong_arm`` or ``att_weight`` must newly support before its coverage is read.
+NEWLY_SUPPORTED_MIN: Final[int] = 200
 FAMILY_BAR: Final[float] = 0.95
 MIN_POWER: Final[float] = 0.90
 #: The smallest expected supported count of a primary reading (calibration and coverage).
@@ -1299,13 +1299,18 @@ def mutation_power(name: str) -> float:
             _n, _x, N = band_counts(BAND_BY_NAME["boundary"], grp)
             out *= p_fail(m["raw_interval"][grp]["x"], m["raw_interval"][grp]["n"], N)
         return out
-    if name == "wrong_arm":
+    if name == "wrong_arm":  # the fits the shipped rule labels, R * (1 - share) of them
         d = m[name]
-        return p_fail(d["x"], d["n"], BY_NAME[d["cell"]].R)
+        R = BY_NAME[d["cell"]].R
+        share = 1.0 - dev_reading(d["cell"], d["est"])["share"]
+        enough = float(stats.binom.sf(NEWLY_SUPPORTED_MIN - 1, R, share))
+        return p_fail(d["x"], d["n"], R * share) * enough
     if name == "att_weight":  # the newly supported fits, expected R * n / N of them
         d = m[name]
         expected = BY_NAME[d["cell"]].R * d["n"] / d["N"]
-        enough = float(stats.binom.sf(ATT_WEIGHT_MIN - 1, BY_NAME[d["cell"]].R, d["n"] / d["N"]))
+        enough = float(
+            stats.binom.sf(NEWLY_SUPPORTED_MIN - 1, BY_NAME[d["cell"]].R, d["n"] / d["N"])
+        )
         return p_fail(d["x"], d["n"], expected) * enough
     if name == "A0":
         band = BAND_BY_NAME["stratum"]
@@ -1712,16 +1717,15 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
         cell, est = MUTATIONS[name].split("/")
         if cell in data:
             z = arrays(BY_NAME[cell], data[cell], est)
-            mask = supported(z, f"{name}_")
-            if name == "att_weight":
-                # only the fits the mutation newly supports: at F_att = 24 the shipped rule
-                # supports a few hundred mix6 ATT fits, too few for their own reading to be
-                # a control (re-pin design review 2, M1)
-                mask = mask & ~supported(z)
+            # only the fits the mutation newly supports (labelled under the shipped rule): the
+            # fits the shipped rule supports cover as shipped and dilute the reading. At
+            # F_att = 24 a few hundred mix6 ATT fits are shipped-supported (re-pin design
+            # review 2, M1); at F = 20 about 82% of L0.02_id EY1 fits are, which hid
+            # wrong_arm's failure in the registered run at c3eaa04e (all mutation-supported
+            # fits 0.932, the 1,861 newly supported 0.897)
+            mask = supported(z, f"{name}_") & ~supported(z)
             got = coverage(mask, covers(z, f"{name}_"))
-            fires = not got["pass"]
-            if name == "att_weight":
-                fires = fires and got["n"] >= ATT_WEIGHT_MIN
+            fires = not got["pass"] and got["n"] >= NEWLY_SUPPORTED_MIN
             rep["mutations"].append(
                 {"mutation": name, "cell": cell, "est": est} | got | {"fires": fires}
             )
