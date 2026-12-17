@@ -1881,10 +1881,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     runs one path per arm, horizon and selection fold plus one, one after another, so the
     work grows with the square of :math:`w` and linearly in the horizons and
     ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100,000
-    rows, 100 covariates and 20 horizons that is 4,872,480 pairs, at least about 7.9 days per
-    horizon on one core.  ``CausalStudy(...).planned_fits(...)`` with
-    ``CollaborativeTMLEMethod()`` counts the pairs, solves and Newton fits before any model
-    is fitted.
+    rows, 100 covariates and 20 horizons that is 4,872,480 pairs.
+    ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
+    pairs, solves and Newton fits before any model is fitted, and prices them as serial
+    work: about 11,000 core-hours (4,500 to 63,000) at 100,000 rows, 100 covariates and 20
+    horizons.  A fit whose price passes an hour raises a
+    :class:`~cleverly.exceptions.CostWarning` before the search, whatever its learners, naming
+    fewer ``horizons``, :class:`~cleverly.longitudinal.LTMLE` on the same design and
+    :class:`~cleverly.longitudinal.SurvivalDRTMLE` as cheaper routes.
 
     Examples
     --------
@@ -2546,9 +2550,9 @@ def _split_shapes(data: LongitudinalData, outer: Folds, selection: Folds) -> lis
     mechanisms = _Mechanisms(data, outer, (0.0, 1.0))
     trains: list[BoolArray | None] = [None]
     for fit_rows, _test in selection:
-        train = np.zeros(data.n, dtype=bool)
-        train[fit_rows] = True
-        trains.append(train)
+        selected = np.zeros(data.n, dtype=bool)
+        selected[fit_rows] = True
+        trains.append(selected)
     shapes = []
     for train in trains:
         for fold, fit_rows, _ in mechanisms._make_splits(train):

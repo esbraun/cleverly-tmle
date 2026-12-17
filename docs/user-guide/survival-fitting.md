@@ -222,16 +222,16 @@ search settings:
 | 2,000 | 7 | 2 | 121 | 3,376 | 173 s |
 | 2,000 | 20 | 1 | 862 | 10,763 | 11 min |
 | 8,000 | 7 | 1 | 121 | 1,765 | 6.5 min |
-| 10,000 | 100 | 1 | 20,302 | | at least 19 to 23 h |
-| 100,000 | 100 | 1 | 20,302 | | at least 8 to 10 days |
+| 10,000 | 100 | 1 | 20,302 | | priced at about 45 h (25 to 160 h) |
+| 100,000 | 100 | 1 | 20,302 | | priced at about 34 days (18 to 133 days) |
 
-The time per solve grew linearly in the rows and stayed flat in the covariates up to 20. The last
-two rows are projections from it, for one horizon of a design with 20 nodes. The lower figure
-counts pairs and the higher counts solves, since a search scores between $1 + M(M + 1)/2$ and
-$1 + M(M + 1)$ candidates. Both are floors: a wider model takes longer to fit, and the default
-outer cross-fit refits each full-data candidate on every fold.
+The last two rows are the prices `planned_fits` states for one horizon of a design with 20
+nodes, from a cost model of the search's own steps calibrated up to 32,000 rows and checked at
+100,000 rows and 100 covariates; the range allows for the model's error and for restarts.
 `study.planned_fits(estimand, method=CollaborativeTMLEMethod())` counts the pairs, the solves and
-the model fits the search would make before anything is fitted. To shorten a run, name only the
+the model fits the search would make before anything is fitted, and prices the search as Serial
+CPU in its summary. A fit whose search would take more than an hour warns with a `CostWarning`
+before the search starts, whatever learners you pass. To shorten a run, name only the
 horizons you need in `horizons=`. `LTMLE` on the same design fits one treatment and censoring
 model and gives intervals, and `method=DRTMLEMethod()` gives doubly robust intervals; both cost
 only their learner fits.
