@@ -257,8 +257,8 @@ class TestDefaults:
         disposition and binds no shortfall. This test fails once the cell is red again
         without a decision.
         """
-        from cleverly._support_rows import SHORTFALLS
         from cleverly._support import registered_rows as rows
+        from cleverly._support_rows import SHORTFALLS
 
         key = RedKey(
             "stratified-drtmle-foldwise",
