@@ -134,8 +134,10 @@ a 100-point grid (`learner_folds` inner folds); identical fold solutions are sco
 ties keep the largest penalty. Each lasso is built from weighted moments of the dictionary, which
 is computed a block of rows at a time and never held whole, and the columns are centred on the
 span of the unpenalized columns before the moments are taken, which the exact partialling-out
-removes again. Each path follows the LARS-lasso homotopy (Efron, Hastie, Johnstone and Tibshirani
-2004, Section 3.1) on the Gram matrix, knot by knot, with one Cholesky factor updated as columns
+removes again.
+
+Each path follows the LARS-lasso homotopy (Efron, Hastie, Johnstone and Tibshirani 2004, Section
+3.1) on the Gram matrix, knot by knot, with one Cholesky factor updated as columns
 enter and leave. The homotopy only proposes: its point at each penalty, the exact solve on its
 active columns and signs, is accepted when it meets the optimality conditions to $10^{-12}$ of the
 problem's scale, and otherwise feature-sign search continues from it and the homotopy restarts from
@@ -143,10 +145,12 @@ the result. Dependent or tied columns, which the LARS step does not cover (Tibsh
 3), stop the homotopy for that penalty, and feature-sign search solves it from the previous
 penalty's solution. After $8 q + 100$ knots on one path the homotopy stops for the rest of that
 path, and each later penalty is solved by feature-sign search from the previous solution, where
-$q$ is the number of penalized columns. After 64 steps without meeting the optimality conditions,
-a semismooth Newton method on the augmented Lagrangian of the lasso continues from the better of
-the search's start and its result, polished on its support; this is the case of a support wider than the rank of the Gram
-matrix, where the active-set solve is undefined. Where the solution is not unique, as with
+$q$ is the number of penalized columns.
+
+After 64 steps without meeting the optimality conditions, a semismooth Newton method on the
+augmented Lagrangian of the lasso continues from the better of the search's start and its result,
+polished on its support; this is the case of a support wider than the rank of the Gram matrix,
+where the active-set solve is undefined. Where the solution is not unique, as with
 duplicated columns, the solver returns whichever optimal solution it reaches. Every solution, on
 the fold paths and the final path, is checked against the Karush-Kuhn-Tucker conditions to
 $10^{-8}$ of the largest penalty of the grid, and a fit whose solution misses them raises `CapabilityError`
