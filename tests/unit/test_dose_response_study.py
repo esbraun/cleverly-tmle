@@ -219,6 +219,19 @@ def test_each_read_field_reaches_the_engine(field: str) -> None:
     assert _facts(routed) != _facts(_route(frame, _curve(), **base))
 
 
+def test_the_memory_budget_reaches_the_engine() -> None:
+    """``Runtime(max_memory_bytes=)`` is the curve's budget on the study route (X142 9z)."""
+    frame = _frame()
+    with pytest.raises(DataError, match="GiB of the budget max_memory_bytes sets"):
+        _route(frame, _curve(), max_memory_bytes=1024)
+    with pytest.raises(DataError, match="GiB of the budget max_memory_bytes sets"):
+        _direct(frame, _curve(), max_memory_bytes=1024)
+    # A budget that admits the fit changes nothing it reports.
+    assert _facts(_route(frame, _curve(), max_memory_bytes=2**40)) == _facts(
+        _route(frame, _curve())
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [("n_multiplier", 2_000), ("multiplier_kind", "rademacher"), ("band_reference", "t")],
@@ -575,7 +588,6 @@ _UNREAD_VALUES: dict[str, Any] = {
     "sampling_learner": LogisticRegression(),
     "phase_one_learner": LinearRegression(),
     "sampling_bounds": 0.02,
-    "max_memory_bytes": 2**30,
 }
 
 
