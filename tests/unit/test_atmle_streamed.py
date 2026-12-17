@@ -1651,10 +1651,10 @@ def test_degenerate_designs_end_in_accepted_points(
     columns' gradients differ by about 2e-11 at one penalty, and which member of the pair
     the fallback's feature-sign search activates depends on rounding: numpy 2.5 on Python
     3.13 picks the optimal one, numpy 2.4 on 3.11 the other, 16 times the slack from
-    optimal. Newton started there does not move the weight across the pair, a known stall
-    of the fallback on columns this close. That point is still well inside the tolerance at
-    which the estimator accepts a solution, :data:`atmle.KKT_TOLERANCE` of the scale, and is
-    counted as inexact."""
+    optimal. Newton started there did not move the weight across the pair, a stall of the
+    fallback observed on columns this close. That point is still well inside the tolerance
+    at which the estimator accepts a solution, :data:`atmle.KKT_TOLERANCE` of the scale, so
+    the test bounds every point by the tolerance and allows one past the slack."""
     gram, linear = _degenerate(kind)
     grid = _grid(linear, 100, 1e-2 if kind in ("binary", "wide") else 1e-4)
     if variant is not None:
@@ -1859,6 +1859,8 @@ def test_x141_f1_newton_starts_from_the_better_point(monkeypatch: pytest.MonkeyP
     penalty = float(grid[int(step["index"])])
     monkeypatch.setattr(atmle, "_feature_sign", lambda *_args, **_kwargs: step["search"].copy())
     fixed = atmle._lasso(gram, linear, penalty, step["start"].copy())
+    # The estimator's acceptance is the tolerance; the slack is the homotopy's own, finer
+    # bar (the fixed point measured 0.93 of it with numpy 2.5), so it is not asserted here.
     tolerance = atmle.KKT_TOLERANCE * float(np.max(np.abs(linear)))
     assert atmle._optimality(gram, linear, penalty, fixed) <= tolerance
     assert float(np.max(np.abs(fixed))) < 1e3
