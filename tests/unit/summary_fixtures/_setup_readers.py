@@ -593,6 +593,15 @@ def read_planned_fits(plan: Any, text: str) -> None:
             text_range = vocabulary.PLANNED_RANGE.format(low=f"{low:,}", high=f"{high:,}")
             assert shown[label] == (f"{low:,}" if low == high else text_range), (label, shown)
             expected += [low, high]
+    if plan.serial_work:
+        # The serial work's price and sentences come from the record's own text (X169-F1).
+        from cleverly.learners._cost import serial_lines
+
+        cpu, notes = serial_lines(plan)
+        assert header_value(text, vocabulary.PLANNED_SERIAL) == cpu
+        expected += [
+            float(value.replace(",", "")) for value in printed_numbers(" ".join((cpu, *notes)))
+        ]
     _check_accounted(text, learners, expected)
 
 

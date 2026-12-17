@@ -1679,6 +1679,7 @@ class PlanBuilder:
         self._unpreviewed: list[str] = []
         self._searches: dict[str, tuple[int, bool, int]] = {}
         self._work: dict[str, SearchWork] = {}
+        self._serial: list[SerialWork] = []
 
     def add(
         self,
@@ -1769,6 +1770,16 @@ class PlanBuilder:
         if work is not None:
             known = self._work.get(name)
             self._work[name] = replace(work, name=name) if known is None else known + work
+
+    def serial(self, work: SerialWork) -> None:
+        """Record priced work of the method's own that runs on one core.
+
+        Parameters
+        ----------
+        work : SerialWork
+            The work and its price.
+        """
+        self._serial.append(work)
 
     def absorb(
         self,
@@ -1937,6 +1948,7 @@ class PlanBuilder:
                 (name, steps, early, fits) for name, (steps, early, fits) in self._searches.items()
             ),
             search_work=tuple(self._work.values()),
+            serial_work=tuple(self._serial),
             folds=folds,
             unpreviewed=tuple(self._unpreviewed),
             notes=tuple(notes),
