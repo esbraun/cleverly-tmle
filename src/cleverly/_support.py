@@ -2792,6 +2792,11 @@ def structural_key(
     count). Eleven copies of one split are that split, so a fit whose splits are one partition
     reads a single split. A single-split and an in-sample key hold none of the four.
 
+    ``repeats`` counts the splits the median combines. At two to four folds they are all
+    distinct (:meth:`~cleverly.longitudinal.StructuralNestedMean.fit` redraws or refuses a
+    repeat). At five folds or more a repeat the data cannot avoid is kept and counted, so a row
+    that covers a repeated key of five folds or more would need the distinct count as well.
+
     Parameters
     ----------
     estimator : StructuralNestedMean

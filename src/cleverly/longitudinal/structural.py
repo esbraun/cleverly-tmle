@@ -2293,7 +2293,7 @@ class StructuralNestedMean:
                 raise MethodConfigurationError(
                     f"frozen_seeds holds {len(given)} seeds, of which only {len(set(given))} "
                     "are distinct: a repeated seed draws the same split and the same learner "
-                    "seeds, so the fit would combine one split twice.",
+                    "seeds, so the fit would combine one split more than once.",
                     alternative="Pass distinct seeds, one per split.",
                 )
             settings._frozen_seeds = seeds
@@ -3166,12 +3166,17 @@ def _partition_count(units: int, n_folds: int) -> int:
 
 
 def _repeats_partition(folds: Folds, taken: set[bytes], available: int) -> bool:
-    """Whether ``folds`` repeats a partition in ``taken`` that another draw could replace.
+    """Whether ``folds`` repeats a partition in ``taken`` that the fit must not keep.
 
-    Once ``taken`` holds every partition the data admit (``available``), as on a split capped
-    at one unit per fold, a repeat is kept: no draw could differ.
+    At five folds or more, once ``taken`` holds every partition the data admit
+    (``available``), as on a split capped at one unit per fold, a repeat is kept: no draw could
+    differ, and one split is valid on its own.  At two to four folds a repeat is never kept, so
+    a learner redraw that finds only repeats spends the pool and raises the learner's error, and
+    the distinct count the support key read stays true.
     """
-    return len(taken) < available and _partition(folds) in taken
+    if _partition(folds) not in taken:
+        return False
+    return len(taken) < available or _few_folds(folds)
 
 
 def _few_folds(folds: Folds) -> bool:
@@ -3205,14 +3210,19 @@ def _too_few_partitions(
     noun = "clusters" if data.cluster is not None else "rows"
     available = _partition_count(units, n_folds)
     splits = "split" if available == 1 else "splits"
+    admit = (
+        f"which admit only {available} distinct {n_folds}-fold {splits}"
+        if units <= _COUNTED_UNITS
+        else ""
+    )
     if distinct is None:
-        held = f"The data hold {units} {noun}, which admit only {available} distinct "
-        held += f"{n_folds}-fold {splits}"
+        held = f"The data hold {units} {noun}, {admit}"
     else:
+        counted = f", {admit.replace('only ', '')}," if admit else ""
         held = (
-            f"The fit drew {_REDRAW_FACTOR * count} splits of the data's {units} {noun}, which "
-            f"admit {available} distinct {n_folds}-fold {splits}, and found only {distinct} "
-            "distinct ones"
+            f"The fit split the data's {units} {noun}{counted} and spent its "
+            f"{(_REDRAW_FACTOR - 1) * count} replacement draws with only {distinct} distinct "
+            f"{n_folds}-fold splits"
         )
     return MethodConfigurationError(
         f"{held}; a repeated fit at 2 to {_MIN_SINGLE_SPLIT_FOLDS - 1} folds needs at least "

@@ -558,6 +558,21 @@ class TestARepeatedFitKeysItsSplits:
                 assert refit.config.split_source == source
                 assert dict(refit.config.support_key.options)["split_source"] == source
 
+    def test_frozen_copies_of_one_five_fold_split_are_that_split(self) -> None:
+        """Eleven frozen copies of one five-fold split key a single split and read the single
+        split's row, estimates and errors: the repeated flag reads the distinct partitions."""
+        single = fit(_simulated(n=500), simultaneous=False)
+        folds = single.repeats[0].folds
+        copies = single.estimator.refit(single.data, frozen_folds=[folds] * 11)
+        assert copies.n_repeats == 11
+        assert copies.config.support_key.splitting == ("cross_fitted",)
+        assert copies.config.support_key == single.config.support_key
+        for name, estimate in single.estimates.items():
+            assert copies[name].support.label == "supported", name
+            assert copies[name].support.row == "G42.two_nodes", name
+            assert copies[name].psi == estimate.psi, name
+            assert copies[name].std_error == estimate.std_error, name
+
     def test_a_cluster_capped_fit_keys_a_single_split(self) -> None:
         """Ten folds over five clusters put each cluster in its own fold: one partition, so
         eleven copies of it are that split."""

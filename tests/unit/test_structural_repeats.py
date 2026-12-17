@@ -555,8 +555,12 @@ def test_a_spent_pool_is_refused_naming_the_distinct_count(
     with pytest.raises(MethodConfigurationError) as raised:
         _fit()
     message = str(raised.value)
-    assert "The fit drew 33 splits of the data's 300 rows" in message
-    assert "found only 1 distinct ones" in message
+    # Above 64 units the count of partitions is not printed: it is no number a fit reaches.
+    assert message.startswith(
+        "The fit split the data's 300 rows and spent its 22 replacement draws with only 1 "
+        "distinct 2-fold splits;"
+    )
+    assert "admit" not in message
 
 
 def test_frozen_copies_of_one_split_are_refused(repeated: StructuralNestedMeanResult) -> None:
@@ -588,6 +592,59 @@ def test_raw_labels_would_count_a_swapped_copy_twice(
 def test_repeated_frozen_seeds_are_refused(repeated: StructuralNestedMeanResult) -> None:
     with pytest.raises(MethodConfigurationError, match="only 1 are distinct"):
         repeated.estimator.refit(repeated.data, frozen_seeds=[7] * 11)
+
+
+def test_repeated_frozen_seeds_are_refused_at_five_folds() -> None:
+    """At five folds frozen copies of one split are valid; a repeated seed is still refused."""
+    five = _fit(n_folds=5, repeats=3)
+    with pytest.raises(MethodConfigurationError, match="frozen_seeds holds 11 seeds, of which"):
+        five.estimator.refit(five.data, frozen_seeds=[7] * 11)
+    with pytest.raises(MethodConfigurationError, match="frozen_seeds holds 11 seeds, of which"):
+        five.estimator._refit_settings(None, None, [7] * 11)
+
+
+def test_frozen_copies_are_refused_before_any_fit(repeated: StructuralNestedMeanResult) -> None:
+    folds = repeated.repeats[0].folds
+    with pytest.raises(MethodConfigurationError, match="11 splits, of which only 1"):
+        repeated.estimator._refit_settings(None, [folds] * 11, None)
+
+
+def test_distinct_frozen_seeds_that_draw_one_partition_are_refused() -> None:
+    """Two distinct seeds can draw one partition of seven clusters; a refit cannot redraw them,
+    so the check after the draws refuses the refit and its preview."""
+    drawn = _clustered_fit(7, random_state=2)
+    estimator, data = drawn.estimator, drawn.data
+    first: dict[bytes, int] = {}
+    pair: tuple[int, int] | None = None
+    others: list[int] = []
+    for seed in range(1000):
+        key = module._partition(estimator._folds(data, seed))
+        if key in first:
+            if pair is None:
+                pair = (first[key], seed)
+            continue
+        first[key] = seed
+        if pair is not None and len(others) < 9 and seed != pair[0]:
+            others.append(seed)
+        if pair is not None and len(others) == 9:
+            break
+    assert pair is not None and len(others) == 9
+    seeds = [*pair, *others]
+    assert len(set(seeds)) == 11
+    for call in (estimator._planned_refit, estimator.refit):
+        with pytest.raises(MethodConfigurationError, match="11 splits, of which only 10"):
+            call(data, frozen_seeds=seeds)
+
+
+def test_a_few_fold_repeat_is_never_kept(repeated: StructuralNestedMeanResult) -> None:
+    """With every partition taken, a five-fold repeat is kept and a two-fold one never is, so a
+    learner redraw at few folds cannot repeat a kept partition."""
+    two = repeated.repeats[0].folds
+    taken = {module._partition(two)}
+    assert module._repeats_partition(two, taken, available=1)
+    five = _fit(n_folds=5, repeats=3).repeats[0].folds
+    assert not module._repeats_partition(five, {module._partition(five)}, available=1)
+    assert module._repeats_partition(five, {module._partition(five)}, available=2)
 
 
 def test_the_preview_refuses_what_the_fit_refuses(
