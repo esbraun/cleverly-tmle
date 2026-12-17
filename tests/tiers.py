@@ -352,6 +352,7 @@ ONCE: frozenset[str] = frozenset(
         "stratified_alternating_design",
         "structural_nested_mean_comparator",
         "structural_nested_mean_design",
+        "structural_nested_mean_repeated_design",
         "study_drivers",
         "study_provenance",
         "study_seed_roots",
