@@ -1699,17 +1699,43 @@ def test_x141_f1_newton_starts_from_the_better_point(monkeypatch: pytest.MonkeyP
     assert float(np.max(np.abs(before))) >= 1e3
 
 
-def test_failed_rebuilds_are_counted() -> None:
+def test_the_x141_f1_fold_is_certified_with_the_homotopy_on() -> None:
     """With the homotopy on, the X141-F1 fold bails on its dependent columns and rebuilds
-    after each fallback; some rebuilds fail the pivot rule. Every rebuild allocates, so the
-    allocations are one plus the restarts and the failed rebuilds, and every point is
-    certified."""
+    after each fallback. Every rebuild allocates, so the allocations are one plus the
+    restarts and the failed rebuilds, and every point is certified with bounded
+    coefficients. Whether a rebuild there fails the pivot rule depends on rounding, so the
+    failed rebuilds are tested on exact duplicates below."""
     gram, linear, grid = _f1_fold()
     run = atmle._homotopy_path(gram, linear, grid)
     assert _within_slack(gram, linear, grid, run.solutions)
     assert max(float(np.max(np.abs(x))) for x in run.solutions) < 1e3
     counts = run.counts
-    assert counts.bails > 0 and counts.rebuild_failures > 0
+    assert counts.bails > 0
+    assert counts.allocations == 1 + counts.restarts + counts.rebuild_failures
+
+
+def test_failed_rebuilds_are_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rebuild on both members of an exact duplicate pair fails the pivot rule (the second
+    pivot is zero), on every machine. Each fallback returns its solution with the weight of
+    column 0 split equally with its duplicate, column 1, which is still optimal; the
+    homotopy bails on a non-finite direction at its fifth active column. Every rebuild then
+    fails and allocates again, every point is certified, and the allocations are one plus
+    the restarts and the failed rebuilds."""
+    gram, linear = _degenerate("duplicates")
+    grid = _grid(linear, 40, 1e-3)
+    _with_homotopy(monkeypatch, _NonFinite)
+    solve = atmle._lasso
+
+    def split(gram: Any, linear: Any, penalty: float, start: Any, *args: Any) -> Any:
+        x = solve(gram, linear, penalty, start, *args).copy()
+        x[0] = x[1] = (x[0] + x[1]) / 2.0
+        return x
+
+    monkeypatch.setattr(atmle, "_lasso", split)
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert _within_slack(gram, linear, grid, run.solutions)
+    counts = run.counts
+    assert counts.bails >= 1 and counts.rebuild_failures >= 1
     assert counts.allocations == 1 + counts.restarts + counts.rebuild_failures
 
 
