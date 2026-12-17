@@ -529,10 +529,17 @@ class _Blocks:
 
     def read(self, rows: IntArray) -> FloatArray:
         values = np.asarray(self.parent.read(rows), dtype=float)
-        return np.concatenate(
-            [values * multiplier[rows][:, None, None] for multiplier in self.multipliers],
-            axis=2,
-        )
+        width = values.shape[2]
+        # Each block is written into its columns: concatenating a list of scaled copies held
+        # the tile twice (X142 9z review).
+        out = np.empty((*values.shape[:2], width * len(self.multipliers)), dtype=float)
+        for s, multiplier in enumerate(self.multipliers):
+            np.multiply(
+                values,
+                multiplier[rows][:, None, None],
+                out=out[:, :, s * width : (s + 1) * width],
+            )
+        return out
 
 
 @dataclass(frozen=True, eq=False)

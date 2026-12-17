@@ -79,9 +79,15 @@ from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
 from ..exceptions import CapabilityError, ConvergenceWarning, refuse_inference
 from ..fluctuation.iterative import InitialFit
-from ..fluctuation.node_arms import is_lazy, tile_rows
+from ..fluctuation.node_arms import is_lazy
 from ..fluctuation.submodel import Submodel
-from ..msm import ProjectionFit, link_for, solve_projection, solve_projection_tiles
+from ..msm import (
+    ProjectionFit,
+    link_for,
+    projection_tile_rows,
+    solve_projection,
+    solve_projection_tiles,
+)
 from ..utils.bounds import OutcomeScaler, bound
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
@@ -4969,7 +4975,8 @@ def _tiled_msm_projection(
     arms = cast("Any", targeted.arms)
     columns = np.asarray([arms.codes.index(float(level)) for level in levels], dtype=np.int64)
     n, p = int(w.size), int(phi.shape[2])
-    step = tile_rows(len(levels), p)
+    # Sized as the projection's own passes are: its contractions hold about 2.6 p + 11 arrays.
+    step = projection_tile_rows(len(levels), p)
 
     def tiles() -> Iterator[tuple[FloatArray, FloatArray, FloatArray, FloatArray]]:
         for start in range(0, n, step):

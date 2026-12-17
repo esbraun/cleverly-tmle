@@ -611,9 +611,11 @@ def test_the_count_matches_the_traced_held_arrays(
 
     With a 1 MiB tile the tile passes hold next to nothing, so the growth of the traced peak
     in ``K`` at fixed ``n`` is the held arrays alone: the two node arrays, the by-row design
-    and weights, and one stratum's or fold's copy of the by-row arrays (X142 9z pilot: 1.00
-    to 1.08). A weight function reads 0.93, since its fine weights span the fine nodes only.
-    Dropping the stratum term reads 1.26 on the stratified modifier layout.
+    and weights, and one stratum's or fold's copy of the by-row arrays with the finiteness mask
+    its validation holds. The held arrays read 0.93 (a weight function, whose fine weights span
+    the fine nodes only) to 1.003 of the count; the last 0.3% is the node predictions' gather
+    chunk, which grows with ``K`` only while a fold fits in one chunk. Dropping the
+    stratum term reads 1.26 on the stratified modifier layout.
     """
     import cleverly.fluctuation.node_arms as node_arms
     from cleverly.msm import continuous_msm_memory, msm_layout
@@ -643,42 +645,62 @@ def test_the_count_matches_the_traced_held_arrays(
                 fold_rows=fold,
             )
         )
-    assert 0.9 < (peaks[1] - peaks[0]) / (predicted[1] - predicted[0]) < 1.12
+    assert 0.9 < (peaks[1] - peaks[0]) / (predicted[1] - predicted[0]) < 1.01
 
 
-def test_no_tile_pass_holds_more_than_its_budget() -> None:
-    """At the default 64 MiB, the passes over a by-row ``p`` = 8 design stay within a tile.
+@pytest.mark.parametrize(
+    ("strata", "modifiers"), [(1, ("W0", "W1", "W2")), (5, ("W0", "W1", "W2"))]
+)
+def test_no_tile_pass_holds_more_than_its_budget(
+    strata: int, modifiers: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At the default 64 MiB, every tiled pass of a fit over a by-row ``p`` = 8 design stays
+    within one tile beside what it returns: the density reading at the nodes, the formed
+    targeted values (five strata make their covariate tile 40 wide), the quadrature check and
+    the influence curve's projection.
 
-    Before the tiles were sized from the traced arrays, the density reading held 2.8 times
-    the budget and the projection 1.1 times (X142 9z pilot).
+    Before the tiles were sized from the traced arrays, the density reading held 2.8 times the
+    budget, the projection 1.1 times and a five-stratum covariate tile 1.5 times (X142 9z).
     """
     import tracemalloc
 
-    from cleverly.fluctuation.node_arms import TILE_BYTES
-    from cleverly.msm import quadrature_shift
+    import cleverly.fluctuation.node_arms as node_arms
+    from cleverly.inference import influence
 
-    model = MSM.linear(doses=(-1.25, 1.25), nodes_per_piece=8, modifiers=("W0", "W1", "W2"))
-    _, result = _traced_peak(3_000, 1, model, {})
-    msm = result.nuisance.msm
-    arms = result.fluctuations["msm"].targeted.arms
-    n = result.data.n
-    weights = np.ones(n)
-    passes = {
-        "a pending chain, formed": lambda: arms.shrink(0.9999).materialize(),
-        "the quadrature check": lambda: quadrature_shift(
-            msm, lambda rows: arms.tile(rows), weights, [np.arange(n)]
-        ),
-    }
-    for name, run in passes.items():
-        tracemalloc.start()
-        try:
+    budget = node_arms.TILE_BYTES
+    held: dict[str, int] = {}
+
+    def traced(owner: Any, name: str, label: str) -> None:
+        original = getattr(owner, name)
+
+        def run(*args: Any, **kwargs: Any) -> Any:
+            if not tracemalloc.is_tracing():
+                return original(*args, **kwargs)
             start, _ = tracemalloc.get_traced_memory()
-            run()
+            tracemalloc.reset_peak()
+            out = original(*args, **kwargs)
             _, peak = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
-        output = 8 * n * msm.n_arms  # the formed copy, which the count holds
-        assert peak - start < TILE_BYTES + output, name
+            held[label] = max(held.get(label, 0), peak - start)
+            return out
+
+        monkeypatch.setattr(owner, name, run)
+
+    traced(tmle_module, "build_submodel", "the density reading")
+    traced(node_arms.NodeArms, "materialize", "the formed targeted values")
+    traced(tmle_module, "quadrature_shift", "the quadrature check")
+    traced(influence, "_tiled_msm_projection", "the influence projection")
+    model = MSM.linear(doses=(-1.25, 1.25), nodes_per_piece=8, modifiers=modifiers)
+    _, result = _traced_peak(3_000, strata, model, {})
+    n, k = result.data.n, result.nuisance.msm.n_arms
+    assert set(held) == {
+        "the density reading",
+        "the formed targeted values",
+        "the quadrature check",
+        "the influence projection",
+    }
+    returned = 8 * n * k + 8 * n * 64  # a formed (n, K) copy, and (n, p)-sized results
+    for label, peak in held.items():
+        assert peak < budget + returned, (label, peak / 2**20)
 
 
 def _old_quadrature(curve: Any, extra: Any, refine: int) -> tuple[np.ndarray, np.ndarray]:

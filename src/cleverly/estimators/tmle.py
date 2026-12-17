@@ -10213,9 +10213,9 @@ class TMLE:
             The codes of the coefficients that read a constant cell.
         """
         if msm is not None and msm.continuous:
-            # A dose has no arm cell: the scan flags a node only when some row's dose equals
-            # it exactly, a null event for a continuous treatment, and subsetting the working
-            # model would copy the (n, K, p) design the compact layout removes (X142 9z).
+            # A dose has no arm cell: a continuous MSM's arms are node codes, and its K nodes
+            # outnumber its terms, so the scan always ended empty.  Subsetting the working
+            # model would also copy the (n, K, p) design the compact layout removes (X142 9z).
             return frozenset()
         positions = cell_rows if index is None else np.arange(cell_rows.size)
         weights = np.asarray(data.weights, dtype=float)[cell_rows]

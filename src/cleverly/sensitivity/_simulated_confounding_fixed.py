@@ -207,8 +207,8 @@ class _FrozenDoseFunction(_DataBoundArmFunction):
             raise DataError(
                 "continuous MSM replay needs finite design and nonnegative finite weights"
             )
-        # MSMSet applies the current observed-dose support mask in place. Do not let
-        # that mutate a callback-owned array or a later cell's raw weights.
+        # A copy, so that no later step can mutate a callback-owned array or a later cell's
+        # raw weights through the returned values.
         return values.copy()
 
 

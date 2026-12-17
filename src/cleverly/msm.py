@@ -1159,7 +1159,7 @@ def _count(rows: IntArray | slice, n: int) -> int:
     return int(np.asarray(rows).size)
 
 
-def _tile_rows(n_nodes: int, n_terms: int) -> int:
+def projection_tile_rows(n_nodes: int, n_terms: int) -> int:
     """Rows per tile of a continuous working model's projection passes.
 
     The projection's contractions hold the design tile, its product with the weights and
@@ -1544,7 +1544,7 @@ class MSMSet:
                 np.einsum("jp,jq,j->pq", design, design, weights, optimize=True), dtype=float
             )
         total = np.zeros((self.n_terms, self.n_terms))
-        step = _tile_rows(self.coarse, self.n_terms)
+        step = projection_tile_rows(self.coarse, self.n_terms)
         for start in range(0, self.n, step):
             rows = slice(start, min(start + step, self.n))
             design = self.design_tile(rows, slice(0, self.coarse))
@@ -1619,14 +1619,6 @@ class MSMSet:
             raise DataError("grid_clever_design needs a continuous MSM")
         clever = self.weights_tile(rows, kind="clever")
         return np.asarray(self.design_tile(rows) * clever[:, :, None], dtype=float)
-
-    def continuous_clever_design(self) -> tuple[FloatArray, FloatArray]:
-        """Clever-design numerators :math:`h\\varphi` at observed and quadrature-grid doses.
-
-        Builds the whole ``(n, K, p)`` grid; the fit reads it a tile at a time
-        (:meth:`grid_clever_design`).
-        """
-        return self.observed_clever_design(), self.grid_clever_design(slice(None))
 
     def arm_column(self, code: float) -> FloatArray:
         """One arm's ``(n, p)`` design."""
@@ -1735,7 +1727,7 @@ def projection_tiles(
     """
     index = np.asarray(rows, dtype=np.int64)
     w = np.asarray(weights, dtype=float).reshape(-1)
-    step = _tile_rows(msm.n_arms, msm.n_terms)
+    step = projection_tile_rows(msm.n_arms, msm.n_terms)
     fine = kind == "fine"
 
     def tiles() -> Iterator[ProjectionTile]:
@@ -1885,7 +1877,9 @@ def continuous_msm_memory(
     by_row = int(n_terms) * bool(design_by_row) + 3 * bool(weights_by_row)
     width = int(n_terms) * max(int(n_strata), 1)
     tile = min(TILE_BYTES, cell * (width + TILE_ARRAYS))
-    subsets = 8 * (int(stratum_rows) + int(fold_rows)) * int(n_arms) * by_row
+    # A subset's validation (MSMSet.__post_init__) also holds a one-byte finiteness mask of
+    # its by-row arrays beside them, so each subset value counts 9 bytes.
+    subsets = 9 * (int(stratum_rows) + int(fold_rows)) * int(n_arms) * by_row
     return int(cell * (2 + by_row) + subsets + tile)
 
 

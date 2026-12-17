@@ -94,7 +94,9 @@ def test_many_tiles_agree_with_one_tile(case: str, monkeypatch: pytest.MonkeyPat
     for name in whole:
         one, many = whole[name], tiled[name]
         np.testing.assert_allclose(many.psi, one.psi, rtol=1e-12, atol=1e-14, err_msg=name)
-        np.testing.assert_allclose(many.variance, one.variance, rtol=1e-12, atol=1e-28, err_msg=name)
+        np.testing.assert_allclose(
+            many.variance, one.variance, rtol=1e-12, atol=1e-28, err_msg=name
+        )
         # An influence curve's entries are sums of order-one terms that can cancel to zero,
         # so its tolerance is relative to the curve's scale.
         scale = float(np.max(np.abs(one.influence_curve)))
