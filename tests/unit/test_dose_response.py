@@ -901,15 +901,17 @@ def _phases(
     ("counts", "named"),
     [
         # Each phase at the budget passes (the learner then refuses); a byte above refuses.
-        ({"nodes": 6_000, "table": 10_000}, None),
+        # The density phase is margined, ceil(1.35 x 7_407) = 10_000 (X142 9z D2); the node
+        # phase is not.
+        ({"nodes": 6_000, "table": 7_407}, None),
         ({"nodes": 4_000, "table": 1_000, "kept": 3_000}, None),
-        ({"nodes": 1_000, "table": 10_001}, "treatment density"),
+        ({"nodes": 1_000, "table": 7_408}, "treatment density"),
         ({"nodes": 7_001, "table": 1_000, "kept": 3_000}, "quadrature nodes"),
         # The reading runs beside the density and a second copy of it.
-        ({"nodes": 0, "table": 0, "reading": 4_000, "kept": 3_000}, None),
-        ({"nodes": 0, "table": 0, "reading": 4_001, "kept": 3_000}, "treatment density"),
+        ({"nodes": 0, "table": 0, "reading": 1_407, "kept": 3_000}, None),
+        ({"nodes": 0, "table": 0, "reading": 1_408, "kept": 3_000}, "treatment density"),
         # The two phases run one after the other: their sum may pass the budget.
-        ({"nodes": 9_000, "table": 9_000}, None),
+        ({"nodes": 9_000, "table": 7_000}, None),
     ],
 )
 def test_the_preflight_composes_the_density_and_the_node_phases(
@@ -926,11 +928,12 @@ def test_the_preflight_composes_the_density_and_the_node_phases(
 
 
 def test_parallel_folds_hold_their_tables_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Five folds on two workers fit two tables at once."""
+    """Five folds on two workers fit two tables at once (margined: 1.35 x 2 x 3_703 is
+    under 10_000, 1.35 x 2 x 3_704 above)."""
     with pytest.raises(AssertionError, match="a learner was fitted"):
-        _phases(monkeypatch, nodes=0, table=5_000, budget=10_000, n_jobs=2)
+        _phases(monkeypatch, nodes=0, table=3_703, budget=10_000, n_jobs=2)
     with pytest.raises(DataError, match="treatment density"):
-        _phases(monkeypatch, nodes=0, table=5_001, budget=10_000, n_jobs=2)
+        _phases(monkeypatch, nodes=0, table=3_704, budget=10_000, n_jobs=2)
 
 
 def test_a_table_above_the_budget_but_under_the_machine_is_refused() -> None:

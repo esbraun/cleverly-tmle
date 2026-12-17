@@ -3100,7 +3100,8 @@ class TMLE:
         level: float | None = None,
     ) -> None:
         """The fits of one draw's :meth:`_nuisances`, its regimes and searches included."""
-        self._msm(data)
+        # The working model's refusals, without the arrays a fit builds later.
+        self._msm_later(data)
         if self.effect_modification is not None:
             EffectModificationSet.evaluate(self.effect_modification, data)
         classifier_fits, policies = self._plan_policies(data, folds, builder, scope="per repeat")
@@ -7781,7 +7782,7 @@ class TMLE:
         fit_missingness: bool = True,
     ) -> NuisanceEstimates:
         outcome_task: Task = "classification" if data.family == "binomial" else "regression"
-        msm = self._msm(data)
+        msm: MSMSet | Callable[[], MSMSet] | None = self._msm_later(data)
         contrast = (
             None
             if self.effect_modification is None
@@ -7881,14 +7882,16 @@ class TMLE:
             regimes = regimes_by_level[primary]
         else:
             regimes = self._regimes(data, estimates, seed=seed)
-        if msm is not None and msm.continuous and estimates.density is not None:
-            # The rule was built before any learner from the bins the density reads.
-            check_density_breaks(msm, np.asarray(getattr(estimates.density, "edges", ())))
+        working_model = estimates.msm
+        if working_model is not None and working_model.continuous and estimates.density is not None:
+            # The rule is a pure function of the declaration and the bins the density reads:
+            # the precheck drew it before any learner, and the deferred build drew it again.
+            check_density_breaks(working_model, np.asarray(getattr(estimates.density, "edges", ())))
         return replace(
             estimates,
             regimes=regimes,
             regimes_by_level=regimes_by_level,
-            msm=msm,
+            msm=working_model,
             effect_modification=contrast,
             fold_plug_in_rules=None,
             fold_plug_in_rules_by_level={},
@@ -7939,6 +7942,25 @@ class TMLE:
         if self.msm is None:
             return None
         return MSMSet.evaluate(self.msm, data, density_bins=self.density_bins)
+
+    def _msm_later(self, data: CausalData) -> MSMSet | Callable[[], MSMSet] | None:
+        """The working model as :func:`fit_nuisances` takes it.
+
+        On a continuous dose its every refusal runs now, before any learner
+        (:meth:`MSMSet.precheck`), and its arrays are built by the returned callable, which
+        :func:`fit_nuisances` calls once the treatment mechanism has returned: the arrays
+        and the density's hazard table are never held at once, as the memory guard's
+        mechanism phase counts them (X142 9z D1).  A discrete working model is evaluated
+        now.
+        """
+        if self.msm is None:
+            return None
+        if not data.is_continuous_treatment:
+            return MSMSet.evaluate(self.msm, data, density_bins=self.density_bins)
+        MSMSet.precheck(self.msm, data, density_bins=self.density_bins)
+        # Built through :meth:`_msm`, the one place a fit's working model is evaluated; it
+        # draws the same rule again from the declaration and the bins, reading no learner.
+        return cast("Callable[[], MSMSet]", partial(self._msm, data))
 
     def _regimes(
         self, data: CausalData, estimates: NuisanceEstimates, *, seed: int | None = None

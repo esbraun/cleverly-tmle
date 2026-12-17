@@ -79,6 +79,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol, cast, overload
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
@@ -1781,8 +1782,10 @@ def density_fit_memory(
     - ``mechanism``: the largest fold fit over every draw, on that fold's training rows
       with ``mask`` applied as the fit applies it: the hazard table (the CSR build on the
       sparse route), the record vectors the fit holds beside it (target, source, weight and
-      units, and groups with clusters), the covariate gather the table is filled from, and
-      one fill block's covariates.
+      units, and groups with clusters), the covariate gather the table is filled from, one
+      fill block's covariates, and the fit's output bin probabilities, ``(n, n_total)``,
+      allocated before the fold loop (counted in every fold's term, so ``k`` concurrent
+      folds count it ``k`` times where it is held once).
     - ``reading``: the knot reading of :meth:`ConditionalDensity.integrated`, which runs once
       after the fold loop over every row: about 30 block-sized temporaries of at most
       ``_BLOCK_ENTRIES`` entries.
@@ -1834,6 +1837,7 @@ def density_fit_memory(
                 + per_record * records
                 + rows.size * n_covariates
                 + (0 if sparse else block)
+                + a.size * total
             )
             mechanism = max(mechanism, fit)
     reading = 30 * 8 * min(a.size * total, _BLOCK_ENTRIES)
@@ -1845,7 +1849,8 @@ def _concurrent_folds(folds: Folds, n_jobs: int) -> int:
     """How many fold fits hold a long table at once: one, or the parallel workers."""
     if folds.is_single:
         return 1
-    return max(1, min(resolve_n_jobs(n_jobs), folds.n_folds))
+    # joblib's count: -1 is every core, as the point guard reads it.
+    return max(1, min(int(effective_n_jobs(resolve_n_jobs(n_jobs))), folds.n_folds))
 
 
 @dataclass(frozen=True)

@@ -1268,13 +1268,7 @@ class MSMSet:
             raise DataError(
                 f"the working model's weights must have shape {row_shape}; got {weights.shape}"
             )
-        if not np.all(np.isfinite(design)):
-            raise DataError("the working model's design contains a non-finite value")
-        if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
-            raise DataError(
-                "the working model's weights must be finite and non-negative; h(a, V) is "
-                "a weight in a projection, not a signed contrast"
-            )
+        _check_values(design, weights)
         object.__setattr__(self, "design", design)
         object.__setattr__(self, "weights", weights)
         clever = (
@@ -1327,6 +1321,55 @@ class MSMSet:
     # ------------------------------------------------------------------ build
 
     @classmethod
+    def precheck(cls, msm: MSM, data: CausalData, *, density_bins: int | None = None) -> MSMRule:
+        """Every refusal :meth:`evaluate` makes on a continuous dose, without its arrays.
+
+        A by-row layout (:func:`msm_layout`) holds ``(n, K)`` arrays or more once evaluated,
+        so the fit evaluates it after the treatment mechanism has returned (X142 9z D1),
+        and :meth:`~cleverly.TMLE.planned_fits` never does.  This runs first, before any
+        learner: the declaration's refusals and the dose range, the rule, the design and
+        the weights at the observed dose and at every coarse node, one node at a time (their
+        shape, a non-finite design, a non-finite or negative weight), and the rank of the
+        projection from those nodes' Gram matrix.  A user function that fails only at a fine
+        (doubled-rule) node is still met by :meth:`evaluate`, after the mechanism fit.
+
+        Parameters
+        ----------
+        msm : MSM
+            The declared working model, over a continuous dose.
+        data : CausalData
+            Validated study data.
+        density_bins : int or None
+            The fit's ``density_bins``, as :meth:`evaluate` takes it.
+
+        Returns
+        -------
+        MSMRule
+            The rule, for :meth:`evaluate`'s ``rule``.
+
+        Raises
+        ------
+        CapabilityError
+            If :func:`refuse_msm_functions` refuses a declaration of ``msm``.
+        DataError
+            As :meth:`evaluate` raises it before its arrays, and for a rank-deficient design.
+        """
+        _check_declaration(msm, data)
+        frame = lazy_frame(lambda: _covariate_frame(data))
+        rule = msm_rule(msm, data, density_bins)
+        _arm_design(msm, data.treatment, frame, data.n)
+        _arm_weights(msm, data.treatment, frame, data.n)
+        p = len(msm.terms)
+        gram = np.zeros((p, p))
+        for node, mass in zip(rule.nodes, rule.mass, strict=True):
+            design = _arm_design(msm, float(node), frame, data.n)
+            weights = _arm_weights(msm, float(node), frame, data.n)
+            _check_values(design, weights)
+            gram = gram + np.einsum("ip,iq,i->pq", design, design, weights * mass, optimize=True)
+        check_projection_rank(gram / max(data.n, 1), msm.terms, axis="doses")
+        return rule
+
+    @classmethod
     def evaluate(
         cls,
         msm: MSM,
@@ -1375,19 +1418,10 @@ class MSMSet:
             If a declaration is not one of the three states, or if the design or the
             weights do not fit the data.
         """
-        refuse_msm_functions(msm)
-        for function in (msm.design, msm.weights):
-            if isinstance(function, _DataBoundArmFunction):
-                function.check_data(data)
-        _check_support(link_for(str(msm.link)), data)
+        _check_declaration(msm, data)
         # Each design and weights call reads its own shallow frame (lazy_frame).
         frame = lazy_frame(lambda: _covariate_frame(data))
         if data.is_continuous_treatment:
-            if not msm.doses:
-                raise DataError(
-                    "a continuous-treatment MSM needs a declared dose range; pass "
-                    "doses= to MSM.linear(...)"
-                )
             if rule is None:
                 rule = msm_rule(msm, data, density_bins)
             nodes = np.concatenate([rule.nodes, rule.fine_nodes])
@@ -1663,10 +1697,11 @@ class MSMSet:
 def check_density_breaks(msm: MSMSet, edges: FloatArray) -> None:
     """Check that every density edge inside the dose range is a break of the rule.
 
-    The rule is built before any learner from the bin edges the density will read
-    (:func:`msm_rule`), so that :math:`1/g` is smooth on each piece.  A density whose
-    edges differ would put a kink inside a piece, and the rule would no longer converge at
-    its order; this is an internal invariant, not a user error.
+    The rule is drawn from the declaration and the bin edges the density will read
+    (:func:`msm_rule`), first by :meth:`MSMSet.precheck` before any learner, so that :math:`1/g`
+    is smooth on each piece. A density whose edges differ would put a kink inside a piece, and
+    the rule would no longer converge at its order; this is an internal invariant, not a user
+    error.
 
     Parameters
     ----------
@@ -2282,6 +2317,30 @@ def _arm_weights(msm: MSM, label: Any, frame: Callable[[], Any], n: int) -> Floa
             f"expected ({n},): one weight per unit"
         )
     return values
+
+
+def _check_values(design: FloatArray, weights: FloatArray) -> None:
+    """Refuse a non-finite design, or a weight that is not finite and non-negative."""
+    if not np.all(np.isfinite(design)):
+        raise DataError("the working model's design contains a non-finite value")
+    if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
+        raise DataError(
+            "the working model's weights must be finite and non-negative; h(a, V) is "
+            "a weight in a projection, not a signed contrast"
+        )
+
+
+def _check_declaration(msm: MSM, data: CausalData) -> None:
+    """The refusals :meth:`MSMSet.evaluate` and :meth:`MSMSet.precheck` both make first."""
+    refuse_msm_functions(msm)
+    for function in (msm.design, msm.weights):
+        if isinstance(function, _DataBoundArmFunction):
+            function.check_data(data)
+    _check_support(link_for(str(msm.link)), data)
+    if data.is_continuous_treatment and not msm.doses:
+        raise DataError(
+            "a continuous-treatment MSM needs a declared dose range; pass doses= to MSM.linear(...)"
+        )
 
 
 def _check_support(link: Link, data: CausalData) -> None:
