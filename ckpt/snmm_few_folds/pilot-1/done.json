@@ -1,0 +1,12 @@
+{
+  "stage": "pilot",
+  "shard": [
+    1,
+    2
+  ],
+  "units": 24,
+  "reps": 144480,
+  "cpu_hours": 10.557198351783901,
+  "replicates": 400,
+  "finished": 1797471893.0167952
+}
