@@ -228,6 +228,23 @@ does (`tests/unit/test_atmle_parallel.py`). The nuisance fits' own memory is not
 Inside a process that is itself a joblib worker, joblib may run the nested pool on threads, which
 costs time but changes no result.
 
+The fit's time grows with the rows through the moments, the screens' factors and the held-out
+losses, and with the dictionary widths through the lasso paths and the screens' pivoted QRs. One
+fit of 20 continuous covariates (default `WorkingBasis`, 211 effect and 422 bias columns before the
+screens), with least-squares and logistic nuisance learners, took these times on a 4-core cloud
+container (Intel Xeon at 2.1 GHz, `threads_per_fit=1`, 2026-12-17):
+
+| rows | form | `n_jobs=1` | `n_jobs=4` |
+| --- | --- | --- | --- |
+| 1,000 | `"cv"` | about 55 s | not measured |
+| 10,000 | `"cv"` | 518 s | 237 s |
+| 10,000 | `"pooled"` | 106 s | 80 s |
+| 100,000 | `"cv"` | 954 s | 460 s |
+
+At 100,000 rows, `n_jobs=1` with `threads_per_fit=4` took 810 s, since only the streamed parts
+use the extra threads. These times are the library's own work with fast learners; a flexible
+nuisance library adds its own fitting time on top.
+
 ## The estimator
 
 Nuisances are $g(W) = P(A = 1 \mid W)$, $\theta(W)$, $\tilde Q(W, A)$, $\Pi(W, A)$ and
