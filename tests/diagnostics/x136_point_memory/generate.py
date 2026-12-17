@@ -20,7 +20,8 @@ file              what it holds
 :func:`constants` reads ``MARGIN`` and ``FACTOR`` off both files: ``MARGIN`` is the longitudinal
 guard's 1.35 (the largest cold resident set over a traced peak), or the least multiple of 0.05
 that lifts every checked reading to its prediction where that is more; ``FACTOR`` is the
-largest margined prediction over a checked reading, rounded up to a quarter.  The default
+largest margined prediction over a checked reading other than the records of
+:data:`LOWER_ONLY`, rounded up to a quarter.  The default
 learner library's cell (``learner`` not ``L0``) is reported, not checked: the guard does not
 count a learner's own memory.
 
@@ -50,6 +51,14 @@ HERE = Path(__file__).parent
 #: The longitudinal guard's margin, the floor of :data:`MARGIN`.
 FLOOR = 1.35
 
+#: The records that bound the prediction from below only: they must lie at or under their
+#: prediction, and they do not set :data:`FACTOR`.  The classifier at 30,000 x 5 and x 20
+#: (X142 part 3) reads 7 and 9 MiB of resident set, mostly the allocator reusing pages the
+#: data build freed, too little to bound the prediction from above.  The traced classifier
+#: cell at 20,000 x 5, which ``tracemalloc`` reads exactly, covers those shapes.  Named, so a
+#: new small record sets the factor unless it is added here with a reason.
+LOWER_ONLY = ("C-c30-p5", "C-c30-p20")
+
 
 class L0(ClassifierMixin, BaseEstimator):  # numpydoc ignore=PR01
     """Logistic regression on the first five columns: the harness's L0 learner, which holds
@@ -72,11 +81,17 @@ class L0(ClassifierMixin, BaseEstimator):  # numpydoc ignore=PR01
 
 def frame(n: int, p: int, *, arms: int = 2, seed: int = 0) -> pd.DataFrame:
     """A point-treatment frame: ``p`` normal covariates, a binary outcome, and the role
-    columns every cell may declare (``D`` missingness, ``Z`` intermediate, ``S`` strata,
+    columns every cell may declare; ``arms=0`` draws a continuous dose (``D`` missingness, ``Z`` intermediate, ``S`` strata,
     ``G`` clusters, ``DA`` the treatment's recording)."""
     rng = np.random.default_rng(seed)
     w = rng.normal(size=(n, p))
-    a = rng.binomial(1, expit(0.3 * w[:, 0])) if arms == 2 else rng.integers(0, arms, size=n)
+    a: np.ndarray[Any, Any]
+    if arms == 0:  # a continuous dose
+        a = w[:, 0] + rng.normal(size=n)
+    elif arms == 2:
+        a = rng.binomial(1, expit(0.3 * w[:, 0]))
+    else:
+        a = rng.integers(0, arms, size=n)
     y = rng.binomial(1, expit(-0.3 + 0.4 * a + 0.3 * w[:, 1])).astype(float)
     out = pd.DataFrame(w, columns=[f"W{k}" for k in range(p)])
     out["A"], out["Y"] = a, y
@@ -107,14 +122,23 @@ CELLS: dict[str, tuple[dict[str, Any], int, dict[str, Any]]] = {
     "effect_modification": ({}, 2, {"effect_modification": "linear", **NO_BAND}),
     "missing_treatment": ({"treatment_delta": "DA"}, 2, {"cross_fit": False, **NO_BAND}),
     "band": ({}, 2, {}),
+    # A continuous dose under two shifts (X142 part 3): the density's hazard table, and the
+    # classifier ratio's stacked design, set the peak.
+    "density": ({}, 0, {"policies": "shifts", "density_bins": 10, "n_folds": 3, **NO_BAND}),
+    "classifier": ({}, 0, {"policies": "shifts", "ratio": "classifier", "n_folds": 3, **NO_BAND}),
 }
+
+#: The continuous cells' shapes: wide, where the table or stack holds the covariates, and
+#: narrow, where the record and step vectors and the knot reading count.
+CONTINUOUS = ("density", "classifier")
 
 #: The traced cells: every design cell at 10,000 x 400, where the design terms set the peak, and
 #: the band cell at 10,000 x 10, where the band and the vectors set it.  The bound is a ratio,
 #: so the size only has to keep the design terms dominant.
 SHAPES: tuple[tuple[str, int, int], ...] = (
-    *((name, 10_000, 400) for name in CELLS if name != "band"),
+    *((name, 10_000, 400) for name in CELLS if name != "band" and name not in CONTINUOUS),
     ("band", 10_000, 10),
+    *((name, 20_000, p) for name in CONTINUOUS for p in (100, 5)),
 )
 
 
@@ -140,6 +164,8 @@ def cell_data(name: str, n: int, p: int) -> Any:
     if "delta" in roles:
         data.loc[data["D"] == 0, "Y"] = np.nan
     covariates = [f"W{k}" for k in range(p)] + (["S"] if "strata" in roles else [])
+    if arms == 0:
+        roles = {**roles, "treatment_kind": "continuous"}
     return CausalData.from_frame(data, outcome="Y", treatment="A", covariates=covariates, **roles)
 
 
@@ -165,6 +191,10 @@ def cell_estimator(name: str, **overrides: Any) -> Any:
         from cleverly.interventions import Static
 
         settings["interventions"] = [Static(0, name="never"), Static(1, name="always")]
+    if settings.get("policies") == "shifts":
+        from cleverly.interventions import Shift
+
+        settings["policies"] = [Shift(1.0, cap=0.0), Shift(0.0, cap=None)]
     if settings.get("effect_modification") == "linear":
         from cleverly.bases import Linear
         from cleverly.effect_modification import EffectModification, Modifiers
@@ -260,7 +290,7 @@ def raw(counts: dict[str, Any]) -> float:
     from cleverly.estimators._memory import PointCounts, predict
 
     p = predict(PointCounts(**counts))
-    return max(p.nuisance, p.band, p.bootstrap, p.jackknife)
+    return max(p.nuisance, p.mechanism, p.band, p.bootstrap, p.jackknife)
 
 
 def readings() -> list[tuple[str, float, int, bool]]:
@@ -296,8 +326,27 @@ def constants() -> tuple[float, float]:
     """
     checked = [(r, peak) for _, r, peak, ok in readings() if ok]
     margin = max(FLOOR, _up(max(peak / r for r, peak in checked), 0.05))
-    factor = _up(max(margin * r / peak for r, peak in checked), 0.25)
+    factor = _up(
+        max(margin * r / peak for name, r, peak, ok in readings() if ok and sets_factor(name)),
+        0.25,
+    )
     return margin, factor
+
+
+def sets_factor(name: str) -> bool:
+    """Whether a checked reading sets :data:`FACTOR`: every one but :data:`LOWER_ONLY`'s.
+
+    Parameters
+    ----------
+    name : str
+        The reading's name, as :func:`readings` gives it.
+
+    Returns
+    -------
+    bool
+        ``True`` when the reading bounds the prediction from above too.
+    """
+    return name not in LOWER_ONLY
 
 
 def extract(directory: Path) -> list[dict[str, Any]]:
@@ -327,14 +376,23 @@ def extract(directory: Path) -> list[dict[str, Any]]:
         delta = bool(law.get("missing_outcome"))
         jobs = int(spec["n_jobs"])
         n = int(law["n"])
+        base = {
+            "cell": path.stem,
+            "measure": record["memory_measure"],
+            "learner": spec["learner"],
+            "above": int(fit - record["baseline_memory"]),
+            "design_bytes": int(record["design_bytes"]),
+            "shm": int(record.get("shm_peak_growth") or 0),
+        }
+        measured = record.get("measured") or {}
+        if measured.get("counts"):
+            # The X142 part 3 cells (``point_mtp_route.py``) record the counts the fit's own
+            # check predicted from.
+            out.append({**base, "counts": measured["counts"]})
+            continue
         out.append(
             {
-                "cell": path.stem,
-                "measure": record["memory_measure"],
-                "learner": spec["learner"],
-                "above": int(fit - record["baseline_memory"]),
-                "design_bytes": int(record["design_bytes"]),
-                "shm": int(record.get("shm_peak_growth") or 0),
+                **base,
                 "counts": {
                     "n": n,
                     "width": int(record["design_bytes"]) // (8 * n),

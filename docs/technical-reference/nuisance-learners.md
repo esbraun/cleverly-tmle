@@ -40,6 +40,16 @@ read-only matrix for the call, in the same memory order (`owned` in
 `src/cleverly/learners/_fitting.py`; `test_a_learner_may_write_to_the_shared_history` in
 `tests/unit/test_survival_memory.py`).
 
+The node predictions of a dose-response curve or a continuous-dose MSM are the exception. They
+write a block of rows' covariates into a chunk once and then change only the dose column from one
+quadrature node to the next, so the chunk reaches the learner read-only and is not copied. A
+learner that raises on the read-only chunk is called again on a writable, refilled one, and after
+each call every 64th row of the chunk's covariates is compared with the data, which catches a
+learner that writes past the read-only flag. Either way the rest of that prediction refills the
+chunk for every call, as for any learner that writes to its input. A write that the check's rows
+miss is not caught (`_stacked_predictions` in `src/cleverly/estimators/_nuisance.py`;
+`tests/unit/test_stacked_node_predictions.py`).
+
 A fit that splits by cluster, and the classifier ratio route, which stacks each unit's observed
 and policy rows, pass unit or cluster codes to every learner whose `fit` names `groups`. A learner
 that resamples internally without them splits a cluster across its inner folds. That learner has a

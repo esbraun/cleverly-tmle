@@ -13,8 +13,8 @@ name: ci
 #   differential. It catches two merges that each passed alone and break together.
 # - `full`, on a schedule, by hand, or on a pull request labelled `full-ci`: every interpreter,
 #   the newest releases, and the whole property differential. The schedule skips a commit that
-#   already had a full run, so the latest `main` commit gets one within four hours of the last
-#   merge. A red `full` or `push` run on `main` opens an issue (`report-main` below), and a green
+#   already had a full run, and a push starts one when `main` has had none for four hours, so
+#   the latest `main` commit gets one within about four hours of the last merge. A red `full` or `push` run on `main` opens an issue (`report-main` below), and a green
 #   one of the same profile closes it.
 on:
   push:
@@ -60,7 +60,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
+      # `write` only to start a `full` run from a push (below).
+      actions: write
     outputs:
       run: ${{ steps.decide.outputs.run }}
       full: ${{ steps.decide.outputs.full }}
@@ -122,6 +123,21 @@ jobs:
             if [ "$others" -gt 0 ]; then
               echo "This commit already has a full run."
               run=false
+            fi
+          fi
+          # GitHub may delay or drop a scheduled run when its runners are busy, and on 2026-12-16
+          # neither of the first two cron slots ran. So a push to `main` also starts a `full`
+          # run when none has started on `main` in the last four hours, cancelled ones aside.
+          # The push run keeps its own profile; the full run is a separate run named `ci full`.
+          if [ "$EVENT" = push ]; then
+            since="$(date -u -d '4 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+            recent="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&created=%3E%3D$since&per_page=100" \
+              --jq '[.workflow_runs[] | select(.display_title | startswith("ci full"))
+                | select(.conclusion != "cancelled")] | length')"
+            if [ "$recent" -eq 0 ]; then
+              echo "No full run on main in four hours: starting one."
+              gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" \
+                -f ref=main -f "inputs[profile]=full"
             fi
           fi
           echo "run=$run full=$full property=$property"

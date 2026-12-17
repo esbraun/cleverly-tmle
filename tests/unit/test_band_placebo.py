@@ -71,6 +71,7 @@ def _stand_in(w: np.ndarray, a: np.ndarray, support: Support, atoms: tuple[float
         covariates=np.asarray(w, dtype=float).reshape(-1, 1),
         covariate_names=("W",),
         frame_like=pd.DataFrame,
+        backend="pandas",
         dose_atoms=atoms,
     )
 

@@ -68,6 +68,16 @@ penalizes standardized main terms by a sign-invariant penalty; a penalized
 own negatives. A filler at one code pools "no previous visit" with "previously at
 that level", and the estimates then depend on the coding (audit finding X171-F7).
 
+A baseline visit has no previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
+and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
+($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
+columns, and a standardized column to its own negative, so every default library fits the same
+model whichever level sorts first. A supplied learner is invariant too when it is unpenalized or
+penalizes standardized main terms by a sign-invariant penalty; a penalized
+`CoxHazard("interaction")` is not, since its products with the treatment are not mapped to their
+own negatives. A filler at one code pools "no previous visit" with "previously at
+that level", and the estimates then depend on the coding (audit finding X171-F7).
+
 **Visit cap.** The fit models visits up to a cap $K^*_r$ per regime: the largest $K$ at which
 every outer training fold holds at least five units (`VISIT_CAP_MIN_FOLLOWERS`) that followed
 $r$ through visit $K - 1$ and visit a $K$-th time before the last target time. Rows after visit
@@ -350,6 +360,59 @@ one thread. On times recorded to the day $M$ is bounded by the follow-up in days
 grows linearly in $n$; on continuous times $M$ grows with $n$ and the cost is quadratic. No
 exact walk over fewer cells is known: the product-limit survival does not separate over the grid
 and the tilt puts the clever covariate in the exponent.
+
+### The price before the fit
+
+`planned_fits` prices the walk before any learner, as serial work (`plan.serial_work`, shown as
+Serial CPU): its walked cells, node rows times grid times summed over nodes and regimes
+(`plan.walk_frame()` lists them by regime and node), at $9.1 \times 10^{-6}$ core-seconds per
+cell over the whole fit, plus $6.4 \times 10^{-6}$ for each cell whose block is rebuilt between
+passes rather than kept. The range is 0.7 to 1.5 times the point, the spread of the calibration
+cells (probe `p09_scale_cell.py` on the registered law, one BLAS thread), and a price past
+$1.77 \times 10^{7}$ cells per regime, the largest calibration cell, is marked extrapolated. Past
+it the price runs low: two held-out cells took 1.15 times the point at n = 4,000 with a quarter
+of the blocks streamed and 1.8 times at n = 3,000 with every block streamed, since a rebuilt
+block costs more per cell as the grid grows. The walk runs on `n_jobs` threads at the measured
+speedup, 1.3 times at 2 and 1.5 times at 4, so it adds to the wall time largely undivided.
+`plan.peak_bytes` holds the memory guard's predicted peak, and `planned_fits` raises the same memory refusal as the fit.
+
+A fit makes the same price before its first learner and raises a `CostWarning` when the walk and
+the learners together would take more than an hour of wall time at best. The warning states the
+walked cells, the grid, the kept share and the predicted peak, and names the cheaper options: a
+coarser grid where the target times lie on it (the finest of widths 0.25, 0.5 and 1 that brings
+the fit under the hour, or the coarsest of them otherwise), fewer or earlier target times, and
+`n_jobs`. It changes no number.
+
+### Coarsened times
+
+`fit(..., resolution=h)`, `ContinuousLongitudinalData.from_frame(..., resolution=h)` and
+`ContinuousLongitudinalData.coarsen(h)` map every time to the grid $h, 2h, \ldots$ by
+$\lceil t/h - 10^{-9} \rceil h$, so the grid has at most the follow-up over $h$ times and the
+cost grows linearly in $n$. The estimand changes with it: the fit targets the risk of the process
+on the grid, an $O(h)$ approximation of the continuous-time risk. Within a cell censoring is read
+after an event, as the engine orders ties, and a treatment decided inside a cell acts from the
+cell's end, a lag of up to $h$.
+
+Visits inside one cell collapse into the last of them, which carries the cell's covariates and
+treatment; a `decision=` column is true for the merged visit when any collapsed visit was a
+decision. A visit in the cell of the unit's event is dropped and counted, since the engine reads
+death before a visit at the same time. A visit in the cell of the unit's censoring is kept. A unit
+whose treatment changes between visits inside one cell is counted and warned; `strict=True`
+refuses such data and names the first units.
+
+A target time off the grid is refused with the
+nearest grid times named, never moved. The record keeps `resolution` and `treatment_changes`
+beside `dropped_visits`, the summary prints them, and the label's limits gain the line "Coarsened
+times". Coarsening whole-day data to $h = 1$ changes nothing.
+
+One draw of the study's law at $n = 4{,}000$ (`sample_ct`, seed 20261219, the X171 audit's
+coarsening probe) shows the size of the change. The
+exact fit walked 7,893 distinct times in 2,303 seconds; $h = 1$ walked 30 in 34 seconds and $h = 0.5$
+walked 60 in 41 seconds, on the same machine. Over the 18 risk and risk-difference estimates with a
+known truth, coarsening moved an estimate by at most 0.018 (0.74 of its standard error; median 0.0014)
+at $h = 1$ and by at most 0.010 (0.46 standard errors; median 0.0017) at $h = 0.5$. The mean absolute
+error against the truth was 0.0157 exact, 0.0128 at $h = 1$ and 0.0151 at $h = 0.5$. This is one draw
+of one law, a scale for the change and not a validation gate.
 
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same

@@ -24,9 +24,10 @@ units of a block, ``P = 2 J Q`` targets and ``E`` the trial steps a pass evaluat
 * ``off_grid``: the final pass: the walk's state beside one ``(n, 2J x 100)`` array of the
   off-grid diagnostic, and under ``variance="switched"`` the predictable variation
   (``engine._Predictable``): every unit's ``(n, P)`` plug-ins and one
-  buffer of targeted jumps on the full grid, ``(2, J, b, M)`` for the ``b`` units of
-  :func:`~cleverly.survival._targeting.predictable_rows`, with that buffer's weights, curves
-  and moment temporaries, which hold about ``_PV_BLOCK_CELLS`` cells.  It grows with ``n``
+  buffer of targeted jumps on the walk's grid, ``(2, J, b, G)`` for the ``b`` units of
+  :func:`~cleverly.survival._targeting.predictable_rows` (sized by the full grid), with that
+  buffer's weights, curves and moment temporaries, which hold at most about
+  ``_PV_BLOCK_CELLS`` cells.  It grows with ``n``
   only through the plug-ins.  With ``n_jobs`` threads each holds one block's working arrays,
   and finished blocks' off-grid rows and targeted jumps wait for their turn; the buffer is
   added on the calling thread once a batch of blocks has finished.
@@ -384,30 +385,33 @@ def _replay(c: int, J: int, M: int, G: int, *, factual: bool, restricted: bool) 
     )
 
 
-def _variation(n: int, J: int, M: int, Q: int) -> tuple[int, int]:
+def _variation(n: int, J: int, M: int, G: int, Q: int) -> tuple[int, int]:
     """The switched variance's predictable pass in the final pass: what it keeps and adds.
 
     Returns the bytes it keeps through the final pass and the most its buffer's moment adds
     beside them, both bounded by one buffer of ``predictable_rows`` units, not by ``n M``.
+    The buffer holds its units on the walk's grid of ``G`` times (X170-F3); only the censoring
+    weight is formed on the full grid of ``M`` before its kept times are read.
     """
     b = min(n, predictable_rows(J, Q, M))
-    bM = b * M
-    # Every unit's plug-ins (n, P) and the buffer of targeted jumps on the full grid (2, J, b, M).
-    kept = F8 * n * 2 * J * Q + 16 * J * bM
+    bM, bG = b * M, b * G
+    # Every unit's plug-ins (n, P) and the buffer of targeted jumps on the walk's grid
+    # (2, J, b, G).
+    kept = F8 * n * 2 * J * Q + 16 * J * bG
     working = max(
-        # The buffer's censoring weight: the censoring jumps, their product limit, the product
-        # with the propensity and its bounded inverse, then the floored ratio.
-        64 * bM,
+        # The buffer's censoring weight on the full grid: the censoring jumps, their product
+        # limit and the product with the propensity, then its kept times beside it.
+        64 * bM + 16 * bG,
         # The bounded weight and the floored ratio beside the curves being formed (survival,
         # the survival just before each time, its combined jump and the incidences).
-        32 * bM + 48 * bM + 16 * J * bM,
+        32 * bG + 48 * bG + 16 * J * bG,
         # The weight, the ratio and the survival beside one arm's moment: the clever
-        # covariates (J, J Q, b, M) with the first moment, the scaled covariates and one
-        # product (J Q, b, M each), and the arm's weights and their square roots.  Forming the
+        # covariates (J, J Q, b, G) with the first moment, the scaled covariates and one
+        # product (J Q, b, G each), and the arm's weights and their square roots.  Forming the
         # covariates, one cause's conditional risks and their reverse sums (3 Q) hold less, and
         # so does the deep rows' recurrence in conditional_risk, which runs after those sums
         # are freed.
-        48 * bM + F8 * bM * (J * J * Q + 3 * J * Q + 2),
+        48 * bG + F8 * bG * (J * J * Q + 3 * J * Q + 2),
     )
     return kept, working
 
@@ -749,9 +753,9 @@ def peak_bytes(
         walk = held + resident + W * max(rebuild, replay, trial)
     walk += steps
     final_rows = slot + _final(c, J, G, width)
-    # Under "switched" the final pass also adds each buffer of targeted jumps on the full grid
-    # to the predictable variation, in block order on the calling thread.
-    variation, adding = _variation(n, J, M, Q) if switched else (0, 0)
+    # Under "switched" the final pass also adds each buffer of targeted jumps on the walk's
+    # grid to the predictable variation, in block order on the calling thread.
+    variation, adding = _variation(n, J, M, G, Q) if switched else (0, 0)
 
     def final_phase(switched: bool) -> int:
         """The final pass, with or without the predictable variation."""

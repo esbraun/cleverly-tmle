@@ -798,8 +798,10 @@ The history test reads the model given the declared history window. When the dat
 `markov_order`, it reads your learner given that restriction and does not test the restriction;
 `history_basis="full"` reads the whole history instead, so a flag there may mean the declared
 restriction fails. A callable `history_basis` replaces the default basis; it must depend on the
-history alone and be fixed before the residuals are seen. The test redraws labels many times,
-so `plan_only=True` prints its estimated time first, and `learners()` warns before a long one.
+history alone and be fixed before the residuals are seen. It is called once on each time point's
+rows to read its width, so a full call builds it twice. The test redraws labels many times, so
+`plan_only=True` prints a bound on the whole call first, and `learners()` warns once before a call
+bounded above ten minutes.
 
 The regression slopes read different things by estimator. On longitudinal TMLE each slope reads
 one regression step against its own composed target, not the total error at that time point,

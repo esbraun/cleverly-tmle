@@ -52,7 +52,7 @@ def test_the_x8_acceptance_holds_on_the_committed_ladder() -> None:
 
 
 def test_the_small_stratum_row_passes_but_the_se_ratio_still_excludes_one() -> None:
-    """S1 reads clean, while D13 keeps a separate SE warning pending review."""
+    """S1 reads clean, and D13 states the SE ratio that still excludes one as a row limit."""
     performance = _csv(unit_s, "performance-tests.csv")
     (row,) = performance.loc[performance["estimand"] == "ey[1][V=2]"].to_dict("records")
     assert unit_s.small_stratum_reading(row) == unit_s.SMALL_STRATUM_CLEAN

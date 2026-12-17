@@ -10,7 +10,10 @@ directories it came from.
 **Pins** (:data:`PINS`, checked against the library by ``run``, recorded in every checkpoint and
 checked again by ``summarize``). The leverage correction's HC2 allowance ``b = 0``
 (``ARM_LEVERAGE_ALLOWANCE``); the floor ``F = 20`` on a cross-fitted fit and ``F_is = 160``
-in sample (``ARM_SUPPORT_FLOOR``, ``ARM_SUPPORT_FLOOR_IN_SAMPLE``); the clustered allowance
+in sample (``ARM_SUPPORT_FLOOR``, ``ARM_SUPPORT_FLOOR_IN_SAMPLE``); the ATT and ATC floor
+``F_att = 24`` (``ATT_ARM_FLOOR``), so a cross-fitted ATT or ATC reads ``max(F, F_att) = 24`` and
+an in-sample one keeps ``F_is`` (:meth:`Cell.floor`, as ``estimand_floor`` reads it); the
+clustered allowance
 ``(z^2 + 1) / 2 = 2.4207...`` at ``z = 1.96`` (``CLUSTER_ARM_ALLOWANCE``), added only where the
 treatment varies within a cluster, with no transfer and no cluster label
 (``CLUSTER_ARM_TRANSFER``, ``CLUSTER_ARM_LABEL`` both false). Labels and bands read the label
@@ -40,12 +43,21 @@ covers.
 
 **Cells** (:data:`CELLS`; plan rev 5's blocks re-picked at ``F = 20`` from D6's arm A2, the
 shipped rule, and D5's arm ``b0`` where D6 did not run the cell). Gated: the calibration and
-coverage cells and the cells of the bands, at the ``R`` below. Reported at 2,000: the floor
-cells (``L0.01``), the ATT controls, ``ct_equal100`` and ``iid_equal100_noid`` (which gate only
-through rule 3'), control 4 (``C4``), the residual families, the default-learner cell
-(``SL_L0.02_noid``) and the scale cells (``n = 8000``, rev 4.1). ``R`` is a multiple of 400 and of
-the cell's checkpoint unit; it is the smallest that gives the family-wise predictive pass below,
-from a base of 4,000 on every gated cell.
+coverage cells and the cells of the bands, at the ``R`` below, and the ATT gates' eight cells
+(:data:`ATT_POOL`; scope E1, Eric 2026-12-16): D7's gated cells less the families D7's rule 4'
+filed. Of them ``L0.01_noid``, ``L0.03_noid``, ``ATT15_0.85_noid``, ``ATT15_0.8_noid`` and
+``SATT0.03_3`` run at D7's ``R`` with D7's laws (plans commit ``f6b729424``,
+``rows/X151/fixes/F5/d7``) and gate only through the ATT gates; ``L0.01_noid``'s other
+estimands stay reported (X151-F17). Reported at D7's ``R`` (:data:`ATT_FILED`): ``mix6_noid``,
+``ATT6_0.9_noid`` (X151-F15, one law), ``SATT0.015_3`` and ``SATT0.02_4`` (X151-F16), read in
+D7's twelve-cell pool. Reported at 2,000: ``L0.01_id``, control 4 (``C4``), the residual
+families, the default-learner cell (``SL_L0.02_noid``) and the scale cells (``n = 8000``, rev
+4.1); at 4,000, ``ct_equal100`` and ``iid_equal100_noid``, which gate only through rule 3', and
+``iid_equal100`` runs at 8,000: the rule 3' cells at twice their ``R`` (Eric 2026-12-16). Each
+cell's design weight in a pool is its first ``N`` replicates. ``R`` is a multiple of 400 and of
+the cell's checkpoint unit; outside the ATT gates and rule 3' it is the smallest that gave a
+family-wise predictive pass of 0.951 before the ATT floor (see **Family**), from a base of 4,000
+on every gated cell.
 
 **Gates** (:func:`summarize` prints each and the verdict):
 
@@ -65,14 +77,31 @@ from a base of 4,000 on every gated cell.
   boundary band ``c_lab`` in ``[F, 2F)`` and the near-floor band ``[F, 4F/3)`` at
   :data:`COVERAGE_BAR`, and the clustered stratum, the supported fits with ``c_fac < F``, at
   :data:`STRATUM_BAR`. Each pools its members' supported fits in range.
+- **ATT pool** (:data:`ATT_POOL`, D7's rule 2' on scope E1): the supported ATT fits of the eight
+  cells, each read on its first ``N`` replicates, ``N`` D7's ``R`` for it, pooled in the bands
+  ``c_lab`` in ``[F_att, 2F_att)`` and ``[2F_att, inf)`` (:data:`ATT_POOL_BANDS`). From the top
+  down a band of fewer than :data:`ATT_POOL_MIN` fits merges with the band below. Each merged
+  band's 99% Clopper-Pearson lower end must reach :data:`COVERAGE_BAR`, and the one-sided
+  binomial tests against :data:`ATT_POOL_NULL` (0.945, Eric's 2026-12-10 choice: the E4 amendment,
+  non-inferiority to 0.95 within 0.005), Holm at :data:`ATT_POOL_ALPHA`, must not reject
+  (:func:`att_pool_judge`). The weights mirror D7's. Not members: the filed families
+  (:data:`ATT_FILED`), ``SATT0.01_3`` and ``S0.01_4`` (X151-F16), the clustered ATT, the in-sample
+  ATT and the ATT cells D7 did not gate.
+- **ATT rule 1'** (D7's per-cell rule, :func:`att_rule1`): on each of the eight cells the bands
+  ``[F_att, 2F_att)``, ``[2F_att, 4F_att)``, ``[4F_att, inf)`` and ``[F_att, 4F_att/3)``
+  (:data:`ATT_RULE1_BANDS`) on its first ``N`` replicates; each band of at least
+  :data:`ATT_RULE1_MIN` supported fits tests ``binom.cdf(x, n, ATT_RULE1_NULL)`` (0.935), one Holm
+  family at :data:`ATT_RULE1_ALPHA`, and none may reject.
 - **rule 3'** (:data:`RULE3_CELLS`): (a) on every estimand, the law average of the share with
-  ``c_lab >= F``, ``((iid_equal100 + iid_equal100_noid) / 2 + ct_equal100) / 2``, is at least
+  ``c_lab`` at or above the estimand's floor (``F_att`` on the ATT), ``((iid_equal100 + iid_equal100_noid) / 2 + ct_equal100) / 2``, is at least
   :data:`RULE3_SHARE`; (b) on ``iid_equal100_noid`` the width multiplier (shipped over
   uncorrected) has median at most :data:`RULE3_MEDIAN` and 90th percentile at most
   :data:`RULE3_P90`; (c) ``ct_equal100``'s multiplier and coverage are reported.
 - **mutations** (:data:`MUTATIONS`), each must show its failure: ``raw`` fails the boundary band in
-  both groups; ``wrong_arm`` (``L0.02_id`` EY1) and ``att_weight`` (``mix6_noid`` ATT) read a
-  mutated supported coverage whose 99% lower end is under :data:`COVERAGE_BAR`; ``A0`` fails the
+  both groups; ``wrong_arm`` (``L0.02_id`` EY1) and ``att_weight`` (``mix6_noid`` ATT) each read
+  a mutated coverage whose 99% lower end is under :data:`COVERAGE_BAR` on the fits the mutation
+  newly supports (labelled under the shipped rule), at least :data:`NEWLY_SUPPORTED_MIN` of
+  them; ``A0`` fails the
   stratum in at least one group; ``weights_ignored`` on ``C4`` EY1 lowers the labelled share by at
   least :data:`C4_SHARE_DROP` with a median width ratio (shipped over mutated) of at least
   :data:`C4_WIDTH_RATIO`. That mutation shows a change in the label count and the width, not a
@@ -85,19 +114,29 @@ Clopper-Pearson lower end of at least :data:`COVERAGE_BAR` and the pooled stratu
 at :data:`D6_CELL_ALPHA`, members of at least :data:`D6_CELL_MIN` fits) and pooled (a 99% lower
 end of at least 0.92 and a Holm test against :data:`RULE4_NULL`). The pooled gate here is stricter
 than D6's pooled lower end; D6's per-cell test is not gated. Both of D6's rules are read on the
-run and reported (``d6_stratum``).
+run and reported (``d6_stratum``). The ATT pool reads D7's rule 2' on two bands, where D7 pooled
+three (``[F_att, 2F_att)``, ``[2F_att, 4F_att)``, ``[4F_att, inf)``): about 0.617 against 0.609
+on D7's twelve cells, immaterial. Reported (``att_reported``): D7's twelve-cell pool judged as
+D7 judged it, the eight cells' pooled ``[F_att, 4F_att/3)`` band and D7's twelve cells' (D7 read
+that band, ``[24, 32)``, at 0.933 on its twelve cells). Rule 4' reads every ATT cell and band. Between ``F = 20`` and
+``F_att = 24`` ``mix6_noid`` and ``ATT6_0.9_noid`` lose about 360 supported fits. The
+development counts of the ATT calibration and coverage readings and of their expected supported
+counts are D5's and D6's at ``F = 20``: those cells had at most 2 of 2,000 fits in ``[20, 24)``.
 
 Reported: every other reading, the sensitivities ``hc2`` and ``row_factor`` on the bands and on
 ``ATT30_0.8_id``, rule 3' (c), D6's stratum rules, and rule 4'. Rule 4' reads every cell-estimand
 in :data:`CELLS`, gated and reported, as a whole cell and per band (the stratum where the cell is
 clustered), and every pooled band per group, in one Holm family at 0.05: a reading whose
 one-sided binomial test against :data:`RULE4_NULL` rejects and whose point coverage is under
-:data:`COVERAGE_BAR` is filed. Filing is reporting; it gates nothing.
+:data:`COVERAGE_BAR` is filed. Filing is reporting; it gates nothing. The pooled ATT bands join
+the family. D7's rule 4' (the Holm test alone) filed ``SATT0.015_3``, ``SATT0.02_4`` and ``mix6_noid``'s
+ATT (X151-F15, F16, accepted by Eric 2026-12-16). Here they are reported at D7's ``R``; this rule
+also needs a point coverage under the bar, so it files only those that read under it.
 
-**Not claimed.** The small clustered ATT stratum (about 100 fits) and any clustered band of fewer
-than 200 fits (``L0.01_id`` ATE and EY1 among them) are outside the claim and reported only.
-The ATT and the ATC with ``c_lab`` in ``[F, 2F)`` are not claimed: the pooled development
-reading is 2,546 of 2,732 (0.932), a 0.009 pass probability at 0.935 (X151-F15). The steep-tail
+**Not claimed.** The small clustered ATT stratum (about 100 fits; report-only) and any clustered
+band of fewer than 200 fits (``L0.01_id`` ATE and EY1 among them) are outside the claim and reported only.
+The ATT and the ATC with ``c_lab`` under ``F_att = 24`` are labelled, and the k=6 mixture and
+steep-tail ATT families D7's rule 4' filed (X151-F15, F16) are reported, not claimed. The steep-tail
 families ``S0.01_4`` and ``SATT0.01_3`` (X151-F16) and the floor cells ``L0.01_id`` and
 ``L0.01_noid`` (X151-F17) are reported, not claimed. Near-floor unclustered half widths are not
 claimed calibrated: those cells gate coverage alone, and in development ``L0.02_noid`` read SE
@@ -108,7 +147,14 @@ ratios of 0.922 on the ATE (bootstrap sd 0.0072, coverage 0.9445) and 0.917 on E
 predictive from its development reading: a coverage clause by the beta-binomial at the run's
 expected supported count ``R * share``, an SE-ratio clause by the normal predictive, a band at the
 summed expected count of its members, rule 3' (a) by simulation (:data:`POWER_SEED`) and (b) by
-the normal predictive. :func:`family` multiplies them: 0.951 against :data:`FAMILY_BAR`.
+the normal predictive, and the ATT pool and ATT rule 1' by simulation (:func:`att_pool_pass`,
+:func:`att_rule1_pass`, from D7's per-cell band readings at ``F_att``). :func:`family` multiplies
+them: 0.888 against :data:`FAMILY_BAR` (0.95), which the declaration does not meet. Eric chose on
+2026-12-16 to run with that forecast stated rather than lower the bar or drop the ATT gates (re-pin
+design review 1, M3: with near-null ATT gates the bar is out of reach, 0.934 even if every other
+reading were certain). The lowest forecasts: ATT rule 1' 0.974, the ATT pool 0.975 (23,800
+expected supported fits), rule 3' (a) on the ATT 0.984 at twice the rule 3' cells' ``R`` (0.968
+at once), and the arm stratum 0.986.
 :func:`mutation_power` gives each counted mutation's power the same way, at least
 :data:`MIN_POWER`; ``weights_ignored`` is deterministic on the counts and read in the smoke.
 
@@ -124,7 +170,7 @@ a dirty tree and partial selections; ``--smoke`` permits both, under ``smoke-<he
 incomplete cells unless ``--allow-partial``.
 
 **Cost.** :data:`COST` holds the CPU seconds per replicate by kind, probe included. The core
-block (every cell but the default learner's) is about 6.5 core-hours over four shards; the
+block (every cell but the default learner's) is about 8.0 core-hours over four shards; the
 ``sl`` block, 2,000 SuperLearner fits, about 63 over three.
 
 .. code-block:: bash
@@ -198,6 +244,22 @@ RULE4_NULL: Final[float] = 0.95
 #: two groups.
 D6_CELL_ALPHA: Final[float] = 0.01
 D6_CELL_MIN: Final[int] = 200
+#: The ATT pooled reading (:data:`ATT_POOL`, D7's rule 2'): its familywise level, the fewest fits
+#: a band stands alone with (a smaller band merges with its neighbour) and its null. The null is
+#: Eric's choice of 2026-12-10 (the E4 amendment, D7 declaration "Rules"): the E4 pooled bar of
+#: 0.95 read as non-inferiority within a margin of 0.005. The band's 99% Clopper-Pearson lower
+#: end must also reach :data:`COVERAGE_BAR`.
+ATT_POOL_ALPHA: Final[float] = 0.01
+ATT_POOL_MIN: Final[int] = 1000
+ATT_POOL_NULL: Final[float] = 0.945
+#: Rule 1' on the ATT gates' cells (D7's per-cell rule): each band of at least
+#: :data:`ATT_RULE1_MIN` supported fits tests its coverage against :data:`ATT_RULE1_NULL`, one
+#: Holm family at :data:`ATT_RULE1_ALPHA` over every band of every cell.
+ATT_RULE1_NULL: Final[float] = 0.935
+ATT_RULE1_ALPHA: Final[float] = 0.01
+ATT_RULE1_MIN: Final[int] = 200
+#: The fewest fits ``wrong_arm`` or ``att_weight`` must newly support before its coverage is read.
+NEWLY_SUPPORTED_MIN: Final[int] = 200
 FAMILY_BAR: Final[float] = 0.95
 MIN_POWER: Final[float] = 0.90
 #: The smallest expected supported count of a primary reading (calibration and coverage).
@@ -208,6 +270,7 @@ PINS: Final[dict[str, float | bool]] = {
     "ARM_LEVERAGE_ALLOWANCE": 0.0,
     "ARM_SUPPORT_FLOOR": 20.0,
     "ARM_SUPPORT_FLOOR_IN_SAMPLE": 160.0,
+    "ATT_ARM_FLOOR": 24.0,
     "CLUSTER_ARM_ALLOWANCE": 2.4207294103470627,
     "CLUSTER_ARM_TRANSFER": False,
     "CLUSTER_ARM_LABEL": False,
@@ -275,11 +338,18 @@ class Cell:
         """Replicates per checkpoint unit."""
         return UNITS[self.kind]
 
-    @property
-    def floor(self) -> float:
-        """The cell's floor: ``F`` cross-fitted, ``F_is`` in sample."""
+    def floor(self, est: str) -> float:
+        """The floor ``est``'s label count is read against, as ``estimand_floor`` reads it.
+
+        ``F`` cross-fitted and ``F_is`` in sample; an ATT or ATC reads the larger of that and
+        ``F_att`` (``ATT_ARM_FLOOR``), so a cross-fitted one reads ``F_att`` and an in-sample one
+        keeps ``F_is``.
+        """
         key = "ARM_SUPPORT_FLOOR" if self.cross_fit else "ARM_SUPPORT_FLOOR_IN_SAMPLE"
-        return float(PINS[key])
+        floor = float(PINS[key])
+        if est.split("[", 1)[0] in ("att", "atc"):
+            return max(floor, float(PINS["ATT_ARM_FLOOR"]))
+        return floor
 
     @property
     def block(self) -> str:
@@ -317,7 +387,7 @@ def _cells() -> tuple[Cell, ...]:
         Cell("L0.03_id", _mix(30, 0.9, 0.03), ID3, 4000, g, clustered=True),
         Cell("L0.04_id", _mix(30, 0.9, 0.04), ID3, 4000, g, clustered=True),
         Cell("L0.12_id", _mix(30, 0.9, 0.12), ID3, 4000, g, clustered=True),
-        Cell("iid_equal100", IID, ATT4, 4000, g, clustered=True),
+        Cell("iid_equal100", IID, ATT4, 2 * 4000, g, clustered=True),
         Cell("SATT0.02_3", _smooth(0.02, 3, True), ATT4, 9200, g),
         Cell("ATT30_0.8_noid", _mix(30, 0.8, 0.02), ATT4, 4000, g),
         Cell("ATT30_0.6_noid", _mix(30, 0.6, 0.02), ATT4, 4000, g),
@@ -325,6 +395,19 @@ def _cells() -> tuple[Cell, ...]:
         Cell("ATT30_0.7_id", _mix(30, 0.7, 0.02), ID3, 4400, g, clustered=True),
         Cell("ATT30_0.8_id", _mix(30, 0.8, 0.02), ID3, 4400, g, clustered=True),
         Cell("ATT30_0.85_id", _mix(30, 0.85, 0.02), ID3, 9600, g, clustered=True),
+        # gated through the ATT gates alone (E1: D7's gated cells less the filed families, at
+        # D7's R)
+        Cell("L0.01_noid", _mix(30, 0.9, 0.01), ATT4, 2400, g),
+        Cell("L0.03_noid", _mix(30, 0.9, 0.03), ATT4, 2400, g),
+        Cell("ATT15_0.85_noid", _mix(15, 0.85, 0.02), ATT4, 4800, g),
+        Cell("ATT15_0.8_noid", _mix(15, 0.8, 0.02), ATT4, 4800, g),
+        Cell("SATT0.03_3", _smooth(0.03, 3, True), ATT4, 2400, g),
+        # reported at D7's R: the ATT families D7's rule 4' filed (X151-F15, F16; ATT_FILED), read
+        # in D7's twelve-cell pool (ATT_POOL_D7)
+        Cell("mix6_noid", _mix(6, 0.9, 0.02), ATT4, 3600, r),
+        Cell("ATT6_0.9_noid", _mix(6, 0.9, 0.02), ATT4, 3600, r),
+        Cell("SATT0.015_3", _smooth(0.015, 3, True), ATT4, 2400, r),
+        Cell("SATT0.02_4", _smooth(0.02, 4, True), ATT4, 6000, r),
         # gated, in sample
         Cell("A3", _arm3(0.03), A3E, 8400, g, cross_fit=False, kind="is"),
         Cell("A3_0.12", _arm3(0.12), A3E, 9200, g, cross_fit=False, kind="is"),
@@ -332,15 +415,12 @@ def _cells() -> tuple[Cell, ...]:
         Cell("IS_iid_equal100_noid", IID, ATT4, 7600, g, cross_fit=False, kind="is"),
         # reported, cross-fitted
         Cell("L0.01_id", _mix(30, 0.9, 0.01), ID3, R_REPORTED, r, clustered=True),
-        Cell("L0.01_noid", _mix(30, 0.9, 0.01), ATT4, R_REPORTED, r),
-        Cell("mix6_noid", _mix(6, 0.9, 0.02), ATT4, R_REPORTED, r),
-        Cell("ATT6_0.9_noid", _mix(6, 0.9, 0.02), ATT4, R_REPORTED, r),
-        Cell("ct_equal100", CT, ATT4, R_REPORTED, r, clustered=True),
-        Cell("iid_equal100_noid", IID, ATT4, R_REPORTED, r),
+        # rule 3''s reported cells at twice the reported R (Eric 2026-12-16, rule 3' (a) on the ATT)
+        Cell("ct_equal100", CT, ATT4, 2 * R_REPORTED, r, clustered=True),
+        Cell("iid_equal100_noid", IID, ATT4, 2 * R_REPORTED, r),
         Cell("C4", _weighted(0.05, 0.7, 3.0), W3, R_REPORTED, r),
         Cell("S0.01_4", _smooth(0.01, 4, False), ATT4, R_REPORTED, r),
         Cell("SATT0.01_3", _smooth(0.01, 3, True), ATT4, R_REPORTED, r),
-        Cell("SATT0.02_4", _smooth(0.02, 4, True), ATT4, R_REPORTED, r),
         # reported, in sample
         Cell("W", _weighted(0.05, 0.5, 1.5), W3, R_REPORTED, r, cross_fit=False, kind="is"),
         Cell("W0.02", _weighted(0.02, 0.5, 1.5), W3, R_REPORTED, r, cross_fit=False, kind="is"),
@@ -509,6 +589,43 @@ BAND_BY_NAME: Final[dict[str, Band]] = {band.name: band for band in BANDS}
 #: Rule 3''s cells: (a) reads all three, (b) the no-id control, (c) ``ct_equal100``.
 RULE3_CELLS: Final[tuple[str, ...]] = ("iid_equal100", "iid_equal100_noid", "ct_equal100")
 
+#: The ATT gates' cells (E1, Eric 2026-12-16): D7's gated cells less the families D7's rule 4'
+#: filed (:data:`ATT_FILED`), each read on its first ``N`` replicates, ``N`` D7's ``R`` for the
+#: cell, so the pool weights the laws as D7 did: ``SATT0.02_3``, ``SATT0.03_3``,
+#: ``ATT30_0.9_noid``, ``ATT15_0.85_noid``, ``ATT15_0.8_noid``, ``L0.01_noid``, ``L0.02_noid`` and
+#: ``L0.03_noid``. Not members: the filed families, ``SATT0.01_3`` and ``S0.01_4`` (X151-F16), the
+#: clustered ATT (``iid_equal100``, ``ct_equal100``), the in-sample ATT and the ATT cells D7 did
+#: not gate (``ATT30_0.8_noid``, ``ATT30_0.6_noid``, ``iid_equal100_noid``).
+ATT_POOL: Final[dict[str, int]] = {
+    "SATT0.02_3": 2400,
+    "SATT0.03_3": 2400,
+    "ATT30_0.9_noid": 2400,
+    "ATT15_0.85_noid": 4800,
+    "ATT15_0.8_noid": 4800,
+    "L0.01_noid": 2400,
+    "L0.02_noid": 2400,
+    "L0.03_noid": 2400,
+}
+#: The ATT families D7's rule 4' filed at ``F_att = 24`` (X151-F15: the k=6 mixture, whose two
+#: cells share one law; X151-F16: the steep-tail mirror), reported here and not claimed.
+ATT_FILED: Final[dict[str, int]] = {
+    "mix6_noid": 3600,
+    "ATT6_0.9_noid": 3600,
+    "SATT0.015_3": 2400,
+    "SATT0.02_4": 6000,
+}
+#: D7's whole twelve-cell pool, read and reported, never gated.
+ATT_POOL_D7: Final[dict[str, int]] = ATT_POOL | ATT_FILED
+#: The ATT pool's bands, ``[lo F_att, hi F_att)`` of ``c_lab``, lowest first.
+ATT_POOL_BANDS: Final[tuple[tuple[float, float], ...]] = ((1.0, 2.0), (2.0, math.inf))
+#: Rule 1''s bands per cell, D7's names, ``[lo F_att, hi F_att)`` of ``c_lab``.
+ATT_RULE1_BANDS: Final[tuple[tuple[str, float, float], ...]] = (
+    ("[F,2F)", 1.0, 2.0),
+    ("[2F,4F)", 2.0, 4.0),
+    ("[4F,inf)", 4.0, math.inf),
+    ("[F,4F/3)", 1.0, 4.0 / 3.0),
+)
+
 #: The replays of each fit besides the shipped one.
 VARIANTS: Final[tuple[str, ...]] = (
     "wrong_arm",
@@ -577,6 +694,7 @@ def library_pins() -> dict[str, float | bool]:
         "ARM_LEVERAGE_ALLOWANCE": float(al.ARM_LEVERAGE_ALLOWANCE),
         "ARM_SUPPORT_FLOOR": float(al.sparse_arm_floor(True)),
         "ARM_SUPPORT_FLOOR_IN_SAMPLE": float(al.sparse_arm_floor(False)),
+        "ATT_ARM_FLOOR": float(al.ATT_ARM_FLOOR),  # the name estimand_floor reads
         "CLUSTER_ARM_ALLOWANCE": float(al.CLUSTER_ARM_ALLOWANCE),
         "CLUSTER_ARM_TRANSFER": bool(al.CLUSTER_ARM_TRANSFER),
         "CLUSTER_ARM_LABEL": bool(al.CLUSTER_ARM_LABEL),
@@ -1066,6 +1184,76 @@ def rule3_multiplier_pass(est: str) -> float:
     return float(med * p90)
 
 
+def att_pool_pass(reads: dict[str, int] | None = None) -> tuple[float, float]:
+    """The ATT pool's predictive pass and expected supported count, by simulation.
+
+    Each member's D7 reading at ``F_att`` (``inputs()["att_pool"]``) gives Jeffreys predictives
+    of its two band shares and two band coverages; the run reads ``reads[cell]`` replicates
+    (default :data:`ATT_POOL`). Every draw is judged as :func:`att_pool_judge` judges two bands.
+    """
+    reads = dict(ATT_POOL) if reads is None else reads
+    rng = np.random.default_rng([POWER_SEED, zlib.crc32(b"att_pool")])
+    n = np.zeros((2, POWER_DRAWS))
+    x = np.zeros((2, POWER_DRAWS))
+    for cell, R in reads.items():
+        d = inputs()["att_pool"][cell]
+        rest = d["N"] - d["n1"] - d["n2"]
+        s = rng.dirichlet([d["n1"] + 0.5, d["n2"] + 0.5, rest + 0.5], size=POWER_DRAWS)
+        n1 = rng.binomial(R, s[:, 0])
+        n2 = rng.binomial(R - n1, np.clip(s[:, 1] / (1.0 - s[:, 0]), 0.0, 1.0))
+        for j, (nj, k, m) in enumerate(((n1, "x1", "n1"), (n2, "x2", "n2"))):
+            p = rng.beta(d[k] + 0.5, d[m] - d[k] + 0.5, size=POWER_DRAWS)
+            n[j] += nj
+            x[j] += rng.binomial(nj, p)
+    return float(np.mean(att_pool_verdicts(n, x))), float(np.mean(n[0] + n[1]))
+
+
+def att_rule1_pass() -> float:
+    """Rule 1''s predictive pass on the ATT gates' cells, by simulation.
+
+    Each band of a member's D7 reading (``inputs()["att_rule1"]``) keeps D7's supported count, as
+    the run reads as many replicates of the same law (on its own seed stream); its coverage takes
+    a Jeffreys predictive.
+    A band under :data:`ATT_RULE1_MIN` fits is not tested, as in D7.
+    """
+    rng = np.random.default_rng([POWER_SEED, zlib.crc32(b"att_rule1")])
+    pvals = []
+    for cell in sorted(ATT_POOL):
+        for band, _lo, _hi in ATT_RULE1_BANDS:
+            d = inputs()["att_rule1"][cell]["bands"][band]
+            if d["n"] < ATT_RULE1_MIN:
+                continue
+            p = rng.beta(d["x"] + 0.5, d["n"] - d["x"] + 0.5, size=POWER_DRAWS)
+            x = rng.binomial(d["n"], p)
+            pvals.append(stats.binom.cdf(x, d["n"], ATT_RULE1_NULL))
+    P = np.sort(np.asarray(pvals), axis=0)
+    m = P.shape[0]
+    steps = ATT_RULE1_ALPHA / (m - np.arange(m))[:, None]
+    return float(np.mean(np.all(steps < P, axis=0)))
+
+
+def att_pool_verdicts(n: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """:func:`att_pool_judge`'s verdict on many two-band readings at once.
+
+    ``n`` and ``x`` have shape ``(2, draws)``, the low band first. Both bands stand, or they
+    merge into one, which must reach :data:`ATT_POOL_MIN`.
+    """
+    n, x = np.asarray(n, float), np.asarray(x, float)
+    apart = (n[0] >= ATT_POOL_MIN) & (n[1] >= ATT_POOL_MIN)
+    n_low, x_low = np.where(apart, n[0], n[0] + n[1]), np.where(apart, x[0], x[0] + x[1])
+    a = (1 - CONFIDENCE) / 2
+    with np.errstate(invalid="ignore", divide="ignore"):
+        p_low = stats.binom.cdf(x_low, n_low, ATT_POOL_NULL)
+        p_high = np.where(apart, stats.binom.cdf(x[1], n[1], ATT_POOL_NULL), 1.0)
+        lo_low = np.where(x_low > 0, beta_quantile(a, x_low, n_low - x_low + 1), 0.0)
+        lo_high = np.where(apart, beta_quantile(a, x[1], n[1] - x[1] + 1), 1.0)
+    m = np.where(apart, 2.0, 1.0)
+    ok = np.minimum(p_low, p_high) > ATT_POOL_ALPHA / m
+    ok &= np.minimum(lo_low, lo_high) >= COVERAGE_BAR
+    ok &= n_low >= ATT_POOL_MIN
+    return np.asarray(ok, bool)
+
+
 @dataclass(frozen=True)
 class Forecast:
     """One gated reading's predictive pass probability and expected supported count."""
@@ -1088,6 +1276,8 @@ def forecasts() -> dict[str, Forecast]:
         for grp in band.members:
             n, x, N = band_counts(band, grp)
             out[f"{band.name} {grp}"] = Forecast(p_coverage(x, n, N, band.bar), N)
+    out["att_pool"] = Forecast(*att_pool_pass())
+    out["att_rule1"] = Forecast(att_rule1_pass(), math.nan)
     for est in ATT4:
         out[f"rule3a {est}"] = Forecast(rule3_share_pass(est), math.nan)
         out[f"rule3b {est}"] = Forecast(rule3_multiplier_pass(est), math.nan)
@@ -1110,9 +1300,21 @@ def mutation_power(name: str) -> float:
             _n, _x, N = band_counts(BAND_BY_NAME["boundary"], grp)
             out *= p_fail(m["raw_interval"][grp]["x"], m["raw_interval"][grp]["n"], N)
         return out
-    if name in ("wrong_arm", "att_weight"):
+    if name == "wrong_arm":  # the fits the shipped rule labels, R * (1 - share) of them
+        # the coverage input is D5's uncorrected interval over every fit, a proxy for the newly
+        # supported fits (see the input's source); after the run this forecast is informational
         d = m[name]
-        return p_fail(d["x"], d["n"], BY_NAME[d["cell"]].R)
+        R = BY_NAME[d["cell"]].R
+        share = 1.0 - dev_reading(d["cell"], d["est"])["share"]
+        enough = float(stats.binom.sf(NEWLY_SUPPORTED_MIN - 1, R, share))
+        return p_fail(d["x"], d["n"], R * share) * enough
+    if name == "att_weight":  # the newly supported fits, expected R * n / N of them
+        d = m[name]
+        expected = BY_NAME[d["cell"]].R * d["n"] / d["N"]
+        enough = float(
+            stats.binom.sf(NEWLY_SUPPORTED_MIN - 1, BY_NAME[d["cell"]].R, d["n"] / d["N"])
+        )
+        return p_fail(d["x"], d["n"], expected) * enough
     if name == "A0":
         band = BAND_BY_NAME["stratum"]
         passes = 1.0
@@ -1258,7 +1460,7 @@ def _pooled(
             continue
         cell = BY_NAME[cell_name]
         z = arrays(cell, data[cell_name], est)
-        masks.append(band.mask(z, cell.floor) & supported(z) & supported(z, prefix))
+        masks.append(band.mask(z, cell.floor(est)) & supported(z) & supported(z, prefix))
         covs.append(covers(z, prefix))
     if not masks:
         return coverage(np.zeros(0, bool), np.zeros(0, bool), band.bar)
@@ -1276,11 +1478,128 @@ def holm(pvalues: Sequence[float], alpha: float = RULE4_ALPHA) -> list[bool]:
     return out
 
 
+def safety(cell: Cell, est: str, z: dict[str, np.ndarray]) -> dict[str, int]:
+    """The safety check of one reading: labelled exactly when ``c_lab`` is under its floor.
+
+    The floor is :meth:`Cell.floor` of ``est``, so a cross-fitted ATT or ATC reads ``F_att``.
+    Under it a fit carries the sparse label or a label that outranks it; at or above it, never
+    the sparse label. Fits whose uncorrected estimate supplies no inference or whose counts are
+    not finite are not checked.
+    """
+    fin = (z["raw_ic"] == 1) & np.isfinite(z["c_lab"]) & np.isfinite(z["c_fac"])
+    below = z["c_lab"] < cell.floor(est)
+    sparse, outr = z["lab"] == 1, z["outranked"] == 1
+    bad = (below & ~(sparse | outr)) | (~below & sparse)
+    return {
+        "fits": int(fin.sum()),
+        "mismatches": int((fin & bad).sum()),
+        "outranked_below_floor": int((fin & below & outr).sum()),
+    }
+
+
+def att_pool_judge(bands: Sequence[tuple[int, int]]) -> dict[str, Any]:
+    """D7's rule 2' on the ATT pool's ``(n, x)`` per band, lowest band first.
+
+    From the top band down, a band of fewer than :data:`ATT_POOL_MIN` fits merges into the band
+    below it; a remainder at the bottom joins the lowest band that stands alone. Each merged band
+    gives ``binom.cdf(x, n, ATT_POOL_NULL)``, Holm at :data:`ATT_POOL_ALPHA` over them, and its
+    99% Clopper-Pearson lower end. The reading passes when no test rejects, every lower end
+    reaches :data:`COVERAGE_BAR` and at least one band stands (fewer than :data:`ATT_POOL_MIN`
+    fits in all is unresolved, a failure).
+    """
+    merged: list[list[Any]] = []
+    carry: list[Any] | None = None
+    for i in reversed(range(len(bands))):
+        n, x = (int(v) for v in bands[i])
+        names = [i]
+        if carry is not None:
+            n, x, names = n + carry[0], x + carry[1], names + carry[2]
+        if n < ATT_POOL_MIN:
+            carry = [n, x, names]
+        else:
+            merged.append([n, x, names])
+            carry = None
+    if carry is not None and merged:
+        merged[-1] = [merged[-1][0] + carry[0], merged[-1][1] + carry[1], merged[-1][2] + carry[2]]
+    rows = []
+    for n, x, names in reversed(merged):  # lowest band first
+        lo, hi = cp(x, n)
+        p = float(stats.binom.cdf(x, n, ATT_POOL_NULL))
+        rows.append({"bands": sorted(names), "n": n, "coverage": x / n, "cov_ci": (lo, hi), "p": p})
+    for row, rejected in zip(rows, holm([r["p"] for r in rows], ATT_POOL_ALPHA), strict=True):
+        row["rejected"] = rejected
+        row["cp_above_bar"] = bool(row["cov_ci"][0] >= COVERAGE_BAR)
+    ok = bool(rows) and all(r["cp_above_bar"] and not r["rejected"] for r in rows)
+    return {"merged": rows, "pass": ok}
+
+
+def att_pool_counts(
+    data: dict[str, dict[str, np.ndarray]],
+    floor: float | None = None,
+    members: dict[str, int] | None = None,
+    bands: Sequence[tuple[float, float]] = ATT_POOL_BANDS,
+) -> list[tuple[int, int]]:
+    """The ATT pool's supported and covered ``(n, x)`` per band of :data:`ATT_POOL_BANDS`.
+
+    Each member present in ``data`` contributes its ATT fits among its first :data:`ATT_POOL`
+    replicates; an errored replicate is in no band. The bands read ``c_lab`` against ``floor``,
+    by default the member's :meth:`Cell.floor` of the ATT (``F_att``); support is the shipped
+    label's.
+    """
+    members = ATT_POOL if members is None else members
+    out = [[0, 0] for _ in bands]
+    for name, N in members.items():
+        if name not in data:
+            continue
+        cell, raw = BY_NAME[name], data[name]
+        ok = np.array([e == "" for e in raw["errors"]])
+        z = arrays(cell, raw, "att")
+        read = np.asarray(raw["reps"])[ok] < N
+        F = cell.floor("att") if floor is None else floor
+        sup, cov = supported(z) & read, covers(z)
+        with np.errstate(invalid="ignore"):
+            for j, (lo, hi) in enumerate(bands):
+                m = sup & (z["c_lab"] >= lo * F) & (z["c_lab"] < hi * F)
+                out[j][0] += int(m.sum())
+                out[j][1] += int((m & cov).sum())
+    return [(n, x) for n, x in out]
+
+
+def att_rule1(data: dict[str, dict[str, np.ndarray]]) -> list[dict[str, Any]]:
+    """Rule 1' on the ATT gates' cells: one row per cell and band, with its Holm verdict.
+
+    A band of at least :data:`ATT_RULE1_MIN` supported fits among the cell's first
+    :data:`ATT_POOL` replicates gives ``binom.cdf(x, n, ATT_RULE1_NULL)``; one Holm family at
+    :data:`ATT_RULE1_ALPHA` over every tested band. Each row's ``pass`` is that it is not
+    rejected.
+    """
+    rows: list[dict[str, Any]] = []
+    for name, N in ATT_POOL.items():
+        if name not in data:
+            continue
+        counts = att_pool_counts(
+            data, members={name: N}, bands=[(lo, hi) for _b, lo, hi in ATT_RULE1_BANDS]
+        )
+        for (band, _lo, _hi), (n, x) in zip(ATT_RULE1_BANDS, counts, strict=True):
+            tested = n >= ATT_RULE1_MIN
+            p = float(stats.binom.cdf(x, n, ATT_RULE1_NULL)) if tested else math.nan
+            rows.append({"cell": name, "band": band, "n": n, "x": x, "tested": tested, "p": p})
+    tested = [r for r in rows if r["tested"]]
+    for row, rejected in zip(tested, holm([r["p"] for r in tested], ATT_RULE1_ALPHA), strict=True):
+        row["rejected"] = rejected
+    for row in rows:
+        row["pass"] = not row.get("rejected", False)
+    return rows
+
+
 def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     """Every gate's readings and the verdict."""
     rep: dict[str, Any] = {k: [] for k in ("implementation", "calibration", "coverage", "bands")}
     rep |= {k: [] for k in ("rule3", "mutations", "reported", "sensitivity", "rule4", "flagged")}
     rep["d6_stratum"] = []
+    rep["att_pool"] = []
+    rep["att_rule1"] = []
+    rep["att_reported"] = []
     worst_parity, mismatches, checked, outranked = 0.0, 0, 0, 0
     for cell in CELLS:
         if cell.name not in data:
@@ -1295,15 +1614,10 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
             worst_parity = max(
                 worst_parity, float(np.max(np.where(np.isnan(par), np.inf, par), initial=0.0))
             )
-            fin = (z["raw_ic"] == 1) & np.isfinite(z["c_lab"]) & np.isfinite(z["c_fac"])
-            below = z["c_lab"] < cell.floor
-            sparse, outr = z["lab"] == 1, z["outranked"] == 1
-            # under the floor: the sparse label or a label that outranks it; at or above: never
-            # the sparse label
-            bad = (below & ~(sparse | outr)) | (~below & sparse)
-            mismatches += int((fin & bad).sum())
-            outranked += int((fin & below & outr).sum())
-            checked += int(fin.sum())
+            got_safety = safety(cell, est, z)
+            checked += got_safety["fits"]
+            mismatches += got_safety["mismatches"]
+            outranked += got_safety["outranked_below_floor"]
             sup = supported(z)
             row: dict[str, Any] = {"cell": cell.name, "est": est, "errors": n_err, "R": sup.size}
             row |= {"supported": float(sup.mean()) if sup.size else math.nan}
@@ -1337,6 +1651,20 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     for band in BANDS:
         for grp in band.members:
             rep["bands"].append({"band": band.name, "group": grp} | _pooled(data, band, grp))
+    if any(name in data for name in ATT_POOL):
+        counts = att_pool_counts(data)
+        judged = att_pool_judge(counts)
+        rep["att_pool"].append({"bands": counts} | judged)
+        rep["att_rule1"] = att_rule1(data)
+        near = att_pool_counts(data, bands=[(1.0, 4.0 / 3.0)])[0]
+        rep["att_reported"].append({"pool": "E1 [F_att, 4F_att/3)", "n": near[0], "x": near[1]})
+        near12 = att_pool_counts(data, members=ATT_POOL_D7, bands=[(1.0, 4.0 / 3.0)])[0]
+        rep["att_reported"].append(
+            {"pool": "D7 twelve cells [F_att, 4F_att/3)", "n": near12[0], "x": near12[1]}
+        )
+    if any(name in data for name in ATT_POOL_D7):
+        d7 = att_pool_counts(data, members=ATT_POOL_D7)
+        rep["att_reported"].append({"pool": "D7 twelve cells", "bands": d7} | att_pool_judge(d7))
     _rule3(data, rep)
     _mutations(data, rep)
     _sensitivity(data, rep)
@@ -1344,6 +1672,8 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     _d6_stratum(data, rep)
     gates = {g: all(r["pass"] for r in rep[g]) for g in ("implementation", "calibration")}
     gates |= {g: all(r["pass"] for r in rep[g]) for g in ("coverage", "bands", "rule3")}
+    gates["att_pool"] = all(r["pass"] for r in rep["att_pool"])
+    gates["att_rule1"] = all(r["pass"] for r in rep["att_rule1"])
     gates["mutations"] = all(r["fires"] for r in rep["mutations"])
     rep["gates"] = gates
     rep["verdict"] = "pass" if all(gates.values()) else "fail"
@@ -1357,7 +1687,7 @@ def _rule3(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
         share = {}
         for c in RULE3_CELLS:
             z = arrays(BY_NAME[c], data[c], est)
-            share[c] = float(np.mean(z["c_lab"] >= BY_NAME[c].floor))
+            share[c] = float(np.mean(z["c_lab"] >= BY_NAME[c].floor(est)))
         law = ((share["iid_equal100"] + share["iid_equal100_noid"]) / 2 + share["ct_equal100"]) / 2
         rep["rule3"].append(
             {"rule": "3a", "est": est, "shares": share, "law": law} | {"pass": law >= RULE3_SHARE}
@@ -1390,9 +1720,17 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
         cell, est = MUTATIONS[name].split("/")
         if cell in data:
             z = arrays(BY_NAME[cell], data[cell], est)
-            got = coverage(supported(z, f"{name}_"), covers(z, f"{name}_"))
+            # only the fits the mutation newly supports (labelled under the shipped rule): the
+            # fits the shipped rule supports cover as shipped and dilute the reading. At
+            # F_att = 24 a few hundred mix6 ATT fits are shipped-supported (re-pin design
+            # review 2, M1); at F = 20 about 82% of L0.02_id EY1 fits are, which hid
+            # wrong_arm's failure in the registered run at c3eaa04e (all mutation-supported
+            # fits 0.932, the 1,861 newly supported 0.897)
+            mask = supported(z, f"{name}_") & ~supported(z)
+            got = coverage(mask, covers(z, f"{name}_"))
+            fires = not got["pass"] and got["n"] >= NEWLY_SUPPORTED_MIN
             rep["mutations"].append(
-                {"mutation": name, "cell": cell, "est": est} | got | {"fires": not got["pass"]}
+                {"mutation": name, "cell": cell, "est": est} | got | {"fires": fires}
             )
     stratum = BAND_BY_NAME["stratum"]
     if all(c in data for c in STRATUM_CELLS):
@@ -1462,7 +1800,7 @@ def _rule4(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
             for band in BANDS:
                 if band.name == "stratum" and not cell.clustered:
                     continue
-                mask = band.mask(z, cell.floor) & sup
+                mask = band.mask(z, cell.floor(est)) & sup
                 add(
                     {"cell": cell.name, "est": est, "band": band.name},
                     int(mask.sum()),
@@ -1474,6 +1812,9 @@ def _rule4(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
             if got["n"]:
                 k = round(got["coverage"] * got["n"])
                 add({"cell": "pooled", "est": grp, "band": band.name}, got["n"], k)
+    if any(name in data for name in ATT_POOL):
+        for (lo, hi), (n, k) in zip(ATT_POOL_BANDS, att_pool_counts(data), strict=True):
+            add({"cell": "pooled", "est": "att", "band": f"att [{lo:g}F_att, {hi:g}F_att)"}, n, k)
     for row, rejected in zip(rows, holm([r["p"] for r in rows]), strict=True):
         row["filed"] = bool(rejected and row["coverage"] < COVERAGE_BAR)
     rep["rule4"] = rows
@@ -1489,7 +1830,7 @@ def _d6_stratum(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> 
                 continue
             cell = BY_NAME[cell_name]
             z = arrays(cell, data[cell_name], est)
-            mask = stratum.mask(z, cell.floor) & supported(z)
+            mask = stratum.mask(z, cell.floor(est)) & supported(z)
             n, k = int(mask.sum()), int((mask & covers(z)).sum())
             if n >= D6_CELL_MIN:
                 p = float(stats.binom.cdf(k, n, STRATUM_BAR))
@@ -1516,11 +1857,12 @@ def _fmt(x: Any, p: int = 3) -> str:
 
 def print_report(report: dict[str, Any]) -> None:
     """The gate tables and the verdict."""
-    for g in ("implementation", "calibration", "coverage", "bands", "rule3", "mutations"):
+    gated = ("implementation", "calibration", "coverage", "bands", "att_pool", "att_rule1", "rule3")
+    for g in (*gated, "mutations"):
         print(f"\n{g}")
         for r in report[g]:
             print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
-    for g in ("reported", "sensitivity", "d6_stratum"):
+    for g in ("reported", "att_reported", "sensitivity", "d6_stratum"):
         print(f"\n{g}")
         for r in report[g]:
             print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))

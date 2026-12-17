@@ -119,7 +119,7 @@ van der Laan, M. J. and Rose, S. (2011). *Targeted Learning*, chapter 12.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final, Literal
 
@@ -137,7 +137,7 @@ from .exceptions import (
     Refusal,
     RefusalReason,
 )
-from .interventions.base import _as_array, _covariate_frame
+from .interventions.base import _as_array, _covariate_frame, lazy_frame
 
 __all__ = [
     "LINKS",
@@ -726,14 +726,18 @@ class MSM:
     design : callable
         ``(arm_label, covariate_frame) -> (n, p)`` for a point treatment, and
         ``(regimen_label, horizon, baseline_frame) -> (n, p)`` for a longitudinal regimen
-        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.
+        MSM.  It must be a **known** function, and ``design_kind`` declares that it is.  For
+        a point treatment on pandas, the covariate frame is a view of the covariates: on
+        pandas 3 a write to it copies first, and below pandas 3 a write to existing values
+        raises.
     terms : tuple of str
         One name per design column, used verbatim in the reported parameter names:
         ``msm[a:W1]``.
     weights : callable or None
         ``h(a, V)``, as ``(arm_label, covariate_frame) -> (n,)``.  ``None`` means uniform,
         which weights every arm and every unit equally.  It must be a **known** function,
-        and ``weights_kind`` declares that it is.
+        and ``weights_kind`` declares that it is.  It reads the same covariate frame as
+        ``design``.
     link : {"identity", "log", "logit"}
         ``"identity"``, ``"log"`` or ``"logit"``.  The link also chooses the projection's
         loss: least squares for the identity, the quasi-Poisson loss for the log and the
@@ -763,8 +767,8 @@ class MSM:
         (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
         computation, not of the estimand: the fit also projects on a rule with twice the
         nodes, warns and labels the coefficients experimental when the two differ by more
-        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds an ``(n, K)``
-        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory:
+        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds two ``(n, K)``
+        arrays at the ``K`` nodes of both rules, so a larger value costs memory:
         the fit refuses, before any learner, a prediction
         (:func:`continuous_msm_memory`) above ``max_memory_bytes`` or the memory available.
         The result keeps those arrays, so a saved result grows with ``K`` too.
@@ -1122,6 +1126,52 @@ def msm_rule(msm: MSM, data: CausalData, density_bins: int | None = None) -> MSM
     return MSMRule.build(msm.doses[0], msm.doses[-1], breaks, msm.nodes_per_piece)
 
 
+def msm_layout(msm: MSM) -> tuple[bool, bool]:
+    """Whether a continuous working model's design and its weights vary by row.
+
+    A static rule read from the declaration, before any data (X142 9z Part B): the design
+    is the same on every row when it is :meth:`MSM.linear`'s with no modifiers (its type is
+    exactly ``_LinearDesign``), and the weights are when there is no ``weights=`` function.
+    The two are decided apart, because a weight function can read ``V`` beside a
+    row-constant design.  :meth:`MSMSet.evaluate` stores a row-constant array as its
+    ``(K, p)`` or ``(K,)`` block, and :func:`continuous_msm_term` counts by the same rule,
+    so the memory guard and the stored arrays cannot disagree.
+
+    Parameters
+    ----------
+    msm : MSM
+        The declared working model.
+
+    Returns
+    -------
+    tuple of bool
+        ``(design_by_row, weights_by_row)``.
+    """
+    design = msm.design
+    constant_design = type(design) is _LinearDesign and not design.modifiers
+    return (not constant_design, msm.weights is not None)
+
+
+def _count(rows: IntArray | slice, n: int) -> int:
+    """How many rows ``rows`` selects out of ``n``."""
+    if isinstance(rows, slice):
+        return len(range(*rows.indices(n)))
+    return int(np.asarray(rows).size)
+
+
+def projection_tile_rows(n_nodes: int, n_terms: int) -> int:
+    """Rows per tile of a continuous working model's projection passes.
+
+    The projection's contractions hold the design tile, its product with the weights and
+    their einsum operands at once: the X142 9z pilot traced about ``2.6 p + 11`` arrays of a
+    row and node at ``p`` = 6 and 8, so the tile is sized for ``3 p`` beside
+    :data:`~cleverly.fluctuation.node_arms.TILE_ARRAYS`.
+    """
+    from .fluctuation.node_arms import tile_rows
+
+    return tile_rows(n_nodes, 3 * n_terms)
+
+
 @dataclass(frozen=True)
 class MSMSet:
     r"""A working model evaluated on the data: the design and weights at every arm.
@@ -1139,9 +1189,14 @@ class MSMSet:
     terms:
         One name per coefficient, in column order.
     design:
-        ``(n, K, p)``: ``design[i, j, :]`` is :math:`\varphi(\text{arms}[j], V_i)`.
+        ``(n, K, p)``: ``design[i, j, :]`` is :math:`\varphi(\text{arms}[j], V_i)`.  On a
+        continuous dose whose design is the same on every row (:func:`msm_layout`), the
+        ``(K, p)`` block alone.
     weights:
-        ``(n, K)``: ``weights[i, j]`` is :math:`h(\text{arms}[j], V_i)`.
+        ``(n, K)``: ``weights[i, j]`` is :math:`h(\text{arms}[j], V_i)`.  On a continuous dose
+        with no weight function, the ``(K,)`` row alone; so are :attr:`clever_weights` and
+        :attr:`fine_weights`.  :meth:`design_tile` and :meth:`weights_tile` read either
+        layout a row tile at a time.
     arms:
         The arm codes the second axis is keyed by, ascending -- the treatment arms the
         projection sums over, which stay arms even though the parameters do not.
@@ -1177,33 +1232,43 @@ class MSMSet:
     #: the fit can check that every edge of the density it fitted is one of them.
     quadrature_breaks: tuple[float, ...] | None = None
     linear: bool = False
+    #: The rows the model was evaluated on.  Set when the design or the weights are stored
+    #: as a row-constant block, whose shape does not carry ``n``.
+    n_rows: int | None = None
 
     def __post_init__(self) -> None:
         link_for(str(self.link))
         design = np.asarray(self.design, dtype=float)
         weights = np.asarray(self.weights, dtype=float)
-        if design.ndim != 3 or design.shape[1] != len(self.arms):
+        compact = design.ndim == 2 or weights.ndim == 1
+        if compact and (self.n_rows is None or not self.dose_values):
+            raise DataError(
+                "a row-constant design or weight block is stored only on a continuous dose, "
+                "with the rows it stands for"
+            )
+        n = int(self.n_rows) if self.n_rows is not None else int(design.shape[0])
+        if design.ndim == 2:
+            if design.shape[0] != len(self.arms):
+                raise DataError(
+                    f"the working model's design block must have shape ({len(self.arms)}, p) "
+                    f"(arms, terms), got {design.shape}"
+                )
+        elif design.ndim != 3 or design.shape[1] != len(self.arms) or design.shape[0] != n:
             raise DataError(
                 f"the working model's design must have shape (n, {len(self.arms)}, p) ("
                 f"rows, arms, terms), got {design.shape}"
             )
-        if design.shape[2] != len(self.terms):
+        if design.shape[-1] != len(self.terms):
             raise DataError(
-                f"the design has {design.shape[2]} column(s) but {len(self.terms)} term "
+                f"the design has {design.shape[-1]} column(s) but {len(self.terms)} term "
                 f"name(s) {list(self.terms)}"
             )
-        if weights.shape != design.shape[:2]:
+        row_shape = (len(self.arms),) if weights.ndim == 1 else (n, len(self.arms))
+        if weights.shape != row_shape:
             raise DataError(
-                f"the working model's weights must have shape {design.shape[:2]}; "
-                f"got {weights.shape}"
+                f"the working model's weights must have shape {row_shape}; got {weights.shape}"
             )
-        if not np.all(np.isfinite(design)):
-            raise DataError("the working model's design contains a non-finite value")
-        if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
-            raise DataError(
-                "the working model's weights must be finite and non-negative; h(a, V) is "
-                "a weight in a projection, not a signed contrast"
-            )
+        _check_values(design, weights)
         object.__setattr__(self, "design", design)
         object.__setattr__(self, "weights", weights)
         clever = (
@@ -1212,15 +1277,16 @@ class MSMSet:
         if clever.shape != weights.shape or np.any(~np.isfinite(clever)) or np.any(clever < 0.0):
             raise DataError("continuous-MSM clever weights must match the projection-weight shape")
         object.__setattr__(self, "clever_weights", clever)
+        object.__setattr__(self, "n_rows", n if compact else None)
         doses = tuple(float(value) for value in self.dose_values)
         if doses:
             if len(doses) != len(self.arms):
                 raise DataError("continuous-MSM doses must have one value per integration code")
             observed_design = np.asarray(self.observed_design, dtype=float)
             observed_weights = np.asarray(self.observed_weights, dtype=float).reshape(-1)
-            if observed_design.shape != (design.shape[0], design.shape[2]):
+            if observed_design.shape != (n, len(self.terms)):
                 raise DataError("continuous-MSM observed design has the wrong shape")
-            if observed_weights.shape != (design.shape[0],):
+            if observed_weights.shape != (n,):
                 raise DataError("continuous-MSM observed weights have the wrong shape")
             object.__setattr__(self, "observed_design", observed_design)
             object.__setattr__(self, "observed_weights", observed_weights)
@@ -1230,9 +1296,17 @@ class MSMSet:
             raise DataError("the coarse rule must hold between one and every arm")
         if self.fine_weights is not None:
             fine = np.asarray(self.fine_weights, dtype=float)
-            if fine.shape != (design.shape[0], len(self.arms) - coarse):
+            fine_shape = (
+                (len(self.arms) - coarse,)
+                if weights.ndim == 1
+                else (
+                    n,
+                    len(self.arms) - coarse,
+                )
+            )
+            if fine.shape != fine_shape:
                 raise DataError("continuous-MSM fine weights must cover the fine nodes")
-            if np.any(weights[:, coarse:] != 0.0):
+            if np.any(weights[..., coarse:] != 0.0):
                 raise DataError("the fine nodes must carry no weight in the coarse projection")
             object.__setattr__(self, "fine_weights", fine)
         elif coarse != len(self.arms):
@@ -1245,6 +1319,55 @@ class MSMSet:
         check_projection_rank(self.gram, self.terms, axis="doses" if self.continuous else "arms")
 
     # ------------------------------------------------------------------ build
+
+    @classmethod
+    def precheck(cls, msm: MSM, data: CausalData, *, density_bins: int | None = None) -> MSMRule:
+        """Every refusal :meth:`evaluate` makes on a continuous dose, without its arrays.
+
+        A by-row layout (:func:`msm_layout`) holds ``(n, K)`` arrays or more once evaluated,
+        so the fit evaluates it after the treatment mechanism has returned (X142 9z D1),
+        and :meth:`~cleverly.TMLE.planned_fits` never does.  This runs first, before any
+        learner: the declaration's refusals and the dose range, the rule, the design and
+        the weights at the observed dose and at every coarse node, one node at a time (their
+        shape, a non-finite design, a non-finite or negative weight), and the rank of the
+        projection from those nodes' Gram matrix.  A user function that fails only at a fine
+        (doubled-rule) node is still met by :meth:`evaluate`, after the mechanism fit.
+
+        Parameters
+        ----------
+        msm : MSM
+            The declared working model, over a continuous dose.
+        data : CausalData
+            Validated study data.
+        density_bins : int or None
+            The fit's ``density_bins``, as :meth:`evaluate` takes it.
+
+        Returns
+        -------
+        MSMRule
+            The rule, for :meth:`evaluate`'s ``rule``.
+
+        Raises
+        ------
+        CapabilityError
+            If :func:`refuse_msm_functions` refuses a declaration of ``msm``.
+        DataError
+            As :meth:`evaluate` raises it before its arrays, and for a rank-deficient design.
+        """
+        _check_declaration(msm, data)
+        frame = lazy_frame(lambda: _covariate_frame(data))
+        rule = msm_rule(msm, data, density_bins)
+        _arm_design(msm, data.treatment, frame, data.n)
+        _arm_weights(msm, data.treatment, frame, data.n)
+        p = len(msm.terms)
+        gram = np.zeros((p, p))
+        for node, mass in zip(rule.nodes, rule.mass, strict=True):
+            design = _arm_design(msm, float(node), frame, data.n)
+            weights = _arm_weights(msm, float(node), frame, data.n)
+            _check_values(design, weights)
+            gram = gram + np.einsum("ip,iq,i->pq", design, design, weights * mass, optimize=True)
+        check_projection_rank(gram / max(data.n, 1), msm.terms, axis="doses")
+        return rule
 
     @classmethod
     def evaluate(
@@ -1295,32 +1418,44 @@ class MSMSet:
             If a declaration is not one of the three states, or if the design or the
             weights do not fit the data.
         """
-        refuse_msm_functions(msm)
-        for function in (msm.design, msm.weights):
-            if isinstance(function, _DataBoundArmFunction):
-                function.check_data(data)
-        _check_support(link_for(str(msm.link)), data)
-        frame = _covariate_frame(data)
+        _check_declaration(msm, data)
+        # Each design and weights call reads its own shallow frame (lazy_frame).
+        frame = lazy_frame(lambda: _covariate_frame(data))
         if data.is_continuous_treatment:
-            if not msm.doses:
-                raise DataError(
-                    "a continuous-treatment MSM needs a declared dose range; pass "
-                    "doses= to MSM.linear(...)"
-                )
             if rule is None:
                 rule = msm_rule(msm, data, density_bins)
             nodes = np.concatenate([rule.nodes, rule.fine_nodes])
-            node_designs = [_arm_design(msm, dose, frame, data.n) for dose in nodes]
-            clever = np.column_stack([_arm_weights(msm, dose, frame, data.n) for dose in nodes])
+            design_by_row, weights_by_row = msm_layout(msm)
+            # A row-constant design or weight keeps its first row: every row holds the same.
+            if design_by_row:
+                # Filled node by node: stacking a list held the design twice (X142 9z B5).
+                first = _arm_design(msm, nodes[0], frame, data.n)
+                design = np.empty((data.n, nodes.size, first.shape[1]), dtype=first.dtype)
+                design[:, 0, :] = first
+                del first
+                for k in range(1, nodes.size):
+                    design[:, k, :] = _arm_design(msm, nodes[k], frame, data.n)
+            else:
+                design = np.stack([_arm_design(msm, dose, frame, data.n)[0] for dose in nodes])
+            clever: FloatArray  # (n, K) by row, or (K,) row-constant
+            if weights_by_row:
+                clever = np.empty((data.n, nodes.size))
+                for k, dose in enumerate(nodes):
+                    clever[:, k] = _arm_weights(msm, dose, frame, data.n)
+            else:
+                clever = np.ones(nodes.size)
             coarse = rule.nodes.size
             mass = np.concatenate([rule.mass, np.zeros(rule.fine_nodes.size)])
             lower, upper = msm.doses[0], msm.doses[-1]
             observed_weights = _arm_weights(msm, data.treatment, frame, data.n)
-            observed_weights *= (data.treatment >= lower) & (data.treatment <= upper)
+            # Not in place: a weight function may return a read-only array (a pandas column).
+            observed_weights = observed_weights * (
+                (data.treatment >= lower) & (data.treatment <= upper)
+            )
             return cls(
                 msm.terms,
-                np.stack(node_designs, axis=1),
-                clever * mass[None, :],
+                design,
+                clever * mass,
                 tuple(float(code) for code in range(nodes.size)),
                 msm.link,
                 clever_weights=clever,
@@ -1329,10 +1464,11 @@ class MSMSet:
                 dose_values=tuple(float(dose) for dose in nodes),
                 n_coarse=coarse,
                 fine_weights=(
-                    clever[:, coarse:] * rule.fine_mass[None, :] if rule.fine_nodes.size else None
+                    clever[..., coarse:] * rule.fine_mass if rule.fine_nodes.size else None
                 ),
                 quadrature_breaks=rule.breaks,
                 linear=reads_numeric_levels(msm),
+                n_rows=data.n,
             )
         designs: list[FloatArray] = []
         weights: list[FloatArray] = []
@@ -1353,11 +1489,43 @@ class MSMSet:
 
     @property
     def n(self) -> int:
-        return int(self.design.shape[0])
+        return int(self.n_rows) if self.n_rows is not None else int(self.design.shape[0])
 
     @property
     def n_arms(self) -> int:
-        return int(self.design.shape[1])
+        return len(self.arms)
+
+    @property
+    def design_by_row(self) -> bool:
+        """Whether :attr:`design` holds one ``(K, p)`` slab per row."""
+        return np.ndim(self.design) == 3
+
+    @property
+    def weights_by_row(self) -> bool:
+        """Whether :attr:`weights` holds one ``(K,)`` row per row."""
+        return np.ndim(self.weights) == 2
+
+    def design_tile(self, rows: IntArray | slice, arms: slice = slice(None)) -> FloatArray:
+        """``(m, K, p)`` design of ``rows`` at ``arms`` (a broadcast view when row-constant)."""
+        if self.design_by_row:
+            return np.asarray(self.design[rows][:, arms, :], dtype=float)
+        block = np.asarray(self.design, dtype=float)[arms]
+        return np.broadcast_to(block, (_count(rows, self.n), *block.shape))
+
+    def weights_tile(
+        self, rows: IntArray | slice, arms: slice = slice(None), *, kind: str = "projection"
+    ) -> FloatArray:
+        """``(m, K)`` weights of ``rows`` at ``arms``: ``projection``, ``clever`` or ``fine``."""
+        source = {
+            "projection": self.weights,
+            "clever": self.clever_weights,
+            "fine": self.fine_weights,
+        }[kind]
+        values = np.asarray(source, dtype=float)
+        if values.ndim == 2:
+            return np.asarray(values[rows][:, arms], dtype=float)
+        block = values[arms]
+        return np.broadcast_to(block, (_count(rows, self.n), *block.shape))
 
     @property
     def n_terms(self) -> int:
@@ -1403,8 +1571,21 @@ class MSMSet:
         which is a statement about the *design* being one vector's worth of directions and
         not about where the projection lands.
         """
-        design, weights = self.coarse_design, self.coarse_weights
-        return np.einsum("ijp,ijq,ij->pq", design, design, weights, optimize=True) / max(self.n, 1)
+        if not self.design_by_row and not self.weights_by_row:
+            # Every row holds the same block: the mean over rows is the block's sum.
+            design = np.asarray(self.design, dtype=float)[: self.coarse]
+            weights = np.asarray(self.weights, dtype=float)[: self.coarse]
+            return np.asarray(
+                np.einsum("jp,jq,j->pq", design, design, weights, optimize=True), dtype=float
+            )
+        total = np.zeros((self.n_terms, self.n_terms))
+        step = projection_tile_rows(self.coarse, self.n_terms)
+        for start in range(0, self.n, step):
+            rows = slice(start, min(start + step, self.n))
+            design = self.design_tile(rows, slice(0, self.coarse))
+            weights = self.weights_tile(rows, slice(0, self.coarse))
+            total = total + np.einsum("ijp,ijq,ij->pq", design, design, weights, optimize=True)
+        return total / max(self.n, 1)
 
     @property
     def weighted_design(self) -> FloatArray:
@@ -1425,13 +1606,19 @@ class MSMSet:
 
     @property
     def coarse_design(self) -> FloatArray:
-        """``(n, K_coarse, p)``: the design at the arms the projection sums over."""
-        return np.asarray(self.design[:, : self.coarse, :], dtype=float)
+        """``(n, K_coarse, p)``: the design at the arms the projection sums over.
+
+        A read-only broadcast view when the design is row-constant.
+        """
+        return self.design_tile(slice(None), slice(0, self.coarse))
 
     @property
     def coarse_weights(self) -> FloatArray:
-        """``(n, K_coarse)``: the projection weights (``h`` times the quadrature mass)."""
-        return np.asarray(self.weights[:, : self.coarse], dtype=float)
+        """``(n, K_coarse)``: the projection weights (``h`` times the quadrature mass).
+
+        A read-only broadcast view when the weights are row-constant.
+        """
+        return self.weights_tile(slice(None), slice(0, self.coarse))
 
     @property
     def coarse_arms(self) -> tuple[float, ...]:
@@ -1445,26 +1632,33 @@ class MSMSet:
 
     @property
     def fine_design(self) -> FloatArray:
-        """``(n, K_fine, p)``: the design at the doubled rule's nodes."""
-        return np.asarray(self.design[:, self.coarse :, :], dtype=float)
+        """``(n, K_fine, p)``: the design at the doubled rule's nodes (a view when row-constant)."""
+        return self.design_tile(slice(None), slice(self.coarse, None))
 
     def fitted(self, beta: FloatArray) -> FloatArray:
         r"""``(n, K)`` working-model means :math:`m(a, V; \beta)`, arm by arm."""
-        eta = np.einsum("ijp,p->ij", self.design, np.asarray(beta, dtype=float))
+        eta = np.einsum("ijp,p->ij", self.design_tile(slice(None)), np.asarray(beta, dtype=float))
         return np.asarray(link_for(str(self.link)).inverse(eta), dtype=float)
 
-    def continuous_clever_design(self) -> tuple[FloatArray, FloatArray]:
-        """Clever-design numerators :math:`h\\varphi` at observed and quadrature-grid doses."""
+    def observed_clever_design(self) -> FloatArray:
+        """``(n, p)`` clever-design numerator :math:`h\\varphi` at the observed dose."""
         if not self.continuous:
-            raise DataError("continuous_clever_design needs a continuous MSM")
+            raise DataError("observed_clever_design needs a continuous MSM")
         assert self.observed_design is not None and self.observed_weights is not None
-        grid = self.design * np.asarray(self.clever_weights)[:, :, None]
         observed = np.asarray(self.observed_design) * np.asarray(self.observed_weights)[:, None]
-        return np.asarray(observed, dtype=float), np.asarray(grid, dtype=float)
+        return np.asarray(observed, dtype=float)
+
+    def grid_clever_design(self, rows: IntArray | slice) -> FloatArray:
+        """``(m, K, p)`` clever-design numerator :math:`h\\varphi` of ``rows`` at every node."""
+        if not self.continuous:
+            raise DataError("grid_clever_design needs a continuous MSM")
+        clever = self.weights_tile(rows, kind="clever")
+        return np.asarray(self.design_tile(rows) * clever[:, :, None], dtype=float)
 
     def arm_column(self, code: float) -> FloatArray:
         """One arm's ``(n, p)`` design."""
-        return np.asarray(self.design[:, self.arms.index(float(code)), :], dtype=float)
+        j = self.arms.index(float(code))
+        return np.ascontiguousarray(self.design_tile(slice(None), slice(j, j + 1))[:, 0, :])
 
     def subset(self, index: Any) -> MSMSet:
         """The same working model on a row subset -- a bootstrap resample, a fold.
@@ -1481,12 +1675,16 @@ class MSMSet:
         idx = np.asarray(index)
         if idx.dtype == bool:
             idx = np.flatnonzero(idx)
+        by_row = self.weights_by_row
         return replace(
             self,
-            design=self.design[idx],
-            weights=self.weights[idx],
-            clever_weights=np.asarray(self.clever_weights)[idx],
-            fine_weights=None if self.fine_weights is None else self.fine_weights[idx],
+            design=self.design[idx] if self.design_by_row else self.design,
+            weights=self.weights[idx] if by_row else self.weights,
+            clever_weights=np.asarray(self.clever_weights)[idx] if by_row else self.clever_weights,
+            fine_weights=None
+            if self.fine_weights is None
+            else (self.fine_weights[idx] if by_row else self.fine_weights),
+            n_rows=None if self.n_rows is None else int(idx.size),
             observed_design=(
                 None if self.observed_design is None else np.asarray(self.observed_design)[idx]
             ),
@@ -1499,10 +1697,11 @@ class MSMSet:
 def check_density_breaks(msm: MSMSet, edges: FloatArray) -> None:
     """Check that every density edge inside the dose range is a break of the rule.
 
-    The rule is built before any learner from the bin edges the density will read
-    (:func:`msm_rule`), so that :math:`1/g` is smooth on each piece.  A density whose
-    edges differ would put a kink inside a piece, and the rule would no longer converge at
-    its order; this is an internal invariant, not a user error.
+    The rule is drawn from the declaration and the bin edges the density will read
+    (:func:`msm_rule`), first by :meth:`MSMSet.precheck` before any learner, so that :math:`1/g`
+    is smooth on each piece. A density whose edges differ would put a kink inside a piece, and
+    the rule would no longer converge at its order; this is an internal invariant, not a user
+    error.
 
     Parameters
     ----------
@@ -1530,9 +1729,59 @@ def check_density_breaks(msm: MSMSet, edges: FloatArray) -> None:
         )
 
 
+def projection_tiles(
+    msm: MSMSet,
+    read: Callable[[IntArray], FloatArray],
+    weights: FloatArray,
+    rows: IntArray,
+    arms: slice,
+    kind: str = "projection",
+) -> Callable[[], Iterator[ProjectionTile]]:
+    """The row tiles of a continuous working model's projection on ``rows``.
+
+    Parameters
+    ----------
+    msm : MSMSet
+        The evaluated working model.
+    read : callable
+        ``read(rows)`` returns the ``(len(rows), K)`` predictions to project at every arm,
+        on the outcome's own scale.
+    weights : ndarray
+        ``(len(rows),)`` observation weights of ``rows``.
+    rows : ndarray
+        The rows to project on.
+    arms : slice
+        The arms the projection sums over.
+    kind : str
+        The weights: ``projection`` (the coarse rule's) or ``fine`` (the doubled rule's).
+
+    Returns
+    -------
+    callable
+        Starts a new pass over the tiles each time it is called
+        (:func:`solve_projection_tiles`).
+    """
+    index = np.asarray(rows, dtype=np.int64)
+    w = np.asarray(weights, dtype=float).reshape(-1)
+    step = projection_tile_rows(msm.n_arms, msm.n_terms)
+    fine = kind == "fine"
+
+    def tiles() -> Iterator[ProjectionTile]:
+        for start in range(0, index.size, step):
+            chunk = index[start : start + step]
+            yield (
+                msm.design_tile(chunk, arms),
+                msm.weights_tile(chunk, slice(None) if fine else arms, kind=kind),
+                np.asarray(read(chunk), dtype=float)[:, arms],
+                w[start : start + step],
+            )
+
+    return tiles
+
+
 def quadrature_shift(
     msm: MSMSet,
-    predictions: FloatArray,
+    predictions: FloatArray | Callable[[IntArray], FloatArray],
     weights: FloatArray,
     rows: Sequence[IntArray],
 ) -> tuple[FloatArray, FloatArray]:
@@ -1542,9 +1791,10 @@ def quadrature_shift(
     ----------
     msm : MSMSet
         A continuous working model with a doubled rule (:attr:`MSMSet.fine_weights`).
-    predictions : ndarray
+    predictions : ndarray or callable
         ``(n, K)`` targeted predictions on the outcome scale at every arm, coarse nodes
-        first.
+        first; or ``read(rows)``, which returns those of ``rows``, so that the projections
+        are solved a row tile at a time.
     weights : ndarray
         ``(n,)`` observation weights.
     rows : sequence of ndarray
@@ -1568,13 +1818,25 @@ def quadrature_shift(
     coarse_out: list[FloatArray] = []
     fine_out: list[FloatArray] = []
     k = msm.coarse
+    if callable(predictions):
+        for index in rows:
+            w = np.asarray(weights, dtype=float)[index]
+            w = w / w.mean()
+            mass = float(w.sum())
+            for out, arms, kind in (
+                (coarse_out, slice(0, k), "projection"),
+                (fine_out, slice(k, None), "fine"),
+            ):
+                tiles = projection_tiles(msm, predictions, w, index, arms, kind)
+                out.append(solve_projection_tiles(tiles, mass, msm.n_terms, str(msm.link)).beta)
+        return np.vstack(coarse_out), np.vstack(fine_out)
     for index in rows:
         w = np.asarray(weights, dtype=float)[index]
         w = w / w.mean()
         coarse_out.append(
             solve_projection(
-                msm.coarse_design[index],
-                msm.coarse_weights[index],
+                msm.design_tile(index, slice(0, k)),
+                msm.weights_tile(index, slice(0, k)),
                 predictions[index, :k],
                 w,
                 str(msm.link),
@@ -1582,8 +1844,8 @@ def quadrature_shift(
         )
         fine_out.append(
             solve_projection(
-                msm.fine_design[index],
-                msm.fine_weights[index],
+                msm.design_tile(index, slice(k, None)),
+                msm.weights_tile(index, kind="fine"),
                 predictions[index, k:],
                 w,
                 str(msm.link),
@@ -1593,17 +1855,32 @@ def quadrature_shift(
 
 
 def continuous_msm_memory(
-    n: int, n_arms: int, n_terms: int, n_strata: int, *, fold: bool = False
+    n: int,
+    n_arms: int,
+    n_terms: int,
+    n_strata: int = 1,
+    *,
+    design_by_row: bool,
+    weights_by_row: bool,
+    stratum_rows: int = 0,
+    fold_rows: int = 0,
 ) -> int:
     """Predicted peak bytes a continuous MSM fit adds for its quadrature arms.
 
-    The fit holds, at each of the ``K`` arms of both rules, the design ``(n, K, p)``, the
-    weights, the counterfactual predictions and their targeted copies, the scoring and the
-    fitting covariates of the weighted fluctuation and, with ``S`` baseline strata, their
-    block-stacked copies of ``S p`` columns each; fold-wise targeting
-    (``targeting_scheme="fold"``) copies the fitting covariate per fold.  Measured peak growth
-    on the X158-F2 memory probe (``p`` 2 to 6, ``S`` 1 to 5, n 2,000 and 4,000, in sample,
-    cross-fitted and fold-wise) was 0.60 to 0.85 of this prediction.
+    The fit holds two ``(n, K)`` arrays over the ``K`` arms of both rules: the initial node
+    predictions, per fold, and their targeted copy, formed once after the solve (X142 9z
+    Part B).  A design that varies by row adds its ``(n, K, p)`` array and weights that vary
+    by row their projection, clever and fine weights (:func:`msm_layout`); a row-constant
+    one is stored as its ``(K, p)`` or ``(K,)`` block.  Everything else (the clever and
+    scoring covariates, the density at the nodes, their stratified blocks, the fold-wise
+    pieces, the projection's and the influence curve's products) is formed a row tile at a
+    time, and a tile is sized so that its working set stays within
+    :data:`~cleverly.fluctuation.node_arms.TILE_BYTES`: one tile's worth is added, or the
+    whole grid's when it is smaller.  Under strata, each stratum's estimates read the working
+    model on its rows (:meth:`MSMSet.subset`), which copies the by-row arrays of one stratum
+    at a time, and fold-wise targeting (``targeting_scheme="fold"``) does the same for one
+    fold at a time.  The traced pilot of X142 9z measured these counts
+    (``rows/X142/9z-measurements``).
 
     Parameters
     ----------
@@ -1614,30 +1891,47 @@ def continuous_msm_memory(
     n_terms : int
         Working-model terms, ``p``.
     n_strata : int
-        Baseline strata, ``S`` (1 without strata).
-    fold : bool
-        Whether the fit targets fold by fold.
+        Baseline strata, ``S`` (1 without strata): a stratified covariate tile is ``S p``
+        wide.
+    design_by_row : bool
+        Whether the design varies by row.
+    weights_by_row : bool
+        Whether the weights vary by row.
+    stratum_rows : int
+        The largest stratum's rows (0 without strata).
+    fold_rows : int
+        The largest fold's rows under fold-wise targeting (0 otherwise).
 
     Returns
     -------
     int
         Bytes.
     """
-    per_cell = 13 + 4 * n_terms + 10 * max(n_strata - 1, 0) * n_terms + 4 * fold * n_terms
-    return int(n * n_arms * 8 * per_cell)
+    from .fluctuation.node_arms import TILE_ARRAYS, TILE_BYTES
+
+    cell = 8 * int(n) * int(n_arms)
+    by_row = int(n_terms) * bool(design_by_row) + 3 * bool(weights_by_row)
+    width = int(n_terms) * max(int(n_strata), 1)
+    tile = min(TILE_BYTES, cell * (width + TILE_ARRAYS))
+    # A subset's validation (MSMSet.__post_init__) also holds a one-byte finiteness mask of
+    # its by-row arrays beside them, so each subset value counts 9 bytes.
+    subsets = 9 * (int(stratum_rows) + int(fold_rows)) * int(n_arms) * by_row
+    return int(cell * (2 + by_row) + subsets + tile)
 
 
 def continuous_msm_term(
-    msm: MSM, data: CausalData, density_bins: int | None, *, fold: bool = False
+    msm: MSM, data: CausalData, density_bins: int | None, *, fold_rows: int = 0
 ) -> int:
     """One copy of a continuous MSM's quadrature arrays on ``data``, in bytes.
 
-    :func:`continuous_msm_memory` at the arms of both rules of :func:`msm_rule`.  The
-    point-treatment memory guard (:mod:`cleverly.estimators._memory`) adds it to the fit's
-    nuisance phase once per copy held at once: the fit keeps every cross-fitting draw's working
-    model, predictions and targeted copies until it reports, and each bootstrap replicate that
-    runs at once refits one draw beside them.  The folds of a draw predict disjoint rows, so
-    running them in parallel adds nothing.
+    :func:`continuous_msm_memory` at the arms of both rules of :func:`msm_rule`, in the
+    layout :func:`msm_layout` reads from the declaration.  The point-treatment memory guard
+    (:mod:`cleverly.estimators._memory`) adds it to the fit's nuisance phase once per copy
+    held at once: the fit keeps every cross-fitting draw's working model, predictions and
+    targeted copies until it reports, and each bootstrap replicate that runs at once refits
+    one draw beside them.  The folds of a draw predict disjoint rows, so running them in
+    parallel adds nothing; fold-wise targeting stitches its folds' pending values without a
+    copy, and reads the working model on one fold's rows at a time (``fold_rows``).
 
     Parameters
     ----------
@@ -1647,8 +1941,8 @@ def continuous_msm_term(
         The data of the fit.
     density_bins : int or None
         The fit's ``density_bins``.
-    fold : bool
-        Whether the fit targets fold by fold (``targeting_scheme="fold"``).
+    fold_rows : int
+        The largest fold's rows when the fit targets fold by fold, else 0.
 
     Returns
     -------
@@ -1657,8 +1951,22 @@ def continuous_msm_term(
     """
     rule = msm_rule(msm, data, density_bins)
     arms = int(rule.nodes.size + rule.fine_nodes.size)
-    strata = data.n_strata if data.has_strata else 1
-    return continuous_msm_memory(data.n, arms, len(msm.terms), strata, fold=fold)
+    strata, largest = 1, 0
+    if data.has_strata:
+        assert data.strata is not None
+        strata = int(data.n_strata)
+        largest = int(np.bincount(np.asarray(data.strata, dtype=np.int64)).max())
+    design_by_row, weights_by_row = msm_layout(msm)
+    return continuous_msm_memory(
+        data.n,
+        arms,
+        len(msm.terms),
+        strata,
+        design_by_row=design_by_row,
+        weights_by_row=weights_by_row,
+        stratum_rows=largest,
+        fold_rows=fold_rows,
+    )
 
 
 # ------------------------------------------------------------------- the projection
@@ -1798,8 +2106,60 @@ def solve_projection(
     h = np.asarray(model_weights, dtype=float)
     q = np.asarray(predictions, dtype=float)
     w = np.asarray(weights, dtype=float).reshape(-1)
-    mass = float(w.sum())
+    return solve_projection_tiles(
+        lambda: iter(((phi, h, q, w),)),
+        float(w.sum()),
+        int(phi.shape[2]),
+        link,
+        max_iter=max_iter,
+        tol=tol,
+    )
+
+
+#: ``(design, model weights, predictions, observation weights)`` of one row tile:
+#: ``(m, K, p)``, ``(m, K)``, ``(m, K)`` and ``(m,)``.  The design and the weights may be
+#: broadcast views of a row-constant block (:func:`msm_layout`).
+ProjectionTile = tuple[FloatArray, FloatArray, FloatArray, FloatArray]
+
+
+def solve_projection_tiles(
+    tiles: Callable[[], Iterator[ProjectionTile]],
+    mass: float,
+    n_terms: int,
+    link: str = "identity",
+    *,
+    max_iter: int = 100,
+    tol: float = 1e-12,
+) -> ProjectionFit:
+    """:func:`solve_projection` over row tiles, each sum accumulated a tile at a time.
+
+    ``tiles()`` starts a new pass over every row; the solve takes one pass per state it
+    evaluates.  With one tile holding every row each sum is the whole-array contraction,
+    value for value; with several, the sums are added tile by tile, so their last digits
+    can move (X142 9z Part B).
+
+    Parameters
+    ----------
+    tiles : callable
+        Returns an iterator of :data:`ProjectionTile` covering every row once.
+    mass : float
+        The sum of the observation weights over every row.
+    n_terms : int
+        ``p``.
+    link : str
+        The registered link, by name.
+    max_iter : int
+        The most Newton steps to take.
+    tol : float
+        The relative score at which the solve stops.
+
+    Returns
+    -------
+    ProjectionFit
+        As :func:`solve_projection` returns it.
+    """
     spec = link_for(str(link))
+    p = int(n_terms)
 
     if spec.is_identity:
         # These two einsums are deliberately **not** `optimize=True`, unlike every other
@@ -1809,15 +2169,20 @@ def solve_projection(
         # fraction of that.  `_projection_state` is where the contraction repeats (once per
         # Newton step and once per line-search trial), it is reached only under a
         # non-identity link, and it takes the speed-up.
-        weighted_design = phi * h[:, :, None]
-        gram = np.einsum("ijp,ijq,ij,i->pq", phi, phi, h, w) / mass
-        moment = np.einsum("ijp,ij,i->p", weighted_design, q, w) / mass
+        gram = np.zeros((p, p))
+        moment = np.zeros(p)
+        for phi, h, q, w in tiles():
+            weighted_design = phi * h[:, :, None]
+            gram = gram + np.einsum("ijp,ijq,ij,i->pq", phi, phi, h, w)
+            moment = moment + np.einsum("ijp,ij,i->p", weighted_design, q, w)
+        gram = gram / mass
+        moment = moment / mass
         beta = np.asarray(np.linalg.solve(gram, moment), dtype=float)
-        _, _, relative, _ = _projection_state(phi, h, q, w, mass, spec, beta)
+        _, _, relative, _ = _projection_state(tiles, mass, spec, beta, p)
         return ProjectionFit(beta, gram, converged=True, n_iter=0, score=relative)
 
-    beta = np.zeros(phi.shape[2])
-    u, jacobian, relative, loss = _projection_state(phi, h, q, w, mass, spec, beta)
+    beta = np.zeros(p)
+    u, jacobian, relative, loss = _projection_state(tiles, mass, spec, beta, p)
     n_iter = 0
     while n_iter < max_iter and relative > tol:
         step = _newton_step(jacobian, u)
@@ -1832,7 +2197,7 @@ def solve_projection(
         accepted = False
         while True:
             candidate = beta + length * step
-            trial = _projection_state(phi, h, q, w, mass, spec, candidate)
+            trial = _projection_state(tiles, mass, spec, candidate, p)
             if np.isfinite(trial[3]) and (
                 trial[3] <= loss - _ARMIJO * length * promised
                 or (trial[3] <= loss + rounding and trial[2] < relative)
@@ -1847,7 +2212,10 @@ def solve_projection(
         beta = candidate
         u, jacobian, relative, loss = trial
         n_iter += 1
-    gram = np.einsum("ijp,ijq,ij,i->pq", phi, phi, h, w, optimize=True) / mass
+    gram = np.zeros((p, p))
+    for phi, h, _, w in tiles():
+        gram = gram + np.einsum("ijp,ijq,ij,i->pq", phi, phi, h, w, optimize=True)
+    gram = gram / mass
     curvature = float(np.min(scipy.linalg.eigh(jacobian, gram, eigvals_only=True)))
     finite = bool(np.isfinite(curvature) and curvature >= _MIN_CURVATURE)
     return ProjectionFit(
@@ -1860,15 +2228,13 @@ def solve_projection(
 
 
 def _projection_state(
-    phi: FloatArray,
-    h: FloatArray,
-    q: FloatArray,
-    w: FloatArray,
+    tiles: Callable[[], Iterator[ProjectionTile]],
     mass: float,
     link: Link,
     beta: FloatArray,
+    n_terms: int,
 ) -> tuple[FloatArray, FloatArray, float, float]:
-    """``(U, M, relative score, loss)`` at one ``beta``.
+    """``(U, M, relative score, loss)`` at one ``beta``, summed over the row tiles.
 
     The score is divided by the largest magnitude it could have had at a unit residual --
     the same dimensionless form :func:`cleverly.fluctuation._score.relative_score` puts
@@ -1880,15 +2246,25 @@ def _projection_state(
     pairwise contraction through BLAS.  The four-operand Jacobian term pays that difference
     once per Newton step *and* once per line-search trial.
     """
-    eta = np.einsum("ijp,p->ij", phi, beta)
-    with np.errstate(over="ignore", invalid="ignore"):
-        m = np.asarray(link.inverse(eta), dtype=float)
-        slope = np.asarray(link.slope(m), dtype=float)
-        loss_terms = h * (np.asarray(link.cumulant(eta), dtype=float) - q * eta)
-    loss = float(np.einsum("ij,i->", loss_terms, w) / mass)
-    u = np.einsum("ijp,ij,i->p", phi, h * (q - m), w, optimize=True) / mass
-    jacobian = np.einsum("ijp,ijq,ij,i->pq", phi, phi, h * slope, w, optimize=True) / mass
-    scale = np.einsum("ijp,ij,i->p", np.abs(phi), h, w, optimize=True) / mass
+    p = int(n_terms)
+    loss_sum = 0.0
+    u = np.zeros(p)
+    jacobian = np.zeros((p, p))
+    scale = np.zeros(p)
+    for phi, h, q, w in tiles():
+        eta = np.einsum("ijp,p->ij", phi, beta)
+        with np.errstate(over="ignore", invalid="ignore"):
+            m = np.asarray(link.inverse(eta), dtype=float)
+            slope = np.asarray(link.slope(m), dtype=float)
+            loss_terms = h * (np.asarray(link.cumulant(eta), dtype=float) - q * eta)
+        loss_sum = loss_sum + np.einsum("ij,i->", loss_terms, w)
+        u = u + np.einsum("ijp,ij,i->p", phi, h * (q - m), w, optimize=True)
+        jacobian = jacobian + np.einsum("ijp,ijq,ij,i->pq", phi, phi, h * slope, w, optimize=True)
+        scale = scale + np.einsum("ijp,ij,i->p", np.abs(phi), h, w, optimize=True)
+    loss = float(loss_sum / mass)
+    u = u / mass
+    jacobian = jacobian / mass
+    scale = scale / mass
     with np.errstate(divide="ignore", invalid="ignore"):
         relative = np.where(scale > 0.0, np.abs(u) / scale, 0.0)
     return u, jacobian, float(np.max(relative)) if relative.size else 0.0, loss
@@ -1909,12 +2285,12 @@ def _newton_step(jacobian: FloatArray, u: FloatArray) -> FloatArray:
         return np.asarray(np.linalg.lstsq(jacobian, u, rcond=None)[0], dtype=float)
 
 
-def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
+def _arm_design(msm: MSM, label: Any, frame: Callable[[], Any], n: int) -> FloatArray:
     from .learners._keeping import inside_learner
 
     # A working model's own fits are part of its declaration: they keep nothing.
     with inside_learner():
-        returned = msm.design(label, frame)
+        returned = msm.design(label, frame())
     values = np.asarray(_as_array(returned), dtype=float)
     if values.ndim == 1:
         values = values.reshape(-1, 1)
@@ -1927,13 +2303,13 @@ def _arm_design(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
     return values
 
 
-def _arm_weights(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
+def _arm_weights(msm: MSM, label: Any, frame: Callable[[], Any], n: int) -> FloatArray:
     if msm.weights is None:
         return np.ones(n)
     from .learners._keeping import inside_learner
 
     with inside_learner():
-        returned = msm.weights(label, frame)
+        returned = msm.weights(label, frame())
     values = np.asarray(_as_array(returned), dtype=float).reshape(-1)
     if values.shape != (n,):
         raise DataError(
@@ -1941,6 +2317,30 @@ def _arm_weights(msm: MSM, label: Any, frame: Any, n: int) -> FloatArray:
             f"expected ({n},): one weight per unit"
         )
     return values
+
+
+def _check_values(design: FloatArray, weights: FloatArray) -> None:
+    """Refuse a non-finite design, or a weight that is not finite and non-negative."""
+    if not np.all(np.isfinite(design)):
+        raise DataError("the working model's design contains a non-finite value")
+    if not np.all(np.isfinite(weights)) or np.any(weights < 0.0):
+        raise DataError(
+            "the working model's weights must be finite and non-negative; h(a, V) is "
+            "a weight in a projection, not a signed contrast"
+        )
+
+
+def _check_declaration(msm: MSM, data: CausalData) -> None:
+    """The refusals :meth:`MSMSet.evaluate` and :meth:`MSMSet.precheck` both make first."""
+    refuse_msm_functions(msm)
+    for function in (msm.design, msm.weights):
+        if isinstance(function, _DataBoundArmFunction):
+            function.check_data(data)
+    _check_support(link_for(str(msm.link)), data)
+    if data.is_continuous_treatment and not msm.doses:
+        raise DataError(
+            "a continuous-treatment MSM needs a declared dose range; pass doses= to MSM.linear(...)"
+        )
 
 
 def _check_support(link: Link, data: CausalData) -> None:

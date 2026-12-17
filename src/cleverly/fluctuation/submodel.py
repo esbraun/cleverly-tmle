@@ -133,11 +133,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
+from .node_arms import is_lazy, stitch_lazy
 
 __all__ = [
     "SUBMODEL_BUILDERS",
@@ -178,6 +179,9 @@ def check_arms(observed: FloatArray, arms: Mapping[float, FloatArray], what: str
     dictionary entries, so an integer key would silently create a second arm that no
     lookup ever finds.
     """
+    if is_lazy(arms):
+        cast("Any", arms).check_shape(observed, what)
+        return
     if not arms:
         raise ValueError(f"a {what} needs at least one counterfactual arm")
     for level, values in arms.items():
@@ -326,6 +330,11 @@ class Submodel:
             raise ValueError(
                 f"the {self.group!r} submodel carries a fitting form, which map_arms would "
                 "drop; restrict rows with restrict()"
+            )
+        if is_lazy(self.arms):
+            raise TypeError(
+                f"the {self.group!r} submodel's node covariates are formed a row tile at a "
+                "time; map_arms would build every node's full covariate (X142 9z)"
             )
         return Submodel(
             fn(self.observed),
@@ -1677,6 +1686,15 @@ def restrict(submodel: Submodel, mask: BoolArray | IntArray) -> Submodel:
     """
     index = np.asarray(mask)
     fitting = submodel.fitting
+    if is_lazy(submodel.arms):
+        return replace(
+            submodel,
+            observed=submodel.observed[index],
+            arms=cast("Any", submodel.arms).restrict(index),
+            fitting=None
+            if fitting is None
+            else FittingForm(restrict(fitting.submodel, mask), fitting.scale[index]),
+        )
     if fitting is None:
         return submodel.map_arms(lambda values: values[index])
     return replace(
@@ -1706,7 +1724,12 @@ def stitch(pieces: Sequence[tuple[IntArray, Submodel]], n: int) -> Submodel:
     first = pieces[0][1]
     written = np.zeros(n, dtype=bool)
     observed = np.empty((n, first.dim))
-    arms = {level: np.empty((n, first.dim)) for level in first.arms}
+    lazy = is_lazy(first.arms)
+    arms: Any = (
+        stitch_lazy([(index, cast("Any", piece.arms)) for index, piece in pieces], n)
+        if lazy
+        else {level: np.empty((n, first.dim)) for level in first.arms}
+    )
     for index, piece in pieces:
         if (
             piece.group != first.group
@@ -1720,8 +1743,9 @@ def stitch(pieces: Sequence[tuple[IntArray, Submodel]], n: int) -> Submodel:
             )
         rows = np.asarray(index)
         observed[rows] = piece.observed
-        for level, values in piece.arms.items():
-            arms[level][rows] = values
+        if not lazy:
+            for level, values in piece.arms.items():
+                arms[level][rows] = values
         written[rows] = True
     if not bool(np.all(written)):
         raise ValueError(
@@ -1909,6 +1933,28 @@ def stratify(
                 [replace(piece, fitting=None) for piece in pieces], strata, probabilities, labels
             ),
             fitting=FittingForm(fitted, scale),
+        )
+    if is_lazy(pieces[0].arms):
+        # The continuous MSM's covariate reads no stratum quantity, so every stratum holds
+        # the same node covariates: each block is them times the stratum's multiplier,
+        # formed a row tile at a time.
+        first = pieces[0]
+        if any(piece.arms is not first.arms for piece in pieces):
+            raise ValueError("stratified node covariates must be one covariate for every stratum")
+        return Submodel(
+            np.hstack(
+                [
+                    piece.observed * multiplier[:, None]
+                    for piece, multiplier in zip(pieces, multipliers, strict=True)
+                ]
+            ),
+            cast("Any", first.arms).block(multipliers, first.dim * len(pieces)),
+            tuple(
+                f"{name} | {label}"
+                for piece, label in zip(pieces, labels, strict=True)
+                for name in piece.names
+            ),
+            first.group,
         )
     blocks = [
         Submodel(

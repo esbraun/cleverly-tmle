@@ -51,7 +51,7 @@ from .crossfit import Folds
 from .library import ratio_library
 from .screeners import learner_for_rows
 
-__all__ = ["classifier_ratio", "omits_policy_steps"]
+__all__ = ["classifier_fit_memory", "classifier_ratio", "omits_policy_steps"]
 
 #: The largest classifier probability read, so ``u / (1 - u)`` stays finite.
 _ODDS_GUARD = 1.0 - 1e-12
@@ -227,7 +227,7 @@ def classifier_ratio(
                 np.column_stack([part, column[:, retained]])
                 for part, column in zip(parts, columns, strict=True)
             ]
-        design = np.vstack([np.column_stack([part, h[keep]]) for part in parts])
+        design = _stacked_design(parts, h, keep)
         target = np.concatenate([np.full(keep.size, label) for label, _, _ in stacked])
         weight = np.concatenate([w[keep] * share for _, share, _ in stacked])
         unit = np.concatenate([units[keep] for _ in stacked])
@@ -275,6 +275,30 @@ def classifier_ratio(
         for target, column in zip(results, parts, strict=True):
             target[test] = column
     return results
+
+
+_STACK_ELEMENTS = 1 << 22
+"""Most entries of the history one stacking block copies (32 MB of float64)."""
+
+
+def _stacked_design(parts: Sequence[FloatArray], h: FloatArray, keep: IntArray) -> FloatArray:
+    """``np.vstack([np.column_stack([part, h[keep]]) for part in parts])``, built in place.
+
+    The stacked design is the classifier's training matrix and most of a ratio fit's memory;
+    stacking whole blocks held it twice.  The history rows are copied a block of rows at a
+    time, so the only temporary is one block.
+    """
+    k = keep.size
+    t = parts[0].shape[1] if parts else 0
+    design = np.empty((k * len(parts), t + h.shape[1]), dtype=np.result_type(*parts, h))
+    step = max(1, _STACK_ELEMENTS // max(1, h.shape[1]))
+    for i, part in enumerate(parts):
+        top = i * k
+        design[top : top + k, :t] = part
+        for start in range(0, k, step):
+            stop = min(start + step, k)
+            design[top + start : top + stop, t:] = h[keep[start:stop]]
+    return design
 
 
 class _Fitted:
@@ -370,6 +394,82 @@ def plan_classifier_ratio(
         unit = np.concatenate([units[keep], units[keep]]) if routed else None
         out.add(count_learner(learner, target, groups=unit, seed_fixed=seed_fixed))
     return out
+
+
+def classifier_fit_memory(
+    learner: Learner,
+    n: int,
+    n_covariates: int,
+    draws: Sequence[Folds],
+    steps: Sequence[int],
+    *,
+    atoms: int = 0,
+    fit_mask: Any = None,
+) -> tuple[int, int]:
+    """What the classifier route's ratio fits hold, for the point memory guard (X142 part 3).
+
+    :meth:`~cleverly.interventions.PolicySet.evaluate_by_classifier` fits one
+    :func:`classifier_ratio` per branch, one after another, and each fold of each stacks
+    the observed block and that branch's block.  With ``r`` training units after
+    ``fit_mask``, ``t = 1 + atoms`` dose columns and ``S`` step columns, one fit holds:
+
+    - the stacked design, ``2 r (t + S + p)`` doubles, counting every step column, which
+      bounds the ones a fold retains;
+    - its target, weight and unit vectors, ``3 x 2 r``;
+    - the history gather of :func:`_stacked_design`, one block of at most
+      ``_STACK_ELEMENTS`` entries;
+    - the dose and step blocks ``fit_on`` builds and keeps referenced through the fit,
+      ``2 r (t + S)``, and the transient of :func:`_retained_steps`, as many again.
+
+    Reads no data and fits nothing.
+
+    Parameters
+    ----------
+    learner : Learner
+        The resolved classifier.  One that sets ``policy_steps = "omit"`` stacks no steps.
+    n : int
+        Units.
+    n_covariates : int
+        The history's columns ``p``.
+    draws : sequence of Folds
+        Every outer draw's split.
+    steps : sequence of int
+        The step columns of each branch (:func:`~cleverly.interventions.policy.
+        classifier_step_counts`), one entry per classifier fit.
+    atoms : int
+        The declared atoms of the dose.
+    fit_mask : ndarray or None
+        The units the classifier may train on.
+
+    Returns
+    -------
+    tuple of int
+        ``(mechanism, kept)`` in bytes: the largest single fit over every draw, fold and
+        branch, and the ``n x count x count`` ratios one draw's policy set keeps.
+    """
+    atom_columns = (tuple(range(1, 1 + int(atoms))),) if atoms else ()
+    learner = ratio_library(learner, (0,), atom_columns)
+    omitted = omits_policy_steps(learner)
+    t = 1 + int(atoms)
+    p = int(n_covariates)
+    mask = np.ones(n, dtype=bool) if fit_mask is None else np.asarray(fit_mask, dtype=bool)
+    mechanism = 0
+    for folds in draws:
+        splits = [np.arange(n, dtype=np.int64)] if folds.is_single else [t_ for t_, _ in folds]
+        for rows in splits:
+            r = int(np.count_nonzero(mask[rows]))
+            stacked = 2 * r
+            for s in steps:
+                columns = t + (0 if omitted else int(s))
+                fit = 8 * (
+                    stacked * (columns + p)
+                    + 3 * stacked
+                    + min(r * p, _STACK_ELEMENTS)
+                    + 2 * stacked * columns
+                )
+                mechanism = max(mechanism, fit)
+    count = len(steps)
+    return mechanism, 8 * n * count * count
 
 
 def _with_atoms(block: FloatArray, atoms: tuple[float, ...]) -> FloatArray:

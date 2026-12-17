@@ -234,9 +234,18 @@ exceeds 0.05, and warns with `DataWarning`. A tree-based $\bar Q$ puts its own j
 slowly.
 
 The fit refuses before any learner runs when $D$ leaves the observed dose range, since the binned
-density is zero outside it, and when the quadrature stage is predicted to need more than 4 GiB
-(`max_memory_bytes=` sets another budget; the
-[refusal table](scope-and-refusals.md) gives the count). It refuses after the
+density is zero outside it, and, once the folds are drawn, when either of its two memory
+phases is predicted to need more than the memory available (or `max_memory_bytes=`, when you
+set it): the density's fit, whose binned hazard table is the largest array at many rows, and the
+node pass that follows it (the [refusal table](scope-and-refusals.md#doseresponsetmle-refusals)
+gives both counts).
+
+The density's count carries the point guard's margin of 1.35, which covers the
+learner's copies of the table's records. The counts are of the arrays the fit holds: a learner's
+own working memory is not counted, so a fit that passes can still run out of memory. Where the
+platform reports no free memory, only a budget you set is checked.
+
+The fit refuses after the
 nuisance fit, naming the pair, when the fitted density is zero where a weight is nonzero, and when
 a pair's fluctuation does not solve its score. Both raise `DataError`. Declare
 $D$ with a margin inside the expected dose range, and choose it without reading the sample: an

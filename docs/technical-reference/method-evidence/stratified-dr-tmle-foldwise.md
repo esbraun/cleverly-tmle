@@ -203,7 +203,7 @@ from the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| the smallest stratum's treated-mean SE is low | the mean SE for `ey[1][V=2]` falls about 9% below the empirical SD despite passing the coverage check. Support row `D13` keeps the default stratified fit's Wald intervals experimental pending reassessment |
+| the smallest stratum's treated-mean SE is low | the mean SE for `ey[1][V=2]` falls about 9% below the empirical SD (SE ratio 0.9106, 99% interval 0.8862 to 0.9373). The shipped logit interval still covers 0.93975, and the normal-reference interval on the same estimates covers 0.92775. Support row `D13` supports the default stratified fit's Wald intervals and states this reading as a limit |
 | the `treatment_correct` bias is a finite-sample term | the marginal ATE carries 0.40 SD of bias at n = 2,000 and 0.20 SD at 8,000; it contracts faster than n^-1/2, consistent with second order, but is not negligible at these sizes |
 | one stratified binary law with GLM nuisance learners | other stratum counts, outcome types, covariate laws and flexible learners have no witness here |
 | complete, unweighted, independent data at ten folds | the study measures no missing data, weights, clusters, fold repeats or bands |

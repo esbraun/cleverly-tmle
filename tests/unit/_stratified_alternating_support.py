@@ -23,6 +23,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators import DRTMLE, TMLE
+from cleverly.fluctuation.node_arms import is_lazy
 from cleverly.fluctuation.submodel import Submodel
 from cleverly.interventions import Incremental, Shift, Static
 from cleverly.msm import MSM
@@ -95,9 +96,16 @@ def marginal_blocks(pieces: Any, strata: Any, probabilities: Any, labels: Any) -
     def widen(values: np.ndarray) -> np.ndarray:
         return np.hstack([values, np.zeros((values.shape[0], values.shape[1] * (k - 1)))])
 
+    arms: Any
+    if is_lazy(first.arms):
+        # A continuous MSM's node covariates: the same widening as a pending block.
+        n = first.n
+        arms = first.arms.block([np.ones(n)] + [np.zeros(n)] * (k - 1), first.dim * k)
+    else:
+        arms = {arm: widen(values) for arm, values in first.arms.items()}
     return Submodel(
         widen(first.observed),
-        {arm: widen(values) for arm, values in first.arms.items()},
+        arms,
         tuple(f"{name} | {label}" for label in labels for name in first.names),
         first.group,
     )

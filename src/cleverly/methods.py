@@ -1190,7 +1190,8 @@ class Runtime:
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
         drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
         :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
-        continuous-dose MSM run before any learner. ``None``
+        continuous-dose MSM, and the smoothed dose-response curve
+        (:class:`~cleverly.estimators.DoseResponseTMLE`), run before any learner. ``None``
         reads the memory available when the fit starts. The budget sets how a fit runs, never
         what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
         :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.TMLE`. Every
@@ -1551,10 +1552,12 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
-        "SurvivalDRTMLE and SurvivalCTMLE fits, of the continuous-time TMLE and of the TMLE "
-        "point-treatment fit of a binary or categorical treatment or of a continuous-dose MSM. "
+        "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of the continuous-time TMLE, "
+        "of the TMLE point-treatment fit of a binary or categorical treatment or of a "
+        "continuous-dose MSM, and of the smoothed dose-response curve. "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
-        "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
+        "max_memory_bytes= keyword of targeting_curve() is a separate budget for the "
+        "targeting curve.",
         alternative="Remove it.",
     )
 
@@ -2750,6 +2753,7 @@ ATMLE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("runtime", "threads_per_fit"),
         ("runtime", "run_id"),
         ("runtime", "keep_learners"),
+        ("runtime", "max_memory_bytes"),
     }
 )
 
@@ -2991,6 +2995,7 @@ class AdaptiveTMLEMethod(TMLEMethod):
             "random_state": self.runtime.random_state,
             "threads_per_fit": self.runtime.threads_per_fit,
             "keep_learners": self.runtime.keep_learners,
+            "max_memory_bytes": self.runtime.max_memory_bytes,
         }
 
 
@@ -3016,6 +3021,7 @@ DOSE_RESPONSE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("runtime", "run_id"),
         ("runtime", "n_jobs"),
         ("runtime", "keep_learners"),
+        ("runtime", "max_memory_bytes"),
     }
 )
 
@@ -3036,9 +3042,6 @@ DOSE_RESPONSE_GAP_FIELDS: Mapping[tuple[str, str], str] = MappingProxyType(
         ),
         ("inference", "bootstrap_interval"): (
             "the curve reports influence-curve intervals and a multiplier band, and no bootstrap"
-        ),
-        ("runtime", "max_memory_bytes"): (
-            "the curve checks its quadrature nodes against its own fixed memory budget"
         ),
         ("models", "screen_treatment"): (
             "the dose density reads every adjustment column, or the declared "
@@ -3163,6 +3166,7 @@ def dose_response_estimator_kwargs(method: Any) -> dict[str, Any]:
         "run_id": method.runtime.run_id,
         "n_jobs": method.runtime.n_jobs,
         "threads_per_fit": method.runtime.threads_per_fit,
+        "max_memory_bytes": method.runtime.max_memory_bytes,
         **({"keep_learners": True} if method.runtime.keep_learners else {}),
     }
 

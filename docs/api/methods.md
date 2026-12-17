@@ -12,6 +12,7 @@ runtime behavior. Pass the configured object to `IdentifiedEffect.estimate()`.
    cleverly.EPMethod
    cleverly.AdaptiveIPTWMethod
    cleverly.AdaptiveTMLEMethod
+   cleverly.WorkingBasis
    cleverly.CollaborativeTMLEMethod
    cleverly.DRTMLEMethod
    cleverly.SDRMethod

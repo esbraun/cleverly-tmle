@@ -398,7 +398,7 @@ class TestDefaultStratifiedDRTMLE:
         )
 
     def test_a_default_cross_fitted_stratified_fit_reads_d13(self) -> None:
-        """Its Wald intervals are experimental (the small-stratum SE shortfall), its points not."""
+        """Its points and Wald intervals are supported; the row states the small-stratum SE."""
         from cleverly._support import support_for
 
         data = frame(600, strata=True, seed=1)
@@ -409,13 +409,13 @@ class TestDefaultStratifiedDRTMLE:
         )
         supports = {estimate.support for estimate in result.estimates.values()}
         assert {support.row for support in supports} == {"D13"}
-        assert {support.label for support in supports} == {"experimental"}
-        assert all("SE ratio of 0.9106" in support.reason for support in supports)
+        assert {support.label for support in supports} == {"supported"}
         estimator, prepared, estimands = _build(self.estimator(), data, ("ey", "ate"))
         classification = classify(estimator, prepared, estimands)
         point = support_for(classification, "influence_curve", kind="point")
         wald = support_for(classification, "influence_curve", kind="wald")
-        assert (point.label, wald.label) == ("supported", "experimental")
+        assert (point.label, wald.label) == ("supported", "supported")
+        assert any("SE ratio 0.9106" in limit for limit in wald.limits)
 
     def test_d13_is_keyed_on_the_stratified_foldwise_study_fit(self) -> None:
         from tests.studies.support_cases import case_key
@@ -893,7 +893,9 @@ class TestTheoryAndOptions:
     def test_every_longitudinal_row_keys_the_x76_options_at_the_defaults(self) -> None:
         for row in LONGITUDINAL_ROWS:
             if row.key.engine == ("snmm",):
-                continue  # A structural key holds no fitting option (structural_key).
+                # A structural key holds none of these options; a repeated one holds the
+                # options of its splits instead (structural_key).
+                continue
             if row.key.engine == ("blip_tmle",):
                 # A blip key holds ``markov_order`` alone of these options (blip_key):
                 # BlipProjection exposes no trim, stopping, step bound or iterate.

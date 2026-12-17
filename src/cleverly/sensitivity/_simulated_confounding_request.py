@@ -877,6 +877,7 @@ def _validate_continuous_policy_state(
     estimator: Any,
 ) -> None:
     """Require one coherent modified-policy request across every stored layer."""
+    from ..interventions.base import _covariate_frame
     from ..interventions.policy import (
         POLICY_TYPES,
         RiskRatioTilt,
@@ -965,11 +966,7 @@ def _validate_continuous_policy_state(
         expected_moved = np.any(expected_shifted != setup.natural[:, None, :], axis=2)
     else:
         observed_dose = np.asarray(data.treatment, dtype=float)
-        frame = lazy_frame(
-            lambda: data.frame_like(
-                {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-            )
-        )
+        frame = lazy_frame(lambda: _covariate_frame(data))
         expected_shifted = np.column_stack(
             [
                 branch.assign(observed_dose, frame)

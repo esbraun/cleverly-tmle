@@ -843,10 +843,22 @@ def test_refusals_raise_before_any_learner_fits(
 def test_the_memory_preflight_refuses_before_any_learner_fits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import cleverly.estimators.dose_response as module
+    """With no budget the fit reads the memory available, after the folds and before a learner."""
+    import cleverly.utils.memory as memory
 
-    monkeypatch.setattr(module, "NODE_MEMORY_BUDGET", 1024)
-    with pytest.raises(DataError, match=r"GiB of the default budget.*max_memory_bytes="):
+    monkeypatch.setattr(memory, "available_memory", lambda: 1)
+    with pytest.raises(DataError, match=r"GiB of the memory available now.*max_memory_bytes="):
+        _refusing().fit(_sample(400, 4), outcome="Y", treatment="A", covariates=["W"])
+
+
+def test_no_reported_memory_checks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where the platform reports no memory, the preflight passes and the first learner fits."""
+    import cleverly.learners.density as density
+    import cleverly.utils.memory as memory
+
+    monkeypatch.setattr(memory, "available_memory", lambda: None)
+    monkeypatch.setattr(density, "available_memory", lambda: None)
+    with pytest.raises(AssertionError, match="a learner was fitted"):
         _refusing().fit(_sample(400, 4), outcome="Y", treatment="A", covariates=["W"])
 
 
@@ -862,91 +874,81 @@ def test_an_explicit_memory_budget_reads_the_tiled_prediction() -> None:
             DoseResponseTMLE(FIT_CURVE, max_memory_bytes=wrong)  # type: ignore[arg-type]
 
 
-def test_the_default_memory_rule_refuses_nothing_the_old_count_accepted() -> None:
-    """X106 D3 keeps every request the 4 GiB preflight accepted (plan 2.1 R2).
-
-    The default refuses only when both counts exceed the budget.  Swept over sizes, rules,
-    covariate widths, pairs, strata and jobs, nothing with the old count inside 4 GiB is
-    refused, and where the old count passes 1 GiB the tiled count is below it.
-    """
-    from cleverly.estimators.dose_response import NODE_MEMORY_BUDGET, node_memory
-
-    for n in (500, 4_000, 30_000, 100_000, 300_000, 1_000_000):
-        for nodes in (30, 120, 480, 1_500, 3_408, 8_400):
-            for p in (1, 4, 20):
-                for cells in (1, 3, 40, 200, 256 * 3):
-                    for jobs in (1, 4):
-                        old = nodes * n * 8 * (p + 3) * (1 if jobs == 1 else 1 + jobs)
-                        new = node_memory(
-                            n=n,
-                            n_nodes=nodes,
-                            rule_nodes=2 * nodes // 3,
-                            width=p + 1,
-                            cells=cells,
-                            n_jobs=jobs,
-                            n_folds=5,
-                        )
-                        refused = min(new, old) > NODE_MEMORY_BUDGET
-                        assert not (refused and old <= NODE_MEMORY_BUDGET)
-                        if cells <= 3 and old > 2**30:
-                            assert new < old, (n, nodes, p, cells, jobs)
-
-
-def _preflight(monkeypatch: pytest.MonkeyPatch, *, new: int, old: int, budget: int | None) -> None:
-    """Run the fit's preflight with the tiled count ``new`` and today's count ``old`` set."""
-    from types import SimpleNamespace
-
+def _phases(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    nodes: int,
+    table: int,
+    reading: int = 0,
+    kept: int = 0,
+    budget: int | None,
+    available: int | None = 10**15,
+    n_jobs: int = 1,
+) -> None:
+    """Fit through the preflight with its counts set; the learner refuses after it."""
     import cleverly.estimators.dose_response as module
+    import cleverly.utils.memory as memory
 
-    # Today's count is n_nodes * n * 8 * (p + 3) at one job: one row and five covariates
-    # make it 64 bytes a node.
-    assert old % 64 == 0
-    monkeypatch.setattr(module, "node_memory", lambda **_: new)
-    engine = SimpleNamespace(
-        curve=SimpleNamespace(pairs=[(1.0, 1.0)]),
-        n_jobs=1,
-        n_folds=5,
-        cross_fit=True,
-        max_memory_bytes=budget,
+    monkeypatch.setattr(module, "node_memory", lambda **_: nodes)
+    monkeypatch.setattr(module, "density_fit_memory", lambda *_, **__: (table, reading, kept))
+    monkeypatch.setattr(memory, "available_memory", lambda: available)
+    _refusing(max_memory_bytes=budget, n_jobs=n_jobs).fit(
+        _sample(400, 4), outcome="Y", treatment="A", covariates=["W"]
     )
-    data = SimpleNamespace(strata=None, n=1, covariates=np.zeros((1, 5)))
-    DoseResponseTMLE._preflight_memory(engine, data, old // 64, 1)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
-    ("new", "old", "refused"),
+    ("counts", "named"),
     [
-        (6_400, 6_400, False),  # both at the budget
-        (6_401, 6_464, True),  # both a byte (a node) above
-        (6_401, 6_400, False),  # only the tiled count above
-        (6_400, 6_464, False),  # only today's count above
-        (10**9, 6_400, False),
-        (6_400, 64 * 10**7, False),
+        # Each phase at the budget passes (the learner then refuses); a byte above refuses.
+        # The density phase is margined, ceil(1.35 x 7_407) = 10_000 (X142 9z D2); the node
+        # phase is not.
+        ({"nodes": 6_000, "table": 7_407}, None),
+        ({"nodes": 4_000, "table": 1_000, "kept": 3_000}, None),
+        ({"nodes": 1_000, "table": 7_408}, "treatment density"),
+        ({"nodes": 7_001, "table": 1_000, "kept": 3_000}, "quadrature nodes"),
+        # The reading runs beside the density and a second copy of it.
+        ({"nodes": 0, "table": 0, "reading": 1_407, "kept": 3_000}, None),
+        ({"nodes": 0, "table": 0, "reading": 1_408, "kept": 3_000}, "treatment density"),
+        # The two phases run one after the other: their sum may pass the budget.
+        ({"nodes": 9_000, "table": 7_000}, None),
     ],
 )
-def test_the_default_rule_refuses_only_when_both_counts_exceed_the_budget(
-    monkeypatch: pytest.MonkeyPatch, new: int, old: int, refused: bool
+def test_the_preflight_composes_the_density_and_the_node_phases(
+    monkeypatch: pytest.MonkeyPatch, counts: dict[str, int], named: str | None
 ) -> None:
-    import cleverly.estimators.dose_response as module
+    for budget, available in ((10_000, 10**15), (None, 10_000)):
+        if named is None:
+            with pytest.raises(AssertionError, match="a learner was fitted"):
+                _phases(monkeypatch, budget=budget, available=available, **counts)
+        else:
+            source = "max_memory_bytes sets" if budget else "memory available now"
+            with pytest.raises(DataError, match=f"{named}.*{source}"):
+                _phases(monkeypatch, budget=budget, available=available, **counts)
 
-    monkeypatch.setattr(module, "NODE_MEMORY_BUDGET", 6_400)
-    if refused:
-        with pytest.raises(DataError, match="of the default budget"):
-            _preflight(monkeypatch, new=new, old=old, budget=None)
-    else:
-        _preflight(monkeypatch, new=new, old=old, budget=None)
+
+def test_parallel_folds_hold_their_tables_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Five folds on two workers fit two tables at once (margined: 1.35 x 2 x 3_703 is
+    under 10_000, 1.35 x 2 x 3_704 above)."""
+    with pytest.raises(AssertionError, match="a learner was fitted"):
+        _phases(monkeypatch, nodes=0, table=3_703, budget=10_000, n_jobs=2)
+    with pytest.raises(DataError, match="treatment density"):
+        _phases(monkeypatch, nodes=0, table=3_704, budget=10_000, n_jobs=2)
 
 
-@pytest.mark.parametrize(("new", "refused"), [(5_000, False), (5_001, True)])
-def test_an_explicit_budget_reads_only_the_tiled_count(
-    monkeypatch: pytest.MonkeyPatch, new: int, refused: bool
-) -> None:
-    """Today's count is far above the budget and has no say; the tiled count alone decides."""
-    if refused:
-        with pytest.raises(DataError, match="budget max_memory_bytes sets"):
-            _preflight(monkeypatch, new=new, old=64 * 10**6, budget=5_000)
-    else:
-        _preflight(monkeypatch, new=new, old=64 * 10**6, budget=5_000)
+def test_a_table_above_the_budget_but_under_the_machine_is_refused() -> None:
+    """The declared budget bounds the density's table too, not only the nodes (X136's note)."""
+    from cleverly.learners.crossfit import Folds
+    from cleverly.learners.density import density_fit_memory
+
+    frame = _sample(2_000, 4)
+    table, _, _ = density_fit_memory(
+        LogisticRegression(), frame["A"].to_numpy(float), [Folds.single(2_000)], 1, n_bins=20
+    )
+    with pytest.raises(DataError, match=r"treatment density's fit needs.*max_memory_bytes sets"):
+        _refusing(max_memory_bytes=table - 1, density_bins=20, cross_fit=False).fit(
+            frame, outcome="Y", treatment="A", covariates=["W"]
+        )
 
 
 def test_the_node_memory_count_holds_every_node_prediction() -> None:

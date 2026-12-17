@@ -544,8 +544,15 @@ def _t_rows() -> tuple[SupportRow, ...]:
             ["canonical-stratified-tmle"],
             families=("P1", "P3", "P4"),
             qualifiers=["strata"],
+            kinds=_WALD | {"band"},
             cells=["stratified_binary"],
-            limits=["The default band remains experimental pending reassessment."],
+            limits=[
+                "The default band over the 24 parameters covers 0.9350 jointly (99% interval "
+                "0.9209 to 0.9473) at n = 2,000 (canonical-stratified-tmle, strata), inside "
+                "[0.92, 0.98] but below 0.95; on the same configuration over 5,600 draws it "
+                "covers 0.9470 at n = 2,000 and 0.9491 at n = 8,000 (band-t-reference, "
+                "normal-reference controls). band_reference='t' covers 0.9555 and 0.9516.",
+            ],
         )
     )
     rows.append(
@@ -2305,8 +2312,11 @@ def _d_rows() -> tuple[SupportRow, ...]:
                 "double_robustness/v2_ate__stratified",
             ],
             limits=[
-                "The smallest-stratum treated mean ey[1][V=2] passes the coverage gate "
-                "(0.93975), but its mean SE is about 9% below the empirical SD.",
+                "The smallest-stratum treated mean ey[1][V=2] (about 400 rows) covers 0.93975 "
+                "(99% interval 0.9294 to 0.9490) under the shipped logit interval, but its "
+                "standard error is low: SE ratio 0.9106 (99% interval 0.8862 to 0.9373), and "
+                "the normal-reference logit interval on the same estimates covers 0.92775 "
+                "(stratified-drtmle-foldwise).",
                 "The treatment_correct bias is a finite-sample limit: the marginal ATE reads "
                 "0.40, 0.27 and 0.20 SD at n = 2,000, 4,000 and 8,000, and the marginal and v1 "
                 "biases contract faster than n^-1/2, consistent with second order "
@@ -2847,11 +2857,6 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
     # study (2026-10-16). To flip it to a stated limit, move each sentence to MEASURED_LIMITS
     # under the same row id, and change the four dispositions of ``mtp-pricing`` in
     # ``tests/studies/evidence/support_dispositions.py`` (see ``_X40_PRICE_DOWN`` there).
-    ("D13", "wald"): (
-        "Row D13 passes the coverage gate, but the smallest-stratum treated mean has an "
-        "SE ratio of 0.9106 (99% interval 0.8862 to 0.9373). Wald intervals remain "
-        "experimental pending reassessment."
-    ),
     ("G39.ltmle.tau5", "wald"): (
         "Row G39.ltmle.tau5 is red for the price_down contrast at five nodes and n = 5,000: "
         "coverage 0.9200 and SE ratio 0.9310 (mtp-pricing-calibration). "
@@ -2877,13 +2882,6 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
         "Row T30 is red for the default band of its configuration at z = 0: joint coverage "
         "0.9119 to 0.9397 (default-simultaneous-bands, cde_z0; band-finite-sample). A plain band "
         "with band_reference='t' is supported on this row (band-t-reference)."
-    ),
-    # The regenerated band passes. The X151 handoff keeps the old licence until review.
-    ("T13", "band"): (
-        "Row T13's default band remains experimental pending reassessment. Its registered "
-        "joint coverage is 0.9350 (99% interval 0.9209 to 0.9473), within the declared band "
-        "but below 0.95. A plain band with band_reference='t' is supported on this row "
-        "(band-t-reference)."
     ),
 }
 
@@ -3053,8 +3051,7 @@ DEFAULT_BAND_DRAWS: Final[int] = 10_000
 #: decision record).  A red cell that measures a row's default band without licensing it still
 #: binds the row as a band shortfall (:data:`SHORTFALLS`), which a listed ``t`` band does not
 #: read: ``G08.in_sample`` and ``T30`` carry the ``categorical_ltmle`` and ``cde_z0`` readings
-#: of default-simultaneous-bands. The regenerated T13 cell passes and awaits review.
-#: ``T30`` and ``T13`` license the ``t`` band alone
+#: of default-simultaneous-bands. ``T30`` licenses the ``t`` band alone
 #: (:data:`T_BAND_CELLS`).  Any other multiplier or scale reads experimental with
 #: :data:`~cleverly._support.UNMEASURED_BAND_OPTION`.
 BAND_OPTION_DRAWS: Final[Mapping[str, int]] = {
@@ -9041,6 +9038,9 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: study covers the target at every value. A row names a learner class only where it sets
 #: ``learners``. ``g_bounds`` is not here: a fixed bound narrower than the one a row's studies
 #: ran, and than ``"auto"``, makes the fit experimental through the truncation condition.
+#: ``n_folds`` stays out of every key, but a repeated structural key holds the realized fold
+#: count of its splits as ``outer_folds`` (``structural_key``, X165-F10b): the few-fold defect
+#: of a structural fit was measured, so its repeated rows cover the fold count they measured.
 OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "outcome_learner": "src/cleverly/estimators/tmle.py",
     "treatment_learner": "src/cleverly/estimators/tmle.py",
@@ -9310,6 +9310,9 @@ BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     # stratified_tmle_properties._calibration with crossfit=True: the default cross-fitted fit
     # with baseline strata, ("ey", "ate"), under the row's key (stacked, strata).
     "T14": (_band("tmle3_stratified", "crossfit_strata"),),
+    # stratified_tmle_properties._calibration with crossfit=False: the default in-sample fit
+    # with baseline strata over the 24 parameters, under the row's key (in-sample, strata).
+    "T13": (_band("tmle3_stratified", "strata"),),
 }
 
 _DEFAULT_BANDS_REASON = (
@@ -9350,7 +9353,7 @@ UNMAPPED_BAND_CELLS: Final[Mapping[str, str]] = {
     # Rows that cite default-simultaneous-bands for a red reading of their own default band.
     _band("default_bands", "cde_z0"): (
         "It measures the default band of the configuration of row T30, which licenses the t band "
-        "alone. The cell passed after regeneration. Its band shortfall remains under review."
+        "alone, and it is red; the row carries the reading as a band shortfall."
     ),
     _band("default_bands", "categorical_ltmle"): (
         "It measures the default band of the configuration of row G08.in_sample and it is red; "
@@ -9360,10 +9363,5 @@ UNMAPPED_BAND_CELLS: Final[Mapping[str, str]] = {
     _t_band("band_t_reference_held_out", "strata_n1000"): (
         "Held out and declared at risk: it tests the rule out of sample on the strata law at "
         "n = 1,000 and licenses no row."
-    ),
-    # canonical-stratified-tmle is cited by T14's band since its crossfit_strata cell licenses it.
-    _band("tmle3_stratified", "strata"): (
-        "It measures the default band of the configuration of row T13, which licenses the t band "
-        "alone. The cell passed after regeneration. Its band shortfall remains under review."
     ),
 }
