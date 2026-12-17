@@ -649,3 +649,73 @@ def test_a_worker_s_designs_share_one_covariate_array() -> None:
     for dumps in (pickle.dumps, cloudpickle.dumps):
         loaded = pickle.loads(dumps(designs))
         assert len({id(design.covariates) for design in loaded.values()}) == 1
+
+
+class _LastSlotWriter(LinearRegression):
+    """Writes one sampled row of the last slot through a pointer, past the read-only flag."""
+
+    rows_per_slot = 0
+
+    def predict(self, X: Any) -> Any:  # type: ignore[override]
+        import ctypes
+
+        out = super().predict(np.array(X))
+        h = type(self).rows_per_slot
+        last = (X.shape[0] // h - 1) * h
+        raw = np.ctypeslib.as_array(
+            ctypes.cast(X.ctypes.data, ctypes.POINTER(ctypes.c_double)), shape=(X.size,)
+        )
+        # Row ``last`` (a multiple of the 64-row sample step from its slot's start), every
+        # covariate column.
+        raw[last * X.shape[1] + 1 : (last + 1) * X.shape[1]] += 1.0
+        return out
+
+
+def test_the_byte_check_reads_every_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write to one row of the last slot, not the first, is still found."""
+    designs = _designs(1_200, 3, 30)
+    x = designs["observed"].rows(None)
+    y = x[:, 0] + np.random.default_rng(0).normal(size=x.shape[0])
+    model = _LastSlotWriter().fit(x, y)
+    width = x.shape[1]
+    chunk_rows = 1_000
+    monkeypatch.setattr(nuisance_module, "_STACKED_BYTES", chunk_rows * width * 8)
+    size = 1_200
+    blocks = -(-8 * size // chunk_rows)
+    _LastSlotWriter.rows_per_slot = -(-size // blocks)
+    assert chunk_rows // _LastSlotWriter.rows_per_slot < 31  # several batches per block
+    stacked = _stacked_predictions(lambda m, z: m.predict(z), model, designs, None, size, {})
+    for name, design in designs.items():
+        alone = LinearRegression.predict(model, np.ascontiguousarray(_design_rows(design, None)))
+        _close(stacked[name], alone)
+
+
+def test_memory_error_is_raised_and_not_retried() -> None:
+    class _OutOfMemory(LinearRegression):
+        calls = 0
+
+        def predict(self, X: Any) -> Any:  # type: ignore[override]
+            type(self).calls += 1
+            raise MemoryError("no room")
+
+    designs = _designs(100, 2, 3)
+    x = designs["observed"].rows(None)
+    model = _OutOfMemory().fit(x, x[:, 0])
+    with pytest.raises(MemoryError):
+        _stacked_predictions(lambda m, z: m.predict(z), model, designs, None, 100, {"node0": 0})
+    assert _OutOfMemory.calls == 1
+
+
+def test_a_failed_retry_keeps_the_first_error() -> None:
+    class _Broken(LinearRegression):
+        def predict(self, X: Any) -> Any:  # type: ignore[override]
+            if not X.flags.writeable:
+                raise ValueError("read-only failure")
+            raise RuntimeError("writable failure")
+
+    designs = _designs(100, 2, 3)
+    x = designs["observed"].rows(None)
+    model = _Broken().fit(x, x[:, 0])
+    with pytest.raises(RuntimeError, match="writable failure") as raised:
+        _stacked_predictions(lambda m, z: m.predict(z), model, designs, None, 100, {"node0": 0})
+    assert isinstance(raised.value.__cause__, ValueError)

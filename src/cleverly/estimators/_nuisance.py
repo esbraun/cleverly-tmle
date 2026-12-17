@@ -1955,7 +1955,7 @@ def _stacked_by_block(
     slots = max(1, min(len(designs), chunk_rows // height))
     k = designs[0].treatment.shape[1]
     p = designs[0].covariates.shape[1]
-    unsigned = np.dtype(f"u{buffer.dtype.itemsize}")
+    opaque = np.dtype(f"V{buffer.dtype.itemsize}")
     reuse = True
     for start in range(0, size, height):
         stop = min(size, start + height)
@@ -1972,21 +1972,28 @@ def _stacked_by_block(
             if reuse:
                 view = chunk.view()
                 view.flags.writeable = False
+                first_error: Exception | None = None
                 try:
                     with readonly_input():
                         values = predict(model, view)
                 except MemoryError:
                     raise
-                except Exception:
+                except Exception as error:
+                    first_error = error
                     reuse = False
-                if reuse and not _slots_intact(chunk, block, len(batch), h, k, p, unsigned):
+                if reuse and not _slots_intact(chunk, block, len(batch), h, k, p, opaque):
                     reuse = False
                 if not reuse:
                     # The learner may write to its input: refill and call it as the stacked
                     # path always did, on a writable chunk, from here to the end.
                     ready = 0
                     _fill_slots(chunk, batch, h, block, index, 0)
-                    values = predict(model, chunk)
+                    try:
+                        values = predict(model, chunk)
+                    except Exception as error:
+                        if first_error is None:
+                            raise
+                        raise error from first_error
             else:
                 values = predict(model, chunk)
             for s, name in enumerate(names[first : first + slots]):
@@ -2020,13 +2027,13 @@ def _slots_intact(
     h: int,
     k: int,
     p: int,
-    unsigned: np.dtype[Any],
+    opaque: np.dtype[Any],
 ) -> bool:
     """Whether every ``_SLOT_CHECK_STEP``-th row of each slot still holds the block's bytes."""
     sample = np.arange(0, h, _SLOT_CHECK_STEP)
-    expected = np.ascontiguousarray(block[sample], dtype=chunk.dtype).view(unsigned)
+    expected = np.ascontiguousarray(block[sample], dtype=chunk.dtype).view(opaque)
     for s in range(count):
-        held = np.ascontiguousarray(chunk[s * h + sample, k : k + p]).view(unsigned)
+        held = np.ascontiguousarray(chunk[s * h + sample, k : k + p]).view(opaque)
         if not np.array_equal(held, expected):
             return False
     return True
