@@ -3825,10 +3825,12 @@ def _fit_kept(
 #: How far the memory predictions of the working-model selection may exceed the true peak.
 _BUDGET_FACTOR = 1.5
 
-#: A worker process's own memory once it has imported the package: 222 MiB resident (150 MiB
-#: unique) measured for a loky worker importing ``cleverly.estimators.atmle`` (numpy 2.4,
-#: scipy 1.17, Python 3.11, Linux, 2026-12-17), rounded up (X141 F2 stage C).
-_WORKER_BYTES = 256 * 1024**2
+#: A worker process's own memory: 222 MiB resident (150 MiB unique) for a loky worker once it
+#: imports ``cleverly.estimators.atmle`` (numpy 2.4, scipy 1.17, Python 3.13, Linux,
+#: 2026-12-17), and a worker keeps more after its first tasks (allocator arenas, the
+#: nuisance learners' imports), so 320 MiB (X141 F2 stage C). Learners that import a larger
+#: library (torch) make a worker larger still; nuisance fits are not budgeted.
+_WORKER_BYTES = 320 * 1024**2
 
 #: The share of a selection's time in its inner fold paths, which the route choice reads
 #: (X141 F2 stage C plan section 1: about 0.55 at 10,000 x 20, 0.3 at 100,000 x 20).
@@ -4248,7 +4250,10 @@ def _select(
     response_a, response_s = pseudo_responses(data.y[rows], observed, values)
     # The dictionaries are streamed a block of rows at a time (X141).
     phi = _Columns(lambda at: dictionary.phi(w[at]), np.arange(rows.size), dictionary.phi_keep.size)
-    effect = select_working_model(phi, a - values.g, response_a, 1, inner, workers=workers)
+    # ``workers`` is passed only when it is more than one, so a serial fit calls
+    # select_working_model as before and a wrapper of it (the C1 hook) sees the same call.
+    parallel = {"workers": workers} if workers > 1 else {}
+    effect = select_working_model(phi, a - values.g, response_a, 1, inner, **parallel)
     psi = _Columns(
         lambda at: dictionary.psi(w[at], a[at]), np.arange(rows.size), dictionary.psi_keep.size
     )
@@ -4272,7 +4277,7 @@ def _select(
         response_s[bias_rows],
         2 if force_arm else 1,
         inner[bias_rows],
-        workers=workers,
+        **parallel,
     )
     return dictionary, effect, bias if force_arm else arm_hierarchy(bias, dictionary.psi_arm)
 

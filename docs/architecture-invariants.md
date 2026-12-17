@@ -1008,7 +1008,11 @@ the machine. An estimator's `threads_per_fit=None` inherits the setting in force
 it. The default library's forests and cross-validated penalties fit at an integer setting and
 predict at their own `n_jobs`; a user's learner keeps its own thread arguments. Results are
 bitwise invariant across `n_jobs` only at an integer setting
-(`tests/unit/test_threads_per_fit.py`). Do not copy the parent's pool sizes into workers:
+(`tests/unit/test_threads_per_fit.py`). Adaptive TMLE also gives `n_jobs` to its working-model
+selections or, for one wide selection, to its inner fold paths, each worker on one thread for the
+paths. It takes as many workers as its memory budget allows, counting each worker's own memory,
+and raises the first error and merges the warnings in task order, so a parallel fit fails and
+warns as the serial one does (`tests/unit/test_atmle_parallel.py`). Do not copy the parent's pool sizes into workers:
 `n_jobs` processes each at the machine's count oversubscribe it many times over.
 
 Concurrency is `outer × inner × threads-per-fit`. The test harness pins the third factor to one

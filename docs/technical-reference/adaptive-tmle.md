@@ -210,6 +210,17 @@ of it where the $q^2$ terms dominate and the screens keep most columns
 where they drop most columns it was up to 2.6 times the peak on the fixtures measured. The lasso paths run with one BLAS thread,
 because their active-set solves are small and extra threads only add hand-offs.
 
+`Runtime(n_jobs=...)` runs the nuisance fits in worker processes, and then either the selections
+of `form="cv"`, one whole selection (dictionary, screens and both lassos) per worker, or, for the
+pooled form's one selection, the inner fold paths of each problem of at least 1,000 columns. A path
+worker receives its assembled fold problem and solves it on one thread. The fit takes as many
+workers, up to `n_jobs`, as the memory check above allows with every worker's peak and its own
+process memory (320 MiB) counted; the refusal is still the serial one's, and the route taken is
+`AdaptiveTMLEFit.parallel`. At an integer `threads_per_fit` the result is bitwise the serial one,
+and a failing or warning fit raises the first error and records the warnings of the selections up
+to it, in their order (`tests/unit/test_atmle_parallel.py`). The nuisance fits' own memory is not
+part of the check.
+
 ## The estimator
 
 Nuisances are $g(W) = P(A = 1 \mid W)$, $\theta(W)$, $\tilde Q(W, A)$, $\Pi(W, A)$ and
@@ -401,7 +412,7 @@ lists the codes.
 | any method other than `atmle` on the pooled design | `different_estimand` | the other methods read the pooled rows as one population |
 | `CrossFitting(repeats > 1)` | `inference_gap` | no source combines adaptive working-model fits across splits |
 | `form="cv"` with fewer than three folds, or with cross-fitting off | `invalid_declaration` | the form selects and targets on other folds |
-| a setting the method does not read (bootstrap, simultaneous band, outcome fluctuation, `n_jobs`) | `invalid_declaration` | each is refused by name with its reason |
+| a setting the method does not read (bootstrap, simultaneous band, outcome fluctuation) | `invalid_declaration` | each is refused by name with its reason |
 | a classifier `outcome_learner` (or a `SuperLearner` of classifiers) on an outcome that is not binary | `invalid_declaration` | the outcome regressions are conditional means, and a classifier's `predict()` returns a class label |
 | `weights=`, `cluster=`, `strata=`, `intermediate=`, `treatment_missingness=` on `TrialWithExternalData` | `implementation_gap`, F40 | no weighted, clustered, stratum, held-intermediate or missing-treatment form is derived |
 | `treatment_probabilities=` on `TrialWithExternalData` | `implementation_gap`, F40 | the fit estimates the pooled $g$ and $\Pi$, which a known trial probability does not fix, and no estimator attains the smaller influence function of the model that knows it |

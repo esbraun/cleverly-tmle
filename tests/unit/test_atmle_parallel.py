@@ -299,3 +299,42 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
     # The prediction's held rows count W; the problem here holds its columns instead.
     predicted += 8 * n * q
     assert measured <= predicted, (measured, predicted)
+
+
+@pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
+def test_the_selection_term_covers_a_two_worker_fit() -> None:
+    """The selection route's prediction for two workers (:func:`atmle._route_peak`) is not
+    below a two-worker CV fit's parent peak above its start plus each worker's peak."""
+    data = _draw(11, 3_000, p=6)
+    with parallel_config(backend="loky"):
+        Parallel(n_jobs=2)(delayed(abs)(i) for i in range(2))  # start the pool
+        for pid in [*_children(), "self"]:
+            with contextlib.suppress(OSError):
+                pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
+        start = _resident()
+        peaks: dict[int, int] = {}
+        done = threading.Event()
+
+        def sample() -> None:
+            while not done.is_set():
+                for pid in _children():
+                    with contextlib.suppress(OSError):
+                        peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
+                time.sleep(0.05)
+
+        watcher = threading.Thread(target=sample)
+        watcher.start()
+        try:
+            fit, _ = _fit(data, 2)
+        finally:
+            done.set()
+            watcher.join()
+    assert fit.parallel == ("selections", 2)
+    measured = _peak_of("self") - start + sum(peaks.values())
+    split = fit.folds
+    controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
+    budget = atmle.selection_budget(
+        data["covariates"], split, "cv", None, 0, bool(controls_only), 5
+    )
+    predicted = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
+    assert measured <= predicted, (measured, predicted)

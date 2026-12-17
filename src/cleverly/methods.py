@@ -1176,7 +1176,9 @@ class Runtime:
     run_id : str or None, default=None
         User-defined identifier stored in provenance.
     n_jobs : int, default=1
-        How many nuisance-model fits run at once (worker processes or threads).
+        How many nuisance-model fits run at once (worker processes or threads). Adaptive TMLE
+        also runs its ``"cv"`` form's working-model selections, or a wide selection's inner
+        fold paths, in up to this many worker processes, as many as its memory budget allows.
     threads_per_fit : int or None, default=None
         Native threads each nuisance-model fit may use: its BLAS, OpenMP and torch pools, in
         this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force,
