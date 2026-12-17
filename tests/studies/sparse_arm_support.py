@@ -129,8 +129,9 @@ in :data:`CELLS`, gated and reported, as a whole cell and per band (the stratum 
 clustered), and every pooled band per group, in one Holm family at 0.05: a reading whose
 one-sided binomial test against :data:`RULE4_NULL` rejects and whose point coverage is under
 :data:`COVERAGE_BAR` is filed. Filing is reporting; it gates nothing. The pooled ATT bands join
-the family. D7's rule 4' filed ``SATT0.015_3``, ``SATT0.02_4`` and ``mix6_noid``'s ATT (X151-F15,
-F16, accepted by Eric 2026-12-16); they are read and filed here the same way.
+the family. D7's rule 4' (the Holm test alone) filed ``SATT0.015_3``, ``SATT0.02_4`` and ``mix6_noid``'s
+ATT (X151-F15, F16, accepted by Eric 2026-12-16). Here they are reported at D7's ``R``; this rule
+also needs a point coverage under the bar, so it files only those that read under it.
 
 **Not claimed.** The small clustered ATT stratum (about 100 fits; report-only) and any clustered
 band of fewer than 200 fits (``L0.01_id`` ATE and EY1 among them) are outside the claim and reported only.

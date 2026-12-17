@@ -745,7 +745,7 @@
    "cell": "L0.02_id",
    "est": "ey1",
    "n": 2000,
-   "source": "D5, the uncorrected interval over every fit",
+   "source": "D5, the uncorrected interval over every fit: a proxy for the newly supported fits (D3 read the mutation itself at 0.917, CP99 lower 0.900, where the shipped rule supported none; the registered run at c3eaa04e read 0.897 on its 1,861 newly supported fits)",
    "x": 1804
   }
  },

@@ -120,6 +120,14 @@ def test_wrong_arm_reads_only_the_fits_it_newly_supports() -> None:
     assert (got["mutation"], got["n"], got["fires"]) == ("wrong_arm", n - 3300, True)
     # pooled with the shipped fits the same replay reads 0.965 and would not fire
     assert sas.coverage(np.ones(n, bool), covered)["pass"]
+    # under NEWLY_SUPPORTED_MIN newly supported fits do not fire, however badly they cover
+    few = np.arange(n) < 3300 + sas.NEWLY_SUPPORTED_MIN - 1
+    raw["wrong_arm_lab"][:] = (~few).astype(float)[:, None]
+    raw["wrong_arm_lo"][:] = np.where(shipped, -1.0, 0.5)[:, None]
+    rep = {"mutations": []}
+    sas._mutations({"L0.02_id": raw}, rep)
+    got = rep["mutations"][0]
+    assert got["n"] == sas.NEWLY_SUPPORTED_MIN - 1 and got["coverage"] == 0.0 and not got["fires"]
 
 
 def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None:
