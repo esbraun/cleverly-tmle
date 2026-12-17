@@ -355,6 +355,7 @@ def install() -> None:
             select_working_model=atmle.select_working_model,
             WorkingDictionary=atmle.WorkingDictionary,
             path=atmle._RLoss.path,
+            _in_order=atmle._in_order,
             **{name: getattr(atmle, name) for name in COUNTED},
         )
     )
@@ -450,6 +451,16 @@ def install() -> None:
     atmle._RLoss.path = _path_counting(_SHIPPED["path"])  # type: ignore[method-assign]
     for name in COUNTED:
         setattr(atmle, name, _counting(name, _SHIPPED[name]))
+    # The hook wraps the functions in this process only, so a fit whose selections or fold
+    # paths run in worker processes would leave it blind; such a fit is refused.
+    atmle._in_order = _refuse_workers
+
+
+def _refuse_workers(*_args: Any, **_kwargs: Any) -> Any:
+    raise RuntimeError(
+        "the X141 equivalence hook sees this process only; fit with n_jobs=1 so no selection "
+        "or fold path runs in a worker process"
+    )
 
 
 def uninstall() -> None:

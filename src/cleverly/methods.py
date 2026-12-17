@@ -2754,6 +2754,7 @@ ATMLE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("runtime", "run_id"),
         ("runtime", "keep_learners"),
         ("runtime", "max_memory_bytes"),
+        ("runtime", "n_jobs"),
     }
 )
 
@@ -2797,7 +2798,10 @@ _ATMLE_UNREAD_REASONS: dict[str, str] = {
         "adaptive TMLE reports one influence-curve interval and draws no bootstrap or "
         "simultaneous band"
     ),
-    "runtime": "the adaptive TMLE engine fits the folds serially",
+    "runtime": (
+        "adaptive TMLE reads the seed, run identifier, n_jobs, threads_per_fit, "
+        "keep_learners and max_memory_bytes of Runtime"
+    ),
 }
 
 
@@ -2838,7 +2842,9 @@ class AdaptiveTMLEMethod(TMLEMethod):
     inference : Inference
         ``alpha`` sets the interval's level.
     runtime : Runtime
-        Seed and run identifier.
+        Seed, run identifier, ``n_jobs`` (worker processes for the nuisance fits, the
+        ``"cv"`` form's working-model selections and wide inner fold paths, as the memory
+        budget allows), ``threads_per_fit``, ``keep_learners`` and ``max_memory_bytes``.
     name : str
         Stable method name.
     form : {"cv", "pooled"}, default="cv"
@@ -2993,6 +2999,7 @@ class AdaptiveTMLEMethod(TMLEMethod):
             "split_plan": cross.split_plan,
             "inner_folds": cross.learner_folds,
             "random_state": self.runtime.random_state,
+            "n_jobs": self.runtime.n_jobs,
             "threads_per_fit": self.runtime.threads_per_fit,
             "keep_learners": self.runtime.keep_learners,
             "max_memory_bytes": self.runtime.max_memory_bytes,
