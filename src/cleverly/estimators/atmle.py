@@ -404,6 +404,10 @@ class _FoldMoments:
             self.square.append(square)
         del accumulator
 
+    #: The terms of a fold's shift to a union's span that :meth:`shifted` adds; every one is
+    #: needed, and the tests drop each in turn as a control.
+    _SHIFT_TERMS: tuple[str, ...] = ("C'D", "D'C", "D'UD", "UD", "D'r")
+
     @staticmethod
     def _own_projection(gram: FloatArray, ku: FloatArray) -> FloatArray:
         """A fold's coefficients of each penalized column on the unpenalized ones: least
@@ -460,12 +464,18 @@ class _FoldMoments:
                 shift = self.projection[f] - projection
                 moved = self.u_gram[f] @ shift
                 half = self.cross[f].T @ shift
-                full += half
-                full += half.T
-                full += shift.T @ moved
+                terms = self._SHIFT_TERMS
+                if "C'D" in terms:
+                    full += half
+                if "D'C" in terms:
+                    full += half.T
+                if "D'UD" in terms:
+                    full += shift.T @ moved
                 del half
-                cross += self.cross[f] + moved
-                linear += self.linear[f] + shift.T @ self.fixed_response[f]
+                cross += self.cross[f] + (moved if "UD" in terms else 0.0)
+                linear += self.linear[f]
+                if "D'r" in terms:
+                    linear += shift.T @ self.fixed_response[f]
         else:
             for f in parts:
                 linear += self.linear[f]

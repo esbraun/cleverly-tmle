@@ -732,8 +732,11 @@ def _arm_factors(
                 # A square factor so far: the QR of [R; block] by LAPACK's triangular-
                 # pentagonal QR, which leaves R's zeros alone, so a block costs about
                 # 2 rows q^2 and not 2 (rows + q) q^2 - 2 q^3 / 3 (X141 F2).
-                factors[t] = _stacked_r(factors[t], parts[t])
-                parts[t] = np.zeros((0, 0))
+                # The factor is released before its successor is made (one q^2 less).
+                factor, factors[t] = factors[t], np.zeros((0, 0))
+                part, parts[t] = parts[t], np.zeros((0, 0))
+                factors[t] = _stacked_r(factor, part)
+                del factor, part
             elif parts[t].shape[0]:
                 stacked = np.empty(
                     (factors[t].shape[0] + parts[t].shape[0], columns.size), order="F"
@@ -781,7 +784,7 @@ _TPQRT_BLOCK = 32
 def _stacked_r(factor: FloatArray, rows: FloatArray) -> FloatArray:
     """The ``R`` of ``[factor; rows]`` for a square upper-triangular ``factor``, by LAPACK's
     ``tpqrt`` (the compact WY form of Elmroth and Gustavson 2000 on a triangular-pentagonal
-    matrix)."""
+    matrix). Both inputs may be overwritten: a Fortran-ordered one is used in place."""
     q = factor.shape[1]
     top = np.asfortranarray(factor)
     below = np.asfortranarray(rows)

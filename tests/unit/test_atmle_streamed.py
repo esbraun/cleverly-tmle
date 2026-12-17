@@ -858,38 +858,74 @@ def test_a_union_of_folds_equals_the_problem_on_its_rows(kind: str, k: int) -> N
             assert k + 1 not in union.usable
 
 
+@pytest.mark.parametrize("dropped", [None, "C'D", "D'C", "D'UD", "UD", "D'r"])
 @pytest.mark.parametrize("k", [1, 2])
 def test_the_shift_terms_are_load_bearing_off_the_folds_own_span(
-    monkeypatch: pytest.MonkeyPatch, k: int
+    monkeypatch: pytest.MonkeyPatch, k: int, dropped: str | None
 ) -> None:
     """Nonzero witness: on its own least-squares span a fold's cross-products with the
     unpenalized columns vanish, and with them the shift terms ``C'D + D'C`` and ``U D``.
-    Centring is exact for any coefficients, so with every fold centred off its span (its
-    coefficients plus 0.3) a union still equals the problem on its rows; dropping one of
-    those terms then breaks it (the controls)."""
+    Centring is exact for any coefficients, so with each fold centred off its span by its
+    own offset (a common offset lies in the union's span and the partialling-out absorbs it,
+    stage B implementation review 3) a union still equals the problem on its rows; dropping
+    any one term breaks it (the controls)."""
     x, m, r, inner = _union_fixture("ordinary", k)
     shipped = atmle._FoldMoments._own_projection
+    rng = np.random.default_rng(23)
 
     def off(gram: Any, ku: Any) -> Any:
-        return shipped(gram, ku) + 0.3
+        return shipped(gram, ku) + rng.normal(size=ku.shape)
 
     monkeypatch.setattr(atmle._FoldMoments, "_own_projection", staticmethod(off))
+    if dropped is not None:
+        terms = tuple(t for t in atmle._FoldMoments._SHIFT_TERMS if t != dropped)
+        monkeypatch.setattr(atmle._FoldMoments, "_SHIFT_TERMS", terms)
     moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, k, inner)
     assert max(float(np.max(np.abs(c))) for c in moments.cross) > 1.0
+    rows = inner != 2
+    union = atmle._RLoss.from_moments(moments, 2)
+    alone = atmle._RLoss(x[rows], m[rows], r[rows], k)
+    gap = max(_relative(union.gram, alone.gram), _relative(union.linear, alone.linear))
+    if dropped is None:
+        assert gap < 1e-12
+    else:
+        assert gap > 1e-3
 
-    def gap(source: Any) -> float:
-        rows = inner != 2
-        union = atmle._RLoss.from_moments(source, 2)
-        alone = atmle._RLoss(x[rows], m[rows], r[rows], k)
-        return max(_relative(union.gram, alone.gram), _relative(union.linear, alone.linear))
 
-    assert gap(moments) < 1e-12
-    for zeroed in ("cross", "u_gram"):
-        # cross carries C'D + D'C; u_gram carries U D (and D'UD).
-        broken = atmle._FoldMoments.__new__(atmle._FoldMoments)
-        broken.__dict__.update(moments.__dict__)
-        setattr(broken, zeroed, [np.zeros_like(piece) for piece in getattr(moments, zeroed)])
-        assert gap(broken) > 1e-6
+@pytest.mark.parametrize("rows", [1, 3, 7])
+def test_the_stacked_factor_steps_keep_the_gram_and_the_screen(
+    monkeypatch: pytest.MonkeyPatch, rows: int
+) -> None:
+    """Blocks of a few rows, fewer than the columns, so the TSQR factor grows by the stacked
+    QR until it is square and then takes the triangular-pentagonal steps
+    (:func:`_stacked_r`), with a dependent column: each arm's factor has its rows' Gram, and
+    the screen keeps the columns it keeps on the dense columns."""
+    rng = np.random.default_rng(rows)
+    n = 400
+    w = rng.normal(size=(n, 3))
+    treated = rng.random(n) < 0.5
+    basis = basis_module.WorkingBasis().fit(w)
+    dense = basis_module._with_constant(basis, w)
+    width = dense.shape[1]
+    columns = np.arange(width)
+    calls: list[int] = []
+    shipped = basis_module._stacked_r
+
+    def counted(factor: Any, block: Any) -> Any:
+        calls.append(block.shape[0])
+        return shipped(factor, block)
+
+    monkeypatch.setattr(basis_module, "_stacked_r", counted)
+    monkeypatch.setattr(basis_module, "_block_rows", lambda width, share=1: rows)
+    factors = basis_module._arm_factors(basis, w, width, columns, treated)
+    assert len(calls) > 10
+    for factor, arm in zip(factors, (~treated, treated), strict=True):
+        gram = dense[arm].T @ dense[arm]
+        assert _relative(factor.T @ factor, gram) < 1e-12
+        np.testing.assert_array_equal(
+            basis_module.independent_columns(factor, 1),
+            basis_module.independent_columns(dense[arm], 1),
+        )
 
 
 def test_one_inner_fold_refuses_as_an_empty_problem() -> None:
