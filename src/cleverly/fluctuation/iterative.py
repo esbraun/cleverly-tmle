@@ -48,6 +48,7 @@ from ._score import (
     score_columns,
     score_scale,
 )
+from .node_arms import is_lazy
 from .submodel import Submodel, check_arms, fitting_form
 
 __all__ = [
@@ -218,6 +219,12 @@ class InitialFit:
         two stay one array.  ``fn`` must therefore be a function of its argument alone, with no
         state between calls; every caller passes such a function.
         """
+        if is_lazy(self.arms):
+            raise TypeError(
+                "a continuous MSM's node predictions are read a row tile at a time; map_arms "
+                "would build every node's full-length vector (restrict, shrink or step them "
+                "instead, X142 9z)"
+            )
         observed = fn(self.observed)
         return InitialFit(
             observed,
@@ -229,7 +236,18 @@ class InitialFit:
 
     def shrunk(self, alpha: float) -> InitialFit:
         """Pull predictions away from 0 and 1 so ``logit`` stays finite."""
+        if is_lazy(self.arms):
+            return InitialFit(
+                shrink_probabilities(self.observed, alpha),
+                cast("Any", self.arms).shrink(alpha),
+            )
         return self.map_arms(lambda values: shrink_probabilities(values, alpha))
+
+    def restrict(self, index: IntArray) -> InitialFit:
+        """The rows ``index`` of this fit, the arms included."""
+        if is_lazy(self.arms):
+            return InitialFit(self.observed[index], cast("Any", self.arms).restrict(index))
+        return self.map_arms(lambda values: values[index])
 
     @property
     def levels(self) -> tuple[float, ...]:
@@ -1372,6 +1390,10 @@ def apply_logistic(
     """Move the predictions along the logistic submodel by ``epsilon``."""
     check_matching_arms(fit, submodel)
     observed = expit(logit(fit.observed) + submodel.observed @ epsilon)
+    if is_lazy(fit.arms):
+        return InitialFit(
+            observed, cast("Any", fit.arms).stepped("logistic", submodel.arms, epsilon)
+        ).shrunk(alpha)
     return InitialFit(
         observed,
         {
@@ -1512,6 +1534,10 @@ def _solve_linear(
 
     def moved(fit: InitialFit, along: Submodel) -> InitialFit:
         observed = fit.observed + along.observed @ epsilon
+        if is_lazy(fit.arms):
+            return InitialFit(
+                observed, cast("Any", fit.arms).stepped("linear", along.arms, epsilon)
+            )
         return InitialFit(
             observed,
             {
@@ -1525,7 +1551,13 @@ def _solve_linear(
     targeted = moved(initial, fit_submodel)
     carry_fits, carry_submodels = split_carry(carry, fit_submodel)
     carried = tuple(moved(fit, own) for fit, own in zip(carry_fits, carry_submodels, strict=True))
-    escaped = any(values.min() < 0.0 or values.max() > 1.0 for values in targeted.arms.values())
+    if is_lazy(targeted.arms):
+        # Formed once now, in row tiles; the range is read off that pass.
+        formed, low, high = cast("Any", targeted.arms).materialize()
+        targeted = InitialFit(targeted.observed, formed)
+        escaped = low < 0.0 or high > 1.0
+    else:
+        escaped = any(values.min() < 0.0 or values.max() > 1.0 for values in targeted.arms.values())
     if escaped:
         _warn(
             "the linear fluctuation produced targeted predictions outside the outcome's "

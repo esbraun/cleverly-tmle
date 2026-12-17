@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 
@@ -72,6 +72,7 @@ from ..fluctuation.mechanism import (
     solve_mechanism,
     solve_multinomial_mechanism,
 )
+from ..fluctuation.node_arms import NodeCovariates, is_lazy, tile_rows
 from ..fluctuation.one_step import solve_one_step
 from ..fluctuation.reduced import (
     missing_outcome_outcome_submodel,
@@ -392,6 +393,37 @@ class TargetingSpec:
         check_step_bound(self.step_bound, self.step_search, self.fluctuation, self.targeting)
 
 
+def _node_density(density: Any, rows: IntArray, doses: FloatArray) -> FloatArray:
+    """``(len(rows), K)`` fitted density of ``rows`` at every node dose."""
+    return np.asarray(density._density_on(rows, doses), dtype=float)
+
+
+@dataclass(frozen=True, eq=False)
+class _MSMGrid:
+    """A continuous MSM's clever covariate at every node, formed for a row tile.
+
+    ``h phi`` (the fitting covariate) when ``doses`` is ``None``, else ``h phi / g(a_k | W)``
+    with zero where the density is zero (the scoring covariate), as
+    :func:`build_submodel` formed the whole grid before X142 9z Part B.
+    """
+
+    msm: Any
+    density: Any
+    doses: FloatArray | None
+
+    def read(self, rows: IntArray) -> FloatArray:
+        numerator = self.msm.grid_clever_design(rows)
+        if self.doses is None:
+            return np.asarray(numerator, dtype=float)
+        grid_density = _node_density(self.density, rows, self.doses)
+        return np.divide(
+            numerator,
+            grid_density[:, :, None],
+            out=np.zeros_like(numerator),
+            where=grid_density[:, :, None] > 0.0,
+        )
+
+
 def build_submodel(
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -446,23 +478,27 @@ def build_submodel(
                 ),
                 roadmap="X10",
             )
-        observed_numerator, grid_numerator = nuisance.msm.continuous_clever_design()
-        observed_density = nuisance.density.density_at(data.treatment)
-        grid_density = np.column_stack(
-            [
-                nuisance.density.density_at(np.full(data.n, dose))
-                for dose in nuisance.msm.dose_values
-            ]
-        )
+        msm = nuisance.msm
+        density = nuisance.density
+        observed_numerator = msm.observed_clever_design()
+        observed_density = density.density_at(data.treatment)
+        doses = np.asarray(msm.dose_values, dtype=float)
         if np.any((observed_density <= 0.0) & np.any(observed_numerator != 0.0, axis=1)):
             raise DataError(
                 "the continuous-MSM outcome score has positive target weight where the "
                 "estimated observed-dose density is zero"
             )
-        unsupported_grid = (grid_density <= 0.0) & np.any(grid_numerator != 0.0, axis=2)
-        if np.any(unsupported_grid):
-            doses = np.asarray(nuisance.msm.dose_values)
-            failed = doses[np.any(unsupported_grid, axis=0)]
+        # The grid covariates are formed a row tile at a time (X142 9z Part B): one pass
+        # here reads the density at the nodes for the zero-density refusal and holds nothing.
+        unsupported = np.zeros(doses.size, dtype=bool)
+        step = tile_rows(doses.size, msm.n_terms)
+        for start in range(0, data.n, step):
+            rows = np.arange(start, min(start + step, data.n), dtype=np.int64)
+            grid_density = _node_density(density, rows, doses)
+            numerator = msm.grid_clever_design(rows)
+            unsupported |= np.any((grid_density <= 0.0) & np.any(numerator != 0.0, axis=2), axis=0)
+        if np.any(unsupported):
+            failed = doses[unsupported]
             raise DataError(
                 f"the continuous MSM's weight is positive at {failed.size} quadrature dose(s) "
                 f"from {failed.min():.6g} to {failed.max():.6g} where the estimated treatment "
@@ -474,13 +510,17 @@ def build_submodel(
         # fluctuation is fitted along h phi with the weights scaled by 1 / g(A | W): the same
         # score equation, with a plug-in shift at the nodes bounded by |eps| max |h phi|
         # rather than one that grows without bound where g(a_k | W) is small.
-        names = tuple(f"h_msm{j}" for j in range(nuisance.msm.n_terms))
+        names = tuple(f"h_msm{j}" for j in range(msm.n_terms))
+        codes = tuple(float(code) for code in msm.arms)
         loaded = np.any(observed_numerator != 0.0, axis=1) & (observed_density > 0.0)
         inverse_density = np.divide(1.0, observed_density, out=np.zeros(data.n), where=loaded)
         fitting = FittingForm(
             Submodel(
                 observed_numerator,
-                {code: grid_numerator[:, j, :] for j, code in enumerate(nuisance.msm.arms)},
+                cast(
+                    "dict[float, FloatArray]",
+                    NodeCovariates(codes, _MSMGrid(msm, density, None), None, data.n, msm.n_terms),
+                ),
                 names,
                 "msm",
             ),
@@ -494,15 +534,10 @@ def build_submodel(
         )
         return Submodel(
             observed_covariate,
-            {
-                code: np.divide(
-                    grid_numerator[:, j, :],
-                    grid_density[:, j, None],
-                    out=np.zeros_like(grid_numerator[:, j, :]),
-                    where=grid_density[:, j, None] > 0.0,
-                )
-                for j, code in enumerate(nuisance.msm.arms)
-            },
+            cast(
+                "dict[float, FloatArray]",
+                NodeCovariates(codes, _MSMGrid(msm, density, doses), None, data.n, msm.n_terms),
+            ),
             names,
             "msm",
             fitting=fitting,
@@ -603,6 +638,43 @@ def _stratified_ratio_submodel(
 
 
 def solve_submodel(
+    scaled: FloatArray,
+    initial: InitialFit,
+    submodel: Submodel,
+    weights: FloatArray,
+    observed: BoolArray,
+    spec: TargetingSpec,
+    *,
+    warn: bool = True,
+    carry: Sequence[CarryItem] = (),
+    stop: StopContext | None = None,
+) -> Fluctuation:
+    """Solve the fluctuation on the given rows, by whichever method ``spec`` names.
+
+    The solve itself is :func:`_solve_submodel`.  A continuous MSM's targeted node
+    predictions come back as pending steps over the initial ones
+    (:class:`~cleverly.fluctuation.node_arms.NodeArms`); they are formed here once, in row
+    tiles, so every later reader reads one stored copy (X142 9z Part B).
+    """
+    fluctuation = _solve_submodel(
+        scaled,
+        initial,
+        submodel,
+        weights,
+        observed,
+        spec,
+        warn=warn,
+        carry=carry,
+        stop=stop,
+    )
+    targeted = fluctuation.targeted
+    if not is_lazy(targeted.arms):
+        return fluctuation
+    formed, _, _ = cast("Any", targeted.arms).materialize()
+    return replace(fluctuation, targeted=InitialFit(targeted.observed, formed))
+
+
+def _solve_submodel(
     scaled: FloatArray,
     initial: InitialFit,
     submodel: Submodel,
@@ -987,7 +1059,7 @@ def _projection_submodel(
 
 def _slice(fit: InitialFit, index: IntArray) -> InitialFit:
     """One fold's rows of an initial fit."""
-    return fit.map_arms(lambda values: values[index])
+    return fit.restrict(index)
 
 
 def _raw_arms(fit: InitialFit, arms: tuple[float, ...], scaler: OutcomeScaler) -> FloatArray:

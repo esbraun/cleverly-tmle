@@ -35,6 +35,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from cleverly.estimators import TMLE
 from cleverly.estimators.targeting import build_submodel
 from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
+from cleverly.fluctuation.node_arms import NodeArms
 from cleverly.fluctuation.submodel import FittingForm, Submodel, restrict, stitch
 from cleverly.learners.density import bin_edges, default_density_bins
 from cleverly.msm import MSM
@@ -342,11 +343,20 @@ def _scoring_and_initial(result: Any, frame: pd.DataFrame) -> tuple[Submodel, In
     a = frame["A"].to_numpy()
     w1, w2 = frame["W1"].to_numpy(), frame["W2"].to_numpy()
     doses = result.nuisance.msm.dose_values
+    # The fit's own layout (X142 9z Part B): node predictions read a row tile at a time.
     initial = InitialFit(
         q_wrong(a, w1, w2),
-        {code: q_wrong(dose, w1, w2) for code, dose in zip(submodel.arms, doses, strict=True)},
+        NodeArms.from_matrix(
+            tuple(submodel.arms),
+            np.column_stack([q_wrong(dose, w1, w2) for dose in doses]),
+        ),  # type: ignore[arg-type]
     )
     return submodel, initial
+
+
+def _node(arms: Any, code: float, rows: np.ndarray | None = None) -> np.ndarray:
+    """One node's values of a lazy mapping, for a check (no library reader does this)."""
+    return np.asarray(arms.tile(rows)[:, arms.codes.index(float(code))])
 
 
 def test_the_efficient_score_is_solved_and_dropping_the_density_weights_fails() -> None:
@@ -355,7 +365,7 @@ def test_the_efficient_score_is_solved_and_dropping_the_density_weights_fails() 
     y = frame["Y"].to_numpy()
     a = frame["A"].to_numpy()
     msm = result.nuisance.msm
-    numerator, _ = msm.continuous_clever_design()
+    numerator = msm.observed_clever_design()
     covariate = numerator / result.nuisance.density.density_at(a)[:, None]
 
     def efficient_score(targeted: np.ndarray) -> np.ndarray:
@@ -474,6 +484,9 @@ class _Density:
         a = np.asarray(treatment, dtype=float)
         return np.where(a <= -1.0, 0.0, 0.25)
 
+    def _density_on(self, rows: np.ndarray, values: Any) -> np.ndarray:
+        return np.broadcast_to(self.density_at(np.asarray(values)), (len(rows), len(values)))
+
 
 class _Model:
     """A continuous working model on ``[-0.5, 0.5]`` with two nodes and ``phi = (1, a)``."""
@@ -486,11 +499,13 @@ class _Model:
     def __init__(self, a: np.ndarray) -> None:
         self.a = a
 
-    def continuous_clever_design(self) -> tuple[np.ndarray, np.ndarray]:
+    def observed_clever_design(self) -> np.ndarray:
         inside = ((self.a >= -0.5) & (self.a <= 0.5)).astype(float)
-        observed = inside[:, None] * np.column_stack([np.ones_like(self.a), self.a])
-        grid = np.broadcast_to(np.array([[1.0, -0.5], [1.0, 0.5]]), (self.a.size, 2, 2)).copy()
-        return observed, grid
+        return inside[:, None] * np.column_stack([np.ones_like(self.a), self.a])
+
+    def grid_clever_design(self, rows: Any) -> np.ndarray:
+        count = len(np.arange(self.a.size)[rows])
+        return np.broadcast_to(np.array([[1.0, -0.5], [1.0, 0.5]]), (count, 2, 2)).copy()
 
 
 def test_a_zero_density_on_a_row_with_a_zero_numerator_gives_no_nan() -> None:
@@ -510,12 +525,15 @@ def test_a_zero_density_on_a_row_with_a_zero_numerator_gives_no_nan() -> None:
     assert submodel.fitting.scale[0] == 0.0
     assert np.all(np.isfinite(submodel.fitting.scale))
     initial = InitialFit(
-        np.full(a.size, 0.4), {0.0: np.full(a.size, 0.4), 1.0: np.full(a.size, 0.6)}
+        np.full(a.size, 0.4),
+        NodeArms.from_matrix(
+            (0.0, 1.0), np.column_stack([np.full(a.size, 0.4), np.full(a.size, 0.6)])
+        ),  # type: ignore[arg-type]
     )
     for kind in ("logistic", "linear"):
         solved = solve_fluctuation(y, initial, submodel, np.ones(a.size), kind=kind)
         assert np.all(np.isfinite(solved.epsilon))
-        assert all(np.all(np.isfinite(v)) for v in solved.targeted.arms.values())
+        assert np.all(np.isfinite(solved.targeted.arms.tile()))  # type: ignore[attr-defined]
         assert np.all(np.isfinite(solved.targeted.observed))
 
 
@@ -555,7 +573,7 @@ def test_each_fold_moves_its_nodes_along_the_fitting_covariate() -> None:
     for fold in fluctuation.folds:
         rows = np.asarray(fold.index)
         for code, dose in zip(msm.arms, msm.dose_values, strict=True):
-            moved = logit(fluctuation.targeted.arms[code][rows])
+            moved = logit(_node(fluctuation.targeted.arms, code, rows))
             initial = logit(q_wrong(dose, w1[rows], w2[rows]))
             np.testing.assert_allclose(
                 moved - initial, np.array([1.0, dose]) @ fold.epsilon, atol=1e-9
@@ -582,7 +600,7 @@ def test_the_one_step_walk_and_the_ruled_and_bounded_solvers_move_along_the_fitt
     targeted = result.fluctuations["msm"].targeted
     moves, design = [], []
     for code, dose in zip(msm.arms, msm.dose_values, strict=True):
-        moves.append(logit(targeted.arms[code]) - logit(q_wrong(dose, w1, w2)))
+        moves.append(logit(_node(targeted.arms, code)) - logit(q_wrong(dose, w1, w2)))
         design.append(np.tile([1.0, dose], (len(frame), 1)))
     move, basis = np.concatenate(moves), np.vstack(design)
     shared, *_ = np.linalg.lstsq(basis, move, rcond=None)

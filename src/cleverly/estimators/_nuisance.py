@@ -37,6 +37,7 @@ from ..data.known_mechanism import divides_by_declaration
 from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
 from ..fluctuation.iterative import Fluctuation, InitialFit
+from ..fluctuation.node_arms import NodeArms
 from ..interventions import Incremental, IPSISet, Policy, PolicySet, RegimeSet
 from ..interventions.policy import (
     JointComponent,
@@ -492,6 +493,16 @@ class UnfittedOutcome(InitialFit):
     def map_arms(self, fn: Callable[[FloatArray], FloatArray]) -> UnfittedOutcome:
         """The unfitted regression itself: it holds no array for ``fn`` to move."""
         del fn
+        return self
+
+    def shrunk(self, alpha: float) -> UnfittedOutcome:
+        """The unfitted regression itself, as :meth:`map_arms` returns it."""
+        del alpha
+        return self
+
+    def restrict(self, index: IntArray) -> UnfittedOutcome:
+        """The unfitted regression itself, as :meth:`map_arms` returns it."""
+        del index
         return self
 
     def __repr__(self) -> str:
@@ -3469,6 +3480,13 @@ def fit_nuisances(
                 raise ValueError("a dose-response curve reads its nodes at one level")
             node_keys = tuple(_design_key(code, levels[0]) for code in counterfactual)
             node_folds = []
+        # A continuous MSM's node predictions stay per fold too, read a tile at a time by
+        # NodeArms (X142 9z Part B).  In sample they keep the per-design path (Part A), and
+        # are gathered into one matrix as they arrive.
+        msm_nodes = msm is not None and msm.continuous and not outcome_by_arm and len(levels) == 1
+        if msm_nodes and not folds.is_single:
+            node_keys = tuple(_design_key(code, levels[0]) for code in counterfactual)
+            node_folds = []
         if outcome_by_arm:
             # One learner per arm; the designs above keep the treatment column and go unused.
             by_arm_queries = {"observed": ArmQuery(_arm_codes_by_row(data, data.treatment))}
@@ -3524,8 +3542,28 @@ def fit_nuisances(
         if outcome_diagnostics:
             diagnostics["outcome"] = outcome_diagnostics
 
+        msm_arms: NodeArms | None = None
+        if msm_nodes:
+            codes = tuple(counterfactual)
+            if node_folds is not None:
+                msm_arms = NodeArms.from_folds(
+                    codes,
+                    NodePredictions(
+                        tests=tuple(test for test, _ in node_folds),
+                        matrices=tuple(matrix for _, matrix in node_folds),
+                    ),
+                )
+                node_folds = None
+            else:
+                matrix = np.empty((data.n, len(codes)), dtype=float)
+                for k, code in enumerate(codes):
+                    matrix[:, k] = outcome_out.pop(_design_key(code, levels[0]))
+                msm_arms = NodeArms.from_matrix(codes, matrix)
         by_level = {
-            level: NodeOutcome(outcome_out["observed"])
+            # NodeArms is a read-only Mapping: no reader may index an arm of it.
+            level: InitialFit(outcome_out["observed"], cast("dict[float, FloatArray]", msm_arms))
+            if msm_arms is not None
+            else NodeOutcome(outcome_out["observed"])
             if node_folds is not None
             else InitialFit(
                 outcome_out["observed"],

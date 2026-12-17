@@ -3613,7 +3613,8 @@ The band is the multiplier buffer, twice `block x n` doubles (about 64 MiB from 
 million rows), counted whenever the fit may build a band. $m$ is a continuous-dose MSM's quadrature arrays
 ([memory](msm-projections.md#the-algorithm-as-implemented)) times the draws and the bootstrap
 replicates running at once, added to every phase because the fit keeps them to the end. It is an
-upper bound of its own (the arrays read 0.60 to 0.85 of it), so the margin does not multiply it.
+upper bound of its own (it counts the held arrays and one 64 MiB row tile above them), so the margin
+does not multiply it.
 A controlled direct effect that shares its nuisances across levels counts both levels' estimates.
 
 `MARGIN` = 1.35, the longitudinal guard's ratio of the cold resident set to the traced peak, which

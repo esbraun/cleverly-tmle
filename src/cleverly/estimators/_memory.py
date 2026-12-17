@@ -75,7 +75,6 @@ __all__ = [
     "HELPER_BYTES",
     "LEARNERS",
     "MARGIN",
-    "MSM_FACTOR",
     "VECTORS_BASE",
     "WORKER_BYTES",
     "PointCounts",
@@ -122,10 +121,6 @@ FACTOR = 2.0
 VECTORS_BASE = 16
 
 #: The sentence on what the prediction counts, which the refusal and the preview share.
-#: How far :func:`cleverly.msm.continuous_msm_memory` can exceed the quadrature arrays'
-#: peak: they read 0.60 to 0.85 of it, so ``1 / 0.60``, rounded up.  :func:`predict` adds the
-#: MSM term without :data:`MARGIN`.
-MSM_FACTOR = 1.7
 
 LEARNERS = (
     "The prediction counts the arrays the fit holds; a learner's own working memory, the "
@@ -530,7 +525,7 @@ def predict(counts: PointCounts) -> PointPrediction:
         msm=msm,
         workers=started if parallel else 0.0,
         mechanism=mechanism,
-        # The MSM term is an upper bound of its own (its arrays read 0.60 to 0.85 of it), so
+        # The MSM term is an upper bound of its own (the held arrays and one row tile), so
         # the margin covers the other arrays only.  The mechanism phase holds no MSM array.
         predicted=math.ceil(
             max(
@@ -738,7 +733,10 @@ def _msm_factor(prediction: PointPrediction) -> str:
     """The MSM term's own bound, which the margin does not multiply."""
     if not prediction.msm:
         return ""
-    return f" (the MSM quadrature term, unmargined, by up to {MSM_FACTOR:g} times)"
+    from ..fluctuation.node_arms import TILE_BYTES
+
+    tile = TILE_BYTES // 2**20
+    return f" (the MSM quadrature term, unmargined, by up to one {tile} MiB row tile)"
 
 
 #: The outer fit's turn to check: a one-element list, emptied by the first taker.

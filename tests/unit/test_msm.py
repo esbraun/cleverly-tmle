@@ -216,9 +216,14 @@ class TestEvaluate:
         np.testing.assert_allclose(mass.sum(), 3.0, rtol=1e-12)
         np.testing.assert_allclose(mass @ coarse**3, (2.0**4 - 1.0) / 4, rtol=1e-12)
         assert evaluated.fine_weights is not None
-        np.testing.assert_array_equal(evaluated.weights[:, evaluated.coarse :], 0.0)
+        np.testing.assert_array_equal(evaluated.weights[..., evaluated.coarse :], 0.0)
         fine = doses[evaluated.coarse :]
-        np.testing.assert_allclose(evaluated.fine_weights[0] @ fine**7, (2.0**8 - 1.0) / 8)
+        fine_mass = evaluated.weights_tile(np.arange(1), kind="fine")[0]
+        np.testing.assert_allclose(fine_mass @ fine**7, (2.0**8 - 1.0) / 8)
+        # MSM.linear with no modifiers and no weight function stores its blocks once
+        # (X142 9z Part B): (K, p) and (K,), standing for every one of the n rows.
+        assert evaluated.design.shape == (doses.size, 2) and evaluated.n == 60
+        assert evaluated.weights.shape == evaluated.clever_weights.shape == (doses.size,)
         np.testing.assert_allclose(evaluated.clever_weights, 1.0)
         assert evaluated.observed_design is not None
         np.testing.assert_allclose(evaluated.observed_design[:, 1], data.treatment)
