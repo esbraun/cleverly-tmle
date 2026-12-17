@@ -1301,6 +1301,8 @@ def mutation_power(name: str) -> float:
             out *= p_fail(m["raw_interval"][grp]["x"], m["raw_interval"][grp]["n"], N)
         return out
     if name == "wrong_arm":  # the fits the shipped rule labels, R * (1 - share) of them
+        # the coverage input is D5's uncorrected interval over every fit, a proxy for the newly
+        # supported fits (see the input's source); after the run this forecast is informational
         d = m[name]
         R = BY_NAME[d["cell"]].R
         share = 1.0 - dev_reading(d["cell"], d["est"])["share"]

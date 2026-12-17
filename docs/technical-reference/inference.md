@@ -306,10 +306,12 @@ sample, and D7 chose the ATT and ATC floor. In the measured laws a parsimonious,
 specified propensity learner, or an unpenalized one, restored coverage on its own; that is a hint,
 not a guarantee for another law.
 
-The registered `sparse-arm-support` study pins every constant above
+The `sparse-arm-support` study registered for X151-F5 pins every constant above
 ([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor)). On fresh
 seeds it ran 172,400 replicates with no errors, on cross-fitted and in-sample fits, the default
-learner library and n = 8,000 cells. Its gates passed. Calibration and coverage were read on supported fits,
+learner library and n = 8,000 cells; the last two are reported, not gated. Under the amended
+wrong-arm control described below its gates passed; as registered, its mutations gate failed.
+Calibration and coverage were read on supported fits,
 and pooled coverage on the bands just above each floor and on the clustered stratum. The ATT was
 read on eight ATT laws, as a pooled band and per cell, and the share above the floor on equal-size
 cluster designs. The record is `tests/canonical/sparse_arm_support/`; its tests check the verdict
@@ -321,8 +323,8 @@ supports; it fires on the fits it newly supports (coverage 0.897), the reading t
 control uses, and the registered summary is kept beside the amended one.
 
 Fits just above a floor still cover under the bar in some law families, and those readings are
-reported as limits, not claimed. The ATT and ATC in the steep-tail and mixture families read
-under the bar at 24 (X151-F15, X151-F16), and the steepest arm-mean tails read 0.906 to 0.915
+reported as limits, not claimed. The ATT (and so the ATC) in the steep-tail and mixture families
+read under the bar at 24 (X151-F15, X151-F16), and the ATE and treated mean on the steepest tails read 0.906 to 0.915
 (X151-F16). The cells at the floor itself are reported only (X151-F17). At n = 8,000 on a law
 with 120 sparse covariate strata, supported ATE and treated-mean intervals with counts well
 above 20 covered 0.913 to 0.919 with an SE ratio near 0.87 (X151-F18, under diagnosis).

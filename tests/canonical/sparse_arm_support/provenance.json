@@ -1,7 +1,7 @@
 {
  "study": "sparse-arm-support",
  "module": "tests/studies/sparse_arm_support.py",
- "run": "c3eaa04e3ad9611adc14b79b5d5ef6f8949ef955",
+ "run": "c3eaa04e3ad9671adc14b79b5d5ef6f8949ef955",
  "summarized_at": "8956c8f2",
  "replicates": 172400,
  "errored_replicates": 0,

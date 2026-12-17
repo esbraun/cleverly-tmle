@@ -2839,9 +2839,9 @@ An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
 selection of X151-F5 (D5) chose the allowance $b = 0$ and both floors, and a second development
 selection (D6) chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
 within clusters. A third development selection (D7) chose `ATT_ARM_FLOOR` = 24 for a
-cross-fitted ATT or ATC. The registered `sparse-arm-support` study pins every constant
+cross-fitted ATT or ATC. The `sparse-arm-support` study registered for X151-F5 pins every constant
 (`tests/canonical/sparse_arm_support/`, X151-F5). It and the development runs left four gaps that
-X151 owns: the ATT and ATC just above the floor in the steep-tail and mixture
+X151 owns: the ATT (and so the ATC) just above the floor in the steep-tail and mixture
 families (X151-F15), the steepest propensity tails (X151-F16), the cells at the floor itself
 (X151-F17), and supported ATE and treated-mean intervals at n = 8,000 on a law with 120 sparse
 strata, which covered 0.913 to 0.919 (X151-F18).

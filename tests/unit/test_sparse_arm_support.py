@@ -358,7 +358,7 @@ def test_the_committed_record_passes_every_gate_at_the_library_pins() -> None:
     summary, prov = _record("summary.json"), _record("provenance.json")
     assert summary["verdict"] == "pass" and all(summary["gates"].values()), summary["gates"]
     assert not summary["partial"]
-    assert prov["run"].startswith(summary["head"][:12]) or summary["head"].startswith(prov["run"])
+    assert prov["run"] == summary["head"]
     pins = next(r for r in summary["implementation"] if r["check"] == "pins")
     assert pins["pass"] and pins["library"] == sas.PINS == sas.library_pins()
     assert {c.name for c in sas.CELLS} == set(prov["cells"])
@@ -379,3 +379,40 @@ def test_the_registered_summary_differs_only_in_the_amended_control() -> None:
     assert {k for k in new if old[k] != new[k]} == {"wrong_arm"}
     assert not old["wrong_arm"]["fires"] and new["wrong_arm"]["fires"]
     assert new["wrong_arm"]["n"] >= sas.NEWLY_SUPPORTED_MIN
+
+
+def test_the_committed_gates_follow_from_their_rows() -> None:
+    # A tampered row moves its gate: each gate is recomputed by summarize's own rule, and every
+    # coverage row's pass is its 99% lower end against its bar.
+    summary = _record("summary.json")
+    rows = {g: summary[g] for g in summary["gates"]}
+    gates = {g: all(r["pass"] for r in rows[g]) for g in rows if g != "mutations"}
+    gates["mutations"] = all(r["fires"] for r in rows["mutations"])
+    assert gates == summary["gates"]
+    for gate in ("calibration", "coverage"):
+        for r in rows[gate]:
+            assert r["pass"] == (r["cov_ci"][0] >= sas.COVERAGE_BAR), (gate, r["cell"], r["est"])
+    for r in rows["bands"]:
+        bar = sas.BAND_BY_NAME[r["band"]].bar
+        assert r["pass"] == (r["cov_ci"][0] >= bar), (r["band"], r["group"])
+
+
+def test_the_readings_the_docs_quote_are_the_records() -> None:
+    # docs/technical-reference/inference.md and docs/roadmap.md quote these readings
+    summary = _record("summary.json")
+    wrong_arm = next(m for m in summary["mutations"] if m["mutation"] == "wrong_arm")
+    assert round(wrong_arm["coverage"], 3) == 0.897
+    whole = {(r["cell"], r["est"]): r for r in summary["rule4"] if r["band"] == "cell"}
+    tail = [whole["S0.01_4", e]["coverage"] for e in ("ate", "ey1")]
+    assert (round(min(tail), 3), round(max(tail), 3)) == (0.906, 0.915)
+    scale = [
+        whole[c, e]["coverage"]
+        for c in ("scale_L0.0065_id", "scale_L0.0065_noid")
+        for e in ("ate", "ey1")
+    ]
+    assert (round(min(scale), 3), round(max(scale), 3)) == (0.913, 0.919)
+    assert all(
+        whole[c, e]["filed"]
+        for c in ("scale_L0.0065_id", "scale_L0.0065_noid")
+        for e in ("ate", "ey1")
+    )
