@@ -157,7 +157,9 @@ point fit's [memory guard](point-treatment-tmle.md#memory) adds this footprint
 replicates that `n_jobs` runs at once) to the margined arrays of its nuisance fits, without the
 margin since the footprint is a bound already, and refuses before any
 learner a fit whose sum exceeds `max_memory_bytes`, or the memory available when the fit starts if
-it is `None`. `planned_fits` states the prediction and does not refuse. The count is
+it is `None`. `planned_fits` states the prediction and does not refuse.
+
+The count is
 `8 n K (2 + p_row + 3 w_row)` bytes, with `p_row` the design's width when it varies by row and
 `w_row` 1 when the weights do, plus 9 bytes for each value of the largest stratum's and fold's
 by-row arrays (`continuous_msm_memory`'s `stratum_rows` and `fold_rows`: a subset and its
@@ -168,6 +170,7 @@ to 8, up to five strata, in sample, cross-fitted and fold-wise) the held arrays 
 returns. At 100,000 rows and 17 density bins the count
 for `MSM.linear` is about 0.87 GB; before the arrays were tiled such a fit was measured at 7.9 GB
 (X142 9z).
+
 A continuous dose can also be read without a working model, as the
 [kernel-smoothed dose-response curve](dose-response.md) at declared doses and bandwidths. That
 curve reports a Wald interval per declared pair and a simultaneous band over the pairs, and its
