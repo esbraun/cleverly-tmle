@@ -1304,8 +1304,7 @@ A red cell also binds a row whose band another cell licenses: the
 `categorical_ltmle` cell of `default-simultaneous-bands` measures the default band of row
 `G08.in_sample` at joint coverage 0.9191 to 0.9458, so that row's default band reads
 `experimental` with the reading as its reason. The same applies to `T30` for the `cde_z0` cell.
-The regenerated `strata` cell for `T13` passes, but the default band remains experimental
-pending reassessment. These limits apply only to the default band because
+These limits apply only to the default band because
 [the t reference](#the-t-reference) has cells of its own on those rows.
 
 Row `D09` licenses its band at 1,000 draws, the count `multi-arm-mar-drtmle` pins by design, and
@@ -1487,7 +1486,7 @@ passing `*__t_band` cell whose controls passed. A licence covers the whole key o
 | `G08.cross_fitted` | cross-fitted categorical LTMLE | 0.9502 | `experimental`: unlisted |
 | `G23.cross_fitted` | cross-fitted sequentially doubly robust fit | 0.9482 | `supported` |
 | `T01.binary` | ordinary in-sample TMLE, binary outcome | 0.9505 | `experimental`: unlisted |
-| `T13` | in-sample TMLE with baseline strata | 0.9555 ($n = 2000$), 0.9516 ($n = 8000$) | `experimental` pending reassessment |
+| `T13` | in-sample TMLE with baseline strata | 0.9555 ($n = 2000$), 0.9516 ($n = 8000$) | `supported` |
 | `T14` | cross-fitted TMLE with baseline strata | 0.9643 | `supported` |
 | `T18` | in-sample point-treatment MSM | 0.9509 | `experimental`: unlisted |
 | `T30` | controlled direct effect with missing outcomes | 0.9543 ($n = 2000$), 0.9441 ($n = 8000$) | `experimental`: its cell is red |
@@ -1496,10 +1495,12 @@ The paired gain of each $t$ band over the default band of the same fits is repor
 study page with its 99% interval and gates nothing. The default band of the same fits covers
 0.9371 (`G08.in_sample`), 0.9382 (`T30`) and 0.9470 (`T13`). These 5,600-replication
 controls measure the paired gain. The separate 2,400-replication studies determine the
-default-band licences. The registered `T13` band now covers 0.9350 (99% interval 0.9209 to
-0.9473), within the declared range but below nominal coverage.
+default-band licences. The registered `T13` band covers 0.9350 (99% interval 0.9209 to
+0.9473), inside the declared range $[0.92, 0.98]$ but below nominal coverage, so `BAND_CELLS`
+maps it to the row and the row states the reading in its limits.
 
-On these three rows `band_reference="t"` gives a `supported` band. The held-out
+On `G08.in_sample` and `T30`, `band_reference="t"` gives the only `supported` band. On `T13`
+both bands are `supported`. The held-out
 [`band-t-reference-held-out` study](method-evidence/band-t-reference-held-out.md) reads the
 strata law at $n = 1000$, where the floor binds on most fits, at joint coverage 0.9566. It
 licenses no row.

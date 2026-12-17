@@ -357,14 +357,15 @@ class TestTheTBandMapping:
             for cell in cells:
                 assert not cell.endswith(T_SUFFIX), cell
 
-    def test_t14_licenses_the_default_band_from_the_committed_cross_fitted_cell(self) -> None:
-        cell = "tmle3_stratified:simultaneous_coverage/crossfit_strata__simultaneous_band"
-        assert BAND_CELLS["T14"] == (cell,)
-        assert positive_band_cells("tmle3_stratified")[cell] is True
-        unmapped = "tmle3_stratified:simultaneous_coverage/strata__simultaneous_band"
-        # Both pass after X151. The in-sample configuration cannot license cross-fitting.
-        assert positive_band_cells("tmle3_stratified")[unmapped] is True
-        assert unmapped in UNMAPPED_BAND_CELLS
+    def test_t13_and_t14_license_the_default_band_from_their_own_committed_cells(self) -> None:
+        """Each stratified configuration licenses from its own fit: in-sample never crosses."""
+        crossfit = "tmle3_stratified:simultaneous_coverage/crossfit_strata__simultaneous_band"
+        in_sample = "tmle3_stratified:simultaneous_coverage/strata__simultaneous_band"
+        assert BAND_CELLS["T14"] == (crossfit,)
+        assert BAND_CELLS["T13"] == (in_sample,)
+        cells = positive_band_cells("tmle3_stratified")
+        assert cells[crossfit] is True and cells[in_sample] is True
+        assert ("T13", "band") not in SHORTFALLS
 
 
 class TestTheTBandMutationControls:
@@ -461,19 +462,19 @@ class TestBandShortfallsReadTheDefaultBand:
 
     def test_a_shortfall_that_does_not_name_the_default_band_fails(self) -> None:
         shortfalls = dict(SHORTFALLS)
-        shortfalls[("T13", "band")] = "Row T13 is red for its band: joint coverage 0.92 to 0.94."
+        shortfalls[("T30", "band")] = "Row T30 is red for its band: joint coverage 0.91 to 0.94."
         assert band_shortfall_problems(shortfalls) == [
-            "T13: the shortfall does not say 'default band'"
+            "T30: the shortfall does not say 'default band'"
         ]
 
     def test_a_shortfall_without_its_default_band_cell_fails(self) -> None:
         unmapped = {
             cell: reason
             for cell, reason in UNMAPPED_BAND_CELLS.items()
-            if not re.search(r"\brow T13\b", reason)
+            if not re.search(r"\brow G08\.in_sample\b", reason)
         }
         assert band_shortfall_problems(unmapped=unmapped) == [
-            "T13: no unmapped default-band cell carries the shortfall"
+            "G08.in_sample: no unmapped default-band cell carries the shortfall"
         ]
 
     def test_a_t_band_cell_does_not_carry_a_shortfall(self) -> None:
