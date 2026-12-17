@@ -115,7 +115,8 @@ _TILE_ARRAYS: Final[int] = 20
 _CELL_ARRAYS: Final[int] = 8
 #: The node memory prediction's margin over its measured terms, applied above the held
 #: predictions, for allocations that move with library versions (a learner's copies of its
-#: design).  Measured peaks came to 0.73 to 0.94 of the prediction in one process (X106 D3).
+#: design).  Measured peaks came to 0.73 to 0.94 of the prediction in one process (X106 D3),
+#: and to 0.80 to 0.87 with the byte-capped chunk (X142 9z part A).
 _MEMORY_MARGIN: Final[float] = 1.25
 #: Rows of a tile come in multiples of this, so a BLAS matrix-vector kernel that groups rows
 #: by any divisor of it treats every row as it treats it in the untiled matrix.
@@ -293,8 +294,8 @@ def node_memory(
     design; with parallel jobs, a fold's predictions in each worker and in transfer) and
     the targeting stage (one row tile's working set, the cells' per-row arrays, and the
     band's multiplier buffer).  The held density, its knots and the learners' own
-    training memory are outside it.  Measured peaks came to 0.73 to 0.94 of the
-    prediction.
+    training memory are outside it.  Measured peaks came to 0.80 to 0.87 of the
+    prediction (X142 9z part A; 0.73 to 0.94 before, X106 D3).
 
     Parameters
     ----------
@@ -325,7 +326,8 @@ def node_memory(
     chunk_rows = min(
         _STACKED_BYTES // (8 * max(width, 1)) + 1, _STACKED_ROWS, fold_rows * (n_nodes + 1)
     )
-    chunk = 8 * chunk_rows * (width + 1)
+    # The chunk, the learner's predictions and their clipped copy.
+    chunk = 8 * chunk_rows * (width + 2)
     outcome = chunk + 8 * fold_rows * width + 2 * n * 8 * (width + 1)
     if n_jobs > 1:
         outcome += min(n_jobs, n_folds) * (2 * n_nodes * fold_rows * 8 + outcome)

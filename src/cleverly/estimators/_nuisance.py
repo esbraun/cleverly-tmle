@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
-from ..data.causal_data import CausalData, RowDesign
+from ..data.causal_data import _GATHER_BYTES, CausalData, RowDesign
 from ..data.known_mechanism import divides_by_declaration
 from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
@@ -1524,7 +1524,11 @@ def cross_fit_companion(
         return out
 
     def predict_all(model: Learner, rows: IntArray | None) -> dict[str, FloatArray]:
-        if not stack_predictions:
+        # In sample, a design whose rows are not node columns (a continuous MSM's) is
+        # predicted whole, as each was before X142 9z: the data's covariates are F-ordered,
+        # and a numerical library rounds an F-ordered matrix differently from a C-ordered
+        # chunk in the last digit.
+        if not stack_predictions or (rows is None and not node_column):
             return {
                 name: predict_design(model, matrix, rows)
                 for name, matrix in predict_designs.items()
@@ -1777,12 +1781,17 @@ def _stacked_predictions(
     :class:`~cleverly.data.causal_data.RowDesign` copies its covariates from one gather of
     ``rows`` shared by every design over the same covariates
     (:meth:`~cleverly.data.causal_data.RowDesign.fill_rows`), and any other design gives
-    its rows.  Every row holds the bytes :func:`_design_rows` gives it.  Designs named in
+    its rows.  Every row holds the bytes :func:`_design_rows` gives it.  A row's prediction
+    can still differ in the last digit from one made in another call: OpenBLAS rounds the
+    same bytes differently at different memory addresses (X142 9z part A), as a library that
+    splits rows among threads does (``cleverly.learners._threads``).  Designs named in
     ``node_column`` are returned as the columns of one ``(len(rows), len(node_column))``
     matrix under ``_NODE_MATRIX``.
     """
     names = list(designs)
     size = n if rows is None else int(rows.size)
+    if size == 0:
+        raise ValueError("a stacked prediction needs at least one row")
     width = int(designs[names[0]].shape[1])
     dtype = np.result_type(
         *(
@@ -1827,6 +1836,8 @@ def _stacked_predictions(
         for name, start, stop in pieces:
             part = values[at : at + stop - start]
             at += stop - start
+            if stop == size:
+                full.pop(name, None)
             column = node_column.get(name)
             if column is not None:
                 assert matrix is not None
@@ -1835,8 +1846,6 @@ def _stacked_predictions(
             if name not in out:
                 out[name] = np.empty((size, *values.shape[1:]), dtype=values.dtype)
             out[name][start:stop] = part
-            if stop == size:
-                full.pop(name, None)
         pieces.clear()
         filled = 0
 
@@ -1859,7 +1868,7 @@ def _gathered(covariates: FloatArray, rows: IntArray) -> FloatArray:
     """``covariates[rows]``, C-ordered, gathered in row chunks as ``RowDesign`` gathers."""
     p = covariates.shape[1]
     out = np.empty((rows.size, p), dtype=covariates.dtype)
-    step = max(1, (8 << 20) // max(1, p * covariates.itemsize))
+    step = max(1, _GATHER_BYTES // max(1, p * covariates.itemsize))
     for start in range(0, rows.size, step):
         chunk = rows[start : start + step]
         out[start : start + chunk.size] = covariates[chunk]
