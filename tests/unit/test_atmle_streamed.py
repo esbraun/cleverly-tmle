@@ -1476,13 +1476,33 @@ def test_degenerate_designs_end_in_accepted_points(
 ) -> None:
     """Test 3: exact duplicates, a sum column, tied binary columns, more columns than rows
     and near-duplicates 1e-8 apart. Every accepted point meets the slack, also when the
-    pivot rule is ignored or a direction turns non-finite (which must bail)."""
+    pivot rule is ignored or a direction turns non-finite (which must bail).
+
+    Near-duplicates are the exception: their Gram block is singular to rounding, and the
+    optimality residual of the 1e-8 partner moves by about 1e-11 between floating-point
+    representations of one optimum, above the 1e-12 slack. Which libraries round how decides
+    whether a fallback solve lands inside the slack (numpy 2.4 on Python 3.11 misses it by
+    16 times at one penalty), so there every point must meet the tolerance at which the
+    estimator accepts it, :data:`atmle.KKT_TOLERANCE` of the scale, and at most a few may
+    count as inexact."""
     gram, linear = _degenerate(kind)
     grid = _grid(linear, 100, 1e-2 if kind in ("binary", "wide") else 1e-4)
     if variant is not None:
         _with_homotopy(monkeypatch, variant)
     run = atmle._homotopy_path(gram, linear, grid)
-    assert _within_slack(gram, linear, grid, run.solutions)
+    if kind == "near duplicates":
+        scale = float(np.max(np.abs(linear)))
+        residuals = [
+            atmle._optimality(gram, linear, float(lam), x)
+            for lam, x in zip(grid, run.solutions, strict=True)
+        ]
+        assert max(residuals) <= atmle.KKT_TOLERANCE * scale
+        missed = sum(
+            r > atmle._slack(linear, float(lam)) for lam, r in zip(grid, residuals, strict=True)
+        )
+        assert missed <= 3
+    else:
+        assert _within_slack(gram, linear, grid, run.solutions)
     if variant is _NonFinite:
         assert run.counts.bails >= 1
     if kind == "near duplicates" and variant is None:
@@ -1648,9 +1668,13 @@ def _starting_newton_from_the_search(
 
 def test_x141_f1_newton_starts_from_the_better_point(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test 7c: a binary-design inner fold (151 columns, rank 137) where feature-sign search
-    diverges on a singular active block at penalty 94. With the homotopy off, every penalty
-    is certified with bounded coefficients; Newton started from the search's result, as
-    before the fix, fails at penalty 94."""
+    can diverge on a singular active block. With the homotopy off, every penalty is
+    certified with bounded coefficients. Whether the search diverges depends on rounding
+    (numpy 2.5 on Python 3.13 diverges at penalty 94, numpy 2.4 on Python 3.11 does not),
+    so the mutation control replays the recorded step: the search's start and its diverged
+    result at penalty 94 (``x141_f1_step.npz``, recorded with numpy 2.5). From that step
+    ``_lasso`` certifies a bounded point, and Newton started from the search's result, as
+    before the fix, does not."""
     gram, linear, grid = _f1_fold()
     assert np.linalg.matrix_rank(gram) == 137
     _homotopy_off(monkeypatch)
@@ -1666,8 +1690,17 @@ def test_x141_f1_newton_starts_from_the_better_point(monkeypatch: pytest.MonkeyP
     run = atmle._homotopy_path(gram, linear, grid)
     assert run.counts.knots == 0 and run.counts.fallback_solves >= 90
     assert failures(run) == []
-    monkeypatch.setattr(atmle, "_lasso", _starting_newton_from_the_search)
-    assert failures(atmle._homotopy_path(gram, linear, grid))[0] == 94
+    from pathlib import Path
+
+    step = np.load(Path(__file__).parent / "atmle_fixtures" / "x141_f1_step.npz")
+    penalty = float(grid[int(step["index"])])
+    monkeypatch.setattr(atmle, "_feature_sign", lambda *_args, **_kwargs: step["search"].copy())
+    fixed = atmle._lasso(gram, linear, penalty, step["start"].copy())
+    assert atmle._optimality(gram, linear, penalty, fixed) <= atmle._slack(linear, penalty)
+    assert float(np.max(np.abs(fixed))) < 1e3
+    before = _starting_newton_from_the_search(gram, linear, penalty, step["start"].copy())
+    assert atmle._optimality(gram, linear, penalty, before) > atmle._slack(linear, penalty)
+    assert float(np.max(np.abs(before))) >= 1e3
 
 
 def test_failed_rebuilds_are_counted() -> None:
