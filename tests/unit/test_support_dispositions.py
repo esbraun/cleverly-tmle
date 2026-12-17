@@ -250,14 +250,14 @@ class TestDefaults:
         assert {entry.row for entry in lines.values()} == {"D03"}
         assert {entry.disposition for entry in lines.values()} == {"supported with a stated limit"}
 
-    def test_the_foldwise_small_stratum_row_keeps_d13_wald_experimental(self) -> None:
-        """S1 passes, with a remaining Wald SE shortfall on D13.
+    def test_the_foldwise_small_stratum_row_states_its_se_ratio_on_d13(self) -> None:
+        """S1 passes, so D13 licenses Wald intervals and states the low SE ratio as a limit.
 
         The X151 F1+F5 regeneration (2026-12-12) turned the cell green, so it holds no
-        disposition. The shortfall stays until the X151 0.2.12 follow-up re-reads the row:
-        the label stays experimental, the conservative reading, and this test fails once the
-        cell is red again without a decision.
+        disposition and binds no shortfall. This test fails once the cell is red again
+        without a decision.
         """
+        from cleverly._support import registered_rows as rows
         from cleverly._support_rows import SHORTFALLS
 
         key = RedKey(
@@ -267,7 +267,9 @@ class TestDefaults:
         )
         assert key not in sd.DISPOSITIONS
         assert key not in {positive.red.key for positive in sd.positive_red_rows()}
-        assert "SE ratio of 0.9106" in SHORTFALLS["D13", "wald"]
+        assert ("D13", "wald") not in SHORTFALLS
+        (d13,) = [row for row in rows() if row.id == "D13"]
+        assert any("SE ratio 0.9106 (99% interval 0.8862 to 0.9373)" in t for t in d13.limits)
 
     def test_the_x20_crossfit_cell_is_experimental_and_the_clustered_cell_is_flagged(self) -> None:
         crossfit, clustered = self.draft(

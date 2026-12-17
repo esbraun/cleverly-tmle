@@ -133,10 +133,10 @@ def test_the_constants_are_the_d5_selection() -> None:
     assert CLUSTER_ARM_LABEL is False
 
 
-def test_the_att_floor_is_provisional_at_twice_the_floor() -> None:
-    """Pinned at 2 F until the D7 selection (X151-F5, plans rows/X151/fixes/F5/d7) picks it. An
-    ATT or an ATC reads the larger of it and its fit's floor; every other estimand its fit's."""
-    assert ATT_ARM_FLOOR == 2.0 * ARM_SUPPORT_FLOOR
+def test_the_att_floor_is_the_d7_selection() -> None:
+    """Pinned at 24, the D7 selection (X151-F5, plans rows/X151/fixes/F5/d7). An ATT or an ATC
+    reads the larger of it and its fit's floor; every other estimand its fit's."""
+    assert ATT_ARM_FLOOR == 24.0
     for name in ("att", "atc", "att[1 vs 0]", "atc[b vs a][x=1]"):
         assert estimand_floor(name, True) == ATT_ARM_FLOOR
         assert estimand_floor(name, False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
@@ -151,7 +151,7 @@ def test_the_att_floor_labels_an_att_the_arm_floor_would_not(
     """A label count between the two floors labels the ATT and leaves the ATE (the mutation:
     the arm floor alone, which X151-F15 found under its coverage bar)."""
     estimate = _difference()
-    count = ArmCount(30.0, 30.0, 30.0, False)
+    count = ArmCount(22.0, 22.0, 22.0, False)
     out = with_arm_leverage(
         {"att": estimate, "ate": estimate},
         [{"att": count, "ate": count}],
@@ -553,15 +553,15 @@ def _treated_counts(treatment: np.ndarray, p1: np.ndarray) -> dict[str, ArmCount
 def test_the_atc_on_arm_flipped_data_reads_as_the_att(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ATC is the ATT with the arms swapped: D7 selects one floor for both on ATT cells.
 
-    Sixty treated rows at 0.5 and a hundred controls, ten of them at odds 3, give the ATT a pooled
-    label count of 26.2, between the arm floor and the ATT floor. Flipping the treatment and the
+    Forty-five treated rows at 0.5 and a hundred controls, ten of them at odds 3, give the ATT a
+    pooled label count of 21.6, between the arm floor and the ATT floor. Flipping the treatment and the
     propensity (symmetric bounds) must give the ATC the same factor count, label count and label.
     The witnesses: the unflipped ATC reads other counts (the swap is not the identity), and the
     ATC at the arm floor alone loses the label (the ATT floor is the one that sets it).
     """
     odds = np.r_[np.full(10, 3.0), np.full(90, 0.1)]
-    treatment = np.r_[np.ones(60, dtype=int), np.zeros(odds.size, dtype=int)]
-    p1 = np.r_[np.full(60, 0.5), odds / (1.0 + odds)]
+    treatment = np.r_[np.ones(45, dtype=int), np.zeros(odds.size, dtype=int)]
+    p1 = np.r_[np.full(45, 0.5), odds / (1.0 + odds)]
     original = _treated_counts(treatment, p1)
     flipped = _treated_counts(1 - treatment, 1.0 - p1)
     att, atc = original["att"], flipped["atc"]

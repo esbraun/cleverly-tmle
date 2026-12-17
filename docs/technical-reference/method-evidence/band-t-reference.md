@@ -278,7 +278,7 @@ from the committed results and checked at the precision printed.
 | Plain fits only | No cell is clustered, weighted or repeated. A `t` band of any of those shapes reads experimental on every row |
 | Joint coverage only | The gate reads the joint coverage of the band. Over-coverage of a sparse coordinate can offset under-coverage elsewhere, and per-coordinate tails are recorded, not gated |
 | The paired gains are reported, not gated | The study does not show as a gate that the `t` reference widens the band where the default band is red. The deterministic widening check and the reported gains are that evidence |
-| The default band has its own evidence | The registered default-band cells for `categorical_ltmle` and `cde_z0` remain red. The `strata` cell passes after regeneration. Its default band remains experimental pending reassessment. |
+| The default band has its own evidence | The registered default-band cells for `categorical_ltmle` and `cde_z0` remain red. The `strata` cell of the [stratified point-treatment study](stratified-point-treatment-tmle.md) passes after regeneration and licenses the default band of `T13` |
 | No comparator | No pinned implementation publishes a band with a per-estimate t reference |
 
 ## Reproduction
