@@ -270,6 +270,160 @@ def _as_columns(basis: FloatArray | _Columns) -> _Columns:
     return basis if isinstance(basis, _Columns) else _Columns.dense(basis)
 
 
+class _FoldMoments:
+    """The weighted moments of an R-loss lasso, kept per fold of its rows (X141 F2 stage B).
+
+    Two streamed passes over the rows, each fold's rows in turn, give every fold's pieces;
+    :meth:`_RLoss.from_moments` sums the pieces of any union of folds. Pass 1 takes each
+    fold's weights, its cross-products of the unpenalized with the penalized columns, its
+    weighted column sums and each penalized column's range on the rows with a nonzero weight,
+    and keeps the unpenalized columns times the multiplier (``n x k``). Together they give a
+    reference: the weighted mean of every row and the coefficients of each penalized column
+    on the unpenalized ones over every row. Pass 2 centres each penalized column on that
+    reference span, which keeps the moments as accurate as the dense columns (the constant's
+    weighted mean with one unpenalized column, the arm means with the constant and ``A``),
+    and takes each fold's centred moments (one triangle, by ``dsyrk``, kept packed), its
+    cross-products with the unpenalized columns and the response, and its first and second
+    weighted sums about the reference mean, from which any union's spread about its own mean
+    follows.
+    """
+
+    def __init__(
+        self,
+        columns: _Columns,
+        multiplier: FloatArray,
+        response: FloatArray,
+        n_unpenalized: int,
+        labels: IntArray,
+    ) -> None:
+        self.columns = columns
+        self.multiplier = m_all = np.asarray(multiplier, dtype=float)
+        self.response = r_all = np.asarray(response, dtype=float)
+        self.labels = labels = np.asarray(labels, dtype=np.int64)
+        self.k = k = int(n_unpenalized)
+        self.folds = [int(label) for label in np.unique(labels)]
+        q = columns.width - k
+        weights = m_all**2
+        positions = [np.flatnonzero(labels == label) for label in self.folds]
+        self.total = [float(np.sum(weights[where])) for where in positions]
+        self.unpenalized = np.empty((columns.n_rows, k))
+        self.ku, self.low, self.high = [], [], []
+        sums_all = np.zeros(q)
+        # Pass 1, a fold at a time.
+        for where_fold in positions:
+            ku = np.zeros((k, q))
+            low = np.full(q, np.inf)
+            high = np.full(q, -np.inf)
+            fold = columns.take(where_fold)
+            for where, block in fold.blocks():
+                rows = where_fold[where]
+                w = weights[rows]
+                fixed, penalized = block[:, :k], block[:, k:]
+                self.unpenalized[rows] = fixed * m_all[rows][:, None]
+                ku += (fixed * w[:, None]).T @ penalized
+                sums_all += w @ penalized
+                seen = (w > 0.0)[:, None]
+                if np.any(seen):
+                    # Reductions with where= read the informative rows without copying them.
+                    np.minimum(low, np.min(penalized, axis=0, where=seen, initial=np.inf), out=low)
+                    np.maximum(
+                        high, np.max(penalized, axis=0, where=seen, initial=-np.inf), out=high
+                    )
+                # The next block is built while this one is still referenced unless it is
+                # released here, which would hold two blocks at once.
+                del block, fixed, penalized
+            self.ku.append(ku)
+            self.low.append(low)
+            self.high.append(high)
+        total = float(np.sum(self.total))
+        if not total > 0.0:
+            raise ValueError("the R-loss lasso needs a nonzero multiplier on some row")
+        projection = np.zeros((0, q))
+        if k:
+            factor = self.factor(np.ones(columns.n_rows, dtype=bool))
+            projection = scipy.linalg.cho_solve((factor, False), np.sum(self.ku, axis=0))
+        mean = sums_all / total
+        self.packed, self.cross, self.linear = [], [], []
+        self.fixed_response, self.offset, self.square = [], [], []
+        # Pass 2, a fold at a time; one triangle of moments accumulated in place.
+        accumulator = np.zeros((q, q), order="F")
+        syrk = scipy.linalg.blas.dsyrk
+        for where_fold in positions:
+            accumulator[...] = 0.0
+            cross = np.zeros((k, q))
+            linear = np.zeros(q)
+            fixed_response = np.zeros(k)
+            offset = np.zeros(q)
+            square = np.zeros(q)
+            fold = columns.take(where_fold)
+            for where, block in fold.blocks():
+                rows = where_fold[where]
+                m, r = m_all[rows], r_all[rows]
+                w = m * m
+                fixed, penalized = block[:, :k], block[:, k:]
+                # One block-sized temporary at a time: the deviations from the reference
+                # mean, then the centred and weighted columns, which reuse a single buffer.
+                deviation = penalized - mean
+                offset += w @ deviation
+                deviation *= deviation
+                square += w @ deviation
+                del deviation
+                if k:
+                    weighted = fixed @ projection
+                    np.subtract(penalized, weighted, out=weighted)
+                else:
+                    weighted = penalized.copy()
+                weighted *= m[:, None]
+                # weighted' weighted, upper triangle: weighted.T is Fortran-ordered.
+                syrk(1.0, weighted.T, beta=1.0, c=accumulator, overwrite_c=1)
+                # (fixed * w)' centred = (fixed * m)' (centred * m), as w = m^2.
+                fixed_m = fixed * m[:, None]
+                cross += fixed_m.T @ weighted
+                linear += weighted.T @ r
+                fixed_response += fixed_m.T @ r
+                del block, fixed, penalized, weighted, fixed_m
+            packed, info = scipy.linalg.lapack.dtrttp(accumulator, uplo="U")
+            if info:
+                raise RuntimeError(f"LAPACK dtrttp failed (info={info})")
+            self.packed.append(packed)
+            self.cross.append(cross)
+            self.linear.append(linear)
+            self.fixed_response.append(fixed_response)
+            self.offset.append(offset)
+            self.square.append(square)
+        del accumulator
+
+    def sum(self, name: str, parts: list[int]) -> Any:
+        """The sum of a piece over the folds ``parts``, in fold order."""
+        pieces = getattr(self, name)
+        total = pieces[parts[0]]
+        total = total.copy() if isinstance(total, np.ndarray) else total
+        for f in parts[1:]:
+            total = total + pieces[f]
+        return total
+
+    def gram(self, parts: list[int]) -> FloatArray:
+        """The centred moments of the folds ``parts``, both triangles."""
+        packed = self.sum("packed", parts)
+        q = self.columns.width - self.k
+        full, info = scipy.linalg.lapack.dtpttr(q, packed, uplo="U")
+        if info:
+            raise RuntimeError(f"LAPACK dtpttr failed (info={info})")
+        del packed
+        # The strict lower triangle from the upper one, a column of rows at a time.
+        for j in range(q - 1):
+            full[j + 1 :, j] = full[j, j + 1 :]
+        return np.asarray(full)
+
+    def factor(self, rows: BoolArray) -> FloatArray:
+        """The ``R`` of the unpenalized columns on ``rows``, or a refusal if collinear."""
+        _, factor = np.linalg.qr(self.unpenalized[rows])
+        diagonal = np.abs(np.diag(factor))
+        if diagonal.min() <= _RANK_TOLERANCE * max(diagonal.max(), 1e-300):
+            raise ValueError("the unpenalized working-model columns are collinear on these rows")
+        return np.asarray(factor)
+
+
 class _RLoss:
     r"""The R-loss lasso on one set of rows, with its leading columns unpenalized.
 
@@ -286,14 +440,12 @@ class _RLoss:
     columns, written without the division. The ``k`` unpenalized columns are partialled out
     exactly (Frisch-Waugh) after the scaling, so the penalty scales do not change.
 
-    The problem is built from weighted moments of the dictionary streamed a block of rows
-    at a time (:class:`_Columns`), so no ``(n, J)`` copy of it is held (X141). A first pass
-    takes the weights, the column means, the span of the unpenalized columns and each
-    column's range on the rows with a nonzero weight. A second pass centres each penalized
-    column on that span, which the partialling-out removes exactly and which keeps the moments
-    as accurate as the dense columns: the constant's weighted mean with one unpenalized column,
-    the arm means with the constant and ``A``. It then accumulates the centred cross-products,
-    the scales and the products with the response.
+    The problem is assembled from the per-fold weighted moments of :class:`_FoldMoments`,
+    which streams the dictionary a block of rows at a time (:class:`_Columns`), so no
+    ``(n, J)`` copy of it is held (X141). Built directly, it is the one-fold case: every row.
+    :meth:`from_moments` assembles the problem on any union of folds from the same moments,
+    so a cross-validated selection streams its rows twice in all, not twice per fold (X141
+    F2 stage B).
     """
 
     def __init__(
@@ -304,105 +456,74 @@ class _RLoss:
         n_unpenalized: int,
     ) -> None:
         columns = _as_columns(basis)
-        self.columns = columns
+        moments = _FoldMoments(
+            columns, multiplier, response, n_unpenalized, np.zeros(columns.n_rows, np.int64)
+        )
+        self._assemble(moments, None)
+
+    @classmethod
+    def from_moments(cls, moments: _FoldMoments, excluded: int | None) -> _RLoss:
+        """The problem on every fold of ``moments`` but ``excluded`` (``None``: every row)."""
+        problem = cls.__new__(cls)
+        problem._assemble(moments, excluded)
+        return problem
+
+    def _assemble(self, moments: _FoldMoments, excluded: int | None) -> None:
+        k = moments.k
+        if excluded is None:
+            rows = np.ones(moments.labels.size, dtype=bool)
+            self.columns = moments.columns
+            self.multiplier, self.response = moments.multiplier, moments.response
+        else:
+            rows = moments.labels != excluded
+            self.columns = moments.columns.take(rows)
+            self.multiplier = moments.multiplier[rows]
+            self.response = moments.response[rows]
         # Solutions accepted inside the tolerance but outside the slack, and the largest
         # residual among them as a share of the tolerance.
         self.inexact = 0
         self.worst = 0.0
         # The work of this problem's paths (:class:`_PathCounts`).
         self.counts = _PathCounts()
-        self.multiplier = np.asarray(multiplier, dtype=float)
-        self.response = np.asarray(response, dtype=float)
-        self.k = k = int(n_unpenalized)
-        self.shape = (columns.n_rows, columns.width)
-        weights = self.multiplier**2
-        self.total = float(np.sum(weights))
+        self.k = k
+        self.shape = (int(np.count_nonzero(rows)), moments.columns.width)
+        parts = [f for f, label in enumerate(moments.folds) if label != excluded]
+        total = moments.sum("total", parts)
+        self.total = float(total)
         if not self.total > 0.0:
             raise ValueError("the R-loss lasso needs a nonzero multiplier on some row")
-        q = columns.width - k
-        informative = weights > 0.0
-        # Pass 1: the cross-products with the unpenalized columns, the weighted sums and the
-        # range of each penalized column on the informative rows.
-        unpenalized = np.empty((columns.n_rows, k))
-        ku = np.zeros((k, q))
-        sums = np.zeros(q)
-        low = np.full(q, np.inf)
-        high = np.full(q, -np.inf)
-        for where, block in columns.blocks():
-            w = weights[where]
-            fixed, penalized = block[:, :k], block[:, k:]
-            unpenalized[where] = fixed * self.multiplier[where][:, None]
-            ku += (fixed * w[:, None]).T @ penalized
-            sums += w @ penalized
-            seen = informative[where][:, None]
-            if np.any(seen):
-                # Reductions with where= read the informative rows without copying them.
-                np.minimum(low, np.min(penalized, axis=0, where=seen, initial=np.inf), out=low)
-                np.maximum(high, np.max(penalized, axis=0, where=seen, initial=-np.inf), out=high)
-            # The next block is built while this one is still referenced unless it is
-            # released here, which would hold two blocks at once.
-            del block, fixed, penalized
-        self.ku = ku
-        # The k unpenalized columns of x are n x k, held and factored as the dense problem
-        # did, so its collinearity rule is unchanged.
+        self.ku = moments.sum("ku", parts)
+        self.fixed_response = moments.sum("fixed_response", parts)
+        # The k unpenalized columns are factored on these rows, in row order, as the dense
+        # problem did, so its collinearity rule is unchanged.
         factor = np.zeros((0, 0))
         if k:
-            _, factor = np.linalg.qr(unpenalized)
-            diagonal = np.abs(np.diag(factor))
-            if diagonal.min() <= _RANK_TOLERANCE * max(diagonal.max(), 1e-300):
-                raise ValueError(
-                    "the unpenalized working-model columns are collinear on these rows"
-                )
-            # The coefficients of each penalized column on the unpenalized ones.
-            projection = scipy.linalg.cho_solve((factor, False), ku)
-        else:
-            projection = np.zeros((0, q))
-        del unpenalized
-        mean = sums / self.total
-        # Pass 2: centred moments, the scales and the products with the response.
-        moments = np.zeros((q, q))
-        cross = np.zeros((k, q))
-        spread = np.zeros(q)
-        linear = np.zeros(q)
-        fixed_response = np.zeros(k)
-        for where, block in columns.blocks():
-            m, w, r = self.multiplier[where], weights[where], self.response[where]
-            fixed, penalized = block[:, :k], block[:, k:]
-            # One block-sized temporary at a time: the deviations from the mean, then the
-            # centred and weighted columns, which reuse a single buffer.
-            deviation = penalized - mean
-            deviation *= deviation
-            spread += w @ deviation
-            del deviation
-            if k:
-                weighted = fixed @ projection
-                np.subtract(penalized, weighted, out=weighted)
-            else:
-                weighted = penalized.copy()
-            weighted *= m[:, None]
-            moments += weighted.T @ weighted
-            # (fixed * w)' centred = (fixed * m)' (centred * m), as w = m^2.
-            fixed_m = fixed * m[:, None]
-            cross += fixed_m.T @ weighted
-            linear += weighted.T @ r
-            fixed_response += fixed_m.T @ r
-            del block, fixed, penalized, weighted, fixed_m
-        self.fixed_response = fixed_response
-        scale = np.sqrt(spread / self.total)
+            factor = moments.factor(rows)
+        # The spread about these rows' own mean, from the sums about the reference mean.
+        offset = moments.sum("offset", parts)
+        spread = moments.sum("square", parts) - offset * offset / self.total
+        scale = np.sqrt(np.maximum(spread, 0.0) / self.total)
+        low = np.min([moments.low[f] for f in parts], axis=0)
+        high = np.max([moments.high[f] for f in parts], axis=0)
         constant = ~(high > low)
         scale = np.where(constant | ~(scale > 0.0), 0.0, scale)
         self.usable = np.flatnonzero(scale > 0.0) + k
         self.scale = scale[self.usable - k]
         keep = self.usable - k
+        cross = moments.sum("cross", parts)
+        linear = moments.sum("linear", parts)
+        full = moments.gram(parts)
         if k:
-            # The exact partialling-out of what the centring left in the unpenalized span.
+            # The exact partialling-out of what the reference centring left in the
+            # unpenalized span: centring on any combination of the unpenalized columns gives
+            # the same residuals, so this equals centring on these rows' own span.
             solved = scipy.linalg.cho_solve((factor, False), cross[:, keep])
-            schur = moments[np.ix_(keep, keep)] - cross[:, keep].T @ solved
-            linear_kept = linear[keep] - solved.T @ fixed_response
+            schur = full[np.ix_(keep, keep)] - cross[:, keep].T @ solved
+            linear_kept = linear[keep] - solved.T @ self.fixed_response
         else:
-            schur = moments[np.ix_(keep, keep)]
+            schur = full[np.ix_(keep, keep)]
             linear_kept = linear[keep]
-        del moments
+        del full
         self.factor = factor
         self.gram = schur / np.outer(self.scale, self.scale) / self.total
         self.linear = linear_kept / self.scale / self.total
@@ -1778,29 +1899,33 @@ def select_working_model(
     CapabilityError
         When the solution at the chosen penalty misses the Karush-Kuhn-Tucker tolerance.
     """
-    problem = _RLoss(basis, multiplier, response, n_unpenalized)
-    grid = problem.grid()
-    total = problem.total
-    # One problem's moments are held at a time: the full problem is built again for the
-    # final path, from the same blocks in the same order, so its moments are identical.
-    del problem
     assignment = np.asarray(inner, dtype=np.int64)
     columns = _as_columns(basis)
     multiplier = np.asarray(multiplier, dtype=float)
     response = np.asarray(response, dtype=float)
+    # Two streamed passes give every fold's moments; each problem below sums them (X141 F2
+    # stage B). One assembled problem is held at a time.
+    moments = _FoldMoments(columns, multiplier, response, n_unpenalized, assignment)
+    problem = _RLoss.from_moments(moments, None)
+    grid = problem.grid()
+    total = problem.total
+    del problem
     loss = np.zeros(grid.size)
     inexact, worst = 0, 0.0
     if grid.size > 1:
-        for fold in np.unique(assignment):
+        for fold in moments.folds:
             held = assignment == fold
-            sub = _RLoss(columns.take(~held), multiplier[~held], response[~held], n_unpenalized)
+            sub = _RLoss.from_moments(moments, fold)
             # Each fold path checks every solution against the tolerance (_RLoss.path).
             path = sub.path(grid)
             inexact, worst = inexact + sub.inexact, max(worst, sub.worst)
             del sub
             loss += _held_out_loss(columns.take(held), multiplier[held], response[held], path)
     risk = loss / total
-    problem = _RLoss(basis, multiplier, response, n_unpenalized)
+    # The full problem again, from the same moments, so identical to the one above; the
+    # fold moments are released before its path.
+    problem = _RLoss.from_moments(moments, None)
+    del moments
     index = int(np.flatnonzero(risk == risk.min())[0])
     penalty = float(grid[index])
     coef = problem.path(grid[: index + 1])[-1]
@@ -3353,9 +3478,17 @@ def _fit_kept(
     if working_models is None:
         # The selection rows are fixed by the outer split, so the dictionaries' widths and
         # the selection's memory are known before any learner runs (X141, X154-F1).
-        budget = selection_budget(w, split, form, basis, random_state, controls_only)
+        budget = selection_budget(w, split, form, basis, random_state, controls_only, inner_folds)
         check_selection_budget(
-            budget, w, split, form, basis, random_state, controls_only, max_memory_bytes
+            budget,
+            w,
+            split,
+            form,
+            basis,
+            random_state,
+            controls_only,
+            inner_folds,
+            max_memory_bytes,
         )
     out_of_fold: list[tuple[IntArray, Nuisances]] = []
     raw_pibar = np.full(n, np.nan)
@@ -3558,21 +3691,25 @@ def _dictionary_bytes(q_e: int, q_b: int, rows: int, covariates: int) -> int:
     )
 
 
-def _lasso_bytes(q: int, rows: int, covariates: int, raw: int) -> int:
-    """The lasso phase of a problem of at most ``q`` columns, as the larger of its stages,
-    with the selection rows' arrays held throughout.
+def _lasso_bytes(q: int, rows: int, covariates: int, raw: int, folds: int) -> int:
+    """The lasso phase of a problem of at most ``q`` columns over ``folds`` inner folds, as the
+    larger of its stages, with the selection rows' arrays held throughout.
 
-    - Building the problem: the moments (``q^2``) beside the blocks of the streamed passes,
+    - Building the moments: one ``q^2`` accumulator and each fold's packed triangle
+      (``q^2 / 2`` a fold, :class:`_FoldMoments`) beside the blocks of the streamed passes,
       whose build reads ``raw`` dictionary columns.
-    - Solving the path (``5 q^2``), with the segment points of feature-sign search (at most
-      ``q + 1`` crossings on ``q`` coefficients, twice). The homotopy holds the Gram, its
-      factor and ``G[I, A]`` (``3 q^2``), and at most about ``4.25 q^2`` while it factors
-      again; before a solve by feature-sign search it releases its two buffers, so the
-      search holds the Gram and its own buffers (about ``4 q^2``), and the Newton fallback
-      3 to 3.8 ``q^2`` (X141 F2 plan section 3.4).
+    - Solving the path (``5 q^2``) while the folds' packed moments are held, with the
+      segment points of feature-sign search (at most ``q + 1`` crossings on ``q``
+      coefficients, twice). The homotopy holds the Gram, its factor and ``G[I, A]``
+      (``3 q^2``), and at most about ``4.25 q^2`` while it factors again; before a solve by
+      feature-sign search it releases its two buffers, so the search holds the Gram and its
+      own buffers (about ``4 q^2``), and the Newton fallback 3 to 3.8 ``q^2`` (X141 F2 plan
+      sections 3.4 and 4). Assembling a fold's problem (``3.5 q^2`` beside the packed
+      moments) is below it.
     """
-    building = 8 * q * q + _BLOCK_COPIES * _block_bytes(rows, max(q, raw))
-    searching = 8 * 5 * q * q + min(_SEGMENT_BYTES, 16 * (q + 1) * q)
+    packed = 4 * folds * q * q
+    building = 8 * q * q + packed + _BLOCK_COPIES * _block_bytes(rows, max(q, raw))
+    searching = 8 * 5 * q * q + packed + min(_SEGMENT_BYTES, 16 * (q + 1) * q)
     return max(building, searching) + _row_bytes(rows, covariates)
 
 
@@ -3613,6 +3750,7 @@ def selection_budget(
     basis: Any,
     random_state: int,
     controls_only: bool,
+    inner_folds: int,
 ) -> SelectionBudget:
     """Fit the working basis on each selection's rows and predict the selection's memory.
 
@@ -3635,6 +3773,8 @@ def selection_budget(
         The fit's seed.
     controls_only : bool
         Whether the external data hold controls only.
+    inner_folds : int
+        The inner folds of each selection's cross-validated lasso.
 
     Returns
     -------
@@ -3657,8 +3797,8 @@ def selection_budget(
         peak = max(
             peak,
             _dictionary_bytes(q_e, q_b, n, p),
-            _lasso_bytes(min(q_b, n), n, p, q_b),
-            _lasso_bytes(min(q_e, n), n, p, q_e),
+            _lasso_bytes(min(q_b, n), n, p, q_b, inner_folds),
+            _lasso_bytes(min(q_e, n), n, p, q_e, inner_folds),
         )
     return SelectionBudget(tuple(rows), tuple(bases), tuple(widths), int(peak))
 
@@ -3675,6 +3815,7 @@ def check_selection_budget(
     basis: Any,
     random_state: int,
     controls_only: bool,
+    inner_folds: int,
     max_memory_bytes: int | None,
 ) -> None:
     """Refuse a working-model selection predicted not to fit, before any learner runs.
@@ -3725,7 +3866,9 @@ def check_selection_budget(
             if basis is None
             else clone(basis).set_params(interactions=False)
         )
-        cheaper = selection_budget(covariates, split, form, additive, random_state, controls_only)
+        cheaper = selection_budget(
+            covariates, split, form, additive, random_state, controls_only, inner_folds
+        )
         alternative = (
             f"Pass working_basis=cleverly.{additive!r} (basis= to fit_adaptive_tmle), which has "
             f"{max(width for _, width in cheaper.widths):,} bias columns and needs about "

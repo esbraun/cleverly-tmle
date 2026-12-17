@@ -638,7 +638,8 @@ def test_the_default_and_additive_widths_on_100_covariates() -> None:
     assert "computed at the dictionary widths before the screens" in text
     alternative = str(refusal.value.refusal.alternative)
     found = re.search(r"which has 1,202 bias columns and needs about ([\d.]+) MiB", alternative)
-    assert found is not None and 90 <= float(found[1]) <= 115
+    # About 130 MiB since the folds' packed moments joined the lasso term (X141 F2 stage B).
+    assert found is not None and 120 <= float(found[1]) <= 140
 
 
 def test_the_units_are_checked_again_at_the_selected_widths(
@@ -702,12 +703,13 @@ def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyP
     assert kept >= 0.9 * q_b
     assert peak <= prediction
     assert peak >= prediction / atmle._BUDGET_FACTOR
-    # The dictionary phase sets this fixture's prediction, so the tightness bound is the
-    # dictionary's; the lasso term is checked by the witness below (X141 F2 plan section 3.4).
+    # Since the folds' packed moments joined the lasso term (X141 F2 stage B), that term
+    # sets this fixture's prediction at five inner folds; the path's share of it is checked
+    # by the witness below (X141 F2 plan section 3.4), the moments' by the one after it.
     rows, covariates = int(0.8 * N_TIGHT), P_TIGHT
     q_e = q_b // 2
-    lasso = atmle._lasso_bytes(min(q_b, rows), rows, covariates, q_b)
-    assert atmle._dictionary_bytes(q_e, q_b, rows, covariates) > lasso
+    lasso = atmle._lasso_bytes(min(q_b, rows), rows, covariates, q_b, 5)
+    assert prediction >= lasso > atmle._dictionary_bytes(q_e, q_b, rows, covariates)
 
 
 class _ForcedFallbacks(atmle._Homotopy):
@@ -768,6 +770,35 @@ def test_the_lasso_term_holds_through_a_restart_and_a_fallback(
     if newton:
         assert len(newton_calls) == 2
     assert (peak > 8 * 5 * q * q) is kept
+
+
+@pytest.mark.parametrize("folds", [2, 5, 10])
+def test_the_fold_moments_are_within_the_lasso_term(folds: int) -> None:
+    """The moments term of the lasso phase (X141 F2 stage B): building the folds' moments
+    and assembling every fold's problem and the full one stays within the prediction without
+    the path's ``5 q^2``, and the folds' packed triangles are what the prediction adds for
+    them, ``4 q^2`` bytes a fold."""
+    rng = np.random.default_rng(folds)
+    n, q = 900, 240
+    x = np.column_stack([np.ones(n), rng.normal(size=(n, q))])
+    m, r = rng.normal(size=n), rng.normal(size=n)
+    inner = np.arange(n) % folds
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, 1, inner)
+        for fold in [*moments.folds, None]:
+            problem = atmle._RLoss.from_moments(moments, fold)
+            del problem
+        peak = tracemalloc.get_traced_memory()[1] - start
+    finally:
+        tracemalloc.stop()
+    packed = sum(piece.nbytes for piece in moments.packed)
+    assert packed == folds * 8 * (q * (q + 1) // 2)
+    with_folds = atmle._lasso_bytes(q, n, 1, q + 1, folds)
+    assert with_folds - atmle._lasso_bytes(q, n, 1, q + 1, 0) == 4 * folds * q * q
+    assert peak <= with_folds - 8 * 5 * q * q + 8 * 4 * q * q
+    assert peak > packed
 
 
 def test_the_block_terms_of_the_prediction_hold_at_the_default_blocks(
@@ -878,7 +909,7 @@ def test_each_selection_has_its_own_width() -> None:
     held = np.asarray(split.assignment) == 0
     # The ninth level appears only on fold 0's rows, so the selection without them sees 8.
     w[~held & (w[:, 0] == 8.0), 0] = 7.0
-    budget = atmle.selection_budget(w, split, "cv", None, 0, False)
+    budget = atmle.selection_budget(w, split, "cv", None, 0, False, 5)
     widths = [q_e for q_e, _ in budget.widths]
     assert len(set(widths)) > 1
 
