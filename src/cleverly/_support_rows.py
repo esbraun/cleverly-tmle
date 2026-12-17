@@ -9035,6 +9035,9 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: study covers the target at every value. A row names a learner class only where it sets
 #: ``learners``. ``g_bounds`` is not here: a fixed bound narrower than the one a row's studies
 #: ran, and than ``"auto"``, makes the fit experimental through the truncation condition.
+#: ``n_folds`` stays out of every key, but a repeated structural key holds the realized fold
+#: count of its splits as ``outer_folds`` (``structural_key``, X165-F10b): the few-fold defect
+#: of a structural fit was measured, so its repeated rows cover the fold count they measured.
 OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "outcome_learner": "src/cleverly/estimators/tmle.py",
     "treatment_learner": "src/cleverly/estimators/tmle.py",

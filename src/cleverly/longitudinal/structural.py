@@ -30,7 +30,8 @@ curves and the conditions.
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import math
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
@@ -923,6 +924,10 @@ class StructuralConfig:
         The seed of the multiplier draws behind every split's band critical value on a fit
         that combines several splits: ``random_state``, or a drawn seed on an unseeded fit.
         ``None`` on a one-split fit, whose band reads ``random_state``.
+    split_source : {"drawn", "frozen"}, default "drawn"
+        ``"frozen"`` when the splits were passed as ``frozen_folds`` to
+        :meth:`StructuralNestedMean.refit` (or sliced by a refuter from such a fit), and
+        ``"drawn"`` when the fit drew them from seeds, its own or ``frozen_seeds``.
     """
 
     n_times: int
@@ -941,6 +946,7 @@ class StructuralConfig:
     fit_seed: int | None = None
     repeats: int = 1
     multiplier_seed: int | None = None
+    split_source: Literal["drawn", "frozen"] = "drawn"
 
 
 @dataclass(frozen=True)
@@ -1065,10 +1071,21 @@ class _FitSplits(tuple[Folds, ...]):
     refit.  The fold floor (:func:`_refuse_few_fold_split`) protects the interval of the fit
     that a user reports.  A refuter's refit reports no interval of its own: it measures how far
     the estimate moves on the fit's own splits.  :meth:`StructuralNestedMean.refit` therefore
-    exempts these splits from the floor.  Frozen splits in any other sequence still meet it.
+    exempts these splits from the floor and from the distinct-split rule.  Frozen splits in any
+    other sequence still meet both.
+
+    The splits carry the source of the fit they were sliced from, ``"drawn"`` or ``"frozen"``,
+    so the refit keys the same ``split_source`` as that fit
+    (:attr:`StructuralConfig.split_source`).
     """
 
-    __slots__ = ()
+    source: str
+
+    def __new__(cls, splits: Iterable[Folds], source: str = "drawn") -> _FitSplits:
+        """The splits, and the source of the fit they were sliced from."""
+        made = super().__new__(cls, splits)
+        made.source = source
+        return made
 
 
 def _combined_diagnostics(parts: Sequence[StructuralDiagnostics]) -> StructuralDiagnostics:
@@ -1430,6 +1447,9 @@ class StructuralNestedMean:
     #: Whether a refit's frozen splits skip the fold floor: set only for the splits of a fit
     #: that a refuter slices (:class:`_FitSplits`).
     _exempt_fold_floor: bool = False
+    #: Where the fit's splits come from, as the support key reads it: ``"frozen"`` for a
+    #: refit on user ``frozen_folds`` (or a refuter's slice of such a fit), else ``"drawn"``.
+    _split_source: Literal["drawn", "frozen"] = "drawn"
 
     def __init__(
         self,
@@ -1622,9 +1642,12 @@ class StructuralNestedMean:
         self._refuse_reference_dose(prepared)
         _refuse_unsupported_levels(prepared, nodes)
         _refuse_weak_cells(prepared, nodes)
-        draws, replacements = self._draws(prepared, nodes)
+        draws, replacements, available = self._draws(prepared, nodes)
+        taken = {_partition(folds) for folds, _, _ in draws}
         # No refusal of this estimator is a composition that the code computes and no study
         # covers, so the classification carries no condition: the label rests on the rows.
+        # A replacement split never repeats a kept partition, so the distinct count read here
+        # holds after any learner redraw below.
         classification = classify_structural_fit(
             self,
             prepared,
@@ -1632,6 +1655,10 @@ class StructuralNestedMean:
             cross_fitted=not draws[0][0].is_single,
             has_regimens=bool(regimens),
             covariate_features=reads_covariates,
+            outer_folds=min(folds.n_folds for folds, _, _ in draws),
+            distinct_splits=len(taken),
+            combined_splits=len(draws),
+            split_source=self._split_source,
         )
         parts: list[StructuralRepeat] = []
         statuses: list[InferenceStatus] = []
@@ -1649,13 +1676,16 @@ class StructuralNestedMean:
                     # split, not of the data: a repeated fit draws the split again from the
                     # pool the training-fold check draws from.  A one-split fit, a frozen
                     # refit, or an exhausted pool raises the learner's error.
-                    replacement = self._replacement_split(prepared, nodes, len(draws), replacements)
+                    replacement = self._replacement_split(
+                        prepared, nodes, len(draws), replacements, taken, available
+                    )
                     if replacement is None:
                         cause = error.__cause__
                         if isinstance(cause, DataError):
                             raise cause from cause.__cause__
                         raise
                     folds, seed, extra = replacement
+                    taken.add(_partition(folds))
                     fold_redraws += extra
                     learner_redraws += 1
             part, kinds, status = fitted
@@ -1686,6 +1716,7 @@ class StructuralNestedMean:
             fit_seed=None if repeated else parts[0].seed,
             repeats=len(parts),
             multiplier_seed=multiplier_seed,
+            split_source=self._split_source,
         )
         if repeated:
             coefficients, psi_curve = _median_coefficients(nodes, estimates)
@@ -1725,6 +1756,7 @@ class StructuralNestedMean:
         template._frozen_folds = None
         template._frozen_seeds = None
         template._exempt_fold_floor = False
+        template._split_source = "drawn"
         return template
 
     def _fit_draw(
@@ -1954,17 +1986,20 @@ class StructuralNestedMean:
 
     def _draws(
         self, data: LongitudinalData, nodes: Sequence[_Node]
-    ) -> tuple[list[tuple[Folds, int, int]], Iterator[int]]:
+    ) -> tuple[list[tuple[Folds, int, int]], Iterator[int], int]:
         """Every split of the fit, its seed, and how many drawn splits it replaced.
 
         Each split passes the few-fold rule (:func:`_refuse_few_fold_split`), the cluster
         integrity check and the training-fold check before any learner.  A frozen split or a
         frozen seed is used as given, so a refit reproduces the fit.  On a repeated fit that
-        draws its splits, a split whose training rows cannot identify a blip is replaced by
-        the next seed of :meth:`_replacement_seeds`, up to :data:`_REDRAW_FACTOR` times
-        ``repeats`` draws in all; past that, the refusal of the last draw is raised.  A
-        one-split fit replaces nothing.  The seeds left in the pool serve the splits whose
-        nuisance learner fails later (:meth:`_replacement_split`).
+        draws its splits, a split whose training rows cannot identify a blip, or that holds out
+        the same groups of rows as an earlier split (:func:`_partition`), is replaced by the
+        next seed of :meth:`_replacement_seeds`, up to :data:`_REDRAW_FACTOR` times ``repeats``
+        draws in all; past that, the refusal of the last draw is raised.  A repeat is kept only
+        when the data admit no other partition, or when the pool is spent at five folds or
+        more, where one split is valid on its own.  A one-split fit replaces nothing.  The
+        seeds left in the pool serve the splits whose nuisance learner fails later
+        (:meth:`_replacement_split`).
 
         Parameters
         ----------
@@ -1980,6 +2015,8 @@ class StructuralNestedMean:
         iterator of int
             The replacement seeds the splits left in the pool, which a split whose learner
             fails draws from (:meth:`_replacement_split`); empty when the fit replaces nothing.
+        int
+            The number of distinct partitions the drawn splits admit (:func:`_partition_count`).
 
         Raises
         ------
@@ -1988,7 +2025,8 @@ class StructuralNestedMean:
             labels another number of rows than ``data`` holds.
         MethodConfigurationError
             When a split realizes two to four folds and the fit combines fewer than
-            :data:`_MIN_REPEATS` splits.
+            :data:`_MIN_REPEATS` distinct splits: too few splits, frozen splits of which two
+            are one partition, or units that cannot supply enough distinct splits.
         DataError
             When the training rows of a split cannot identify a blip and no replacement is
             left.
@@ -2011,11 +2049,15 @@ class StructuralNestedMean:
                 planned if given is None else int(given)
                 for planned, given in zip(seeds, frozen_seeds, strict=True)
             ]
+        available = 1
+        if frozen_folds is None and not self._exempt_fold_floor:
+            available = _refuse_short_partitions(data, self.n_folds, count)
         replaceable = count > 1 and frozen_folds is None and frozen_seeds is None
         # One pool serves every split, so a split that needs several replacements can use up
         # draws another split would have had; each split's result records its own redraws.
         replacements = self._replacement_seeds(count, seeds) if replaceable else iter(())
         draws: list[tuple[Folds, int, int]] = []
+        taken: set[bytes] = set()
         for index, seed in enumerate(seeds):
             redraws = 0
             while True:
@@ -2030,6 +2072,16 @@ class StructuralNestedMean:
                 if not self._exempt_fold_floor:
                     _refuse_few_fold_split(folds, count)
                 check_integrity(folds, cluster=data.cluster)
+                if replaceable and _repeats_partition(folds, taken, available):
+                    # A split that holds out the same rows as a kept one is that split: the
+                    # median would count it twice and carry less spread than it reports.
+                    replacement = next(replacements, None)
+                    if replacement is not None:
+                        seed = replacement
+                        redraws += 1
+                        continue
+                    if _few_folds(folds):
+                        raise _too_few_partitions(data, folds.n_folds, count, distinct=len(taken))
                 try:
                     _refuse_unidentified_training_folds(data, nodes, folds)
                 except DataError:
@@ -2040,8 +2092,11 @@ class StructuralNestedMean:
                     redraws += 1
                     continue
                 break
+            taken.add(_partition(folds))
             draws.append((folds, seed, redraws))
-        return draws, replacements
+        if not self._exempt_fold_floor:
+            _refuse_repeated_partitions([folds for folds, _, _ in draws])
+        return draws, replacements, available
 
     def _replacement_split(
         self,
@@ -2049,6 +2104,8 @@ class StructuralNestedMean:
         nodes: Sequence[_Node],
         count: int,
         replacements: Iterator[int],
+        taken: set[bytes],
+        available: int,
     ) -> tuple[Folds, int, int] | None:
         """The next split of the pool that passes the checks, its seed and the draws it skipped.
 
@@ -2056,8 +2113,10 @@ class StructuralNestedMean:
         :class:`~cleverly.exceptions.DataError` on its training rows with the next seed of
         :meth:`_replacement_seeds`, the pool the training-fold check draws from, so the fit
         still makes at most :data:`_REDRAW_FACTOR` times ``repeats`` draws.  A drawn
-        replacement that fails the training-fold check is skipped and counted.  ``None`` when
-        the pool is spent (a one-split fit and a frozen refit hold an empty pool).
+        replacement that fails the training-fold check, or that holds out the same groups of
+        rows as a split in ``taken`` (:func:`_repeats_partition`), is skipped and counted.
+        ``None`` when the pool is spent (a one-split fit and a frozen refit hold an empty
+        pool).
 
         Parameters
         ----------
@@ -2069,6 +2128,10 @@ class StructuralNestedMean:
             How many splits the fit combines.
         replacements : iterator of int
             The pool's remaining seeds.
+        taken : set of bytes
+            The partitions of every split the fit has drawn (:func:`_partition`).
+        available : int
+            How many distinct partitions the data admit (:func:`_partition_count`).
 
         Returns
         -------
@@ -2081,6 +2144,9 @@ class StructuralNestedMean:
             if not self._exempt_fold_floor:
                 _refuse_few_fold_split(folds, count)
             check_integrity(folds, cluster=data.cluster)
+            if _repeats_partition(folds, taken, available):
+                skipped += 1
+                continue
             try:
                 _refuse_unidentified_training_folds(data, nodes, folds)
             except DataError:
@@ -2170,7 +2236,9 @@ class StructuralNestedMean:
             ``data`` holds.
         MethodConfigurationError
             When a frozen or a drawn split cross-fits with two to four folds and the refit
-            combines fewer than eleven splits.  The splits of a fit that
+            combines fewer than eleven distinct splits: two frozen splits that hold out the
+            same groups of rows are one split, whatever their fold labels.  Also when
+            ``frozen_seeds`` repeats a seed without ``frozen_folds``.  The splits of a fit that
             :func:`cleverly.validation.refute` slices to a subset or a resample are exempt:
             the refit measures that fit, which met the floor.
         """
@@ -2198,9 +2266,15 @@ class StructuralNestedMean:
                 raise ValueError("frozen_folds must hold at least one split")
             # A refuter's slice of a fit's own splits measures that fit, which met the floor.
             settings._exempt_fold_floor = isinstance(frozen_folds, _FitSplits)
+            settings._split_source = (
+                "drawn"
+                if isinstance(frozen_folds, _FitSplits) and frozen_folds.source == "drawn"
+                else "frozen"
+            )
             if not settings._exempt_fold_floor:
                 for split in folds:
                     _refuse_few_fold_split(split, len(folds))
+                _refuse_repeated_partitions(folds)
             settings._frozen_folds = folds
             settings.repeats = len(folds)
         if frozen_seeds is not None:
@@ -2211,6 +2285,16 @@ class StructuralNestedMean:
                 raise ValueError(
                     "frozen_seeds must hold one seed per frozen split; "
                     f"got {len(seeds)} for {len(tuple(frozen_folds))} split(s)"
+                )
+            given = [seed for seed in seeds if seed is not None]
+            if frozen_folds is None and len(set(given)) < len(given):
+                # A seed draws the split, so a repeated seed repeats its split and its learner
+                # seeds; a refit cannot redraw a seed the user froze.
+                raise MethodConfigurationError(
+                    f"frozen_seeds holds {len(given)} seeds, of which only {len(set(given))} "
+                    "are distinct: a repeated seed draws the same split and the same learner "
+                    "seeds, so the fit would combine one split twice.",
+                    alternative="Pass distinct seeds, one per split.",
                 )
             settings._frozen_seeds = seeds
             settings.repeats = len(seeds)
@@ -2344,19 +2428,42 @@ class StructuralNestedMean:
                 planned if given is None else int(given)
                 for planned, given in zip(seeds, frozen_seeds, strict=True)
             ]
+        # The preview refuses what :meth:`_draws` refuses before any learner: too few units
+        # for distinct splits, and frozen splits of which two are one partition.  A drawn
+        # repeat is redrawn from the same pool, so the preview counts the fit's splits.
+        available = 1
+        if self._frozen_folds is None and not self._exempt_fold_floor:
+            available = _refuse_short_partitions(prepared, self.n_folds, count)
+        replaceable = count > 1 and self._frozen_folds is None and frozen_seeds is None
+        replacements = self._replacement_seeds(count, seeds) if replaceable else iter(())
+        taken: set[bytes] = set()
         splits: list[tuple[Folds, int]] = []
         for index, seed in enumerate(seeds):
-            if self._frozen_folds is not None:
-                split = self._frozen_folds[index]
-                if split.n != prepared.n:
-                    raise ValueError(
-                        f"a frozen split labels {split.n} rows and the refit has {prepared.n}"
-                    )
-            else:
-                split = self._folds(prepared, seed)
-            if not self._exempt_fold_floor:
-                _refuse_few_fold_split(split, count)
+            while True:
+                if self._frozen_folds is not None:
+                    split = self._frozen_folds[index]
+                    if split.n != prepared.n:
+                        raise ValueError(
+                            f"a frozen split labels {split.n} rows and the refit has {prepared.n}"
+                        )
+                else:
+                    split = self._folds(prepared, seed)
+                if not self._exempt_fold_floor:
+                    _refuse_few_fold_split(split, count)
+                if replaceable and _repeats_partition(split, taken, available):
+                    replacement = next(replacements, None)
+                    if replacement is not None:
+                        seed = replacement
+                        continue
+                    if _few_folds(split):
+                        raise _too_few_partitions(
+                            prepared, split.n_folds, count, distinct=len(taken)
+                        )
+                break
+            taken.add(_partition(split))
             splits.append((split, seed))
+        if not self._exempt_fold_floor:
+            _refuse_repeated_partitions([split for split, _ in splits])
         repeated = count > 1
         why = (
             "drawn-data refits are counted at their nominal folds, with no fold of a binary "
@@ -2993,6 +3100,204 @@ def _refuse_few_fold_split(folds: Folds, n_draws: int) -> None:
             f"Pass n_folds >= {_MIN_SINGLE_SPLIT_FOLDS} with at least "
             f"{_MIN_SINGLE_SPLIT_FOLDS} clusters, repeats >= {_MIN_REPEATS}, or n_folds=1 to "
             "fit in sample."
+        ),
+    )
+
+
+#: The unit count above which :func:`_partition_count` stops counting: past it every drawn split
+#: of two or more folds admits far more distinct partitions than any fit combines.
+_COUNTED_UNITS = 64
+
+
+def _partition(folds: Folds) -> bytes:
+    """The split as a partition of the rows: its labels renumbered by first occurrence.
+
+    Two splits that hold out the same groups of rows are one split whatever their fold labels,
+    so a label-swapped copy reads the same partition.
+
+    Parameters
+    ----------
+    folds : Folds
+        One realized outer split.
+
+    Returns
+    -------
+    bytes
+        The renumbered labels, hashable.
+    """
+    labels = np.asarray(folds.assignment)
+    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
+    rank = np.empty(first.size, dtype=np.int64)
+    rank[np.argsort(first)] = np.arange(first.size)
+    return rank[inverse.reshape(-1)].tobytes()
+
+
+def _partition_count(units: int, n_folds: int) -> int:
+    """How many distinct partitions a drawn split of ``units`` into ``n_folds`` folds admits.
+
+    :func:`~cleverly.learners.random_partition` cuts the permuted units (rows, or whole
+    clusters) into ``n_folds`` contiguous blocks whose sizes differ by at most one, so the
+    count is the multinomial coefficient of the block sizes over the orderings of equal blocks:
+    3 for four units in two folds, 10 for six, 35 for seven or eight, and 1 when every unit is
+    its own fold.  Above :data:`_COUNTED_UNITS` units it returns a count no fit reaches.
+
+    Parameters
+    ----------
+    units : int
+        The rows, or the clusters of a clustered panel.
+    n_folds : int
+        The realized fold count, at most ``units``.
+
+    Returns
+    -------
+    int
+        The number of distinct partitions.
+    """
+    if n_folds >= units:
+        return 1
+    if units > _COUNTED_UNITS:
+        return 2**63 - 1
+    small, extra = divmod(units, n_folds)
+    sizes = [small + 1] * extra + [small] * (n_folds - extra)
+    count = math.factorial(units)
+    for size in sizes:
+        count //= math.factorial(size)
+    return count // (math.factorial(extra) * math.factorial(n_folds - extra))
+
+
+def _repeats_partition(folds: Folds, taken: set[bytes], available: int) -> bool:
+    """Whether ``folds`` repeats a partition in ``taken`` that another draw could replace.
+
+    Once ``taken`` holds every partition the data admit (``available``), as on a split capped
+    at one unit per fold, a repeat is kept: no draw could differ.
+    """
+    return len(taken) < available and _partition(folds) in taken
+
+
+def _few_folds(folds: Folds) -> bool:
+    """Whether a split cross-fits with fewer folds than one split may (two to four)."""
+    return not folds.is_single and folds.n_folds < _MIN_SINGLE_SPLIT_FOLDS
+
+
+def _too_few_partitions(
+    data: LongitudinalData, n_folds: int, count: int, *, distinct: int | None = None
+) -> MethodConfigurationError:
+    """The refusal of a repeated fit whose units cannot supply ``count`` distinct splits.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    n_folds : int
+        The realized fold count of the drawn splits.
+    count : int
+        How many splits the fit combines.
+    distinct : int or None, default None
+        How many distinct splits the fit found before its pool of replacement draws was
+        spent, or ``None`` when the count is known short before any draw.
+
+    Returns
+    -------
+    MethodConfigurationError
+        The error to raise.
+    """
+    units = data.n_clusters
+    noun = "clusters" if data.cluster is not None else "rows"
+    available = _partition_count(units, n_folds)
+    splits = "split" if available == 1 else "splits"
+    if distinct is None:
+        held = f"The data hold {units} {noun}, which admit only {available} distinct "
+        held += f"{n_folds}-fold {splits}"
+    else:
+        held = (
+            f"The fit drew {_REDRAW_FACTOR * count} splits of the data's {units} {noun}, which "
+            f"admit {available} distinct {n_folds}-fold {splits}, and found only {distinct} "
+            "distinct ones"
+        )
+    return MethodConfigurationError(
+        f"{held}; a repeated fit at 2 to {_MIN_SINGLE_SPLIT_FOLDS - 1} folds needs at least "
+        f"{_MIN_REPEATS} distinct splits, and this one combines {count}. Two splits that hold "
+        "out the same groups of rows are one split, whatever their fold labels or seeds, so "
+        "their median would carry no spread between splits.",
+        alternative=(
+            f"Pass n_folds >= {_MIN_SINGLE_SPLIT_FOLDS} with at least "
+            f"{_MIN_SINGLE_SPLIT_FOLDS} clusters, or n_folds=1 to fit in sample."
+        ),
+    )
+
+
+def _refuse_short_partitions(data: LongitudinalData, n_folds: int, count: int) -> int:
+    """Refuse, before any draw, a repeated few-fold fit the units cannot supply.
+
+    A repeated fit at two to four realized folds that combines at least :data:`_MIN_REPEATS`
+    splits needs that many distinct partitions.  Two clusters at two folds admit one, and four
+    admit three, so no redraw can find them.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    n_folds : int
+        The requested outer fold count.
+    count : int
+        How many splits the fit combines.
+
+    Returns
+    -------
+    int
+        The number of distinct partitions the drawn splits admit
+        (:func:`_partition_count`); 1 for an in-sample fit.
+
+    Raises
+    ------
+    MethodConfigurationError
+        If the realized fold count is two to four, ``count`` is at least
+        :data:`_MIN_REPEATS`, and the units admit fewer than ``count`` distinct splits.
+    """
+    if n_folds <= 1:
+        return 1
+    units = data.n_clusters
+    realized = min(int(n_folds), units)
+    available = _partition_count(units, realized)
+    few = 2 <= realized < _MIN_SINGLE_SPLIT_FOLDS
+    if few and count >= _MIN_REPEATS and available < count:
+        raise _too_few_partitions(data, realized, count)
+    return available
+
+
+def _refuse_repeated_partitions(splits: Sequence[Folds]) -> None:
+    """Refuse few-fold splits of which two are the same partition.
+
+    A split the user froze, or drew from a frozen seed, cannot be redrawn, so a repeat among
+    them is refused here.  A drawn fit redraws a repeat before this check
+    (:meth:`StructuralNestedMean._draws`), which then guards that redraw.  At five folds or
+    more one split is valid on its own, so a repeat only lowers the distinct count the support
+    key reads.
+
+    Parameters
+    ----------
+    splits : sequence of Folds
+        The fit's splits.
+
+    Raises
+    ------
+    MethodConfigurationError
+        If more than one split is given, one of them cross-fits with two to four folds, and two
+        of them hold out the same groups of rows.
+    """
+    if len(splits) < 2 or not any(_few_folds(split) for split in splits):
+        return
+    distinct = len({_partition(split) for split in splits})
+    if distinct == len(splits):
+        return
+    raise MethodConfigurationError(
+        f"the fit combines {len(splits)} splits, of which only {distinct} are distinct: "
+        "two splits that hold out the same groups of rows are one split, whatever their fold "
+        "labels, so their median would carry no spread between splits. A repeated fit at 2 to "
+        f"{_MIN_SINGLE_SPLIT_FOLDS - 1} folds needs at least {_MIN_REPEATS} distinct splits.",
+        alternative=(
+            "Freeze distinct splits, let the fit draw them (repeats=), or pass "
+            f"n_folds >= {_MIN_SINGLE_SPLIT_FOLDS}."
         ),
     )
 
