@@ -1783,7 +1783,9 @@ def test_non_unique_solutions_are_optimal() -> None:
         if _relative(mine, x) > 1e-6:
             differing += 1
             gap = mine - x
-            assert float(np.sqrt(max(gap @ gram @ gap, 0.0))) <= 1e-8 * np.linalg.norm(x)
+            # The square root of a rounded quadratic form: its floor is about the root of
+            # the machine epsilon times the gap.
+            assert float(np.sqrt(max(gap @ gram @ gap, 0.0))) <= 1e-7 * np.linalg.norm(x)
             assert np.sum(np.abs(mine)) == pytest.approx(np.sum(np.abs(x)), rel=1e-10)
     assert differing > 0
 
@@ -2036,20 +2038,46 @@ def test_a_knot_on_a_grid_penalty_is_taken_first() -> None:
     assert _within_slack(gram, linear, grid, run.solutions)
 
 
-@pytest.mark.parametrize("seed", [11, 12, 14, 37])
-def test_a_coefficient_past_zero_at_a_tied_drop_still_leaves(seed: int) -> None:
+class _PastZeroAtTiedDrop(atmle._Homotopy):
+    """Rounding's tie, forced: when a column of one block drops while its copy in the other
+    block (``HALF`` columns on) is active, the copy is left just past zero with its sign
+    flipped, as rounding can leave it."""
+
+    HALF = 30
+
+    def remove(self, p: int, lam: float) -> None:
+        dropped = self.idx[p]
+        super().remove(p, lam)
+        copy = dropped + self.HALF if dropped < self.HALF else dropped - self.HALF
+        if copy in self.idx:
+            k = self.idx.index(copy)
+            self.c[k] = -self.s[k] * 1e-15 * float(np.max(np.abs(self.c)))
+
+
+@pytest.mark.parametrize(
+    ("seed", "variant"),
+    [(11, None), (12, None), (14, None), (37, None), (11, _PastZeroAtTiedDrop)],
+)
+def test_a_coefficient_past_zero_at_a_tied_drop_still_leaves(
+    monkeypatch: pytest.MonkeyPatch, seed: int, variant: type | None
+) -> None:
     """Two identical blocks drop their copies of a column at the same knot; rounding can
     leave the second copy just past zero with its sign flipped. The leaving test reads the
     sign ``s``, so it leaves at once and no candidate needs a polish; keyed on the sign of
-    ``c`` it grew with the wrong sign until a candidate missed the slack."""
+    ``c`` it grew with the wrong sign until a candidate missed the slack. Whether rounding
+    leaves a copy past zero depends on the machine, so the variant forces it at every tied
+    drop and must see at least one."""
     import scipy.linalg
 
     gram, linear = _correlated(seed, n=40, q=30)
     gram, linear = scipy.linalg.block_diag(gram, gram), np.concatenate([linear, linear])
     grid = _grid(linear, 60, 1e-3)
+    if variant is not None:
+        _with_homotopy(monkeypatch, variant)
     run = atmle._homotopy_path(gram, linear, grid, trace=True)
     assert run.trace is not None
     assert run.counts.polished_accepts == 0 and run.counts.bails == 0
+    assert _within_slack(gram, linear, grid, run.solutions)
     # A copy left past zero by the tied drop is gone at the next knot, at the same penalty.
     flipped = 0
     for state, after in zip(run.trace, run.trace[1:], strict=False):
@@ -2057,7 +2085,8 @@ def test_a_coefficient_past_zero_at_a_tied_drop_still_leaves(seed: int) -> None:
         flipped += wrong.size
         assert not set(wrong.tolist()) & set(after["active"].tolist())
         assert not wrong.size or (after["kind"] == "drop" and after["lam"] == state["lam"])
-    assert flipped > 0
+    if variant is not None:
+        assert flipped > 0
 
 
 def test_tied_columns_meet_the_tolerance_on_the_original_scale() -> None:
