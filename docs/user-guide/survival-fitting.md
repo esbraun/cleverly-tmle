@@ -222,12 +222,15 @@ search settings:
 | 2,000 | 7 | 2 | 121 | 3,376 | 173 s |
 | 2,000 | 20 | 1 | 862 | 10,763 | 11 min |
 | 8,000 | 7 | 1 | 121 | 1,765 | 6.5 min |
-| 10,000 | 100 | 1 | 20,302 | | priced at about 45 h (25 to 160 h) |
-| 100,000 | 100 | 1 | 20,302 | | priced at about 34 days (18 to 133 days) |
+| 10,000 | 100 | 1 | 20,302 | | priced at about 53 h (25 to 160 h) |
+| 100,000 | 100 | 1 | 20,302 | | priced at about 40 days (18 to 133 days) |
 
-The last two rows are the prices `planned_fits` states for one horizon of a design with 20
-nodes, from a cost model of the search's own steps calibrated up to 32,000 rows and checked at
-100,000 rows and 100 covariates; the range allows for the model's error and for restarts.
+The last two rows are not measured. They are the prices `planned_fits` states, on one core, for
+one horizon of a design with 20 nodes and the study's 10 outer folds, from a cost model of the
+search's own steps calibrated up to 32,000 rows and checked at 100,000 rows and 100 covariates.
+The range allows for the model's error, for restarts and for how far the searches share their
+models. Each further horizon costs a little less than the first, because the horizons share those
+models: all 20 horizons at 100,000 rows are priced at about 12,000 core-hours.
 `study.planned_fits(estimand, method=CollaborativeTMLEMethod())` counts the pairs, the solves and
 the model fits the search would make before anything is fitted, and prices the search as Serial
 CPU in its summary. A fit whose search would take more than an hour warns with a `CostWarning`

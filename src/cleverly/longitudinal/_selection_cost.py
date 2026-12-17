@@ -12,22 +12,30 @@ power law in the sizes it reads:
 - a Newton fit of a treatment or censoring model, :data:`NEWTON`: ``c rows^a k^b`` seconds,
   with ``rows`` the rows it fits (the stacked node rows for censoring) and ``k`` its columns.
 
-The point price takes the exact pair count for the solves and builds and the fewest Newton
-fits.  The range runs from the fewest solves and Newton fits at each term's low
-:data:`SPREAD` to the most of both at its high one.  A price whose ``n T`` passes
-:data:`CALIBRATED_CELLS`, or whose covariate count passes :data:`CALIBRATED_WIDTH`, is marked
-extrapolated.
+The point price takes the exact pair count for the solves and builds, and the geometric middle
+of the fewest Newton fits (the paths of a branch share every model they can) and the most (they
+share only the single terms).  The range runs from the fewest solves and Newton fits at each
+term's low :data:`SPREAD` to the most of both at its high one.  A price past the calibrated
+cells (:func:`extrapolates`) is marked extrapolated.
 
-Calibration: plans ``rows/X169/fixes/F1/probes/p05_calibrate.py`` and ``p05_fit.py`` on the
+Calibration: plans commit 472e6b0 ``rows/X169/fixes/F1/probes/p05_calibrate.py`` and
+``p05_fit.py``, timings in ``rows/X169/fixes/F1/calibration``, on the
 audit harness's discrete-survival law, one BLAS thread, n in {2,000, 8,000, 32,000} by w in
 {7, 20, 50} at T = 20, w = 100 at n = 2,000, and T in {10, 40} at n = 8,000, w = 20.  Each
 term is a least-squares fit of log seconds; the held-out cell (n = 8,000, w = 50) ran 1.31,
 0.87 and 0.86 times the solve, build and Newton prices.  :data:`SPREAD` is each term's 5th to
-95th percentile of measured over priced seconds.
+95th percentile of measured over priced seconds.  A check at n = 100,000, w = 100 ran 0.79, 0.83
+and 1.17 times.
+
+Two caveats.  The terms were timed on one BLAS thread, so a fit whose Newton fits use more
+threads runs that part faster than priced.  The build's cost per cell rose sharply between
+n = 8,000 and 32,000 (a cache effect), and its fitted exponent carries that rise on, so a price
+far past n = 100,000 is likely high.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -44,6 +52,8 @@ SPREAD = {"solve": (0.77, 1.44), "build": (0.67, 1.54), "newton": (0.64, 1.57)}
 CALIBRATED_CELLS = 640_000
 #: The most baseline covariates calibrated, past which a price is extrapolated.
 CALIBRATED_WIDTH = 100
+#: ``(n T, w)``: past ``w`` = 50 the calibration reaches only ``n T`` = 40,000.
+CALIBRATED_JOINT = (40_000, 50)
 
 
 @dataclass(frozen=True)
@@ -105,22 +115,62 @@ def censoring_terms(w: int) -> tuple[int, int]:
     return low, high
 
 
-def path_newton_seconds(w: int, split: SplitShape) -> tuple[float, float]:
-    """``(treatment, censoring)`` single-core seconds of one path's distinct Newton fits.
+def _sets(pool: int, size: int, paths: int, *, most: bool) -> int:
+    """Distinct sets of ``size`` terms from a pool of ``pool`` one branch fits.
 
-    Along a path the treatment model fits ``w - j + 1`` distinct sets of ``j`` terms, ``j``
-    from 1 to ``w`` (the empty set is a share, no fit), and the censoring model ``w + 2 - j``
-    sets of ``j`` terms, ``j`` from 1 to ``w + 1``, plus the empty set.
+    One path reaches ``pool - size + 1`` sets of each size from 1 to ``pool``.  Every path of
+    a branch reaches the same single terms (and the same empty set), so those are shared; a
+    larger set is shared at best (the fewest) and at worst reached by each of the branch's
+    ``paths`` paths on its own, capped at every subset of that size (the most).
     """
-    treatment = sum(
-        (w - j + 1) * newton_seconds(split.treatment_rows, j + 1) for j in range(1, w + 1)
-    )
-    censoring = 0.0
-    if split.censoring_rows:
-        censoring = sum(
-            (w + 2 - j) * newton_seconds(split.censoring_rows, j + split.nodes)
-            for j in range(1, w + 2)
-        ) + newton_seconds(split.censoring_rows, split.nodes)
+    if size == 0:
+        return 1
+    one = pool - size + 1
+    if not most or size == 1:
+        return one
+    return min(math.comb(pool, size), paths * one)
+
+
+def newton_core_seconds(
+    w: int, splits: Sequence[SplitShape], paths: int, *, most: bool
+) -> tuple[float, float]:
+    """``(treatment, censoring)`` single-core seconds of the distinct Newton fits.
+
+    Each split of a branch fits each distinct set once.  The treatment model fits sets of
+    ``j`` terms from 1 to ``w`` (the empty set is a share, no fit) on ``j + 1`` columns with
+    the intercept; the censoring model fits sets of ``j`` terms from 0 to ``w + 1`` on
+    ``nodes + j`` columns: the intercept, one indicator per fitted node after the first and
+    the terms.  ``paths`` is the paths of one branch, which share their cached fits.
+
+    Parameters
+    ----------
+    w : int
+        The baseline covariates.
+    splits : sequence of SplitShape
+        Every split of every branch.
+    paths : int
+        The paths of one branch: the distinct arm levels times the horizons.
+    most : bool
+        Price the most distinct sets the paths can reach, rather than the fewest.
+
+    Returns
+    -------
+    tuple of float
+        The treatment and the censoring seconds.
+    """
+    v = w + 1
+    treatment = censoring = 0.0
+    for split in splits:
+        treatment += sum(
+            _sets(w, j, paths, most=most) * newton_seconds(split.treatment_rows, j + 1)
+            for j in range(1, w + 1)
+        )
+        if split.censoring_rows:
+            censoring += sum(
+                _sets(v, j, paths, most=most)
+                * newton_seconds(split.censoring_rows, j + split.nodes)
+                for j in range(0, v + 1)
+            )
     return treatment, censoring
 
 
@@ -133,8 +183,8 @@ def selection_core_seconds(
     pairs: int,
     solves: tuple[int, int],
     paths: int,
+    branch_paths: int,
     splits: Sequence[SplitShape],
-    fits_per_set: tuple[tuple[float, float], tuple[float, float]],
 ) -> tuple[tuple[float, float, float], bool]:
     """``((point, low, high), extrapolated)``: the selection's single-core seconds.
 
@@ -154,13 +204,11 @@ def selection_core_seconds(
         ``(fewest, most)`` targeting solves.
     paths : int
         The paths of the whole selection.
+    branch_paths : int
+        The paths of one branch, which share their cached Newton fits.
     splits : sequence of SplitShape
         Every split of every branch, the full branch's outer folds and each selection fold's
         training rows.
-    fits_per_set : tuple
-        ``((fewest, most) treatment, (fewest, most) censoring)``: how many times one path's
-        distinct sets are fitted on each split of a branch, from the fewest (paths of a branch
-        share every set) to the most (they share only those every path reaches).
 
     Returns
     -------
@@ -174,13 +222,12 @@ def selection_core_seconds(
     terms = (low_terms / per_pair, high_terms / per_pair)
     cells = n * n_times * levels
     build = (build_seconds(cells, terms[0]), build_seconds(cells, terms[1]))
-    newton_low = newton_high = 0.0
-    for split in splits:
-        treatment, censoring = path_newton_seconds(w, split)
-        newton_low += treatment * fits_per_set[0][0] + censoring * fits_per_set[1][0]
-        newton_high += treatment * fits_per_set[0][1] + censoring * fits_per_set[1][1]
-    middle = 0.5 * (build[0] + build[1])
-    point = pairs * (one_solve + middle) + newton_low
+    newton_low = sum(newton_core_seconds(w, splits, branch_paths, most=False))
+    newton_high = sum(newton_core_seconds(w, splits, branch_paths, most=True))
+    # How far the paths share their models is known only as they run: the point takes the
+    # geometric middle of full and least sharing.
+    newton_point = math.sqrt(newton_low * newton_high)
+    point = pairs * (one_solve + 0.5 * (build[0] + build[1])) + newton_point
     low = (
         solves[0] * (one_solve * SPREAD["solve"][0] + build[0] * SPREAD["build"][0])
         + newton_low * SPREAD["newton"][0]
@@ -189,5 +236,16 @@ def selection_core_seconds(
         solves[1] * (one_solve * SPREAD["solve"][1] + build[1] * SPREAD["build"][1])
         + newton_high * SPREAD["newton"][1]
     )
-    extrapolated = n * n_times > CALIBRATED_CELLS or w > CALIBRATED_WIDTH
+    extrapolated = extrapolates(n * n_times, w)
     return (point, low, high), extrapolated
+
+
+def extrapolates(cells: int, w: int) -> bool:
+    """Whether ``n T = cells`` and ``w`` covariates lie past the calibrated cells.
+
+    The calibration reaches ``n T`` = 640,000 at ``w`` up to 50, and ``w`` = 100 only at
+    ``n T`` = 40,000.
+    """
+    if w > CALIBRATED_WIDTH or cells > CALIBRATED_CELLS:
+        return True
+    return w > CALIBRATED_JOINT[1] and cells > CALIBRATED_JOINT[0]

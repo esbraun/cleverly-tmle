@@ -1789,7 +1789,7 @@ class PlanBuilder:
         upper: str | None = None,
         continuous: Callable[[PlannedFitRow], bool] | None = None,
     ) -> None:
-        """Add every row of another preview, under a new scope.
+        """Add every row, search and serial work of another preview, under a new scope.
 
         Parameters
         ----------
@@ -1826,6 +1826,8 @@ class PlanBuilder:
         work = {entry.name: entry for entry in plan.search_work}
         for name, maximum, early, fits in plan.searches:
             self.search(name, maximum, early, fits, work=work.get(name))
+        for serial in plan.serial_work:
+            self.serial(serial)
 
     def defer(self, *names: str) -> None:
         """Name checks ``estimate`` runs after the point where the preview stops.

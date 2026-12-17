@@ -1884,7 +1884,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     rows, 100 covariates and 20 horizons that is 4,872,480 pairs.
     ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
     pairs, solves and Newton fits before any model is fitted, and prices them as serial
-    work: about 11,000 core-hours (4,500 to 63,000) at 100,000 rows, 100 covariates and 20
+    work: about 12,000 core-hours (4,500 to 63,000) at 100,000 rows, 100 covariates and 20
     horizons.  A fit whose price passes an hour raises a
     :class:`~cleverly.exceptions.CostWarning` before the search, whatever its learners, naming
     fewer ``horizons``, :class:`~cleverly.longitudinal.LTMLE` on the same design and
@@ -2356,23 +2356,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             Takes the selection's work.
         """
         prepared = state.prepared
-        work = plan_selection(
-            prepared,
-            plans,
-            state.horizons,
-            folds,
-            self._selection_partition(prepared),
-        )
+        partition = self._selection_partition(prepared)
+        work = plan_selection(prepared, plans, state.horizons, folds, partition)
         # Every path takes all M = 2w + 1 moves: the rule never stops a path early.
         moves = 2 * len(prepared.baseline_names) + 1
         paths = work.pairs // (1 + moves * (moves + 1) // 2)
         builder.search(SELECTION_SEARCH, paths * moves, False, 0, work=work)
         builder.note(SELECTION_NOTE)
-        builder.serial(
-            price_selection(
-                prepared, plans, state.horizons, folds, self._selection_partition(prepared), work
-            )
-        )
+        builder.serial(price_selection(prepared, plans, state.horizons, folds, partition, work))
         add(
             "outcome",
             "initial hazard by node",
@@ -2605,42 +2596,41 @@ def price_selection(
     w = len(data.baseline_names)
     m = 2 * w + 1
     paths = work.pairs // (1 + m * (m + 1) // 2)
-    fits = {name: (low, high) for name, low, high in work.mechanism_fits}
-    treatment, censoring = fits.get("treatment", (0, 0)), fits.get("censoring", (0, 0))
-    per_set = (
-        (1.0, treatment[1] / treatment[0] if treatment[0] else 1.0),
-        (1.0, censoring[1] / censoring[0] if censoring[0] else 1.0),
-    )
-    levels = len(data.treatment_levels[0])
+    arms = len({int(np.asarray(plan.values)[0, 0]) for plan in plans})
+    n_horizons = len(tuple(horizons))
     core, extrapolated = selection_core_seconds(
         n=data.n,
         n_times=data.n_times,
-        levels=levels,
+        levels=len(data.treatment_levels[0]),
         w=w,
         pairs=work.pairs,
         solves=work.solves,
         paths=paths,
+        branch_paths=arms * n_horizons,
         splits=_split_shapes(data, outer, selection),
-        fits_per_set=per_set,
     )
-    arms = len({int(np.asarray(plan.values)[0, 0]) for plan in plans})
-    beyond = " (extrapolated past the calibrated sizes)" if extrapolated else ""
+    beyond = (
+        "The price is extrapolated past the calibrated sizes, and the paths' sharing of "
+        "their models moves it. "
+        if extrapolated
+        else "The paths' sharing of their models moves the price. "
+    )
     why = (
-        f"It targets {work.pairs:,} candidate pairs{beyond}: 1 + M(M + 1)/2 per path with "
+        f"{beyond}It targets {work.pairs:,} candidate pairs: 1 + M(M + 1)/2 per path with "
         f"M = 2w + 1 = {m} moves for the w = {w} baseline covariates, on {paths:,} paths "
-        f"({arms} arm{'s' if arms != 1 else ''} x {len(tuple(horizons))} "
-        f"horizon{'s' if len(tuple(horizons)) != 1 else ''} x {selection.n_folds + 1}, the "
+        f"({arms} arm{'s' if arms != 1 else ''} x {n_horizons} "
+        f"horizon{'s' if n_horizons != 1 else ''} x {selection.n_folds + 1}, the "
         "selection folds plus the full data). Each pair builds a candidate and solves the "
-        "targeting over every unit and node. The work grows with the square of w and "
-        "linearly in the horizons, the selection folds and the units."
+        "targeting over every unit and node. The work grows with the square of w, about "
+        "linearly in the horizons and the selection folds, and faster than linearly in the "
+        "units."
     )
     options = (
-        "Cheaper options: name only the horizons= you need, since the cost is linear in them "
-        "and the default is every node; LTMLE on the same TimeToEvent design, hazard "
-        "targeting with a fitted mechanism and intervals, whose cost is its learner fits; "
-        "SurvivalDRTMLE, for risk curves with doubly robust inference; or, as analysis "
-        "choices, fewer covariates or selection_folds. Price a choice with planned_fits() "
-        "before fitting."
+        "Cheaper options: name only the horizons= you need, since each adds about one "
+        "horizon's searches and the default is every node; LTMLE on the same TimeToEvent "
+        "design, hazard targeting with a fitted mechanism and intervals, whose cost is its "
+        "learner fits; SurvivalDRTMLE, for risk curves with doubly robust inference; or, as "
+        "analysis choices, fewer covariates or selection_folds."
     )
     return SerialWork(
         name="the collaborative selection", core_seconds=core, why=why, options=options
