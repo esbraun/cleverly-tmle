@@ -3,7 +3,7 @@
   "cell": "binary",
   "n": 10000,
   "p": 400,
-  "peak": 40702910,
+  "peak": 40735642,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -22,14 +22,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "three_arms",
   "n": 10000,
   "p": 400,
-  "peak": 39114786,
+  "peak": 39118992,
   "counts": {
    "n": 10000,
    "width": 402,
@@ -48,14 +52,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "in_sample",
   "n": 10000,
   "p": 400,
-  "peak": 40899600,
+  "peak": 40900416,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -74,14 +82,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "delta",
   "n": 10000,
   "p": 400,
-  "peak": 63258608,
+  "peak": 63254504,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -100,14 +112,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "intermediate",
   "n": 10000,
   "p": 400,
-  "peak": 63167059,
+  "peak": 63169989,
   "counts": {
    "n": 10000,
    "width": 402,
@@ -126,14 +142,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "repeats",
   "n": 10000,
   "p": 400,
-  "peak": 39224145,
+  "peak": 39224167,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -152,14 +172,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "strata",
   "n": 10000,
   "p": 400,
-  "peak": 38865857,
+  "peak": 38868889,
   "counts": {
    "n": 10000,
    "width": 403,
@@ -178,14 +202,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "clusters",
   "n": 10000,
   "p": 400,
-  "peak": 38849475,
+  "peak": 38844706,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -204,14 +232,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "bootstrap",
   "n": 10000,
   "p": 400,
-  "peak": 73129144,
+  "peak": 73132762,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -230,14 +262,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "regimes",
   "n": 10000,
   "p": 400,
-  "peak": 38724348,
+  "peak": 38721484,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -256,14 +292,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "effect_modification",
   "n": 10000,
   "p": 400,
-  "peak": 38884210,
+  "peak": 38891778,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -282,14 +322,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "missing_treatment",
   "n": 10000,
   "p": 400,
-  "peak": 37859851,
+  "peak": 37858630,
   "counts": {
    "n": 10000,
    "width": 401,
@@ -308,14 +352,18 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
   }
  },
  {
   "cell": "band",
   "n": 10000,
   "p": 10,
-  "peak": 36668265,
+  "peak": 36669222,
   "counts": {
    "n": 10000,
    "width": 11,
@@ -334,7 +382,131 @@
    "n_multiplier": 10000,
    "msm": 0,
    "msm_copies": 0,
-   "warm": 0
+   "warm": 0,
+   "mechanism": 0,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 0
+  }
+ },
+ {
+  "cell": "density",
+  "n": 20000,
+  "p": 100,
+  "peak": 228698954,
+  "counts": {
+   "n": 20000,
+   "width": 101,
+   "folds": 3,
+   "keys": 7,
+   "estimates": 2,
+   "repeats": 1,
+   "held": false,
+   "jobs": 1,
+   "processes": true,
+   "clustered": false,
+   "bootstrap": 0,
+   "jackknife": 0,
+   "refits": 0,
+   "band": false,
+   "n_multiplier": 10000,
+   "msm": 0,
+   "msm_copies": 0,
+   "warm": 0,
+   "mechanism": 223584128,
+   "reading": 120000000,
+   "kept_density": 12480000,
+   "kept_ratio": 0
+  }
+ },
+ {
+  "cell": "density",
+  "n": 20000,
+  "p": 5,
+  "peak": 107149051,
+  "counts": {
+   "n": 20000,
+   "width": 6,
+   "folds": 3,
+   "keys": 7,
+   "estimates": 2,
+   "repeats": 1,
+   "held": false,
+   "jobs": 1,
+   "processes": true,
+   "clustered": false,
+   "bootstrap": 0,
+   "jackknife": 0,
+   "refits": 0,
+   "band": false,
+   "n_multiplier": 10000,
+   "msm": 0,
+   "msm_copies": 0,
+   "warm": 0,
+   "mechanism": 48193584,
+   "reading": 110400000,
+   "kept_density": 11040000,
+   "kept_ratio": 0
+  }
+ },
+ {
+  "cell": "classifier",
+  "n": 20000,
+  "p": 100,
+  "peak": 38132112,
+  "counts": {
+   "n": 20000,
+   "width": 101,
+   "folds": 3,
+   "keys": 7,
+   "estimates": 2,
+   "repeats": 1,
+   "held": false,
+   "jobs": 1,
+   "processes": true,
+   "clustered": false,
+   "bootstrap": 0,
+   "jackknife": 0,
+   "refits": 0,
+   "band": false,
+   "n_multiplier": 10000,
+   "msm": 0,
+   "msm_copies": 0,
+   "warm": 0,
+   "mechanism": 34561728,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 640000
+  }
+ },
+ {
+  "cell": "classifier",
+  "n": 20000,
+  "p": 5,
+  "peak": 10020428,
+  "counts": {
+   "n": 20000,
+   "width": 6,
+   "folds": 3,
+   "keys": 7,
+   "estimates": 2,
+   "repeats": 1,
+   "held": false,
+   "jobs": 1,
+   "processes": true,
+   "clustered": false,
+   "bootstrap": 0,
+   "jackknife": 0,
+   "refits": 0,
+   "band": false,
+   "n_multiplier": 10000,
+   "msm": 0,
+   "msm_copies": 0,
+   "warm": 0,
+   "mechanism": 4160208,
+   "reading": 0,
+   "kept_density": 0,
+   "kept_ratio": 640000
   }
  }
 ]

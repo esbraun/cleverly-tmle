@@ -219,6 +219,19 @@ def test_each_read_field_reaches_the_engine(field: str) -> None:
     assert _facts(routed) != _facts(_route(frame, _curve(), **base))
 
 
+def test_the_memory_budget_reaches_the_engine() -> None:
+    """``Runtime(max_memory_bytes=)`` is the curve's budget on the study route (X142 9z)."""
+    frame = _frame()
+    with pytest.raises(DataError, match="GiB of the budget max_memory_bytes sets"):
+        _route(frame, _curve(), max_memory_bytes=1024)
+    with pytest.raises(DataError, match="GiB of the budget max_memory_bytes sets"):
+        _direct(frame, _curve(), max_memory_bytes=1024)
+    # A budget that admits the fit changes nothing it reports.
+    assert _facts(_route(frame, _curve(), max_memory_bytes=2**40)) == _facts(
+        _route(frame, _curve())
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [("n_multiplier", 2_000), ("multiplier_kind", "rademacher"), ("band_reference", "t")],
@@ -245,6 +258,15 @@ def test_a_band_the_study_did_not_measure_reads_experimental(field: str, value: 
 def test_the_run_label_reaches_the_provenance() -> None:
     assert _route(_frame(), _curve(), run_id="trial-run").provenance.run_id == "trial-run"
     assert _route(_frame(), _curve()).provenance.run_id is None
+
+
+def test_planned_fits_refuses_what_the_fit_refuses() -> None:
+    """The curve's memory check runs in ``planned_fits`` too, after the same fold draw."""
+    effect = _study(_frame()).identify(DoseResponseCurve(_curve()))
+    learners = {**_learners(), **_BASE}
+    with pytest.raises(DataError, match="GiB of the budget max_memory_bytes sets"):
+        effect.planned_fits(**learners, max_memory_bytes=1024)
+    assert effect.planned_fits(**learners, max_memory_bytes=2**40).rows
 
 
 def test_learner_folds_reach_the_super_learner() -> None:
@@ -575,7 +597,6 @@ _UNREAD_VALUES: dict[str, Any] = {
     "sampling_learner": LogisticRegression(),
     "phase_one_learner": LinearRegression(),
     "sampling_bounds": 0.02,
-    "max_memory_bytes": 2**30,
 }
 
 

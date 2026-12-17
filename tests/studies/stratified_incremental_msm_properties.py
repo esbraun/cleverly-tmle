@@ -111,6 +111,7 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.estimators import TMLE
+from cleverly.fluctuation.node_arms import is_lazy
 from cleverly.learners.density import ConditionalDensity, bin_edges, default_density_bins
 from cleverly.msm import MSM, solve_projection
 from tests.parallel import STUDY_JOBS
@@ -1069,15 +1070,20 @@ def initial_projection(result: Any, frame: pd.DataFrame, stratum: int | None, te
     ``stratum=None`` projects on every row, the marginal coefficient.
     """
     msm = result.nuisance.msm
-    raw = np.column_stack(
-        [result.nuisance.scaler.unscale_levels(result.nuisance.outcome.arms[a]) for a in msm.arms]
-    )
+    arms = result.nuisance.outcome.arms
     strata = frame["V"].to_numpy()
     inside = np.flatnonzero(
         np.ones(strata.size, dtype=bool) if stratum is None else strata == stratum
     )
+    if is_lazy(arms):
+        # A continuous MSM's node predictions are read as a tile of the rows (X142 9z Part B).
+        columns = [arms.codes.index(float(a)) for a in msm.arms]
+        raw = result.nuisance.scaler.unscale_levels(arms.tile(inside)[:, columns])
+    else:
+        scaler = result.nuisance.scaler
+        raw = np.column_stack([scaler.unscale_levels(arms[a]) for a in msm.arms])[inside]
     beta = solve_projection(
-        msm.design[inside], msm.weights[inside], raw[inside], np.ones(inside.size), msm.link
+        msm.design_tile(inside), msm.weights_tile(inside), raw, np.ones(inside.size), msm.link
     ).beta
     return float(beta[term])
 

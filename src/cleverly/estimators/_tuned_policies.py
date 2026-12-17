@@ -51,6 +51,7 @@ import numpy as np
 from .._planned_fits import sample_weight_attempts
 from .._typing import BoolArray, FloatArray
 from ..exceptions import CapabilityError, DataError, RefusalReason
+from ..interventions.base import _covariate_frame
 from ..interventions.fitted import FITTED_ONE_FOLD, FittedPolicy, fit_policy
 from ..interventions.policy import (
     ForbiddenRead,
@@ -590,11 +591,7 @@ class PointTunedPolicies:
 
 
 def _frame(data: CausalData) -> Any:
-    return lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    return lazy_frame(lambda: _covariate_frame(data))
 
 
 def _atoms(data: CausalData, source: _Source) -> tuple[float, ...]:

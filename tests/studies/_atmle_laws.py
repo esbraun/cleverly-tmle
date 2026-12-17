@@ -849,10 +849,15 @@ def mutated(mutation: Mutation | None) -> Iterator[None]:
 
 
 def _unpenalized_selection(
-    basis: FloatArray, multiplier: FloatArray, response: FloatArray, n_unpenalized: int, inner: Any
+    basis: FloatArray,
+    multiplier: FloatArray,
+    response: FloatArray,
+    n_unpenalized: int,
+    inner: Any,
 ) -> Any:
     from cleverly.estimators.atmle import Selection
 
+    basis = np.asarray(basis)
     k = basis.shape[1]
     coef = np.linalg.lstsq(basis * multiplier[:, None], response, rcond=None)[0]
     grid = np.array([1.0, 0.0])

@@ -78,6 +78,10 @@ NON_ESTIMATORS: dict[str, str] = {
         "produces a prediction, not a result object, so there is no estimate for a "
         "sensitivity analysis or an influence curve to be about"
     ),
+    "WorkingBasis": (
+        "adaptive TMLE's working-model dictionary, a scikit-learn transformer whose fit "
+        "learns column scales and knots. It returns a design matrix, not a result object"
+    ),
 }
 
 #: Exported classes with a public ``fit`` that are deliberately *not* the point-treatment
@@ -208,6 +212,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "AdaptiveTMLEResult",
         "TrialATE",
         "TrialWithExternalData",
+        "WorkingBasis",
     }
     assert set(cleverly.__all__) == expected
 
@@ -215,7 +220,10 @@ def test_the_beginner_facing_root_is_pinned() -> None:
 def test_the_roster_is_not_empty() -> None:
     # A discovery that silently found nothing would make every test below vacuous, which
     # is the one way a structural check fails open.
-    assert {"SuperLearner": cleverly.SuperLearner} == FIT_CLASSES
+    assert {
+        "SuperLearner": cleverly.SuperLearner,
+        "WorkingBasis": cleverly.WorkingBasis,
+    } == FIT_CLASSES
     assert all(not hasattr(cleverly, name) for name in ("TMLE", "CTMLE", "DRTMLE", "LTMLE"))
 
 

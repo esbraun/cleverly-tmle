@@ -238,7 +238,8 @@ def best_wall_hours(
         Which end of the estimate: its point or, member by member, its low end.
     serial : bool, default=True
         Whether to add the record's :attr:`~cleverly._planned_fits.PlannedFits.serial_work`,
-        at the same end and undivided, since it runs on one core whatever the fit has.
+        at the same end, as its wall hours on the fit's settings
+        (:attr:`~cleverly._planned_fits.PlannedFits.serial_wall_hours`).
 
     Returns
     -------
@@ -252,7 +253,7 @@ def best_wall_hours(
         k = max(1, threads.get(member, 1))
         concurrency = max(1, min(jobs, cores // k))
         total += (price.wall if end == "point" else price.wall_low) / concurrency
-    hours = record.serial_core_hours
+    hours = record.serial_wall_hours
     if serial and hours is not None:
         total += hours[0] if end == "point" else hours[1]
     return total
@@ -372,7 +373,9 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
         record = _plan_quietly(plan)
         search_text = None if record is None else statement(record)
     serial = bool(getattr(type(estimator), "_cost_serial_work", False))
-    if not _cost.COSTS or not (serial or may_use_default(estimator)):
+    # Serial work carries its own price, so it is planned while the library's prices are
+    # still empty (X171-F5).
+    if not (serial or (_cost.COSTS and may_use_default(estimator))):
         _warn_cost(search_text)
         return record
     if record is None and not callable(statement):
@@ -405,6 +408,11 @@ def _warn_cost(text: str | None) -> None:
     _warnings.warn(text, CostWarning, stacklevel=_user_stacklevel(), record=False)
 
 
+def _replayable(value: Any) -> Any:
+    """``value``, or a list of its items when it is a one-pass iterator."""
+    return list(value) if isinstance(value, Iterator) else value
+
+
 def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
     """Wrap an engine's fit so the outermost call states the default library's cost first.
 
@@ -424,6 +432,10 @@ def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
         def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
             if in_fit():
                 return fit(self, *args, **kwargs)
+            # The plan and the fit both read the arguments: a one-pass iterator, such as a
+            # generator of column names, is drawn once into a list so the fit still sees it.
+            args = tuple(_replayable(value) for value in args)
+            kwargs = {name: _replayable(value) for name, value in kwargs.items()}
             with marked():
                 check(self, lambda: getattr(self, plan_method)(*args, **kwargs))
                 return fit(self, *args, **kwargs)

@@ -1167,14 +1167,27 @@ ATMLE_MECHANISM_DIVISIONS = {
     ("_augmented", "nuisances.g_delta"),
 }
 ATMLE_OTHER_DIVISIONS = {
+    ("__init__", "np.outer(self.scale, self.scale)"),
     ("__init__", "self.scale"),
     ("__init__", "self.total"),
+    ("_accept", "self.tolerance()"),
     ("_assemble", "n"),
-    ("_coordinate_descent", "diagonal[j]"),
+    # X141 F2's homotopy: the entering times' denominators 1 - v and 1 + v, the leaving
+    # times' direction, a new factor row's pivot and a Givens rotation's norm.
+    ("_entering_times", "above"),
+    ("_entering_times", "below"),
+    ("_leaving_times", "w"),
+    ("add", "root"),
+    ("remove", "h"),
     ("_feature_sign", "direction[moving]"),
     ("_feature_sign", "gram[entering, entering]"),
+    # X141's streamed lasso: the Newton proximal step sigma, and bytes to MiB or GiB in a
+    # refusal message.
     ("_pooled_mean", "len(units)"),
     ("_population_weights", "share"),
+    ("_shifted_factor", "sigma"),
+    ("_size", "1024.0 ** 2"),
+    ("_size", "1024.0 ** 3"),
     ("_source_epsilon", "count"),
     ("_source_step", "float(np.sum(unit.weights * unit.source))"),
     ("_stopped", "np.sqrt(n) * np.log(n)"),
@@ -1182,12 +1195,12 @@ ATMLE_OTHER_DIVISIONS = {
     ("coefficients", "self.scale"),
     ("kkt", "self.scale"),
     ("kkt", "self.total"),
-    ("path", "self.total"),
     ("pooled_epsilon", "denominator"),
     ("relaxed_refit", "scale"),
-    ("select_working_model", "problem.total"),
+    ("select_working_model", "total"),
     ("target_source", "2.0"),
     ("target_source", "curvature"),
+    ("value", "2.0 * sigma"),
 }
 
 

@@ -4538,9 +4538,22 @@ redraws with $E_L$ ties (Besag's 2004 lecture notes, Section 2.2.1; Fischer and 
 threshold never stops early, and the sequential and fixed-$M$ flags agree.
 
 A clustered fit reads
-one row per cluster and refuses below 100 clusters. `plan_only=True` prints each node's $n_t$,
-$\dim B$ and the bound $n_t \dim(B) M$ on its projections, and `learners()` warns before a node
-estimated above ten minutes.
+one row per cluster and refuses below 100 clusters. `plan_only=True` builds no default basis: it
+prints each node's $n_t$, the basis's column count $c$ (an upper bound of $\dim B$, which drops
+collinear columns) and $M$, and a bound on the whole call: the basis, its QR and the merge of its
+blocks, $n_t c M$ multiply-adds of projections per level and the redrawn labels, priced at rates
+measured once per session, with a margin of a quarter for machine load. A callable
+`history_basis` is called on each node's rows to read its width, so a full call builds it twice.
+`learners()` warns once, before the first node, when the bound is above ten minutes.
+
+The basis is built and factored in row blocks: a blocked Householder QR (TSQR) of the $n_t \times c$
+basis gives an orthonormal factor held once, and the SVD of its $c \times c$ triangular factor
+applies the rank rule a thin SVD of the whole basis applied, $s > s_{\max} \max(n_t, c)
+\varepsilon$. The redraws are drawn and projected one row block at a time on the stream a whole
+draw reads. The coverage test's local fits use the minimum-norm solution with the same rank rule.
+They used `numpy.linalg.pinv`, whose default cut is $10^{-15} s_{\max}$: a near-collinear direction
+whose singular value fell between that and the rank cut was kept at a weight near $1/s$ (X142
+part 1).
 
 **Continuous nodes.** Part B's coverage test reads each continuous node's out-of-fold density on
 the rows at risk, with the node's history window, earlier doses included, as regressors, and its

@@ -79,6 +79,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol, cast, overload
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
@@ -100,6 +101,7 @@ __all__ = [
     "PredictionMemory",
     "bin_edges",
     "bin_occupancy",
+    "density_fit_memory",
     "fit_conditional_density",
     "isolated_dose_clusters",
     "preflight_conditional_densities",
@@ -241,6 +243,11 @@ def _refuse_unaffordable(
     ``designs`` is the bytes the counterfactual predictions of a vector node hold beside the
     table (:class:`PredictionMemory`), which no bin count changes.  When they alone exceed
     half the memory, the refusal names the ways to shrink them.
+
+    A point ``TMLE`` fit also counts its density's tables in its own memory check
+    (:func:`density_fit_memory`, :mod:`cleverly.estimators._memory`), which reads
+    ``max_memory_bytes`` and refuses before any learner.  This check stays: it covers every
+    density fit, nested and refit ones included, against the memory available now.
     """
     free = available_memory()
     table = records * columns * 8
@@ -906,7 +913,12 @@ def _read(knots: _Knots, values: FloatArray) -> FloatArray:
 
 
 def _read_at(knots: _Knots, rows: IntArray, flat: FloatArray) -> FloatArray:
-    """The reading of row ``rows[j]`` at ``flat[j]``: every step is entrywise."""
+    """The reading of row ``rows[j]`` at ``flat[j]``: every step is entrywise.
+
+    ``rows`` and ``flat`` broadcast against each other, so ``(r, 1)`` rows against ``(1, K)``
+    values read an ``(r, K)`` grid with one bin search per value.  The exponential always runs
+    on a fresh array of the broadcast shape, as it does on the flat call.
+    """
     e = knots.edges
     finite = np.isfinite(flat)
     safe = np.where(finite, flat, e[0])
@@ -919,7 +931,7 @@ def _read_at(knots: _Knots, rows: IntArray, flat: FloatArray) -> FloatArray:
         index = np.where(closing, index - 1, index)
         at = knots.take(rows, index)
     inside = finite & (safe >= e[0]) & (safe <= e[-1])
-    inside &= (safe >= at["left"]) & (safe <= at["right"]) & (at["width"] > 0.0)
+    inside = inside & (safe >= at["left"]) & (safe <= at["right"]) & (at["width"] > 0.0)
     slope = np.where(safe >= at["centre"], at["slope_right"], at["slope_left"])
     with np.errstate(over="ignore"):
         polygon = np.exp(at["value"] + slope * (safe - at["centre"]))
@@ -1175,8 +1187,11 @@ class ConditionalDensity:
         """
         r = np.asarray(rows, dtype=np.int64).reshape(-1)
         v = np.asarray(values, dtype=float).reshape(-1)
-        flat = _read_at(self._knots(), np.repeat(r, v.size), np.tile(v, r.size))
-        return flat.reshape(r.size, v.size)
+        # A column of rows against a row of values: the bin search runs once per value, not
+        # once per entry, and every entry reads what the flat call ``_read_at(repeat(r),
+        # tile(v))`` reads, byte for byte (X142 9z part E).
+        grid = _read_at(self._knots(), r[:, None], v[None, :])
+        return np.ascontiguousarray(np.broadcast_to(grid, (r.size, v.size)))
 
     def mass_between(self, lower: FloatArray, upper: FloatArray) -> FloatArray:
         """``(n,)`` values of :math:`\\int_{l_i}^{u_i} \\hat g(a \\mid W_i)\\, da`, in closed form.
@@ -1542,6 +1557,18 @@ def _bin_block(index: IntArray, n_hazards: int, index_only: bool = False) -> Flo
     return np.column_stack([index.astype(float), indicators])
 
 
+_FILL_ELEMENTS = 1 << 22
+"""Most entries of the hazard table one fill block writes (32 MB of float64).
+
+A record wider than this is written one record a block.
+"""
+
+
+def _fill_records(p: int, width: int) -> int:
+    """Records per fill block of a hazard table with ``p + width`` columns."""
+    return max(1, _FILL_ELEMENTS // (p + width))
+
+
 def _long_expansion(
     covariates: FloatArray,
     bins: IntArray,
@@ -1570,18 +1597,24 @@ def _long_expansion(
             raise ValueError("the sparse hazard design carries the indicator block")
         target = (index == bins[rows]).astype(float)
         return _long_sparse(covariates, rows, index, n_hazards), target, rows
-    # The design is filled in place, block by block, rather than stacked from whole blocks:
-    # the table is most of a fit's memory, and stacking held it twice.  Every entry is the
-    # value `np.column_stack([covariates[rows], _bin_block(index, ...)])` gives, in C order.
+    # The design is filled in place, a block of records at a time, rather than stacked from
+    # whole blocks: the table is most of a fit's memory, and stacking held it twice.  Each
+    # block writes each record's entries contiguously; a column-by-column fill writes with a
+    # stride of the table's width and is several times slower.  A block's covariates are one
+    # block-sized temporary (at most ``_FILL_ELEMENTS`` entries, unless one record is wider).
+    # Every entry is the value ``np.column_stack([covariates[rows], _bin_block(index, ...)])``
+    # gives, in C order.
     p = covariates.shape[1]
     width = 1 if index_only else n_hazards
     design = np.empty((rows.size, p + width), dtype=np.result_type(covariates, float))
-    for j in range(p):
-        # Column by column: `covariates[rows]` would be a second table-sized temporary.
-        np.take(covariates[:, j], rows, out=design[:, j])
-    design[:, p] = index
-    for b in range(1, width):
-        np.equal(index, b, out=design[:, p + b], casting="unsafe")
+    step = _fill_records(p, width)
+    levels = np.arange(1, width, dtype=np.int64)
+    for start in range(0, rows.size, step):
+        stop = min(start + step, rows.size)
+        block = index[start:stop]
+        design[start:stop, :p] = covariates[rows[start:stop]]
+        design[start:stop, p] = block
+        design[start:stop, p + 1 :] = block[:, None] == levels
     target = (index == bins[rows]).astype(float)
     return design, target, rows
 
@@ -1738,11 +1771,94 @@ def _table_size(
     return records, columns, int(fitted_bins.size)
 
 
+def density_fit_memory(
+    learner: Learner,
+    treatment: FloatArray,
+    draws: Sequence[Folds],
+    n_covariates: int,
+    *,
+    n_bins: int | None = None,
+    mask: BoolArray | None = None,
+    clustered: bool = False,
+    name: str | None = None,
+) -> tuple[int, int, int]:
+    """What a binned density fit holds, for the point memory guard (X142 part 3).
+
+    Reads the grid :func:`fit_conditional_density` reads, from the observed doses only: it
+    draws no random number, fits no learner and warns of nothing.
+
+    - ``mechanism``: the largest fold fit over every draw, on that fold's training rows
+      with ``mask`` applied as the fit applies it: the hazard table (the CSR build on the
+      sparse route), the record vectors the fit holds beside it (target, source, weight and
+      units, and groups with clusters), the covariate gather the table is filled from, one
+      fill block's covariates, and the fit's output bin probabilities, ``(n, n_total)``,
+      allocated before the fold loop (counted in every fold's term, so ``k`` concurrent
+      folds count it ``k`` times where it is held once).
+    - ``reading``: the knot reading of :meth:`ConditionalDensity.integrated`, which runs once
+      after the fold loop over every row: about 30 block-sized temporaries of at most
+      ``_BLOCK_ENTRIES`` entries.
+    - ``kept``: what one draw's density keeps through the later phases: its bin probabilities
+      and the reading's knot values, secants and links, ``3 n B`` doubles.
+
+    Parameters
+    ----------
+    learner : Learner
+        The resolved treatment learner.
+    treatment : ndarray
+        ``(n,)`` observed dose.
+    draws : sequence of Folds
+        Every outer draw's split.
+    n_covariates : int
+        The columns of the design the density conditions on.
+    n_bins : int or None
+        The core bin count, as the fit takes it.
+    mask : ndarray or None
+        The rows that hold a dose.
+    clustered : bool
+        Whether the fit carries cluster codes, one more record vector.
+    name : str or None
+        The dose's name, for the grid's refusals.
+
+    Returns
+    -------
+    tuple of int
+        ``(mechanism, reading, kept)`` in bytes.
+    """
+    a = np.asarray(treatment, dtype=float).reshape(-1)
+    grid = _grid(a, mask, n_bins, None, name)
+    index_only = _index_only(learner)
+    total = grid.n_total
+    per_record = 4 + int(clustered)
+    mechanism = 0
+    for folds in draws:
+        splits = [np.arange(a.size, dtype=np.int64)] if folds.is_single else [t for t, _ in folds]
+        for rows in splits:
+            if mask is not None:
+                rows = rows[mask[rows]]
+            records = int(np.sum(np.minimum(grid.bins[rows], grid.n_hazards - 1) + 1))
+            sparse = _sparse_route(learner, records, n_covariates, grid.n_hazards)
+            columns = _record_columns(n_covariates, grid.n_hazards, index_only, sparse)
+            width = 1 if index_only else grid.n_hazards
+            block = n_covariates * min(records, _fill_records(n_covariates, width))
+            fit = 8 * (
+                records * columns
+                + per_record * records
+                + rows.size * n_covariates
+                + (0 if sparse else block)
+                + a.size * total
+            )
+            mechanism = max(mechanism, fit)
+    reading = 30 * 8 * min(a.size * total, _BLOCK_ENTRIES)
+    kept = 3 * 8 * a.size * total
+    return mechanism, reading, kept
+
+
 def _concurrent_folds(folds: Folds, n_jobs: int) -> int:
     """How many fold fits hold a long table at once: one, or the parallel workers."""
     if folds.is_single:
         return 1
-    return max(1, min(resolve_n_jobs(n_jobs), folds.n_folds))
+    # joblib's count: -1 is every core, as the point guard reads it.
+    return max(1, min(int(effective_n_jobs(resolve_n_jobs(n_jobs))), folds.n_folds))
 
 
 @dataclass(frozen=True)

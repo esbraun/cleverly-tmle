@@ -17,11 +17,13 @@ See ``docs/technical-reference/dose-response.md``.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal, get_args
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads
@@ -30,7 +32,7 @@ from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
-from .._typing import FloatArray, IntArray
+from .._typing import FloatArray, IntArray, Learner
 from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
 from ..dose_response import (
@@ -38,7 +40,9 @@ from ..dose_response import (
     DEFAULT_SUPPORT_FLOOR,
     DoseResponse,
     QuadratureRule,
+    _clipped_logit,
     _fluctuate,
+    _fluctuate_from_logit,
     cap_score_weight,
     density_breaks,
     influence_curve,
@@ -65,13 +69,23 @@ from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
-from ..learners.density import ConditionalDensity, bin_edges, default_density_bins
+from ..learners.crossfit import Folds
+from ..learners.density import (
+    ConditionalDensity,
+    _concurrent_folds,
+    bin_edges,
+    default_density_bins,
+    density_fit_memory,
+)
 from ..learners.kept import FittedLearners
 from ..provenance import record
+from ..utils import memory
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import frame_from_dict
 from ..utils.memory import check_max_memory_bytes
+from ._memory import LEARNERS, MARGIN
 from ._nuisance import (
+    _STACKED_BYTES,
     _STACKED_ROWS,
     NodePredictions,
     NuisanceEstimates,
@@ -93,9 +107,6 @@ __all__ = [
     "dose_response_support",
 ]
 
-#: The memory the node predictions may use before the fit refuses, in bytes.
-NODE_MEMORY_BUDGET: Final[int] = 4 * 1024**3
-
 #: The doubling diagnostic warns when doubling the nodes moves an estimate by more than this
 #: fraction of its standard error.
 QUADRATURE_TOLERANCE: Final[float] = 0.05
@@ -114,7 +125,8 @@ _TILE_ARRAYS: Final[int] = 20
 _CELL_ARRAYS: Final[int] = 8
 #: The node memory prediction's margin over its measured terms, applied above the held
 #: predictions, for allocations that move with library versions (a learner's copies of its
-#: design).  Measured peaks came to 0.73 to 0.94 of the prediction in one process (X106 D3).
+#: design).  Measured peaks came to 0.73 to 0.94 of the prediction in one process (X106 D3),
+#: and to 0.80 to 0.87 with the byte-capped chunk (X142 9z part A).
 _MEMORY_MARGIN: Final[float] = 1.25
 #: Rows of a tile come in multiples of this, so a BLAS matrix-vector kernel that groups rows
 #: by any divisor of it treats every row as it treats it in the untiled matrix.
@@ -261,6 +273,8 @@ def _node_pass(
             elif chosen.any():
                 np.minimum(minimum[s], g_block[chosen].min(axis=0), out=minimum[s])
         inverse_block = inverse_density(g_block)
+        # Every solved cell fluctuates the same initial values: one clipped logit per tile.
+        log_odds = _clipped_logit(q_block, BOUND) if fluctuation == "logistic" else None
         # Pair by pair: the shift at a node is epsilon w(a_k), the same for every row.
         for pair, members in by_pair.items():
             weights = rule.weights[pair]
@@ -273,10 +287,14 @@ def _node_pass(
                     untargeted[i][rows] = q_block @ weights
                 if i not in integral:
                     continue
-                targeted = _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
+                targeted = (
+                    _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
+                    if log_odds is None
+                    else _fluctuate_from_logit(log_odds, node_weight, cells[i].epsilon)
+                )
                 integral[i][rows] = targeted @ weights
                 del targeted
-        del inverse_block
+        del inverse_block, log_odds
     return _NodeReading(integral, untargeted, zero, minimum, inverse)
 
 
@@ -287,12 +305,14 @@ def node_memory(
 
     The terms, each measured on the tiled pass (X106 D3): the per-fold node predictions,
     ``K n 8``, held throughout; above them, the larger of the outcome stage (one stacked
-    prediction chunk, its design blocks and their stacked copy, and each fold's training
-    copy of the design; with parallel jobs, a fold's predictions in each worker and in
-    transfer) and the targeting stage (one row tile's working set, the cells' per-row arrays,
-    and the band's multiplier buffer).  The held density, its knots and the learners' own
-    training memory are outside it.  Measured peaks came to 0.73 to 0.94 of the
-    prediction.
+    prediction chunk of at most 64 MiB and 200,000 rows and its predictions, the fold's
+    held-out covariates the chunks are filled from, and each fold's training copy of the
+    design; with parallel jobs on a cross-fitted fit, a fold's predictions in each worker and
+    in transfer) and
+    the targeting stage (one row tile's working set, the cells' per-row arrays, and the
+    band's multiplier buffer).  The held density, its knots and the learners' own
+    training memory are outside it.  Measured peaks came to 0.80 to 0.87 of the
+    prediction (X142 9z part A; 0.73 to 0.94 before, X106 D3).
 
     Parameters
     ----------
@@ -307,7 +327,8 @@ def node_memory(
     cells : int
         Pairs times strata.
     n_jobs : int
-        Parallel jobs of the nuisance fits.
+        Parallel jobs of the nuisance fits; ``-1`` (every core) and other negative values
+        are resolved by :func:`joblib.effective_n_jobs`.
     n_folds : int
         Cross-fitting folds (one in sample).
 
@@ -317,10 +338,20 @@ def node_memory(
         Bytes.
     """
     held = n_nodes * n * 8
-    outcome = _STACKED_ROWS * 8 * (3 * width + 2) + 2 * n * 8 * (width + 1)
-    if n_jobs > 1:
-        fold_rows = -(-n // max(n_folds, 1))
-        outcome += min(n_jobs, n_folds) * (2 * n_nodes * fold_rows * 8 + outcome)
+    # One stacked chunk and its predictions, the fold's gathered covariates the chunks copy
+    # from, and the fold fit's training copy of the design.
+    fold_rows = -(-n // max(n_folds, 1))
+    chunk_rows = min(
+        _STACKED_BYTES // (8 * max(width, 1)) + 1, _STACKED_ROWS, fold_rows * (n_nodes + 1)
+    )
+    # The chunk, the learner's predictions and their clipped copy.
+    chunk = 8 * chunk_rows * (width + 2)
+    outcome = chunk + 8 * fold_rows * width + 2 * n * 8 * (width + 1)
+    # joblib's count: -1 is every core, as the point guard reads it.
+    jobs = max(1, int(effective_n_jobs(n_jobs)))
+    if jobs > 1 and n_folds > 1:
+        # In sample one fit runs in the calling process: no worker holds a copy.
+        outcome += min(jobs, n_folds) * (2 * n_nodes * fold_rows * 8 + outcome)
     height = max(
         _TILE_ROWS, TILE_BYTES // (rule_nodes * 8 * _TILE_ARRAYS) // _TILE_ROWS * _TILE_ROWS
     )
@@ -390,7 +421,8 @@ class DoseNuisanceRecord:
     """The outcome regression at each row's observed dose, kept for the nuisance report.
 
     One prediction per row, not one per quadrature node, so the result grows by O(n) floats
-    (:data:`NODE_MEMORY_BUDGET` bounds the node predictions, which the result does not keep).
+    (the memory check before the fit counts the node predictions, which the result does not
+    keep).
 
     Parameters
     ----------
@@ -1385,12 +1417,14 @@ class DoseResponseTMLE:
         :func:`cleverly.learners.set_thread_limit`, or an enclosing
         :func:`cleverly.learners.thread_limit` block.
     max_memory_bytes : int or None
-        The memory the quadrature stage may use, in bytes.  With ``None`` the fit refuses
-        only a request whose node predictions are predicted above
-        :data:`NODE_MEMORY_BUDGET` (4 GiB) both by the count of an untiled pass (every
-        node's design, prediction and density held whole) and by the count of the tiled
-        pass (:func:`node_memory`), so no request an untiled pass would accept is refused.
-        A number replaces that rule by the tiled pass's prediction against this budget.
+        The memory the fit may use, in bytes.  Once the folds are drawn and before any
+        learner, the fit predicts its two phases and refuses when either exceeds the
+        budget: the treatment density's fit (its largest hazard table, once per fold fitted
+        at the same time, or its reading after the fold loop,
+        :func:`~cleverly.learners.density.density_fit_memory`), and the node pass that
+        follows it (:func:`node_memory`, beside what the fitted density keeps).  ``None``
+        reads the memory available when the fit starts; where the platform reports none,
+        nothing is checked.  The budget sets how a fit runs, never what it returns.
     run_id : str or None
         A label the result's provenance records.
     keep_learners : bool, default=False
@@ -1571,7 +1605,7 @@ class DoseResponseTMLE:
         PlannedFits
             One row per nuisance model.
         """
-        engine, prepared, (n_bins, _, _, _) = self._prepared(
+        engine, prepared, (n_bins, _, rule, fine) = self._prepared(
             data,
             outcome=outcome,
             treatment=treatment,
@@ -1586,12 +1620,19 @@ class DoseResponseTMLE:
         )
         refuse_classifier_outcome(self.outcome_learner, prepared.family)
         outcome_task = "classification" if prepared.family == "binomial" else "regression"
+        treatment_learner = engine._resolve_learner(self.treatment_learner, task="classification")
+        self._preflight_memory(
+            prepared,
+            folds,
+            treatment_learner,
+            n_bins=n_bins,
+            n_nodes=rule.n_nodes + fine.n_nodes,
+            rule_nodes=max(rule.n_nodes, fine.n_nodes),
+        )
         roles = plan_nuisances(
             prepared,
             outcome_learner=engine._resolve_learner(self.outcome_learner, task=outcome_task),
-            treatment_learner=engine._resolve_learner(
-                self.treatment_learner, task="classification"
-            ),
+            treatment_learner=treatment_learner,
             missingness_learner=None,
             intermediate_learner=None,
             folds=folds,
@@ -1642,7 +1683,7 @@ class DoseResponseTMLE:
     def _quadrature(
         self, data: CausalData
     ) -> tuple[int, FloatArray, QuadratureRule, QuadratureRule]:
-        """The density bins, their edges and the two quadrature rules, after the memory check."""
+        """The density bins, their edges and the two quadrature rules."""
         n_bins = default_density_bins(data.n) if self.density_bins is None else self.density_bins
         edges = bin_edges(data.treatment, n_bins, name=data.treatment_name)
         # The density is log-linear between a bin edge and a bin centre, so both break the
@@ -1650,7 +1691,6 @@ class DoseResponseTMLE:
         breaks = density_breaks(edges)
         rule = self.curve.quadrature(breaks)
         fine = self.curve.quadrature(breaks, refine=2)
-        self._preflight_memory(data, rule.n_nodes + fine.n_nodes, max(rule.n_nodes, fine.n_nodes))
         return n_bins, edges, rule, fine
 
     def _fit_prepared(
@@ -1666,13 +1706,20 @@ class DoseResponseTMLE:
         scaler = engine._scaler(data)
         refuse_classifier_outcome(self.outcome_learner, data.family)
         outcome_task = "classification" if data.family == "binomial" else "regression"
+        treatment_learner = engine._resolve_learner(self.treatment_learner, task="classification")
+        self._preflight_memory(
+            data,
+            folds,
+            treatment_learner,
+            n_bins=n_bins,
+            n_nodes=rule.n_nodes + fine.n_nodes,
+            rule_nodes=max(rule.n_nodes, fine.n_nodes),
+        )
         with keeping_draw(folds, self) as kept:
             nuisance = fit_nuisances(
                 data,
                 outcome_learner=engine._resolve_learner(self.outcome_learner, task=outcome_task),
-                treatment_learner=engine._resolve_learner(
-                    self.treatment_learner, task="classification"
-                ),
+                treatment_learner=treatment_learner,
                 missingness_learner=None,
                 intermediate_learner=None,
                 folds=folds,
@@ -1772,9 +1819,37 @@ class DoseResponseTMLE:
             ),
         )
 
-    def _preflight_memory(self, data: CausalData, n_nodes: int, rule_nodes: int) -> None:
+    def _preflight_memory(
+        self,
+        data: CausalData,
+        folds: Folds,
+        treatment_learner: Learner,
+        *,
+        n_bins: int,
+        n_nodes: int,
+        rule_nodes: int,
+    ) -> None:
+        """Refuse the fit before its first learner when a phase's predicted peak exceeds the budget.
+
+        The budget is ``max_memory_bytes``, or the memory available now when that is ``None``;
+        where the platform reports none, nothing is checked.  The two phases run one after the
+        other, composed as the point guard composes them
+        (:func:`cleverly.estimators._memory.mechanism_bytes`):
+
+        - the density: ``MARGIN max(k M, reading + 2 kept)``, with ``M`` the largest fold's hazard
+          table and its vectors, ``k`` the fold fits running at once, ``reading`` the knot
+          reading after the fold loop and ``kept`` what the fitted density keeps
+          (:func:`~cleverly.learners.density.density_fit_memory`), and
+          :data:`~cleverly.estimators._memory.MARGIN` the point guard's margin on its
+          mechanism phase, which covers the learner's copies of the table's records;
+        - the nodes: ``kept`` plus :func:`node_memory`.
+        """
+        explicit = self.max_memory_bytes is not None
+        budget = self.max_memory_bytes if explicit else memory.available_memory()
+        if budget is None:
+            return
         cells = len(self.curve.pairs) * (1 if data.strata is None else int(data.n_strata))
-        new = node_memory(
+        nodes = node_memory(
             n=data.n,
             n_nodes=n_nodes,
             rule_nodes=rule_nodes,
@@ -1783,21 +1858,39 @@ class DoseResponseTMLE:
             n_jobs=int(self.n_jobs),
             n_folds=int(self.n_folds) if self.cross_fit else 1,
         )
-        # The untiled count: every node's design, prediction and density, held whole, in the
-        # parent and in each parallel worker.
-        copies = 1 if self.n_jobs == 1 else 1 + max(int(self.n_jobs), 1)
-        old = int(n_nodes) * data.n * 8 * (data.covariates.shape[1] + 3) * copies
-        budget = self.max_memory_bytes
-        refused = new > budget if budget is not None else min(new, old) > NODE_MEMORY_BUDGET
-        if refused:
-            limit = NODE_MEMORY_BUDGET if budget is None else budget
-            source = "the default budget" if budget is None else "the budget max_memory_bytes sets"
-            raise DataError(
-                f"the quadrature nodes need about {new / 1024**3:.2f} GiB ({n_nodes} nodes at "
-                f"{data.n} rows), above the {limit / 1024**3:.2f} GiB of {source}; declare "
-                "fewer pairs or fewer nodes_per_piece, or fewer density bins, or pass "
-                "max_memory_bytes= (in bytes) to set the budget"
+        mechanism, reading, kept = density_fit_memory(
+            treatment_learner,
+            np.asarray(data.treatment, dtype=float),
+            [folds],
+            int(data.mechanism_covariates.shape[1]),
+            n_bins=n_bins,
+            clustered=data.cluster is not None,
+            name=data.treatment_name,
+        )
+        # Margined as the point guard margins its mechanism phase (X142 9z D2): the table's
+        # learner works on copies of its records that no count holds.
+        density = math.ceil(
+            MARGIN * max(_concurrent_folds(folds, int(self.n_jobs)) * mechanism, reading + 2 * kept)
+        )
+        after = kept + nodes
+        if max(density, after) <= budget:
+            return
+        source = "the budget max_memory_bytes sets" if explicit else "the memory available now"
+        if density > budget:
+            what = (
+                f"the treatment density's fit needs about {density / 1024**3:.2f} GiB (its "
+                f"hazard table, {n_bins} bins at {data.n} rows)"
             )
+        else:
+            what = (
+                f"the quadrature nodes need about {after / 1024**3:.2f} GiB ({n_nodes} nodes at "
+                f"{data.n} rows, beside the fitted density)"
+            )
+        raise DataError(
+            f"{what}, above the {budget / 1024**3:.2f} GiB of {source}; declare fewer pairs "
+            "or fewer nodes_per_piece, or fewer density bins, or pass max_memory_bytes= (in "
+            f"bytes) to set the budget. {LEARNERS}"
+        )
 
     def _target(
         self,

@@ -322,13 +322,10 @@ def check_placebo_band(
 
 
 def _covariate_frame(data: Any) -> Callable[[], Any]:
-    from ..interventions.policy import lazy_frame
+    from ..interventions.base import _covariate_frame as covariate_frame
+    from ..interventions.base import lazy_frame
 
-    return lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    return lazy_frame(lambda: covariate_frame(data))
 
 
 @dataclass(frozen=True)

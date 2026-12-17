@@ -208,7 +208,8 @@ def test_mc1_a_missingness_design_without_the_flag_is_caught(
             ),
             (
                 "predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),",
-                "predict_designs={key: value[:, 1:] for key, value in _mechanism_designs("
+                "predict_designs={key: _design_rows(value, None)[:, 1:] for key, value in "
+                "_mechanism_designs("
                 "data, arms, policy_set, missingness_design).items()},",
             ),
         ],
@@ -230,7 +231,8 @@ def test_mc2_an_intermediate_design_without_the_dose_is_caught(
             ),
             (
                 "predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),",
-                "predict_designs={key: np.delete(value, 1, axis=1) for key, value in "
+                "predict_designs={key: np.delete(_design_rows(value, None), 1, axis=1) "
+                "for key, value in "
                 "_mechanism_designs(data, arms, policy_set, intermediate_design).items()},",
             ),
         ],
@@ -252,7 +254,7 @@ def test_mc3_mechanisms_read_at_the_observed_values_are_caught(
         "_mechanism_designs",
         [
             (
-                "designs[_arm_key(code)] = data.counterfactual_design(policy_set.shifted[:, index])",
+                "designs[_arm_key(code)] = data.counterfactual_rows(policy_set.shifted[:, index])",
                 "designs[_arm_key(code)] = design",
             )
         ],

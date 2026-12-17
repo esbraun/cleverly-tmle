@@ -28,7 +28,7 @@ from cleverly.data import CausalData, causal_data
 from cleverly.data.causal_data import RowDesign
 from cleverly.dose_response import DoseResponse
 from cleverly.estimators import DRTMLE, TMLE, AdaptiveIPTW, DoseResponseTMLE, _nuisance
-from cleverly.interventions import LearnedRule, Shift
+from cleverly.interventions import JointPolicy, LearnedRule, Shift
 from cleverly.interventions.tuning import DoseQuantile
 
 LOGIT = LogisticRegression(max_iter=1000)
@@ -57,6 +57,45 @@ def _covariates(frame: pd.DataFrame) -> list[str]:
 def _layout(array: np.ndarray) -> tuple[bool, bool]:
     """Memory order, which a learner's BLAS call can read: it must match too."""
     return bool(array.flags.c_contiguous), bool(array.flags.f_contiguous)
+
+
+def _vector_frame(*, arms: int = 2, z: bool = False, delta: bool = False) -> pd.DataFrame:
+    """``A`` with ``arms`` levels and a dose ``D`` that reads it: a vector treatment (X142 9ab)."""
+    frame = _frame(arms=arms)
+    rng = np.random.default_rng(12)
+    frame["D"] = rng.normal(1.0 + 0.3 * frame["W0"] + 0.2 * frame["A"], 0.7)
+    if z:
+        # Reads both components, so a block built from the wrong treatment moves its model.
+        frame["Z"] = rng.binomial(1, expit(-0.2 + 0.6 * frame["A"] + 0.3 * frame["D"]))
+        frame["Z"] = frame["Z"].astype(float)
+    if delta:
+        frame["R"] = (rng.uniform(size=len(frame)) >= 0.15).astype(float)
+        frame.loc[frame["R"] == 0.0, "Y"] = np.nan
+    return frame
+
+
+def _vector_data(frame: pd.DataFrame, **declared: Any) -> CausalData:
+    data = CausalData.from_frame(
+        frame,
+        outcome="Y",
+        treatment=["A", "D"],
+        covariates=_covariates(frame),
+        continuous_treatment=["D"],
+        **declared,
+    )
+    assert data.treatment_kind == "vector"
+    return data
+
+
+def _moved(data: CausalData) -> np.ndarray:
+    """Component values unlike the observed ones on every row, in both components."""
+    assert data.treatment_components is not None
+    values = data.treatment_components.copy()
+    levels = len(data.component_levels[0])
+    values[:, 0] = (values[:, 0] + 1.0) % levels
+    values[:, 1] += 0.5
+    assert np.all(values != data.treatment_components)
+    return values
 
 
 # --- the rows -----------------------------------------------------------------------------
@@ -98,6 +137,11 @@ def _row_cases() -> Iterator[tuple[str, CausalData, Any, float | None]]:
         cde, outcome="Y", treatment="A", covariates=_covariates(cde), intermediate="Z"
     )
     yield "intermediate level", data_z, 1.0, 0.0
+    for arms in (2, 3):
+        vector = _vector_data(_vector_frame(arms=arms))
+        yield f"vector, {arms} arms + dose", vector, _moved(vector), None
+    vector_z = _vector_data(_vector_frame(arms=3, z=True), intermediate="Z")
+    yield "vector, intermediate level", vector_z, _moved(vector_z), 0.0
 
 
 @pytest.mark.parametrize("case", list(_row_cases()), ids=lambda case: case[0])
@@ -160,6 +204,11 @@ def _observed_cases() -> Iterator[tuple[str, CausalData, dict[str, Any]]]:
     )
     yield "intermediate", data_z, {"include_intermediate": True}
     yield "intermediate present, not asked", data_z, {}
+    for arms in (2, 3):
+        yield f"vector, {arms} arms + dose", _vector_data(_vector_frame(arms=arms)), {}
+    vector_z = _vector_data(_vector_frame(arms=3, z=True), intermediate="Z")
+    yield "vector, intermediate", vector_z, {"include_intermediate": True}
+    yield "vector, intermediate present, not asked", vector_z, {}
 
 
 @pytest.mark.parametrize("case", list(_observed_cases()), ids=lambda case: case[0])
@@ -198,6 +247,12 @@ def test_observed_rows_refuse_as_the_observed_design() -> None:
         data.treatment_design(missing_as=5.0)
     with pytest.raises(DataError):
         data.observed_rows(missing_as=5.0)
+    vector = _vector_data(_vector_frame())
+    for call in (vector.treatment_design, vector.observed_rows):
+        with pytest.raises(DataError, match="no intermediate"):
+            call(include_intermediate=True)
+        with pytest.raises(CapabilityError):
+            call(missing_as=0.0)
 
 
 @pytest.mark.parametrize("case", list(_row_cases()), ids=lambda case: case[0])
@@ -272,6 +327,15 @@ def _refusing_cases() -> Iterator[tuple[str, CausalData, Any, float | None]]:
     yield "non-finite dose", data_dose, np.full(data_dose.n, np.nan), None
     yield "non-finite constant dose", data_dose, np.nan, None
     yield "constant level without an intermediate", data_dose, 1.0, 1.0
+    vector = _vector_data(_vector_frame())
+    yield "vector, one value for everybody", vector, 1.0, None
+    yield "vector, one row of values", vector, np.array([1.0, 0.5]), None
+    yield "vector, joint codes", vector, np.zeros(vector.n), None
+    yield "vector, too few rows", vector, _moved(vector)[1:], None
+    non_finite = _moved(vector)
+    non_finite[3, 1] = np.nan
+    yield "vector, non-finite dose", vector, non_finite, None
+    yield "vector, level without an intermediate", vector, _moved(vector), 1.0
 
 
 @pytest.mark.parametrize("case", list(_refusing_cases()), ids=lambda case: case[0])
@@ -550,7 +614,40 @@ def _learned_rule_intermediate_fit() -> Any:
     ).fit(frame, outcome="Y", treatment="A", covariates=_covariates(frame), intermediate="Z")
 
 
+def _vector_shift_fit() -> Any:
+    """X143-C12d's composition: a vector treatment, a dose shift, the classifier ratio."""
+    frame = _vector_frame(arms=3)
+    return TMLE(
+        outcome_learner=LOGIT,
+        treatment_learner=LOGIT,
+        policies=[JointPolicy("up", components={"D": Shift(0.5, cap=None)}, policy_kind="known")],
+        ratio="classifier",
+        n_folds=3,
+        random_state=4,
+    ).fit(_vector_data(frame))
+
+
+def _vector_coarsened_fit() -> Any:
+    """A vector with ``delta=`` and ``intermediate=``: the mechanisms read at the policy.
+
+    In sample: cross-fitting with missing outcomes covers discrete treatments only.
+    """
+    frame = _vector_frame(z=True, delta=True)
+    return TMLE(
+        outcome_learner=LOGIT,
+        treatment_learner=LOGIT,
+        missingness_learner=LOGIT,
+        intermediate_learner=LOGIT,
+        policies=[JointPolicy("up", components={"D": Shift(0.5, cap=None)}, policy_kind="known")],
+        ratio="classifier",
+        cross_fit=False,
+        random_state=4,
+    ).fit(_vector_data(frame, delta="R", intermediate="Z"))
+
+
 FITS: dict[str, Callable[[], Any]] = {
+    "vector, policy shift": _vector_shift_fit,
+    "vector, delta + intermediate": _vector_coarsened_fit,
     "learned rule, intermediate": _learned_rule_intermediate_fit,
     "tuned cap, probe doses": _tuned_cap_fit,
     "dose response, single fold": _dose_response_single_fold_fit,
@@ -606,9 +703,12 @@ def test_a_wrong_row_builder_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
     assert any(mutated[key] != reference[key] for key in reference)
 
 
-def test_a_dropped_intermediate_column_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("fit", [_intermediate_fit, _vector_coarsened_fit])
+def test_a_dropped_intermediate_column_is_caught(
+    fit: Callable[[], Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Mutation control: an observed design that loses ``Z`` must move the fit."""
-    reference = _fingerprint(_intermediate_fit())
+    reference = _fingerprint(fit())
     rows = RowDesign.rows
 
     def without_z(self: RowDesign, index: Any = None) -> Any:
@@ -618,7 +718,7 @@ def test_a_dropped_intermediate_column_is_caught(monkeypatch: pytest.MonkeyPatch
         return built
 
     monkeypatch.setattr(RowDesign, "rows", without_z)
-    mutated = _fingerprint(_intermediate_fit())
+    mutated = _fingerprint(fit())
     assert any(mutated[key] != reference[key] for key in reference)
 
 
@@ -694,6 +794,8 @@ SECONDARY_ROUTES = {
     "intermediate": 2,  # the outcome regression and the intermediate mechanism
     "adaptive IPTW, missing outcomes": 1,  # fit_fold_mechanisms' missingness slabs
     "foldwise DR-TMLE": 2,  # the outcome regression and fit_inner_designs
+    "vector, policy shift": 1,  # the outcome regression
+    "vector, delta + intermediate": 1,  # the outcome regression
 }
 
 
@@ -716,6 +818,26 @@ def test_every_reader_of_the_designs_gets_rows(name: str, monkeypatch: pytest.Mo
     monkeypatch.setattr(_nuisance, "cross_fit_companion", spy)
     FITS[name]()
     assert len(routed) >= SECONDARY_ROUTES[name]
+
+
+def test_a_vector_fits_mechanisms_are_read_from_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The missingness and intermediate mechanisms predict at the policy from ``RowDesign``.
+
+    They go through ``cross_fit_predictions``, which the readers above do not see, and the
+    whole-fit equality would pass if they went back to whole designs (X142 9ab).
+    """
+    shifted: list[Any] = []
+    original = _nuisance.cross_fit_predictions
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        designs = kwargs.get("predict_designs") or {}
+        shifted.extend(design for key, design in designs.items() if key != "observed")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(_nuisance, "cross_fit_predictions", spy)
+    _vector_coarsened_fit()
+    assert len(shifted) >= 2  # one per mechanism
+    assert all(isinstance(design, RowDesign) for design in shifted)
 
 
 def test_a_process_pool_fit_takes_the_row_route(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -827,8 +949,23 @@ def _backend_fits() -> Iterator[tuple[str, Callable[[int], Any]]]:
             n_jobs=n_jobs,
         ).fit(frame, outcome="Y", treatment="A", covariates=_covariates(frame))
 
+    def vector(n_jobs: int) -> Any:
+        frame = _vector_frame(arms=3)
+        return TMLE(
+            outcome_learner=LOGIT,
+            treatment_learner=LOGIT,
+            policies=[
+                JointPolicy("up", components={"D": Shift(0.5, cap=None)}, policy_kind="known")
+            ],
+            ratio="classifier",
+            n_folds=3,
+            random_state=4,
+            n_jobs=n_jobs,
+        ).fit(_vector_data(frame))
+
     yield "binary", binary
     yield "intermediate", intermediate
+    yield "vector", vector
     yield "foldwise DR-TMLE", foldwise
 
 
@@ -912,20 +1049,13 @@ def test_gathering_rows_holds_no_second_copy(monkeypatch: pytest.MonkeyPatch) ->
     assert stacked >= 1.5 * result_bytes
 
 
-def test_a_vector_treatment_gets_its_whole_observed_design() -> None:
-    frame = _frame()
-    frame["D"] = np.random.default_rng(12).uniform(0.0, 2.0, len(frame))
-    data = CausalData.from_frame(
-        frame,
-        outcome="Y",
-        treatment=["A", "D"],
-        covariates=_covariates(frame),
-        continuous_treatment=["D"],
-    )
-    assert data.treatment_kind == "vector"
-    built = data.observed_rows()
-    assert isinstance(built, np.ndarray)
-    assert built.tobytes() == data.treatment_design().tobytes()
+def test_a_vector_treatment_gets_rows_and_no_copy_of_the_covariates() -> None:
+    """A vector's designs hold its component block and the covariates by reference (9ab)."""
+    data = _vector_data(_vector_frame(arms=3))
+    for design in (data.observed_rows(), data.counterfactual_rows(_moved(data))):
+        assert isinstance(design, RowDesign)
+        assert design.covariates is data.covariates
+        assert design.treatment.shape == (data.n, data.component_design().shape[1])
 
 
 # --- a plug-in rule's every-fold, every-row designs (X161-F1) ------------------------------

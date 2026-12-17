@@ -187,6 +187,14 @@ order, or a dataframe whose columns are exactly the treatment's labels in any or
 sum to one. A polars frame names its columns with text, so on numeric labels return an array. For this API, choose it independently of the analysis sample, and declare
 `density_kind="known"`.
 
+A rule, a density, a callable support bound, a `ModifiedPolicy` or `Piece` map, or an MSM
+`design` or `weights` function reads the covariates as a dataframe in the backend of your data.
+On pandas that frame is a view of the fit's covariate array, not a copy, and each call gets its
+own frame. On pandas 3 a write to it
+copies first, so it changes neither the data nor the frame the next call reads. Below pandas 3 a
+write to existing values, such as `h.loc[i, "age"] = 0`, raises numpy's read-only error; replace
+the column (`h["age"] = ...`) or work on `h.copy()` instead.
+
 `Stochastic` raises `CapabilityError` for a density with no declaration and for a density declared
 `"estimated"`. For a population-law target whose $g^\star$ depends on $P$, the regime curve
 omits the derivative of that dependence. A realized learned density is a different target whose

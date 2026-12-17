@@ -130,6 +130,7 @@ from ..exceptions import (
 from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..learners.density import UNMOVED_WARNING, ConditionalDensity, MixedDensity, warn_if_flat
+from .base import _covariate_frame, lazy_frame
 from .fitted import FittedPolicy, fitted_target_refusal
 from .support import _intervention_loads, _InterventionLoadRow
 from .tuning import (
@@ -163,6 +164,7 @@ __all__ = [
     "TunedMap",
     "TunedSlot",
     "check_policy_support",
+    "classifier_step_counts",
     "component_source",
     "declares_fitted",
     "refuse_policy_declarations",
@@ -437,6 +439,10 @@ class Piece:
     :math:`d_j` with inverse :math:`b_j`.  The density the policy induces is then their
     Equation (3), which reads :math:`b_j` and :math:`b_j'`.
 
+    Every callable here reads ``h``, the policy frame.  At a point treatment on pandas it is a
+    view of the covariates, not a copy, and each call gets its own frame: on pandas 3 a write
+    to it copies first, and below pandas 3 a write to existing values raises.
+
     Parameters
     ----------
     lower : float or callable
@@ -535,7 +541,9 @@ class Support:
     ----------
     lower : float or callable
         The smallest dose a unit can take, or a function of the policy frame that returns
-        one value per row.
+        one value per row.  On pandas the policy frame is a view of the covariates: on
+        pandas 3 a write to it copies first, and below pandas 3 a write to existing values
+        raises.
     upper : float or callable
         The largest dose, in the same form.
     """
@@ -702,6 +710,9 @@ class ModifiedPolicy:
     treatment the policy is ``apply(a, h)``, which maps each unit's label to a label, and
     the density ratio is the discrete formula of the same paper.  A categorical node whose
     labels are numbers also takes pieces, applied to the label values.
+
+    ``apply`` and every :class:`Piece` callable read ``h``, the policy frame, as
+    :class:`Piece` describes.
 
     A **randomized** policy adds a :class:`Randomizer` with finitely many values.  Then
     ``pieces`` maps each value to its pieces, or ``apply`` takes a third argument, the
@@ -1707,6 +1718,46 @@ def _policy_steps(
     return steps
 
 
+def classifier_step_counts(policies: Sequence[object], data: CausalData) -> tuple[int, ...]:
+    """The step columns each branch's classifier stacks, read without evaluating a policy.
+
+    :meth:`PolicySet.evaluate_by_classifier` fits one classifier per branch, and each reads
+    :func:`_policy_steps` of that branch alone: one column per smooth and per identity piece
+    of its lowered map, none for a branch with no density ratio.  The count bounds the
+    columns a fold retains, and the point memory guard reads it
+    (:func:`~cleverly.learners.density_ratio.classifier_fit_memory`).
+
+    Parameters
+    ----------
+    policies : sequence of policy
+        The declared policies, every one resolved (no tuned value and no fitted policy).
+    data : CausalData
+        The prepared data of a continuous treatment.
+
+    Returns
+    -------
+    tuple of int
+        One count per branch, in the order the classifiers are fitted; a declaration that is
+        not a policy counts as one branch with no steps, and its own refusal comes from the fit.
+    """
+    frame = lazy_frame(lambda: _covariate_frame(data))
+    counts = []
+    for policy in policies:
+        try:
+            branches = policy_branches(policy)
+        except (DataError, CapabilityError):
+            # Not a policy the classifier route takes; the fit refuses it, not this count.
+            counts.append(0)
+            continue
+        for _, branch in branches:
+            if not branch.continuous:
+                counts.append(0)
+                continue
+            lowered = branch.lowered(frame, data.n)
+            counts.append(len(lowered.smooth) + len(lowered.identity))
+    return tuple(counts)
+
+
 def _constant(value: float, n: int) -> Callable[[FloatArray], FloatArray]:
     return lambda b: np.full(np.asarray(b).reshape(-1).size, value)
 
@@ -2398,29 +2449,6 @@ def _check_tilt_components(
                 f"coded 0 and 1, but component {column!r} {found}. It is lmtp's ipsi(), which "
                 "keeps a treated unit treated with probability delta and otherwise sets it to 0"
             )
-
-
-def lazy_frame(build: Callable[[], Any]) -> FrameSource:
-    """A zero-argument callable that builds the policy frame once, on first use.
-
-    Parameters
-    ----------
-    build : callable
-        Builds the frame.
-
-    Returns
-    -------
-    callable
-        Returns the frame, building it on the first call only.
-    """
-    cache: list[Any] = []
-
-    def get() -> Any:
-        if not cache:
-            cache.append(build())
-        return cache[0]
-
-    return get
 
 
 # ------------------------------------------------------------- validation
@@ -3163,11 +3191,7 @@ def preflight_discrete_policies(policies: Sequence[object], data: CausalData) ->
     if not declared or data.is_continuous_treatment or data.treatment_kind == "vector":
         return
     levels = tuple(data.arm_label(code) for code in data.arm_codes)
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     everyone = recorded_dose_rows(data)
     where = f"treatment {data.treatment_name!r}"
     for policy in declared:
@@ -3222,11 +3246,7 @@ def preflight_point_policies(
         return
     a = np.asarray(data.treatment, dtype=float).reshape(-1)
     everyone = recorded_dose_rows(data)
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     node = data.treatment_name
     atoms = tuple(data.dose_atoms)
     if data.treatment_support is not None:
@@ -4515,11 +4535,7 @@ class PolicySet:
         if len(set(names)) != len(names):
             raise DataError(f"policy names must be distinct; got {list(names)}")
         refuse_policy_declarations(declared)
-        frame = lazy_frame(
-            lambda: data.frame_like(
-                {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-            )
-        )
+        frame = lazy_frame(lambda: _covariate_frame(data))
         everyone = recorded_dose_rows(data)
         if data.is_continuous_treatment:
             if density is None and mechanism:
@@ -4611,11 +4627,7 @@ class PolicySet:
         if len(set(names)) != len(names):
             raise DataError(f"policy names must be distinct; got {list(names)}")
         refuse_policy_declarations(declared)
-        frame = lazy_frame(
-            lambda: data.frame_like(
-                {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-            )
-        )
+        frame = lazy_frame(lambda: _covariate_frame(data))
         everyone = recorded_dose_rows(data)
         if data.treatment_kind == "vector":
             return cls._evaluate_vector(
@@ -6231,11 +6243,7 @@ def declared_support_bounds(data: CausalData) -> tuple[FloatArray, FloatArray] |
     """
     if data.treatment_support is None:
         return None
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     return cast(Support, data.treatment_support).bounds(frame, data.n)
 
 
@@ -6286,11 +6294,7 @@ def refuse_unsupported_doses(
     if bounds is None:
         return
     support = cast(Support, data.treatment_support)
-    frame = lazy_frame(
-        lambda: data.frame_like(
-            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
-        )
-    )
+    frame = lazy_frame(lambda: _covariate_frame(data))
     check_observed_support(
         np.asarray(data.treatment, dtype=float),
         frame,

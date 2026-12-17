@@ -251,13 +251,15 @@ _GATHER_BYTES = 8 << 20
 
 
 class RowDesign:
-    """A counterfactual design matrix that is built for the rows asked, not held whole.
+    """A counterfactual or observed design matrix, built for the rows asked, not held whole.
 
-    :meth:`CausalData.counterfactual_rows` makes one.  It holds the treatment block the
-    counterfactual value sets, a reference to the covariates and the intermediate level, so
-    a cross-fitted prediction builds one fold's rows at a time instead of every key keeping
-    an ``(n, width)`` copy of the covariates for the whole fit.  Every block is row-wise, so
-    :meth:`rows` returns, byte for byte, ``CausalData.counterfactual_design(...)[index]``.
+    :meth:`CausalData.counterfactual_rows` and :meth:`CausalData.observed_rows` make one.  It
+    holds the treatment block (a vector treatment's component block), a reference to the
+    covariates and the intermediate level, so a cross-fitted prediction builds one fold's rows
+    at a time instead of every key keeping an ``(n, width)`` copy of the covariates for the
+    whole fit.  Every block is row-wise, so
+    :meth:`rows` returns, byte for byte, ``CausalData.counterfactual_design(...)[index]``
+    (``CausalData.treatment_design(...)[index]`` for an observed design).
 
     Parameters
     ----------
@@ -372,6 +374,58 @@ class RowDesign:
             blocks.append(np.full((stop - start, 1), float(self.level)))
         return np.hstack(blocks)
 
+    @property
+    def dtype(self) -> np.dtype[Any]:
+        """The dtype of :meth:`rows`: that of ``np.hstack`` of the blocks."""
+        level = self.level
+        parts: list[np.ndarray] = [self.treatment[:0], self.covariates[:0]]
+        if isinstance(level, np.ndarray):
+            parts.append(level[:0].reshape(-1, 1))
+        elif level is not None:
+            parts.append(np.full((0, 1), float(level)))
+        return np.hstack(parts).dtype
+
+    def fill_rows(self, out: FloatArray, base: FloatArray, index: IntArray | slice) -> None:
+        """Write the design's rows ``index`` into ``out``, their covariates read from ``base``.
+
+        ``base`` holds ``covariates[index]``, gathered once by a caller that writes many
+        designs over the same covariates (the quadrature nodes of a cross-fitted fold), so
+        the gather is not repeated per design.  ``out`` is ``(len(index), width)`` and
+        receives the bytes of :meth:`rows` at ``index`` (``index`` a slice: of
+        ``rows(None)``).
+
+        Parameters
+        ----------
+        out : ndarray
+            The rows to write, C-ordered, of :attr:`dtype`.
+        base : ndarray
+            ``covariates[index]``.
+        index : ndarray or slice
+            The rows, as positions or as a contiguous range.
+        """
+        p = self.covariates.shape[1]
+        k = self.fill_edges(out, index)
+        out[:, k : k + p] = base
+
+    def fill_edges(self, out: FloatArray, index: IntArray | slice) -> int:
+        """Write the treatment block and the level column of rows ``index``; return ``k``.
+
+        Every column of :meth:`rows` but the covariates: what differs between two designs over
+        the same covariates, so a caller that already holds a block's covariates in ``out``
+        writes only these (:func:`cleverly.estimators._nuisance._stacked_predictions`).
+        """
+        level = self.level
+        k = self.treatment.shape[1]
+        p = self.covariates.shape[1]
+        treatment = self.treatment
+        # One row for everybody (a counterfactual dose): write the row, not a gather of it.
+        out[:, :k] = treatment[:1] if treatment.strides[0] == 0 else treatment[index]
+        if isinstance(level, np.ndarray):
+            out[:, k + p] = level[index]
+        elif level is not None:
+            out[:, k + p] = float(level)
+        return k
+
     def _gather(self, index: IntArray) -> FloatArray:
         """``rows(index)``, written block by block into one C-ordered array.
 
@@ -382,25 +436,14 @@ class RowDesign:
         ``np.hstack([treatment[index], covariates[index], level])``: the same values, its
         dtype and its C order.
         """
-        level = self.level
-        parts: list[np.ndarray] = [self.treatment[:0], self.covariates[:0]]
-        if isinstance(level, np.ndarray):
-            parts.append(level[:0].reshape(-1, 1))
-        elif level is not None:
-            parts.append(np.full((0, 1), float(level)))
-        dtype = np.hstack(parts).dtype
         k = self.treatment.shape[1]
         p = self.covariates.shape[1]
-        out = np.empty((index.shape[0], k + p + (level is not None)), dtype=dtype)
-        out[:, :k] = self.treatment[index]
+        out = np.empty((index.shape[0], self.shape[1]), dtype=self.dtype)
+        self.fill_edges(out, index)
         step = max(1, _GATHER_BYTES // max(1, p * self.covariates.itemsize))
         for start in range(0, index.shape[0], step):
             chunk = index[start : start + step]
             out[start : start + chunk.shape[0], k : k + p] = self.covariates[chunk]
-        if isinstance(level, np.ndarray):
-            out[:, k + p] = level[index]
-        elif level is not None:
-            out[:, k + p] = float(level)
         return out
 
 
@@ -1773,15 +1816,15 @@ class CausalData:
         treatment_value: float | FloatArray,
         *,
         intermediate_value: float | None = None,
-    ) -> RowDesign | FloatArray:
+    ) -> RowDesign:
         """:meth:`counterfactual_design`, built for the rows a prediction asks for.
 
         The same validation runs here and now, at the call site that used to build the full
         design, so a bad value is refused at the same point.  What comes back holds the
         treatment block and a reference to the covariates rather than a copy, and
         :meth:`RowDesign.rows` returns exactly the rows of :meth:`counterfactual_design`,
-        with the same memory order.  A vector treatment gets the full design itself: its
-        component block is checked against the whole sample, and its fits are small.
+        with the same memory order.  A vector treatment's block is its component block,
+        validated here as :meth:`counterfactual_design` validates it.
 
         Parameters
         ----------
@@ -1792,14 +1835,12 @@ class CausalData:
 
         Returns
         -------
-        RowDesign or ndarray
-            The design, built on demand; the full design for a vector treatment.
+        RowDesign
+            The design, built on demand.
         """
-        if self.treatment_kind == "vector":
-            return self.counterfactual_design(
-                treatment_value, intermediate_value=intermediate_value
-            )
-        if np.asarray(treatment_value).size == 1:
+        # A vector takes the per-row branch even for a single value, so that
+        # ``component_design`` refuses it as ``counterfactual_design`` does.
+        if np.asarray(treatment_value).size == 1 and self.treatment_kind != "vector":
             # One value for everybody: every row of the treatment block is the same row, so
             # the block is that row broadcast to n rows, read-only, rather than n copies of
             # it.  A dose-response fit asks for thousands of such designs.  The checks and the
@@ -1816,7 +1857,7 @@ class CausalData:
 
     def observed_rows(
         self, *, include_intermediate: bool = False, missing_as: float | None = None
-    ) -> RowDesign | FloatArray:
+    ) -> RowDesign:
         """:meth:`treatment_design`, built for the rows a fit or a prediction asks for.
 
         The same validation runs here and now.  What comes back holds the treatment block
@@ -1826,7 +1867,7 @@ class CausalData:
         regression then builds each fold's training rows from the blocks, so the fit never
         holds the whole observed design, and a worker process is sent the covariates once
         rather than inside both the observed and the counterfactual designs.  A vector
-        treatment gets the full design itself, as :meth:`counterfactual_rows` does.
+        treatment's block is its observed component block.
 
         Parameters
         ----------
@@ -1837,23 +1878,25 @@ class CausalData:
 
         Returns
         -------
-        RowDesign or ndarray
-            The design, built on demand; the full design for a vector treatment.
+        RowDesign
+            The design, built on demand.
         """
         if self.treatment_kind == "vector":
-            return self.treatment_design(
-                include_intermediate=include_intermediate, missing_as=missing_as
-            )
-        codes = self.treatment
-        if missing_as is not None:
-            self.arm_label(float(missing_as))  # validates the code against the support
-            codes = np.where(np.isfinite(codes), codes, float(missing_as))
+            if missing_as is not None:
+                self._refuse_vector("treatment_design(missing_as=...)")
+            block = self.component_design()
+        else:
+            codes = self.treatment
+            if missing_as is not None:
+                self.arm_label(float(missing_as))  # validates the code against the support
+                codes = np.where(np.isfinite(codes), codes, float(missing_as))
+            block = self.treatment_block(codes)
         level: FloatArray | None = None
         if include_intermediate:
             if self.intermediate is None:
                 raise DataError("no intermediate variable was supplied")
             level = self.intermediate
-        return RowDesign(self.treatment_block(codes), self.covariates, level)
+        return RowDesign(block, self.covariates, level)
 
     def missingness_design(self) -> FloatArray:
         """``[A, W]`` -- the conditioning set for ``P(Delta = 1 | A, W)``.

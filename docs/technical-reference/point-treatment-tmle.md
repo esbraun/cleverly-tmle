@@ -3576,6 +3576,31 @@ plus 16), the prediction is $\text{MARGIN}$ times the largest phase less $m$, pl
 | simultaneous band | $\text{band} + 8nc + m$ |
 | bootstrap | $\min(j, B)(D + 8 k r w) + \omega + 8nc + m$ |
 | cluster jackknife, replicate refits | $\min(j, G)(D + 8 r w) + \omega + 8nc + m$ over $G$ clusters or weight columns |
+| treatment mechanism (a continuous dose) | $\max(k M, \rho + 2K_d + K_r) + (R - 1) K + s + \omega + 8nc$ |
+
+On a continuous dose the treatment mechanism has a phase of its own, and the other phases change
+with it (X142 part 3). $M$ is the largest single fold fit of the mechanism over every draw's
+folds. On the binned density's route it is the fold's hazard table on the grid the fit reads (the
+compressed sparse build with a `liblinear` learner), its four record vectors (five with
+clusters), the covariate gather the table is filled from, one fill block's gather, and the
+fit's output bin probabilities of $n$ rows over the grid (allocated before the fold loop, so $k$
+concurrent folds count it $k$ times where it is held once). On the
+classifier ratio's route it is one branch's stacked design, $2r(t + S + p)$ doubles with $t$ the
+dose and its atom columns and $S$ every step column of the branch, its three record vectors, one
+block of the history gather, and the dose and step blocks the fit keeps referenced, counted twice.
+$\rho$ is the knot reading that follows the density's fold loop, about 30 blocks of at most
+500,000 entries; $K_d = 24 n B$ bytes is what one draw's density of $B$ bins keeps; $K_r = 8 n b^2$
+is one draw's ratios over $b$ branches, which the policy set keeps on either route. With $K = K_d + K_r$ and $R$ draws, $R K$ joins the
+nuisance and band phases, a bootstrap replicate holds $D + \max(8 k r w + K, \max(k M, \rho + 2K_d
++ K_r))$ and a jackknife or replicate refit $D + \max(8 r w + K, \max(M, \rho + 2K_d + K_r))$,
+each beside the outer $R K$. The mechanism phase holds no array of the current draw's MSM: the
+fit builds the MSM's by-row arrays after the treatment mechanism, once every refusal of the
+working model has run on the declaration (`MSMSet.precheck`, which reads the observed dose and
+every coarse node one at a time and fits nothing; a failure only at a node of the doubled rule is
+raised after the mechanism). So
+the margin multiplies all of it, and the $R - 1$ earlier draws' MSM arrays are added to it
+unmargined. A learner's copies of the table or stack are not counted: a Super Learner's inner folds
+gather their training rows, and can add about one table more.
 
 $h$ is 1 while a whole $[A, W]$ mechanism design is live (`delta=` or an intermediate), else 0. A
 missing treatment's mechanism reads $W$ alone, so it holds none. With a process backend and
@@ -3594,17 +3619,22 @@ The band is the multiplier buffer, twice `block x n` doubles (about 64 MiB from 
 million rows), counted whenever the fit may build a band. $m$ is a continuous-dose MSM's quadrature arrays
 ([memory](msm-projections.md#the-algorithm-as-implemented)) times the draws and the bootstrap
 replicates running at once, added to every phase because the fit keeps them to the end. It is an
-upper bound of its own (the arrays read 0.60 to 0.85 of it), so the margin does not multiply it.
+upper bound of its own (it counts the held arrays and one 64 MiB row tile above them), so the margin
+does not multiply it.
 A controlled direct effect that shares its nuisances across levels counts both levels' estimates.
 
 `MARGIN` = 1.35, the longitudinal guard's ratio of the cold resident set to the traced peak, which
 covers every reading below. `FACTOR` = 2.0, the largest margined prediction over a reading rounded
-up to a quarter, is the over-prediction the refusal states; a continuous-dose MSM's term keeps
+up to a quarter (every reading but the two narrow classifier records named below), is the
+over-prediction the refusal states; a continuous-dose MSM's term keeps
 its own bound of 1.7. A fit under about 100 MiB whose band the fit skips, such as a clustered fit with a Student t reference, is over-predicted by more,
 because the band is counted. `tests/diagnostics/x136_point_memory/generate.py` reads both
 constants off the readings, and `tests/unit/test_point_memory_guard.py` checks them, retraces the
 bound cells, pins hand-computed predictions and shows that dropping the held design, the training
-rows, the concurrent folds, the band or the shared copies breaks a prediction or a bound.
+rows, the concurrent folds, the band, the shared copies, or any term of the treatment mechanism
+(its concurrent fits, the knot reading, the kept density or ratios, the earlier draws' kept terms)
+breaks a prediction or a bound. On a continuous dose it also checks the counted table and stack
+against the ones the fit builds, byte for byte.
 
 ### The calibration
 
@@ -3631,12 +3661,40 @@ The CatBoost cell is reported, not fitted: its own working memory is a learner's
 does not count. It reads 0.70 of the prediction, so no allowance was added for a learner (one would
 be added above a ratio of 2).
 
+The continuous-dose records (X142 part 3, route `point_mtp_route.py` beside A4's, the same law
+with a normal dose, two `Shift` policies, L0 learners, no band) are:
+
+| cell | peak | prediction / peak |
+| --- | ---: | ---: |
+| density, 10 bins, 3 folds: n = 30,000, 100,000 at 356 columns | 856.4, 2,661.4 MiB | 1.39, 1.43 |
+| density, 10 bins: n = 30,000 and 100,000 at 11 columns, 30,000 at 72 | 113.0, 363.6, 172.3 MiB | 1.86, 1.19, 1.81 |
+| density, 10 bins: n = 300,000 at 72 columns | 2,512.5 MiB | 1.32 |
+| density, default bins (28 hazards), 10 folds, n = 30,000 | 5,443.5 MiB | 1.34 |
+| density, n = 50,000, `n_jobs=3` | 3,731.1 MiB | 1.79 |
+| density, two bootstrap replicates, `n_jobs=2`, n = 30,000 | 3,082.2 MiB | 1.86 |
+| continuous-dose MSM alone, n = 30,000 | 1,036.9 MiB | 1.15 |
+| classifier, 10 folds: n = 30,000, 100,000, 300,000 at 356 columns | 175.8, 584.5, 1,649.5 MiB | 1.47, 1.30, 1.33 |
+| classifier, n = 100,000, `n_jobs=4` | 3,168.4 MiB | 1.48 |
+| classifier, n = 30,000 at 11 and 72 columns | 7.1, 8.7 MiB | 3.68, 8.89 |
+| density, the default library, n = 5,000 at 11 columns | 69.5 MiB | 0.59 |
+
+The two narrow classifier records lie under their predictions but are too small for a resident set
+to bound from above: at 7 and 9 MiB it mostly reuses pages the data build freed. The generator
+names them (`LOWER_ONLY`) so they do not set `FACTOR`, and the traced classifier cell covers that
+shape. The default-library record is
+reported, not checked: its Super Learner's inner folds gather a second copy of each table, the
+learner's own memory, which the guard does not count (the prediction says so on a continuous
+dose). The 300,000-row density cell runs at 72 columns and the parallel one at 50,000 rows, because
+at 356 columns the density's own check refuses a 12 GiB table on a 15 GB machine.
+
 The traced cells are `tracemalloc` peaks at 10,000 rows on this
 library's own fit. At 400 columns with no band, a binary fit, three arms, in sample, `delta=`, an
 intermediate, `repeats=2`, baseline strata, clusters, two bootstrap replicates, two static
 `interventions=`, a linear effect modification and an in-sample missing treatment read 1.08 to
 1.46 of the prediction. A 10-column fit whose band sets its peak reads 1.65
-(`tests/diagnostics/x136_point_memory/traced.json`). No cell traces a parallel fit, whose workers
+(`tests/diagnostics/x136_point_memory/traced.json`). At 20,000 rows a continuous dose under two
+shifts with three folds reads 1.35 (100 covariates) and 1.74 (5) on the density with 10 bins, and
+1.43 and 1.34 on the classifier. No cell traces a parallel fit, whose workers
 `tracemalloc` cannot see. The process-tree records cover it, `delta=` with four workers among them,
 and an intermediate holds the same design and shared copies as `delta=`.
 
@@ -3645,16 +3703,16 @@ and an intermediate holds the same design and shared copies as `delta=`.
 | fit | the check |
 | --- | --- |
 | `TMLE` on a scalar binary or categorical treatment, with or without cross-fitting, repeats, fold targeting, strata, clusters, `delta=`, a missing treatment, an intermediate, `interventions=`, `policies=`, effect modification, a bootstrap or a jackknife | runs |
-| `TMLE` with a continuous-dose MSM and no policy | runs, with the MSM's arrays summed into one prediction and one refusal; the conditional density's long table keeps its own check, which reads the memory available now and not `max_memory_bytes=` |
-| any other `TMLE` on a continuous treatment, such as a shift or a tuned-cap policy | does not run; an explicit `max_memory_bytes=` is refused by name. The binned density's long table and the classifier density ratio's stacked training copies set its peak, and the model counts neither |
+| `TMLE` on a continuous treatment with fixed policies (a `Shift`, a `Scale`, a piecewise map) on either ratio route, or a continuous-dose MSM | runs, with the mechanism phase above. The binned density also keeps its own check of its long table, which covers nested and refit density fits and reads the memory available now, not `max_memory_bytes=` |
+| `TMLE` on a continuous treatment with a tuned value or a `FittedPolicy`, or with `dose_atoms=` on the density route | does not run; an explicit `max_memory_bytes=` is refused by name. The tuners' fits and per-fold maps, and the mixed density's atom model, are not counted. On the classifier route the atoms are dose columns of the stack, which is counted |
 | `TMLE` on a vector treatment, with `learned_rule=` (and so a natural course), or on a two-phase or case-control sample | does not run; an explicit `max_memory_bytes=` is refused by name |
 | `CTMLE`, `DRTMLE`, `RieszTMLE`, `AdaptiveIPTW`, the EP learner | does not run; an explicit `max_memory_bytes=` is refused. Each builds whole designs the model does not count, and no calibration cell measured `DRTMLE` |
 | `DoseResponseTMLE`, mediation | keep their own guards, unchanged |
 
 Some hosts report less available memory than an allocation could reclaim (a ZFS cache, for
-example); pass `max_memory_bytes=` there. A tuned-cap policy fits its tuner during the
-configuration preflight, before the check, and exists only on a continuous or vector treatment,
-neither of which the check covers, so "No learner was fitted" holds whenever the check refuses.
+example); pass `max_memory_bytes=` there. A tuned value or a fitted policy is resolved per fold
+after the check, and such a fit runs no check, so "No learner was fitted" holds whenever the check
+refuses.
 
 ## Validation issues special to this method
 

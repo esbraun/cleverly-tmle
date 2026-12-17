@@ -53,6 +53,7 @@ standard error over rows or clusters and a Bonferroni critical value on Student'
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -66,6 +67,7 @@ __all__ = [
     "BALANCE_LEVEL",
     "BALANCE_MAX_COLUMNS",
     "BALANCE_TAIL_INDEX",
+    "BLOCK_ROWS",
     "COVERAGE_LEVEL",
     "COVERAGE_MIN_CLUSTERS",
     "COVERAGE_NULL_DRAWS",
@@ -77,9 +79,13 @@ __all__ = [
     "BalanceTest",
     "CoverageTest",
     "HistoryTest",
+    "Projection",
     "SequentialPvalue",
     "balance_columns",
     "balance_test",
+    "basis_form",
+    "basis_width",
+    "block_bounds",
     "coverage_basis",
     "coverage_test",
     "family_draws",
@@ -88,6 +94,7 @@ __all__ = [
     "mixed_pit",
     "one_row_per_cluster",
     "pit",
+    "projection",
     "sequential_pvalue",
     "tie_broken_pvalue",
 ]
@@ -227,20 +234,84 @@ def _standardize(column: np.ndarray) -> np.ndarray:
     return (column - column.mean()) / sd if sd > 0 else column - column.mean()
 
 
-def _orthonormal(basis: np.ndarray) -> np.ndarray:
-    """An orthonormal basis of the column space, collinear columns dropped."""
-    u, s, _ = np.linalg.svd(basis, full_matrices=False)
-    keep = s > s.max() * max(basis.shape) * np.finfo(float).eps if s.size else s > 0
-    return u[:, keep]
-
-
 @dataclass(frozen=True)
 class _Basis:
-    """A fixed regression basis: its design at the rows and the name of its form."""
+    """A fixed regression basis: the name of its form, its row map and its column count.
 
-    design: np.ndarray
+    ``transform`` is row-wise (its value at a row depends on that row alone), so the design is
+    built block by block (:func:`projection`) and never held whole.
+    """
+
     form: str
     transform: Callable[[np.ndarray], np.ndarray]
+    columns: int
+
+
+def _basis_form(matrix: np.ndarray, flags: np.ndarray) -> tuple[list[int], list[int], int, str]:
+    """The continuous and binary columns used, and the default form's column count and kind."""
+    n, p = matrix.shape
+    limit = n / ROWS_PER_COLUMN
+    # A column with more than one value: one pass of min and max, not a sort per column.
+    varying = (matrix.min(axis=0) < matrix.max(axis=0)) if n else np.zeros(p, dtype=bool)
+    continuous = [j for j in range(p) if not flags[j] and varying[j]]
+    binary = [j for j in range(p) if flags[j] and varying[j]]
+    spline = 1 + 4 * len(continuous) + len(binary)
+    if spline <= limit:
+        return continuous, binary, spline, "spline"
+    linear = 1 + len(continuous) + len(binary)
+    if linear <= limit:
+        return continuous, binary, linear, "linear"
+    return continuous, binary, max(math.floor(limit) - 1, 0) + 1, "pc"
+
+
+def _flags(x: Any, indicator: Sequence[bool]) -> tuple[np.ndarray, np.ndarray]:
+    matrix = np.asarray(x, dtype=float)
+    if matrix.ndim == 1:
+        matrix = matrix.reshape(-1, 1)
+    flags = np.asarray(list(indicator), dtype=bool).reshape(-1)
+    if flags.size != matrix.shape[1]:
+        raise ValueError(f"indicator has {flags.size} flags for {matrix.shape[1]} columns")
+    return matrix, flags
+
+
+def basis_width(x: Any, indicator: Sequence[bool]) -> int:
+    """The columns of :func:`coverage_basis` at ``x``, before collinear ones are dropped.
+
+    Nothing is fitted or built: the form follows from the column counts alone.
+
+    Parameters
+    ----------
+    x : array_like
+        ``(n, p)`` the regressor set.
+    indicator : sequence of bool
+        ``p`` flags, true for a binary or one-hot column.
+
+    Returns
+    -------
+    int
+        ``c``, an upper bound of the kept columns.
+    """
+    return basis_form(x, indicator)[0]
+
+
+def basis_form(x: Any, indicator: Sequence[bool]) -> tuple[int, str]:
+    """:func:`basis_width` and the form :func:`coverage_basis` takes at ``x``.
+
+    Parameters
+    ----------
+    x : array_like
+        ``(n, p)`` the regressor set.
+    indicator : sequence of bool
+        ``p`` flags, true for a binary or one-hot column.
+
+    Returns
+    -------
+    tuple of (int, str)
+        ``c`` and ``"spline"``, ``"linear"`` or ``"pc"``.
+    """
+    matrix, flags = _flags(x, indicator)
+    _, _, columns, kind = _basis_form(matrix, flags)
+    return columns, kind
 
 
 def coverage_basis(x: Any, indicator: Sequence[bool]) -> _Basis:
@@ -250,7 +321,8 @@ def coverage_basis(x: Any, indicator: Sequence[bool]) -> _Basis:
     (``SplineTransformer(n_knots=3, degree=3)`` without its constant column), and each indicator
     column as it is. With more than ``n / 20`` columns it falls back to the intercept and the
     standardized linear terms, and above ``n / 20`` again to the intercept and the leading
-    ``floor(n / 20) - 1`` principal components.
+    ``floor(n / 20) - 1`` principal components. The transformers and loadings are fitted on all
+    rows; the design itself is not built here.
 
     Parameters
     ----------
@@ -262,65 +334,229 @@ def coverage_basis(x: Any, indicator: Sequence[bool]) -> _Basis:
     Returns
     -------
     _Basis
-        The design, the form's name and the map that builds it at new rows.
+        The form's name, the row map that builds the design and its column count.
     """
     from sklearn.preprocessing import SplineTransformer
 
-    matrix = np.asarray(x, dtype=float)
-    if matrix.ndim == 1:
-        matrix = matrix.reshape(-1, 1)
-    n, p = matrix.shape
-    flags = np.asarray(list(indicator), dtype=bool).reshape(-1)
-    if flags.size != p:
-        raise ValueError(f"indicator has {flags.size} flags for {p} columns")
-    limit = n / ROWS_PER_COLUMN
-    continuous = [j for j in range(p) if not flags[j] and np.unique(matrix[:, j]).size > 1]
-    binary = [j for j in range(p) if flags[j] and np.unique(matrix[:, j]).size > 1]
-    splines = []
-    for j in continuous:
-        transformer = SplineTransformer(n_knots=3, degree=3, include_bias=False)
-        transformer.fit(matrix[:, [j]])
-        splines.append((j, transformer))
+    matrix, flags = _flags(x, indicator)
+    continuous, binary, columns, kind = _basis_form(matrix, flags)
+    if kind == "spline":
+        splines = []
+        for j in continuous:
+            transformer = SplineTransformer(n_knots=3, degree=3, include_bias=False)
+            transformer.fit(matrix[:, [j]])
+            splines.append((j, transformer))
 
-    def spline_design(rows: np.ndarray) -> np.ndarray:
-        parts = [np.ones((rows.shape[0], 1))]
-        parts += [transformer.transform(rows[:, [j]]) for j, transformer in splines]
-        parts += [rows[:, [j]] for j in binary]
-        return np.column_stack(parts)
+        def spline_design(rows: np.ndarray) -> np.ndarray:
+            out = np.empty((rows.shape[0], columns))
+            out[:, 0] = 1.0
+            at = 1
+            for j, transformer in splines:
+                out[:, at : at + 4] = transformer.transform(rows[:, [j]])
+                at += 4
+            for j in binary:
+                out[:, at] = rows[:, j]
+                at += 1
+            return out
 
-    columns = 1 + 4 * len(continuous) + len(binary)
-    if columns <= limit:
-        return _Basis(spline_design(matrix), "additive cubic splines", spline_design)
+        return _Basis("additive cubic splines", spline_design, columns)
     centre = matrix.mean(axis=0)
     scale = matrix.std(axis=0)
     scale = np.where(scale > 0, scale, 1.0)
     used = continuous + binary
 
-    def linear_design(rows: np.ndarray) -> np.ndarray:
-        return np.column_stack(
-            [np.ones(rows.shape[0]), (rows[:, used] - centre[used]) / scale[used]]
-        )
+    if kind == "linear":
 
-    if 1 + len(used) <= limit:
+        def linear_design(rows: np.ndarray) -> np.ndarray:
+            return np.column_stack(
+                [np.ones(rows.shape[0]), (rows[:, used] - centre[used]) / scale[used]]
+            )
+
         return _Basis(
-            linear_design(matrix),
-            "linear terms (the spline basis needs n/20 rows per column)",
-            linear_design,
+            "linear terms (the spline basis needs n/20 rows per column)", linear_design, columns
         )
-    keep = max(math.floor(limit) - 1, 0)
+    keep = columns - 1
     standardized = (matrix[:, used] - centre[used]) / scale[used]
     _, _, vt = np.linalg.svd(standardized - standardized.mean(axis=0), full_matrices=False)
     loadings = vt[:keep].T
+    del standardized
 
     def pc_design(rows: np.ndarray) -> np.ndarray:
         scores = ((rows[:, used] - centre[used]) / scale[used]) @ loadings
         return np.column_stack([np.ones(rows.shape[0]), scores])
 
     return _Basis(
-        pc_design(matrix),
         f"the leading {keep} principal components (the linear basis needs n/20 rows per column)",
         pc_design,
+        columns,
     )
+
+
+#: Rows per block of the basis and its QR: ``max(4 c, BLOCK_ROWS)``.
+BLOCK_ROWS: Final = 8192
+
+
+def block_bounds(rows: int, columns: int) -> tuple[tuple[int, int], ...]:
+    """The row blocks of :func:`projection`: ``b = max(4 c, 8192)`` rows, a short tail merged.
+
+    A last block with fewer than ``c`` rows joins the block before it, so every block of a
+    multi-block split has at least ``c`` rows.
+
+    Parameters
+    ----------
+    rows : int
+        ``n``.
+    columns : int
+        ``c``.
+
+    Returns
+    -------
+    tuple of (int, int)
+        ``(start, stop)`` of each block, in row order.
+    """
+    size = max(4 * columns, BLOCK_ROWS)
+    starts = list(range(0, rows, size)) or [0]
+    bounds = [[start, min(start + size, rows)] for start in starts]
+    if len(bounds) > 1 and bounds[-1][1] - bounds[-1][0] < columns:
+        tail = bounds.pop()
+        bounds[-1][1] = tail[1]
+    return tuple((a, b) for a, b in bounds)
+
+
+@dataclass(frozen=True)
+class Projection:
+    """The projection on a basis's column space, collinear columns dropped (X142 part 1).
+
+    ``B = Q R`` by a blocked Householder TSQR: ``q`` stacks each row block's orthonormal factor
+    ``Q_i``, and ``B``'s orthonormal factor is ``blockdiag(Q_i) Q_2`` without being formed. With
+    ``R = U diag(s) V^T``, the directions kept are those with ``s > s_max max(n, c) eps``, the
+    rule of a thin SVD of ``B``; ``weights[i] = Q_2,i U_keep``. The kept coefficients of ``E``
+    are ``z = sum_i weights[i]^T Q_i^T E_i``, so ``||z||^2`` is the squared norm of ``E``'s
+    projection and ``Q U_keep z`` the projection itself.
+
+    Parameters
+    ----------
+    q : ndarray
+        ``(n, r)`` the stacked block factors.
+    bounds : tuple of (int, int)
+        The row blocks.
+    weights : tuple of ndarray
+        ``(r_i, kept)`` per block.
+    singular : ndarray
+        ``(kept,)`` the kept singular values.
+    vt : ndarray
+        ``(kept, c)`` the kept right singular vectors.
+    """
+
+    q: np.ndarray
+    bounds: tuple[tuple[int, int], ...]
+    weights: tuple[np.ndarray, ...]
+    singular: np.ndarray
+    vt: np.ndarray
+
+    @property
+    def columns(self) -> int:
+        """The kept directions."""
+        return int(self.singular.size)
+
+    def block_coefficients(self, block: int, values: np.ndarray) -> np.ndarray:
+        """``weights[i]^T Q_i^T E_i`` of one block's ``(m_i, m)`` values."""
+        start, stop = self.bounds[block]
+        return self.weights[block].T @ (self.q[start:stop].T @ values)
+
+    def coefficients(self, values: np.ndarray) -> np.ndarray:
+        """``z = U_keep^T Q^T E`` of ``(n, m)`` values."""
+        total = np.zeros((self.columns, values.shape[1]))
+        for block, (start, stop) in enumerate(self.bounds):
+            total += self.block_coefficients(block, values[start:stop])
+        return total
+
+    def block_fitted(self, block: int, coefficients: np.ndarray) -> np.ndarray:
+        """``(Q U_keep z)`` on one block's rows."""
+        start, stop = self.bounds[block]
+        return self.q[start:stop] @ (self.weights[block] @ coefficients)
+
+    def solve(self, coefficients: np.ndarray) -> np.ndarray:
+        """``B^+ E = V_keep diag(1 / s_keep) z``, the minimum-norm least-squares coefficients."""
+        return self.vt.T @ (coefficients / self.singular[:, None])
+
+
+def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray]) -> Projection:
+    """The :class:`Projection` of a design built block by block.
+
+    Parameters
+    ----------
+    rows : int
+        ``n``.
+    columns : int
+        ``c``.
+    build : callable
+        ``(start, stop) -> (stop - start, c)`` the design's rows.
+
+    Returns
+    -------
+    Projection
+        The blocked factor, the kept directions and their singular values.
+    """
+    bounds = block_bounds(rows, columns)
+    q = np.empty((rows, min(rows, columns)))
+    heights = [min(stop - start, columns) for start, stop in bounds]
+    # Each block's triangular factor goes straight into one stacked array: no list of copies.
+    stacked = np.empty((sum(heights), columns))
+    at = 0
+    for (start, stop), height in zip(bounds, heights, strict=True):
+        block = np.asarray(build(start, stop), dtype=float)
+        if block.ndim == 1:
+            block = block.reshape(-1, 1)
+        if block.shape != (stop - start, columns):
+            raise ValueError(
+                f"the basis gave {block.shape[1]} columns on rows {start}:{stop}, not {columns}"
+            )
+        if stop > start:
+            factor, upper = np.linalg.qr(block)
+            q[start:stop] = factor
+            stacked[at : at + height] = upper
+            at += height
+        del block
+    if at == 0:
+        return Projection(q, bounds, (np.zeros((0, 0)),), np.zeros(0), np.zeros((0, columns)))
+    offsets = np.cumsum([0, *heights])
+    if len(bounds) == 1:
+        upper = stacked
+        merge = [np.eye(heights[0])]
+    else:
+        factor, upper = np.linalg.qr(stacked)
+        del stacked
+        merge = [factor[offsets[i] : offsets[i + 1]] for i in range(len(bounds))]
+    u, s, vt = np.linalg.svd(upper, full_matrices=False)
+    keep = s > s.max() * max(rows, columns) * np.finfo(float).eps if s.size else s > 0
+    u_keep = u[:, keep]
+    weights = tuple(part @ u_keep for part in merge)
+    del merge
+    return Projection(q, bounds, weights, s[keep], vt[keep])
+
+
+def _design_projection(
+    matrix: np.ndarray,
+    indicator: Sequence[bool],
+    basis: Callable[[np.ndarray], np.ndarray] | None,
+    user: str,
+) -> tuple[Projection, str, Callable[[np.ndarray], np.ndarray]]:
+    """The projection of the default basis, built in row blocks, or of a user basis."""
+    n = matrix.shape[0]
+    if basis is None:
+        built = coverage_basis(matrix, indicator)
+        return (
+            projection(n, built.columns, lambda a, b: built.transform(matrix[a:b])),
+            built.form,
+            built.transform,
+        )
+    design = np.asarray(basis(matrix), dtype=float)
+    if design.ndim == 1:
+        design = design.reshape(-1, 1)
+    if design.shape[0] != n:
+        raise ValueError(f"the basis gave {design.shape[0]} rows for {n}")
+    return projection(n, design.shape[1], lambda a, b: design[a:b]), user, basis
 
 
 # ------------------------------------------------------------------ the coverage test
@@ -456,26 +692,24 @@ def coverage_test(
     matrix = np.asarray(x, dtype=float)
     if matrix.ndim == 1:
         matrix = matrix.reshape(-1, 1)
-    if basis is None:
-        built = coverage_basis(matrix, indicator)
-        design, form, transform = built.design, built.form, built.transform
-    else:
-        design = np.asarray(basis(matrix), dtype=float)
-        form, transform = "user basis (coverage_basis=)", basis
-    if design.ndim == 1:
-        design = design.reshape(-1, 1)
-    q = _orthonormal(design)
-    pinv = np.linalg.pinv(design)
+    projected, form, transform = _design_projection(
+        matrix, indicator, basis, "user basis (coverage_basis=)"
+    )
     at = default_points(matrix) if points is None else np.asarray(points, dtype=float)
     local_design = np.asarray(transform(np.atleast_2d(at)), dtype=float)
+    if local_design.ndim == 1:
+        local_design = local_design.reshape(-1, 1)
     alphas = np.asarray(ALPHAS)
+    total = max(values.size * alphas.size, 1)
 
     def statistics(sample: np.ndarray) -> tuple[float, np.ndarray]:
         below = (sample[:, None] < alphas[None, :]).astype(float)
-        fitted = q @ (q.T @ below)
-        global_ = float(np.mean((fitted - alphas) ** 2))
-        local = np.mean((local_design @ (pinv @ below) - alphas) ** 2, axis=1)
-        return global_, local
+        z = projected.coefficients(below)
+        squared = 0.0
+        for block in range(len(projected.bounds)):
+            squared += float(np.sum((projected.block_fitted(block, z) - alphas) ** 2))
+        local = np.mean((local_design @ projected.solve(z) - alphas) ** 2, axis=1)
+        return squared / total, local
 
     observed, local = statistics(values)
     null_global = np.empty(draws)
@@ -512,7 +746,7 @@ def coverage_test(
         pvalue=pvalue,
         rows=int(values.size),
         basis=form,
-        columns=int(q.shape[1]),
+        columns=projected.columns,
         local=adjusted,
         histogram=tuple(int(c) for c in counts),
     )
@@ -1003,14 +1237,11 @@ class HistoryTest:
     null_mean: float
 
 
-def _history_design(
-    x: np.ndarray, indicator: Sequence[bool], basis: Callable[[np.ndarray], np.ndarray] | None
-) -> tuple[np.ndarray, str]:
-    if basis is None:
-        built = coverage_basis(x, indicator)
-        return built.design, built.form
-    design = np.asarray(basis(x), dtype=float)
-    return (design.reshape(-1, 1) if design.ndim == 1 else design), "user basis (history_basis=)"
+def _redraw_rows(
+    cumulative: np.ndarray, rng: np.random.Generator, count: int, start: int, stop: int
+) -> np.ndarray:
+    """Rows ``start:stop`` of the redraws; blocks drawn in row order read one stream."""
+    return _redraw_labels(cumulative[start:stop], rng, count)
 
 
 def _redraw_labels(cumulative: np.ndarray, rng: np.random.Generator, count: int) -> np.ndarray:
@@ -1076,19 +1307,20 @@ def history_test(
     matrix = np.asarray(x, dtype=float)
     if matrix.ndim == 1:
         matrix = matrix.reshape(-1, 1)
-    design, form = _history_design(matrix, indicator, basis)
-    q = _orthonormal(design)
+    projected, form, _ = _design_projection(matrix, indicator, basis, "user basis (history_basis=)")
     n, levels = codes.size, p.shape[1]
 
-    def statistic(sample: np.ndarray) -> np.ndarray:
-        """``S`` of each column of ``(n, m)`` level codes."""
-        total = np.zeros(sample.shape[1])
-        for k in range(1, levels):
-            residual = (sample == k).astype(float) - p[:, [k]]
-            total += np.sum((q.T @ residual) ** 2, axis=0)
-        return total / max(n, 1)
+    def statistic(codes_of: Callable[[int, int], np.ndarray], width: int) -> np.ndarray:
+        """``S`` of each of ``width`` columns of level codes, read one row block at a time."""
+        sums = np.zeros((max(levels - 1, 0), projected.columns, width))
+        for block, (start, stop) in enumerate(projected.bounds):
+            sample = codes_of(start, stop)
+            for k in range(1, levels):
+                residual = (sample == k).astype(float) - p[start:stop, [k]]
+                sums[k - 1] += projected.block_coefficients(block, residual)
+        return np.sum(sums**2, axis=(0, 1)) / max(n, 1)
 
-    observed = float(statistic(codes[:, None])[0])
+    observed = float(statistic(lambda a, b: codes[a:b, None], 1)[0])
     uniform = float(rng.random())
     cumulative = np.cumsum(p, axis=1)
     stream: list[np.ndarray] = []
@@ -1096,7 +1328,7 @@ def history_test(
     produced = 0
     while produced < draws:
         size = min(chunk, draws - produced)
-        block = statistic(_redraw_labels(cumulative, rng, size))
+        block = statistic(functools.partial(_redraw_rows, cumulative, rng, size), size)
         stream.append(block)
         produced += size
         if sequential:
@@ -1114,7 +1346,7 @@ def history_test(
         pvalue=found.pvalue,
         rows=int(n),
         basis=form,
-        columns=int(q.shape[1]),
+        columns=projected.columns,
         levels=int(levels - 1),
         draws=found.draws,
         max_draws=int(draws),

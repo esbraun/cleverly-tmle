@@ -10,6 +10,7 @@ estimator code never branches on learner type.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import inspect
 from collections.abc import Iterator, Sequence
 from typing import Any, Literal
@@ -591,6 +592,31 @@ def _following(model: Learner, follow: bool) -> Iterator[None]:
             model.set_params(**own)
 
 
+#: Set by :func:`readonly_input`: :func:`owned` passes a read-only array through.
+_READONLY_INPUT: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "cleverly_readonly_input", default=False
+)
+
+
+@contextlib.contextmanager
+def readonly_input() -> Iterator[None]:
+    """Hand a read-only input to the learner as it is, inside this block.
+
+    The stacked node predictions (:func:`cleverly.estimators._nuisance._stacked_predictions`)
+    keep a block's covariates in their chunk from one call to the next, so they pass the chunk
+    read-only and catch a learner that writes to it themselves; a copy here would write the
+    whole chunk again on every call, once per candidate of a ``SuperLearner``.  The setting is
+    a context variable, so it reaches nested :func:`predict_mean` and
+    :func:`predict_probabilities` calls in this thread, and not a joblib worker, whose
+    :func:`owned` copies as before.
+    """
+    token = _READONLY_INPUT.set(True)
+    try:
+        yield
+    finally:
+        _READONLY_INPUT.reset(token)
+
+
 def owned(x: Any) -> Any:
     """``x``, or a copy of it when it is a read-only array, for a learner to read.
 
@@ -598,9 +624,10 @@ def owned(x: Any) -> Any:
     shared inside a fit (:meth:`~cleverly.longitudinal.data.LongitudinalData.covariate_history`)
     is read-only, so a learner gets a copy of a read-only array that lasts the call.  The copy
     keeps the array's memory order (``order="K"``), on which a learner's last bits can depend.
-    A writable array passes through unchanged.
+    A writable array passes through unchanged, and so does a read-only one inside
+    :func:`readonly_input`, whose caller answers for a learner that writes to it.
     """
-    if isinstance(x, np.ndarray) and not x.flags.writeable:
+    if isinstance(x, np.ndarray) and not x.flags.writeable and not _READONLY_INPUT.get():
         return np.array(x, copy=True, order="K")
     return x
 

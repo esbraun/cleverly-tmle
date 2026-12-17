@@ -193,6 +193,10 @@ gives the details, and
 lists what the studies do not cover. The [monthly prices](../examples/sequential-pricing.ipynb)
 example raises a price at each of three months.
 
+A piece's maps and bounds read `h`, a dataframe of the covariates. On pandas it is a view of them,
+not a copy, and each call gets its own frame. On pandas 3 a write to `h` copies first. Below
+pandas 3 a write to existing values raises, so replace a column or work on `h.copy()`.
+
 A randomized policy draws one of its maps for each row, with the chances you declare in
 `Randomizer`, and the fit averages over the draw. A `randomizer=` that is not a `Randomizer`,
 such as a continuous draw, is refused

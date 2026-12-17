@@ -910,7 +910,7 @@ _SAFE = {
         "learner_assessment passes from resolve_assessment_seed"
     ),
     ("validation/_learner_longitudinal.py", "default_rng(0)"): (
-        "constant: the redraw-rate timing block, whose values are never read"
+        "constant: the rate-timing blocks (redraws, labels, QR, basis), whose values are never read"
     ),
     ("learners/_training_share.py", "default_rng(int(self.seed))"): (
         "the share draw's int seed, set by the drift check"
@@ -925,6 +925,10 @@ _SAFE = {
         "list seed: a seeded repeated fit's replacement splits, from random_state and a tag"
     ),
     ("longitudinal/frequency.py", "default_rng(0)"): "constant",
+    ("validation/_learner_families.py", "np.random.default_rng(0)"): (
+        "constant: the plan's one-row-per-cluster sample prices the bound; the check's own draws "
+        "come from the check's seed"
+    ),
     ("longitudinal/estimator.py", "SeedSequence([entropy"): "list seed",
     ("interventions/_rule_learners.py", "SeedSequence([int(seed)"): "list seed",
     ("estimators/ep.py", "SeedSequence(entropy)"): "list seed",

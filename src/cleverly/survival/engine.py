@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
+from .._cost_check import cost_checked
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
 from .._typing import FloatArray, IntArray
@@ -781,6 +782,9 @@ class ContinuousSurvivalTMLE:
         from the estimate's own influence curve.
     """
 
+    #: The targeting walk is priced as serial work, so the cost check plans every fit (X170-F3).
+    _cost_serial_work = True
+
     def __init__(
         self,
         horizons: Sequence[float],
@@ -1021,6 +1025,7 @@ class ContinuousSurvivalTMLE:
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -1112,6 +1117,7 @@ class ContinuousSurvivalTMLE:
         return container
 
     @records_fit
+    @cost_checked("_planned_fit_data")
     def fit_data(self, data: Any) -> ContinuousSurvivalResult:
         """Fit a :class:`~cleverly.survival.data.ContinuousSurvivalData` container.
 
@@ -1614,13 +1620,77 @@ class ContinuousSurvivalTMLE:
                 "A hazard selection's refit is filed under the first member's class; the "
                 "winner is known only after the cross-validation."
             )
-        return builder.build(
+        record = builder.build(
             "realized"
             if self.random_state is not None
             else "one draw"
             if folds is None
             else "outer realized"
         )
+        if nominal:
+            # A replicate's record, absorbed into the fit's record, which prices the
+            # replicates' walks; and refit previews, which count fits only.
+            return record
+        return replace(record, serial_work=self._walk_work(inputs))
+
+    def _walk_work(self, inputs: tuple[Any, ...]) -> tuple[Any, ...]:
+        """The targeting walks as priced serial work, with the cheaper options they name (X170-F3).
+
+        The walk visits every unit at every walk-grid time for each cause on each pass, so it
+        costs about ``n G J`` per pass with ``G`` about the observed event times before the last
+        target: about :math:`n^2`.  ``G`` is known only once the hazards are fitted (the walk
+        keeps every time where an initial hazard jumps, :func:`walk_grid`), so the price runs
+        from the event-support grid, which the default Cox library walks, to the full grid of
+        distinct times, which a hazard learner that jumps everywhere walks.  The fit's own walk
+        runs in turn whatever ``n_jobs``; the bootstrap replicates' walks share
+        :meth:`_bootstrap_workers` workers, and are priced on the fit's grid, which a resample's
+        fewer distinct times only shorten.
+        """
+        from .._planned_fits import SerialWork
+        from ._walk_cost import POINT_CALIBRATED_CELLS, point_walk_seconds
+
+        n, J = inputs[6], inputs[8]
+        low_times, high_times = walk_times(inputs[3], inputs[4], inputs[9], inputs[10])
+        low_cells, high_cells = n * low_times * J, n * high_times * J
+        point, low, _ = point_walk_seconds(low_cells)
+        high = point_walk_seconds(high_cells)[2]
+        core = (point, low, high)
+        extrapolated = (
+            " (extrapolated past the calibrated cells)"
+            if low_cells > POINT_CALIBRATED_CELLS
+            else ""
+        )
+        causes = "its cause" if J == 1 else f"each of its {J} causes"
+        why = (
+            f"It visits each of the {n:,} units at about {low_times:,} grid times for {causes} "
+            f"on every pass ({high_times:,} times with a hazard learner that jumps at every "
+            f"time){extrapolated}, so it grows about as the square of the units: the observed "
+            "event times grow with them."
+        )
+        options = (
+            "A binned-time fit (TimeToEvent(grid=...) on the study route) costs about linearly "
+            "in the units at a fixed grid, but targets the risk on that grid. Fewer or earlier "
+            "target times shorten the walk where they shrink the grid. More n_jobs do not "
+            "shorten one walk: n_jobs=2 and 4 ran it about 1.05 times faster than one thread in "
+            "calibration."
+        )
+        work = [SerialWork(name="the targeting walk", core_seconds=core, why=why, options=options)]
+        replicates = int(self.n_bootstrap or 0)
+        if replicates:
+            workers = self._bootstrap_workers()
+            work.append(
+                SerialWork(
+                    name="the bootstrap replicates' targeting walks",
+                    core_seconds=(replicates * point, replicates * low, replicates * high),
+                    why=(
+                        f"Each of the {replicates} replicates walks its resample, at most the "
+                        f"fit's grid, on one of {workers} worker{'s' if workers > 1 else ''}."
+                    ),
+                    speedup=float(workers),
+                    options="More n_jobs, up to the replicates, run more of them at once.",
+                )
+            )
+        return tuple(work)
 
     def _plan_bootstrap(
         self, builder: Any, data: Any, seed: int, causes: Mapping[int, str]
@@ -2673,15 +2743,23 @@ class _Predictable:
 
     The final pass hands over each block of the walk's targeted jumps on the walk's grid
     (:meth:`take`, on the block's thread), and :meth:`add` takes them in row order on the
-    calling thread, so the result is the same bits for any ``n_jobs``.  They are copied onto
-    the full grid (zero at the dropped times, which no step moves) into a buffer of
-    :func:`~cleverly.survival._targeting.predictable_rows` units, cut where
-    :func:`~cleverly.survival._targeting.predictable_covariance` cuts its blocks.  When the
-    buffer is full its units' curves, bounded weight and floored ratio
+    calling thread, so the result is the same bits for any ``n_jobs``.  They are copied into a
+    buffer of :func:`~cleverly.survival._targeting.predictable_rows` units (sized by the full
+    grid), cut where :func:`~cleverly.survival._targeting.predictable_covariance` cuts its
+    blocks.  When the buffer is full its units' curves, bounded weight and floored ratio
     :math:`\min(1, \hat\pi \hat S_c / g_{\min})` are built and added to a
     :class:`~cleverly.survival._targeting.PredictableVariation`, so the pass holds one buffer
-    and every unit's plug-ins, whatever the walk's blocks, and its martingale term is the
-    dense matrix's bit for bit.
+    and every unit's plug-ins, whatever the walk's blocks.
+
+    The sums run on the walk's grid (X170-F3).  At a dropped time every jump is zero and no
+    step moves it, so its multinomial covariance is zero: its clever covariates repeat the
+    kept time's before it, finite where those are (a deep row's come from the recurrence), so
+    it adds nothing, and a NaN jump at a kept time spreads through the later kept times as it
+    does through the dropped ones.  The weights are read at the kept times from the full
+    grid's censoring product, and each target's weights are summed onto the kept time before
+    them, which gives every tail sum and plug-in of the full grid.  The matrix is the full
+    grid's in exact arithmetic and to about ``1e-12`` in floating point, since the sums run in
+    another order.
     """
 
     def __init__(self, plan: _FitPlan) -> None:
@@ -2690,10 +2768,20 @@ class _Predictable:
         self.J = len(initial.causes)
         self.M = initial.grid.size
         Q = initial.target_weights.shape[0]
+        # Sized by the full grid, so the buffer cuts where predictable_covariance's sum cuts.
         self.size = predictable_rows(self.J, Q, self.M)
         self.variation = PredictableVariation(initial.n, self.J, Q)
         self.start = 0
         self.buffer: FloatArray | None = None
+        #: The grid the buffer holds: the walk's, or the full grid when the walk keeps it all.
+        self.width = initial.kept.size if plan.reduced else self.M
+        #: Each target's weights summed over each kept time and the dropped times after it,
+        #: so that every tail sum and plug-in on the walk's grid is the full grid's.
+        self.folded = (
+            np.add.reduceat(initial.target_weights, initial.kept, axis=1)
+            if plan.reduced
+            else initial.target_weights
+        )
 
     def take(self, k: int, lo: int, hi: int, state: Any) -> Callable[[], None]:
         """Hold block ``k``'s targeted jumps for :meth:`add`, which the walk calls in block order.
@@ -2743,14 +2831,10 @@ class _Predictable:
         while at < hi:
             stop = min(self.start + self.size, initial.n)
             if self.buffer is None:
-                self.buffer = np.zeros((2, self.J, stop - self.start, self.M))
+                self.buffer = np.empty((2, self.J, stop - self.start, self.width))
             end = min(hi, stop)
             rows = slice(at - self.start, end - self.start)
-            source = jumps[:, :, at - lo : end - lo]
-            if self.plan.reduced:
-                self.buffer[:, :, rows][..., initial.kept] = source
-            else:
-                self.buffer[:, :, rows] = source
+            self.buffer[:, :, rows] = jumps[:, :, at - lo : end - lo]
             at = end
             if end == stop:
                 self._flush(stop)
@@ -2763,6 +2847,10 @@ class _Predictable:
         self.buffer = None
         b = stop - start
         product = plan._product(start, stop)
+        if plan.reduced:
+            # The weights at the kept times, read from the full grid's censoring product.
+            product = np.take(product, initial.kept, axis=-1)
+        M = self.width
         weight = plan._inverse(start, stop, product)
         # pi S_c w^2 = w min(1, pi S_c / floor): the predictable variation reads the floored
         # weight squared, as P_n D^2 does.
@@ -2772,10 +2860,10 @@ class _Predictable:
         # PredictableVariation reads the indicators' shapes only.
         problem = Problem(
             initial.A[start:stop],
-            np.broadcast_to(np.zeros(1, dtype=bool), (b, self.M)),
-            np.broadcast_to(np.zeros(1, dtype=bool), (self.J, b, self.M)),
+            np.broadcast_to(np.zeros(1, dtype=bool), (b, M)),
+            np.broadcast_to(np.zeros(1, dtype=bool), (self.J, b, M)),
             weight,
-            initial.target_weights,
+            self.folded,
         )
         # The curves are passed without a name here, so the incidences are released once the
         # plug-ins are read.
@@ -2794,6 +2882,37 @@ class _Predictable:
             targeted jumps on the full grid.
         """
         return self.variation.matrix()
+
+
+def walk_times(
+    T: FloatArray, D: IntArray, grid: FloatArray, target_index: IntArray
+) -> tuple[int, int]:
+    """``(low, high)`` the walk grid's size as it can be known before any hazard is fitted.
+
+    ``low`` is the event-support grid, every observed event time and target on the grid,
+    which :func:`walk_grid` keeps whatever the hazards; a hazard model that jumps only at
+    observed event times (the default Cox library) walks exactly it.  ``high`` is the full
+    grid, which a hazard learner that jumps at every time walks.
+
+    Parameters
+    ----------
+    T : ndarray
+        ``(n,)`` the follow-up times.
+    D : ndarray
+        ``(n,)`` the event codes, ``0`` censored.
+    grid : ndarray
+        ``(M,)`` the full grid.
+    target_index : ndarray
+        The risks' positions on the grid.
+
+    Returns
+    -------
+    tuple of int
+        The two sizes.
+    """
+    support = np.isin(grid, T[D > 0])
+    support[target_index] = True
+    return int(support.sum()), int(grid.size)
 
 
 def walk_grid(
