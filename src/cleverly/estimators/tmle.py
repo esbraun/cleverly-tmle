@@ -204,6 +204,7 @@ from ..fluctuation.iterative import (
     dominant_failure,
 )
 from ..fluctuation.mechanism import mechanism_covariate, needs_mechanism
+from ..fluctuation.node_arms import is_lazy, stitch_lazy
 from ..fluctuation.submodel import (
     Submodel,
     TargetGroup,
@@ -5007,9 +5008,20 @@ class TMLE:
         if msm is None or msm.fine_weights is None or fluctuation is None:
             return estimates, None, None
         targeted = fluctuation.targeted
-        predictions = draw.nuisance.scaler.unscale_levels(
-            np.column_stack([targeted.arms[arm] for arm in msm.arms])
-        )
+        scaler = draw.nuisance.scaler
+        predictions: Any
+        if is_lazy(targeted.arms):
+            # Read a row tile at a time, coarse nodes first (X142 9z Part B).
+            lazy = cast("Any", targeted.arms)
+            columns = np.asarray([lazy.codes.index(float(arm)) for arm in msm.arms])
+
+            def predictions(rows: IntArray) -> FloatArray:
+                return scaler.unscale_levels(lazy.tile(rows)[:, columns])
+
+        else:
+            predictions = scaler.unscale_levels(
+                np.column_stack([targeted.arms[arm] for arm in msm.arms])
+            )
         row_sets: list[tuple[str, IntArray]] = [("", np.arange(data.n, dtype=np.int64))]
         if data.has_strata:
             assert data.strata is not None
@@ -9315,6 +9327,21 @@ class TMLE:
             and not data.is_continuous_treatment
         )
         pieces: list[Submodel] = []
+        if group == "msm" and data.is_continuous_treatment:
+            # A continuous MSM's covariate reads no stratum quantity: one covariate serves
+            # every stratum's block, formed a row tile at a time (X142 9z Part B).
+            shared = build_submodel(
+                data,
+                nuisance,
+                group,
+                bounds=bounds,
+                nuisance_bound=lower,
+                intermediate_value=intermediate_value,
+                missingness_override=missingness_override,
+                reference=reference,
+            )
+            labels = [data.stratum_label(code) for code in range(data.n_strata)]
+            return stratify([shared] * data.n_strata, data.strata, probabilities, labels)
         for code in range(data.n_strata):
             mask = data.strata == code
             fractions = None
@@ -9700,7 +9727,9 @@ class TMLE:
         observed = np.empty(n)
         # Reassembled arm by arm from whatever arms the nuisance fit carries, rather than
         # from a hardcoded pair, so a fold-targeted fit needs no change per arm count.
-        arms = {level: np.empty(n) for level in nuisance.outcome.arms}
+        lazy = is_lazy(nuisance.outcome.arms)
+        arms: Any = {} if lazy else {level: np.empty(n) for level in nuisance.outcome.arms}
+        lazy_pieces: list[tuple[IntArray, Any]] = []
         fold_records: list[FoldFluctuation] = []
         pieces: list[tuple[IntArray, Submodel]] = []
         absolute_score_weight_parts: list[FloatArray] = []
@@ -9715,8 +9744,11 @@ class TMLE:
                 raise RuntimeError("a newly solved fold did not retain its absolute score weights")
             absolute_score_weight_parts.append(fold_fluctuation.absolute_score_weights)
             observed[test] = fold_fluctuation.targeted.observed
-            for level, values in fold_fluctuation.targeted.arms.items():
-                arms[level][test] = values
+            if lazy:
+                lazy_pieces.append((test, fold_fluctuation.targeted.arms))
+            else:
+                for level, values in fold_fluctuation.targeted.arms.items():
+                    arms[level][test] = values
             fold_records.append(
                 FoldFluctuation(
                     index=test,
@@ -9735,6 +9767,10 @@ class TMLE:
             reasons.append(fold_fluctuation.failure or "unknown")
             iterations += fold_fluctuation.n_iter
 
+        if lazy:
+            # Each fold's targeted node values were formed once by its solve; the stitched
+            # arms read each row from its fold's copy.
+            arms = stitch_lazy(lazy_pieces, n)
         targeted = InitialFit(observed, arms)
         weights_array = np.asarray(masses)
         epsilon = np.average(
@@ -10225,7 +10261,11 @@ class TMLE:
             # n/n_s embedding below restores I_s D_s / P_n(S=s), the full-law gradient.
             conditional_submodel = Submodel(
                 unscale_block(targeting_submodel.observed[:, block], probability),
-                {
+                # A continuous MSM's node covariates: the block stays a pending operation,
+                # which no reader forms (msm_coefficients reads the observed block).
+                cast("Any", targeting_submodel.arms).columns(block, probability)
+                if is_lazy(targeting_submodel.arms)
+                else {
                     arm: unscale_block(values[:, block], probability)
                     for arm, values in targeting_submodel.arms.items()
                 },
@@ -10585,7 +10625,7 @@ def correction_parts(
 
 def _slice_fit(fit: InitialFit, index: IntArray) -> InitialFit:
     """The targeted (or initial) predictions for one subset of rows."""
-    return fit.map_arms(lambda values: values[index])
+    return fit.restrict(index)
 
 
 def _with_floors(

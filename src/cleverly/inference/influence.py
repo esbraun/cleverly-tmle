@@ -51,7 +51,7 @@ statement of :math:`\Psi(P_w)`.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
@@ -79,8 +79,9 @@ from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
 from ..exceptions import CapabilityError, ConvergenceWarning, refuse_inference
 from ..fluctuation.iterative import InitialFit
+from ..fluctuation.node_arms import is_lazy, tile_rows
 from ..fluctuation.submodel import Submodel
-from ..msm import link_for, solve_projection
+from ..msm import ProjectionFit, link_for, solve_projection, solve_projection_tiles
 from ..utils.bounds import OutcomeScaler, bound
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
@@ -4951,6 +4952,45 @@ def _raw_predictions(
     return scaler.unscale_levels(np.column_stack([targeted.arms[level] for level in levels]))
 
 
+def _tiled_msm_projection(
+    phi: FloatArray,
+    h: FloatArray,
+    targeted: InitialFit,
+    levels: tuple[float, ...],
+    w: FloatArray,
+    scaler: OutcomeScaler,
+    link: str,
+) -> tuple[ProjectionFit, FloatArray]:
+    """The projection of lazy node predictions and its ``(n, p)`` plug-in rows, a tile at a time.
+
+    ``phi`` and ``h`` may be broadcast views of row-constant blocks; their row slices are
+    views too, so no ``(n, K, p)`` array is formed.
+    """
+    arms = cast("Any", targeted.arms)
+    columns = np.asarray([arms.codes.index(float(level)) for level in levels], dtype=np.int64)
+    n, p = int(w.size), int(phi.shape[2])
+    step = tile_rows(len(levels), p)
+
+    def tiles() -> Iterator[tuple[FloatArray, FloatArray, FloatArray, FloatArray]]:
+        for start in range(0, n, step):
+            rows = slice(start, min(start + step, n))
+            q = scaler.unscale_levels(
+                arms.tile(np.arange(rows.start, rows.stop, dtype=np.int64))[:, columns]
+            )
+            yield phi[rows], h[rows], q, w[rows]
+
+    fit = solve_projection_tiles(tiles, float(w.sum()), p, link)
+    spec = link_for(link)
+    plugin = np.empty((n, p))
+    for start, (phi_t, h_t, q_t, _) in zip(range(0, n, step), tiles(), strict=True):
+        fitted = np.asarray(spec.inverse(np.einsum("ijp,p->ij", phi_t, fit.beta)), dtype=float)
+        weighted_design = phi_t * h_t[:, :, None]
+        plugin[start : start + q_t.shape[0]] = np.einsum(
+            "ijp,ij->ip", weighted_design, q_t - fitted
+        )
+    return fit, plugin
+
+
 def msm_coefficients(
     outcome: FloatArray,
     targeted: InitialFit,
@@ -5075,10 +5115,15 @@ def msm_coefficients(
         residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
     else:
         residual = scaler.unscale_influence(_initial_residual(outcome, initial, observed))
-    predictions = _raw_predictions(targeted, levels, scaler)
-
     spec = link_for(str(link))
-    fit = solve_projection(phi, h, predictions, w, str(link))
+    if is_lazy(targeted.arms):
+        # A continuous MSM's targeted node predictions are read a row tile at a time
+        # (X142 9z Part B): the projection's sums and the plug-in rows are formed per tile.
+        fit, plugin = _tiled_msm_projection(phi, h, targeted, levels, w, scaler, str(link))
+    else:
+        predictions = _raw_predictions(targeted, levels, scaler)
+        fit = solve_projection(phi, h, predictions, w, str(link))
+        plugin = None
     if not fit.converged:
         # Bounded targeted means inside the link's range have a finite minimiser, so this
         # is a numerical failure: the coefficients and their curve describe an equation
@@ -5091,12 +5136,13 @@ def msm_coefficients(
             stacklevel=2,
         )
     beta = fit.beta
-    fitted = np.asarray(spec.inverse(np.einsum("ijp,p->ij", phi, beta)), dtype=float)
-    # (n, K, p) -- h * phi, the estimating equation's weight under every link.
-    weighted_design = phi * h[:, :, None]
+    if plugin is None:
+        fitted = np.asarray(spec.inverse(np.einsum("ijp,p->ij", phi, beta)), dtype=float)
+        # (n, K, p) -- h * phi, the estimating equation's weight under every link.
+        weighted_design = phi * h[:, :, None]
 
-    # (n, p): the plug-in half, sum_a h * phi * (Qbar* - m(a, V; beta)).
-    plugin = np.einsum("ijp,ij->ip", weighted_design, predictions - fitted)
+        # (n, p): the plug-in half, sum_a h * phi * (Qbar* - m(a, V; beta)).
+        plugin = np.einsum("ijp,ij->ip", weighted_design, predictions - fitted)
     contribution = w[:, None] * (submodel.observed * residual[:, None] + plugin)
     influence = np.linalg.solve(fit.jacobian, contribution.T).T
     # The part of the curve's mean that the initial residual puts there: the targeted
