@@ -247,11 +247,17 @@ def reference_rule() -> MSMRule:
     return MSMRule(coarse.nodes, coarse.mass, fine.nodes, fine.mass, coarse.breaks)
 
 
+def node_predictions(targeted: Any, msm: MSMSet) -> np.ndarray:
+    """``(n, K)`` targeted predictions at ``msm.arms``, read from the lazy node arms."""
+    arms = targeted.arms
+    return arms.tile()[:, [arms.codes.index(float(arm)) for arm in msm.arms]]
+
+
 def gap(result: Any) -> float:
     """The fit's rule against the 64-node rule, on the same targeted predictions."""
     msm = result.nuisances[0].msm
     targeted = result.fluctuations["msm"].targeted
-    predictions = np.column_stack([targeted.arms[arm] for arm in msm.arms])
+    predictions = node_predictions(targeted, msm)
     weights = result.data.weights
     coarse, fine = quadrature_shift(msm, predictions, weights, [np.arange(result.data.n)])
     return float(np.max(np.abs(coarse - fine)))
@@ -302,13 +308,10 @@ def unmasked(state: MSMSet) -> MSMSet:
 def mass_in_covariate(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation: the quadrature mass multiplied into the clever covariate at the nodes."""
 
-    def design(self: MSMSet) -> tuple[np.ndarray, np.ndarray]:
-        assert self.observed_design is not None and self.observed_weights is not None
-        grid = self.design * np.asarray(self.weights)[:, :, None]
-        observed = np.asarray(self.observed_design) * np.asarray(self.observed_weights)[:, None]
-        return observed, grid
+    def grid(self: MSMSet, rows: Any) -> np.ndarray:
+        return self.design_tile(rows) * self.weights_tile(rows)[:, :, None]
 
-    monkeypatch.setattr(MSMSet, "continuous_clever_design", design)
+    monkeypatch.setattr(MSMSet, "grid_clever_design", grid)
 
 
 MUTATIONS = ("trapezoid", "no_density_breaks", "mass_in_covariate", "no_indicator")
@@ -784,16 +787,14 @@ def test_on_a_real_fit_the_estimate_is_the_integral_not_the_trapezoid(
     )
     msm = result.nuisance.msm
     fluctuation = result.fluctuations["msm"]
-    predictions = result.nuisance.scaler.unscale_levels(
-        np.column_stack([fluctuation.targeted.arms[arm] for arm in msm.arms])
-    )
+    predictions = result.nuisance.scaler.unscale_levels(fluctuation.targeted.arms.tile())
     k, f, d = sizes["coarse"], sizes["fine"], sizes["doubled"]
     weights = result.data.weights / result.data.weights.mean()
-    h = msm.clever_weights
+    h = msm.weights_tile(slice(None), kind="clever")
 
     def project(columns: slice, mass: np.ndarray) -> np.ndarray:
         return solve_projection(
-            msm.design[:, columns],
+            msm.design_tile(slice(None), columns),
             h[:, columns] * mass[None, :],
             predictions[:, columns],
             weights,
@@ -801,7 +802,9 @@ def test_on_a_real_fit_the_estimate_is_the_integral_not_the_trapezoid(
         ).beta
 
     coarse = estimate_of(result, msm.terms)
-    integral = project(slice(k, k + f), msm.fine_weights[0, :f] / h[0, k : k + f])
+    integral = project(
+        slice(k, k + f), msm.weights_tile(np.arange(1), kind="fine")[0, :f] / h[0, k : k + f]
+    )
     doubled = project(slice(k + f, k + f + d), np.asarray(sizes["doubled_mass"]))
     a = np.asarray(doses)
     trapezoid_mass = np.r_[np.diff(a)[0] / 2, (a[2:] - a[:-2]) / 2, np.diff(a)[-1] / 2]

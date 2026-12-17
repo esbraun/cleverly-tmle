@@ -10920,6 +10920,11 @@ def _coefficients_on_constant_cells(
     if contrast is not None:
         design = np.asarray(contrast.design, dtype=float)
         signature = design
+    elif msm is not None and msm.continuous:
+        # A dose has no arm cell.  The scan below flags a node only when some row's dose
+        # equals it exactly, a null event for a continuous treatment, and it would build the
+        # (n, K, p) design that the compact layout removes (X142 9z).
+        return frozenset()
     elif msm is not None:
         design = np.asarray(msm.design, dtype=float)
         weights = np.asarray(msm.weights, dtype=float)
