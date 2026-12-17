@@ -294,6 +294,16 @@ study's tolerance of the nominal 95%: about as often as ten folds with a GLM, an
 a spline learner, so the spline intervals are conservative
 ([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)).
 
+Each split counts once. When two drawn splits put the same rows together, whatever the fold
+numbers, the fit draws one of them again, so the 11 splits are 11 different partitions. With
+clustered data a split moves whole clusters, so few clusters allow few partitions: two folds
+need at least seven clusters, and a fit with fewer is refused with a message that gives the
+count. The support label also records how the splits were made: whether the fit drew them or
+received them through `refit(frozen_folds=...)`, their fold count, how many there are, and the
+sample size. A support row for repeated fits can then cover only splits the fit draws, in an odd
+number so that one split sits in the middle
+([support label](../technical-reference/structural-dynamic-effects.md#support-label)).
+
 When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
 as a logistic regression at separation) fails on a fold's training rows, the fit draws that split
 again with a new seed, at most three draws per requested split in all.
