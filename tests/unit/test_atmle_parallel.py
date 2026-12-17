@@ -257,8 +257,11 @@ def _pool_pids(jobs: int) -> list[int]:
         time.sleep(0.5)
         return os.getpid()
 
+    # The fit's maps send arrays by pickle (max_nbytes=None); loky reuses a pool only for
+    # the same setting, so the pool is started with it.
     with parallel_config(backend="loky"):
-        return sorted(set(Parallel(n_jobs=jobs)(delayed(pid)() for _ in range(2 * jobs))))
+        runner = Parallel(n_jobs=jobs, max_nbytes=None)
+        return sorted(set(runner(delayed(pid)() for _ in range(2 * jobs))))
 
 
 def _peak_of(pid: int | str) -> int:
@@ -283,6 +286,7 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
         for pid in [*pool, "self"]:
             with contextlib.suppress(OSError):
                 pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
+        resting = {pid: _peak_of(pid) for pid in pool}
         start = _resident()
         peaks: dict[int, int] = {}
         done = threading.Event()
@@ -302,6 +306,10 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
         finally:
             done.set()
             watcher.join()
+    # The sampled pool is the one that ran the work: still alive, and grown past its start.
+    assert sorted(peaks) == pool
+    assert all(_peak_of(pid) >= resting[pid] for pid in pool)
+    assert any(peaks[pid] > resting[pid] for pid in pool)
     measured = _peak_of("self") - start + sum(peaks.values())
     budget = SelectionBudget((np.arange(n),), (None,), ((q, q),), 0)
     predicted = atmle._route_peak(budget, ("fold paths", 2), np.zeros((1, 0)), 5)
@@ -320,6 +328,7 @@ def test_the_selection_term_covers_a_two_worker_fit() -> None:
         for pid in [*pool, "self"]:
             with contextlib.suppress(OSError):
                 pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
+        resting = {pid: _peak_of(pid) for pid in pool}
         start = _resident()
         peaks: dict[int, int] = {}
         done = threading.Event()
@@ -339,6 +348,10 @@ def test_the_selection_term_covers_a_two_worker_fit() -> None:
             done.set()
             watcher.join()
     assert fit.parallel == ("selections", 2)
+    # The sampled pool is the one that ran the work: still alive, and grown past its start.
+    assert sorted(peaks) == pool
+    assert all(_peak_of(pid) >= resting[pid] for pid in pool)
+    assert any(peaks[pid] > resting[pid] for pid in pool)
     measured = _peak_of("self") - start + sum(peaks.values())
     split = fit.folds
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
@@ -419,12 +432,22 @@ class _TopRowBasis(TransformerMixin, BaseEstimator):  # type: ignore[misc]
         return np.column_stack([x, x**2])
 
 
-def test_a_refusing_cv_fit_fails_and_warns_as_the_serial_one() -> None:
+def test_a_refusing_cv_fit_fails_and_warns_as_the_serial_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """End to end: the nuisance fits, then the selections up to the refusing one, warn in
     the serial order, and the same error is raised, at ``n_jobs`` 1 and 2."""
     data = _draw(13, 400)
     basis = _TopRowBasis(top=float(np.max(data["covariates"][:, 0])))
     outcomes = []
+    rounds: list[int] = []
+    shipped = atmle._in_order
+
+    def counted(func: Any, payloads: Any, jobs: int) -> Any:
+        rounds.append(len(payloads))
+        return shipped(func, payloads, jobs)
+
+    monkeypatch.setattr(atmle, "_in_order", counted)
     for jobs in (1, 2):
         with (
             thread_limit(1),
@@ -444,6 +467,8 @@ def test_a_refusing_cv_fit_fails_and_warns_as_the_serial_one() -> None:
         outcomes.append([(r.category, r.message, r.count) for r in records])
     assert outcomes[0] == outcomes[1]
     assert any("a transform of" in message for _, message, _ in outcomes[0])
+    # The parallel fit sent its five selections to the workers.
+    assert rounds == [5]
 
 
 @pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
@@ -459,6 +484,7 @@ def test_the_selection_term_covers_a_two_worker_fit_on_many_rows() -> None:
         for pid in [*pool, "self"]:
             with contextlib.suppress(OSError):
                 pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
+        resting = {pid: _peak_of(pid) for pid in pool}
         start = _resident()
         peaks: dict[int, int] = {}
         done = threading.Event()
@@ -478,6 +504,10 @@ def test_the_selection_term_covers_a_two_worker_fit_on_many_rows() -> None:
             done.set()
             watcher.join()
     assert fit.parallel == ("selections", 2)
+    # The sampled pool is the one that ran the work: still alive, and grown past its start.
+    assert sorted(peaks) == pool
+    assert all(_peak_of(pid) >= resting[pid] for pid in pool)
+    assert any(peaks[pid] > resting[pid] for pid in pool)
     measured = _peak_of("self") - start + sum(peaks.values())
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(

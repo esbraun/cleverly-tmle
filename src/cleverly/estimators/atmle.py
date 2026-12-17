@@ -3651,6 +3651,9 @@ def _fit_kept(
             for train, held, labels in tasks
         ],
         n_jobs=jobs,
+        # As the selections' and fold paths' maps (_in_order), so one fit reuses one pool:
+        # loky starts a new pool when the memory-map setting changes.
+        memmap=False,
     )
     out_of_fold: list[tuple[IntArray, Nuisances]] = []
     raw_pibar = np.full(n, np.nan)
