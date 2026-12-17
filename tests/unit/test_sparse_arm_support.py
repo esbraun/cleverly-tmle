@@ -344,3 +344,38 @@ def test_att_weight_reads_only_the_fits_it_newly_supports() -> None:
     covered = np.arange(n) % 20 >= 1
     sas._mutations(_att_weight_rows(shipped, np.ones(n, bool), covered), rep)
     assert not rep["mutations"][0]["fires"]
+
+
+# ------------------------------------------------------------------- the committed record
+RECORD = Path(__file__).resolve().parents[1] / "canonical" / "sparse_arm_support"
+
+
+def _record(name: str) -> dict:
+    return json.loads((RECORD / name).read_text(encoding="utf-8"))
+
+
+def test_the_committed_record_passes_every_gate_at_the_library_pins() -> None:
+    summary, prov = _record("summary.json"), _record("provenance.json")
+    assert summary["verdict"] == "pass" and all(summary["gates"].values()), summary["gates"]
+    assert not summary["partial"]
+    assert prov["run"].startswith(summary["head"][:12]) or summary["head"].startswith(prov["run"])
+    pins = next(r for r in summary["implementation"] if r["check"] == "pins")
+    assert pins["pass"] and pins["library"] == sas.PINS == sas.library_pins()
+    assert {c.name for c in sas.CELLS} == set(prov["cells"])
+    assert prov["replicates"] == sum(c.R for c in sas.CELLS)
+    assert (RECORD / "report.txt").read_text(encoding="utf-8").rstrip().endswith("verdict: pass")
+
+
+def test_the_registered_summary_differs_only_in_the_amended_control() -> None:
+    # The deviation record: the registered reading of wrong_arm did not fire; nothing else moved.
+    registered, amended = _record("registered-summary.json"), _record("summary.json")
+    assert registered["verdict"] == "fail"
+    assert {k for k, v in registered["gates"].items() if not v} == {"mutations"}
+    for key in amended:
+        if key not in ("mutations", "gates", "verdict"):
+            assert registered[key] == amended[key], key
+    old = {m["mutation"]: m for m in registered["mutations"]}
+    new = {m["mutation"]: m for m in amended["mutations"]}
+    assert {k for k in new if old[k] != new[k]} == {"wrong_arm"}
+    assert not old["wrong_arm"]["fires"] and new["wrong_arm"]["fires"]
+    assert new["wrong_arm"]["n"] >= sas.NEWLY_SUPPORTED_MIN
