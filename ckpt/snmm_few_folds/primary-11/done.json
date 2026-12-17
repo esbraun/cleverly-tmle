@@ -1,0 +1,12 @@
+{
+  "stage": "primary",
+  "shard": [
+    11,
+    12
+  ],
+  "units": 4,
+  "reps": 204480,
+  "cpu_hours": 34.64501466756339,
+  "replicates": 7200,
+  "finished": 1797511452.9110832
+}
