@@ -601,8 +601,21 @@ def _fluctuate(
 ) -> FloatArray:
     if kind == "linear":
         return np.asarray(q + epsilon * h, dtype=float)
-    clipped = np.clip(q, bound, 1.0 - bound)
-    return np.asarray(expit(logit(clipped) + epsilon * h), dtype=float)
+    return _fluctuate_from_logit(_clipped_logit(q, bound), h, epsilon)
+
+
+def _clipped_logit(q: FloatArray, bound: float) -> FloatArray:
+    """``logit(clip(q, bound, 1 - bound))``: the logistic fluctuation's offset."""
+    return np.asarray(logit(np.clip(q, bound, 1.0 - bound)), dtype=float)
+
+
+def _fluctuate_from_logit(offset: FloatArray, h: FloatArray, epsilon: float) -> FloatArray:
+    """The logistic fluctuation from its offset :func:`_clipped_logit`.
+
+    One offset serves every cell of a node tile, whose initial predictions are the same
+    (X142 9z part E); the values are those of :func:`_fluctuate`, which calls this.
+    """
+    return np.asarray(expit(offset + epsilon * h), dtype=float)
 
 
 #: The share of the score's variance one row may carry, against every smaller row together,

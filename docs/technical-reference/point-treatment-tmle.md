@@ -3582,7 +3582,9 @@ On a continuous dose the treatment mechanism has a phase of its own, and the oth
 with it (X142 part 3). $M$ is the largest single fold fit of the mechanism over every draw's
 folds. On the binned density's route it is the fold's hazard table on the grid the fit reads (the
 compressed sparse build with a `liblinear` learner), its four record vectors (five with
-clusters), the covariate gather the table is filled from and one fill block's gather. On the
+clusters), the covariate gather the table is filled from, one fill block's gather, and the
+fit's output bin probabilities of $n$ rows over the grid (allocated before the fold loop, so $k$
+concurrent folds count it $k$ times where it is held once). On the
 classifier ratio's route it is one branch's stacked design, $2r(t + S + p)$ doubles with $t$ the
 dose and its atom columns and $S$ every step column of the branch, its three record vectors, one
 block of the history gather, and the dose and step blocks the fit keeps referenced, counted twice.
@@ -3591,7 +3593,11 @@ $\rho$ is the knot reading that follows the density's fold loop, about 30 blocks
 is one draw's ratios over $b$ branches, which the policy set keeps on either route. With $K = K_d + K_r$ and $R$ draws, $R K$ joins the
 nuisance and band phases, a bootstrap replicate holds $D + \max(8 k r w + K, \max(k M, \rho + 2K_d
 + K_r))$ and a jackknife or replicate refit $D + \max(8 r w + K, \max(M, \rho + 2K_d + K_r))$,
-each beside the outer $R K$. The mechanism phase holds no array of the current draw's MSM, so
+each beside the outer $R K$. The mechanism phase holds no array of the current draw's MSM: the
+fit builds the MSM's by-row arrays after the treatment mechanism, once every refusal of the
+working model has run on the declaration (`MSMSet.precheck`, which reads the observed dose and
+every coarse node one at a time and fits nothing; a failure only at a node of the doubled rule is
+raised after the mechanism). So
 the margin multiplies all of it, and the $R - 1$ earlier draws' MSM arrays are added to it
 unmargined. A learner's copies of the table or stack are not counted: a Super Learner's inner folds
 gather their training rows, and can add about one table more.
@@ -3613,7 +3619,8 @@ The band is the multiplier buffer, twice `block x n` doubles (about 64 MiB from 
 million rows), counted whenever the fit may build a band. $m$ is a continuous-dose MSM's quadrature arrays
 ([memory](msm-projections.md#the-algorithm-as-implemented)) times the draws and the bootstrap
 replicates running at once, added to every phase because the fit keeps them to the end. It is an
-upper bound of its own (the arrays read 0.60 to 0.85 of it), so the margin does not multiply it.
+upper bound of its own (it counts the held arrays and one 64 MiB row tile above them), so the margin
+does not multiply it.
 A controlled direct effect that shares its nuisances across levels counts both levels' estimates.
 
 `MARGIN` = 1.35, the longitudinal guard's ratio of the cold resident set to the traced peak, which

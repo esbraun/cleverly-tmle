@@ -247,11 +247,17 @@ def reference_rule() -> MSMRule:
     return MSMRule(coarse.nodes, coarse.mass, fine.nodes, fine.mass, coarse.breaks)
 
 
+def node_predictions(targeted: Any, msm: MSMSet) -> np.ndarray:
+    """``(n, K)`` targeted predictions at ``msm.arms``, read from the lazy node arms."""
+    arms = targeted.arms
+    return arms.tile()[:, [arms.codes.index(float(arm)) for arm in msm.arms]]
+
+
 def gap(result: Any) -> float:
     """The fit's rule against the 64-node rule, on the same targeted predictions."""
     msm = result.nuisances[0].msm
     targeted = result.fluctuations["msm"].targeted
-    predictions = np.column_stack([targeted.arms[arm] for arm in msm.arms])
+    predictions = node_predictions(targeted, msm)
     weights = result.data.weights
     coarse, fine = quadrature_shift(msm, predictions, weights, [np.arange(result.data.n)])
     return float(np.max(np.abs(coarse - fine)))
@@ -302,13 +308,10 @@ def unmasked(state: MSMSet) -> MSMSet:
 def mass_in_covariate(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation: the quadrature mass multiplied into the clever covariate at the nodes."""
 
-    def design(self: MSMSet) -> tuple[np.ndarray, np.ndarray]:
-        assert self.observed_design is not None and self.observed_weights is not None
-        grid = self.design * np.asarray(self.weights)[:, :, None]
-        observed = np.asarray(self.observed_design) * np.asarray(self.observed_weights)[:, None]
-        return observed, grid
+    def grid(self: MSMSet, rows: Any) -> np.ndarray:
+        return self.design_tile(rows) * self.weights_tile(rows)[:, :, None]
 
-    monkeypatch.setattr(MSMSet, "continuous_clever_design", design)
+    monkeypatch.setattr(MSMSet, "grid_clever_design", grid)
 
 
 MUTATIONS = ("trapezoid", "no_density_breaks", "mass_in_covariate", "no_indicator")
@@ -507,7 +510,12 @@ def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate(
     )
     the_rule = msm_rule(model, data)
     one = continuous_msm_memory(
-        data.n, the_rule.nodes.size + the_rule.fine_nodes.size, len(model.terms), 1
+        data.n,
+        the_rule.nodes.size + the_rule.fine_nodes.size,
+        len(model.terms),
+        1,
+        design_by_row=False,
+        weights_by_row=False,
     )
     assert continuous_msm_term(model, data, None) == one
     seen: list[Any] = []
@@ -529,32 +537,11 @@ def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate(
         assert prediction.nuisance == pytest.approx(without.nuisance + 3 * one)
 
 
-@pytest.mark.parametrize("n", [1_000, 2_000])
-def test_the_measured_peak_lies_in_the_memory_models_band(n: int) -> None:
-    """Measured 0.90 and 0.76 of the prediction at these sizes; 0.88 to 0.94 at scale."""
-    import tracemalloc
+class _DoseWeight:
+    """A known weight function of the dose: it is read per row, so the weights vary by row."""
 
-    from sklearn.linear_model import LinearRegression, LogisticRegression
-
-    from cleverly import CausalStudy, MSMProjection
-    from cleverly.msm import continuous_msm_memory
-
-    frame, design = _probe_frame(n)
-    model = MSM.linear(doses=(-1.25, 1.25), modifiers=("W1",))
-    tracemalloc.start()
-    try:
-        result = CausalStudy(frame, design=design).estimate(
-            MSMProjection(model),
-            outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(max_iter=1000),
-            q_bounds=(-30.0, 30.0),
-            random_state=0,
-        )
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-    predicted = continuous_msm_memory(n, len(result.nuisance.msm.arms), len(model.terms), 1)
-    assert 0.7 < peak / predicted < 1.0
+    def __call__(self, dose: Any, frame: Any) -> np.ndarray:
+        return 1.0 + 0.1 * np.asarray(dose, dtype=float) ** 2 + 0.0 * np.asarray(frame["W1"])
 
 
 def _strata_frame(n: int, strata: int) -> pd.DataFrame:
@@ -566,32 +553,15 @@ def _strata_frame(n: int, strata: int) -> pd.DataFrame:
     return pd.DataFrame({"W0": w[:, 0], "W1": w[:, 1], "W2": w[:, 2], "V": v, "A": a, "Y": y})
 
 
-@pytest.mark.parametrize(
-    ("strata", "modifiers", "options"),
-    [
-        (3, ("W1", "W2"), {}),
-        (5, (), {}),
-        (1, ("W1", "W2"), {"cross_fit": True, "targeting_scheme": "fold"}),
-    ],
-)
-def test_the_memory_model_covers_strata_and_fold_wise_targeting(
-    strata: int, modifiers: tuple[str, ...], options: dict[str, Any]
-) -> None:
-    """Strata stack the scoring and fitting covariates; fold-wise targeting copies the latter.
-
-    Measured 0.72, 0.60 and 0.78 of the prediction. Without the strata and fold terms the peak
-    reads 3.0, 2.9 and 1.3 times the prediction, so a model that drops either term fails.
-    """
+def _traced_peak(n: int, strata: int, model: MSM, options: dict[str, Any]) -> tuple[int, Any]:
+    """The traced peak of a second fit (one-time allocations stay out) and its result."""
     import tracemalloc
 
     from sklearn.linear_model import LinearRegression, LogisticRegression
 
     from cleverly.estimators import TMLE
-    from cleverly.msm import continuous_msm_memory
 
-    frame = _strata_frame(2_000, strata)
-    model = MSM.linear(doses=(-1.25, 1.25), modifiers=modifiers)
-    roles: dict[str, Any] = {"strata": ["V"]} if strata > 1 else {}
+    frame = _strata_frame(n, strata)
     estimator = TMLE(
         msm=model,
         outcome_learner=LinearRegression(),
@@ -605,23 +575,134 @@ def test_the_memory_model_covers_strata_and_fold_wise_targeting(
         "treatment": "A",
         "treatment_kind": "continuous",
         "covariates": ["W0", "W1", "W2", *(["V"] if strata > 1 else [])],
-        **roles,
+        **({"strata": ["V"]} if strata > 1 else {}),
     }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        estimator.fit(frame, **arguments)  # one-time allocations stay out of the peak
+        estimator.fit(frame, **arguments)
         tracemalloc.start()
         try:
             result = estimator.fit(frame, **arguments).single()
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
-    fold = options.get("targeting_scheme") == "fold"
-    arms = len(result.nuisance.msm.arms)
-    predicted = continuous_msm_memory(2_000, arms, len(model.terms), strata, fold=fold)
-    assert 0.5 < peak / predicted < 0.95
-    without = continuous_msm_memory(2_000, arms, len(model.terms), 1)
-    assert peak > without
+    return peak, result
+
+
+_LAYOUTS: dict[str, tuple[int, dict[str, Any], dict[str, Any]]] = {
+    "row-constant": (1, {}, {}),
+    "modifier": (1, {"modifiers": ("W1",)}, {}),
+    "weight function": (1, {"weights": _DoseWeight(), "weights_kind": "known"}, {}),
+    "strata, modifiers": (3, {"modifiers": ("W1", "W2")}, {}),
+    "strata, row-constant": (5, {}, {}),
+    "fold-wise, modifiers": (
+        1,
+        {"modifiers": ("W1", "W2")},
+        {"cross_fit": True, "targeting_scheme": "fold"},
+    ),
+}
+
+
+@pytest.mark.parametrize("layout", list(_LAYOUTS))
+def test_the_count_matches_the_traced_held_arrays(
+    layout: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Doubling the nodes adds what the count's held part says, to within a few percent.
+
+    With a 1 MiB tile the tile passes hold next to nothing, so the growth of the traced peak
+    in ``K`` at fixed ``n`` is the held arrays alone: the two node arrays, the by-row design
+    and weights, and one stratum's or fold's copy of the by-row arrays with the finiteness mask
+    its validation holds. The held arrays read 0.93 (a weight function, whose fine weights span
+    the fine nodes only) to 1.003 of the count; the last 0.3% is the node predictions' gather
+    chunk, which grows with ``K`` only while a fold fits in one chunk. Dropping the
+    stratum term reads 1.26 on the stratified modifier layout.
+    """
+    import cleverly.fluctuation.node_arms as node_arms
+    from cleverly.msm import continuous_msm_memory, msm_layout
+
+    monkeypatch.setattr(node_arms, "TILE_BYTES", 2**20)
+    strata, declared, options = _LAYOUTS[layout]
+    n = 2_000
+    peaks, predicted = [], []
+    for nodes in (4, 8):
+        model = MSM.linear(doses=(-1.25, 1.25), nodes_per_piece=nodes, **declared)
+        peak, result = _traced_peak(n, strata, model, options)
+        by_row, weighted = msm_layout(model)
+        stratum = int(np.bincount(np.asarray(result.data.strata)).max()) if strata > 1 else 0
+        fold = 0
+        if options.get("targeting_scheme") == "fold":
+            fold = int(np.bincount(np.asarray(result.nuisance.folds.assignment)).max())
+        peaks.append(peak)
+        predicted.append(
+            continuous_msm_memory(
+                n,
+                len(result.nuisance.msm.arms),
+                len(model.terms),
+                strata,
+                design_by_row=by_row,
+                weights_by_row=weighted,
+                stratum_rows=stratum,
+                fold_rows=fold,
+            )
+        )
+    assert 0.9 < (peaks[1] - peaks[0]) / (predicted[1] - predicted[0]) < 1.01
+
+
+@pytest.mark.parametrize(
+    ("strata", "modifiers"), [(1, ("W0", "W1", "W2")), (5, ("W0", "W1", "W2"))]
+)
+def test_no_tile_pass_holds_more_than_its_budget(
+    strata: int, modifiers: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At the default 64 MiB, every tiled pass of a fit over a by-row ``p`` = 8 design stays
+    within one tile beside what it returns: the density reading at the nodes, the formed
+    targeted values (five strata make their covariate tile 40 wide), the quadrature check and
+    the influence curve's projection.
+
+    Before the tiles were sized from the traced arrays, the density reading held 2.8 times the
+    budget, the projection 1.1 times and a five-stratum covariate tile 1.5 times (X142 9z).
+    """
+    import tracemalloc
+
+    import cleverly.fluctuation.node_arms as node_arms
+    from cleverly.inference import influence
+
+    budget = node_arms.TILE_BYTES
+    held: dict[str, int] = {}
+
+    def traced(owner: Any, name: str, label: str) -> None:
+        original = getattr(owner, name)
+
+        def run(*args: Any, **kwargs: Any) -> Any:
+            if not tracemalloc.is_tracing():
+                return original(*args, **kwargs)
+            start, _ = tracemalloc.get_traced_memory()
+            tracemalloc.reset_peak()
+            out = original(*args, **kwargs)
+            _, peak = tracemalloc.get_traced_memory()
+            held[label] = max(held.get(label, 0), peak - start)
+            return out
+
+        monkeypatch.setattr(owner, name, run)
+
+    traced(tmle_module, "build_submodel", "the density reading")
+    traced(node_arms.NodeArms, "materialize", "the formed targeted values")
+    traced(tmle_module, "quadrature_shift", "the quadrature check")
+    traced(influence, "_tiled_msm_projection", "the influence projection")
+    model = MSM.linear(doses=(-1.25, 1.25), nodes_per_piece=8, modifiers=modifiers)
+    _, result = _traced_peak(3_000, strata, model, {})
+    n, k = result.data.n, result.nuisance.msm.n_arms
+    assert set(held) == {
+        "the density reading",
+        "the formed targeted values",
+        "the quadrature check",
+        "the influence projection",
+    }
+    # Only the formed targeted values return an (n, K) array; every other pass returns
+    # arrays far smaller than a tile, so it gets the tile alone.
+    returned = {"the formed targeted values": 8 * n * k}
+    for label, peak in held.items():
+        assert peak < budget + returned.get(label, 0), (label, peak / 2**20)
 
 
 def _old_quadrature(curve: Any, extra: Any, refine: int) -> tuple[np.ndarray, np.ndarray]:
@@ -784,16 +865,14 @@ def test_on_a_real_fit_the_estimate_is_the_integral_not_the_trapezoid(
     )
     msm = result.nuisance.msm
     fluctuation = result.fluctuations["msm"]
-    predictions = result.nuisance.scaler.unscale_levels(
-        np.column_stack([fluctuation.targeted.arms[arm] for arm in msm.arms])
-    )
+    predictions = result.nuisance.scaler.unscale_levels(fluctuation.targeted.arms.tile())
     k, f, d = sizes["coarse"], sizes["fine"], sizes["doubled"]
     weights = result.data.weights / result.data.weights.mean()
-    h = msm.clever_weights
+    h = msm.weights_tile(slice(None), kind="clever")
 
     def project(columns: slice, mass: np.ndarray) -> np.ndarray:
         return solve_projection(
-            msm.design[:, columns],
+            msm.design_tile(slice(None), columns),
             h[:, columns] * mass[None, :],
             predictions[:, columns],
             weights,
@@ -801,7 +880,9 @@ def test_on_a_real_fit_the_estimate_is_the_integral_not_the_trapezoid(
         ).beta
 
     coarse = estimate_of(result, msm.terms)
-    integral = project(slice(k, k + f), msm.fine_weights[0, :f] / h[0, k : k + f])
+    integral = project(
+        slice(k, k + f), msm.weights_tile(np.arange(1), kind="fine")[0, :f] / h[0, k : k + f]
+    )
     doubled = project(slice(k + f, k + f + d), np.asarray(sizes["doubled_mass"]))
     a = np.asarray(doses)
     trapezoid_mass = np.r_[np.diff(a)[0] / 2, (a[2:] - a[:-2]) / 2, np.diff(a)[-1] / 2]

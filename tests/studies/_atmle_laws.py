@@ -854,7 +854,6 @@ def _unpenalized_selection(
     response: FloatArray,
     n_unpenalized: int,
     inner: Any,
-    lars_columns: int = 5_800,
 ) -> Any:
     from cleverly.estimators.atmle import Selection
 

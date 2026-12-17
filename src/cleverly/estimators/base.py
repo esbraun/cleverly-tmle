@@ -1634,7 +1634,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # An intercept is found by its column being constant one at every arm, not by
             # its name: the term names are the user's own, and "(intercept)" is a
             # convention rather than a promise.
-            row["scale"] = "baseline" if _is_intercept(msm.design[:, :, column]) else ratio
+            row["scale"] = "baseline" if _is_intercept(msm.design[..., column]) else ratio
             rows.append(row)
         return self.data.frame_like({key: [row[key] for row in rows] for key in rows[0]})
 
