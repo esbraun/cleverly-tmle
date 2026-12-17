@@ -1245,8 +1245,8 @@ def att_pool_verdicts(n: np.ndarray, x: np.ndarray) -> np.ndarray:
     with np.errstate(invalid="ignore", divide="ignore"):
         p_low = stats.binom.cdf(x_low, n_low, ATT_POOL_NULL)
         p_high = np.where(apart, stats.binom.cdf(x[1], n[1], ATT_POOL_NULL), 1.0)
-        lo_low = np.where(x_low > 0, stats.beta.ppf(a, x_low, n_low - x_low + 1), 0.0)
-        lo_high = np.where(apart, stats.beta.ppf(a, x[1], n[1] - x[1] + 1), 1.0)
+        lo_low = np.where(x_low > 0, beta_quantile(a, x_low, n_low - x_low + 1), 0.0)
+        lo_high = np.where(apart, beta_quantile(a, x[1], n[1] - x[1] + 1), 1.0)
     m = np.where(apart, 2.0, 1.0)
     ok = np.minimum(p_low, p_high) > ATT_POOL_ALPHA / m
     ok &= np.minimum(lo_low, lo_high) >= COVERAGE_BAR
