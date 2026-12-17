@@ -1,7 +1,8 @@
 """Adaptive TMLE's streamed working-model selection (X141) against the dense one it replaced.
 
 The R-loss problem is now built from centred moments a block of rows at a time, the
-collinearity screen runs on TSQR R factors, and the path solver takes LARS starts. Each test
+collinearity screen runs on TSQR R factors, and the path solver follows an exact homotopy
+whose every point feature-sign search and the Newton fallback certify (X141 F2). Each test
 compares with the dense ``bcf54f01`` code, copied verbatim into
 ``tests/unit/_atmle_dense_reference.py`` and ``tests/unit/_atmle_dense_basis_reference.py``,
 and carries a mutation control where a term can vanish at the truth. Matrix tolerances are
@@ -10,6 +11,7 @@ norm-relative.
 
 from __future__ import annotations
 
+import pathlib
 import tracemalloc
 from typing import Any
 
@@ -330,34 +332,6 @@ def test_the_fit_and_l1_norm_match_when_columns_exceed_rows() -> None:
     for other in (old, reference.coef_):
         assert _relative(z @ new, z @ other) < 1e-8
         assert np.sum(np.abs(new)) == pytest.approx(np.sum(np.abs(other)), rel=1e-8)
-
-
-def test_tied_columns_still_meet_the_slack_through_lars_starts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rng = np.random.default_rng(6)
-    n = 80
-    z = rng.normal(size=(n, 12))
-    z[:, 1] = z[:, 0]
-    y = z[:, 0] + rng.normal(size=n)
-    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
-    problem = atmle._RLoss(np.column_stack([np.ones(n), z]), np.ones(n), y, 1)
-    grid = problem.grid()
-    for lam, coef in zip(grid, problem.path(grid), strict=True):
-        assert problem.kkt(coef, float(lam)) <= problem.tolerance()
-
-
-def test_an_early_stopped_lars_path_still_meets_the_slack(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
-    monkeypatch.setattr(atmle, "_LARS_STEPS_PER_COLUMN", 0)
-    gram, linear = _well_conditioned(8, 120, 40)
-    starts = atmle._lars_starts(gram, linear, np.array([1e-3]))
-    assert starts is not None
-    x, m, r = _problem(8, 150, 30, 1)
-    problem = atmle._RLoss(x, m, r, 1)
-    grid = problem.grid()
-    for lam, coef in zip(grid, problem.path(grid), strict=True):
-        assert problem.kkt(coef, float(lam)) <= problem.tolerance()
 
 
 # ---------------------------------------------------------- 6. segment objective
@@ -724,11 +698,76 @@ def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyP
     """p = 14, n = 500, cv: a selection's 400 rows exceed its bias dictionary's pre-screen
     width, so the screen keeps nearly every column and the ``q^2`` terms are exercised."""
     _small_buffers(monkeypatch)
-    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
     peak, prediction, kept, q_b = _selection_peak(monkeypatch, N_TIGHT, P_TIGHT)
     assert kept >= 0.9 * q_b
     assert peak <= prediction
     assert peak >= prediction / atmle._BUDGET_FACTOR
+    # The dictionary phase sets this fixture's prediction, so the tightness bound is the
+    # dictionary's; the lasso term is checked by the witness below (X141 F2 plan section 3.4).
+    rows, covariates = int(0.8 * N_TIGHT), P_TIGHT
+    q_e = q_b // 2
+    lasso = atmle._lasso_bytes(min(q_b, rows), rows, covariates, q_b)
+    assert atmle._dictionary_bytes(q_e, q_b, rows, covariates) > lasso
+
+
+class _ForcedFallbacks(atmle._Homotopy):
+    """One polished candidate and one bail, both with the active set past 97% of ``q``."""
+
+    def refresh(self, lam: float) -> None:
+        super().refresh(lam)
+        if self.a >= 0.97 * self.q and not getattr(self, "perturbed", False):
+            self.perturbed = True
+            self.c = self.c * (1.0 + 1e-6)
+
+    def add(self, j: int, sign: float) -> bool:
+        if self.a >= 0.98 * self.q and not getattr(self, "bailed", False):
+            self.bailed = True
+            return False
+        return super().add(j, sign)
+
+
+class _KeptThroughFallbacks(_ForcedFallbacks):
+    def release(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("newton", [False, True])
+@pytest.mark.parametrize("kept", [False, True])
+def test_the_lasso_term_holds_through_a_restart_and_a_fallback(
+    monkeypatch: pytest.MonkeyPatch, kept: bool, newton: bool
+) -> None:
+    """The memory witness of the lasso term (``5 q^2`` with the Gram): a path whose active
+    set passes 90% of ``q``, with a forced restart and a fallback, through feature-sign
+    search or, with its step budget at 0, through the Newton method, the larger branch. Kept
+    through the fallback, the homotopy's two ``q^2`` buffers sit beside the fallback's own and
+    pass the term (the control)."""
+    q = 300
+    gram, linear = _saturating(3, 1_000, q)
+    grid = _grid(linear, 100, 1e-4)
+    if newton:
+        monkeypatch.setattr(atmle, "_FEATURE_SIGN_STEPS", 0)
+        newton_calls: list[int] = []
+        shipped = atmle._newton
+
+        def counted(*args: Any) -> Any:
+            newton_calls.append(1)
+            return shipped(*args)
+
+        monkeypatch.setattr(atmle, "_newton", counted)
+    monkeypatch.setattr(atmle, "_Homotopy", _KeptThroughFallbacks if kept else _ForcedFallbacks)
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        run = atmle._homotopy_path(gram, linear, grid)
+        peak = tracemalloc.get_traced_memory()[1] - start + gram.nbytes
+    finally:
+        tracemalloc.stop()
+    counts = run.counts
+    assert max(np.count_nonzero(x) for x in run.solutions) >= 0.9 * q
+    assert counts.polished_accepts == 1 and counts.fallback_solves == 1 and counts.restarts == 2
+    if newton:
+        assert len(newton_calls) == 2
+    assert (peak > 8 * 5 * q * q) is kept
 
 
 def test_the_block_terms_of_the_prediction_hold_at_the_default_blocks(
@@ -856,7 +895,7 @@ def test_a_fold_path_that_misses_the_tolerance_refuses(monkeypatch: pytest.Monke
     atmle.select_working_model(x, m, r, 1, inner)
     monkeypatch.setattr(atmle, "_newton", lambda gram, linear, penalty, c: c)
     monkeypatch.setattr(atmle, "_feature_sign", lambda gram, linear, penalty, start, *a: start)
-    monkeypatch.setattr(atmle, "_STALLED_STEPS", 10**9)
+    _homotopy_off(monkeypatch)
     with pytest.raises(CapabilityError, match="Karush-Kuhn-Tucker"):
         atmle.select_working_model(x, m, r, 1, inner)
 
@@ -866,7 +905,9 @@ def test_a_fold_path_that_misses_the_tolerance_refuses(monkeypatch: pytest.Monke
 
 def test_the_path_runs_on_one_blas_thread(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[int] = []
-    original = atmle._lasso
+    # Every grid point's solution is checked by _optimality, on the homotopy's route and on
+    # feature-sign search's.
+    original = atmle._optimality
 
     def spy(*args: Any, **kwargs: Any) -> Any:
         seen.extend(
@@ -876,7 +917,7 @@ def test_the_path_runs_on_one_blas_thread(monkeypatch: pytest.MonkeyPatch) -> No
         )
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(atmle, "_lasso", spy)
+    monkeypatch.setattr(atmle, "_optimality", spy)
     before = [i["num_threads"] for i in threadpoolctl.threadpool_info()]
     x, m, r = _problem(15, 100, 8, 1)
     atmle.select_working_model(x, m, r, 1, np.arange(100) % 3)
@@ -993,7 +1034,7 @@ def test_every_penalty_through_newton_keeps_the_selection(monkeypatch: pytest.Mo
     inner = np.arange(300) % 5
     reference = atmle.select_working_model(x, m, r, 1, inner)
     monkeypatch.setattr(atmle, "_FEATURE_SIGN_STEPS", 1)
-    monkeypatch.setattr(atmle, "_STALLED_STEPS", 10**9)
+    _homotopy_off(monkeypatch)
     through = atmle.select_working_model(x, m, r, 1, inner)
     assert through.penalty == reference.penalty
     np.testing.assert_array_equal(through.selected, reference.selected)
@@ -1056,6 +1097,9 @@ def test_the_last_resort_stays_within_the_lasso_share(monkeypatch: pytest.Monkey
 def test_solutions_accepted_outside_the_slack_are_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
     x, m, r = _problem(18, 200, 8, 1)
     inner = np.arange(200) % 4
+    # The nudge reaches every solution only on feature-sign search's route: the homotopy's
+    # candidates are accepted inside the slack without _lasso.
+    _homotopy_off(monkeypatch)
     clean = atmle.select_working_model(x, m, r, 1, inner)
     assert clean.inexact == 0 and clean.worst == 0.0
     original = atmle._lasso
@@ -1164,6 +1208,7 @@ def test_the_dense_step_uses_the_curvature_of_the_active_block(
 ) -> None:
     # Without the factor, each feature-sign step's line search reads d'G_AA d from the
     # active block itself (implementation review 2, m1).
+    _homotopy_off(monkeypatch)
     x, m, r = _problem(26, 400, 30, 1)
     problem = atmle._RLoss(x, m, r, 1)
     actives: list[np.ndarray] = []
@@ -1192,8 +1237,10 @@ def test_the_dense_step_uses_the_curvature_of_the_active_block(
         assert curvature == pytest.approx(exact, rel=1e-10, abs=1e-14)
 
 
-def test_the_kept_factor_leaves_the_path_unchanged() -> None:
-    # The factor kept across a path gives the path a fresh LU solve per step gives.
+def test_the_kept_factor_leaves_the_path_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The factor kept across a path gives the path a fresh LU solve per step gives, on
+    # feature-sign search's route.
+    _homotopy_off(monkeypatch)
     x, m, r = _problem(23, 400, 60, 1)
     problem = atmle._RLoss(x, m, r, 1)
     grid = problem.grid()
@@ -1212,3 +1259,845 @@ def test_the_kept_factor_leaves_the_path_unchanged() -> None:
     for left, right in zip(kept, fresh, strict=True):
         assert np.array_equal(left != 0.0, right != 0.0)
         assert _relative(left, right) < 1e-9
+
+
+# ------------------------------------------------------------- 15. the homotopy path
+#
+# The certifier repairs any defect of the homotopy, so these tests read its raw candidates,
+# its counters and, with trace=True, its state at every knot and at every grid penalty before
+# the fixed-support solve (X141 F2 plan section 8, tests 1 to 8).
+
+
+def _homotopy_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A knot cap of 0: every path is solved by feature-sign search from each previous
+    solution, with one active-set factor, as before the homotopy."""
+    monkeypatch.setattr(atmle, "_KNOTS_PER_COLUMN", 0)
+    monkeypatch.setattr(atmle, "_KNOTS_EXTRA", 0)
+
+
+def _grid(linear: np.ndarray, size: int, ratio: float) -> np.ndarray:
+    return float(np.max(np.abs(linear))) * np.exp(np.linspace(0.0, np.log(ratio), size))
+
+
+def _within_slack(gram: Any, linear: Any, grid: Any, points: list[Any]) -> bool:
+    return all(
+        atmle._optimality(gram, linear, float(lam), x) <= atmle._slack(linear, float(lam))
+        for lam, x in zip(grid, points, strict=True)
+    )
+
+
+def _correlated(seed: int, n: int = 40, q: int = 60, rho: float = 0.5) -> tuple[Any, Any]:
+    """Equicorrelated columns on fewer rows than columns: drops, columns entering with either
+    sign, re-entries, and drops followed by further knots within a segment."""
+    rng = np.random.default_rng(seed)
+    z = np.sqrt(1.0 - rho) * rng.normal(size=(n, q)) + np.sqrt(rho) * rng.normal(size=(n, 1))
+    beta = rng.normal(size=q) * (rng.random(q) < 0.3)
+    y = z @ beta + rng.normal(size=n)
+    return z.T @ z / n, z.T @ y / n
+
+
+def _trace_failures(gram: Any, linear: Any, trace: list[dict[str, Any]]) -> int:
+    """The traced states that break a knot invariant. The inactive set is the complement of
+    the active list, not the homotopy's own rows, and ``r = b - G c`` is recomputed from the
+    full Gram: the coefficients must be the fixed-support solve, every inactive ``|r|`` at
+    most the penalty, the signs those of the coefficients, and the internal ``r`` the
+    recomputed one."""
+    failures = 0
+    scale = float(np.max(np.abs(linear)))
+    for state in trace:
+        lam, active, signs, coef = state["lam"], state["active"], state["signs"], state["coef"]
+        inactive = np.setdiff1d(np.arange(linear.size), active)
+        x = np.zeros(linear.size)
+        x[active] = coef
+        r = linear - gram @ x
+        ok = bool(np.all(np.abs(r[inactive]) <= lam * (1.0 + 1e-10)))
+        ok &= bool(np.all(np.abs(state["r"][inactive] - r[inactive]) <= 1e-10 * scale))
+        if active.size:
+            exact = np.linalg.solve(gram[np.ix_(active, active)], linear[active] - lam * signs)
+            ok &= _relative(coef, exact) <= 1e-10
+            # A column that has just entered is still at zero.
+            ok &= bool(np.all((np.sign(coef) == signs) | (coef == 0.0)))
+        failures += not ok
+    return failures
+
+
+def _with_homotopy(monkeypatch: pytest.MonkeyPatch, kind: type) -> None:
+    monkeypatch.setattr(atmle, "_Homotopy", kind)
+
+
+@pytest.mark.parametrize(("n", "q"), [(2_000, 20), (4_000, 60), (800, 150)])
+def test_the_raw_candidates_are_optimal(n: int, q: int) -> None:
+    """Test 1: on well-conditioned problems every raw candidate meets the slack, with no bail
+    and no feature-sign step."""
+    gram, linear = _well_conditioned(q, n, q)
+    grid = _grid(linear, 100, 1e-4)
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert all(candidate is not None for candidate in run.candidates)
+    assert _within_slack(gram, linear, grid, run.candidates)
+    counts = run.counts
+    assert counts.raw_accepts == grid.size and counts.knots >= q // 2
+    assert counts.bails == counts.polish_steps == counts.restarts == 0
+    assert counts.polished_accepts == counts.fallback_solves == 0
+    # The candidates are the solutions feature-sign search reaches down the grid.
+    x = np.zeros(q)
+    for lam, candidate in zip(grid, run.candidates, strict=True):
+        x = atmle._lasso(gram, linear, float(lam), x)
+        assert _relative(candidate, x) < 1e-10
+
+
+class _NoLeaving(atmle._Homotopy):
+    def _leaving_times(self, w: Any) -> Any:
+        return np.full(self.a, np.inf)
+
+
+class _UnrotatedU(atmle._Homotopy):
+    def remove(self, p: int, lam: float) -> None:
+        a = self.a
+        saved = self.u[:a].copy()
+        super().remove(p, lam)
+        self.u[: a - 1] = saved[: a - 1]
+
+
+class _OneEnteringBranch(atmle._Homotopy):
+    def _entering_times(self, v: Any, lam: float) -> Any:
+        r = self.r[: self.nI]
+        below = 1.0 - v
+        with np.errstate(divide="ignore", invalid="ignore"):
+            upper = np.where(below > atmle._ENTERING_DENOMINATOR, (lam - r) / below, np.inf)
+        return np.maximum(upper, 0.0)
+
+
+class _DroppedWrongSign(atmle._Homotopy):
+    def remove(self, p: int, lam: float) -> None:
+        super().remove(p, lam)
+        self.r[self.nI - 1] *= -1.0
+
+
+class _NoSwap(atmle._Homotopy):
+    def _take_row(self, j: int) -> None:
+        self.nI -= 1
+        self.rowpos[j] = -1
+
+
+def _witnesses(trace: list[dict[str, Any]]) -> dict[str, int]:
+    """How often each mutation's term is exercised on an unmutated trace."""
+    drops = [i for i, state in enumerate(trace) if state["kind"] == "drop"]
+    adds = [state for state in trace if state["kind"] == "add"]
+    dropped: set[int] = set()
+    reentries = 0
+    before: set[int] = set()
+    for state in trace:
+        now = set(state["active"].tolist())
+        if state["kind"] == "drop":
+            dropped |= before - now
+        if state["kind"] == "add" and (now - before) & dropped:
+            reentries += 1
+        before = now
+    return {
+        "drops": len(drops),
+        "drop_then_knot": sum(i + 1 < len(trace) and trace[i + 1]["kind"] != "grid" for i in drops),
+        "negative_entries": sum(state["signs"][-1] < 0.0 for state in adds),
+        "reentries": reentries,
+        "entries": len(adds),
+    }
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize(
+    ("mutation", "witness", "needed"),
+    [
+        (_NoLeaving, "drops", 5),
+        (_UnrotatedU, "drop_then_knot", 1),
+        (_OneEnteringBranch, "negative_entries", 1),
+        (_DroppedWrongSign, "reentries", 1),
+        (_NoSwap, "entries", 3),
+    ],
+)
+def test_each_homotopy_term_is_load_bearing_on_the_knot_trace(
+    monkeypatch: pytest.MonkeyPatch, seed: int, mutation: type, witness: str, needed: int
+) -> None:
+    """Test 2: the unmutated trace keeps every knot invariant on a fixture where the mutated
+    term cannot vanish (its witness first); each mutation breaks some traced state, and the
+    accepted path still meets the slack, since the certifier does not rely on the
+    homotopy."""
+    gram, linear = _correlated(seed)
+    grid = _grid(linear, 30, 1e-3)
+    clean = atmle._homotopy_path(gram, linear, grid, trace=True)
+    assert clean.trace is not None
+    assert _witnesses(clean.trace)[witness] >= needed
+    assert _trace_failures(gram, linear, clean.trace) == 0
+    _with_homotopy(monkeypatch, mutation)
+    mutated = atmle._homotopy_path(gram, linear, grid, trace=True)
+    assert mutated.trace is not None
+    assert _trace_failures(gram, linear, mutated.trace) > 0
+    assert _within_slack(gram, linear, grid, mutated.solutions)
+
+
+def _degenerate(kind: str) -> tuple[Any, Any]:
+    rng = np.random.default_rng(7)
+    n = 60
+    if kind == "binary":
+        # Tied binary columns, with ten exact duplicates, on fewer rows than columns.
+        z = (rng.random((n, 200)) < 0.3).astype(float)
+        z[:, 190:] = z[:, :10]
+    else:
+        z = rng.normal(size=(n, 30))
+        if kind == "duplicates":
+            z[:, 1] = z[:, 0]
+            z[:, 5] = z[:, 4]
+        elif kind == "sum":
+            z[:, 2] = z[:, 0] + z[:, 1]
+        elif kind == "near duplicates":
+            z[:, 1] = z[:, 0] + 1e-8 * rng.normal(size=n)
+        elif kind == "wide":
+            z = rng.normal(size=(n, 90))
+    y = z[:, :3] @ np.array([1.0, 0.5, -0.5]) + rng.normal(size=n)
+    z = z - z.mean(axis=0)
+    keep = np.flatnonzero(z.std(axis=0) > 0.0)
+    z = z[:, keep] / z[:, keep].std(axis=0)
+    return z.T @ z / n, z.T @ (y - y.mean()) / n
+
+
+class _NoPivotRule(atmle._Homotopy):
+    PIVOT = 0.0
+
+
+class _NonFinite(atmle._Homotopy):
+    def direction(self) -> tuple[Any, Any]:
+        w, v = super().direction()
+        if self.a == 5:
+            v = np.full_like(v, np.nan)
+        return w, v
+
+
+@pytest.mark.parametrize("kind", ["duplicates", "sum", "binary", "wide", "near duplicates"])
+@pytest.mark.parametrize("variant", [None, _NoPivotRule, _NonFinite])
+def test_degenerate_designs_end_in_accepted_points(
+    monkeypatch: pytest.MonkeyPatch, kind: str, variant: type | None
+) -> None:
+    """Test 3: exact duplicates, a sum column, tied binary columns, more columns than rows
+    and near-duplicates 1e-8 apart. Every accepted point meets the slack, also when the
+    pivot rule is ignored or a direction turns non-finite (which must bail).
+
+    Near-duplicates are the exception, where at most one point may miss the slack. The two
+    columns' gradients differ by about 2e-11 at one penalty, and which member of the pair
+    the fallback's feature-sign search activates depends on rounding: numpy 2.5 on Python
+    3.13 picks the optimal one, numpy 2.4 on 3.11 the other, 16 times the slack from
+    optimal. Newton started there does not move the weight across the pair, a known stall
+    of the fallback on columns this close. That point is still well inside the tolerance at
+    which the estimator accepts a solution, :data:`atmle.KKT_TOLERANCE` of the scale, and is
+    counted as inexact."""
+    gram, linear = _degenerate(kind)
+    grid = _grid(linear, 100, 1e-2 if kind in ("binary", "wide") else 1e-4)
+    if variant is not None:
+        _with_homotopy(monkeypatch, variant)
+    run = atmle._homotopy_path(gram, linear, grid)
+    if kind == "near duplicates":
+        residuals = [
+            atmle._optimality(gram, linear, float(lam), x)
+            for lam, x in zip(grid, run.solutions, strict=True)
+        ]
+        assert max(residuals) <= atmle.KKT_TOLERANCE * float(np.max(np.abs(linear)))
+        slacks = [atmle._slack(linear, float(lam)) for lam in grid]
+        assert sum(r > s for r, s in zip(residuals, slacks, strict=True)) <= 1
+    else:
+        assert _within_slack(gram, linear, grid, run.solutions)
+    if variant is _NonFinite:
+        assert run.counts.bails >= 1
+    if kind == "near duplicates" and variant is None:
+        # The pair is 1e-8 apart, so the second column's pivot is below the rule once the
+        # first is active, or it never gets an entering time.
+        assert run.counts.bails >= 1 or not any(np.all(x[:2] != 0.0) for x in run.solutions)
+
+
+def _saturating(seed: int, n: int, q: int) -> tuple[Any, Any]:
+    """Continuous columns on fewer rows than columns: the active set saturates at the rank,
+    in general position."""
+    rng = np.random.default_rng(seed)
+    z = rng.normal(size=(n, q))
+    y = z[:, :10] @ rng.normal(size=10) + rng.normal(size=n)
+    return z.T @ z / n, z.T @ y / n
+
+
+def test_a_rank_deficient_path_saturates_without_newton(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test 4: q about 60 above the rank, as the stalled problem of part 1 (q 337, rank 307);
+    the whole path down to 1e-4 meets the slack with a bounded count of Newton calls."""
+    gram, linear = _saturating(4, 120, 180)
+    assert gram.shape[0] - np.linalg.matrix_rank(gram) == 60
+    calls: list[int] = []
+    original = atmle._newton
+
+    def counted(*args: Any) -> Any:
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(atmle, "_newton", counted)
+    grid = _grid(linear, 100, 1e-4)
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert _within_slack(gram, linear, grid, run.solutions)
+    assert max(np.count_nonzero(x) for x in run.solutions) == 120
+    assert calls == []
+    assert run.counts.raw_accepts == grid.size
+
+
+class _Perturbed(atmle._Homotopy):
+    """Moves the candidate at the tenth grid point off the solution."""
+
+    def refresh(self, lam: float) -> None:
+        super().refresh(lam)
+        self.grids = getattr(self, "grids", 0) + 1
+        if self.grids == 10:
+            self.c = self.c * (1.0 + 1e-6)
+
+
+def test_a_restart_returns_to_raw_optimal_candidates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test 5: a perturbed candidate is polished, the homotopy restarts from the certified
+    point, and the later candidates are raw-optimal again."""
+    gram, linear = _well_conditioned(5, 600, 60)
+    grid = _grid(linear, 40, 1e-4)
+    _with_homotopy(monkeypatch, _Perturbed)
+    run = atmle._homotopy_path(gram, linear, grid)
+    counts = run.counts
+    assert counts.polished_accepts == 1 and counts.restarts == 1
+    assert counts.raw_accepts == grid.size - 1 and counts.bails == 0
+    slack = atmle._slack(linear, float(grid[9]))
+    candidate = run.candidates[9]
+    assert candidate is not None
+    assert atmle._optimality(gram, linear, float(grid[9]), candidate) > slack
+    assert _within_slack(gram, linear, grid[10:], run.candidates[10:])
+    assert _within_slack(gram, linear, grid, run.solutions)
+
+
+def _check_factor(state: Any, gram: Any) -> None:
+    a, cap = state.a, state.cap
+    active = np.array(state.idx, dtype=np.int64)
+    lower = state.L[:a, :a]
+    block = gram[np.ix_(active, active)]
+    assert _relative(lower @ lower.T, block) < 1e-12
+    assert np.array_equal(np.triu(state.L[:a, :a], 1), np.zeros((a, a)))
+    np.testing.assert_array_equal(state.L[a:cap, :], np.eye(cap)[a:cap, :])
+    np.testing.assert_array_equal(state.L[:a, a:cap], np.zeros((a, cap - a)))
+    # u = L^{-1} s, padded with zeros; G[I, A] in its slots, rows compacted.
+    assert _relative(lower @ state.u[:a], state.s) < 1e-12
+    assert not np.any(state.u[a:cap])
+    rows = state.rowvar[: state.nI]
+    np.testing.assert_array_equal(np.sort(np.concatenate([rows, active])), np.arange(gram.shape[0]))
+    slotted = state.GI[: state.nI, state.slot]
+    np.testing.assert_array_equal(slotted, gram[np.ix_(rows, active)])
+    # The solves read the buffers in place: Fortran-contiguous views of the one allocation.
+    assert state.L.flags.f_contiguous and np.shares_memory(state.L, state._flat_l)
+    assert np.shares_memory(state.GI, state._flat_g)
+
+
+def test_the_factor_follows_entries_removals_and_rebuilds() -> None:
+    """Test 6: after 200 random entries and removals, and after a rebuild in place, ``L L'``
+    is ``G_AA`` to 1e-12, the padding is the identity, and ``u`` and ``G[I, A]`` follow."""
+    rng = np.random.default_rng(31)
+    q = 150
+    x = rng.normal(size=(400, q))
+    gram = x.T @ x / 400
+    linear = x.T @ rng.normal(size=400) / 400
+    counts = atmle._PathCounts()
+    state = atmle._Homotopy(gram, linear, counts)
+    assert state.rebuild(np.zeros(q))
+    for _ in range(200):
+        inactive = state.rowvar[: state.nI]
+        if state.a < 3 or (inactive.size and rng.random() < 0.75):
+            assert state.add(int(rng.choice(inactive)), float(rng.choice([-1.0, 1.0])))
+        else:
+            state.remove(int(rng.integers(state.a)), 0.1)
+        _check_factor(state, gram)
+    assert state.cap > atmle._HOMOTOPY_GROWTH  # the layout grew in place at least once
+    point = np.zeros(q)
+    point[rng.choice(q, 80, replace=False)] = rng.normal(size=80)
+    assert state.rebuild(point)
+    _check_factor(state, gram)
+    assert counts.allocations == 1 and counts.factorizations == 1
+
+
+def test_the_work_counters_guard_the_speed() -> None:
+    """Test 7: a q = 300, rank 250 problem. Knots below the cap, no bail, at most two
+    restarts, no grid point needing polish, one allocation of the buffers and no
+    factorization outside a restart."""
+    gram, linear = _saturating(8, 250, 300)
+    assert np.linalg.matrix_rank(gram) == 250
+    grid = _grid(linear, 100, 1e-4)
+    run = atmle._homotopy_path(gram, linear, grid)
+    counts = run.counts
+    assert counts.knots < atmle._KNOTS_PER_COLUMN * 300 + atmle._KNOTS_EXTRA
+    assert counts.bails == 0 and counts.restarts <= 2
+    assert counts.polished_accepts == counts.fallback_solves == 0
+    assert counts.raw_accepts == grid.size
+    assert counts.rebuild_failures == 0
+    assert counts.allocations == 1 + counts.restarts + counts.rebuild_failures
+    assert counts.factorizations == counts.restarts
+
+
+def test_the_knot_cap_hands_the_rest_of_the_path_to_feature_sign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gram, linear = _well_conditioned(9, 400, 40)
+    grid = _grid(linear, 30, 1e-4)
+    monkeypatch.setattr(atmle, "_KNOTS_PER_COLUMN", 0)
+    monkeypatch.setattr(atmle, "_KNOTS_EXTRA", 10)
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert run.counts.knots == 10 and run.counts.bails == 1 and run.counts.restarts == 0
+    assert run.counts.fallback_solves == grid.size - run.counts.raw_accepts
+    assert _within_slack(gram, linear, grid, run.solutions)
+
+
+def _f1_fold() -> tuple[Any, Any, Any]:
+    data = np.load(pathlib.Path(__file__).parent / "atmle_fixtures" / "x141_f1_fold.npz")
+    return data["gram"], data["linear"], data["grid"]
+
+
+def _starting_newton_from_the_search(
+    gram: Any, linear: Any, penalty: float, start: Any, steps: Any = None, factor: Any = None
+) -> Any:
+    """``_lasso`` before X141-F1: Newton starts from feature-sign search's result."""
+    c = atmle._feature_sign(gram, linear, penalty, start, steps, factor)
+    residual = atmle._optimality(gram, linear, penalty, c)
+    if residual <= atmle._slack(linear, penalty):
+        return c
+    fallback = atmle._newton(gram, linear, penalty, c)
+    return fallback if atmle._optimality(gram, linear, penalty, fallback) < residual else c
+
+
+def test_x141_f1_newton_starts_from_the_better_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test 7c: a binary-design inner fold (151 columns, rank 137) where feature-sign search
+    can diverge on a singular active block. With the homotopy off, every penalty is
+    certified with bounded coefficients. Whether the search diverges depends on rounding
+    (numpy 2.5 on Python 3.13 diverges at penalty 94, numpy 2.4 on Python 3.11 does not),
+    so the mutation control replays the recorded step: the search's start and its diverged
+    result at penalty 94 (``x141_f1_step.npz``, recorded with numpy 2.5). From that step
+    ``_lasso`` certifies a bounded point, and Newton started from the search's result, as
+    before the fix, does not."""
+    gram, linear, grid = _f1_fold()
+    assert np.linalg.matrix_rank(gram) == 137
+    _homotopy_off(monkeypatch)
+
+    def failures(run: Any) -> list[int]:
+        return [
+            index
+            for index, (lam, x) in enumerate(zip(grid, run.solutions, strict=True))
+            if atmle._optimality(gram, linear, float(lam), x) > atmle._slack(linear, float(lam))
+            or float(np.max(np.abs(x))) >= 1e3
+        ]
+
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert run.counts.knots == 0 and run.counts.fallback_solves >= 90
+    assert failures(run) == []
+    step = np.load(pathlib.Path(__file__).parent / "atmle_fixtures" / "x141_f1_step.npz")
+    penalty = float(grid[int(step["index"])])
+    monkeypatch.setattr(atmle, "_feature_sign", lambda *_args, **_kwargs: step["search"].copy())
+    fixed = atmle._lasso(gram, linear, penalty, step["start"].copy())
+    tolerance = atmle.KKT_TOLERANCE * float(np.max(np.abs(linear)))
+    assert atmle._optimality(gram, linear, penalty, fixed) <= tolerance
+    assert float(np.max(np.abs(fixed))) < 1e3
+    before = _starting_newton_from_the_search(gram, linear, penalty, step["start"].copy())
+    assert atmle._optimality(gram, linear, penalty, before) > atmle._slack(linear, penalty)
+    assert float(np.max(np.abs(before))) >= 1e3
+
+
+def test_the_x141_f1_fold_is_certified_with_the_homotopy_on() -> None:
+    """With the homotopy on, the X141-F1 fold bails on its dependent columns and rebuilds
+    after each fallback. Every rebuild allocates, so the allocations are one plus the
+    restarts and the failed rebuilds, and every point is certified with bounded
+    coefficients. Whether a rebuild there fails the pivot rule depends on rounding, so the
+    failed rebuilds are tested on exact duplicates below."""
+    gram, linear, grid = _f1_fold()
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert _within_slack(gram, linear, grid, run.solutions)
+    assert max(float(np.max(np.abs(x))) for x in run.solutions) < 1e3
+    counts = run.counts
+    assert counts.bails > 0
+    assert counts.allocations == 1 + counts.restarts + counts.rebuild_failures
+
+
+def test_failed_rebuilds_are_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rebuild on both members of an exact duplicate pair fails the pivot rule (the second
+    pivot is zero), on every machine. Each fallback returns its solution with the weight of
+    column 0 split equally with its duplicate, column 1, which is still optimal; the
+    homotopy bails on a non-finite direction at its fifth active column. Every rebuild then
+    fails and allocates again, every point is certified, and the allocations are one plus
+    the restarts and the failed rebuilds."""
+    gram, linear = _degenerate("duplicates")
+    grid = _grid(linear, 40, 1e-3)
+    _with_homotopy(monkeypatch, _NonFinite)
+    solve = atmle._lasso
+
+    def split(gram: Any, linear: Any, penalty: float, start: Any, *args: Any) -> Any:
+        x = solve(gram, linear, penalty, start, *args).copy()
+        x[0] = x[1] = (x[0] + x[1]) / 2.0
+        return x
+
+    monkeypatch.setattr(atmle, "_lasso", split)
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert _within_slack(gram, linear, grid, run.solutions)
+    counts = run.counts
+    assert counts.bails >= 1 and counts.rebuild_failures >= 1
+    assert counts.allocations == 1 + counts.restarts + counts.rebuild_failures
+
+
+def non_unique_paths() -> tuple[Any, Any, Any, list[tuple[float, Any, Any]]]:
+    """Exact dependence among the columns (a duplicate and a sum): the homotopy's path, and
+    feature-sign search down the grid from its first point with column 0 or its duplicate,
+    column 12, active, the weight moved to the copy the homotopy never enters (its ``v`` is
+    1).
+    Returns the Gram, the linear term, the grid and the ``(penalty, homotopy, search)``
+    points of the two paths from there on. ``test_atmle_equivalence_hook`` reads the same
+    points for the C1 hook's flag."""
+    rng = np.random.default_rng(12)
+    n = 200
+    z = rng.normal(size=(n, 12))
+    z = np.column_stack([z, z[:, 0], z[:, 1] + z[:, 2]])
+    y = z[:, :4] @ np.array([1.0, -0.8, 0.6, 0.4]) + rng.normal(size=n)
+    gram, linear = z.T @ z / n, z.T @ y / n
+    grid = _grid(linear, 50, 1e-3)
+    run = atmle._homotopy_path(gram, linear, grid)
+    # Columns 0 and 12 are exact duplicates, so which one the homotopy enters is decided by
+    # rounding; the search starts with the weight on the other one.
+    first = next(i for i, point in enumerate(run.solutions) if point[0] != 0.0 or point[12] != 0.0)
+    x = run.solutions[first].copy()
+    entered, other = (0, 12) if x[0] != 0.0 else (12, 0)
+    x[other], x[entered] = x[entered], 0.0
+    points = []
+    for lam, mine in zip(grid[first:], run.solutions[first:], strict=True):
+        x = atmle._lasso(gram, linear, float(lam), x)
+        points.append((float(lam), mine, x))
+    return gram, linear, grid, points
+
+
+def test_non_unique_solutions_are_optimal() -> None:
+    """Test 7b: with exact dependence among the columns the solution need not be unique.
+    The homotopy's and feature-sign search's accepted points both meet the slack; where
+    their coefficients differ, the fit and the l1 norm agree (Tibshirani 2013, Lemma 1). The
+    C1 hook's flag on the same points is tested in ``test_atmle_equivalence_hook``."""
+    gram, linear, grid, points = non_unique_paths()
+    run = atmle._homotopy_path(gram, linear, grid)
+    assert _within_slack(gram, linear, grid, run.solutions)
+    differing = 0
+    for lam, mine, x in points:
+        assert mine[0] == 0.0 or mine[12] == 0.0
+        assert atmle._optimality(gram, linear, lam, x) <= atmle._slack(linear, lam)
+        if _relative(mine, x) > 1e-6:
+            differing += 1
+            gap = mine - x
+            # The square root of a rounded quadratic form: its floor is about the root of
+            # the machine epsilon times the gap.
+            assert float(np.sqrt(max(gap @ gram @ gap, 0.0))) <= 1e-7 * np.linalg.norm(x)
+            assert np.sum(np.abs(mine)) == pytest.approx(np.sum(np.abs(x)), rel=1e-10)
+    assert differing > 0
+
+
+# ---------------------------------------- 16. the acceptance gates on the homotopy's route
+#
+# The homotopy's raw accepts never call _lasso, so the tests of section 13 that nudge or stub
+# _lasso reach these gates only with the homotopy off. These reach them on the default route
+# (X141 F2 implementation review 1, M1).
+
+
+class _Scaled(atmle._Homotopy):
+    """Every candidate's coefficients scaled by ``1 + SCALE`` after the fixed-support solve."""
+
+    SCALE = 0.0
+
+    def refresh(self, lam: float) -> None:
+        super().refresh(lam)
+        self.c = self.c * (1.0 + self.SCALE)
+
+
+class _FarOff(_Scaled):
+    SCALE = 1e-4
+
+
+class _InsideTolerance(_Scaled):
+    SCALE = 1e-10
+
+
+def _stubbed_polish(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``_lasso`` returns its start, so a candidate that misses the slack is accepted as it is."""
+    monkeypatch.setattr(atmle, "_lasso", lambda gram, linear, penalty, start, *rest: start.copy())
+
+
+def test_a_homotopy_candidate_outside_the_tolerance_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every polished candidate is checked against the tolerance: candidates 1e-4 off the
+    solution that the polish leaves as they are refuse the path."""
+    x, m, r = _problem(14, 120, 12, 1)
+    problem = atmle._RLoss(x, m, r, 1)
+    grid = problem.grid()
+    problem.path(grid)  # control: the unpatched path is accepted
+    monkeypatch.setattr(atmle, "_Homotopy", _FarOff)
+    _stubbed_polish(monkeypatch)
+    with pytest.raises(CapabilityError, match="Karush-Kuhn-Tucker"):
+        atmle._RLoss(x, m, r, 1).path(grid)
+
+
+def test_homotopy_candidates_inside_the_tolerance_are_counted_inexact(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Candidates 1e-10 off the solution miss the slack but meet the tolerance: kept by the
+    stubbed polish, each is accepted and counted inexact."""
+    x, m, r = _problem(18, 200, 8, 1)
+    inner = np.arange(200) % 4
+    clean = atmle.select_working_model(x, m, r, 1, inner)
+    assert clean.inexact == 0 and clean.worst == 0.0
+    monkeypatch.setattr(atmle, "_Homotopy", _InsideTolerance)
+    _stubbed_polish(monkeypatch)
+    problem = atmle._RLoss(x, m, r, 1)
+    problem.path(problem.grid())
+    assert problem.counts.polished_accepts > 0 and problem.counts.knots > 0
+    assert problem.inexact > 0
+    assert 0.0 < problem.worst <= 1.0
+    noisy = atmle.select_working_model(x, m, r, 1, inner)
+    assert noisy.inexact > 0
+
+
+class _Nudged(atmle._Homotopy):
+    """Moves the candidate at the tenth grid point by ``SCALE``."""
+
+    SCALE = 1e-6
+
+    def refresh(self, lam: float) -> None:
+        super().refresh(lam)
+        self.grids = getattr(self, "grids", 0) + 1
+        if self.grids == 10:
+            self.c = self.c * (1.0 + self.SCALE)
+
+
+class _SlightlyNudged(_Nudged):
+    SCALE = 1e-10
+
+
+def test_a_candidate_a_few_slacks_off_is_polished(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The raw gate is the slack itself: a candidate between 1 and 1e3 slacks off the
+    conditions goes to _lasso and the homotopy restarts."""
+    gram, linear = _well_conditioned(5, 600, 60)
+    grid = _grid(linear, 40, 1e-4)
+    _with_homotopy(monkeypatch, _SlightlyNudged)
+    run = atmle._homotopy_path(gram, linear, grid)
+    candidate = run.candidates[9]
+    assert candidate is not None
+    ratio = atmle._optimality(gram, linear, float(grid[9]), candidate) / atmle._slack(
+        linear, float(grid[9])
+    )
+    assert 1.0 < ratio < 1e3
+    assert run.counts.polished_accepts == 1 and run.counts.restarts == 1
+    assert _within_slack(gram, linear, grid, run.solutions)
+
+
+# ------------------------------------------- 17. witnesses of the homotopy's rounding rules
+#
+# Each rule acts only at a rounding tie or after a restart, so the path tests rarely reach
+# it; each test builds the state where it acts (X141 F2 implementation review 1, m1, m2).
+
+
+def _certified_state(gram: Any, linear: Any, grid: Any, index: int) -> Any:
+    """A homotopy rebuilt from the certified point at ``grid[index]``."""
+    point = atmle._homotopy_path(gram, linear, grid[: index + 1]).solutions[-1]
+    state = atmle._Homotopy(gram, linear, atmle._PathCounts())
+    assert state.rebuild(point)
+    state.lam = float(grid[index])
+    return state
+
+
+class _EnteringNow(atmle._Homotopy):
+    """No negative-time clamp: a time below zero is no time (the plan's first wording)."""
+
+    def _entering_times(self, v: Any, lam: float) -> Any:
+        times = np.full(self.nI, np.inf)
+        r = self.r[: self.nI]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            for denominator, numerator in ((1.0 - v, lam - r), (1.0 + v, lam + r)):
+                time = np.where(
+                    denominator > atmle._ENTERING_DENOMINATOR, numerator / denominator, -1
+                )
+                times = np.minimum(times, np.where(time < 0.0, np.inf, time))
+        return times
+
+
+@pytest.mark.parametrize("clamped", [True, False])
+def test_a_column_past_the_penalty_enters_at_once(
+    monkeypatch: pytest.MonkeyPatch, clamped: bool
+) -> None:
+    """A restart from a polished point, which meets only the slack, can leave an inactive
+    column past the penalty; its entering time is negative and clamped to 0, so it enters at
+    once and the next candidate meets the slack. Without the clamp the column never enters
+    and the candidate misses by orders of magnitude (the control)."""
+    gram, linear = _well_conditioned(5, 600, 60)
+    grid = _grid(linear, 40, 1e-4)
+    point = atmle._homotopy_path(gram, linear, grid[:10]).solutions[-1]
+    lam = float(grid[9])
+    r = linear - gram @ point
+    inactive = np.flatnonzero(point == 0.0)
+    j = int(inactive[np.argmax(np.abs(r[inactive]))])
+    shifted = linear.copy()
+    shifted[j] += np.sign(r[j]) * (lam - abs(r[j]) + 1e3 * atmle._slack(linear, lam))
+    assert abs((shifted - gram @ point)[j]) > lam
+    state = (atmle._Homotopy if clamped else _EnteringNow)(gram, shifted, atmle._PathCounts())
+    assert state.rebuild(point)
+    state.lam = lam
+    target = float(grid[10])
+    assert state.run(target, 10**6, None) == "reached"
+    state.refresh(target)
+    residual = atmle._optimality(gram, shifted, target, state.point())
+    assert (residual <= atmle._slack(shifted, target)) is clamped
+    assert (j in state.idx) is clamped
+
+
+def _against_its_sign() -> tuple[Any, Any, Any, int]:
+    """A certified state and an inactive column ``j`` with ``|v_j| > 1``: entered with the
+    sign of ``v_j``, its own direction ``w_j = (s_j - v_j) / pivot`` runs against that sign."""
+    gram, linear = _correlated(0)
+    grid = _grid(linear, 30, 1e-3)
+    state = _certified_state(gram, linear, grid, 10)
+    _, v = state.direction()
+    rho = int(np.argmax(np.abs(v)))
+    assert abs(v[rho]) > 1.5
+    return state, grid, float(np.sign(v[rho])), int(state.rowvar[rho])
+
+
+def test_an_entering_column_against_its_direction_bails() -> None:
+    """The entering-sign check: a column that entered with ``sign(w_j) != s_j`` ends the
+    segment with a bail."""
+    state, grid, sign, j = _against_its_sign()
+    assert state.add(j, sign)
+    w, _ = state.direction()
+    assert np.sign(w[-1]) == -sign
+    assert state.run(float(grid[11]), 10**6, None) == "bail"
+
+
+class _RoundedReentry(atmle._Homotopy):
+    """Rounding that gives a dropped column entering time 0 again at the same penalty."""
+
+    column = -1
+    at = np.nan
+
+    def _entering_times(self, v: Any, lam: float) -> Any:
+        times = super()._entering_times(v, lam)
+        if lam == self.at and self.rowpos[self.column] >= 0:
+            times[self.rowpos[self.column]] = 0.0
+        return times
+
+
+def test_a_zero_column_against_its_sign_leaves_and_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An older active column at zero whose direction runs against its sign leaves at time 0
+    (the leaving test reads the sign, not the coefficient), and rounding that offers it time 0
+    again at the same penalty is refused by the same-penalty bar. Without the bar it re-enters
+    against its direction and the segment bails; without the leave it stays active and
+    the first knot is not its drop."""
+    state, grid, sign, j = _against_its_sign()
+    lam = state.lam
+    rounded = _RoundedReentry(state.gram, state.linear, atmle._PathCounts())
+    assert rounded.rebuild(state.point())
+    rounded.lam, rounded.column, rounded.at = lam, j, lam
+    assert rounded.add(j, sign)
+    rounded.entered = -1  # an older column: the entering-sign check no longer applies
+    trace: list[dict[str, Any]] = []
+    assert rounded.run(float(grid[11]), 10**6, trace) == "reached"
+    first = trace[0]
+    assert first["kind"] == "drop" and first["lam"] == lam and j not in first["active"]
+    assert not any(state["lam"] == lam and j in state["active"] for state in trace)
+
+
+def test_a_dependent_entering_column_fails_the_pivot_rule() -> None:
+    """A column 1e-7 off an active one has a squared pivot far below 1e-12 of its diagonal,
+    so ``add`` refuses it; with the rule at 0 it is factored (the control)."""
+    rng = np.random.default_rng(3)
+    z = rng.normal(size=(200, 4))
+    z = np.column_stack([z, z[:, 0] + 1e-7 * rng.normal(size=200)])
+    gram, linear = z.T @ z / 200, z.T @ rng.normal(size=200) / 200
+    point = np.array([0.5, -0.2, 0.0, 0.0, 0.0])
+    for kind, accepted in ((atmle._Homotopy, False), (_NoPivotRule, True)):
+        state = kind(gram, linear, atmle._PathCounts())
+        assert state.rebuild(point)
+        assert state.add(4, 1.0) is accepted
+
+
+def test_a_knot_on_a_grid_penalty_is_taken_first() -> None:
+    """With ``G = I`` the entering time of a column is ``lam - |b_j|`` exactly, the same
+    number as the distance to a grid penalty of ``|b_j|``: the tie is exact, and the support
+    at that penalty is the one after the knot."""
+    linear = np.array([1.0, -0.75, 0.5, -0.3, 0.2])
+    gram = np.eye(linear.size)
+    grid = np.array([1.0, 0.75, 0.6, 0.5, 0.1])
+    run = atmle._homotopy_path(gram, linear, grid, trace=True)
+    assert run.trace is not None
+    states = [state for state in run.trace if state["kind"] == "grid"]
+    assert [sorted(state["active"].tolist()) for state in states] == [
+        [],
+        [0, 1],
+        [0, 1],
+        [0, 1, 2],
+        [0, 1, 2, 3, 4],
+    ]
+    assert _within_slack(gram, linear, grid, run.solutions)
+
+
+class _PastZeroAtTiedDrop(atmle._Homotopy):
+    """Rounding's tie, forced: when a column of one block drops while its copy in the other
+    block (``HALF`` columns on) is active, the copy is left just past zero with its sign
+    flipped, as rounding can leave it."""
+
+    HALF = 30
+
+    def remove(self, p: int, lam: float) -> None:
+        dropped = self.idx[p]
+        super().remove(p, lam)
+        copy = dropped + self.HALF if dropped < self.HALF else dropped - self.HALF
+        if copy in self.idx:
+            k = self.idx.index(copy)
+            self.c[k] = -self.s[k] * 1e-15 * float(np.max(np.abs(self.c)))
+
+
+@pytest.mark.parametrize(
+    ("seed", "variant"),
+    [(11, None), (12, None), (14, None), (37, None), (11, _PastZeroAtTiedDrop)],
+)
+def test_a_coefficient_past_zero_at_a_tied_drop_still_leaves(
+    monkeypatch: pytest.MonkeyPatch, seed: int, variant: type | None
+) -> None:
+    """Two identical blocks drop their copies of a column at the same knot; rounding can
+    leave the second copy just past zero with its sign flipped. The leaving test reads the
+    sign ``s``, so it leaves at once and no candidate needs a polish; keyed on the sign of
+    ``c`` it grew with the wrong sign until a candidate missed the slack. Whether rounding
+    leaves a copy past zero depends on the machine, so the variant forces it at every tied
+    drop and must see at least one."""
+    import scipy.linalg
+
+    gram, linear = _correlated(seed, n=40, q=30)
+    gram, linear = scipy.linalg.block_diag(gram, gram), np.concatenate([linear, linear])
+    grid = _grid(linear, 60, 1e-3)
+    if variant is not None:
+        _with_homotopy(monkeypatch, variant)
+    run = atmle._homotopy_path(gram, linear, grid, trace=True)
+    assert run.trace is not None
+    assert run.counts.polished_accepts == 0 and run.counts.bails == 0
+    assert _within_slack(gram, linear, grid, run.solutions)
+    # A copy left past zero by the tied drop is gone at the next knot, at the same penalty.
+    flipped = 0
+    for state, after in zip(run.trace, run.trace[1:], strict=False):
+        wrong = state["active"][(np.sign(state["coef"]) != state["signs"]) & (state["coef"] != 0)]
+        flipped += wrong.size
+        assert not set(wrong.tolist()) & set(after["active"].tolist())
+        assert not wrong.size or (after["kind"] == "drop" and after["lam"] == state["lam"])
+    if variant is not None:
+        assert flipped > 0
+
+
+def test_tied_columns_meet_the_tolerance_on_the_original_scale() -> None:
+    """An exact duplicate with an intercept partialled out, through ``_RLoss.path``: every
+    solution meets the tolerance of ``kkt`` on the original scale."""
+    rng = np.random.default_rng(6)
+    n = 80
+    z = rng.normal(size=(n, 12))
+    z[:, 1] = z[:, 0]
+    y = z[:, 0] + rng.normal(size=n)
+    problem = atmle._RLoss(np.column_stack([np.ones(n), z]), np.ones(n), y, 1)
+    grid = problem.grid()
+    for lam, coef in zip(grid, problem.path(grid), strict=True):
+        assert problem.kkt(coef, float(lam)) <= problem.tolerance()

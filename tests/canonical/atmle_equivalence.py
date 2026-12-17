@@ -40,11 +40,21 @@ The declared rule (``rows/X141/plan.md`` section 5, C1):
 A study control that replaces ``select_working_model`` itself (the K2 and K4 mutations of
 ``_atmle_laws``) leaves only its dictionary calls compared. A mismatching selection call saves
 its inputs under ``DIR/mismatch/`` for a one-call replay.
+
+Each selection call also records the work of its penalty paths (``counts``: the homotopy's
+knots, bails, restarts and failed rebuilds, the grid points accepted raw, polished or solved by
+the fallback, feature-sign steps, allocations and factorizations, and the Newton and refinement
+calls), and ``non_unique``, the accepted points where the lasso solution may be non-unique: the
+Gram block of the equicorrelation set ``E`` (the active columns, and every column with
+``|r_j| >= lambda - max(1e-9 lambda, tolerance)``) has rank below ``|E|`` (Tibshirani 2013,
+Lemma 2), by pivoted Cholesky at ``1e-12`` of its largest diagonal entry (X141 F2 plan
+section 7, step 5). The summary adds both over the calls.
 """
 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 import os
@@ -70,13 +80,31 @@ STUDIES = {
     "trial": "tests/canonical/adaptive_tmle_trial/regenerate.py",
     "selective": "tests/canonical/adaptive_tmle_selective/regenerate.py",
 }
-#: The solver paths whose use each selection call counts: the LARS starts, and the
-#: semismooth Newton fallback with its support refinement.
-COUNTED = ("_lars_starts", "_newton", "_refine")
+#: The solver functions whose calls each selection call counts: the semismooth Newton fallback
+#: and its support refinement.
+COUNTED = ("_newton", "_refine")
+#: The path counters (``atmle._PathCounts``) each selection call adds over its paths.
+PATH_COUNTERS = (
+    "knots",
+    "bails",
+    "restarts",
+    "raw_accepts",
+    "polished_accepts",
+    "fallback_solves",
+    "polish_steps",
+    "allocations",
+    "factorizations",
+    "rebuild_failures",
+)
+#: Every counter of a selection call: the paths', the functions' and the non-unique points.
+COUNTERS = (*PATH_COUNTERS, *COUNTED, "non_unique")
+#: The equicorrelation threshold and the rank tolerance of the non-unique flag.
+EQUICORRELATION = 1e-9
+RANK_TOLERANCE = 1e-12
 
 #: The replicate the current process is fitting, and its comparisons so far.
 _CURRENT: dict[str, Any] = {"key": None, "calls": []}
-_COUNTS: dict[str, int] = dict.fromkeys(COUNTED, 0)
+_COUNTS: dict[str, int] = dict.fromkeys(COUNTERS, 0)
 _SHIPPED: dict[str, Any] = {}
 #: The mismatching calls whose inputs one process saves: enough to diagnose, bounded on disk.
 DUMPS = 20
@@ -250,6 +278,55 @@ def _save_inputs(arrays: dict[str, Any]) -> str | None:
     return str(path)
 
 
+def non_unique(
+    gram: Any, linear: Any, penalty: float, solution: Any, tolerance: float = 0.0
+) -> bool:
+    """Whether the lasso solution at ``solution`` may be non-unique.
+
+    The solution is unique when the columns of the equicorrelation set ``E`` are linearly
+    independent (Tibshirani 2013, Lemma 2), so the flag is ``rank(G_EE) < |E|``, with the rank
+    from pivoted Cholesky stopped at a pivot of :data:`RANK_TOLERANCE` times the largest
+    diagonal entry. ``E`` holds the active columns and every column whose ``|r_j|`` is within
+    ``max(EQUICORRELATION * penalty, tolerance)`` of the penalty: an accepted point meets the
+    optimality conditions only to the path's ``tolerance``, so ``|r_j|`` of an active column
+    can sit that far from the penalty. The active block alone is always full rank under the
+    homotopy's pivot rule, so it would say nothing.
+    """
+    import scipy.linalg
+
+    gram = np.asarray(gram, dtype=float)
+    point = np.asarray(solution, dtype=float)
+    correlation = np.asarray(linear, dtype=float) - gram @ point
+    margin = max(EQUICORRELATION * penalty, tolerance)
+    equal = np.flatnonzero((point != 0.0) | (np.abs(correlation) >= penalty - margin))
+    if not equal.size:
+        return False
+    block = gram[np.ix_(equal, equal)]
+    tolerance = RANK_TOLERANCE * float(np.max(np.diag(block)))
+    _, _, rank, _ = scipy.linalg.lapack.dpstrf(block, tol=tolerance, lower=1)
+    return int(rank) < equal.size
+
+
+def _path_counting(path: Callable[..., Any]) -> Callable[..., Any]:
+    """``_RLoss.path``, adding each path's counts and non-unique points to ``_COUNTS``."""
+
+    def counted(problem: Any, grid: Any) -> Any:
+        before = dataclasses.asdict(problem.counts)
+        out = path(problem, grid)
+        after = dataclasses.asdict(problem.counts)
+        for name in PATH_COUNTERS:
+            _COUNTS[name] += after[name] - before[name]
+        for penalty, coef in zip(np.asarray(grid, dtype=float), out, strict=True):
+            if penalty > 0.0 and problem.usable.size:
+                standardized = np.asarray(coef)[problem.usable] * problem.scale
+                _COUNTS["non_unique"] += non_unique(
+                    problem.gram, problem.linear, float(penalty), standardized, problem.tolerance()
+                )
+        return out
+
+    return counted
+
+
 def _counting(name: str, function: Callable[..., Any]) -> Callable[..., Any]:
     def counted(*args: Any, **kwargs: Any) -> Any:
         _COUNTS[name] += 1
@@ -259,7 +336,8 @@ def _counting(name: str, function: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def install() -> None:
-    """Wrap the two functions and the counted solver paths in this process; idempotent."""
+    """Wrap the two functions, the path and the counted solver functions in this process;
+    idempotent."""
     if _SHIPPED:
         return
     import cleverly.estimators.atmle as atmle
@@ -276,6 +354,7 @@ def install() -> None:
         or dict(
             select_working_model=atmle.select_working_model,
             WorkingDictionary=atmle.WorkingDictionary,
+            path=atmle._RLoss.path,
             **{name: getattr(atmle, name) for name in COUNTED},
         )
     )
@@ -288,15 +367,14 @@ def install() -> None:
         response: Any,
         n_unpenalized: int,
         inner: Any,
-        *rest: Any,
     ) -> Any:
         before = dict(_COUNTS)
         candidate: Any
         try:
-            candidate = shipped_select(basis, multiplier, response, n_unpenalized, inner, *rest)
+            candidate = shipped_select(basis, multiplier, response, n_unpenalized, inner)
         except Exception as error:
             candidate = error
-        counts = {name: _COUNTS[name] - before[name] for name in COUNTED}
+        counts = {name: _COUNTS[name] - before[name] for name in COUNTERS}
         started = time.perf_counter()
         matrix = np.asarray(basis)
         reference: Any
@@ -312,6 +390,7 @@ def install() -> None:
             entry = _reference_refused("selection", reference)
         else:
             entry = compare_selections(candidate, reference)
+        entry["non_unique"] = counts.pop("non_unique")
         entry["counts"] = counts
         if not entry["match"]:
             entry["inputs"] = _save_inputs(
@@ -321,7 +400,6 @@ def install() -> None:
                     "response": response,
                     "n_unpenalized": n_unpenalized,
                     "inner": inner,
-                    "rest": np.asarray(rest),
                 }
             )
         _record(entry, started)
@@ -367,8 +445,9 @@ def install() -> None:
             return candidate
 
     select.x141_shipped = dict(_SHIPPED)  # type: ignore[attr-defined]
-    atmle.select_working_model = select  # type: ignore[assignment]
+    atmle.select_working_model = select
     atmle.WorkingDictionary = Dictionary  # type: ignore[assignment,misc]
+    atmle._RLoss.path = _path_counting(_SHIPPED["path"])  # type: ignore[method-assign]
     for name in COUNTED:
         setattr(atmle, name, _counting(name, _SHIPPED[name]))
 
@@ -380,7 +459,7 @@ def uninstall() -> None:
     import cleverly.estimators.atmle as atmle
 
     for name, value in _SHIPPED.items():
-        setattr(atmle, name, value)
+        setattr(atmle._RLoss if name == "path" else atmle, name, value)
     _SHIPPED.clear()
 
 
@@ -817,8 +896,11 @@ def summarize(
         "smallest_risk_gap": min(gaps, default=None),
         "inexact_solutions": sum(c.get("inexact", 0) for c in selections),
         "solver_paths": {
-            name: sum(c.get("counts", {}).get(name, 0) for c in calls) for name in COUNTED
+            name: sum(c.get("counts", {}).get(name, 0) for c in calls)
+            for name in (*PATH_COUNTERS, *COUNTED)
         },
+        "non_unique_calls": sum(bool(c.get("non_unique", 0)) for c in calls),
+        "non_unique_points": sum(c.get("non_unique", 0) for c in calls),
         "reference_seconds": sum(call.get("seconds", 0.0) for call in calls),
         "mismatches": [
             {

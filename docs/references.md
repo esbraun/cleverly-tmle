@@ -1273,8 +1273,10 @@ sizes only the cluster sum is the delta-method variance of the row mean
   DOI 10.1214/009053604000000067. Read first-hand in arXiv:math/0406456v2; the discussion was not
   read. Section 3.1 gives the lasso modification, and Theorem 1 says it yields all lasso solutions
   under the "one at a time" condition. Section 2 also assumes linearly independent covariates. The
-  [adaptive TMLE](technical-reference/adaptive-tmle.md#the-dictionary) selection uses the path
-  only to start feature-sign search, which then meets the optimality conditions itself.
+  [adaptive TMLE](technical-reference/adaptive-tmle.md#the-dictionary) selection follows the path
+  by this step on the Gram matrix and only proposes points with it: each is accepted on the
+  optimality conditions, and feature-sign search or the Newton method solves where it is not,
+  or where dependent or tied columns stop the step.
 - Tibshirani (2013), [*The lasso problem and uniqueness*](https://arxiv.org/abs/1206.0313),
   *Electronic Journal of Statistics* 7:1456-1490, DOI 10.1214/13-EJS815. Read first-hand in
   arXiv:1206.0313v2, whose numbering may differ in print. Lemma 1: every lasso solution has the same
