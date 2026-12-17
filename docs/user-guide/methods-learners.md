@@ -692,7 +692,9 @@ external data fit also tests one over each predicted chance the estimator divide
 of that chance, in the same family as the slopes
 ([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)). On the
 continuous-time fits that includes the running product over the censoring steps. These tests are
-checked on small exact examples; their study is pending.
+checked on small exact examples; their study is pending. The calibration check does not read the
+event, censoring or visit hazards of a continuous-time or longitudinal fit: `censored_pit(result)`
+and `local_calibration(result)` in `cleverly.survival.diagnostics` read those.
 
 A simulation study measured these checks at three settings only
 ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
