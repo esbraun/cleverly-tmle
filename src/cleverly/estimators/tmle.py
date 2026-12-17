@@ -7884,7 +7884,8 @@ class TMLE:
             regimes = self._regimes(data, estimates, seed=seed)
         working_model = estimates.msm
         if working_model is not None and working_model.continuous and estimates.density is not None:
-            # The rule was built before any learner from the bins the density reads.
+            # The rule is a pure function of the declaration and the bins the density reads:
+            # the precheck drew it before any learner, and the deferred build drew it again.
             check_density_breaks(working_model, np.asarray(getattr(estimates.density, "edges", ())))
         return replace(
             estimates,

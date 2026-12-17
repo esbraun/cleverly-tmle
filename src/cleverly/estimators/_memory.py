@@ -28,7 +28,8 @@ fold fits running at once on ``j`` workers (1 in sample) and ``vec = 8 n c`` the
 - ``mechanism = max(k M, reading + 2 kept_density + kept_ratio) + (R - 1) kept + shared +
   workers + vec`` on a continuous dose (X142 part 3), and 0 otherwise: ``M`` is the largest
   fold fit of the treatment mechanism over every draw, the binned density's hazard table with
-  its record vectors and gathers (:func:`cleverly.learners.density.density_fit_memory`) or one
+  its record vectors, gathers and output bin probabilities
+  (:func:`cleverly.learners.density.density_fit_memory`) or one
   branch's stacked classifier design with its vectors and step arrays
   (:func:`cleverly.learners.density_ratio.classifier_fit_memory`); ``reading`` is the density's
   knot reading after its fold loop; ``kept = kept_density + kept_ratio`` is what one of the

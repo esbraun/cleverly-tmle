@@ -154,8 +154,9 @@ each fold's, read the by-row arrays of those rows, one at a time.
 The fit builds the held arrays
 after the treatment mechanism, so they never sit beside the density's hazard table; every
 refusal of the working model (a weight, a design value, a rank, a link, the dose range) still
-runs before any learner, on `MSMSet.precheck`, which evaluates one node at a time and keeps
-nothing.
+runs before any learner, on `MSMSet.precheck`, which evaluates the observed dose and every coarse
+node one at a time and keeps nothing. A design or weight that fails only at a node of the doubled
+rule is refused after the treatment mechanism.
 
 The result keeps the held arrays, so a saved result grows with `K` too. The
 point fit's [memory guard](point-treatment-tmle.md#memory) adds this footprint

@@ -79,6 +79,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol, cast, overload
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
@@ -1848,7 +1849,8 @@ def _concurrent_folds(folds: Folds, n_jobs: int) -> int:
     """How many fold fits hold a long table at once: one, or the parallel workers."""
     if folds.is_single:
         return 1
-    return max(1, min(resolve_n_jobs(n_jobs), folds.n_folds))
+    # joblib's count: -1 is every core, as the point guard reads it.
+    return max(1, min(int(effective_n_jobs(resolve_n_jobs(n_jobs))), folds.n_folds))
 
 
 @dataclass(frozen=True)

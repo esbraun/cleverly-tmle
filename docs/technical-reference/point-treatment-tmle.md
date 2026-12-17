@@ -3595,8 +3595,9 @@ nuisance and band phases, a bootstrap replicate holds $D + \max(8 k r w + K, \ma
 + K_r))$ and a jackknife or replicate refit $D + \max(8 r w + K, \max(M, \rho + 2K_d + K_r))$,
 each beside the outer $R K$. The mechanism phase holds no array of the current draw's MSM: the
 fit builds the MSM's by-row arrays after the treatment mechanism, once every refusal of the
-working model has run on the declaration (`MSMSet.precheck`, which reads one node at a time and
-fits nothing). So
+working model has run on the declaration (`MSMSet.precheck`, which reads the observed dose and
+every coarse node one at a time and fits nothing; a failure only at a node of the doubled rule is
+raised after the mechanism). So
 the margin multiplies all of it, and the $R - 1$ earlier draws' MSM arrays are added to it
 unmargined. A learner's copies of the table or stack are not counted: a Super Learner's inner folds
 gather their training rows, and can add about one table more.

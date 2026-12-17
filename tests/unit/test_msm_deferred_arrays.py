@@ -241,10 +241,17 @@ def test_a_refused_declaration_and_a_missing_range_come_before_any_learner() -> 
     assert _Spy.fits == []
 
 
-def test_the_deferred_fit_matches_an_eager_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("layout", ["modifier", "weight function"])
+def test_the_deferred_fit_matches_an_eager_evaluation(
+    monkeypatch: pytest.MonkeyPatch, layout: str
+) -> None:
     """Building the arrays later changes no arithmetic: the same fit with the working model
     evaluated before the nuisances (the old order) reports the same numbers."""
-    model = MSM.linear(doses=(-1.0, 1.0), modifiers=("W1",))
+    model = (
+        MSM.linear(doses=(-1.0, 1.0), modifiers=("W1",))
+        if layout == "modifier"
+        else MSM.linear(doses=(-1.0, 1.0), weights=_Weight(), weights_kind="known")
+    )
     deferred = _fit(_estimator(model), _frame()).single()
 
     def eager(self: TMLE, data: Any) -> Any:
@@ -257,6 +264,20 @@ def test_the_deferred_fit_matches_an_eager_evaluation(monkeypatch: pytest.Monkey
         assert estimate.psi == other.psi
         assert estimate.variance == other.variance
         np.testing.assert_array_equal(estimate.influence_curve, other.influence_curve)
+
+
+def test_every_core_counts_the_workers_it_starts() -> None:
+    """``n_jobs=-1`` runs a worker per core, so the node pass counts them as an explicit count
+    of that many would: before, a negative count added no worker term."""
+    from joblib import effective_n_jobs
+
+    from cleverly.estimators.dose_response import node_memory
+
+    cores = int(effective_n_jobs(-1))
+    shape = {"n": 200_000, "n_nodes": 40, "rule_nodes": 20, "width": 50, "cells": 1, "n_folds": 5}
+    assert node_memory(**shape, n_jobs=-1) == node_memory(**shape, n_jobs=cores)
+    if cores > 1:
+        assert node_memory(**shape, n_jobs=-1) > node_memory(**shape, n_jobs=1)
 
 
 def test_the_curve_density_phase_carries_the_margin_and_the_learner_sentence() -> None:

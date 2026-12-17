@@ -1363,11 +1363,6 @@ class MSMSet:
         gram = np.zeros((p, p))
         for node, mass in zip(rule.nodes, rule.mass, strict=True):
             design = _arm_design(msm, float(node), frame, data.n)
-            if design.shape[-1] != p:
-                raise DataError(
-                    f"the design has {design.shape[-1]} column(s) but {p} term "
-                    f"name(s) {list(msm.terms)}"
-                )
             weights = _arm_weights(msm, float(node), frame, data.n)
             _check_values(design, weights)
             gram = gram + np.einsum("ip,iq,i->pq", design, design, weights * mass, optimize=True)
@@ -1702,10 +1697,11 @@ class MSMSet:
 def check_density_breaks(msm: MSMSet, edges: FloatArray) -> None:
     """Check that every density edge inside the dose range is a break of the rule.
 
-    The rule is built before any learner from the bin edges the density will read
-    (:func:`msm_rule`), so that :math:`1/g` is smooth on each piece.  A density whose
-    edges differ would put a kink inside a piece, and the rule would no longer converge at
-    its order; this is an internal invariant, not a user error.
+    The rule is drawn from the declaration and the bin edges the density will read
+    (:func:`msm_rule`), first by :meth:`MSMSet.precheck` before any learner, so that :math:`1/g`
+    is smooth on each piece. A density whose edges differ would put a kink inside a piece, and
+    the rule would no longer converge at its order; this is an internal invariant, not a user
+    error.
 
     Parameters
     ----------

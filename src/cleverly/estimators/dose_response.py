@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal, get_args
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads
@@ -298,7 +299,8 @@ def node_memory(
     ``K n 8``, held throughout; above them, the larger of the outcome stage (one stacked
     prediction chunk of at most 64 MiB and 200,000 rows and its predictions, the fold's
     held-out covariates the chunks are filled from, and each fold's training copy of the
-    design; with parallel jobs, a fold's predictions in each worker and in transfer) and
+    design; with parallel jobs on a cross-fitted fit, a fold's predictions in each worker and
+    in transfer) and
     the targeting stage (one row tile's working set, the cells' per-row arrays, and the
     band's multiplier buffer).  The held density, its knots and the learners' own
     training memory are outside it.  Measured peaks came to 0.80 to 0.87 of the
@@ -317,7 +319,8 @@ def node_memory(
     cells : int
         Pairs times strata.
     n_jobs : int
-        Parallel jobs of the nuisance fits.
+        Parallel jobs of the nuisance fits; ``-1`` (every core) and other negative values
+        are resolved by :func:`joblib.effective_n_jobs`.
     n_folds : int
         Cross-fitting folds (one in sample).
 
@@ -336,9 +339,11 @@ def node_memory(
     # The chunk, the learner's predictions and their clipped copy.
     chunk = 8 * chunk_rows * (width + 2)
     outcome = chunk + 8 * fold_rows * width + 2 * n * 8 * (width + 1)
-    if n_jobs > 1 and n_folds > 1:
+    # joblib's count: -1 is every core, as the point guard reads it.
+    jobs = max(1, int(effective_n_jobs(n_jobs)))
+    if jobs > 1 and n_folds > 1:
         # In sample one fit runs in the calling process: no worker holds a copy.
-        outcome += min(n_jobs, n_folds) * (2 * n_nodes * fold_rows * 8 + outcome)
+        outcome += min(jobs, n_folds) * (2 * n_nodes * fold_rows * 8 + outcome)
     height = max(
         _TILE_ROWS, TILE_BYTES // (rule_nodes * 8 * _TILE_ARRAYS) // _TILE_ROWS * _TILE_ROWS
     )
