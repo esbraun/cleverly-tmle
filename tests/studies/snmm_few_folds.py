@@ -184,11 +184,12 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, binom, norm, t
+from scipy.stats import binom, norm, t
 
 from cleverly.exceptions import DataError, MethodConfigurationError
 from cleverly.learners.crossfit import make_folds
 from cleverly.longitudinal import StructuralNestedMean, structural
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import snmm_cell_floor as floor
 from tests.studies.evidence.inference import clopper_pearson
 
@@ -888,7 +889,7 @@ def failure_bound_pass(failures: int, draws: int, future: Sequence[int]) -> floa
     future = [int(d) for d in future if int(d) > 0]
     if draws <= 0 or not future:
         return 1.0
-    rates = beta.ppf((np.arange(200) + 0.5) / 200, failures + 0.5, draws - failures + 0.5)
+    rates = beta_quantile((np.arange(200) + 0.5) / 200, failures + 0.5, draws - failures + 0.5)
     joint = np.ones_like(rates)
     for d in future:
         joint *= binom.cdf(math.floor(floor.FAILURE_BOUND * d + 1e-9), d, rates)
