@@ -4,15 +4,18 @@ Every number here is fixed before the declared run.  The test checks:
 
 (a) the record, the fits and the cells: every declared cell is a published cell, the five-fold
     arm and the witnesses included, and the property streams are distinct;
-(b) the pairing: every fit set draws the base study's sample of its paired fit set, row for row,
-    and the primary does not;
+(b) the pairing: every paired fit set draws the base study's sample of its paired fit set, row
+    for row; the ``L`` ladder and the primary draw their own;
 (c) the witnesses: on a fit, ``nospread`` reads ``median(s_r^2)``, ``indep`` that over ``S``, and
     ``draw0`` the first split; the shipped variance carries a spread term, and ``indep`` sits at
-    most ``1 / sqrt(11)`` of the shipped SE, so its cells must fail the band;
+    most ``1 / sqrt(11)`` of the shipped SE, so its cells must fail the band; the split check
+    refuses a dropped split and a duplicate one;
 (d) the support key each setup records under ``CLEVERLY_SUPPORT_RECORD``, ``units`` as a range;
-(e) the sizing rule: its legs equal the shared function, it reaches 8,000 or less on the plan's
-    scratch pilot shifts, and a deliberate shift moves it; when ``pilot/sizing.json`` is
-    committed, it is the rule's output on the committed pilot and the counts the properties read;
+(e) the sizing rule: its legs equal the shared function, the arm-pooled family reaches 8,000 or
+    less on the plan's scratch pilot shifts, pooling raises the count over the 2 x 11 arm alone,
+    and a deliberate shift moves it; the ladder family's declared chance at 1,500 replicates;
+    when ``pilot/sizing.json`` is committed, it is the rule's output on the committed pilot and
+    the counts the properties read;
 (f) the budget in CPU-hours, with its machine named;
 (g) a smoke of every fit set at two replicates through the shared summary.
 """
@@ -22,6 +25,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -55,13 +59,19 @@ def test_the_declared_numbers() -> None:
     assert (study.OUTER_FOLDS, study.REPEATS, study.FIVE_FOLDS) == (2, 11, 5)
     assert study.REPEATS % 2 == 1
     assert study.SETUPS == ("S2", "H", "P", "M", "L")
-    assert study.LADDER_SETUPS == ("S2", "H")
+    assert study.LADDER_SETUPS == ("S2", "H", "L")
+    assert study.PAIRED_LADDER_SETUPS == ("S2", "H")
     assert tuple(study.LADDER) == (500, 2_000, 8_000)
+    assert study.UNITS_FLOOR == 500
     assert len(study.CALIBRATION_LABELS) == 29
-    assert len(study.LADDER_LABELS) == 15
-    assert properties.LADDER_REPLICATES == 1_000
+    assert len(study.LADDER_LABELS) == 19
+    assert properties.LADDER_REPLICATES == 1_500
     assert properties.PLANNED_REPLICATES == 8_000
-    assert record.property_artifacts == ("paired-readings.csv", "split-redraws.csv")
+    assert record.property_artifacts == (
+        "paired-readings.csv",
+        "split-redraws.csv",
+        "split-spread.csv",
+    )
     assert study.EXPECTED_RED == ()
     assert properties.PROPERTY_RULES and properties.PROPERTY_WITNESS is not None
 
@@ -92,7 +102,7 @@ def test_the_declared_cells_are_the_published_cells() -> None:
         for cell in cells
     }
     assert declared == published
-    assert len(published) == 29 * 2 * 3 + 15 * 3 + 29 * 3 + 15 * 3 * 3
+    assert len(published) == 29 * 2 * 3 + 19 * 3 + 29 * 3 + 19 * 3 * 3
     for cell in properties.declared_cells():
         assert cell.estimand in cell.dgp.truth()
     named = {name for names in properties.FIT_SET_CELLS.values() for name in names}
@@ -121,6 +131,19 @@ def test_every_fit_set_draws_its_base_sample() -> None:
                 properties.draw(name, replicate),
                 base_properties.draw(properties.PAIRED_FIT_SETS[name], replicate),
             )
+
+
+def test_the_covariate_feature_ladder_draws_its_own_samples() -> None:
+    """``L`` has no base ladder: its rungs draw this study's own stream, apart from the base
+    calibration sample of ``L`` and from each other."""
+    unpaired = {name for name in properties.FIT_SETS if name not in properties.PAIRED_FIT_SETS}
+    assert unpaired == {f"ladder_l_n_{size}" for size in study.LADDER}
+    seeds = {properties.sample_seed(name, 0) for name in unpaired}
+    assert len(seeds) == 3
+    assert properties.sample_seed("ladder_l_n_2000", 0) != base_properties.sample_seed(
+        "calibration_l", 0
+    )
+    assert not properties.draw("ladder_l_n_2000", 0).equals(properties.draw("calibration_l", 0))
 
 
 def test_the_primary_draws_its_own_samples() -> None:
@@ -174,6 +197,25 @@ def test_a_dropped_split_is_refused(repeated_fit: Any) -> None:
         study.require_splits(repeated_fit, [], folds=2, repeats=10)
     with pytest.raises(study.SplitMismatch):
         study.require_splits(repeated_fit, [], folds=5, repeats=11)
+
+
+def _with_split(result: Any, index: int, folds: Any) -> Any:
+    """``result`` with split ``index`` replaced by one whose outer folds are ``folds``."""
+    repeats = list(result.repeats)
+    repeats[index] = SimpleNamespace(folds=folds)
+    return SimpleNamespace(inference_status=result.inference_status, repeats=repeats)
+
+
+def test_a_duplicate_split_is_refused(repeated_fit: Any) -> None:
+    """Witness: two splits that hold out the same rows are one split, whatever their labels."""
+    first = repeated_fit.repeats[0].folds
+    study.require_splits(_with_split(repeated_fit, 1, repeated_fit.repeats[1].folds), [],
+                         folds=2, repeats=11)  # fmt: skip
+    with pytest.raises(study.SplitMismatch, match="10 distinct splits of 11"):
+        study.require_splits(_with_split(repeated_fit, 1, first), [], folds=2, repeats=11)
+    swapped = SimpleNamespace(assignment=1 - np.asarray(first.assignment), n_folds=2)
+    with pytest.raises(study.SplitMismatch, match="10 distinct splits of 11"):
+        study.require_splits(_with_split(repeated_fit, 1, swapped), [], folds=2, repeats=11)
 
 
 # -------------------------------------------------------------------------- (d) support key
@@ -238,25 +280,40 @@ SCRATCH_NOISE = 0.08
 SCRATCH_BIAS_SE = 0.02
 
 
-def _scratch_shifts(extra: float = 0.0) -> pd.DataFrame:
+#: The five-fold arm's scratch shift: none, at the 2 x 11 arm's bootstrap SE (the plan's
+#: section 0 reads k5 within 0.005 of k10).
+SCRATCH_K5 = (0.0, 0.003)
+
+
+def _scratch_shifts(extra: float = 0.0, k5_extra: float = 0.0) -> pd.DataFrame:
     rows = []
     for label, (setup, estimand) in study.TARGETS.items():
-        shift, error = SCRATCH_SHIFT[setup]
-        rows.append(
-            {
-                "pilot": "n2000",
-                "label": label,
-                "setup": setup,
-                "estimand": estimand,
-                "arm": "r11",
-                "noise": SCRATCH_NOISE,
-                "ratio_shift": shift + extra,
-                "ratio_shift_se": error,
-                "bias_shift": 0.0,
-                "bias_shift_se": SCRATCH_BIAS_SE,
-            }
-        )
+        for arm, (shift, error), more in (
+            ("r11", SCRATCH_SHIFT[setup], extra),
+            ("k5", SCRATCH_K5, k5_extra),
+        ):
+            rows.append(
+                {
+                    "pilot": "n2000",
+                    "label": label,
+                    "setup": setup,
+                    "estimand": estimand,
+                    "arm": arm,
+                    "noise": SCRATCH_NOISE,
+                    "ratio_shift": shift + more,
+                    "ratio_shift_se": error,
+                    "bias_shift": 0.0,
+                    "bias_shift_se": SCRATCH_BIAS_SE,
+                }
+            )
     return pd.DataFrame(rows)
+
+
+def _pooled(shifts: pd.DataFrame) -> list[run.SizedCell]:
+    committed = run.committed_cells()
+    return [
+        cell for arm in run.SIZED_ARMS.values() for cell in run.sized_cells(shifts, arm, committed)
+    ]
 
 
 def test_the_cell_legs_agree_with_the_shared_function() -> None:
@@ -273,7 +330,8 @@ def test_the_rule_reaches_the_costed_count_on_the_scratch_shifts() -> None:
     committed = run.committed_cells()
     assert list(committed.index) == list(study.CALIBRATION_LABELS)
     assert (committed["replicates"] >= 7_994).all()
-    cells = run.sized_cells(_scratch_shifts(), "r11", committed)
+    cells = _pooled(_scratch_shifts())
+    assert len(cells) == 58
     assert max(cell.ratio for cell in cells) < 1.03
     replicates = run.sized_replicates(cells)
     assert replicates is not None
@@ -282,14 +340,25 @@ def test_the_rule_reaches_the_costed_count_on_the_scratch_shifts() -> None:
     assert run.family_pass(cells, replicates - run.GRAIN) < run.FAMILY_FLOOR
 
 
+def test_pooling_the_arms_raises_the_count() -> None:
+    """Witness: the 2 x 11 arm alone reaches the floor at a smaller R than the 58-cell pool, so
+    a per-arm rule would leave the pooled family below 0.95 (design review 1, finding 1)."""
+    shifts = _scratch_shifts()
+    alone = run.sized_replicates(run.sized_cells(shifts, "r11", run.committed_cells()))
+    pooled = run.sized_replicates(_pooled(shifts))
+    assert alone is not None and pooled is not None and pooled > alone
+    assert run.family_pass(_pooled(shifts), alone) < run.FAMILY_FLOOR
+
+
 def test_a_deliberate_shift_moves_the_rule() -> None:
-    """Witness: a shift of 0.03 more pushes the ratios toward the band's edge, so the rule asks
-    for more replicates, and 0.06 more trips the ratio screen that sends the pilot to review."""
-    committed = run.committed_cells()
-    plain = run.sized_replicates(run.sized_cells(_scratch_shifts(), "r11", committed))
-    moved = run.sized_replicates(run.sized_cells(_scratch_shifts(0.03), "r11", committed))
-    assert moved is None or (plain is not None and moved > plain)
-    far = run.sized_cells(_scratch_shifts(0.06), "r11", committed)
+    """Witness: a shift of 0.03 more on either arm pushes its ratios toward the band's edge, so
+    the pooled rule asks for more replicates, and 0.06 more trips the ratio screen that sends
+    the pilot to review."""
+    plain = run.sized_replicates(_pooled(_scratch_shifts()))
+    for moved_shifts in (_scratch_shifts(0.03), _scratch_shifts(k5_extra=0.03)):
+        moved = run.sized_replicates(_pooled(moved_shifts))
+        assert moved is None or (plain is not None and moved > plain)
+    far = run.sized_cells(_scratch_shifts(0.06), "r11", run.committed_cells())
     reasons = run.review_reasons(pd.DataFrame(columns=["pilot", "arm"]), {"repeated": far})
     assert reasons
 
@@ -299,12 +368,36 @@ def test_the_ladder_rung_screen_reads_the_base_rule() -> None:
     assert run.ladder_pass(properties.LADDER_REPLICATES, 0.92) < run.LADDER_PASS_FLOOR
 
 
+#: The scratch coverage of every 500 rung: the lowest committed ten-fold coverage of the ladder
+#: labels, so the declared chance is read on the low side.
+SCRATCH_SMALL_COVERAGE = 0.943
+
+
+def test_the_ladder_family_chance_is_declared() -> None:
+    """The 57 rungs pass together with chance at least 0.95 at 1,500 replicates on the scratch
+    coverages, against about 0.7 at the base study's 1,000 (design review 1, finding 2)."""
+    cells = run.sized_cells(_scratch_shifts(), "r11", run.committed_cells())
+    small = pd.DataFrame(
+        {"pilot": "n500", "arm": "r11", "label": list(study.LADDER_LABELS),
+         "coverage": SCRATCH_SMALL_COVERAGE}
+    )  # fmt: skip
+    coverages = run.ladder_coverages(small, cells)
+    assert len(coverages) == 57 and not any(np.isnan(list(coverages.values())))
+    declared = run.ladder_family_pass(coverages, properties.LADDER_REPLICATES)
+    print(f"\nladder family pass {declared:.4f} at {properties.LADDER_REPLICATES}")
+    assert declared >= 0.95
+    assert run.ladder_family_pass(coverages, 1_000) < declared - 0.1
+
+
 def test_the_pilots_are_declared() -> None:
     assert run.PILOTS["n2000"] == run.Pilot(study.SETUPS, 2_000, 800, ("r11", "k10", "k5"))
-    assert run.PILOTS["n500"] == run.Pilot(("S2", "H"), 500, 1_000, ("r11", "k10"))
+    assert run.PILOTS["n500"] == run.Pilot(("S2", "H", "L"), 500, 1_000, ("r11", "k10"))
+    assert run.PILOTS["n8000"] == run.Pilot(("S2", "H"), 8_000, 200, ("r11",))
     assert run.ARMS == {"r11": (2, 11), "k10": (10, 1), "k5": (5, 1)}
     chunks = run.pilot_chunks()
-    assert len(chunks) == len({run.chunk_name(chunk) for chunk in chunks}) == 5 * 32 + 2 * 40
+    assert (
+        len(chunks) == len({run.chunk_name(chunk) for chunk in chunks}) == 5 * 32 + 3 * 40 + 2 * 8
+    )
 
 
 def test_the_committed_sizing() -> None:
@@ -324,6 +417,8 @@ def test_the_committed_sizing() -> None:
     assert result["rule"] == sizing["rule"]
     assert result["replicates"] == sizing["replicates"]
     assert result["review"] == sizing["review"]
+    assert result["ladder_pass"] == sizing["ladder_pass"]
+    assert result["replicates"]["repeated"] == result["replicates"]["five_fold"]
     if sizing["rule"] == "sized":
         assert properties.SIZED
         assert sizing["replicates"]["repeated"] == properties.CALIBRATION_REPLICATES
@@ -339,12 +434,16 @@ SECONDS_PER_FIT: dict[tuple[str, int], dict[str, float]] = {
     ("r11", 2_000): {"S2": 0.288, "H": 0.445, "P": 0.388, "M": 0.340, "L": 0.328},
     ("k10", 2_000): {"S2": 0.141, "H": 0.193, "P": 0.169, "M": 0.166, "L": 0.141},
     ("k5", 2_000): {"S2": 0.094, "H": 0.113, "P": 0.098, "M": 0.094, "L": 0.091},
-    ("r11", 500): {"S2": 0.161, "H": 0.218},
-    ("k10", 500): {"S2": 0.082, "H": 0.106},
-    ("r11", 8_000): {"S2": 0.644, "H": 0.939},
+    ("r11", 500): {"S2": 0.161, "H": 0.218, "L": 0.218},
+    ("k10", 500): {"S2": 0.082, "H": 0.106, "L": 0.078},
+    ("r11", 8_000): {"S2": 0.644, "H": 0.939, "L": 0.789},
 }
+#: How the ``L`` figures at 500 and 8,000 were set: the plan's ``L`` time at n = 2,000 scaled by
+#: the ratio of ``L`` fits at that size to n = 2,000, timed on one core of a Claude Cloud
+#: container on 2026-12-17 (r11 0.160 / 0.241 and 0.580 / 0.241; k10 0.066 / 0.120).
+L_SCALING = "measured ratio to n = 2,000"
 #: The estimator CPU-hours of the whole study at the costed 8,000, in those units.
-BUDGET_CPU_HOURS = 7.45
+BUDGET_CPU_HOURS = 8.55
 #: The allowance for drawing, writing and support records (plan section 2.7).
 OVERHEAD = 1.3
 
@@ -358,7 +457,11 @@ def cpu_hours(replicates: int | None = None, five_fold: int | None = None) -> di
         "pilot n2000": run.PILOTS["n2000"].draws
         * sum(fit[(arm, 2_000)][s] for arm in run.PILOTS["n2000"].arms for s in study.SETUPS),
         "pilot n500": run.PILOTS["n500"].draws
-        * sum(fit[(arm, 500)][s] for arm in run.PILOTS["n500"].arms for s in study.LADDER_SETUPS),
+        * sum(
+            fit[(arm, 500)][s] for arm in run.PILOTS["n500"].arms for s in run.PILOTS["n500"].setups
+        ),
+        "pilot n8000": run.PILOTS["n8000"].draws
+        * sum(fit[("r11", 8_000)][s] for s in run.PILOTS["n8000"].setups),
         "primary": study.PRIMARY_REPLICATES * sum(fit[("r11", 2_000)].values()),
         "calibration": repeated * sum(fit[("r11", 2_000)].values()),
         "five_fold": single * sum(fit[("k5", 2_000)].values()),
@@ -372,8 +475,10 @@ def test_the_budget_is_declared() -> None:
     parts = cpu_hours(8_000, 8_000)
     total = sum(parts.values())
     print(f"\nbudget {total:.2f} estimator CPU-hours, {total * OVERHEAD:.1f} with overhead")
+    for name, value in parts.items():
+        print(f"  {name}: {value:.3f}")
     assert total == pytest.approx(BUDGET_CPU_HOURS, rel=0.02)
-    assert total * OVERHEAD < 10.0
+    assert total * OVERHEAD < 12.0
 
 
 # ------------------------------------------------------------------------------- (g) smoke
@@ -396,6 +501,17 @@ def test_a_smoke_fits_every_fit_set_and_reads_every_cell() -> None:
     assert (witness.loc[witness["role"] == "diagnostic", "passed"]).all()
     redraws = properties.split_redraws(fitted)
     assert set(redraws["fit_set"]) == set(properties.FIT_SETS)
+    spread = properties.split_spread(fitted)
+    repeated_cells = {
+        cell
+        for cell in study.PROPERTY_CELLS["interval_calibration"]
+        if cell.endswith("__correctly_specified") and study.FIVE_FOLD_SUFFIX + "__" not in cell
+    } | set(study.PROPERTY_CELLS["root_n_and_efficiency"])
+    assert set(spread["cell"]) == repeated_cells
+    assert (spread["fits"] == 2).all()
+    assert (spread["mean_shipped_to_nospread_se"] >= 1.0 - 1e-12).all()
+    # The spread term is present at study scale: the shipped SE exceeds nospread somewhere.
+    assert (spread["shipped_exceeds_nospread_share"] > 0).any()
     # The paired reading joins on replicate against the base rows of the paired cell.
     # The repeated rows stand in for the base rows here, so each cell pairs with itself.
     base_rows = rows.loc[
@@ -404,6 +520,10 @@ def test_a_smoke_fits_every_fit_set_and_reads_every_cell() -> None:
     paired = properties.paired_readings(rows, base_rows=base_rows)
     calibration = paired.loc[paired["cell"].str.endswith("__correctly_specified")]
     assert (calibration["paired_replicates"] == 2).all()
+    # A cell with no base partner publishes no paired row.
+    only_calibration = base_rows.loc[base_rows["property"] == "interval_calibration"]
+    paired = properties.paired_readings(rows, base_rows=only_calibration)
+    assert set(paired["property"]) == {"interval_calibration"}
 
 
 def test_the_primary_fit_is_the_declared_repeated_fit() -> None:

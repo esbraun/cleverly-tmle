@@ -36,8 +36,12 @@ property families):
   rule of :mod:`tests.studies.structural_nested_mean_repeated_run` sets from the committed
   10-fold ratios plus a paired pilot shift, with the two derived controls of each label; and the
   same cells for a single five-fold split (the ``_k5`` labels, decision E5).
-* *root_n_and_efficiency* and *root_n_rate*: every label of ``S2`` and ``H`` at n = 500, 2,000
-  and 8,000, 1,000 replicates per rung, read under the shared ladder rule.
+* *root_n_and_efficiency* and *root_n_rate*: every label of ``S2``, ``H`` and ``L`` at n = 500,
+  2,000 and 8,000, 1,500 replicates per rung, read under the shared ladder rule.  ``L`` is the
+  only setup whose key reads ``covariate_features``, so its ladder is what puts a measured cell
+  under the ``units >= 500`` floor of ``G42.repeated_covariate_feature``.  That floor rests on the
+  recommended answer to E3 of ``plan-decision-records.md`` (the repeated rows cover n from 500
+  up, the base rows' convention); a different E3 answer moves the floor, not the cells.
 * *split_variance_witness*: three readings of every repeated calibration and ladder fit, from
   the per-split estimates the fit keeps in ``result.repeats`` (no further fit).  ``indep`` is
   the median point with variance ``median(s_r^2) / S`` (a collapsed split variance): a
@@ -47,22 +51,45 @@ property families):
   almost vanishes, so both are expected to calibrate, and the page says that the cells do not
   separate eleven splits from one.
 
-**Seeds.**  The primary takes this study's own roots.  Every property fit set draws the base
-study's sample of the same name (``calibration_<setup>``, ``ladder_<setup>_n_<n>``): the draws
-are paired with the committed ten-fold replicates on purpose, so each cell publishes a paired
-reading against them (a descriptive artifact; it gates nothing).  The five-fold arm draws the
-calibration samples too.  ``tests/unit/test_study_seed_roots.py`` lists the pairing.
+**Seeds.**  The primary takes this study's own roots.  Every calibration and ``S2`` / ``H``
+ladder fit set draws the base study's sample of the same name (``calibration_<setup>``,
+``ladder_<setup>_n_<n>``): the draws are paired with the committed ten-fold replicates on
+purpose, so each cell with a base partner publishes a paired reading against them (a
+descriptive artifact; it gates nothing).  The five-fold arm draws the calibration samples too.
+The base study has no ``L`` ladder, so ``ladder_l_n_<n>`` draws this study's own
+``property_sample`` stream.  ``tests/unit/test_study_seed_roots.py`` lists the pairing.
 
 **Declared before the run.**  The rules are the base study's: the calibration rule (99% SE-ratio
 interval inside (0.93, 1.07), 99% coverage interval inside (0.92, 0.98)) and
 ``bias_equivalent`` at 0.25 SD on every positive calibration cell; the shared ladder rule
 (coverage lower end at least 0.90, the sanity SE band, bias).  The ``indep`` witness must fail
-in every label at every size; a run where one passes is a red row.  The design expects no red
-row (:data:`EXPECTED_RED` is empty).  A replicate whose fit raises a recordable error is
-recorded and never redrawn; the declared failure bound is :data:`FAILURE_BOUND` per cell.  No
-budget, margin, law, learner or seed moves after a verdict is seen.  If the sizing rule asks for
-review (:func:`tests.studies.structural_nested_mean_repeated_run.size`), the run stops for a
-design decision; it never proceeds by raising R past the rule.
+in every label at every size: its row reads ``passed=True`` when its SE-ratio interval lies
+wholly below the band, and a row that reads ``passed=False`` is red.  A replicate whose fit
+raises a recordable error is recorded and never redrawn; the declared failure bound is
+:data:`FAILURE_BOUND` per cell.  No budget, margin, law, learner or seed moves after a verdict is
+seen.  If the sizing rule asks for review
+(:func:`tests.studies.structural_nested_mean_repeated_run.size`), the run stops for a design
+decision; it never proceeds by raising R past the rule.
+
+**Red-cell reading** (declared before any run).  The study publishes under ``reporting``.  No
+row is declared red: :data:`EXPECTED_RED` is empty.  A red row is a defect suspect, diagnosed
+first.  A red calibration row is a finite-sample red only when the 99% interval of its SE ratio
+contains 1, the upper end of its coverage interval is at or above 0.95 and the diagnosis finds no
+defect; it then goes to ``reporting`` with an owner, declared before any repeat run.  A red
+ladder rung (its exact 99% coverage lower end below 0.90) is read the same way, with the rung's
+coverage interval in place of the calibration band.  No conservative reading is declared: it
+needs a pilot diagnosis that places a departure on the conservative side, and the predicted
+ratios of the scratch shifts sit at most 1.021, well inside the band.  A defect is fixed and the
+study re-runs under a fresh declaration.
+
+**Designed chance of a red row.**  The size stage records each part in ``sizing.json``:
+``family_pass["pooled"]``, the chance that all 58 calibration cells (both arms) pass at the sized
+R, at least 0.95 by the rule; ``ladder_pass``, the chance that all 57 ladder rungs clear the
+coverage floor at 1,500 replicates (the ``n500`` pilot coverage for the 500 rung, the predicted
+2 x 11 calibration coverage for the 2,000 and 8,000 rungs); and ``designed_red_chance``, one
+minus their product.  The rate rows and the witnesses add almost nothing: a rate row's slope has
+an SE near 0.02 at 1,500 replicates per rung against a margin of 0.125, and an ``indep`` cell sits
+at most ``1 / sqrt(11)`` of the shipped SE by construction.
 """
 
 from __future__ import annotations
@@ -73,6 +100,7 @@ from typing import Any
 
 import pandas as pd
 
+from cleverly.longitudinal.structural import _partition
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_structural_nested_mean as base
 from tests.studies import structural_nested_mean_laws as laws
@@ -95,7 +123,7 @@ BASE_FOLDS = base.DEFAULT_FOLDS
 PRIMARY_N = 2_000
 CALIBRATION_N = PRIMARY_N
 PRIMARY_REPLICATES = 1_600
-#: The ladder of every ``S2`` and ``H`` label: the base study's sizes.
+#: The ladder of every ``S2``, ``H`` and ``L`` label: the base study's sizes.
 LADDER = base.LADDER
 FAILURE_BOUND = 0.01
 
@@ -103,8 +131,10 @@ IMPLEMENTATION = "cleverly-structural-nested-mean-repeated"
 
 #: The setups, in the base study's order.
 SETUPS: tuple[str, ...] = ("S2", "H", "P", "M", "L")
-#: The setups with a ladder over every label.
-LADDER_SETUPS: tuple[str, ...] = ("S2", "H")
+#: The setups with a ladder over every label; ``L`` carries the covariate-feature key.
+LADDER_SETUPS: tuple[str, ...] = ("S2", "H", "L")
+#: The ladder setups whose rungs draw the base study's ladder samples.
+PAIRED_LADDER_SETUPS: tuple[str, ...] = ("S2", "H")
 
 SETUP_OF: dict[str, str] = {name.lower(): name for name in SETUPS}
 SCENARIOS: dict[str, tuple[str, ...]] = {
@@ -126,7 +156,7 @@ FIVE_FOLD_TARGETS: dict[str, tuple[str, str]] = {
     f"{label}{FIVE_FOLD_SUFFIX}": target for label, target in TARGETS.items()
 }
 FIVE_FOLD_LABELS: tuple[str, ...] = tuple(FIVE_FOLD_TARGETS)
-#: ``label -> (setup, estimand)`` of every ladder label (15).
+#: ``label -> (setup, estimand)`` of every ladder label (19).
 LADDER_TARGETS: dict[str, tuple[str, str]] = {
     label: target for label, target in TARGETS.items() if target[0] in LADDER_SETUPS
 }
@@ -200,8 +230,9 @@ class SupportDeclaration:
     )
 
 
-#: The ``units`` floor of the repeated rows: the lowest ladder rung.  The design test reads the
-#: recorded ``units`` as a range, never by equality, since every key is n-specific.
+#: The ``units`` floor of the repeated rows: the lowest ladder rung, measured for every key (the
+#: ``L`` ladder carries the covariate-feature key).  The design test reads the recorded ``units``
+#: as a range, never by equality, since every key is n-specific.
 UNITS_FLOOR = min(LADDER)
 
 SUPPORT_KEYS: dict[str, SupportDeclaration] = {
@@ -250,7 +281,9 @@ def fit(
 def require_splits(result: Any, names: Any, *, folds: int, repeats: int) -> None:
     """Raise unless the fit combines ``repeats`` distinct splits of ``folds`` realized folds.
 
-    Each read estimate must also carry the influence-curve status
+    Two splits are one when they hold out the same groups of rows, whatever their fold labels
+    (the library's own partition, :func:`cleverly.longitudinal.structural._partition`).  Each
+    read estimate must also carry the influence-curve status
     (:func:`tests.studies.canonical_structural_nested_mean.require_status`).
     """
     base.require_status(result, names)
@@ -259,6 +292,11 @@ def require_splits(result: Any, names: Any, *, folds: int, repeats: int) -> None
     realized = {int(part.folds.n_folds) for part in result.repeats}
     if realized != {folds}:
         raise SplitMismatch(f"the fit's splits have {sorted(realized)} folds, not {folds}")
+    partitions = [_partition(part.folds) for part in result.repeats]
+    if len(set(partitions)) != len(partitions):
+        raise SplitMismatch(
+            f"the fit combines {len(set(partitions))} distinct splits of {len(partitions)}"
+        )
 
 
 CONFIGURATION = {
@@ -268,6 +306,13 @@ CONFIGURATION = {
     "fit": "tests.studies.canonical_structural_nested_mean.fit (GLM nuisances, base orders)",
     "setups": list(SETUPS),
     "ladder": {setup: list(LADDER) for setup in LADDER_SETUPS},
+    "ladder_samples": {
+        setup: "structural-nested-mean ladder samples"
+        if setup in PAIRED_LADDER_SETUPS
+        else "this study's own property_sample stream"
+        for setup in LADDER_SETUPS
+    },
+    "units_floor_rests_on": "E3 (recommended): the repeated rows cover n from 500 up",
     "calibration_n": CALIBRATION_N,
     "paired_with": "structural-nested-mean property samples of the same fit-set name",
     "witnesses": {
@@ -318,7 +363,7 @@ STUDY = StudyRecord(
     property_cells=PROPERTY_CELLS,
     publication_policy="reporting",
     failure_bound={IMPLEMENTATION: FAILURE_BOUND},
-    property_artifacts=("paired-readings.csv", "split-redraws.csv"),
+    property_artifacts=("paired-readings.csv", "split-redraws.csv", "split-spread.csv"),
 )
 
 # --------------------------------------------------------------------------------- primary

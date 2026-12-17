@@ -32,7 +32,9 @@ on each draw:
 
 * ``n2000``: ``S2``, ``H``, ``P``, ``M`` and ``L`` at n = 2,000, 800 draws each; arms ``r11``
   (2 x 11), ``k10`` (the base study's ten folds) and ``k5`` (one five-fold split);
-* ``n500``: ``S2`` and ``H`` at n = 500, 1,000 draws each; arms ``r11`` and ``k10``.
+* ``n500``: ``S2``, ``H`` and ``L`` at n = 500, 1,000 draws each; arms ``r11`` and ``k10``;
+* ``n8000``: ``S2`` and ``H`` at n = 8,000, 200 draws each; arm ``r11`` only.  It screens the
+  8,000 rung for failures and bias, and times it; it has no reference arm, so it reads no shift.
 
 **The sizing rule.**  For each arm ``a`` in (``r11``, ``k5``) and each of the 29 labels, the
 predicted SE ratio is the committed ten-fold ratio at R = 8,000
@@ -42,15 +44,29 @@ standard error (its 99% interval over ``2 z``) and the shift's paired-bootstrap 
 The predicted standardized bias is the committed one plus the paired bias shift, likewise.  A
 cell passes at R when its SE-ratio and coverage intervals lie inside the calibration band and
 its bias interval inside 0.25 SD (the base design's legs, :func:`cell_pass`), averaged over the
-predicted ratio's uncertainty; the family passes when every cell does, the cells treated as
-independent (a conservative product).  R is the smallest multiple of :data:`GRAIN` at which the
-family passes with chance at least :data:`FAMILY_FLOOR`.  An unpaired pilot ratio is never used:
-at 800 draws its SE of about 0.025 would drive R to 12,000 or more against risks that do not
-exist (plan section 2.5).
+predicted ratio's uncertainty.  The family is the 58 cells of both arms, pooled (the
+arm-pooled rule of the plans guide): it passes when every cell does, the product of the cells'
+chances.  R, one count for both arms, is the smallest multiple of :data:`GRAIN` at which the
+pooled family passes with chance at least :data:`FAMILY_FLOOR`.
+
+The rule is conservative, and not because of the product: at these failure rates the product
+sits within 0.002 of the union bound.  It is conservative because it treats the committed
+ratio's sampling error as uncertainty about the truth that the run then samples afresh, while
+the run refits the committed draws, so its realized ratio is close to the ten-fold ratio of the
+same replicates plus the shift.  An unpaired pilot ratio is never used: at 800 draws its SE of
+about 0.025 would drive R to 12,000 or more against risks that do not exist (plan section 2.5).
+
+**The ladder's chance.**  :func:`ladder_family_pass` is the chance that every ladder rung clears
+the coverage floor at :data:`~tests.studies.structural_nested_mean_repeated_properties.LADDER_REPLICATES`:
+the ``n500`` pilot coverage for the 500 rung and the predicted 2 x 11 calibration coverage for
+the 2,000 and 8,000 rungs.  ``sizing.json`` records it as ``ladder_pass``, and
+``designed_red_chance`` as one minus its product with the pooled calibration chance.  It is
+declared, not gated: a rung's own risk is screened on the ``n500`` pilot.
 
 **Review**, not R, answers a pilot that shows a defect (:func:`review_reasons`): a predicted
 ratio outside :data:`RATIO_SCREEN`, a predicted bias beyond :data:`BIAS_SCREEN`, a pilot failure
-share above the failure bound, an ``n500`` rung that fails the ladder screen, or no R up to
+share above the failure bound, an ``n500`` rung that fails the ladder screen, an ``n8000``
+reading whose standardized bias passes the ladder screen's bias limit, or no R up to
 :data:`MAX_REPLICATES`.  ``sizing.json`` then reads ``"rule": "review"`` and the run refuses.
 """
 
@@ -79,8 +95,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import binom, norm
 
-from cleverly.exceptions import DataError, MethodConfigurationError
 from cleverly.utils.quantiles import beta_quantile
+from cleverly.validation._failures import recordable
 from tests.canonical.declared_run import outside, thread_refusals
 from tests.canonical.sharded_run import ShardedRun
 from tests.diagnostics.rm18_shared import refusals
@@ -129,6 +145,7 @@ ARMS: dict[str, tuple[int, int]] = {
 PILOTS: dict[str, Pilot] = {
     "n2000": Pilot(study.SETUPS, study.CALIBRATION_N, 800, ("r11", "k10", "k5")),
     "n500": Pilot(study.LADDER_SETUPS, min(study.LADDER), 1_000, ("r11", "k10")),
+    "n8000": Pilot(study.PAIRED_LADDER_SETUPS, max(study.LADDER), 200, ("r11",)),
 }
 #: Draws per chunk file.
 CHUNK = 25
@@ -155,14 +172,6 @@ READING_COLUMNS = (
     "fold_redraws",
     "learner_redraws",
     "seconds",
-)
-#: The errors a pilot fit records as a failure; any other error stops the pilot.
-RECORDABLE = (
-    DataError,
-    MethodConfigurationError,
-    ValueError,
-    ArithmeticError,
-    np.linalg.LinAlgError,
 )
 
 
@@ -198,7 +207,11 @@ def _arm_rows(
             warnings.simplefilter("ignore")
             result = study.fit(setup, frame, folds=folds, repeats=repeats)
         study.require_splits(result, names, folds=folds, repeats=repeats)
-    except RECORDABLE as error:
+    except Exception as error:
+        # The run's own rule (:func:`cleverly.validation._failures.recordable`), so the pilot and
+        # the property phase classify a failure alike; any other error stops the pilot.
+        if not recordable(error):
+            raise
         return [
             {
                 **common,
@@ -503,7 +516,7 @@ def cell_pass(cell: SizedCell, replicates: int) -> float:
 
 
 def family_pass(cells: Sequence[SizedCell], replicates: int) -> float:
-    """The chance every cell passes, the cells treated as independent (conservative)."""
+    """The chance every cell passes: the product of the cells' chances."""
     return float(np.prod([cell_pass(cell, replicates) for cell in cells]))
 
 
@@ -542,14 +555,18 @@ def paired_shifts(readings: pd.DataFrame) -> pd.DataFrame:
     for (pilot_name, setup, estimand), group in readings.groupby(
         ["pilot", "setup", "estimand"], sort=True
     ):
+        arms = PILOTS[str(pilot_name)].arms
+        paired = REFERENCE_ARM in arms
         reference = group.loc[(group["arm"] == REFERENCE_ARM) & (group["status"] == "ok")]
-        for arm in PILOTS[str(pilot_name)].arms:
+        for arm in arms:
             if arm == REFERENCE_ARM:
                 continue
             fitted = group.loc[group["arm"] == arm]
             ok = fitted.loc[fitted["status"] == "ok"]
+            # A pilot without the reference arm reads the arm against itself; its shifts are
+            # then dropped below, and only the arm's own readings stay.
             joined = ok[[*keys, *columns]].merge(
-                reference[[*keys, *columns]], on=keys, suffixes=("", "_ref")
+                (reference if paired else ok)[[*keys, *columns]], on=keys, suffixes=("", "_ref")
             )
             values = joined[[*columns, *(f"{c}_ref" for c in columns)]].to_numpy(dtype=float)
             point = _statistics(values)
@@ -586,7 +603,22 @@ def paired_shifts(readings: pd.DataFrame) -> pd.DataFrame:
                     "seconds": float(fitted.drop_duplicates("draw")["seconds"].mean()),
                 }
             )
+            if not paired:
+                for name in _SHIFT_COLUMNS:
+                    out[-1][name] = float("nan")
     return pd.DataFrame(out)
+
+
+#: The columns of a shift against the reference arm, empty in a pilot without one.
+_SHIFT_COLUMNS = (
+    "reference_se_ratio",
+    "reference_bias",
+    "reference_coverage",
+    "ratio_shift",
+    "ratio_shift_se",
+    "bias_shift",
+    "bias_shift_se",
+)
 
 
 def committed_cells(path: Path = BASE_PROPERTIES) -> pd.DataFrame:
@@ -640,6 +672,9 @@ def review_reasons(shifts: pd.DataFrame, cells: dict[str, list[SizedCell]]) -> l
     for row in shifts.itertuples():
         if row.failure_share > study.FAILURE_BOUND:
             out.append(f"{row.pilot} {row.label} {row.arm}: failure share {row.failure_share:.4f}")
+    for row in shifts.loc[shifts["pilot"] == "n8000"].itertuples():
+        if abs(row.bias) >= LADDER_SCREEN.bias:
+            out.append(f"n8000 {row.label}: standardized bias {row.bias:.4f}")
     ladder = shifts.loc[(shifts["pilot"] == "n500") & (shifts["arm"] == "r11")]
     low, high = LADDER_SCREEN.ratio
     for row in ladder.itertuples():
@@ -674,36 +709,74 @@ def run_seconds(shifts: pd.DataFrame, replicates: dict[str, int]) -> dict[str, f
     for setup in study.LADDER_SETUPS:
         small = float(per_draw.loc[("n500", setup, "r11"), "seconds"])
         middle = float(per_draw.loc[("n2000", setup, "r11"), "seconds"])
-        # The n = 8,000 rung is not piloted: four times the n = 2,000 fit, the plan's measured
-        # ratio (0.644 s against 0.288 s for S2 is 2.2; 4 is the conservative bound).
-        ladder += properties.LADDER_REPLICATES * (small + middle + 4.0 * middle)
+        # The n8000 pilot times ``S2`` and ``H``; ``L`` takes four times its n = 2,000 fit, a
+        # conservative bound on the measured 2.2 to 2.4.
+        large = (
+            float(per_draw.loc[("n8000", setup, "r11"), "seconds"])
+            if ("n8000", setup, "r11") in per_draw.index
+            else 4.0 * middle
+        )
+        ladder += properties.LADDER_REPLICATES * (small + middle + large)
     seconds["ladders"] = ladder
     return {name: round(value / 3600.0, 3) for name, value in seconds.items()}
 
 
+def predicted_coverage(cell: SizedCell) -> float:
+    """The coverage a cell's predicted ratio and bias give a normal interval, over the ratio's
+    uncertainty."""
+    rho = cell.ratio + cell.ratio_sd * _NODES
+    coverage = norm.cdf(Z95 * rho - cell.bias) - norm.cdf(-Z95 * rho - cell.bias)
+    return float(np.sum(_WEIGHTS * coverage))
+
+
+def ladder_coverages(shifts: pd.DataFrame, cells: Sequence[SizedCell]) -> dict[str, float]:
+    """``rung cell -> coverage`` of every ladder rung: the ``n500`` pilot's 2 x 11 coverage at
+    500, and the predicted 2 x 11 calibration coverage at 2,000 and 8,000."""
+    small = shifts.loc[(shifts["pilot"] == "n500") & (shifts["arm"] == "r11")]
+    small = small.set_index("label")["coverage"]
+    predicted = {cell.label: predicted_coverage(cell) for cell in cells}
+    out = {}
+    for label in study.LADDER_LABELS:
+        for size_ in study.LADDER:
+            value = small.get(label, np.nan) if size_ == min(study.LADDER) else predicted[label]
+            out[f"{label}__n_{size_}"] = float(value)
+    return out
+
+
+def ladder_family_pass(coverages: dict[str, float], replicates: int) -> float:
+    """The chance every ladder rung clears the coverage floor: the product of the rungs'."""
+    return float(np.prod([ladder_pass(replicates, value) for value in coverages.values()]))
+
+
 def size(readings: pd.DataFrame, committed: pd.DataFrame | None = None) -> dict[str, Any]:
-    """The sizing rule's result: the counts, or ``"review"`` with its reasons."""
+    """The sizing rule's result: one count for both arms, or ``"review"`` with its reasons."""
     committed = committed_cells() if committed is None else committed
     shifts = paired_shifts(readings)
     cells = {kind: sized_cells(shifts, arm, committed) for kind, arm in SIZED_ARMS.items()}
-    counts = {kind: sized_replicates(arm_cells) for kind, arm_cells in cells.items()}
+    pooled = [cell for arm_cells in cells.values() for cell in arm_cells]
+    count = sized_replicates(pooled)
     reasons = review_reasons(shifts, cells)
-    reasons += [
-        f"{kind}: no count up to {MAX_REPLICATES}" for kind, R in counts.items() if R is None
-    ]
-    replicates = {kind: (R if R is not None else MAX_REPLICATES) for kind, R in counts.items()}
+    if count is None:
+        reasons.append(f"pooled: no count up to {MAX_REPLICATES}")
+    R = count if count is not None else MAX_REPLICATES
+    replicates = dict.fromkeys(cells, R)
+    calibration = family_pass(pooled, R)
+    coverages = ladder_coverages(shifts, cells["repeated"])
+    ladder = ladder_family_pass(coverages, properties.LADDER_REPLICATES)
     return {
         "rule": "review" if reasons else "sized",
         "review": reasons,
         "replicates": replicates,
         "family_pass": {
-            kind: round(family_pass(cells[kind], replicates[kind]), 4) for kind in cells
+            "pooled": round(calibration, 4),
+            **{kind: round(family_pass(cells[kind], R), 4) for kind in cells},
         },
-        "family_pass_one_grain_less": {
-            kind: round(family_pass(cells[kind], replicates[kind] - GRAIN), 4)
-            for kind in cells
-            if replicates[kind] > GRAIN
-        },
+        "family_pass_one_grain_less": (
+            {"pooled": round(family_pass(pooled, R - GRAIN), 4)} if R > GRAIN else {}
+        ),
+        "ladder_pass": round(ladder, 4),
+        "ladder_coverages": {name: round(value, 4) for name, value in coverages.items()},
+        "designed_red_chance": round(1.0 - calibration * ladder, 4),
         "cells": {
             kind: [dataclasses.asdict(cell) for cell in arm_cells]
             for kind, arm_cells in cells.items()

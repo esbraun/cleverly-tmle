@@ -11,21 +11,29 @@ family                      cells, replications and size
                             at :data:`CALIBRATION_REPLICATES` (2 x 11) and
                             :data:`FIVE_FOLD_REPLICATES` (five folds), with the two derived
                             controls of each label (a shrunken SE and added noise)
-``root_n_and_efficiency``   every label of ``S2`` and ``H`` at n = 500, 2,000 and 8,000,
+``root_n_and_efficiency``   every label of ``S2``, ``H`` and ``L`` at n = 500, 2,000 and 8,000,
                             :data:`LADDER_REPLICATES` per rung (2 x 11)
 ``root_n_rate``             the rate rows of each ladder label
 ``split_variance_witness``  ``indep`` (must fail), ``draw0`` and ``nospread`` (descriptive) of every
                             repeated calibration and ladder fit, from its per-split estimates
 ==========================  ======================================================================
 
-**Paired draws.**  Fit set ``calibration_<setup>``, ``five_fold_<setup>`` and
-``ladder_<setup>_n_<n>`` draw replicate ``r`` from the base study's sample of the same base
-fit-set name (:data:`PAIRED_FIT_SETS`), so the committed ten-fold rows of
+**Paired draws.**  Fit set ``calibration_<setup>``, ``five_fold_<setup>`` and, for ``S2`` and
+``H``, ``ladder_<setup>_n_<n>`` draw replicate ``r`` from the base study's sample of the same
+base fit-set name (:data:`PAIRED_FIT_SETS`), so the committed ten-fold rows of
 ``tests/canonical/structural_nested_mean_study/property-replicates.parquet`` pair with them by
-replicate.  :func:`generate_property_artifacts` publishes the paired reading
-(``paired-readings.csv``: the SE-ratio shift, the coverage difference and the standardized-bias
-difference against the ten-fold rows on the same replicates, with paired bootstrap intervals) and
-each fit set's redraw shares (``split-redraws.csv``).  Both are descriptive and gate nothing.
+replicate.  The base study has no ``L`` ladder: ``ladder_l_n_<n>`` draws this study's own
+``property_sample`` stream.  :func:`generate_property_artifacts` publishes three descriptive
+artifacts, which gate nothing:
+
+* ``paired-readings.csv``: for each cell with a base partner, the SE-ratio shift, the coverage
+  difference and the standardized-bias difference against the ten-fold rows on the same
+  replicates, with paired bootstrap intervals (:func:`paired_readings`);
+* ``split-redraws.csv``: each fit set's redraw shares (:func:`split_redraws`);
+* ``split-spread.csv``: for each repeated cell, the share of fits whose shipped SE exceeds the
+  ``nospread`` SE and the mean ratio of the two (:func:`split_spread`).  It is the study-scale
+  witness that the spread term of equation (3.14) is present; ``indep`` shows only a gross
+  collapse of the split variance.
 
 **Sizing.**  :data:`CALIBRATION_REPLICATES` and :data:`FIVE_FOLD_REPLICATES` are the output of
 the sizing rule of :func:`tests.studies.structural_nested_mean_repeated_run.size`, committed in
@@ -93,8 +101,10 @@ if base.STUDY.resampling_seed != PAIRED_SAMPLE_SEED:  # pragma: no cover - a dec
 
 # ------------------------------------------------------------------------------ the counts
 
-#: The ladder's replicates per rung: the base study's, so every rung pairs whole.
-LADDER_REPLICATES = base_properties.LADDER_REPLICATES
+#: The ladder's replicates per rung.  Above the base study's 1,000, so that every rung clears
+#: the coverage floor with a high declared chance (``ladder_pass`` of ``sizing.json``); the
+#: first 1,000 replicates of an ``S2`` or ``H`` rung pair with the base rung.
+LADDER_REPLICATES = 1_500
 #: The count the plan costs (section 2.7) and the sizing rule is expected to reach or undercut.
 PLANNED_REPLICATES = 8_000
 #: Where the size stage writes its result, committed before the declared run.
@@ -153,15 +163,16 @@ class FitSet:
         The sample size.
     replicates : int
         The declared replicates.
-    paired : str
-        The base study's fit set whose samples this set draws.
+    paired : str or None
+        The base study's fit set whose samples this set draws, or ``None`` for a set that draws
+        this study's own ``property_sample`` stream.
     """
 
     kind: Literal["calibration", "five_fold", "ladder"]
     setup: str
     n: int
     replicates: int
-    paired: str
+    paired: str | None
 
     @property
     def folds(self) -> int:
@@ -187,23 +198,29 @@ def _fit_sets() -> dict[str, FitSet]:
     for setup in study.LADDER_SETUPS:
         for size in LADDER:
             name = f"ladder_{setup.lower()}_n_{size}"
-            out[name] = FitSet("ladder", setup, size, LADDER_REPLICATES, name)
+            partner = name if setup in study.PAIRED_LADDER_SETUPS else None
+            out[name] = FitSet("ladder", setup, size, LADDER_REPLICATES, partner)
     return out
 
 
 #: Every fit set: ``name -> FitSet``.  One draw of the law per replicate.
 FIT_SETS: dict[str, FitSet] = _fit_sets()
-#: Each fit set's base fit set, whose samples it draws.
-PAIRED_FIT_SETS: dict[str, str] = {name: spec.paired for name, spec in FIT_SETS.items()}
+#: Each paired fit set's base fit set, whose samples it draws.
+PAIRED_FIT_SETS: dict[str, str] = {
+    name: spec.paired for name, spec in FIT_SETS.items() if spec.paired is not None
+}
 
 
 def sample_seed(fit_set: str, replicate: int) -> int:
-    """The seed of one draw: the base study's ``property_sample`` seed of the paired set."""
-    return base_properties.sample_seed(PAIRED_FIT_SETS[fit_set], replicate)
+    """The seed of one draw: the base study's ``property_sample`` seed of the paired set, or
+    this study's own ``property_sample`` stream for an unpaired set."""
+    if fit_set in PAIRED_FIT_SETS:
+        return base_properties.sample_seed(PAIRED_FIT_SETS[fit_set], replicate)
+    return stream_seed(STUDY, "property_sample", fit_set, replicate)
 
 
 def draw(fit_set: str, replicate: int) -> pd.DataFrame:
-    """One draw of a fit set's law: the base study's draw of the paired set, row for row."""
+    """One draw of a fit set's law: for a paired set, the base study's draw, row for row."""
     spec = FIT_SETS[fit_set]
     return laws.sample(spec.setup, spec.n, sample_seed(fit_set, replicate))
 
@@ -545,6 +562,7 @@ def generate_property_artifacts(
     return rows, {
         "paired-readings.csv": paired_readings(rows),
         "split-redraws.csv": split_redraws(fitted),
+        "split-spread.csv": split_spread(fitted),
     }
 
 
@@ -625,9 +643,10 @@ _STATISTICS = ("se_ratio", "coverage", "bias")
 def paired_readings(rows: pd.DataFrame, base_rows: pd.DataFrame | None = None) -> pd.DataFrame:
     """Each positive cell's reading against the committed ten-fold rows on the same draws.
 
-    For every 2 x 11 and five-fold calibration cell, and every ladder cell the base study
-    published, the cells are joined on ``replicate`` (a replicate either side lost is dropped
-    from both).  ``se_ratio_shift`` is the arm's SE ratio minus the ten-fold one,
+    Only a cell with a base partner is read: every 2 x 11 and five-fold calibration cell, and
+    the ladder cells the base study published (its ``ate`` rungs of ``S2`` and ``H``).  The
+    cells are joined on ``replicate`` (a replicate either side lost is dropped from both, and a
+    replicate past the base study's count has no partner).  ``se_ratio_shift`` is the arm's SE ratio minus the ten-fold one,
     ``coverage_difference`` and ``bias_difference`` (standardized) likewise, each with the 99%
     percentile interval of a paired bootstrap over the joined replicates.  Descriptive.
     """
@@ -644,6 +663,8 @@ def paired_readings(rows: pd.DataFrame, base_rows: pd.DataFrame | None = None) -
         partner = base_rows.loc[
             (base_rows["property"] == family) & (base_rows["cell"] == _base_cell(str(cell)))
         ]
+        if partner.empty:
+            continue
         joined = group.merge(partner, on="replicate", suffixes=("", "_base"))
         record: dict[str, Any] = {
             "property": family,
@@ -702,6 +723,54 @@ def split_redraws(fitted: pd.DataFrame) -> pd.DataFrame:
                 "share_with_any_redraw": float(((fold + learner) > 0).mean()),
                 "fold_redraws_per_split": float(fold.sum() / splits.sum()),
                 "learner_redraws_per_split": float(learner.sum() / splits.sum()),
+            }
+        )
+    return pd.DataFrame(out)
+
+
+def _nospread_cell(family: str, cell: str) -> str:
+    """The ``nospread`` witness cell of a repeated positive cell."""
+    if family == "interval_calibration":
+        return cell.replace("__correctly_specified", "__nospread")
+    return f"{cell}_nospread"
+
+
+def split_spread(fitted: pd.DataFrame) -> pd.DataFrame:
+    """Each repeated cell's spread term at study scale: shipped SE against ``nospread``.
+
+    The shipped variance is ``median(s_r^2 + displacement^2)`` and the ``nospread`` variance
+    ``median(s_r^2)``, so the shipped SE is at least the ``nospread`` one on every fit.  One row
+    per 2 x 11 calibration and ladder cell: the fits read, the share whose shipped SE is
+    strictly greater (relative 1e-9), and the mean of shipped over ``nospread`` SE.  A share
+    near zero would say the spread term vanished.  Descriptive.
+    """
+    keys = ["fit_set", "replicate"]
+    shipped = fitted.loc[
+        fitted["role"].eq("positive")
+        & (
+            (
+                fitted["property"].eq("interval_calibration")
+                & fitted["cell"].str.endswith("__correctly_specified")
+                & ~fitted["cell"].str.contains(f"{study.FIVE_FOLD_SUFFIX}__", regex=False)
+            )
+            | fitted["property"].eq("root_n_and_efficiency")
+        )
+    ]
+    witness = fitted.loc[fitted["property"] == WITNESS_FAMILY, [*keys, "cell", "std_error"]]
+    out = []
+    for (family, cell), group in shipped.groupby(["property", "cell"], sort=True):
+        partner = witness.loc[witness["cell"] == _nospread_cell(str(family), str(cell))]
+        joined = group[[*keys, "std_error"]].merge(
+            partner[[*keys, "std_error"]], on=keys, suffixes=("", "_nospread")
+        )
+        ratio = joined["std_error"].to_numpy(float) / joined["std_error_nospread"].to_numpy(float)
+        out.append(
+            {
+                "property": family,
+                "cell": cell,
+                "fits": len(joined),
+                "shipped_exceeds_nospread_share": float((ratio > 1.0 + 1e-9).mean()),
+                "mean_shipped_to_nospread_se": float(ratio.mean()),
             }
         )
     return pd.DataFrame(out)
