@@ -6,7 +6,6 @@ standards behind this process.
 
 ## Release history
 
-- [cleverly 0.2.12](release-notes-0.2.12.md)
 - [cleverly 0.2.11](release-notes-0.2.11.md)
 - [cleverly 0.2.10](release-notes-0.2.10.md)
 - [cleverly 0.2.9](release-notes-0.2.9.md)
@@ -29,7 +28,6 @@ standards behind this process.
 ```{toctree}
 :hidden:
 
-release-notes-0.2.12
 release-notes-0.2.11
 release-notes-0.2.10
 release-notes-0.2.9

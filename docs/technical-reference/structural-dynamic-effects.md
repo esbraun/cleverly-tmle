@@ -272,12 +272,16 @@ $G = 4$, 10 for $G = 6$, 35 for $G = 7$ and 8, and 126 for $G = 10$. So:
 - a fit at two to four realized folds whose clusters (or rows) admit fewer distinct partitions
   than the $R$ it combines is refused before any draw, with a message that names the cluster
   count. A fit whose pool is spent before it finds $R$ distinct splits is refused the same way;
-- `frozen_folds` of which two are one partition, at two to four folds, and `frozen_seeds` that
-  repeat a seed without `frozen_folds` are refused, since a refit cannot redraw a split the user
-  froze. A refuter's slice of the fit's own splits is exempt, as it is from the fold floor;
-- at five folds or more a split is valid on its own, so a repeat the data cannot avoid is kept:
-  `n_folds=10` over five clusters puts each cluster in its own fold, and its eleven splits are
-  one partition, which the [support key](#support-label) reads as a single split.
+- `frozen_folds` of which two are one partition are refused at two to four folds, and
+  `frozen_seeds` that repeat a seed without `frozen_folds` at any fold count, since a refit
+  cannot redraw a split the user froze. A refuter's slice of the fit's own splits is exempt, as
+  it is from the fold floor;
+- at five folds or more a split is valid on its own, so a repeat the data cannot avoid is kept,
+  and so are frozen copies of one split. `n_folds=10` over five clusters puts each cluster in its
+  own fold, so its eleven splits are one partition; eleven frozen copies of one five-fold split
+  are one partition too. The [support key](#support-label) reads either as a single split, and
+  the copies return that split's estimates and errors, so on a covered key they read
+  `supported`.
 
 `refit()` and its preview of the learner fits apply the same rules before any learner.
 
@@ -311,7 +315,8 @@ The study measured one estimate per law, the node-2 blip of the least-informed c
 a decision study: it tested the refusal constants `_MIN_SINGLE_SPLIT_FOLDS` and `_MIN_REPEATS`,
 and no support row cites it. No study measures the other estimates of a repeated fit, three or four
 folds with repeats, other laws, or a dose, clustered or weighted fit. So a repeated fit reads
-`experimental`, and the reason names the splitting ([support label](#support-label)).
+`experimental`, and the reason names the splitting ([support label](#support-label)). A study
+of every estimate of a repeated fit is the follow-up of row X165, fix F10b.
 
 With `id=`, the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
@@ -354,7 +359,7 @@ its study measured and no others:
 | --- | --- | --- |
 | `split_source` | `"drawn"` for splits the fit drew from seeds, its own or `frozen_seeds`; `"frozen"` for `frozen_folds`. A refuter's slice inherits the source of the fit it slices | the same source |
 | `outer_folds` | the realized fold count of the splits | the same count |
-| `repeats` | the number of splits the median combines, all distinct ([repeated splits](#repeated-splits)) | at least the row's count, and an odd count, so that one split is the central one: the median of an even count averages the two central influence curves |
+| `repeats` | the number of splits the median combines: all distinct at two to four folds; at five or more a repeat the data cannot avoid is counted ([repeated splits](#repeated-splits)) | at least the row's count, and an odd count, so that one split is the central one: the median of an even count averages the two central influence curves |
 | `units` | the number of units `n` | at least the row's count |
 
 The repeated flag reads the distinct partitions, so a fit whose splits are one partition keys a
@@ -481,7 +486,7 @@ that returns a misleading number. The last column classifies each refusal of thi
 | `result.folds` or `result.fitted_learners` on a fit of more than one split | `invalid_declaration` (`CapabilityError`) | `result.repeats[r].folds` and `result.repeats[r].fitted_learners` | invalid declaration. No one split is the fit's |
 | `check_model` on a status that withholds its interval | `inference_gap` | cross-fit | no interval to compare. A shown status runs the check under the experimental label |
 | a cross-fitted split that realizes two to four folds, whether requested or capped by the row or cluster count (`n_folds=10` over three clusters realizes three), in a fit of fewer than 11 splits (`repeats`) | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `repeats >= 11`, or `n_folds=1` | misleading. One split with few folds adds variance that the influence-curve standard error and the Satterthwaite degrees of freedom do not see. In the few-fold study (`tests/studies/snmm_few_folds.py`) an unrepeated two-fold fit read paired coverage differences against ten folds of -0.0064 with `GLM` and -0.0142 with a spline learner at n = 500, outside the margin of -0.005, and Chernozhukov et al. (2018, Remark 3.1) find that few folds do worse than a moderate number. The library sets its floor for one split at five folds, the module constant `_MIN_SINGLE_SPLIT_FOLDS`, and the few-fold study measured that floor: on the same laws, five-fold cells covered as ten-fold cells did ([repeated splits](#repeated-splits)). At `_MIN_REPEATS` (11) splits the median rule carries the split spread into the variance ([repeated splits](#repeated-splits)), so the check passes. The check reads every realized split, in a fit and in a refit with frozen folds. A refuter's subset or clustered-resample refit is exempt: it keeps each drawn unit's fold, so a split of a valid fit can lose a fold, and the refit measures that fit rather than reporting an interval of its own. An in-sample fit runs |
-| a repeated fit at two to four realized folds whose splits are not 11 distinct partitions: clusters (or rows) that admit fewer distinct partitions than the fit combines (two clusters admit one two-fold partition, four admit three), a pool of replacement draws spent before enough distinct splits, `frozen_folds` of which two hold out the same groups of rows, or `frozen_seeds` that repeat a seed | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `n_folds=1`, or distinct frozen splits or seeds | misleading. Copies of one split carry no spread between splits, so their median is that split's estimate and variance under a count of 11 ([repeated splits](#repeated-splits)). The message names the cluster count and the distinct partitions it admits. A drawn split that repeats an earlier partition is drawn again, so only data that cannot supply the splits are refused. The check runs before any learner, in a fit, a refit and the refit's preview. A refuter's slice of the fit's own splits is exempt |
+| a repeated fit at two to four realized folds whose splits are not 11 distinct partitions: clusters (or rows) that admit fewer distinct partitions than the fit combines (two clusters admit one two-fold partition, four admit three), a pool of replacement draws spent before enough distinct splits, or `frozen_folds` of which two hold out the same groups of rows; and, at any fold count, `frozen_seeds` that repeat a seed without `frozen_folds` | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `n_folds=1`, or distinct frozen splits or seeds | misleading. Copies of one split carry no spread between splits, so their median is that split's estimate and variance under a count of 11 ([repeated splits](#repeated-splits)). For data that cannot supply the splits the message names the cluster count and the distinct partitions it admits. A drawn split that repeats an earlier partition is drawn again, so only data that cannot supply the splits are refused. The check runs before any learner, in a fit, a refit and the refit's preview. A refuter's slice of the fit's own splits is exempt |
 
 The refusals that the data decide, from the per-feature count to the training-fold check, raise `DataError`. A refusal raised in a placebo or subset refit of `refute()` names the refit.
 
@@ -584,7 +589,7 @@ repeated-sampling evidence, and the tests below give the exact-law evidence.
 | W10 | the share of rows with an extreme class probability equals the mass of the extreme cell | `test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one` |
 | W11 | a fit inside `G42.two_nodes` reads `supported` and its band reads `experimental`. A fit that no row covers and the model check read `experimental`. The key covers a fit when a row names it, and the shown and withheld statuses keep their intervals | `tests/unit/test_structural_support.py` |
 | W12 | a repeated fit keys `split_source`, `outer_folds`, `repeats` and `units`, and reads `experimental` with the reason that names the splitting alone. A row of the repeated shape, registered by the test, covers drawn `2 x 11` and `2 x 13` fits at n = 500, and leaves `experimental`, each with its sentence, a `2 x 12` fit, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit keys a single split. The range options cover 500 units and not 499, and 11 and 13 splits and not 12 | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
-| W12 | the splits are distinct partitions: a label-swapped split reads one partition; seven clusters redraw their repeated partitions and fit 11 distinct ones, counted in `fold_redraws`; two and four clusters, a spent pool, frozen copies, a label-swapped frozen copy and repeated frozen seeds are refused in the fit, the refit and its preview; a learner redraw never repeats a kept partition | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
+| W12 | the splits are distinct partitions: a label-swapped split reads one partition; seven clusters redraw their repeated partitions and fit 11 distinct ones, counted in `fold_redraws`; two and four clusters, a spent pool, frozen copies, a label-swapped frozen copy, repeated frozen seeds (at five folds too) and distinct seeds that draw one partition are refused in the fit, the refit and its preview; a learner redraw never repeats a kept partition, and at two to four folds never keeps one. Eleven frozen copies of one five-fold split key a single split and read `supported` with its estimates | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
 | M1 | dropping the adjustment for later blips fails W1 on S3 | `test_m1_dropping_the_later_blip_adjustment_misses_the_truth_by_its_limit` |
 | M2 | residualizing on the period state fails W5 | `test_m2_a_period_state_treatment_nuisance_misses_by_the_limit` |
 | M3 | a wrong reference level fails W1 on law K | `test_m3_the_wrong_reference_moves_the_level_blips_and_the_reference_mean` |
