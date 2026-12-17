@@ -619,6 +619,19 @@ def test_hook_and_floor() -> None:
     assert structural.CELL_INFORMATION_FLOOR in study.CANDIDATES
 
 
+def test_a_study_fit_restores_both_floors() -> None:
+    """``fit_arm`` switches the cell floor off, and lowers the fold floor of a 2-fold arm, only
+    while its fit runs, so the next test in this worker fits with both floors on."""
+    floor_folds = structural._MIN_SINGLE_SPLIT_FOLDS
+    assert structural._ENFORCE_CELL_FLOOR
+    arm = next(a for a in study.ARMS if a.n_folds == 2)
+    data, fold_seed = study.draw_data("tune", "balanced", 500, "10-20", 0, 60.0)
+    reading = study.fit_arm("balanced", arm, data, fold_seed)
+    assert reading["status"] == "ok", reading
+    assert structural._ENFORCE_CELL_FLOOR
+    assert floor_folds == structural._MIN_SINGLE_SPLIT_FOLDS
+
+
 @pytest.mark.parametrize("law", list(study.LAWS))
 def test_each_law_fits_its_target_with_the_floor_off(
     law: str, monkeypatch: pytest.MonkeyPatch

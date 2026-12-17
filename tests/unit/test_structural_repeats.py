@@ -9,8 +9,9 @@ combines the splits by the median rule of Chernozhukov et al. (2018, equation 3.
   mutation that drops the spread term gives a strictly smaller standard error;
 * a regimen contrast is the median of the per-split contrasts, which on the fixture differs
   from the difference of the median regimen means;
-* a split whose training rows cannot identify a blip is redrawn, up to three draws per
-  requested split, and each split records how many draws it replaced;
+* a split whose training rows cannot identify a blip, or on which a nuisance learner raises a
+  ``DataError``, is redrawn from one pool, up to three draws per requested split, and each split
+  records how many draws of each kind it replaced; a check on the full data is never redrawn;
 * every caller that reads the splits supports the repeated fit or refuses it by name.
 """
 
@@ -269,6 +270,8 @@ def test_a_failed_split_is_redrawn_and_recorded(
     calls = _failing_draws(monkeypatch, 2)
     result = _fit()
     assert [repeat.redraws for repeat in result.repeats] == [2] + [0] * 10
+    assert [repeat.fold_redraws for repeat in result.repeats] == [2] + [0] * 10
+    assert not any(repeat.learner_redraws for repeat in result.repeats)
     assert len(calls) == 13
     assert result.repeats[0].seed != repeated.repeats[0].seed
     assert [r.seed for r in result.repeats[1:]] == [r.seed for r in repeated.repeats[1:]]
@@ -283,6 +286,134 @@ def test_the_redraw_stops_at_three_draws_per_split(monkeypatch: pytest.MonkeyPat
     # The fit holds 2 * 11 replacement draws in one pool, so with every draw refused the
     # first split spends the pool and the fit stops after 1 + 22 checks, within 3 * 11.
     assert len(calls) == 1 + 2 * 11
+
+
+def _failing_learner(monkeypatch: pytest.MonkeyPatch, seeds: set[int]) -> list[int]:
+    """Make every nuisance fit on a split drawn at one of ``seeds`` raise a learner
+    ``DataError``, as a GLM at separation does; return the seed of every nuisance fit's split.
+
+    A split fails at its first nuisance fit, so a fit of 11 splits sees at most ``3 * 11``
+    failures.  One more raises an ``AssertionError``, which no redraw catches, so a fit that
+    loses its cap fails at once rather than looping.
+    """
+    original = module.cross_fit_predictions
+    calls: list[int] = []
+
+    def fit(learner: Any, design: Any, target: Any, weights: Any, folds: Any, **kw: Any) -> Any:
+        seed = int(folds.origin.seed)
+        calls.append(seed)
+        if seed in seeds:
+            if sum(call in seeds for call in calls) > 3 * 11:
+                raise AssertionError("redraw cap exceeded")
+            raise DataError("GLM: a fitted probability is within 1e-13 of 0 or 1")
+        return original(learner, design, target, weights, folds, **kw)
+
+    monkeypatch.setattr(module, "cross_fit_predictions", fit)
+    return calls
+
+
+def test_a_split_whose_learner_fails_is_redrawn_and_recorded(
+    repeated: StructuralNestedMeanResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = repeated.repeats[0].seed
+    calls = _failing_learner(monkeypatch, {first})
+    result = _fit()
+    # The first split's learner failed once; a replacement seed took its place.
+    assert [repeat.learner_redraws for repeat in result.repeats] == [1] + [0] * 10
+    assert [repeat.fold_redraws for repeat in result.repeats] == [0] * 11
+    assert result.repeats[0].redraws == 1
+    replacement = result.repeats[0].seed
+    assert replacement != first
+    assert replacement == next(iter(_estimator()._replacement_seeds(11, [r.seed for r in
+                                                                         repeated.repeats])))  # fmt: skip
+    assert [r.seed for r in result.repeats[1:]] == [r.seed for r in repeated.repeats[1:]]
+    assert first in calls
+    summary = " ".join(str(result.summary(detail="full")).split())
+    assert "1 drawn split(s) replaced, 1 after a learner failed" in summary
+    # A refit at the recorded seeds reproduces the fit, and draws nothing again.
+    refit = result.estimator.refit(
+        result.data, frozen_seeds=[repeat.seed for repeat in result.repeats]
+    )
+    assert refit.estimates[BLIP].psi == result.estimates[BLIP].psi
+    assert not any(repeat.redraws for repeat in refit.repeats)
+
+
+def test_a_redrawn_split_keeps_the_replacement_learners(
+    repeated: StructuralNestedMeanResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Under ``keep_learners=True`` a split redrawn after a learner failure keeps the
+    replacement split's learners, not the failed split's."""
+    first = repeated.repeats[0].seed
+    _failing_learner(monkeypatch, {first})
+    result = _fit(keep_learners=True)
+    repeat = result.repeats[0]
+    assert repeat.learner_redraws == 1 and repeat.seed != first
+    kept = repeat.fitted_learners
+    assert kept is not None and len(kept)
+    assert {int(kept[key].folds.origin.seed) for key in kept} == {repeat.seed}
+
+
+def test_without_the_learner_redraw_the_fit_raises(
+    repeated: StructuralNestedMeanResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation control: with no replacement to draw, the learner's error stops the fit."""
+    _failing_learner(monkeypatch, {repeated.repeats[0].seed})
+    monkeypatch.setattr(StructuralNestedMean, "_replacement_split", lambda self, *args: None)
+    with pytest.raises(DataError, match="within 1e-13") as raised:
+        _fit()
+    assert type(raised.value) is DataError
+
+
+def test_a_learner_failure_on_one_split_is_never_redrawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _failing_learner(monkeypatch, {0})
+    with pytest.raises(DataError, match="within 1e-13"):
+        _fit(n_folds=5, repeats=1)
+    assert set(calls) == {0}
+
+
+def test_the_learner_redraw_stops_at_three_draws_per_split(
+    repeated: StructuralNestedMeanResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = set(_estimator()._replacement_seeds(11, [r.seed for r in repeated.repeats]))
+    calls = _failing_learner(monkeypatch, {repeated.repeats[0].seed, *pool})
+    with pytest.raises(DataError, match="within 1e-13"):
+        _fit()
+    # The first split and every one of its 2 * 11 replacements failed: 23 distinct splits.
+    assert len(set(calls)) == 1 + 2 * 11
+
+
+def test_a_full_data_error_is_never_redrawn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An error computed on the full panel inside the nuisance step raises at once."""
+    calls: list[int] = []
+
+    def coding(data: Any, time: int) -> Any:
+        calls.append(time)
+        raise DataError("a coding of the full panel is invalid")
+
+    monkeypatch.setattr(module, "_coding", coding)
+    with pytest.raises(DataError, match="full panel"):
+        _fit()
+    assert len(calls) == 1
+
+
+def test_a_positivity_failure_is_never_redrawn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A split whose fitted equations fail the positivity check fails the whole fit."""
+    calls: list[int] = []
+    original = StructuralNestedMean._check_positivity
+
+    def check(self: StructuralNestedMean, nodes: Any, stage: Any, data: Any) -> list[float]:
+        calls.append(1)
+        if len(calls) == 1:
+            raise DataError("the fitted equations of a blip are singular")
+        return original(self, nodes, stage, data)
+
+    monkeypatch.setattr(StructuralNestedMean, "_check_positivity", check)
+    with pytest.raises(DataError, match="singular") as raised:
+        _fit()
+    assert type(raised.value) is DataError
+    assert len(calls) == 1
 
 
 def test_a_replacement_seed_never_repeats_a_planned_seed() -> None:

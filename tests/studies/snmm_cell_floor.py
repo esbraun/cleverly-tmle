@@ -9,8 +9,8 @@ least one law reads below nominal, confirmed on fresh draws.
 
 Design:
 
-* **Hook.** Every study fit sets ``structural._ENFORCE_CELL_FLOOR = False`` (:func:`fit_arm`), so
-  a rep below the candidate floor still fits.  The positivity cell rule and the training-fold
+* **Hook.** Every study fit runs with ``structural._ENFORCE_CELL_FLOOR = False`` (:func:`fit_arm`,
+  restored after the fit), so a rep below the candidate floor still fits.  The positivity cell rule and the training-fold
   check stay on.  Every rep records its ``k_eff`` (the minimum over discrete nodes), and its band
   is read from that value, never from the tuning parameter.
 * **Interval read.** Every rep records the shipped interval of its target: ``ci_lower``,
@@ -743,21 +743,25 @@ READING: Final[tuple[str, ...]] = (
 
 @contextlib.contextmanager
 def _pilot_fold_floor(n_folds: int) -> Iterator[None]:
-    """Lower the library's few-fold refusal to ``n_folds`` while one pilot fit runs.
+    """Switch the cell floor off, and lower the library's few-fold refusal to ``n_folds``,
+    while one study fit runs.
 
     The library refuses a single split with two to four folds (``n_folds >= 5``, or
     ``repeats >= 11``, or ``n_folds=1``).  The 2-fold pilot arms measure that very
     setting, so they need the refusal off, as they need the cell floor off.  The hook is
-    result-neutral: the refusal only stops a fit before any computation, so a fit it lets
+    result-neutral: either refusal only stops a fit before any computation, so a fit it lets
     through runs the same splits, seeds and arithmetic it ran before the refusal existed.
-    The floor is restored on exit.
+    Both are restored on exit, so a test that fits an arm leaves the library's floors on for
+    the next test in its worker.
     """
-    floor = structural._MIN_SINGLE_SPLIT_FOLDS
+    floor, cell_floor = structural._MIN_SINGLE_SPLIT_FOLDS, structural._ENFORCE_CELL_FLOOR
+    structural._ENFORCE_CELL_FLOOR = False
     structural._MIN_SINGLE_SPLIT_FOLDS = min(floor, n_folds)
     try:
         yield
     finally:
         structural._MIN_SINGLE_SPLIT_FOLDS = floor
+        structural._ENFORCE_CELL_FLOOR = cell_floor
 
 
 def fit_arm(
@@ -765,13 +769,13 @@ def fit_arm(
 ) -> dict[str, Any]:
     """Fit one arm on one draw with the floor off; returns the reading or the refusal.
 
-    A 2-fold arm also runs with the few-fold refusal lowered (:func:`_pilot_fold_floor`).
+    The fit runs inside :func:`_pilot_fold_floor`, with the cell floor off and, for a 2-fold
+    arm, the few-fold refusal lowered; both are restored on exit.
 
     The reading holds ``psi`` and ``std_err`` and the shipped interval of the target:
     ``ci_lower``, ``ci_upper``, ``effective_df`` and ``interval_scale``.  ``spec`` replaces the
     declared law's fit arguments (the design test's mutation control).
     """
-    structural._ENFORCE_CELL_FLOOR = False
     spec = LAWS[law] if spec is None else spec
     model = StructuralNestedMean(
         dict(spec.regimens) if spec.regimens is not None else None,
