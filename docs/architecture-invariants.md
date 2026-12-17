@@ -1014,7 +1014,7 @@ bitwise invariant across `n_jobs` only at an integer setting
 Adaptive TMLE also gives `n_jobs` to its working-model selections or, for one wide selection, to
 its inner fold paths, each path on one thread. It takes as many workers as its memory budget
 allows, counting each worker's own memory. It raises the first error and merges the warnings in
-task order, so a parallel fit fails and warns as the serial one does
+task order, so its selections and fold paths fail and warn as the serial ones do
 (`tests/unit/test_atmle_parallel.py`).
 
 Concurrency is `outer × inner × threads-per-fit`. The test harness pins the third factor to one

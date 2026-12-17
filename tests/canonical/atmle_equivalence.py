@@ -368,7 +368,10 @@ def install() -> None:
         response: Any,
         n_unpenalized: int,
         inner: Any,
+        workers: int = 1,
     ) -> Any:
+        if workers > 1:
+            _refuse_workers()
         before = dict(_COUNTS)
         candidate: Any
         try:

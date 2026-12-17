@@ -39,6 +39,7 @@ import functools
 import math
 import os
 import sys
+import traceback
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -2962,8 +2963,9 @@ class AdaptiveTMLEFit:
     parallel : tuple of (str, int), default=("serial", 1)
         How the working-model selections ran: ``("serial", 1)``, ``("selections", w)`` (the
         CV form's selections in ``w`` worker processes) or ``("fold paths", w)`` (each wide
-        selection's inner fold paths in ``w`` processes), with ``"serial, unpicklable
-        basis"`` when a basis that cannot reach a worker kept them serial. It depends on
+        selection's inner fold paths in ``w`` processes; a problem the screens narrow below
+        the width gate runs in the parent). A basis that cannot be pickled excludes the
+        selections route. It depends on
         ``n_jobs`` and the memory free at the fit, and changes no reported number at an
         integer ``threads_per_fit`` (X141 F2 stage C).
     """
@@ -3624,7 +3626,9 @@ def _fit_kept(
     jobs = _resolved_jobs(n_jobs)
     route: tuple[str, int] = ("serial", 1)
     if budget is not None:
-        route = _parallel_route(budget, jobs, w, inner_folds, max_memory_bytes)
+        # The selections route sends the bases to the workers, so they must pickle.
+        shippable = jobs > 1 and _picklable((basis, budget.bases))
+        route = _parallel_route(budget, jobs, w, inner_folds, max_memory_bytes, shippable)
     # Every nuisance fit of the form in one map: the outer folds' fits, then, for the CV
     # form, the fits on each pair of folds (X141 F2 stage C).
     tasks: list[tuple[IntArray, IntArray, tuple[int, ...]]] = []
@@ -3709,9 +3713,6 @@ def _fit_kept(
             for index, (_, rows, _, _) in enumerate(selections)
         ]
         kind, workers = route
-        if kind == "selections" and not _picklable(basis):
-            # A basis that cannot reach a worker runs the selections here (diagnostics note).
-            route = kind, workers = ("serial, unpicklable basis", 1)
         if kind == "selections":
             # Each selection in a worker, on its own rows (X141 F2 stage C); the same
             # arithmetic as below, on the same values.
@@ -3850,15 +3851,27 @@ def _route_peak(
     budget: SelectionBudget, route: tuple[str, int], covariates: FloatArray, inner_folds: int
 ) -> int:
     """The predicted peak in bytes of the selections run by ``route`` (:func:`_parallel_route`),
-    worker processes included."""
+    worker processes included.
+
+    Every array goes to a worker by pickle (no memory map, :func:`_in_order`). For
+    ``selections`` the parent builds every selection's payload (its rows of the data and its
+    nuisances, :func:`_row_bytes`) and holds the pickled copies joblib dispatches ahead (two
+    per worker); each worker holds a payload, the selection's own peak, which counts its row
+    copy again, and its process memory. For ``fold paths`` the parent holds the packed
+    moments, the rows, the round's ``w`` assembled problems and their pickled copies beside
+    the next assembly (``(2 w + 3.5) q^2``); each worker a path (``5 q^2``) and its process
+    memory.
+    """
     kind, w = route
+    rows = max(int(r.size) for r in budget.rows)
+    payload = _row_bytes(rows, covariates.shape[1])
     if kind == "selections":
-        return w * (budget.peak_bytes + _WORKER_BYTES)
+        count = len(budget.rows)
+        return (count + 2 * w) * payload + w * (budget.peak_bytes + payload + _WORKER_BYTES)
     if kind == "fold paths":
         q = _path_width(budget)
-        rows = max(int(r.size) for r in budget.rows)
-        held = 4 * inner_folds * q * q + _row_bytes(rows, covariates.shape[1])
-        peak = held + int(8 * q * q * (w + 3.5)) + w * (8 * 5 * q * q + _WORKER_BYTES)
+        held = 4 * inner_folds * q * q + payload
+        peak = held + int(8 * q * q * (2 * w + 3.5)) + w * (8 * 5 * q * q + _WORKER_BYTES)
         return max(budget.peak_bytes, peak)
     return budget.peak_bytes
 
@@ -3879,18 +3892,21 @@ def _parallel_route(
     covariates: FloatArray,
     inner_folds: int,
     max_memory_bytes: int | None,
+    shippable: bool = True,
 ) -> tuple[str, int]:
     """How the selections run: ``("serial", 1)``, ``("selections", w)`` or
     ``("fold paths", w)``.
 
     Each route takes the most workers, up to ``jobs`` and its task count, whose predicted
-    peak fits the memory budget at the selection check's factor; the refusal is checked at
-    one worker. ``selections`` runs whole selections in ``w`` workers, each at the
-    per-selection peak plus a worker's own memory. ``fold paths`` runs one selection at a
-    time and its inner fold paths in ``w`` workers, for problems of at least
-    :data:`_PARALLEL_PATH_WIDTH` columns: the parent holds the packed moments and the problems
-    of a round (``(w + 3.5) q^2``), and each worker a path (``5 q^2``) and its own memory. The
-    route with fewer predicted rounds wins, a tie going to the selections.
+    peak (:func:`_route_peak`) times :data:`_BUDGET_FACTOR` fits the memory budget. That is
+    stricter than the refusal, which compares the one-worker prediction with the budget
+    itself, so the workers fall to one before the fit refuses. ``selections`` runs whole
+    selections in ``w`` workers, and needs a basis that can be pickled (``shippable``).
+    ``fold paths`` runs one selection at a time and its inner fold paths in ``w`` workers,
+    for problems of at least :data:`_PARALLEL_PATH_WIDTH` columns before the screens (a
+    problem the screens narrow below it runs here). The route with fewer predicted rounds
+    wins, a tie going to the selections, with :data:`_INNER_PATH_SHARE` of a selection's time
+    in its inner paths.
     """
     from ..utils.memory import available_memory
 
@@ -3903,7 +3919,7 @@ def _parallel_route(
 
     count = len(budget.rows)
     selection_workers = 1
-    if count > 1:
+    if count > 1 and shippable:
         for w in range(min(jobs, count), 1, -1):
             if fits(_route_peak(budget, ("selections", w), covariates, inner_folds)):
                 selection_workers = w
@@ -4349,6 +4365,8 @@ def _held(
         try:
             return func(*args), None, tuple(records)
         except Exception as error:
+            # The worker's frames, which the parent's traceback of ``raise error`` lacks.
+            error.add_note(traceback.format_exc())
             return None, error, tuple(records)
 
 
@@ -4360,7 +4378,7 @@ def _in_order(func: Callable[..., Any], payloads: list[tuple[Any, ...]], jobs: i
     loop would have warned and raised, whichever task finished first.
     """
     foreign = jobs != 1 and len(payloads) > 1
-    outcomes = map_parallel(functools.partial(_held, func), payloads, n_jobs=jobs)
+    outcomes = map_parallel(functools.partial(_held, func), payloads, n_jobs=jobs, memmap=False)
     values = []
     for value, error, records in outcomes:
         merge(records, foreign=foreign)

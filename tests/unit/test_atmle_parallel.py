@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pytest
 from joblib import Parallel, delayed, parallel_config
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._warnings import collected
@@ -107,8 +108,18 @@ def test_wide_fold_paths_in_workers_are_the_serial_fit_bit_for_bit(
     monkeypatch.setattr(atmle, "_PARALLEL_PATH_WIDTH", 20)
     data = _draw(7, 400)
     serial, serial_warnings = _fit(data, 1, form="pooled")
+    rounds: list[int] = []
+    shipped = atmle._in_order
+
+    def counted(func: Any, payloads: Any, jobs: int) -> Any:
+        rounds.append(len(payloads))
+        return shipped(func, payloads, jobs)
+
+    monkeypatch.setattr(atmle, "_in_order", counted)
     parallel, parallel_warnings = _fit(data, 2, form="pooled")
     assert parallel.parallel == ("fold paths", 2)
+    # The fold paths did run in workers: rounds of two problems.
+    assert rounds and max(rounds) == 2
     _assert_same(serial, parallel)
     assert serial_warnings == parallel_warnings
 
@@ -238,18 +249,16 @@ def test_the_worker_base_is_at_least_a_fresh_worker() -> None:
     assert max(sizes) <= atmle._WORKER_BYTES <= 3 * max(sizes)
 
 
-def _children() -> list[int]:
-    me = str(os.getpid())
-    found = []
-    for status in pathlib.Path("/proc").glob("[0-9]*/status"):
-        try:
-            text = status.read_text()
-        except OSError:
-            continue
-        for line in text.splitlines():
-            if line.startswith("PPid:") and line.split()[1] == me:
-                found.append(int(status.parent.name))
-    return found
+def _pool_pids(jobs: int) -> list[int]:
+    """Start loky's pool of ``jobs`` workers and return their process ids; the fit's maps
+    reuse this pool."""
+
+    def pid() -> int:
+        time.sleep(0.5)
+        return os.getpid()
+
+    with parallel_config(backend="loky"):
+        return sorted(set(Parallel(n_jobs=jobs)(delayed(pid)() for _ in range(2 * jobs))))
 
 
 def _peak_of(pid: int | str) -> int:
@@ -270,8 +279,8 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
     response = columns[:, :20] @ rng.normal(size=20) + rng.normal(size=n)
     inner = np.arange(n) % 5
     with parallel_config(backend="loky"):
-        Parallel(n_jobs=2)(delayed(abs)(i) for i in range(2))  # start the pool
-        for pid in [*_children(), "self"]:
+        pool = _pool_pids(2)
+        for pid in [*pool, "self"]:
             with contextlib.suppress(OSError):
                 pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
         start = _resident()
@@ -280,7 +289,7 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
 
         def sample() -> None:
             while not done.is_set():
-                for pid in _children():
+                for pid in pool:
                     with contextlib.suppress(OSError):
                         peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
                 time.sleep(0.05)
@@ -307,8 +316,8 @@ def test_the_selection_term_covers_a_two_worker_fit() -> None:
     below a two-worker CV fit's parent peak above its start plus each worker's peak."""
     data = _draw(11, 3_000, p=6)
     with parallel_config(backend="loky"):
-        Parallel(n_jobs=2)(delayed(abs)(i) for i in range(2))  # start the pool
-        for pid in [*_children(), "self"]:
+        pool = _pool_pids(2)
+        for pid in [*pool, "self"]:
             with contextlib.suppress(OSError):
                 pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
         start = _resident()
@@ -317,7 +326,7 @@ def test_the_selection_term_covers_a_two_worker_fit() -> None:
 
         def sample() -> None:
             while not done.is_set():
-                for pid in _children():
+                for pid in pool:
                     with contextlib.suppress(OSError):
                         peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
                 time.sleep(0.05)
@@ -335,6 +344,144 @@ def test_the_selection_term_covers_a_two_worker_fit() -> None:
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(
         data["covariates"], split, "cv", None, 0, bool(controls_only), 5
+    )
+    predicted = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
+    assert measured <= predicted, (measured, predicted)
+
+
+def test_the_route_moves_from_selections_to_fold_paths_as_the_budget_shrinks() -> None:
+    """On many rows the selections' payloads dominate, so a budget too small for two whole
+    selections still holds wide fold paths in workers."""
+    rows, p = 400_000, 20
+    w = np.zeros((1, p))
+    budget = SelectionBudget(
+        tuple(np.arange(rows) for _ in range(5)),
+        tuple(None for _ in range(5)),
+        tuple((600, 1_200) for _ in range(5)),
+        atmle._lasso_bytes(1_200, rows, p, 1_200, 5),
+    )
+    routes = [atmle._parallel_route(budget, 4, w, 5, size * GIB) for size in (16, 4, 3, 1)]
+    assert routes[0] == ("selections", 4)
+    assert routes[1][0] == "selections"
+    assert routes[2] == ("fold paths", 4)
+    assert routes[3] == ("serial", 1)
+    # A basis that cannot be pickled leaves only the fold paths.
+    assert atmle._parallel_route(budget, 4, w, 5, 16 * GIB, shippable=False) == ("fold paths", 4)
+
+
+@pytest.mark.parametrize(("width", "parallel"), [(29, False), (30, True)])
+def test_the_width_gate_inside_the_selection(
+    monkeypatch: pytest.MonkeyPatch, width: int, parallel: bool
+) -> None:
+    """A problem one column below the gate solves its fold paths here, one at the gate in
+    workers, with the same selection."""
+    monkeypatch.setattr(atmle, "_PARALLEL_PATH_WIDTH", 30)
+    rng = np.random.default_rng(2)
+    n = 300
+    columns = np.column_stack([np.ones(n), rng.normal(size=(n, width - 1))])
+    multiplier = rng.uniform(0.2, 0.8, n)
+    response = columns[:, 1:4].sum(axis=1) * multiplier + rng.normal(size=n)
+    inner = np.arange(n) % 3
+    calls: list[int] = []
+    shipped = atmle._in_order
+
+    def counted(func: Any, payloads: Any, jobs: int) -> Any:
+        calls.append(len(payloads))
+        return shipped(func, payloads, jobs)
+
+    with thread_limit(1):
+        serial = atmle.select_working_model(columns, multiplier, response, 1, inner)
+        monkeypatch.setattr(atmle, "_in_order", counted)
+        chosen = atmle.select_working_model(columns, multiplier, response, 1, inner, workers=2)
+    assert bool(calls) is parallel
+    assert chosen.penalty == serial.penalty
+    np.testing.assert_array_equal(chosen.coef, serial.coef)
+    np.testing.assert_array_equal(chosen.risk, serial.risk)
+
+
+class _TopRowBasis(TransformerMixin, BaseEstimator):  # type: ignore[misc]
+    """Squares of the covariates; its transform warns, and refuses on the rows of a
+    selection that lacks the row with the largest first covariate."""
+
+    def __init__(self, top: float = 0.0) -> None:
+        self.top = top
+
+    def fit(self, X: Any, y: Any = None) -> _TopRowBasis:
+        self.has_top_ = bool(np.max(np.asarray(X)[:, 0]) >= self.top)
+        return self
+
+    def transform(self, X: Any) -> Any:
+        x = np.asarray(X, dtype=float)
+        if x.shape[0] > 1:
+            cleverly_warn(f"a transform of {x.shape[0]} rows", UserWarning)
+            if not self.has_top_:
+                raise ValueError("this selection lacks the top row")
+        return np.column_stack([x, x**2])
+
+
+def test_a_refusing_cv_fit_fails_and_warns_as_the_serial_one() -> None:
+    """End to end: the nuisance fits, then the selections up to the refusing one, warn in
+    the serial order, and the same error is raised, at ``n_jobs`` 1 and 2."""
+    data = _draw(13, 400)
+    basis = _TopRowBasis(top=float(np.max(data["covariates"][:, 0])))
+    outcomes = []
+    for jobs in (1, 2):
+        with (
+            thread_limit(1),
+            collected() as records,
+            pytest.raises(ValueError, match="lacks the top row"),
+        ):
+            fit_adaptive_tmle(
+                **data,
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                source_learner=LogisticRegression(),
+                g_bounds=BOUNDS,
+                n_jobs=jobs,
+                max_memory_bytes=8 * GIB,
+                basis=basis,
+            )
+        outcomes.append([(r.category, r.message, r.count) for r in records])
+    assert outcomes[0] == outcomes[1]
+    assert any("a transform of" in message for _, message, _ in outcomes[0])
+
+
+@pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
+def test_the_selection_term_covers_a_two_worker_fit_on_many_rows() -> None:
+    """Where the rows dominate (a narrow additive basis on 60,000 rows), the selection route's
+    prediction for two workers covers the parent's growth and the workers' peaks."""
+    from cleverly import WorkingBasis
+
+    data = _draw(17, 60_000, p=4)
+    basis = WorkingBasis(interactions=False)
+    with parallel_config(backend="loky"):
+        pool = _pool_pids(2)
+        for pid in [*pool, "self"]:
+            with contextlib.suppress(OSError):
+                pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
+        start = _resident()
+        peaks: dict[int, int] = {}
+        done = threading.Event()
+
+        def sample() -> None:
+            while not done.is_set():
+                for pid in pool:
+                    with contextlib.suppress(OSError):
+                        peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
+                time.sleep(0.05)
+
+        watcher = threading.Thread(target=sample)
+        watcher.start()
+        try:
+            fit, _ = _fit(data, 2, basis=basis)
+        finally:
+            done.set()
+            watcher.join()
+    assert fit.parallel == ("selections", 2)
+    measured = _peak_of("self") - start + sum(peaks.values())
+    controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
+    budget = atmle.selection_budget(
+        data["covariates"], fit.folds, "cv", basis, 0, bool(controls_only), 5
     )
     predicted = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
     assert measured <= predicted, (measured, predicted)

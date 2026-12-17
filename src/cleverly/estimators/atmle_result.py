@@ -1063,7 +1063,7 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         False,
         0,
     )
-    from .atmle import _parallel_route, _resolved_jobs, _route_peak, selection_budget
+    from .atmle import _parallel_route, _picklable, _resolved_jobs, _route_peak, selection_budget
 
     inner = kwargs["inner_folds"]
     budget = selection_budget(
@@ -1075,12 +1075,14 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         controls_only,
         inner,
     )
+    jobs = _resolved_jobs(kwargs.get("n_jobs", 1))
     route = _parallel_route(
         budget,
-        _resolved_jobs(kwargs.get("n_jobs", 1)),
+        jobs,
         prefix.checked.w,
         inner,
         kwargs.get("max_memory_bytes"),
+        jobs > 1 and _picklable((kwargs["basis"], budget.bases)),
     )
     q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
     problems = selections * 2 * (inner + 1)
@@ -1305,6 +1307,7 @@ def refit_trial_effect(
             random_state=seed,
             outcome_family=family,
             working_models=result.fit.working_models if frozen else None,
+            max_memory_bytes=kwargs.get("max_memory_bytes"),
             n_jobs=kwargs.get("n_jobs", 1),
         )
     original = result.estimates["ate"]
