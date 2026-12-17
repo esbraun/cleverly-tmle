@@ -7956,8 +7956,10 @@ class TMLE:
             return None
         if not data.is_continuous_treatment:
             return MSMSet.evaluate(self.msm, data, density_bins=self.density_bins)
-        rule = MSMSet.precheck(self.msm, data, density_bins=self.density_bins)
-        return partial(MSMSet.evaluate, self.msm, data, density_bins=self.density_bins, rule=rule)
+        MSMSet.precheck(self.msm, data, density_bins=self.density_bins)
+        # Built through :meth:`_msm`, the one place a fit's working model is evaluated; it
+        # draws the same rule again from the declaration and the bins, reading no learner.
+        return cast("Callable[[], MSMSet]", partial(self._msm, data))
 
     def _regimes(
         self, data: CausalData, estimates: NuisanceEstimates, *, seed: int | None = None
