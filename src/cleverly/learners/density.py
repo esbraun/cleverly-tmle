@@ -913,7 +913,12 @@ def _read(knots: _Knots, values: FloatArray) -> FloatArray:
 
 
 def _read_at(knots: _Knots, rows: IntArray, flat: FloatArray) -> FloatArray:
-    """The reading of row ``rows[j]`` at ``flat[j]``: every step is entrywise."""
+    """The reading of row ``rows[j]`` at ``flat[j]``: every step is entrywise.
+
+    ``rows`` and ``flat`` broadcast against each other, so ``(r, 1)`` rows against ``(1, K)``
+    values read an ``(r, K)`` grid with one bin search per value.  The exponential always runs
+    on a fresh array of the broadcast shape, as it does on the flat call.
+    """
     e = knots.edges
     finite = np.isfinite(flat)
     safe = np.where(finite, flat, e[0])
@@ -926,7 +931,7 @@ def _read_at(knots: _Knots, rows: IntArray, flat: FloatArray) -> FloatArray:
         index = np.where(closing, index - 1, index)
         at = knots.take(rows, index)
     inside = finite & (safe >= e[0]) & (safe <= e[-1])
-    inside &= (safe >= at["left"]) & (safe <= at["right"]) & (at["width"] > 0.0)
+    inside = inside & (safe >= at["left"]) & (safe <= at["right"]) & (at["width"] > 0.0)
     slope = np.where(safe >= at["centre"], at["slope_right"], at["slope_left"])
     with np.errstate(over="ignore"):
         polygon = np.exp(at["value"] + slope * (safe - at["centre"]))
@@ -1182,8 +1187,11 @@ class ConditionalDensity:
         """
         r = np.asarray(rows, dtype=np.int64).reshape(-1)
         v = np.asarray(values, dtype=float).reshape(-1)
-        flat = _read_at(self._knots(), np.repeat(r, v.size), np.tile(v, r.size))
-        return flat.reshape(r.size, v.size)
+        # A column of rows against a row of values: the bin search runs once per value, not
+        # once per entry, and every entry reads what the flat call ``_read_at(repeat(r),
+        # tile(v))`` reads, byte for byte (X142 9z part E).
+        grid = _read_at(self._knots(), r[:, None], v[None, :])
+        return np.ascontiguousarray(np.broadcast_to(grid, (r.size, v.size)))
 
     def mass_between(self, lower: FloatArray, upper: FloatArray) -> FloatArray:
         """``(n,)`` values of :math:`\\int_{l_i}^{u_i} \\hat g(a \\mid W_i)\\, da`, in closed form.

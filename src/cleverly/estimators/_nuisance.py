@@ -52,6 +52,7 @@ from ..learners._fitting import (
     fit_learner,
     predict_mean,
     predict_probabilities,
+    readonly_input,
 )
 from ..learners._keeping import file_fit, held_out, kept_as
 from ..learners.crossfit import _IN_SAMPLE_REMEDY, _POST_DRAW_REMEDY, Folds
@@ -1786,16 +1787,31 @@ def _stacked_predictions(
 ) -> dict[str, FloatArray]:
     """Every design of one width predicted at ``rows``, in calls of at most ``_STACKED_BYTES``.
 
-    The designs' rows are laid end to end, in the order of ``designs``, and cut into chunks of
-    at most ``_STACKED_BYTES`` and ``_STACKED_ROWS`` rows; a design larger than a chunk is
-    split across calls.  Each chunk is one array, written in place: a
-    :class:`~cleverly.data.causal_data.RowDesign` copies its covariates from one gather of
-    ``rows`` shared by every design over the same covariates
-    (:meth:`~cleverly.data.causal_data.RowDesign.fill_rows`), and any other design gives
-    its rows.  Every row holds the bytes :func:`_design_rows` gives it.  A row's prediction
-    can still differ in the last digit from one made in another call: OpenBLAS rounds the
-    same bytes differently at different memory addresses (X142 9z part A), as a library that
-    splits rows among threads does (``cleverly.learners._threads``).  Designs named in
+    Designs that are not a :class:`~cleverly.data.causal_data.RowDesign` (a matrix, a pooled
+    stack) come first, design by design: their rows are laid end to end and cut into chunks of
+    at most ``_STACKED_BYTES`` and ``_STACKED_ROWS`` rows, a design larger than a chunk split
+    across calls (:func:`_stacked_by_design`).
+
+    The ``RowDesign`` s follow by row block (X142 9z part E). Designs that share one layout (one
+    covariate array, one treatment width, a level column or none) differ only in their treatment
+    block and level column, so a chunk holds ``m`` slots of one block of ``B`` rows, one design
+    per slot: a slot's covariates are copied from the block's gather once
+    (:meth:`~cleverly.data.causal_data.RowDesign.fill_rows`), and every later design in that
+    slot writes only its edges (:meth:`~cleverly.data.causal_data.RowDesign.fill_edges`). The
+    rows are cut into ``ceil(t size / chunk)`` blocks, ``t`` the smaller of 8 and the designs,
+    so the slots fill at least 7/8 of a chunk when ``t`` is 8. The chunk reaches ``predict``
+    read-only, with :func:`~cleverly.learners._fitting.readonly_input` set so the library does
+    not copy it for the learner (:func:`~cleverly.learners._fitting.owned`): a learner that
+    writes to it raises, and is called once more on a writable, refilled chunk, after which the
+    call fills every slot whole, as it would a learner that may write. Each call also compares
+    every 64th row of the slots' covariates with the gather, byte for byte, which catches a
+    learner that writes through a pointer and ignores the flag; it is refilled and called again
+    the same way.
+
+    Every row holds the bytes :func:`_design_rows` gives it.  A row's prediction can still
+    differ in the last digit from one made in another call: OpenBLAS rounds the same bytes
+    differently at different memory addresses (X142 9z part A), as a library that splits
+    rows among threads does (``cleverly.learners._threads``).  Designs named in
     ``node_column`` are returned as the columns of one ``(len(rows), len(node_column))``
     matrix under ``_NODE_MATRIX``.
     """
@@ -1817,13 +1833,63 @@ def _stacked_predictions(
         if isinstance(design, RowDesign) and id(design.covariates) not in bases:
             covariates = design.covariates
             bases[id(covariates)] = covariates if rows is None else _gathered(covariates, rows)
-    full: dict[str, FloatArray] = {}
     out: dict[str, FloatArray] = {}
     matrix = np.empty((size, len(node_column)), dtype=float) if node_column else None
-    pieces: list[tuple[str, int, int]] = []
-    filled = 0
+
+    def store(name: str, start: int, stop: int, part: FloatArray) -> None:
+        column = node_column.get(name)
+        if column is not None:
+            assert matrix is not None
+            matrix[start:stop, column] = part
+            return
+        if name not in out:
+            out[name] = np.empty((size, *part.shape[1:]), dtype=part.dtype)
+        out[name][start:stop] = part
+
     # One buffer for every chunk: a fresh one per call would fault its pages in each time.
     buffer = np.empty((min(chunk_rows, size * len(names)), width), dtype=dtype)
+    others = [name for name in names if not isinstance(designs[name], RowDesign)]
+    if others:
+        _stacked_by_design(predict, model, designs, others, rows, size, buffer, bases, store)
+    groups: dict[tuple[int, int, bool], list[str]] = {}
+    for name in names:
+        design = designs[name]
+        if isinstance(design, RowDesign):
+            key = (id(design.covariates), design.treatment.shape[1], design.level is None)
+            groups.setdefault(key, []).append(name)
+    for (source, _, _), members in groups.items():
+        _stacked_by_block(
+            predict,
+            model,
+            [cast(RowDesign, designs[name]) for name in members],
+            members,
+            rows,
+            size,
+            buffer,
+            bases[source],
+            store,
+        )
+    if matrix is not None:
+        out[_NODE_MATRIX] = matrix
+    return out
+
+
+def _stacked_by_design(
+    predict: Callable[[Learner, FloatArray], FloatArray],
+    model: Learner,
+    designs: Mapping[str, Design],
+    names: Sequence[str],
+    rows: IntArray | None,
+    size: int,
+    buffer: FloatArray,
+    bases: Mapping[int, FloatArray],
+    store: Callable[[str, int, int, FloatArray], None],
+) -> None:
+    """``names`` laid end to end, cut into chunks of ``buffer``'s rows, each filled whole."""
+    chunk_rows = buffer.shape[0]
+    full: dict[str, FloatArray] = {}
+    pieces: list[tuple[str, int, int]] = []
+    filled = 0
 
     def flush() -> None:
         nonlocal filled
@@ -1845,18 +1911,10 @@ def _stacked_predictions(
         values = predict(model, stacked)
         at = 0
         for name, start, stop in pieces:
-            part = values[at : at + stop - start]
+            store(name, start, stop, values[at : at + stop - start])
             at += stop - start
             if stop == size:
                 full.pop(name, None)
-            column = node_column.get(name)
-            if column is not None:
-                assert matrix is not None
-                matrix[start:stop, column] = part
-                continue
-            if name not in out:
-                out[name] = np.empty((size, *values.shape[1:]), dtype=values.dtype)
-            out[name][start:stop] = part
         pieces.clear()
         filled = 0
 
@@ -1870,9 +1928,108 @@ def _stacked_predictions(
             if filled == chunk_rows:
                 flush()
     flush()
-    if matrix is not None:
-        out[_NODE_MATRIX] = matrix
-    return out
+
+
+#: Every this many rows of a slot, the covariates are compared with the gather after a call.
+_SLOT_CHECK_STEP = 64
+
+
+def _stacked_by_block(
+    predict: Callable[[Learner, FloatArray], FloatArray],
+    model: Learner,
+    designs: Sequence[RowDesign],
+    names: Sequence[str],
+    rows: IntArray | None,
+    size: int,
+    buffer: FloatArray,
+    base: FloatArray,
+    store: Callable[[str, int, int, FloatArray], None],
+) -> None:
+    """One layout's ``RowDesign`` s, by row block: covariates once per slot, then edges."""
+    chunk_rows = buffer.shape[0]
+    # Blocks small enough for ``target`` slots a chunk, so a chunk is at least 7/8 full when
+    # there are that many designs, and as full as today's when there are fewer.
+    target = min(len(designs), 8)
+    blocks = max(1, -(-target * size // chunk_rows))
+    height = -(-size // blocks)
+    slots = max(1, min(len(designs), chunk_rows // height))
+    k = designs[0].treatment.shape[1]
+    p = designs[0].covariates.shape[1]
+    unsigned = np.dtype(f"u{buffer.dtype.itemsize}")
+    reuse = True
+    for start in range(0, size, height):
+        stop = min(size, start + height)
+        h = stop - start
+        index: IntArray | slice = slice(start, stop) if rows is None else rows[start:stop]
+        block = base[start:stop]
+        # Slots ``[0, ready)`` hold this block's covariates.
+        ready = 0
+        for first in range(0, len(designs), slots):
+            batch = designs[first : first + slots]
+            chunk = buffer[: len(batch) * h]
+            _fill_slots(chunk, batch, h, block, index, 0 if not reuse else ready)
+            ready = len(batch) if reuse else 0
+            if reuse:
+                view = chunk.view()
+                view.flags.writeable = False
+                try:
+                    with readonly_input():
+                        values = predict(model, view)
+                except MemoryError:
+                    raise
+                except Exception:
+                    reuse = False
+                if reuse and not _slots_intact(chunk, block, len(batch), h, k, p, unsigned):
+                    reuse = False
+                if not reuse:
+                    # The learner may write to its input: refill and call it as the stacked
+                    # path always did, on a writable chunk, from here to the end.
+                    ready = 0
+                    _fill_slots(chunk, batch, h, block, index, 0)
+                    values = predict(model, chunk)
+            else:
+                values = predict(model, chunk)
+            for s, name in enumerate(names[first : first + slots]):
+                store(name, start, stop, values[s * h : (s + 1) * h])
+
+
+def _fill_slots(
+    chunk: FloatArray,
+    batch: Sequence[RowDesign],
+    h: int,
+    block: FloatArray,
+    index: IntArray | slice,
+    ready: int,
+) -> None:
+    """Write ``batch`` into ``chunk``'s slots of ``h`` rows: whole from slot ``ready`` on.
+
+    Slots below ``ready`` still hold the block's covariates, so they get their edges only.
+    """
+    for s, design in enumerate(batch):
+        target = chunk[s * h : (s + 1) * h]
+        if s >= ready:
+            design.fill_rows(target, block, index)
+        else:
+            design.fill_edges(target, index)
+
+
+def _slots_intact(
+    chunk: FloatArray,
+    block: FloatArray,
+    count: int,
+    h: int,
+    k: int,
+    p: int,
+    unsigned: np.dtype[Any],
+) -> bool:
+    """Whether every ``_SLOT_CHECK_STEP``-th row of each slot still holds the block's bytes."""
+    sample = np.arange(0, h, _SLOT_CHECK_STEP)
+    expected = np.ascontiguousarray(block[sample], dtype=chunk.dtype).view(unsigned)
+    for s in range(count):
+        held = np.ascontiguousarray(chunk[s * h + sample, k : k + p]).view(unsigned)
+        if not np.array_equal(held, expected):
+            return False
+    return True
 
 
 def _gathered(covariates: FloatArray, rows: IntArray) -> FloatArray:
