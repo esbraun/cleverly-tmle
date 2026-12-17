@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
-from ..data.causal_data import CausalData
+from ..data.causal_data import _GATHER_BYTES, CausalData, RowDesign
 from ..data.known_mechanism import divides_by_declaration
 from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
@@ -1360,7 +1360,10 @@ def cross_fit_predictions(
     return predictions, diagnostics
 
 
-#: Rows per stacked prediction call of :func:`cross_fit_companion` (``stack_predictions``).
+#: Bytes of one stacked prediction call of :func:`cross_fit_companion` (``stack_predictions``):
+#: thousands of rows at any width, where a learner's per-call cost no longer matters (X142 9z).
+_STACKED_BYTES = 64 << 20
+#: Rows of one stacked prediction call at most, which a narrow design reaches first.
 _STACKED_ROWS = 200_000
 #: The key a fold worker returns its node matrix under (``node_designs``).
 _NODE_MATRIX = "\x00nodes"
@@ -1521,34 +1524,19 @@ def cross_fit_companion(
         return out
 
     def predict_all(model: Learner, rows: IntArray | None) -> dict[str, FloatArray]:
-        if not stack_predictions:
+        # In sample, a design whose rows are not node columns (a continuous MSM's) is
+        # predicted whole, as each was before X142 9z: the data's covariates are F-ordered,
+        # and a numerical library rounds an F-ordered matrix differently from a C-ordered
+        # chunk in the last digit.
+        if not stack_predictions or (rows is None and not node_column):
             return {
                 name: predict_design(model, matrix, rows)
                 for name, matrix in predict_designs.items()
             }
-        # Many designs of one shape (a dose-response curve's quadrature doses): one call per
-        # chunk of designs rather than one per design, since a learner's per-call cost then
-        # dominates.  Each row's prediction is the same either way.
-        names = list(predict_designs)
-        size = n if rows is None else rows.size
-        per_chunk = max(1, _STACKED_ROWS // max(size, 1))
-        out: dict[str, FloatArray] = {}
-        matrix = np.empty((size, len(node_column)), dtype=float) if node_column else None
-        for start in range(0, len(names), per_chunk):
-            chunk = names[start : start + per_chunk]
-            stacked = np.vstack([_design_rows(predict_designs[name], rows) for name in chunk])
-            values = predict(model, stacked)
-            del stacked
-            for k, name in enumerate(chunk):
-                column = node_column.get(name)
-                if column is None:
-                    out[name] = values[k * size : (k + 1) * size]
-                else:
-                    assert matrix is not None
-                    matrix[:, column] = values[k * size : (k + 1) * size]
-        if matrix is not None:
-            out[_NODE_MATRIX] = matrix
-        return out
+        # Many designs of one shape (quadrature doses): one call per chunk of rows rather than
+        # one per design, since a learner's per-call cost then dominates.  Each row's
+        # prediction is the same either way.
+        return _stacked_predictions(predict, model, predict_designs, rows, n, node_column)
 
     def companion_at(model: Learner, fold: int) -> dict[str, np.ndarray]:
         values = {
@@ -1775,6 +1763,116 @@ def _companion_predictions(
             for start in range(0, n, step)
         ]
     )
+
+
+def _stacked_predictions(
+    predict: Callable[[Learner, FloatArray], FloatArray],
+    model: Learner,
+    designs: Mapping[str, Design],
+    rows: IntArray | None,
+    n: int,
+    node_column: Mapping[str, int],
+) -> dict[str, FloatArray]:
+    """Every design of one width predicted at ``rows``, in calls of at most ``_STACKED_BYTES``.
+
+    The designs' rows are laid end to end, in the order of ``designs``, and cut into chunks of
+    at most ``_STACKED_BYTES`` and ``_STACKED_ROWS`` rows; a design larger than a chunk is
+    split across calls.  Each chunk is one array, written in place: a
+    :class:`~cleverly.data.causal_data.RowDesign` copies its covariates from one gather of
+    ``rows`` shared by every design over the same covariates
+    (:meth:`~cleverly.data.causal_data.RowDesign.fill_rows`), and any other design gives
+    its rows.  Every row holds the bytes :func:`_design_rows` gives it.  A row's prediction
+    can still differ in the last digit from one made in another call: OpenBLAS rounds the
+    same bytes differently at different memory addresses (X142 9z part A), as a library that
+    splits rows among threads does (``cleverly.learners._threads``).  Designs named in
+    ``node_column`` are returned as the columns of one ``(len(rows), len(node_column))``
+    matrix under ``_NODE_MATRIX``.
+    """
+    names = list(designs)
+    size = n if rows is None else int(rows.size)
+    if size == 0:
+        raise ValueError("a stacked prediction needs at least one row")
+    width = int(designs[names[0]].shape[1])
+    dtype = np.result_type(
+        *(
+            d.dtype if isinstance(d, (np.ndarray, RowDesign)) else np.dtype(float)
+            for d in designs.values()
+        )
+    )
+    chunk_rows = max(1, min(_STACKED_ROWS, _STACKED_BYTES // max(1, width * dtype.itemsize)))
+    # One gather per covariate source: the node designs of a fold share the data's covariates.
+    bases: dict[int, FloatArray] = {}
+    for design in designs.values():
+        if isinstance(design, RowDesign) and id(design.covariates) not in bases:
+            covariates = design.covariates
+            bases[id(covariates)] = covariates if rows is None else _gathered(covariates, rows)
+    full: dict[str, FloatArray] = {}
+    out: dict[str, FloatArray] = {}
+    matrix = np.empty((size, len(node_column)), dtype=float) if node_column else None
+    pieces: list[tuple[str, int, int]] = []
+    filled = 0
+    # One buffer for every chunk: a fresh one per call would fault its pages in each time.
+    buffer = np.empty((min(chunk_rows, size * len(names)), width), dtype=dtype)
+
+    def flush() -> None:
+        nonlocal filled
+        if not pieces:
+            return
+        stacked = buffer[:filled]
+        at = 0
+        for name, start, stop in pieces:
+            design = designs[name]
+            target = stacked[at : at + stop - start]
+            if isinstance(design, RowDesign):
+                index: IntArray | slice = slice(start, stop) if rows is None else rows[start:stop]
+                design.fill_rows(target, bases[id(design.covariates)][start:stop], index)
+            else:
+                if name not in full:
+                    full[name] = _design_rows(design, rows)
+                target[:] = full[name][start:stop]
+            at += stop - start
+        values = predict(model, stacked)
+        at = 0
+        for name, start, stop in pieces:
+            part = values[at : at + stop - start]
+            at += stop - start
+            if stop == size:
+                full.pop(name, None)
+            column = node_column.get(name)
+            if column is not None:
+                assert matrix is not None
+                matrix[start:stop, column] = part
+                continue
+            if name not in out:
+                out[name] = np.empty((size, *values.shape[1:]), dtype=values.dtype)
+            out[name][start:stop] = part
+        pieces.clear()
+        filled = 0
+
+    for name in names:
+        start = 0
+        while start < size:
+            stop = min(size, start + chunk_rows - filled)
+            pieces.append((name, start, stop))
+            filled += stop - start
+            start = stop
+            if filled == chunk_rows:
+                flush()
+    flush()
+    if matrix is not None:
+        out[_NODE_MATRIX] = matrix
+    return out
+
+
+def _gathered(covariates: FloatArray, rows: IntArray) -> FloatArray:
+    """``covariates[rows]``, C-ordered, gathered in row chunks as ``RowDesign`` gathers."""
+    p = covariates.shape[1]
+    out = np.empty((rows.size, p), dtype=covariates.dtype)
+    step = max(1, _GATHER_BYTES // max(1, p * covariates.itemsize))
+    for start in range(0, rows.size, step):
+        chunk = rows[start : start + step]
+        out[start : start + chunk.size] = covariates[chunk]
+    return out
 
 
 def _design_rows(design: Design, rows: IntArray | None) -> FloatArray:
@@ -3417,7 +3515,9 @@ def fit_nuisances(
                     n_jobs=n_jobs,
                     constant_folds=outcome_constant,
                     companion_reduce=pooled_reduce,
-                    stack_predictions=dose_nodes is not None,
+                    # The quadrature doses of a curve or a continuous MSM: one call per chunk.
+                    stack_predictions=dose_nodes is not None
+                    or (msm is not None and msm.continuous),
                     node_designs=node_keys,
                     node_out=node_folds,
                 )

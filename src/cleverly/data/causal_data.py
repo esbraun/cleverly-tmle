@@ -374,6 +374,53 @@ class RowDesign:
             blocks.append(np.full((stop - start, 1), float(self.level)))
         return np.hstack(blocks)
 
+    @property
+    def dtype(self) -> np.dtype[Any]:
+        """The dtype of :meth:`rows`: that of ``np.hstack`` of the blocks."""
+        level = self.level
+        parts: list[np.ndarray] = [self.treatment[:0], self.covariates[:0]]
+        if isinstance(level, np.ndarray):
+            parts.append(level[:0].reshape(-1, 1))
+        elif level is not None:
+            parts.append(np.full((0, 1), float(level)))
+        return np.hstack(parts).dtype
+
+    def fill_rows(self, out: FloatArray, base: FloatArray, index: IntArray | slice) -> None:
+        """Write the design's rows ``index`` into ``out``, their covariates read from ``base``.
+
+        ``base`` holds ``covariates[index]``, gathered once by a caller that writes many
+        designs over the same covariates (the quadrature nodes of a cross-fitted fold), so
+        the gather is not repeated per design.  ``out`` is ``(len(index), width)`` and
+        receives the bytes of :meth:`rows` at ``index`` (``index`` a slice: of
+        ``rows(None)``).
+
+        Parameters
+        ----------
+        out : ndarray
+            The rows to write, C-ordered, of :attr:`dtype`.
+        base : ndarray
+            ``covariates[index]``.
+        index : ndarray or slice
+            The rows, as positions or as a contiguous range.
+        """
+        p = self.covariates.shape[1]
+        k = self._fill_edges(out, index)
+        out[:, k : k + p] = base
+
+    def _fill_edges(self, out: FloatArray, index: IntArray | slice) -> int:
+        """Write the treatment block and the level column of rows ``index``; return ``k``."""
+        level = self.level
+        k = self.treatment.shape[1]
+        p = self.covariates.shape[1]
+        treatment = self.treatment
+        # One row for everybody (a counterfactual dose): write the row, not a gather of it.
+        out[:, :k] = treatment[:1] if treatment.strides[0] == 0 else treatment[index]
+        if isinstance(level, np.ndarray):
+            out[:, k + p] = level[index]
+        elif level is not None:
+            out[:, k + p] = float(level)
+        return k
+
     def _gather(self, index: IntArray) -> FloatArray:
         """``rows(index)``, written block by block into one C-ordered array.
 
@@ -384,25 +431,14 @@ class RowDesign:
         ``np.hstack([treatment[index], covariates[index], level])``: the same values, its
         dtype and its C order.
         """
-        level = self.level
-        parts: list[np.ndarray] = [self.treatment[:0], self.covariates[:0]]
-        if isinstance(level, np.ndarray):
-            parts.append(level[:0].reshape(-1, 1))
-        elif level is not None:
-            parts.append(np.full((0, 1), float(level)))
-        dtype = np.hstack(parts).dtype
         k = self.treatment.shape[1]
         p = self.covariates.shape[1]
-        out = np.empty((index.shape[0], k + p + (level is not None)), dtype=dtype)
-        out[:, :k] = self.treatment[index]
+        out = np.empty((index.shape[0], self.shape[1]), dtype=self.dtype)
+        self._fill_edges(out, index)
         step = max(1, _GATHER_BYTES // max(1, p * self.covariates.itemsize))
         for start in range(0, index.shape[0], step):
             chunk = index[start : start + step]
             out[start : start + chunk.shape[0], k : k + p] = self.covariates[chunk]
-        if isinstance(level, np.ndarray):
-            out[:, k + p] = level[index]
-        elif level is not None:
-            out[:, k + p] = float(level)
         return out
 
 
