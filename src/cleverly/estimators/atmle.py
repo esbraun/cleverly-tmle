@@ -274,18 +274,24 @@ class _FoldMoments:
     """The weighted moments of an R-loss lasso, kept per fold of its rows (X141 F2 stage B).
 
     Two streamed passes over the rows, each fold's rows in turn, give every fold's pieces;
-    :meth:`_RLoss.from_moments` sums the pieces of any union of folds. Pass 1 takes each
+    :meth:`_RLoss.from_moments` combines the pieces of any union of folds. Pass 1 takes each
     fold's weights, its cross-products of the unpenalized with the penalized columns, its
     weighted column sums and each penalized column's range on the rows with a nonzero weight,
-    and keeps the unpenalized columns times the multiplier (``n x k``). Together they give a
-    reference: the weighted mean of every row and the coefficients of each penalized column
-    on the unpenalized ones over every row. Pass 2 centres each penalized column on that
-    reference span, which keeps the moments as accurate as the dense columns (the constant's
+    and keeps the unpenalized columns times the multiplier (``n x k``). They give each fold
+    its own centring: its weighted mean and the coefficients of each penalized column on the
+    unpenalized ones over its rows. Pass 2 centres each fold's penalized columns on that
+    fold's span, which keeps the moments as accurate as the dense columns (the constant's
     weighted mean with one unpenalized column, the arm means with the constant and ``A``),
-    and takes each fold's centred moments (one triangle, by ``dsyrk``, kept packed), its
-    cross-products with the unpenalized columns and the response, and its first and second
-    weighted sums about the reference mean, from which any union's spread about its own mean
-    follows.
+    and takes the fold's centred moments (one triangle, by ``dsyrk``, kept packed), its
+    cross-products with the unpenalized columns and the response, and its weighted sum of
+    squares about its own mean.
+
+    Centring on one span for every fold instead (the reference of all rows) is exact
+    algebra but loses accuracy where a union's rows sit far from the reference compared with
+    their spread: the moments then subtract nearly equal numbers (stage B implementation
+    review 1). A union's moments about its own span are the folds' own, plus each fold's
+    exact shift to the union's span, :meth:`shifted`; the shift adds the between-fold
+    spread, so nothing cancels.
     """
 
     def __init__(
@@ -307,21 +313,20 @@ class _FoldMoments:
         positions = [np.flatnonzero(labels == label) for label in self.folds]
         self.total = [float(np.sum(weights[where])) for where in positions]
         self.unpenalized = np.empty((columns.n_rows, k))
-        self.ku, self.low, self.high = [], [], []
-        sums_all = np.zeros(q)
+        self.ku, self.sums, self.low, self.high = [], [], [], []
         # Pass 1, a fold at a time.
         for where_fold in positions:
             ku = np.zeros((k, q))
+            sums = np.zeros(q)
             low = np.full(q, np.inf)
             high = np.full(q, -np.inf)
-            fold = columns.take(where_fold)
-            for where, block in fold.blocks():
+            for where, block in columns.take(where_fold).blocks():
                 rows = where_fold[where]
                 w = weights[rows]
                 fixed, penalized = block[:, :k], block[:, k:]
                 self.unpenalized[rows] = fixed * m_all[rows][:, None]
                 ku += (fixed * w[:, None]).T @ penalized
-                sums_all += w @ penalized
+                sums += w @ penalized
                 seen = (w > 0.0)[:, None]
                 if np.any(seen):
                     # Reductions with where= read the informative rows without copying them.
@@ -333,38 +338,45 @@ class _FoldMoments:
                 # released here, which would hold two blocks at once.
                 del block, fixed, penalized
             self.ku.append(ku)
+            self.sums.append(sums)
             self.low.append(low)
             self.high.append(high)
-        total = float(np.sum(self.total))
-        if not total > 0.0:
-            raise ValueError("the R-loss lasso needs a nonzero multiplier on some row")
-        projection = np.zeros((0, q))
-        if k:
-            factor = self.factor(np.ones(columns.n_rows, dtype=bool))
-            projection = scipy.linalg.cho_solve((factor, False), np.sum(self.ku, axis=0))
-        mean = sums_all / total
+        # Each fold's own centring: its mean, its span's coefficients and its k x k Gram of
+        # the unpenalized columns (zero on a fold with no weight).
+        self.mean, self.projection, self.u_gram = [], [], []
+        for f, where_fold in enumerate(positions):
+            weight = self.total[f]
+            self.mean.append(self.sums[f] / weight if weight > 0.0 else np.zeros(q))
+            u = self.unpenalized[where_fold]
+            gram = u.T @ u
+            self.u_gram.append(gram)
+            if k and weight > 0.0:
+                # Least squares on the fold's rows, by the minimum-norm solution where its
+                # unpenalized columns are dependent: any coefficients centre exactly.
+                projection = np.linalg.lstsq(gram, self.ku[f], rcond=None)[0]
+            else:
+                projection = np.zeros((k, q))
+            self.projection.append(projection)
         self.packed, self.cross, self.linear = [], [], []
-        self.fixed_response, self.offset, self.square = [], [], []
+        self.fixed_response, self.square = [], []
         # Pass 2, a fold at a time; one triangle of moments accumulated in place.
         accumulator = np.zeros((q, q), order="F")
         syrk = scipy.linalg.blas.dsyrk
-        for where_fold in positions:
+        for f, where_fold in enumerate(positions):
             accumulator[...] = 0.0
+            mean, projection = self.mean[f], self.projection[f]
             cross = np.zeros((k, q))
             linear = np.zeros(q)
             fixed_response = np.zeros(k)
-            offset = np.zeros(q)
             square = np.zeros(q)
-            fold = columns.take(where_fold)
-            for where, block in fold.blocks():
+            for where, block in columns.take(where_fold).blocks():
                 rows = where_fold[where]
                 m, r = m_all[rows], r_all[rows]
                 w = m * m
                 fixed, penalized = block[:, :k], block[:, k:]
-                # One block-sized temporary at a time: the deviations from the reference
-                # mean, then the centred and weighted columns, which reuse a single buffer.
+                # One block-sized temporary at a time: the deviations from the fold's mean,
+                # then the centred and weighted columns, which reuse a single buffer.
                 deviation = penalized - mean
-                offset += w @ deviation
                 deviation *= deviation
                 square += w @ deviation
                 del deviation
@@ -389,7 +401,6 @@ class _FoldMoments:
             self.cross.append(cross)
             self.linear.append(linear)
             self.fixed_response.append(fixed_response)
-            self.offset.append(offset)
             self.square.append(square)
         del accumulator
 
@@ -402,10 +413,31 @@ class _FoldMoments:
             total = total + pieces[f]
         return total
 
-    def gram(self, parts: list[int]) -> FloatArray:
-        """The centred moments of the folds ``parts``, both triangles."""
-        packed = self.sum("packed", parts)
+    def spread(self, parts: list[int], total: float) -> FloatArray:
+        """The weighted sum of squares of each penalized column about the mean of the folds
+        ``parts``: each fold's own, plus its weight times its mean's squared distance from
+        theirs (Chan, Golub and LeVeque 1983)."""
+        mean = sum(self.total[f] * self.mean[f] for f in parts) / total
+        out = np.zeros_like(mean)
+        for f in parts:
+            gap = self.mean[f] - mean
+            out += self.square[f] + self.total[f] * gap * gap
+        return np.asarray(out, dtype=float)
+
+    def shifted(
+        self, parts: list[int], factor: FloatArray, ku: FloatArray
+    ) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """The moments, the cross-products with the unpenalized columns and the products with
+        the response of the folds ``parts``, all centred on their own span.
+
+        Fold ``f`` was centred as ``x - u P_f``; on the union's span ``P`` the centred
+        columns are ``x - u P_f + u D_f`` with ``D_f = P_f - P``, so its moments gain
+        ``C_f' D_f + D_f' C_f + D_f' U_f D_f`` (``C_f`` its cross-products, ``U_f`` its Gram
+        of ``m u``), its cross-products ``U_f D_f`` and its products with the response
+        ``D_f' (m u)' r``. Exact for any ``P``.
+        """
         q = self.columns.width - self.k
+        packed = self.sum("packed", parts)
         full, info = scipy.linalg.lapack.dtpttr(q, packed, uplo="U")
         if info:
             raise RuntimeError(f"LAPACK dtpttr failed (info={info})")
@@ -413,7 +445,24 @@ class _FoldMoments:
         # The strict lower triangle from the upper one, a column of rows at a time.
         for j in range(q - 1):
             full[j + 1 :, j] = full[j, j + 1 :]
-        return np.asarray(full)
+        cross = np.zeros((self.k, q))
+        linear = np.zeros(q)
+        if self.k:
+            projection = scipy.linalg.cho_solve((factor, False), ku)
+            for f in parts:
+                shift = self.projection[f] - projection
+                moved = self.u_gram[f] @ shift
+                half = self.cross[f].T @ shift
+                full += half
+                full += half.T
+                full += shift.T @ moved
+                del half
+                cross += self.cross[f] + moved
+                linear += self.linear[f] + shift.T @ self.fixed_response[f]
+        else:
+            for f in parts:
+                linear += self.linear[f]
+        return np.asarray(full), cross, linear
 
     def factor(self, rows: BoolArray) -> FloatArray:
         """The ``R`` of the unpenalized columns on ``rows``, or a refusal if collinear."""
@@ -488,8 +537,7 @@ class _RLoss:
         self.k = k
         self.shape = (int(np.count_nonzero(rows)), moments.columns.width)
         parts = [f for f, label in enumerate(moments.folds) if label != excluded]
-        total = moments.sum("total", parts)
-        self.total = float(total)
+        self.total = float(moments.sum("total", parts)) if parts else 0.0
         if not self.total > 0.0:
             raise ValueError("the R-loss lasso needs a nonzero multiplier on some row")
         self.ku = moments.sum("ku", parts)
@@ -499,10 +547,8 @@ class _RLoss:
         factor = np.zeros((0, 0))
         if k:
             factor = moments.factor(rows)
-        # The spread about these rows' own mean, from the sums about the reference mean.
-        offset = moments.sum("offset", parts)
-        spread = moments.sum("square", parts) - offset * offset / self.total
-        scale = np.sqrt(np.maximum(spread, 0.0) / self.total)
+        spread = moments.spread(parts, self.total)
+        scale = np.sqrt(spread / self.total)
         low = np.min([moments.low[f] for f in parts], axis=0)
         high = np.max([moments.high[f] for f in parts], axis=0)
         constant = ~(high > low)
@@ -510,13 +556,10 @@ class _RLoss:
         self.usable = np.flatnonzero(scale > 0.0) + k
         self.scale = scale[self.usable - k]
         keep = self.usable - k
-        cross = moments.sum("cross", parts)
-        linear = moments.sum("linear", parts)
-        full = moments.gram(parts)
+        full, cross, linear = moments.shifted(parts, factor, self.ku)
         if k:
-            # The exact partialling-out of what the reference centring left in the
-            # unpenalized span: centring on any combination of the unpenalized columns gives
-            # the same residuals, so this equals centring on these rows' own span.
+            # The exact partialling-out of what the centring left in these rows' span (only
+            # rounding, as the moments are centred on it).
             solved = scipy.linalg.cho_solve((factor, False), cross[:, keep])
             schur = full[np.ix_(keep, keep)] - cross[:, keep].T @ solved
             linear_kept = linear[keep] - solved.T @ self.fixed_response

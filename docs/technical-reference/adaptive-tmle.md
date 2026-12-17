@@ -134,9 +134,10 @@ a 100-point grid (`learner_folds` inner folds); identical fold solutions are sco
 ties keep the largest penalty. Each lasso is built from weighted moments of the dictionary, which
 is computed a block of rows at a time and never held whole. Two passes over the selection rows,
 one inner fold's rows at a time, give each fold's moments, and every fold path and the final path
-sums the folds it uses. The columns are centred on the span of the unpenalized columns over all the
-selection rows before the moments are taken, which each problem's exact partialling-out removes
-again.
+combines the folds it uses. Each fold's columns are centred on the span of the unpenalized columns
+over that fold's rows before its moments are taken, and a combination adds each fold's exact shift
+to the span of the rows it covers (the between-fold spread), so no moment cancels; the exact
+partialling-out removes the centring again.
 
 Each path follows the LARS-lasso homotopy (Efron, Hastie, Johnstone and Tibshirani 2004, Section
 3.1) on the Gram matrix, knot by knot, with one Cholesky factor updated as columns

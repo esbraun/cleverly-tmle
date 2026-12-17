@@ -774,31 +774,95 @@ def test_the_lasso_term_holds_through_a_restart_and_a_fallback(
 
 @pytest.mark.parametrize("folds", [2, 5, 10])
 def test_the_fold_moments_are_within_the_lasso_term(folds: int) -> None:
-    """The moments term of the lasso phase (X141 F2 stage B): building the folds' moments
-    and assembling every fold's problem and the full one stays within the prediction without
-    the path's ``5 q^2``, and the folds' packed triangles are what the prediction adds for
-    them, ``4 q^2`` bytes a fold."""
+    """The moments terms of the lasso phase (X141 F2 stage B), on more columns than rows so
+    the blocks are small beside ``q^2``. The folds' packed triangles are exactly what the
+    prediction adds for them, ``4 q^2`` bytes a fold; building them holds them and one
+    ``q^2`` accumulator and one block (within the building term); assembling every fold's problem and the full
+    one holds at most ``3.5 q^2`` beside them, below the path's ``5 q^2`` (measured about
+    3.05). An extra ``q^2`` held in either stage fails the bounds."""
     rng = np.random.default_rng(folds)
-    n, q = 900, 240
+    n, q = 300, 800
     x = np.column_stack([np.ones(n), rng.normal(size=(n, q))])
     m, r = rng.normal(size=n), rng.normal(size=n)
     inner = np.arange(n) % folds
+    blocks = atmle._BLOCK_COPIES * atmle._block_bytes(n, q + 1)
     tracemalloc.start()
     try:
         start = tracemalloc.get_traced_memory()[0]
         moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, 1, inner)
+        built = tracemalloc.get_traced_memory()[1] - start
+        tracemalloc.reset_peak()
+        held = tracemalloc.get_traced_memory()[0]
         for fold in [*moments.folds, None]:
             problem = atmle._RLoss.from_moments(moments, fold)
             del problem
-        peak = tracemalloc.get_traced_memory()[1] - start
+        assembled = tracemalloc.get_traced_memory()[1] - held
     finally:
         tracemalloc.stop()
     packed = sum(piece.nbytes for piece in moments.packed)
     assert packed == folds * 8 * (q * (q + 1) // 2)
     with_folds = atmle._lasso_bytes(q, n, 1, q + 1, folds)
     assert with_folds - atmle._lasso_bytes(q, n, 1, q + 1, 0) == 4 * folds * q * q
-    assert peak <= with_folds - 8 * 5 * q * q + 8 * 4 * q * q
-    assert peak > packed
+    # The building term allows three blocks; a dense dictionary copies one per block.
+    assert packed < built <= 8 * q * q + packed + blocks
+    assert built <= 8 * q * q + packed + atmle._block_bytes(n, q + 1) < built + 8 * q * q
+    assert assembled <= 3.5 * 8 * q * q
+    assert assembled + 8 * q * q > 3.5 * 8 * q * q
+
+
+def _union_fixture(kind: str, k: int, seed: int = 0) -> tuple[Any, Any, Any, Any]:
+    """Columns, multiplier, response and five inner folds for the union equivalence."""
+    rng = np.random.default_rng(seed)
+    n, q = 250, 9
+    x = rng.normal(size=(n, q))
+    if k:
+        x[:, 0] = 1.0
+    if k == 2:
+        x[:, 1] = (rng.random(n) < 0.4).astype(float)
+    m = rng.normal(size=n)
+    r = x[:, k] + rng.normal(size=n)
+    inner = np.arange(n) % 5
+    if kind == "far":
+        # A near-constant column whose fold-0 rows sit far away: centring every fold on
+        # the all-row span cancelled to a Gram error of 0.45 and a negative diagonal
+        # (stage B implementation review 1).
+        x[:, k + 2] = 1e-9 * rng.normal(size=n)
+        x[inner == 0, k + 2] = 1e3
+    elif kind == "zero-weight":
+        m[inner == 3] = 0.0
+    elif kind == "constant-on-union":
+        # Constant off fold 1, so constant on the union that excludes it.
+        x[:, k + 1] = 2.0
+        x[inner == 1, k + 1] = rng.normal(size=np.count_nonzero(inner == 1))
+    return x, m, r, inner
+
+
+@pytest.mark.parametrize("k", [0, 1, 2])
+@pytest.mark.parametrize("kind", ["ordinary", "far", "zero-weight", "constant-on-union"])
+def test_a_union_of_folds_equals_the_problem_on_its_rows(kind: str, k: int) -> None:
+    """Every fold path's problem and the full one, assembled from the folds' moments, equal
+    the problem built on their rows alone: the same usable columns, and the scales, Gram and
+    linear term to rounding."""
+    x, m, r, inner = _union_fixture(kind, k)
+    moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, k, inner)
+    for fold in [*moments.folds, None]:
+        rows = np.ones(inner.size, dtype=bool) if fold is None else inner != fold
+        union = atmle._RLoss.from_moments(moments, fold)
+        alone = atmle._RLoss(x[rows], m[rows], r[rows], k)
+        np.testing.assert_array_equal(union.usable, alone.usable)
+        assert union.total == pytest.approx(alone.total, rel=1e-14)
+        assert _relative(union.scale, alone.scale) < 1e-12
+        assert _relative(union.gram, alone.gram) < 1e-12
+        assert _relative(union.linear, alone.linear) < 1e-12
+        if kind == "constant-on-union" and fold == 1:
+            assert k + 1 not in union.usable
+
+
+def test_one_inner_fold_refuses_as_an_empty_problem() -> None:
+    """With one inner fold its fold path has no rows; the refusal is the empty problem's."""
+    x, m, r, _ = _union_fixture("ordinary", 1)
+    with pytest.raises(ValueError, match="nonzero multiplier"):
+        atmle.select_working_model(x, m, r, 1, np.zeros(r.size, dtype=np.int64))
 
 
 def test_the_block_terms_of_the_prediction_hold_at_the_default_blocks(
