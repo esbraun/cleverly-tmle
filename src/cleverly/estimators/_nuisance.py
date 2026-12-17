@@ -1772,11 +1772,12 @@ def _stacked_predictions(
     """Every design of one width predicted at ``rows``, in calls of at most ``_STACKED_BYTES``.
 
     The designs' rows are laid end to end, in the order of ``designs``, and cut into chunks of
-    at most ``_STACKED_BYTES`` and ``_STACKED_ROWS`` rows; a design larger than a chunk is split across calls.  Each chunk
-    is one array, written in place: a :class:`~cleverly.data.causal_data.RowDesign` copies its
-    covariates from one gather of ``rows`` shared by every design over the same covariates
-    (:meth:`~cleverly.data.causal_data.RowDesign.fill_rows`), and any other design gives its
-    rows.  Every row holds the bytes :func:`_design_rows` gives it.  Designs named in
+    at most ``_STACKED_BYTES`` and ``_STACKED_ROWS`` rows; a design larger than a chunk is
+    split across calls.  Each chunk is one array, written in place: a
+    :class:`~cleverly.data.causal_data.RowDesign` copies its covariates from one gather of
+    ``rows`` shared by every design over the same covariates
+    (:meth:`~cleverly.data.causal_data.RowDesign.fill_rows`), and any other design gives
+    its rows.  Every row holds the bytes :func:`_design_rows` gives it.  Designs named in
     ``node_column`` are returned as the columns of one ``(len(rows), len(node_column))``
     matrix under ``_NODE_MATRIX``.
     """
@@ -1784,7 +1785,10 @@ def _stacked_predictions(
     size = n if rows is None else int(rows.size)
     width = int(designs[names[0]].shape[1])
     dtype = np.result_type(
-        *(d.dtype if isinstance(d, (np.ndarray, RowDesign)) else np.dtype(float) for d in designs.values())
+        *(
+            d.dtype if isinstance(d, (np.ndarray, RowDesign)) else np.dtype(float)
+            for d in designs.values()
+        )
     )
     chunk_rows = max(1, min(_STACKED_ROWS, _STACKED_BYTES // max(1, width * dtype.itemsize)))
     # One gather per covariate source: the node designs of a fold share the data's covariates.

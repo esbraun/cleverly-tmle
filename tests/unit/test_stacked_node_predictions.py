@@ -45,7 +45,9 @@ def _per_design(
     return {name: predict(model, _design_rows(design, rows)) for name, design in designs.items()}
 
 
-def _fitted(kind: str, designs: dict[str, Any]) -> tuple[Any, Callable[[Any, np.ndarray], np.ndarray]]:
+def _fitted(
+    kind: str, designs: dict[str, Any]
+) -> tuple[Any, Callable[[Any, np.ndarray], np.ndarray]]:
     x = designs["observed"].rows(None)
     rng = np.random.default_rng(5)
     if kind == "logistic":

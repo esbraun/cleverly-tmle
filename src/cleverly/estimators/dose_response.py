@@ -288,10 +288,11 @@ def node_memory(
 
     The terms, each measured on the tiled pass (X106 D3): the per-fold node predictions,
     ``K n 8``, held throughout; above them, the larger of the outcome stage (one stacked
-    prediction chunk of at most 64 MiB (and 200,000 rows) and its predictions, the fold's held-out covariates
-    the chunks are filled from, and each fold's training copy of the design; with parallel jobs, a fold's predictions in each worker and in
-    transfer) and the targeting stage (one row tile's working set, the cells' per-row arrays,
-    and the band's multiplier buffer).  The held density, its knots and the learners' own
+    prediction chunk of at most 64 MiB and 200,000 rows and its predictions, the fold's
+    held-out covariates the chunks are filled from, and each fold's training copy of the
+    design; with parallel jobs, a fold's predictions in each worker and in transfer) and
+    the targeting stage (one row tile's working set, the cells' per-row arrays, and the
+    band's multiplier buffer).  The held density, its knots and the learners' own
     training memory are outside it.  Measured peaks came to 0.73 to 0.94 of the
     prediction.
 
