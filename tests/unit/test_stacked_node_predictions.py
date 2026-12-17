@@ -107,7 +107,7 @@ def _fitted(
 @pytest.mark.parametrize("kind", ["logistic", "linear"])
 @pytest.mark.parametrize("level", [None, "array", "scalar"])
 @pytest.mark.parametrize("held_out", [False, True])
-def test_stacked_predictions_equal_the_per_design_path_byte_for_byte(
+def test_stacked_predictions_equal_the_per_design_path_to_the_last_digits(
     monkeypatch: pytest.MonkeyPatch, kind: str, level: str | None, held_out: bool
 ) -> None:
     """A chunk boundary inside a design, across designs and at the end leaves every value."""
@@ -438,4 +438,4 @@ def test_node_memory_covers_a_fit_where_the_byte_cap_binds(
         ).fit(_dose_frame(3_000, 5), outcome="Y", treatment="A", covariates=["W0", "W1", "W2"])
     finally:
         tracemalloc.stop()
-    assert seen["peak"] <= seen["predicted"]
+    assert seen["peak"] <= seen["predicted"] <= 1.5 * seen["peak"]
