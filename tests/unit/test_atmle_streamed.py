@@ -1741,8 +1741,9 @@ def test_failed_rebuilds_are_counted(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def non_unique_paths() -> tuple[Any, Any, Any, list[tuple[float, Any, Any]]]:
     """Exact dependence among the columns (a duplicate and a sum): the homotopy's path, and
-    feature-sign search down the grid from its first point with column 0 active, that
-    column's weight moved to the duplicate, which the homotopy never enters (its ``v`` is 1).
+    feature-sign search down the grid from its first point with column 0 or its duplicate,
+    column 12, active, the weight moved to the copy the homotopy never enters (its ``v`` is
+    1).
     Returns the Gram, the linear term, the grid and the ``(penalty, homotopy, search)``
     points of the two paths from there on. ``test_atmle_equivalence_hook`` reads the same
     points for the C1 hook's flag."""
@@ -1754,9 +1755,12 @@ def non_unique_paths() -> tuple[Any, Any, Any, list[tuple[float, Any, Any]]]:
     gram, linear = z.T @ z / n, z.T @ y / n
     grid = _grid(linear, 50, 1e-3)
     run = atmle._homotopy_path(gram, linear, grid)
-    first = next(i for i, point in enumerate(run.solutions) if point[0] != 0.0)
+    # Columns 0 and 12 are exact duplicates, so which one the homotopy enters is decided by
+    # rounding; the search starts with the weight on the other one.
+    first = next(i for i, point in enumerate(run.solutions) if point[0] != 0.0 or point[12] != 0.0)
     x = run.solutions[first].copy()
-    x[12], x[0] = x[0], 0.0
+    entered, other = (0, 12) if x[0] != 0.0 else (12, 0)
+    x[other], x[entered] = x[entered], 0.0
     points = []
     for lam, mine in zip(grid[first:], run.solutions[first:], strict=True):
         x = atmle._lasso(gram, linear, float(lam), x)
@@ -1774,7 +1778,7 @@ def test_non_unique_solutions_are_optimal() -> None:
     assert _within_slack(gram, linear, grid, run.solutions)
     differing = 0
     for lam, mine, x in points:
-        assert mine[12] == 0.0
+        assert mine[0] == 0.0 or mine[12] == 0.0
         assert atmle._optimality(gram, linear, lam, x) <= atmle._slack(linear, lam)
         if _relative(mine, x) > 1e-6:
             differing += 1
