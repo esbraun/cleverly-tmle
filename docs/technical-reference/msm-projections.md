@@ -134,23 +134,33 @@ carries no weight in the reported projection. `targeting="one_step"` walks the s
 simulated fit with linear learners (n 4,000 and 6,000) it took 1.2 to 1.3 times the wall time of
 the iterative fluctuation, at the same peak memory.
 
-The fit holds an `(n, K)` array per arm quantity and an `(n, K, p)` design at the `K` nodes of
-both rules. The result keeps them, so a saved result grows with `K` too: on a simulated fit at
-n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. The
+At the `K` nodes of both rules the fit holds two `(n, K)` arrays: the initial node predictions,
+kept per fold as the outcome regression returned them, and their targeted copy, formed once after
+the fluctuation is solved. A design that varies by row (one with `modifiers=`, or a design
+function) adds its `(n, K, p)` array, and a `weights=` function adds the projection, clever and
+fine weights at every row; `MSM.linear`'s design without modifiers and the default weights are the
+same on every row, so the fit stores their `(K, p)` and `(K,)` blocks
+(`cleverly.msm.msm_layout`). Everything else is formed a row tile at a time and dropped: the
+clever and scoring covariates, the fitted density at the nodes, the steps of the fluctuation, a
+stratum's or a fold's block, the projections of the coefficients, the doubled rule's check and the
+influence curve. A tile holds at most 64 MiB (`cleverly.fluctuation.node_arms.TILE_BYTES`), sized
+from the arrays a pass was traced to hold. Each stratum's estimates, and under fold-wise targeting
+each fold's, read the by-row arrays of those rows, one at a time.
+
+The result keeps the held arrays, so a saved result grows with `K` too. The
 point fit's [memory guard](point-treatment-tmle.md#memory) adds this footprint
 (`cleverly.msm.continuous_msm_term`, times the `repeats` draws the fit keeps and the bootstrap
 replicates that `n_jobs` runs at once) to the margined arrays of its nuisance fits, without the
 margin since the footprint is a bound already, and refuses before any
 learner a fit whose sum exceeds `max_memory_bytes`, or the memory available when the fit starts if
-it is `None`. `planned_fits` states the prediction and does not refuse.
-
-The ceiling therefore depends on the machine. On the stratified
-L2 law ($p = 2$, three strata, about 1,070 doses in the two rules) one draw is predicted at about
-510 KiB a row, so a default fit tops out near n = 9,000 with 4.5 GiB free and near 33,000 with
-16 GiB free, lower on wider dose ranges. Strata cost the most: each adds a block-stacked copy of the
-scoring and the fitting covariates, and fold-wise targeting copies the fitting covariate per fold.
-On the memory probe the measured peak was 0.60 to 0.85 of the prediction; a tiled evaluation that lifts the limit is X158-F2
-part B.
+it is `None`. `planned_fits` states the prediction and does not refuse. The count is
+`8 n K (2 + p_row + 3 w_row)` bytes, with `p_row` the design's width when it varies by row and
+`w_row` 1 when the weights do, plus the largest stratum's and fold's share of the by-row arrays and
+one tile. On the traced pilot (n = 3,000, `K` = 588 to 1,224, `p` = 2 to 6, up to five strata,
+in sample, cross-fitted and fold-wise) the held arrays measured 1.00 to 1.08 times the count's
+held part, and no tile pass went over its 64 MiB. At 100,000 rows and 17 density bins the count
+for `MSM.linear` is about 0.87 GB; before the arrays were tiled such a fit was measured at 7.9 GB
+(X142 9z).
 A continuous dose can also be read without a working model, as the
 [kernel-smoothed dose-response curve](dose-response.md) at declared doses and bandwidths. That
 curve reports a Wald interval per declared pair and a simultaneous band over the pairs, and its

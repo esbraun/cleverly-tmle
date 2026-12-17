@@ -767,8 +767,8 @@ class MSM:
         (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
         computation, not of the estimand: the fit also projects on a rule with twice the
         nodes, warns and labels the coefficients experimental when the two differ by more
-        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds an ``(n, K)``
-        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory:
+        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds two ``(n, K)``
+        arrays at the ``K`` nodes of both rules, so a larger value costs memory:
         the fit refuses, before any learner, a prediction
         (:func:`continuous_msm_memory`) above ``max_memory_bytes`` or the memory available.
         The result keeps those arrays, so a saved result grows with ``K`` too.
@@ -1160,10 +1160,16 @@ def _count(rows: IntArray | slice, n: int) -> int:
 
 
 def _tile_rows(n_nodes: int, n_terms: int) -> int:
-    """Rows per tile of a continuous working model's ``(m, K, p)`` arrays."""
+    """Rows per tile of a continuous working model's projection passes.
+
+    The projection's contractions hold the design tile, its product with the weights and
+    their einsum operands at once: the X142 9z pilot traced about ``2.6 p + 11`` arrays of a
+    row and node at ``p`` = 6 and 8, so the tile is sized for ``3 p`` beside
+    :data:`~cleverly.fluctuation.node_arms.TILE_ARRAYS`.
+    """
     from .fluctuation.node_arms import tile_rows
 
-    return tile_rows(n_nodes, n_terms)
+    return tile_rows(n_nodes, 3 * n_terms)
 
 
 @dataclass(frozen=True)
@@ -1388,18 +1394,29 @@ class MSMSet:
             design_by_row, weights_by_row = msm_layout(msm)
             # A row-constant design or weight keeps its first row: every row holds the same.
             if design_by_row:
-                design = np.stack([_arm_design(msm, dose, frame, data.n) for dose in nodes], axis=1)
+                # Filled node by node: stacking a list held the design twice (X142 9z B5).
+                first = _arm_design(msm, nodes[0], frame, data.n)
+                design = np.empty((data.n, nodes.size, first.shape[1]), dtype=first.dtype)
+                design[:, 0, :] = first
+                del first
+                for k in range(1, nodes.size):
+                    design[:, k, :] = _arm_design(msm, nodes[k], frame, data.n)
             else:
                 design = np.stack([_arm_design(msm, dose, frame, data.n)[0] for dose in nodes])
             if weights_by_row:
-                clever = np.column_stack([_arm_weights(msm, dose, frame, data.n) for dose in nodes])
+                clever = np.empty((data.n, nodes.size))
+                for k, dose in enumerate(nodes):
+                    clever[:, k] = _arm_weights(msm, dose, frame, data.n)
             else:
                 clever = np.ones(nodes.size)
             coarse = rule.nodes.size
             mass = np.concatenate([rule.mass, np.zeros(rule.fine_nodes.size)])
             lower, upper = msm.doses[0], msm.doses[-1]
             observed_weights = _arm_weights(msm, data.treatment, frame, data.n)
-            observed_weights *= (data.treatment >= lower) & (data.treatment <= upper)
+            # Not in place: a weight function may return a read-only array (a pandas column).
+            observed_weights = observed_weights * (
+                (data.treatment >= lower) & (data.treatment <= upper)
+            )
             return cls(
                 msm.terms,
                 design,
@@ -1810,17 +1827,32 @@ def quadrature_shift(
 
 
 def continuous_msm_memory(
-    n: int, n_arms: int, n_terms: int, n_strata: int, *, fold: bool = False
+    n: int,
+    n_arms: int,
+    n_terms: int,
+    n_strata: int = 1,
+    *,
+    design_by_row: bool,
+    weights_by_row: bool,
+    stratum_rows: int = 0,
+    fold_rows: int = 0,
 ) -> int:
     """Predicted peak bytes a continuous MSM fit adds for its quadrature arms.
 
-    The fit holds, at each of the ``K`` arms of both rules, the design ``(n, K, p)``, the
-    weights, the counterfactual predictions and their targeted copies, the scoring and the
-    fitting covariates of the weighted fluctuation and, with ``S`` baseline strata, their
-    block-stacked copies of ``S p`` columns each; fold-wise targeting
-    (``targeting_scheme="fold"``) copies the fitting covariate per fold.  Measured peak growth
-    on the X158-F2 memory probe (``p`` 2 to 6, ``S`` 1 to 5, n 2,000 and 4,000, in sample,
-    cross-fitted and fold-wise) was 0.60 to 0.85 of this prediction.
+    The fit holds two ``(n, K)`` arrays over the ``K`` arms of both rules: the initial node
+    predictions, per fold, and their targeted copy, formed once after the solve (X142 9z
+    Part B).  A design that varies by row adds its ``(n, K, p)`` array and weights that vary
+    by row their projection, clever and fine weights (:func:`msm_layout`); a row-constant
+    one is stored as its ``(K, p)`` or ``(K,)`` block.  Everything else (the clever and
+    scoring covariates, the density at the nodes, their stratified blocks, the fold-wise
+    pieces, the projection's and the influence curve's products) is formed a row tile at a
+    time, and a tile is sized so that its working set stays within
+    :data:`~cleverly.fluctuation.node_arms.TILE_BYTES`: one tile's worth is added, or the
+    whole grid's when it is smaller.  Under strata, each stratum's estimates read the working
+    model on its rows (:meth:`MSMSet.subset`), which copies the by-row arrays of one stratum
+    at a time, and fold-wise targeting (``targeting_scheme="fold"``) does the same for one
+    fold at a time.  The traced pilot of X142 9z measured these counts
+    (``rows/X142/9z-measurements``).
 
     Parameters
     ----------
@@ -1831,30 +1863,45 @@ def continuous_msm_memory(
     n_terms : int
         Working-model terms, ``p``.
     n_strata : int
-        Baseline strata, ``S`` (1 without strata).
-    fold : bool
-        Whether the fit targets fold by fold.
+        Baseline strata, ``S`` (1 without strata): a stratified covariate tile is ``S p``
+        wide.
+    design_by_row : bool
+        Whether the design varies by row.
+    weights_by_row : bool
+        Whether the weights vary by row.
+    stratum_rows : int
+        The largest stratum's rows (0 without strata).
+    fold_rows : int
+        The largest fold's rows under fold-wise targeting (0 otherwise).
 
     Returns
     -------
     int
         Bytes.
     """
-    per_cell = 13 + 4 * n_terms + 10 * max(n_strata - 1, 0) * n_terms + 4 * fold * n_terms
-    return int(n * n_arms * 8 * per_cell)
+    from .fluctuation.node_arms import TILE_ARRAYS, TILE_BYTES
+
+    cell = 8 * int(n) * int(n_arms)
+    by_row = int(n_terms) * bool(design_by_row) + 3 * bool(weights_by_row)
+    width = int(n_terms) * max(int(n_strata), 1)
+    tile = min(TILE_BYTES, cell * (width + TILE_ARRAYS))
+    subsets = 8 * (int(stratum_rows) + int(fold_rows)) * int(n_arms) * by_row
+    return int(cell * (2 + by_row) + subsets + tile)
 
 
 def continuous_msm_term(
-    msm: MSM, data: CausalData, density_bins: int | None, *, fold: bool = False
+    msm: MSM, data: CausalData, density_bins: int | None, *, fold_rows: int = 0
 ) -> int:
     """One copy of a continuous MSM's quadrature arrays on ``data``, in bytes.
 
-    :func:`continuous_msm_memory` at the arms of both rules of :func:`msm_rule`.  The
-    point-treatment memory guard (:mod:`cleverly.estimators._memory`) adds it to the fit's
-    nuisance phase once per copy held at once: the fit keeps every cross-fitting draw's working
-    model, predictions and targeted copies until it reports, and each bootstrap replicate that
-    runs at once refits one draw beside them.  The folds of a draw predict disjoint rows, so
-    running them in parallel adds nothing.
+    :func:`continuous_msm_memory` at the arms of both rules of :func:`msm_rule`, in the
+    layout :func:`msm_layout` reads from the declaration.  The point-treatment memory guard
+    (:mod:`cleverly.estimators._memory`) adds it to the fit's nuisance phase once per copy
+    held at once: the fit keeps every cross-fitting draw's working model, predictions and
+    targeted copies until it reports, and each bootstrap replicate that runs at once refits
+    one draw beside them.  The folds of a draw predict disjoint rows, so running them in
+    parallel adds nothing; fold-wise targeting stitches its folds' pending values without a
+    copy, and reads the working model on one fold's rows at a time (``fold_rows``).
 
     Parameters
     ----------
@@ -1864,8 +1911,8 @@ def continuous_msm_term(
         The data of the fit.
     density_bins : int or None
         The fit's ``density_bins``.
-    fold : bool
-        Whether the fit targets fold by fold (``targeting_scheme="fold"``).
+    fold_rows : int
+        The largest fold's rows when the fit targets fold by fold, else 0.
 
     Returns
     -------
@@ -1874,8 +1921,22 @@ def continuous_msm_term(
     """
     rule = msm_rule(msm, data, density_bins)
     arms = int(rule.nodes.size + rule.fine_nodes.size)
-    strata = data.n_strata if data.has_strata else 1
-    return continuous_msm_memory(data.n, arms, len(msm.terms), strata, fold=fold)
+    strata, largest = 1, 0
+    if data.has_strata:
+        assert data.strata is not None
+        strata = int(data.n_strata)
+        largest = int(np.bincount(np.asarray(data.strata, dtype=np.int64)).max())
+    design_by_row, weights_by_row = msm_layout(msm)
+    return continuous_msm_memory(
+        data.n,
+        arms,
+        len(msm.terms),
+        strata,
+        design_by_row=design_by_row,
+        weights_by_row=weights_by_row,
+        stratum_rows=largest,
+        fold_rows=fold_rows,
+    )
 
 
 # ------------------------------------------------------------------- the projection

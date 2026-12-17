@@ -5528,12 +5528,14 @@ class TMLE:
         bootstrap = int(self.n_bootstrap or 0)
         msm = 0
         if self.msm is not None and self.msm.doses and data.is_continuous_treatment:
-            msm = continuous_msm_term(
-                self.msm,
-                data,
-                self.density_bins,
-                fold=bool(self.cross_fit) and self.targeting_scheme == "fold",
-            )
+            fold_rows = 0
+            if self.cross_fit and self.targeting_scheme == "fold":
+                # Fold-wise targeting reads the working model on one fold's rows at a time.
+                for f, _ in draws:
+                    if not f.is_single:
+                        sizes = np.bincount(np.asarray(f.assignment, dtype=np.int64))
+                        fold_rows = max(fold_rows, int(sizes.max()))
+            msm = continuous_msm_term(self.msm, data, self.density_bins, fold_rows=fold_rows)
         jackknife = 0
         if self.cluster_variance == "jackknife" and data.cluster is not None:
             weights = data.weights if data.is_weighted else None
@@ -10210,6 +10212,11 @@ class TMLE:
         frozenset of float
             The codes of the coefficients that read a constant cell.
         """
+        if msm is not None and msm.continuous:
+            # A dose has no arm cell: the scan flags a node only when some row's dose equals
+            # it exactly, a null event for a continuous treatment, and subsetting the working
+            # model would copy the (n, K, p) design the compact layout removes (X142 9z).
+            return frozenset()
         positions = cell_rows if index is None else np.arange(cell_rows.size)
         weights = np.asarray(data.weights, dtype=float)[cell_rows]
         observed = np.asarray(data.observed, dtype=bool)[cell_rows]
@@ -10920,11 +10927,6 @@ def _coefficients_on_constant_cells(
     if contrast is not None:
         design = np.asarray(contrast.design, dtype=float)
         signature = design
-    elif msm is not None and msm.continuous:
-        # A dose has no arm cell.  The scan below flags a node only when some row's dose
-        # equals it exactly, a null event for a continuous treatment, and it would build the
-        # (n, K, p) design that the compact layout removes (X142 9z).
-        return frozenset()
     elif msm is not None:
         design = np.asarray(msm.design, dtype=float)
         weights = np.asarray(msm.weights, dtype=float)

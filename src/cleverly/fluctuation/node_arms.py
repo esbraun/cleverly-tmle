@@ -49,10 +49,16 @@ __all__ = [
 #: node pass tiles to (:data:`cleverly.estimators.dose_response.TILE_BYTES`).
 TILE_BYTES = 64 * 1024**2
 
-#: Arrays of a tile's width that one pass holds at once: the values, the covariate tile
-#: (``p`` wide), the density at the nodes and the step's product.  Read by
+#: Arrays of one row and node that a tiled pass holds at once besides the ``width`` it is
+#: sized for.  The widest pass reads the fitted density at every node: the binned density's
+#: reading (:meth:`cleverly.learners.density.ConditionalDensity._density_on`) holds about 17
+#: arrays of a row and node (the flattened row and dose indices and the knot fields it
+#: takes), and the targeting chain holds the values, the step's product and its logit
+#: beside it.  The traced pilot of X142 9z (``rows/X142/9z-measurements``, n = 3,000,
+#: ``K`` = 1,176, one tile) measured 16.6 for the density and 9.0 for the whole targeting
+#: chain, so a tile sized with 20 stays within :data:`TILE_BYTES`.  Read by
 #: :func:`tile_rows`; the count (:func:`cleverly.msm.continuous_msm_memory`) reads it too.
-TILE_ARRAYS = 4
+TILE_ARRAYS = 20
 
 
 def tile_rows(n_nodes: int, width: int = 1, *, budget: int | None = None) -> int:
@@ -252,6 +258,16 @@ class NodeArms(_Lazy):
         )
 
     @property
+    def width(self) -> int:
+        """The widest covariate a pending step reads (1 with none): what a tile is sized for."""
+        widest, source = 1, self.source
+        while isinstance(source, _Step):
+            if source.epsilon is not None:
+                widest = max(widest, int(np.size(source.epsilon)))
+            source = source.parent
+        return widest
+
+    @property
     def pending(self) -> int:
         """Pending operations between the stored values and this mapping's values."""
         return _depth(self.source)
@@ -270,7 +286,7 @@ class NodeArms(_Lazy):
             return self, float(values.min()), float(values.max())
         out = np.empty((self.n, self.n_nodes), dtype=float)
         low, high = np.inf, -np.inf
-        for positions, values in self.tiles():
+        for positions, values in self.tiles(self.width):
             out[positions] = values
             low = min(low, float(values.min()))
             high = max(high, float(values.max()))
