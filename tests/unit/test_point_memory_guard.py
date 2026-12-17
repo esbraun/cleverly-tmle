@@ -685,12 +685,16 @@ def stacks(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
     return built
 
 
-def _density_extras(records: int, rows: int, p: int, width: int, sparse: bool) -> int:
-    """The bytes a fold fit holds beside its table: record vectors, gather and fill block."""
+def _density_extras(
+    records: int, rows: int, p: int, width: int, sparse: bool, probabilities: int
+) -> int:
+    """The bytes a fold fit holds beside its table: record vectors, gather and fill block,
+    and the fit's ``(n, n_total)`` output probabilities, allocated before the fold loop
+    (``probabilities`` cells; X142 9z D2)."""
     from cleverly.learners.density import _fill_records
 
     block = 0 if sparse else p * min(records, _fill_records(p, width))
-    return 8 * (4 * records + rows * p + block)
+    return 8 * (4 * records + rows * p + block + probabilities)
 
 
 @pytest.mark.parametrize("repeats", [1, 2])
@@ -704,7 +708,8 @@ def test_the_density_term_is_the_largest_table_built(
     assert len(tables) == 3 * repeats
     n_hazards = (counts.kept_density // (3 * 8 * 300)) - 1
     expected = max(
-        size + _density_extras(records, rows, 2, n_hazards, False) for size, records, rows in tables
+        size + _density_extras(records, rows, 2, n_hazards, False, 300 * (n_hazards + 1))
+        for size, records, rows in tables
     )
     assert counts.mechanism == expected
     assert counts.kept_ratio == 8 * 300 * 2 * 2  # the policy set's ratios at both branches
@@ -748,11 +753,14 @@ def test_the_density_term_on_the_sparse_and_index_routes(
     width = 1 if not sparse else grid.n_hazards
     counted = [
         8 * records * density._record_columns(p, grid.n_hazards, not sparse, sparse)
-        + _density_extras(records, rows, p, width, sparse)
+        + _density_extras(records, rows, p, width, sparse, n * grid.n_total)
         for _, records, rows in tables
     ]
     assert mechanism == max(counted)
-    built = max(size + _density_extras(r, rows, p, width, sparse) for size, r, rows in tables)
+    built = max(
+        size + _density_extras(r, rows, p, width, sparse, n * grid.n_total)
+        for size, r, rows in tables
+    )
     if sparse:
         assert built <= mechanism
     else:

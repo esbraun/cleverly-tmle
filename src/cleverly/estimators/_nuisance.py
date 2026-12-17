@@ -2843,7 +2843,7 @@ def fit_nuisances(
     policy_reference: str | None = None,
     density_bins: int | None = None,
     policy_ratio: str = "density",
-    msm: MSMSet | None = None,
+    msm: MSMSet | Callable[[], MSMSet] | None = None,
     companion: CausalData | None = None,
     n_jobs: int = 1,
     fit_treatment: bool = True,
@@ -3373,6 +3373,11 @@ def fit_nuisances(
             diagnostics["intermediate"] = intermediate_diagnostics
 
     # --- outcome regression --------------------------------------------------
+    # A continuous working model arrives as the callable that builds its arrays: built
+    # now, after every mechanism has returned, so they never sit beside the density's
+    # hazard table (X142 9z D1; the guard's mechanism phase counts no array of it).
+    if callable(msm):
+        msm = msm()
     outcome_task: Task = "classification" if data.family == "binomial" else "regression"
     primary: InitialFit
     by_level: dict[float, InitialFit]

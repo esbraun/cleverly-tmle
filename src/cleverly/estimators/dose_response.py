@@ -17,6 +17,7 @@ See ``docs/technical-reference/dose-response.md``.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal, get_args
@@ -79,6 +80,7 @@ from ..utils import memory
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import frame_from_dict
 from ..utils.memory import check_max_memory_bytes
+from ._memory import LEARNERS, MARGIN
 from ._nuisance import (
     _STACKED_BYTES,
     _STACKED_ROWS,
@@ -334,7 +336,8 @@ def node_memory(
     # The chunk, the learner's predictions and their clipped copy.
     chunk = 8 * chunk_rows * (width + 2)
     outcome = chunk + 8 * fold_rows * width + 2 * n * 8 * (width + 1)
-    if n_jobs > 1:
+    if n_jobs > 1 and n_folds > 1:
+        # In sample one fit runs in the calling process: no worker holds a copy.
         outcome += min(n_jobs, n_folds) * (2 * n_nodes * fold_rows * 8 + outcome)
     height = max(
         _TILE_ROWS, TILE_BYTES // (rule_nodes * 8 * _TILE_ARRAYS) // _TILE_ROWS * _TILE_ROWS
@@ -1820,10 +1823,12 @@ class DoseResponseTMLE:
         other, composed as the point guard composes them
         (:func:`cleverly.estimators._memory.mechanism_bytes`):
 
-        - the density: ``max(k M, reading + 2 kept)``, with ``M`` the largest fold's hazard
+        - the density: ``MARGIN max(k M, reading + 2 kept)``, with ``M`` the largest fold's hazard
           table and its vectors, ``k`` the fold fits running at once, ``reading`` the knot
           reading after the fold loop and ``kept`` what the fitted density keeps
-          (:func:`~cleverly.learners.density.density_fit_memory`);
+          (:func:`~cleverly.learners.density.density_fit_memory`), and
+          :data:`~cleverly.estimators._memory.MARGIN` the point guard's margin on its
+          mechanism phase, which covers the learner's copies of the table's records;
         - the nodes: ``kept`` plus :func:`node_memory`.
         """
         explicit = self.max_memory_bytes is not None
@@ -1849,7 +1854,11 @@ class DoseResponseTMLE:
             clustered=data.cluster is not None,
             name=data.treatment_name,
         )
-        density = max(_concurrent_folds(folds, int(self.n_jobs)) * mechanism, reading + 2 * kept)
+        # Margined as the point guard margins its mechanism phase (X142 9z D2): the table's
+        # learner works on copies of its records that no count holds.
+        density = math.ceil(
+            MARGIN * max(_concurrent_folds(folds, int(self.n_jobs)) * mechanism, reading + 2 * kept)
+        )
         after = kept + nodes
         if max(density, after) <= budget:
             return
@@ -1867,7 +1876,7 @@ class DoseResponseTMLE:
         raise DataError(
             f"{what}, above the {budget / 1024**3:.2f} GiB of {source}; declare fewer pairs "
             "or fewer nodes_per_piece, or fewer density bins, or pass max_memory_bytes= (in "
-            "bytes) to set the budget"
+            f"bytes) to set the budget. {LEARNERS}"
         )
 
     def _target(
