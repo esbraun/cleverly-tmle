@@ -164,19 +164,28 @@ class WorkingBasis(TransformerMixin, BaseEstimator):
                 f"{matrix.shape[1]}"
             )
         standardized = (matrix - self.mean_) / np.where(self.scale_ > 0.0, self.scale_, 1.0)
-        blocks: list[FloatArray] = []
-        for j in range(matrix.shape[1]):
+        widths = [
+            1 + self.knots_[j].size if j in self.knots_ else self.levels_[j].size
+            for j in range(matrix.shape[1])
+        ]
+        # Every column is written into one array in place, with the values the column-wise
+        # build gave (X141 F2: the per-column stacking dominated the dictionary's build).
+        out = np.empty((matrix.shape[0], sum(widths) + len(self.pairs_)))
+        at = 0
+        for j, width in enumerate(widths):
+            view = out[:, at : at + width]
             if j in self.knots_:
-                z = standardized[:, [j]]
-                blocks.append(np.column_stack([z, np.maximum(z - self.knots_[j][None, :], 0.0)]))
+                z = standardized[:, j]
+                view[:, 0] = z
+                np.subtract(z[:, None], self.knots_[j][None, :], out=view[:, 1:])
+                np.maximum(view[:, 1:], 0.0, out=view[:, 1:])
             else:
-                levels = self.levels_[j]
-                blocks.append((matrix[:, [j]] == levels[None, :]).astype(float))
-        for j, k in self.pairs_:
-            blocks.append((standardized[:, j] * standardized[:, k])[:, None])
-        if not blocks:
-            return np.zeros((matrix.shape[0], 0))
-        return np.column_stack(blocks)
+                np.equal(matrix[:, j][:, None], self.levels_[j][None, :], out=view)
+            at += width
+        if self.pairs_:
+            first, second = (np.asarray(index) for index in zip(*self.pairs_, strict=True))
+            np.multiply(standardized[:, first], standardized[:, second], out=out[:, at:])
+        return out
 
     def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
         """Name each dictionary column.
