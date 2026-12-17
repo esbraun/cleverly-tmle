@@ -698,9 +698,11 @@ def test_no_tile_pass_holds_more_than_its_budget(
         "the quadrature check",
         "the influence projection",
     }
-    returned = 8 * n * k + 8 * n * 64  # a formed (n, K) copy, and (n, p)-sized results
+    # Only the formed targeted values return an (n, K) array; every other pass returns
+    # arrays far smaller than a tile, so it gets the tile alone.
+    returned = {"the formed targeted values": 8 * n * k}
     for label, peak in held.items():
-        assert peak < budget + returned, (label, peak / 2**20)
+        assert peak < budget + returned.get(label, 0), (label, peak / 2**20)
 
 
 def _old_quadrature(curve: Any, extra: Any, refine: int) -> tuple[np.ndarray, np.ndarray]:
