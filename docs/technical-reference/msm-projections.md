@@ -140,7 +140,11 @@ the fluctuation is solved. A design that varies by row (one with `modifiers=`, o
 function) adds its `(n, K, p)` array, and a `weights=` function adds the projection, clever and
 fine weights at every row; `MSM.linear`'s design without modifiers and the default weights are the
 same on every row, so the fit stores their `(K, p)` and `(K,)` blocks
-(`cleverly.msm.msm_layout`). Everything else is formed a row tile at a time and dropped: the
+(`cleverly.msm.msm_layout`; `MSMSet.design_by_row` and `MSMSet.weights_by_row` say which, and
+`MSMSet.design_tile` and `MSMSet.weights_tile` read either layout for a set of rows, as broadcast
+views of a row-constant block). The clever covariate's numerator is read the same way, at the
+observed dose (`MSMSet.observed_clever_design`) and at every node for a set of rows
+(`MSMSet.grid_clever_design`). Everything else is formed a row tile at a time and dropped: the
 clever and scoring covariates, the fitted density at the nodes, the steps of the fluctuation, a
 stratum's or a fold's block, the projections of the coefficients, the doubled rule's check and the
 influence curve. A tile holds at most 64 MiB (`cleverly.fluctuation.node_arms.TILE_BYTES`), sized
@@ -155,10 +159,13 @@ margin since the footprint is a bound already, and refuses before any
 learner a fit whose sum exceeds `max_memory_bytes`, or the memory available when the fit starts if
 it is `None`. `planned_fits` states the prediction and does not refuse. The count is
 `8 n K (2 + p_row + 3 w_row)` bytes, with `p_row` the design's width when it varies by row and
-`w_row` 1 when the weights do, plus the largest stratum's and fold's share of the by-row arrays and
-one tile. On the traced pilot (n = 3,000, `K` = 588 to 1,224, `p` = 2 to 6, up to five strata,
-in sample, cross-fitted and fold-wise) the held arrays measured 1.00 to 1.08 times the count's
-held part, and no tile pass went over its 64 MiB. At 100,000 rows and 17 density bins the count
+`w_row` 1 when the weights do, plus 9 bytes for each value of the largest stratum's and fold's
+by-row arrays (`continuous_msm_memory`'s `stratum_rows` and `fold_rows`: a subset and its
+finiteness mask), plus one tile. On the traced fits of
+`tests/unit/test_continuous_msm_integral.py` (n = 2,000 and 3,000, `K` = 588 to 1,224, `p` = 2
+to 8, up to five strata, in sample, cross-fitted and fold-wise) the held arrays measured 0.93 to
+1.003 times the count's held part, and no tiled pass held more than its 64 MiB beside what it
+returns. At 100,000 rows and 17 density bins the count
 for `MSM.linear` is about 0.87 GB; before the arrays were tiled such a fit was measured at 7.9 GB
 (X142 9z).
 A continuous dose can also be read without a working model, as the
