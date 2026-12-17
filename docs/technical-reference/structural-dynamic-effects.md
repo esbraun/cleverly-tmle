@@ -282,7 +282,8 @@ The few-fold study (`tests/studies/snmm_few_folds.py`, results in
   spread term already passed, at +0.0005 (GLM) and +0.0081 (spline). Aggregation over splits
   repairs the two-fold defect, and the spread term of equation 3.14 adds width on top.
 - **Controls.** The first split of each repeated fit, read alone, and an unrepeated two-fold
-  fit both under-covered as before (-0.007 and -0.014), and both failed the gate as designed.
+  fit read paired coverage differences against ten folds of -0.006 to -0.007 (GLM) and -0.014
+  (spline), and failed the gate as designed.
 
 No study measures three or four folds with repeats, other laws or a dose, clustered or weighted
 fit. No support row covers repeated fits yet, so they keep the experimental label.

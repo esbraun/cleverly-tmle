@@ -521,20 +521,51 @@ def _failure_shares(rows: pd.DataFrame) -> pd.DataFrame:
     return floor.failure_shares(rows).rename(columns={"gen_band": "band"}).set_index(_CELL)
 
 
-def readings(kept: pd.DataFrame, target: int, rows: pd.DataFrame) -> pd.DataFrame:
+def committed_shares(directory: Path) -> pd.DataFrame:
+    """A committed stage's failure and refusal shares, read from its ``failures.csv`` and
+    indexed as :func:`readings` reads them."""
+    shares = pd.read_csv(directory / "failures.csv")
+    return shares.rename(columns={"gen_band": "band"}).set_index(_CELL)
+
+
+def reread_kept(directory: Path, arms: Sequence[str] | None = None) -> pd.DataFrame:
+    """A committed stage's slim kept fits (``kept/<arm>.csv.gz``), for ``arms`` or every arm.
+
+    :func:`slim` drops ``truth``, a constant of each law, so it is rejoined from
+    :data:`~tests.studies.snmm_few_folds.LAWS`.  With :func:`committed_shares` this is what
+    :func:`readings` needs to read the committed cells again.
+    """
+    paths = sorted((directory / "kept").glob("*.csv.gz"))
+    if arms is not None:
+        paths = [p for p in paths if p.name.removesuffix(".csv.gz") in set(arms)]
+    kept = pd.concat([pd.read_csv(p) for p in paths], ignore_index=True)
+    truth = {law: study.LAWS[law].truth for law in kept["law"].unique()}
+    kept["truth"] = kept["law"].map(truth).astype(float)
+    return kept
+
+
+def readings(
+    kept: pd.DataFrame,
+    target: int,
+    rows: pd.DataFrame,
+    *,
+    shares: pd.DataFrame | None = None,
+) -> pd.DataFrame:
     """One reading per cell of every arm and of every repeated arm's variants.
 
     Each holds the cell-floor reading, its failure and refusal shares (a variant inherits its
     arm's), its paired median width ratio against the same-learner 10-fold arm, a repeated
     arm's redraw reading by kind, its outcome
     (:func:`~tests.studies.snmm_few_folds.gated_status`) and, when it fails, why
-    (:func:`~tests.studies.snmm_few_folds.fail_reason`).
+    (:func:`~tests.studies.snmm_few_folds.fail_reason`).  The shares come from ``rows``, the
+    reps, unless ``shares`` gives them already indexed (:func:`committed_shares`).
     """
     if not len(kept):
         return pd.DataFrame()
     variants = [study.variant_rows(kept, v) for v in study.VARIANTS]
     frames = pd.concat([kept, *[v for v in variants if len(v)]], ignore_index=True)
-    shares = _failure_shares(rows) if len(rows) else pd.DataFrame()
+    if shares is None:
+        shares = _failure_shares(rows) if len(rows) else pd.DataFrame()
     out = []
     for (law, n, arm, band), group in frames.groupby(_CELL, sort=True):
         if len(group) < 3:
@@ -581,16 +612,52 @@ def gates(
     (:func:`~tests.studies.snmm_few_folds.expected_cells`).  G2 reads ``kept``, the stage's own
     kept fits (never a top-up's).
     """
-    floors, g1, g2 = {}, {}, {}
+    floors, g1 = floor_gates(cells, laws, records, stage)
     frame = pd.concat([kept, *(study.variant_rows(kept, v) for v in study.VARIANTS)])
+    g2 = {arm: study.g2_reading(frame, arm) if study.G2_RECORD in records else {} for arm in g1}
+    return floors, g1, g2
+
+
+def floor_gates(
+    cells: pd.DataFrame, laws: Sequence[str], records: Sequence[int], stage: str
+) -> tuple[dict[str, tuple[int | None, str | None]], dict[str, str]]:
+    """Every arm's floor and the G1 outcome of every arm with a reference, from the cells
+    alone (:func:`gates`)."""
+    floors, g1 = {}, {}
     for arm in _arms_in(cells):
         floors[arm] = study.arm_floor(cells, arm, study.expected_cells(arm, laws, records, stage))
     for arm in _arms_in(cells):
         reference = study.base_arm(arm).reference
         if arm != reference and reference in floors:
             g1[arm] = study.g1_outcome(floors[arm], floors[reference])
-            g2[arm] = study.g2_reading(frame, arm) if study.G2_RECORD in records else {}
-    return floors, g1, g2
+    return floors, g1
+
+
+def reread_decision(directory: Path, threshold: bool) -> dict[str, Any]:
+    """The gates of a committed primary, read again from its ``cells_final.csv`` and its slim
+    kept fits: the floors, G1, G2, the actions, the inconclusive reasons and the repair credit,
+    as :func:`decide` wrote them to ``decision.json``.
+
+    G2 reads one fitted arm and its reference at a time, at
+    :data:`~tests.studies.snmm_few_folds.G2_RECORD` only, so the read stays small.
+    ``threshold`` is the decision's ``threshold_in_primary``.
+    """
+    laws, records = list(study.LAWS), list(study.RECORDS)
+    cells = pd.read_csv(directory / "cells_final.csv")
+    floors, g1 = floor_gates(cells, laws, records, "primary")
+    g2: dict[str, dict[str, Any]] = {}
+    for fitted in sorted({study.base_arm(arm).name for arm in g1}):
+        kept = reread_kept(directory, [fitted, study.ARM[fitted].reference])
+        kept = kept.loc[kept["n"] == study.G2_RECORD]
+        frame = pd.concat([kept, *(study.variant_rows(kept, v) for v in study.VARIANTS)])
+        for arm in g1:
+            if study.base_arm(arm).name == fitted:
+                g2[arm] = study.g2_reading(frame, arm)
+    return {
+        "floors": floors, "g1": g1, "g2": g2, "actions": study.actions(g1, g2, threshold),
+        "inconclusive": study.inconclusive_reasons(g1, floors, g2, cells),
+        "repair_credit": study.repair_credit(g1, g2, cells),
+    }  # fmt: skip
 
 
 def _write_readings(

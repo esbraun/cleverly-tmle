@@ -288,14 +288,19 @@ repeated = StructuralNestedMean(
 print(repeated.repeat_spread())
 ```
 
-A repeated fit reads `experimental` until a support row covers it. A study measured two folds with 11 splits at n = 500 and 2,000 on discrete-node laws: the intervals covered at or above nominal, conservatively with a spline learner ([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)). When a fold's training
-rows cannot identify a blip, or a nuisance learner fails on a fold's training rows (for example
-at separation), the fit draws that split again with a new seed, at most three draws per requested
-split in all. `result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` record how
-many it replaced of each kind. A fit
-with `repeats` above 1 has no single split, so `result.folds` and `result.fitted_learners` refuse;
-read them from `result.repeats[r]`. `check_model()` reads the R recorded splits and refits no
-structural estimator.
+A repeated fit reads `experimental` until a support row covers it. A study measured two folds
+with 11 splits at n = 500 and 2,000 on discrete-node laws. The intervals covered within the
+study's tolerance of the nominal 95%: about as often as ten folds with a GLM, and more often with
+a spline learner, so the spline intervals are conservative
+([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)).
+
+When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
+as a logistic regression at separation) fails on a fold's training rows, the fit draws that split
+again with a new seed, at most three draws per requested split in all.
+`result.repeats[r].fold_redraws` and `result.repeats[r].learner_redraws` record how many it
+replaced of each kind. A fit with `repeats` above 1 has no single split, so `result.folds` and
+`result.fitted_learners` refuse; read them from `result.repeats[r]`. `check_model()` reads the R
+recorded splits and refits no structural estimator.
 
 Check the model against `LTMLE`.
 

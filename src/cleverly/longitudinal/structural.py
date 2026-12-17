@@ -1321,8 +1321,8 @@ class StructuralNestedMean:
         records its count of each kind (``fold_redraws``, ``learner_redraws``).  A data
         check (the cell rule, the declaration checks) is never redrawn, nor is the positivity
         check on a split's fitted equations, which fails the whole fit; a one-split fit
-        replaces nothing.  No validation
-        study covers a repeated fit, so its estimates carry the experimental label.
+        replaces nothing.  No support row
+        covers a repeated fit yet, so its estimates carry the experimental label.
     learner_folds : int, default=5
         The inner folds of a default Super Learner.
     positivity_margin : float, default=0.01

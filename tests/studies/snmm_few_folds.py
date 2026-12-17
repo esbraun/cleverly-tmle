@@ -39,9 +39,10 @@ Design (plan X165-F10b rev 3, section 5):
   spline_k2_strat   stratified   the blip cell and the treatment level)
   ================  ===========  =========================================================
 
-  Single splits below 5 folds run with the library's few-fold refusal lowered to their fold
-  count (:func:`_few_fold_hook`), as the cell floor is switched off (``_ENFORCE_CELL_FLOOR``);
-  the repeated arms need no hook.  Every fit records its realized fold count, which must equal
+  Every fit runs inside :func:`_few_fold_hook`, which switches the cell floor off
+  (``_ENFORCE_CELL_FLOOR``) and, for a single split below 5 folds, lowers the library's
+  few-fold refusal to its fold count; the repeated arms pass the few-fold rule as shipped.
+  The hook restores both on exit.  Every fit records its realized fold count, which must equal
   its request (no row or cluster cap at these n), and a refusal of the few-fold rule stops the
   run (the hook failed).
 * **Readings of a repeated fit** (:data:`VARIANTS`, no extra fits).  Each repeated fit stores,
@@ -445,20 +446,24 @@ def tuning_hash(path: Path = TUNING) -> str:
 # ---------------------------------------------------------------- fits
 @contextlib.contextmanager
 def _few_fold_hook(arm: Arm) -> Iterator[None]:
-    """Lower the library's single-split fold floor to the arm's folds while one fit runs.
+    """Switch the cell floor off, and lower the library's single-split fold floor to the arm's
+    folds, while one fit runs.
 
-    Only a single split below the floor needs it (the 3-fold, 2-fold and stratified arms); a
-    repeated arm passes the library's rule as shipped.  The refusal only stops a fit before any
-    computation, so a fit it lets through runs the arithmetic of a shipped fit.  The floor is
-    restored on exit.
+    Only a single split below the fold floor needs the second (the 3-fold, 2-fold and
+    stratified arms); a repeated arm passes the library's rule as shipped.  Either refusal only
+    stops a fit before any computation, so a fit it lets through runs the arithmetic of a
+    shipped fit.  Both are restored on exit, so a test that fits an arm leaves the library's
+    floors on for the next test in its worker.
     """
-    floor_folds = structural._MIN_SINGLE_SPLIT_FOLDS
+    floor_folds, cell_floor = structural._MIN_SINGLE_SPLIT_FOLDS, structural._ENFORCE_CELL_FLOOR
+    structural._ENFORCE_CELL_FLOOR = False
     if arm.repeats == 1 and 1 < arm.n_folds < floor_folds:
         structural._MIN_SINGLE_SPLIT_FOLDS = arm.n_folds
     try:
         yield
     finally:
         structural._MIN_SINGLE_SPLIT_FOLDS = floor_folds
+        structural._ENFORCE_CELL_FLOOR = cell_floor
 
 
 def strata(data: pd.DataFrame, n_folds: int = 2) -> np.ndarray:
@@ -535,7 +540,6 @@ def fit_arm(
     The reading is the cell-floor study's (estimate, SE and the shipped interval of the target)
     plus :data:`READING`'s per-split summaries.  ``spec`` replaces the law's fit arguments.
     """
-    structural._ENFORCE_CELL_FLOOR = False
     spec = LAWS[law] if spec is None else spec
     model = StructuralNestedMean(
         dict(spec.regimens) if spec.regimens is not None else None,

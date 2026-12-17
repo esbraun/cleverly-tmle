@@ -25,7 +25,10 @@ The test checks, before any run:
 (i) the sharding keeps every ``(law, n)`` on one shard and covers every unit once;
 (j) every arm fits once, realizes its declared folds, and leaves the library's refusal in place;
 (k) the decide stage, end to end on fabricated primary chunks, under both layouts, and its
-    refusal of shards drawn on another environment or another R.
+    refusal of shards drawn on another environment or another R;
+(l) the committed primary reads again: its gates from ``cells_final.csv`` and the slim kept
+    fits, and one gated repeated arm's cells, with its variants and its reference, from its
+    kept fits.
 """
 
 from __future__ import annotations
@@ -46,10 +49,11 @@ from cleverly.longitudinal import StructuralNestedMean, structural
 from tests.studies import snmm_cell_floor as floor
 from tests.studies import snmm_few_folds as study
 from tests.studies import snmm_few_folds_run as run
-from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.inference import Interval, clopper_pearson
 
 _FLOOR_PILOT = Path(__file__).resolve().parents[1] / "canonical" / "snmm_cell_floor" / "pilot"
 _FLOOR_PRIMARY = _FLOOR_PILOT.parent / "primary"
+_PRIMARY = Path(__file__).resolve().parents[1] / "canonical" / "snmm_few_folds" / "primary"
 
 
 # ---------------------------------------------------------------- (a) seeds
@@ -599,8 +603,11 @@ def test_shards_cover_every_unit_once(total: int) -> None:
 def test_each_arm_fits_its_declared_folds(arm: str) -> None:
     data, seed = study.draw_data("design", "balanced", 500, "design", 0, 60.0)
     floor_folds = structural._MIN_SINGLE_SPLIT_FOLDS
+    assert structural._ENFORCE_CELL_FLOOR
     reading = study.fit_arm("balanced", study.ARM[arm], data, seed)
+    # The hook restores both floors, so the next test in this worker fits with them on.
     assert floor_folds == structural._MIN_SINGLE_SPLIT_FOLDS
+    assert structural._ENFORCE_CELL_FLOOR
     assert reading["status"] == "ok", reading
     assert reading["realized_folds"] == study.ARM[arm].n_folds
     assert reading["splits"] == study.ARM[arm].repeats
@@ -843,3 +850,72 @@ def test_decide_tops_up_and_confirms(tmp_path: Path, monkeypatch: pytest.MonkeyP
     # The full layout keeps everything under the output.
     assert (tmp_path / "b" / "primary" / "reps.csv.gz").exists()
     assert (tmp_path / "b" / "primary" / "chunks").is_dir()
+
+
+# ---------------------------------------------------------------- (l) the committed primary
+def _same_g2(read: dict[str, Any], recorded: dict[str, Any]) -> bool:
+    return read.keys() == recorded.keys() and all(
+        math.isclose(read[k], recorded[k], rel_tol=1e-12, abs_tol=1e-15)
+        if isinstance(recorded[k], float)
+        else read[k] == recorded[k]
+        for k in recorded
+    )
+
+
+def test_the_committed_decision_reads_again() -> None:
+    """G1, G2, the witnesses, the actions and the repair credit, from the committed cells and
+    the slim kept fits, are the ones ``decision.json`` records."""
+    decision = json.loads((_PRIMARY / "decision.json").read_text())
+    threshold = decision["threshold_in_primary"]
+    read = json.loads(json.dumps(run.reread_decision(_PRIMARY, threshold), default=run._json))
+    for key in ("floors", "g1", "actions", "inconclusive", "repair_credit"):
+        assert read[key] == decision[key], key
+    assert read["g2"].keys() == decision["g2"].keys()
+    for arm, recorded in decision["g2"].items():
+        assert _same_g2(read["g2"][arm], recorded), arm
+    assert decision["return_to_review"] == []
+
+
+#: The columns the cell rule and the gates read: they must match exactly.
+_DECISIVE = ["kept", "covered", "status", "fail_reason", "failures", "refused", "draws"]
+
+
+def test_a_committed_repeated_arm_reads_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``glm_k2_r11``, its variants (the ``draw0`` and ``indep`` witnesses among them) and its
+    reference ``glm_k10`` read again from their slim kept fits as ``cells_final.csv`` holds
+    them.
+
+    One law at a time keeps the read inside the memory gate.  The SE-ratio bootstrap, which
+    gates nothing and holds most of the cost, is left out: ``se_ratio_low`` and
+    ``se_ratio_high`` are not compared.  A descriptive of the ``mean`` variant reads the
+    10-digit ``mean_estimate``, hence the relative tolerance on the other floats.
+    """
+    monkeypatch.setattr(floor, "se_ratio_interval",
+                        lambda *args, **kwargs: Interval(math.nan, math.nan))  # fmt: skip
+    kept = run.reread_kept(_PRIMARY, ["glm_k10", "glm_k2_r11"])
+    shares = run.committed_shares(_PRIMARY)
+    replicates = json.loads((_PRIMARY / "decision.json").read_text())["replicates"]
+    read = pd.concat(
+        [run.readings(group, replicates, pd.DataFrame(), shares=shares)
+         for _, group in kept.groupby("law", sort=True)],
+        ignore_index=True,
+    )  # fmt: skip
+    del kept
+    cells = pd.read_csv(_PRIMARY / "cells_final.csv")
+    names = ["glm_k10", "glm_k2_r11", *(study.variant_name("glm_k2_r11", v)
+                                        for v in study.VARIANTS)]  # fmt: skip
+    cells = cells.loc[cells["arm"].isin(names)]
+    expected = len(names) * len(study.LAWS) * len(study.RECORDS) * len(study.BANDS)
+    assert len(read) == len(cells) == expected
+    both = read.merge(cells, on=["law", "n", "arm", "band"], suffixes=("", "_committed"))
+    assert len(both) == len(read)
+    compared = [c for c in read.columns if f"{c}_committed" in both
+                and c not in ("se_ratio_low", "se_ratio_high")]  # fmt: skip
+    assert set(_DECISIVE) <= set(compared)
+    for column in compared:
+        mine, theirs = both[column], both[f"{column}_committed"]
+        if column in _DECISIVE or not pd.api.types.is_numeric_dtype(theirs):
+            assert (mine.fillna("").astype(str) == theirs.fillna("").astype(str)).all(), column
+        else:
+            assert np.allclose(mine.astype(float), theirs.astype(float), rtol=1e-6, atol=1e-12,
+                               equal_nan=True), column  # fmt: skip
