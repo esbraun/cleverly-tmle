@@ -1,0 +1,34 @@
+{
+ "chunks": 296,
+ "declared": true,
+ "draws": null,
+ "environment": {
+  "cleverly_file": "/home/user/cleverly-tmle/src/cleverly/__init__.py",
+  "code": {
+   "src": "a84a98b3e624ebf72d4c87c7f601423f581fb9b4",
+   "tests/studies": "e69954a6ba30d9232125688f60350da56682f760"
+  },
+  "head": "c1e096a417443238004041a4b950fefb95ba574c",
+  "libraries": {
+   "cleverly": "0.2.11",
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "scikit-learn": "1.9.1",
+   "scipy": "1.18.1"
+  },
+  "lock": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e",
+  "python": "3.13.14",
+  "tree_clean": true
+ },
+ "head": "c1e096a417443238004041a4b950fefb95ba574c",
+ "runs": [
+  {
+   "chunks": 296,
+   "cpu_seconds": 3151.1,
+   "started": 1797542088.408867,
+   "wall_seconds": 796.2
+  }
+ ],
+ "slug": "structural-nested-mean-repeated",
+ "stage": "pilot"
+}
