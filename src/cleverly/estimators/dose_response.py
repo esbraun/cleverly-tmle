@@ -1589,7 +1589,7 @@ class DoseResponseTMLE:
         PlannedFits
             One row per nuisance model.
         """
-        engine, prepared, (n_bins, _, _, _) = self._prepared(
+        engine, prepared, (n_bins, _, rule, fine) = self._prepared(
             data,
             outcome=outcome,
             treatment=treatment,
@@ -1604,12 +1604,19 @@ class DoseResponseTMLE:
         )
         refuse_classifier_outcome(self.outcome_learner, prepared.family)
         outcome_task = "classification" if prepared.family == "binomial" else "regression"
+        treatment_learner = engine._resolve_learner(self.treatment_learner, task="classification")
+        self._preflight_memory(
+            prepared,
+            folds,
+            treatment_learner,
+            n_bins=n_bins,
+            n_nodes=rule.n_nodes + fine.n_nodes,
+            rule_nodes=max(rule.n_nodes, fine.n_nodes),
+        )
         roles = plan_nuisances(
             prepared,
             outcome_learner=engine._resolve_learner(self.outcome_learner, task=outcome_task),
-            treatment_learner=engine._resolve_learner(
-                self.treatment_learner, task="classification"
-            ),
+            treatment_learner=treatment_learner,
             missingness_learner=None,
             intermediate_learner=None,
             folds=folds,

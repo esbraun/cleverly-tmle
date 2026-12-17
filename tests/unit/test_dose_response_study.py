@@ -260,6 +260,15 @@ def test_the_run_label_reaches_the_provenance() -> None:
     assert _route(_frame(), _curve()).provenance.run_id is None
 
 
+def test_planned_fits_refuses_what_the_fit_refuses() -> None:
+    """The curve's memory check runs in ``planned_fits`` too, after the same fold draw."""
+    effect = _study(_frame()).identify(DoseResponseCurve(_curve()))
+    learners = {**_learners(), **_BASE}
+    with pytest.raises(DataError, match="GiB of the budget max_memory_bytes sets"):
+        effect.planned_fits(**learners, max_memory_bytes=1024)
+    assert effect.planned_fits(**learners, max_memory_bytes=2**40).rows
+
+
 def test_learner_folds_reach_the_super_learner() -> None:
     """The default library's candidate fits move with ``learner_folds``, counted unfitted."""
     effect = _study(_frame()).identify(DoseResponseCurve(_curve()))
