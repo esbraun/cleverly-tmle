@@ -308,8 +308,8 @@ The few-fold study (`tests/studies/snmm_few_folds.py`, results in
   (spline), and failed the gate as designed.
 
 The study measured one estimate per law, the node-2 blip of the least-informed cell, and it is
-a decision study: it set the refusal constants `_MIN_SINGLE_SPLIT_FOLDS` and `_MIN_REPEATS`, and
-no support row cites it. No study measures the other estimates of a repeated fit, three or four
+a decision study: it tested the refusal constants `_MIN_SINGLE_SPLIT_FOLDS` and `_MIN_REPEATS`,
+and no support row cites it. No study measures the other estimates of a repeated fit, three or four
 folds with repeats, other laws, or a dose, clustered or weighted fit. So a repeated fit reads
 `experimental`, and the reason names the splitting ([support label](#support-label)).
 
