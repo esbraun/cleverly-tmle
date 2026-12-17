@@ -898,8 +898,9 @@ def test_the_stacked_factor_steps_keep_the_gram_and_the_screen(
 ) -> None:
     """Blocks of a few rows, fewer than the columns, so the TSQR factor grows by the stacked
     QR until it is square and then takes the triangular-pentagonal steps
-    (:func:`_stacked_r`), with a dependent column: each arm's factor has its rows' Gram, and
-    the screen keeps the columns it keeps on the dense columns."""
+    (:func:`_stacked_r`), with a duplicated column: each arm's factor has its rows' Gram, and
+    the screen drops one copy of the duplicate, as it does on the dense columns (either copy
+    may go: the two tie)."""
     rng = np.random.default_rng(rows)
     n = 400
     w = rng.normal(size=(n, 3))
@@ -907,7 +908,8 @@ def test_the_stacked_factor_steps_keep_the_gram_and_the_screen(
     basis = basis_module.WorkingBasis().fit(w)
     dense = basis_module._with_constant(basis, w)
     width = dense.shape[1]
-    columns = np.arange(width)
+    columns = np.r_[np.arange(width), 1]
+    dense = dense[:, columns]
     calls: list[int] = []
     shipped = basis_module._stacked_r
 
@@ -922,10 +924,11 @@ def test_the_stacked_factor_steps_keep_the_gram_and_the_screen(
     for factor, arm in zip(factors, (~treated, treated), strict=True):
         gram = dense[arm].T @ dense[arm]
         assert _relative(factor.T @ factor, gram) < 1e-12
-        np.testing.assert_array_equal(
+        for kept in (
             basis_module.independent_columns(factor, 1),
             basis_module.independent_columns(dense[arm], 1),
-        )
+        ):
+            assert set(np.setdiff1d(np.arange(columns.size), kept)) in ({1}, {width})
 
 
 def test_one_inner_fold_refuses_as_an_empty_problem() -> None:

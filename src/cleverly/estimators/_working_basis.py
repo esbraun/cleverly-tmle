@@ -732,7 +732,7 @@ def _arm_factors(
                 # A square factor so far: the QR of [R; block] by LAPACK's triangular-
                 # pentagonal QR, which leaves R's zeros alone, so a block costs about
                 # 2 rows q^2 and not 2 (rows + q) q^2 - 2 q^3 / 3 (X141 F2).
-                # The factor is released before its successor is made (one q^2 less).
+                # The Fortran-ordered factor is overwritten in place by its successor.
                 factor, factors[t] = factors[t], np.zeros((0, 0))
                 part, parts[t] = parts[t], np.zeros((0, 0))
                 factors[t] = _stacked_r(factor, part)
@@ -747,7 +747,7 @@ def _arm_factors(
                 # LAPACK's QR in place: R is the upper triangle of the first q rows; the
                 # rows below would grow the factor with the rows, and are dropped by copy.
                 qr = _r_in_place(stacked)
-                factors[t] = np.triu(qr[: min(qr.shape)])
+                factors[t] = np.asfortranarray(np.triu(qr[: min(qr.shape)]))
                 del stacked, qr
     return factors[0], factors[1]
 
@@ -784,7 +784,8 @@ _TPQRT_BLOCK = 32
 def _stacked_r(factor: FloatArray, rows: FloatArray) -> FloatArray:
     """The ``R`` of ``[factor; rows]`` for a square upper-triangular ``factor``, by LAPACK's
     ``tpqrt`` (the compact WY form of Elmroth and Gustavson 2000 on a triangular-pentagonal
-    matrix). Both inputs may be overwritten: a Fortran-ordered one is used in place."""
+    matrix). Both inputs may be overwritten: a Fortran-ordered one is used in place, and a
+    Fortran-ordered ``factor`` holds the result."""
     q = factor.shape[1]
     top = np.asfortranarray(factor)
     below = np.asfortranarray(rows)
@@ -793,7 +794,9 @@ def _stacked_r(factor: FloatArray, rows: FloatArray) -> FloatArray:
     )
     if info != 0:
         raise np.linalg.LinAlgError(f"the QR of a dictionary block failed (LAPACK info {info})")
-    return np.triu(r)
+    for j in range(q - 1):
+        r[j + 1 :, j] = 0.0
+    return r
 
 
 def _r_in_place(stacked: FloatArray) -> FloatArray:
