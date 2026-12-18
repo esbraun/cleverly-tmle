@@ -38,6 +38,7 @@ from ..exceptions import ConvergenceWarning
 
 __all__ = [
     "PooledHazardLogistic",
+    "covariate_copies",
     "fit_hazard_learner",
     "is_table_free",
     "table_free_bytes",
@@ -58,7 +59,7 @@ def _block_units(width: int) -> int:
     return max(1, BLOCK_ENTRIES // max(int(width), 1))
 
 
-def table_free_bytes(n: int, n_covariates: int, n_hazards: int) -> int:
+def table_free_bytes(n: int, n_covariates: int, n_hazards: int, *, gathers: int = 1) -> int:
     """The bytes a :class:`PooledHazardLogistic` hazard fit holds beyond its caller's arrays.
 
     The fit's covariate gather (``n p``, the training rows the density selects), eight per-unit
@@ -77,6 +78,9 @@ def table_free_bytes(n: int, n_covariates: int, n_hazards: int) -> int:
         Covariate columns ``p``.
     n_hazards : int
         Hazards ``K``.
+    gathers : int
+        Copies of the covariates the fit makes: one, and one more for each wrapper that
+        selects rows or columns (:func:`covariate_copies`).
 
     Returns
     -------
@@ -86,7 +90,34 @@ def table_free_bytes(n: int, n_covariates: int, n_hazards: int) -> int:
     p, k = int(n_covariates), int(n_hazards)
     rows = min(int(n), _block_units(max(k, p)))
     system = (p + k + 2) ** 2
-    return _FIXED_BYTES + 8 * (int(n) * (p + 8) + rows * (10 * k + 2 * p) + 4 * system)
+    copies = int(n) * (p * max(int(gathers), 1) + 8)
+    return _FIXED_BYTES + 8 * (copies + rows * (10 * k + 2 * p) + 4 * system)
+
+
+def covariate_copies(learner: Any) -> int:
+    """The copies of the covariates a table-free fit of ``learner`` makes.
+
+    One gather of the training rows, and one more for each training share (its kept units)
+    and each screen (its kept columns) around the learner.
+
+    Parameters
+    ----------
+    learner : Learner
+        The treatment learner.
+
+    Returns
+    -------
+    int
+        The copies.
+    """
+    from ._training_share import _TrainingShare
+    from .screeners import ScreenedLearner
+
+    copies = 1
+    while isinstance(learner, (_TrainingShare, ScreenedLearner)):
+        copies += 1
+        learner = learner.learner
+    return copies
 
 
 class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
@@ -132,7 +163,7 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
     intercept_ : ndarray
         ``(1,)`` intercept.
     classes_ : ndarray
-        The two class labels.
+        The class labels.
     n_iter_ : ndarray
         ``(1,)`` Newton steps taken.
     hazard_effects_ : ndarray
@@ -178,7 +209,10 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
         X : array-like of shape (n, p)
             Features, such as a pooled hazard table.
         y : array-like of shape (n,)
-            Two class labels.
+            Class labels. Three or more classes fit scikit-learn's multinomial
+            ``LogisticRegression`` with the same ``C``, ``tol`` and ``max_iter`` (its
+            ``newton-cholesky`` solver): the categorical cells and declared atoms of a dose,
+            which the same treatment learner fits, hold no long table.
         sample_weight : array-like of shape (n,) or None
             Observation weights.
 
@@ -190,6 +224,21 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
         x = np.asarray(X, dtype=float)
         target = np.asarray(y).reshape(-1)
         classes = np.unique(target)
+        self.hazards_fitted_ = False
+        self.multinomial_ = None
+        if classes.size > 2:
+            from ._sklearn_logistic import logistic_regression
+
+            model = logistic_regression(
+                C=float(self.C), solver="newton-cholesky", tol=self.tol, max_iter=self.max_iter
+            ).fit(x, target, sample_weight=sample_weight)
+            self.multinomial_ = model
+            self.coef_ = model.coef_
+            self.intercept_ = model.intercept_
+            self.classes_ = model.classes_
+            self.n_iter_ = np.asarray(model.n_iter_)
+            self.n_features_in_ = x.shape[1]
+            return self
         if classes.size != 2:
             raise ValueError(
                 f"PooledHazardLogistic needs samples of two classes; the target holds "
@@ -207,7 +256,6 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
         self.classes_ = classes
         self.n_iter_ = np.array([steps])
         self.n_features_in_ = x.shape[1]
-        self.hazards_fitted_ = False
         return self
 
     def fit_hazards(
@@ -243,6 +291,7 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
             This learner, fitted.
         """
         del units, groups
+        self.multinomial_ = None
         x = np.asarray(covariates, dtype=float)
         b = np.asarray(bins, dtype=np.int64).reshape(-1)
         k = int(n_hazards)
@@ -266,10 +315,20 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
         dropped = bool(np.isinf(float(self.C)) and np.linalg.matrix_rank(M) < M.shape[1])
         solve_M = np.delete(M, 1, axis=1) if dropped else M
         solve_pen = np.delete(penalized, 1) if dropped else penalized
+        top = k
         if dropped:
-            self._warn_empty_bins(b, k, sample_weight)
+            top = self._warn_empty_bins(b, k, sample_weight)
+            if not index_only and top < k:
+                # Bins no training unit reaches have no estimate and, without the index, no
+                # extrapolation: they take the effect of the last bin a unit reached, and their
+                # indicator columns (zero on every record) leave the solve.
+                solve_M[top:] = solve_M[top - 1]
+                solve_M = solve_M[:, :top]
+                solve_pen = solve_pen[:top]
         beta, theta, steps = self._solve(x, b, k, sample_weight, solve_M, solve_pen)
         if dropped:
+            if top < k:
+                theta = np.r_[theta, np.full(k - top, theta[top - 1] if top > 1 else 0.0)]
             theta = np.insert(theta, 1, 0.0)
         self.coef_ = np.concatenate([beta, theta[1:]]).reshape(1, -1)
         self.intercept_ = theta[:1].copy()
@@ -327,6 +386,9 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
             ``(n,)`` log-odds of the second class.
         """
         x = np.asarray(X, dtype=float)
+        multinomial: Any = getattr(self, "multinomial_", None)
+        if multinomial is not None:
+            return np.asarray(multinomial.decision_function(x), dtype=float)
         return np.asarray(x @ self.coef_[0] + self.intercept_[0], dtype=float)
 
     def predict_proba(self, X: FloatArray) -> FloatArray:
@@ -342,6 +404,9 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
         ndarray
             ``(n, 2)`` probabilities of the two classes.
         """
+        multinomial: Any = getattr(self, "multinomial_", None)
+        if multinomial is not None:
+            return np.asarray(multinomial.predict_proba(np.asarray(X, dtype=float)))
         positive = expit(self.decision_function(X))
         return np.column_stack([1.0 - positive, positive])
 
@@ -358,16 +423,33 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
         ndarray
             ``(n,)`` labels.
         """
+        multinomial: Any = getattr(self, "multinomial_", None)
+        if multinomial is not None:
+            return np.asarray(multinomial.predict(np.asarray(X, dtype=float)))
         return np.asarray(self.classes_)[(self.decision_function(X) > 0.0).astype(int)]
 
     # ------------------------------------------------------------------ the solver
 
-    def _warn_empty_bins(self, bins: IntArray, k: int, sample_weight: Any) -> None:
-        """Warn of a bin whose effect has no finite estimate without a penalty."""
+    def _warn_empty_bins(self, bins: IntArray, k: int, sample_weight: Any) -> int:
+        """Warn of a bin whose effect has no finite estimate without a penalty.
+
+        Returns the first bin no unit of positive weight reaches (``k`` when every bin is
+        reached).
+        """
         s = np.ones(bins.size) if sample_weight is None else np.asarray(sample_weight, float)
         reach = np.minimum(bins, k - 1)
         at_risk = np.bincount(reach, weights=s, minlength=k)[::-1].cumsum()[::-1]
         events = np.bincount(bins[bins < k], weights=s[bins < k], minlength=k)[:k]
+        reached = np.flatnonzero(at_risk > 0)
+        top = int(reached[-1]) + 1 if reached.size else 0
+        if 0 < top < k:
+            _warn(
+                f"no training unit reaches bin(s) {top} to {k - 1}, so with C=inf their hazards "
+                f"have no estimate: the fit gives them the hazard of bin {top - 1}. Pass a "
+                "finite C, whose bin-index term extrapolates them.",
+                ConvergenceWarning,
+                stacklevel=3,
+            )
         empty = np.flatnonzero((at_risk > 0) & ((events == 0) | (events == at_risk)))
         if empty.size:
             _warn(
@@ -377,6 +459,7 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
                 ConvergenceWarning,
                 stacklevel=3,
             )
+        return top
 
     def _solve(
         self,
@@ -463,10 +546,12 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
             except (np.linalg.LinAlgError, scipy.linalg.LinAlgError, scipy.linalg.LinAlgWarning):
                 if not warned:
                     _warn(
-                        "the logistic Hessian is singular (collinear columns, such as a bin "
-                        "index beside its indicators without a penalty); the fit takes "
-                        "least-squares Newton steps, which reach the same probabilities with "
-                        "the minimum-norm coefficients.",
+                        "the logistic Hessian is singular or ill-conditioned (collinear "
+                        "columns, such as a bin index beside its indicators without a penalty, "
+                        "or columns on very different scales); the fit takes least-squares "
+                        "Newton steps, which reach the same probabilities with the minimum-norm "
+                        "coefficients on collinear columns. Standardize the covariates if they "
+                        "are on very different scales.",
                         ConvergenceWarning,
                         stacklevel=3,
                     )
@@ -494,6 +579,15 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
                 theta = theta + t * d_theta
                 xb = xb + t * xd
                 current = trial
+            if not accepted and not converged:
+                _warn(
+                    f"PooledHazardLogistic's line search found no decrease after {_HALVINGS} "
+                    f"step halvings at Newton step {steps}, before its tolerance {tol:g}; the "
+                    "fit stops at the last accepted coefficients. Standardize the covariates, "
+                    "or pass a finite C.",
+                    ConvergenceWarning,
+                    stacklevel=3,
+                )
             if converged or not accepted:
                 return beta, theta, steps
         _warn(

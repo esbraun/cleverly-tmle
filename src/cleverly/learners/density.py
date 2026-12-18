@@ -89,7 +89,7 @@ from ..utils.parallel import map_parallel, resolve_n_jobs
 from ._fitting import fit_learner, predict_mean
 from ._keeping import held_out as fold_label
 from .crossfit import Folds
-from .pooled_hazard import fit_hazard_learner, is_table_free, table_free_bytes
+from .pooled_hazard import covariate_copies, fit_hazard_learner, is_table_free, table_free_bytes
 from .screeners import learner_for_rows
 from .super_learner import SuperLearnerDiagnostics
 
@@ -228,6 +228,7 @@ def _refuse_unaffordable(
     table_at: Callable[[int], int] | None = None,
     core: int | None = None,
     table_free: bool = False,
+    gathers: int = 1,
 ) -> None:
     """Refuse a hazard design larger than the available memory, before it is allocated.
 
@@ -244,8 +245,8 @@ def _refuse_unaffordable(
 
     ``table_free`` marks a table-free hazard learner
     (:class:`~cleverly.learners.PooledHazardLogistic`), which builds no table: its fit is
-    counted by :func:`~cleverly.learners.pooled_hazard.table_free_bytes` in place of
-    ``records * columns``.
+    counted by :func:`_table_free_density` in place of ``records * columns``, with ``gathers``
+    copies of the covariates.
 
     ``designs`` is the bytes the counterfactual predictions of a vector node hold beside the
     table (:class:`PredictionMemory`), which no bin count changes.  When they alone exceed
@@ -257,7 +258,11 @@ def _refuse_unaffordable(
     density fit, nested and refit ones included, against the memory available now.
     """
     free = available_memory()
-    table = table_free_bytes(n, n_covariates, n_bins - 1) if table_free else records * columns * 8
+    table = (
+        _table_free_density(n, n_covariates, n_bins, gathers)
+        if table_free
+        else records * columns * 8
+    )
     needed = table * concurrent + retained + designs
     if free is None or needed <= free:
         return
@@ -266,7 +271,7 @@ def _refuse_unaffordable(
         if table_at is not None:
             return table_at(k)
         if table_free:
-            return table_free_bytes(n, n_covariates, k)
+            return _table_free_density(n, n_covariates, k, gathers)
         return hazard_design_bytes(n, k, n_covariates, index_only=index_only)
 
     def affordable(k: int) -> bool:
@@ -1798,7 +1803,7 @@ def _table_at(
         edges = bin_edges(values, k, name=name)
         b = edges.size - 1
         if free:
-            return table_free_bytes(values.size, n_covariates, b - 1)
+            return _table_free_density(values.size, n_covariates, b, covariate_copies(learner))
         bins = np.clip(np.digitize(values, edges) - 1, 0, b - 1)
         records = int(np.sum(np.minimum(bins, b - 2) + 1))
         sparse = _sparse_route(learner, records, n_covariates, b - 1)
@@ -1890,7 +1895,10 @@ def density_fit_memory(
                 rows = rows[mask[rows]]
             if free:
                 mechanism = max(
-                    mechanism, _table_free_fold(rows.size, a.size, folds, n_covariates, grid)
+                    mechanism,
+                    _table_free_fold(
+                        rows.size, a.size, folds, n_covariates, grid, covariate_copies(learner)
+                    ),
                 )
                 continue
             records = int(np.sum(np.minimum(grid.bins[rows], grid.n_hazards - 1) + 1))
@@ -1916,7 +1924,20 @@ def density_fit_memory(
 _PREDICTION_PER_BIN = 6
 
 
-def _table_free_fold(train: int, n: int, folds: Folds, n_covariates: int, grid: _Grid) -> int:
+def _table_free_density(n: int, n_covariates: int, n_bins: int, gathers: int) -> int:
+    """A table-free density fit on ``n`` rows with ``n_bins`` bins, for the density's refusal.
+
+    The fit (:func:`~cleverly.learners.pooled_hazard.table_free_bytes`) or the blocked
+    prediction, whichever is larger, beside the ``(n, B)`` output probabilities.
+    """
+    block = _PREDICTION_PER_BIN * min(n * n_bins, _BLOCK_ENTRIES)
+    fit = table_free_bytes(n, n_covariates, n_bins - 1, gathers=gathers)
+    return max(fit, 8 * block) + 8 * n * n_bins
+
+
+def _table_free_fold(
+    train: int, n: int, folds: Folds, n_covariates: int, grid: _Grid, gathers: int = 1
+) -> int:
     """A table-free fold's peak: its fit or its prediction, beside the output probabilities.
 
     The prediction runs a block of rows at a time (:func:`_blocked_probabilities`), about
@@ -1933,7 +1954,7 @@ def _table_free_fold(train: int, n: int, folds: Folds, n_covariates: int, grid: 
     else:
         test = max(int(np.size(t)) for _, t in folds)
         predict = test * (n_covariates + total) + n * total + block
-    fit = table_free_bytes(train, n_covariates, grid.n_hazards)
+    fit = table_free_bytes(train, n_covariates, grid.n_hazards, gathers=gathers)
     return max(fit, 8 * predict) + 8 * n * total
 
 
@@ -2054,6 +2075,7 @@ def preflight_conditional_densities(
             table_at=_table_at(learner, n_covariates, grid, name),
             core=grid.core,
             table_free=is_table_free(learner),
+            gathers=covariate_copies(learner),
         )
         retained += a.size * grid.n_total * 8 + cost.kept
 
@@ -2091,6 +2113,7 @@ def _density_checks(
         table_at=_table_at(learner, n_covariates, grid, name),
         core=grid.core,
         table_free=is_table_free(learner),
+        gathers=covariate_copies(learner),
     )
     return grid
 
@@ -2341,8 +2364,12 @@ def fit_conditional_density(
                 if callable(design)
                 else np.asarray(design, dtype=float)[test]
             )
-            probabilities = _probabilities_from_hazards(
-                _hazard_matrix(model, held_out, n_hazards, index_only)
+            probabilities = (
+                _blocked_probabilities(model, held_out, n_hazards)
+                if table_free
+                else _probabilities_from_hazards(
+                    _hazard_matrix(model, held_out, n_hazards, index_only)
+                )
             )
             bounds = (
                 None

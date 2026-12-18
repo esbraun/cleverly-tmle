@@ -166,6 +166,34 @@ def test_unreached_top_bins_extrapolate_through_the_index() -> None:
     assert np.all(model.coef_[0, 2 + 15 :] == pytest.approx(0.0, abs=1e-12))
 
 
+def test_unreached_bins_without_a_penalty_take_the_last_reached_hazard() -> None:
+    x, bins, s = _draw(800, 2, 10, weights=True, seed=6)
+    bins = np.minimum(bins, 6)
+    assert s is not None
+    with pytest.warns(ConvergenceWarning) as caught:
+        model = PooledHazardLogistic(C=np.inf, tol=1e-12).fit_hazards(x, bins, 10, s)
+    messages = [str(entry.message) for entry in caught]
+    assert any("reaches bin(s) 7 to 9" in text for text in messages)
+    # The last reached bin holds only events (no unit is censored), which warns too.
+    assert any("bin(s) 6 hold no event, or only events" in text for text in messages)
+    hazards = model.predict_hazards(x)
+    np.testing.assert_allclose(hazards[:, 7:], np.repeat(hazards[:, 6:7], 3, axis=1))
+    # The reached bins are the table fit's, without the index or the unreached indicators.
+    design, target, source = density_module._long_expansion(x, bins, 7)
+    reference = _reference(np.inf).fit(np.delete(design, 2, axis=1), target, s[source])
+    expected = _table_hazards(reference, x, 7, False, True)
+    np.testing.assert_allclose(hazards[:, :7], expected, rtol=RTOL)
+
+
+def test_a_line_search_with_no_decrease_warns(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.learners import pooled_hazard
+
+    monkeypatch.setattr(pooled_hazard, "_ARMIJO", 1e6)
+    x, bins, _ = _draw(300, 2, 5, weights=False)
+    with pytest.warns(ConvergenceWarning, match="line search found no decrease"):
+        PooledHazardLogistic().fit_hazards(x, bins, 5)
+
+
 def test_an_event_free_bin_without_a_penalty_warns() -> None:
     x, bins, _ = _draw(400, 2, 8, weights=False, seed=5)
     bins[bins == 3] = 4
@@ -247,14 +275,21 @@ def _thin_table_fit(
     )
 
 
-@pytest.mark.parametrize("clustered", [False, True], ids=["units", "clusters"])
+@pytest.mark.parametrize("kind", ["units", "clusters", "strata", "design"])
 @pytest.mark.parametrize("share", [0.5, 0.02])
-def test_a_share_refit_keeps_the_units_the_table_refit_keeps(clustered: bool, share: float) -> None:
+def test_a_share_refit_keeps_the_units_the_table_refit_keeps(kind: str, share: float) -> None:
     x, bins, s = _draw(600, 3, 10, weights=True, seed=13)
     assert s is not None
     units = np.arange(600, dtype=np.int64) * 2 + 1
-    groups = (np.arange(600) // 7).astype(np.int64) if clustered else None
-    wrapped = _TrainingShare(PooledHazardLogistic(tol=1e-12), share=share, seed=4)
+    groups = (np.arange(600) // 7).astype(np.int64) if kind == "clusters" else None
+    draw = np.random.default_rng(8)
+    extra: dict[str, Any] = {}
+    if kind == "strata":
+        extra["unit_strata"] = draw.integers(0, 3, 1200)
+    elif kind == "design":
+        extra["unit_groups"] = np.arange(1200) // 5
+        extra["unit_strata"] = draw.integers(0, 2, 240)
+    wrapped = _TrainingShare(PooledHazardLogistic(tol=1e-12), share=share, seed=4, **extra)
     free = fit_hazard_learner(wrapped, x, bins, 10, s, units=units, groups=groups)
     table = _thin_table_fit(clone_learner(wrapped), x, bins, 10, s, units, groups)
     assert free.padded_units_ == table.padded_units_
@@ -338,6 +373,62 @@ def test_the_density_is_the_table_density(index_only: bool) -> None:
     )
 
 
+@pytest.mark.parametrize("levels", [2, 3])
+def test_a_vector_node_matches_the_table_learner(levels: int) -> None:
+    """A dose beside a categorical component: the dose density without the table, and the
+    cells by the same learner (binary by its own solver, three cells multinomial)."""
+    import pandas as pd
+
+    from cleverly.data import CausalData
+    from cleverly.estimators import TMLE
+    from cleverly.interventions import JointPolicy, Shift
+
+    rng = np.random.default_rng(0)
+    n = 600
+    w = rng.normal(size=n)
+    f = rng.integers(0, levels, n).astype(float)
+    d = w + f + rng.normal(size=n)
+    y = (rng.random(n) < 1 / (1 + np.exp(-0.3 * d))).astype(float)
+    frame = pd.DataFrame({"W": w, "F": f, "D": d, "Y": y})
+    data = _quiet(
+        lambda: CausalData.from_frame(
+            frame, outcome="Y", treatment=["D", "F"], covariates=["W"], continuous_treatment=["D"]
+        )
+    )
+
+    def fit(learner: Any) -> Any:
+        policy = JointPolicy("up", components={"D": Shift(0.5, cap=20.0)}, policy_kind="known")
+        return _quiet(
+            lambda: (
+                TMLE(
+                    policies=[policy],
+                    outcome_learner=LogisticRegression(),
+                    treatment_learner=learner,
+                    density_bins=8,
+                    random_state=0,
+                )
+                .fit(data)
+                .single()
+            )
+        )
+
+    free = fit(PooledHazardLogistic(tol=1e-12))
+    table = fit(_reference(1.0))
+    for key, estimate in table.estimates.items():
+        assert free.estimates[key].psi == pytest.approx(estimate.psi, rel=RTOL)
+
+
+def test_three_classes_fit_the_multinomial_logistic_regression() -> None:
+    rng = np.random.default_rng(4)
+    x = rng.normal(size=(400, 3))
+    y = rng.integers(0, 3, 400).astype(float)
+    s = rng.uniform(0.5, 2.0, 400)
+    model = PooledHazardLogistic(C=0.5, tol=1e-12).fit(x, y, sample_weight=s)
+    reference = _reference(0.5).fit(x, y, sample_weight=s)
+    np.testing.assert_allclose(model.predict_proba(x), reference.predict_proba(x), rtol=RTOL)
+    np.testing.assert_array_equal(model.predict(x), reference.predict(x))
+
+
 def test_the_hazard_matrix_reads_the_fitted_hazards() -> None:
     """A model fitted without the table predicts from the covariates, never from a table."""
     x, bins, _ = _draw(300, 2, 6, weights=False)
@@ -400,7 +491,9 @@ def test_the_guard_counts_the_table_free_fit() -> None:
         )
     table = density_module._table_at(PooledHazardLogistic(), 5, grid, None)
     assert table is not None
-    assert table(10) == table_free_bytes(2000, 5, density_module.bin_edges(a, 10).size - 2)
+    bins = density_module.bin_edges(a, 10).size - 1
+    assert table(10) == density_module._table_free_density(2000, 5, bins, 1)
+    assert table(10) >= table_free_bytes(2000, 5, bins - 1) + 8 * 2000 * bins
 
 
 # ------------------------------------------------------------------ the estimators
@@ -488,8 +581,11 @@ def test_a_longitudinal_mtp_fit_matches_the_table_fit() -> None:
     for key, estimate in table.estimates.items():
         assert free.estimates[key].psi == pytest.approx(estimate.psi, rel=RTOL)
     # Until the table-free families are calibrated, the guard counts the table and says so.
-    with pytest.raises(LongitudinalMemoryError, match="table-free PooledHazardLogistic"):
+    with pytest.raises(
+        LongitudinalMemoryError, match="table-free PooledHazardLogistic"
+    ) as free_refusal:
         fit(PooledHazardLogistic(), None, max_memory_bytes=1)
+    assert "with another treatment learner" in str(free_refusal.value)
     with pytest.raises(LongitudinalMemoryError) as table_refusal:
         fit(_reference(1.0), "density", max_memory_bytes=1)
     assert "PooledHazardLogistic" not in str(table_refusal.value)

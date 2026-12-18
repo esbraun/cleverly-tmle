@@ -2396,7 +2396,13 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
     if counts.bins:
         remedies.append("fewer density_bins=")
     if counts.family in ("ltmle_continuous", "sdr_continuous"):
-        remedies.append('ratio="classifier" (no binned density)')
+        # A table-free treatment learner refuses the classifier route (it is a density
+        # declaration), so the remedy names another learner.
+        remedies.append(
+            'ratio="classifier" with another treatment learner (no binned density)'
+            if counts.table_free_density
+            else 'ratio="classifier" (no binned density)'
+        )
     # A learned regimen is fitted alone at its one horizon, so neither count can shrink.
     fewer = "" if counts.learned_nodes else "; or fit fewer regimens or horizons per call"
     alternative = ", or ".join(remedies) + f"{fewer}."
