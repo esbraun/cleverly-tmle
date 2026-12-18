@@ -595,12 +595,21 @@ def control(output: Path) -> dict[str, Any]:
                 record = run_task(task)
             finally:
                 _STATE.mutation = None
+            arms = [name for name in ("streamed", "small", "nocache") if name in record]
             found[f"{study}:{mutation}"] = {
                 "match": bool(record.get("match")),
                 "direct": record.get("direct"),
                 "worst_ratio": record.get("worst_ratio"),
+                # Every candidate arm must fail on its own, so an override that stopped
+                # reaching the solver shows.
+                "arms": {
+                    name: bool(record[name]["broken"] or record[name]["suspects"]) for name in arms
+                },
             }
-    caught = all(not entry["match"] for entry in found.values())
+    caught = all(
+        not entry["match"] and entry["arms"] and all(entry["arms"].values())
+        for entry in found.values()
+    )
     result = {"caught": caught, "mutations": found, **_environment()}
     output.mkdir(parents=True, exist_ok=True)
     (output / "control.json").write_text(json.dumps(_plain(result), indent=1))
@@ -780,7 +789,9 @@ def summarize(directories: Sequence[Path]) -> dict[str, Any]:
     """Every shard's keys, matches, suspects, largest ratios, coverage and readout."""
     seen: dict[str, dict[str, Any]] = {}
     for record in records(directories):
-        seen[record["task"]] = record
+        # A refit's record wins over a crash, whatever the file order.
+        if record["task"] not in seen or "crash" in seen[record["task"]]:
+            seen[record["task"]] = record
     direct = [r for r in seen.values() if r.get("direct")]
     failed = [r for r in seen.values() if not r.get("match")]
     worst: dict[str, float] = {}
@@ -802,9 +813,6 @@ def summarize(directories: Sequence[Path]) -> dict[str, Any]:
         "match": not failed,
         "mismatched": [r["task"] for r in failed][:50],
         "crashed": sum("crash" in r for r in seen.values()),
-        "not_direct_with_error": [
-            r["task"] for r in seen.values() if not r.get("direct") and r.get("errors")
-        ],
         "ties": sum(
             bool(r.get(n, {}).get("ties")) for r in direct for n in ("streamed", "small", "nocache")
         ),
