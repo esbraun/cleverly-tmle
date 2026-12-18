@@ -131,7 +131,10 @@ def terms(counts: StageCounts) -> dict[str, float]:
     # inner fold closes; one packed triangle per member (one for policies) and inner fold.
     summed = 1.0 if c.shared else m
     sets = float(max(c.inner_folds, 1))
-    block = m * min(float(BLOCK_BYTES), 16.0 * c.n_train * p)
+    # A block never spans two inner folds (:class:`cleverly.riesz._moments.Blocks`), so it
+    # holds at most one inner fold's rows.
+    fold_rows = math.ceil(c.n_train / sets)
+    block = m * min(float(BLOCK_BYTES), 16.0 * fold_rows * p)
     if c.cached:
         block += 16.0 * m * c.n_train * p
     return {
