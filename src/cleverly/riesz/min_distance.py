@@ -46,7 +46,7 @@ minimizer.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -56,6 +56,7 @@ from scipy.stats import norm
 
 from .._typing import FloatArray, IntArray
 from ..exceptions import CleverlyError, DataError
+from ._moments import ArraySource, Blocks, FoldMoments, TrainingMoments
 
 __all__ = [
     "APPENDIX_GRID",
@@ -68,6 +69,7 @@ __all__ = [
     "column_scales",
     "coordinate_descent",
     "fit_direct",
+    "fit_streamed",
     "inflation",
     "inner_assignment",
     "low_size",
@@ -644,87 +646,189 @@ class DirectFit:
         return (np.asarray(columns, dtype=float) / self.scales) @ self.rho
 
 
-def _loadings(
-    observed: FloatArray, intervened: FloatArray, weights: FloatArray, alpha: FloatArray
-) -> FloatArray:
-    """Appendix A.1.1's ``D_k``: the weighted root mean square of ``bt_k alpha - bt*_k``."""
-    w = np.asarray(weights, dtype=float)
-    term = observed * alpha[:, None] - intervened
-    return np.sqrt((w @ term**2) / float(np.sum(w)))
-
-
 def _path(
-    observed: FloatArray,
-    intervened: FloatArray,
-    weights: FloatArray,
+    problem: TrainingMoments,
     grid: Sequence[float],
     *,
     c2: float,
-    tuning: Literal["theorem", "appendix"],
-    c3: float,
-    max_iter: int,
-    low: tuple[FloatArray, FloatArray] | None,
-) -> tuple[FloatArray, dict[float, tuple[Solve, int, float]]]:
-    """The fits along ``grid`` on one training set, warm started from the largest penalty.
+) -> dict[float, tuple[Solve, int, float]]:
+    """The theorem tuning's fits along ``grid`` on one training set, from the largest penalty.
 
-    Returns the scales and, per ``c1`` at which the problem is bounded (:func:`bounded`),
-    the final solve, the loading passes and ``r``. A ``c1`` with no minimizer is left out, and
-    under the theorem tuning so is every smaller one, whose penalty is smaller in every column.
+    Returns, per ``c1`` at which the problem is bounded (:func:`bounded`), the solve, one pass
+    and ``r``. At the first unbounded ``c1`` the path stops: every smaller one has a smaller
+    penalty in every column.
     """
-    n, p = observed.shape
-    scales = column_scales(observed, weights)
-    bt, bst = observed / scales, intervened / scales
-    gram, moment = moments(bt, bst, weights)
-    holds = Boundedness(gram, moment)
+    p = problem.moment.shape[0]
+    holds = Boundedness(problem.gram, problem.moment)
     start = np.zeros(p)
     fits: dict[float, tuple[Solve, int, float]] = {}
     for c1 in sorted(grid, reverse=True):
-        level = penalty_level(n, p, c1, c2)
-        if tuning == "theorem":
-            if not holds(np.full(p, level)):
-                break
-            solve = coordinate_descent(gram, moment, np.full(p, level), start)
-            fits[c1] = (solve, 1, level)
-            start = solve.rho
-            continue
-        assert low is not None
-        alpha = _low_start(low, weights)
-        rho = start
-        converged = True
-        passes = 0
-        unbounded = False
-        solve = Solve(rho, 0, True)
-        for passes in range(1, max_iter + 1):
-            penalties = level * (_loadings(bt, bst, weights, alpha) + APPENDIX_OFFSET)
-            penalties[0] *= c3
-            if not holds(penalties):
-                unbounded = True
-                break
-            solve = coordinate_descent(gram, moment, penalties, rho)
-            converged = converged and solve.converged
-            moved = float(np.max(np.abs(solve.rho - rho))) if passes > 1 else math.inf
-            rho = solve.rho
-            alpha = bt @ rho
-            if moved <= PASS_TOL * (1.0 + float(np.max(np.abs(rho)))):
-                break
-        if unbounded:
-            continue
-        fits[c1] = (Solve(rho, solve.sweeps, converged), passes, level)
-        start = rho
-    return scales, fits
+        level = penalty_level(problem.count, p, c1, c2)
+        if not holds(np.full(p, level)):
+            break
+        solve = coordinate_descent(problem.gram, problem.moment, np.full(p, level), start)
+        fits[c1] = (solve, 1, level)
+        start = solve.rho
+    return fits
 
 
-def _low_start(low: tuple[FloatArray, FloatArray], weights: FloatArray) -> FloatArray:
-    """The unpenalized start ``alpha = b^low' rho^low`` of the appendix tuning (D13).
+@dataclass
+class _Appendix:
+    """One training set's state along the appendix tuning's grid."""
 
-    The least-squares solve keeps a start whose Gram is singular (a start column that repeats
-    another on the cell rows). It sets only the first loadings, and the penalized problem of
-    each pass is tested for a minimizer (:func:`bounded`) before it is solved.
+    problem: TrainingMoments
+    holds: Boundedness
+    low: FloatArray
+    start: FloatArray
+    fits: dict[float, tuple[Solve, int, float]]
+    rho: FloatArray | None = None
+    current: FloatArray | None = None
+    solve: Solve | None = None
+    level: float = 0.0
+    passes: int = 0
+    converged: bool = True
+    done: bool = False
+    unbounded: bool = False
+
+
+def _appendix_paths(
+    blocks: Blocks,
+    weights: FloatArray,
+    problems: Sequence[TrainingMoments],
+    grid: Sequence[float],
+    *,
+    c2: float,
+    c3: float,
+    max_iter: int,
+) -> list[dict[float, tuple[Solve, int, float]]]:
+    """The appendix tuning's fits along ``grid`` on several training sets, in lockstep.
+
+    Each set keeps its own warm start, ``Boundedness`` and passes, as one path would. A loading
+    pass of every set still iterating reads each block once: a block of inner fold ``f``
+    serves every set that holds fold ``f``.
     """
-    observed, intervened = low
-    gram, moment = moments(observed, intervened, weights)
-    rho = np.linalg.lstsq(gram, moment, rcond=None)[0]
-    return observed @ rho
+    p = blocks.p
+    states = []
+    for problem in problems:
+        assert problem.low is not None
+        states.append(
+            _Appendix(
+                problem=problem,
+                holds=Boundedness(problem.gram, problem.moment),
+                low=np.linalg.lstsq(problem.low[0], problem.low[1], rcond=None)[0],
+                start=np.zeros(p),
+                fits={},
+            )
+        )
+    for c1 in sorted(grid, reverse=True):
+        for state in states:
+            state.level = penalty_level(state.problem.count, p, c1, c2)
+            state.rho = state.start
+            state.current = None
+            state.solve = Solve(state.start, 0, True)
+            state.passes = 0
+            state.converged = True
+            state.done = False
+            state.unbounded = False
+        for passes in range(1, max_iter + 1):
+            active = [state for state in states if not state.done]
+            if not active:
+                break
+            spread = _loadings(blocks, weights, active)
+            for state, loading in zip(active, spread, strict=True):
+                state.passes = passes
+                penalties = state.level * (loading + APPENDIX_OFFSET)
+                penalties[0] *= c3
+                if not state.holds(penalties):
+                    state.unbounded = True
+                    state.done = True
+                    continue
+                assert state.rho is not None
+                solve = coordinate_descent(
+                    state.problem.gram, state.problem.moment, penalties, state.rho
+                )
+                state.solve = solve
+                state.converged = state.converged and solve.converged
+                moved = float(np.max(np.abs(solve.rho - state.rho))) if passes > 1 else math.inf
+                state.rho = solve.rho
+                state.current = solve.rho
+                if moved <= PASS_TOL * (1.0 + float(np.max(np.abs(state.rho)))):
+                    state.done = True
+        for state in states:
+            if state.unbounded:
+                continue
+            assert state.rho is not None and state.solve is not None
+            state.fits[c1] = (
+                Solve(state.rho, state.solve.sweeps, state.converged),
+                state.passes,
+                state.level,
+            )
+            state.start = state.rho
+    return [state.fits for state in states]
+
+
+def _loadings(blocks: Blocks, weights: FloatArray, states: Sequence[_Appendix]) -> list[FloatArray]:
+    """Appendix A.1.1's ``D_k`` of each set: the weighted root mean square of ``bt_k alpha -
+    bt*_k`` over its training rows, at its current fit or, on the first pass, at its start."""
+    w = np.asarray(weights, dtype=float)
+    p = blocks.p
+    sums = [np.zeros(p) for _ in states]
+    first = any(state.current is None for state in states)
+    for index, (fold, rows) in enumerate(blocks.parts):
+        readers = [k for k, state in enumerate(states) if state.problem.held != fold]
+        if not readers:
+            continue
+        b, bs = blocks.columns(index)
+        low = blocks.low_columns(index)[0] if first else None
+        wb = w[rows]
+        for k in readers:
+            state = states[k]
+            scales = state.problem.scales
+            bt = b / scales
+            if state.current is None:
+                assert low is not None
+                alpha = low @ state.low
+            else:
+                alpha = bt @ state.current
+            bt *= alpha[:, None]
+            bt -= bs / scales
+            bt **= 2
+            sums[k] += wb @ bt
+    return [np.sqrt(total / state.problem.total) for total, state in zip(sums, states, strict=True)]
+
+
+def _held_out_losses(
+    blocks: Blocks,
+    weights: FloatArray,
+    scales: Sequence[FloatArray],
+    paths: Sequence[dict[float, tuple[Solve, int, float]]],
+    grid: Sequence[float],
+) -> list[dict[float, float]]:
+    """``sum w [(bt' rho)^2 - 2 bt*' rho]`` of each inner fold's held-out rows, per ``c1``.
+
+    One pass over the blocks: a block of fold ``f`` is scored against the coefficients that
+    set ``f`` fitted at every grid value at once.
+    """
+    w = np.asarray(weights, dtype=float)
+    losses: list[dict[float, float]] = []
+    values = []
+    for fits in paths:
+        kept = [c1 for c1 in grid if c1 in fits]
+        losses.append(dict.fromkeys(kept, 0.0))
+        values.append((kept, np.column_stack([fits[c1][0].rho for c1 in kept]) if kept else None))
+    for index, (fold, rows) in enumerate(blocks.parts):
+        kept, rho = values[fold]
+        if rho is None:
+            continue
+        b, bs = blocks.columns(index)
+        alpha = (b / scales[fold]) @ rho
+        star = (bs / scales[fold]) @ rho
+        alpha **= 2
+        alpha -= 2.0 * star
+        parts = w[rows] @ alpha
+        for k, c1 in enumerate(kept):
+            losses[fold][c1] += float(parts[k])
+    return losses
 
 
 def fit_direct(
@@ -743,7 +847,9 @@ def fit_direct(
     low: tuple[FloatArray, FloatArray] | None = None,
     where: str = "this stage",
 ) -> DirectFit:
-    """The direct representer of one stage on one outer training fold.
+    """The direct representer of one stage on one outer training fold, from its columns.
+
+    :func:`fit_streamed` on the evaluated columns.
 
     Parameters
     ----------
@@ -779,6 +885,78 @@ def fit_direct(
     -------
     DirectFit
         The scales, the coefficients and the tuning record.
+    """
+    source = ArraySource(
+        np.asarray(observed, dtype=float), np.asarray(intervened, dtype=float), low
+    )
+    return fit_streamed(
+        source,
+        weights,
+        units,
+        penalty=penalty,
+        tuning=tuning,
+        c2=c2,
+        c3=c3,
+        max_iter=max_iter,
+        inner_folds=inner_folds,
+        rng=rng,
+        where=where,
+    )
+
+
+def fit_streamed(
+    source: object,
+    weights: FloatArray,
+    units: IntArray,
+    *,
+    penalty: Literal["cv"] | float,
+    tuning: Literal["theorem", "appendix"],
+    c2: float,
+    c3: float,
+    max_iter: int,
+    inner_folds: int,
+    rng: np.random.Generator,
+    where: str = "this stage",
+) -> DirectFit:
+    """The direct representer of one stage on one outer training fold, a block at a time.
+
+    The rows are read through ``source`` in blocks (:mod:`cleverly.riesz._moments`): one pass
+    sums each inner fold's moments, from which every training set's ``G``, ``M``, scales and
+    ``N`` follow; one pass scores the held-out losses; under the appendix tuning each loading
+    pass reads the rows once for every training set still iterating. No ``n x p`` array is
+    formed.
+
+    Parameters
+    ----------
+    source : object
+        The training rows' dictionary: ``n``, ``p``, ``columns(rows)`` at the observed and the
+        intervention state, cell included, and under the appendix tuning
+        ``low_columns(rows)``, the start columns ``b^low`` at both states.
+    weights : ndarray of shape (n,)
+        The rows' mean-one weights.
+    units : ndarray of int
+        The cluster unit of each row, which the inner folds keep whole.
+    penalty : "cv" or float
+        ``"cv"`` chooses ``c1`` by the inner folds; a number fixes it.
+    tuning : {"theorem", "appendix"}
+        The tuning.
+    c2 : float
+        The level of the penalty's normal quantile.
+    c3 : float
+        The appendix tuning's multiplier on the cell column.
+    max_iter : int
+        The appendix tuning's most loading passes.
+    inner_folds : int
+        The inner folds of the penalty's cross-validation.
+    rng : numpy.random.Generator
+        The generator of the inner folds.
+    where : str
+        The member, stage and fold, for the messages.
+
+    Returns
+    -------
+    DirectFit
+        The scales, the coefficients and the tuning record.
 
     Raises
     ------
@@ -786,38 +964,50 @@ def fit_direct(
         When the problem of the training rows has no minimizer at the chosen or fixed
         penalty, or every grid value is unbounded on an inner fold (:func:`bounded`).
     """
-    b = np.asarray(observed, dtype=float)
-    bs = np.asarray(intervened, dtype=float)
     w = np.asarray(weights, dtype=float)
+    n = int(source.n)  # type: ignore[attr-defined]
     grid = APPENDIX_GRID if tuning == "appendix" else GRID
-    options: Mapping[str, object] = {"c2": c2, "tuning": tuning, "c3": c3, "max_iter": max_iter}
+    appendix = tuning == "appendix"
     losses: tuple[float, ...] = ()
     assignment: IntArray | None = None
     sizes: tuple[int, ...] = ()
     inner_converged = True
     if penalty == "cv":
         assignment = inner_assignment(units, inner_folds, rng)
-        totals = dict.fromkeys(grid, 0.0)
-        sizes_list = []
-        for fold in range(inner_folds):
-            train, held = assignment != fold, assignment == fold
-            sizes_list.append(int(np.count_nonzero(train)))
-            scales, fits = _path(
-                b[train],
-                bs[train],
-                w[train],
-                grid,
-                low=None if low is None else (low[0][train], low[1][train]),
-                **options,  # type: ignore[arg-type]
+        blocks = Blocks(source, assignment, inner_folds, cache=appendix)
+        folds = FoldMoments.accumulate(blocks, w, low=appendix)
+        if appendix:
+            # The six sets run in lockstep, so a loading pass reads each block once.
+            inner = [folds.training(fold) for fold in range(inner_folds)]
+            outer = folds.training(None)
+            *inner_paths, outer_fits = _appendix_paths(
+                blocks, w, [*inner, outer], grid, c2=c2, c3=c3, max_iter=max_iter
             )
+            inner_scales = [problem.scales for problem in inner]
+            sizes = tuple(problem.count for problem in inner)
+            del inner
+        else:
+            # One set's G at a time: a path reads only its own moments.
+            inner_paths, inner_scales, sizes_list = [], [], []
+            for fold in range(inner_folds):
+                problem = folds.training(fold)
+                inner_paths.append(_path(problem, grid, c2=c2))
+                inner_scales.append(problem.scales)
+                sizes_list.append(problem.count)
+                del problem
+            sizes = tuple(sizes_list)
+            outer = folds.training(None)
+            outer_fits = _path(outer, grid, c2=c2)
+        del folds
+        held = _held_out_losses(blocks, w, inner_scales, inner_paths, grid)
+        totals = dict.fromkeys(grid, 0.0)
+        for fits, fold_losses in zip(inner_paths, held, strict=True):
             for c1 in grid:
                 if c1 not in fits:
                     totals[c1] = math.inf
                     continue
-                solve = fits[c1][0]
-                inner_converged = inner_converged and solve.converged
-                totals[c1] += riesz_loss(b[held] / scales, bs[held] / scales, w[held], solve.rho)
-        sizes = tuple(sizes_list)
+                inner_converged = inner_converged and fits[c1][0].converged
+                totals[c1] += fold_losses[c1]
         losses = tuple(totals[c1] for c1 in grid)
         if all(math.isinf(loss) for loss in losses):
             raise unbounded_error(where, "at any penalty of the grid on some inner fold")
@@ -827,14 +1017,19 @@ def fit_direct(
     else:
         chosen = float(penalty)
         searched = (chosen,)
-    scales, fits = _path(b, bs, w, searched, low=low, **options)  # type: ignore[arg-type]
-    if chosen not in fits:
+        blocks = Blocks(source, np.zeros(n, dtype=np.int64), 1, cache=appendix)
+        outer = FoldMoments.accumulate(blocks, w, low=appendix).training(None)
+        if appendix:
+            (outer_fits,) = _appendix_paths(
+                blocks, w, [outer], searched, c2=c2, c3=c3, max_iter=max_iter
+            )
+        else:
+            outer_fits = _path(outer, searched, c2=c2)
+    if chosen not in outer_fits:
         raise unbounded_error(where, f"at the chosen penalty c1={chosen:g}")
-    solve, passes, level = fits[chosen]
-    converged = solve.converged
-    n = b.shape[0]
+    solve, passes, level = outer_fits[chosen]
     return DirectFit(
-        scales=scales,
+        scales=outer.scales,
         rho=solve.rho,
         c1=float(chosen),
         level=level,
@@ -842,7 +1037,7 @@ def fit_direct(
         n_train=n,
         tuning=tuning,
         sweeps=solve.sweeps,
-        converged=converged,
+        converged=solve.converged,
         selection_converged=inner_converged,
         passes=passes,
         grid=tuple(float(c) for c in searched),
