@@ -549,8 +549,15 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
             at += height
         del block
     if at == 0:
+        # No rows or no columns: nothing is projected, and the constant's residual is all of it.
         return Projection(
-            q, bounds, (np.zeros((0, 0)),), np.zeros(0), np.zeros((0, columns)), np.zeros(0), 0.0
+            q,
+            bounds,
+            tuple(np.zeros((0, 0)) for _ in bounds),
+            np.zeros(0),
+            np.zeros((0, columns)),
+            np.zeros(0),
+            float(rows),
         )
     offsets = np.cumsum([0, *heights])
     if len(bounds) == 1:
@@ -568,7 +575,7 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
     ones = np.zeros(u_keep.shape[1])
     for (start, stop), weight in zip(bounds, weights, strict=True):
         ones += weight.T @ q[start:stop].sum(axis=0)
-    # The residual is summed directly rather than read as n - ||w||^2, which would cancel.
+    # The residual is summed directly, not read as n - ||w||^2, which cancels at large n.
     residual = 0.0
     for (start, stop), weight in zip(bounds, weights, strict=True):
         residual += float(np.sum((1.0 - q[start:stop] @ (weight @ ones)) ** 2))

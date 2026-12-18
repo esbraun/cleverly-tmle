@@ -135,6 +135,25 @@ def test_the_whole_test_reads_what_the_pass_over_the_rows_read(
         assert stat == pytest.approx(old_stat, rel=1e-10) and pvalue == old_pvalue
 
 
+@pytest.mark.parametrize("n", [50, dc.BLOCK_ROWS + 100])
+def test_a_basis_without_columns_reads_the_whole_distance(
+    n: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing is projected, so ``r = n`` and the statistic is the mean of ``alpha^2``."""
+    x, flags = _x(n, 3, seed=16)
+    u = np.random.default_rng(17).random(n)
+
+    def empty(rows: np.ndarray) -> np.ndarray:
+        return np.empty((len(rows), 0))
+
+    new = _run(u, x, flags, basis=empty)
+    assert new.statistic == pytest.approx(float(np.mean(ALPHAS**2)), rel=1e-12)
+    _frozen(monkeypatch)
+    old = _run(u, x, flags, basis=empty)
+    assert new.statistic == pytest.approx(old.statistic, rel=1e-12)
+    assert new.pvalue == old.pvalue
+
+
 def test_a_user_basis_without_a_constant_reads_the_same(monkeypatch: pytest.MonkeyPatch) -> None:
     x, flags = _x(3_000, 3, seed=14)
     u = np.random.default_rng(15).random(3_000)
