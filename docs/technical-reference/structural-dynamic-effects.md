@@ -553,7 +553,9 @@ eleven fits with 2 to 6 workers from 20,000 to 300,000 units, including 8 nodes,
 with 3 repeats, and more workers than folds. A learner's own working memory beyond the design
 it is handed and its predictions is not counted, nor are the fold learners that `keep_learners=True` keeps.
 With ten history columns the band sets the peak below about 100,000 units, and the draw above;
-`simultaneous=False` removes the band.
+`simultaneous=False` removes the band. On a panel of 100,000 units and 100 covariates without
+censoring, a fit with linear and logistic learners and `n_jobs=1` took about 61 s, with a peak
+resident set of 1.24 GB, on a 4-core cloud machine with every library on one thread.
 
 ## Assessment and refutation
 
