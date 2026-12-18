@@ -96,11 +96,10 @@ from .direct import (
     DirectRepresenter,
     MemberRepresenter,
     PointHistory,
-    _columns,
     _evaluate,
-    _low,
+    member_source,
 )
-from .min_distance import MAX_SWEEPS, DirectFit, fit_direct
+from .min_distance import MAX_SWEEPS, DirectFit, fit_streamed
 from .representers import (
     AnalyticRepresenter,
     Component,
@@ -314,9 +313,8 @@ def _fit_stage(
         trains.append(np.flatnonzero(rows).astype(np.int64))
         dictionary = dictionaries[fold]
         fits.append(
-            fit_direct(
-                _columns(dictionary, history, level, None)[rows],
-                _columns(dictionary, history, level, level)[rows],
+            fit_streamed(
+                member_source(dictionary, history, level, trains[-1]),
                 weights[rows],
                 units[rows],
                 penalty=strategy.penalty,
@@ -327,11 +325,6 @@ def _fit_stage(
                 inner_folds=int(strategy.inner_folds),
                 rng=np.random.default_rng(
                     [0 if seed is None else int(seed), fold, stage.paper_index]
-                ),
-                low=(
-                    _low(dictionary, history, level, rows)
-                    if strategy.tuning == "appendix"
-                    else None
                 ),
                 where=f"{stage.text(label)}, outer fold {fold}",
             )
@@ -360,12 +353,11 @@ def _fit_stage(
             stacklevel=2,
         )
     stored = tuple(fits)
+    values = _evaluate(
+        dictionaries, {level: stored}, assignment, history, [(level, None), (level, level)]
+    )
     member = MemberRepresenter(
-        level,
-        label,
-        _evaluate(dictionaries, stored, assignment, history, level, None),
-        {level: _evaluate(dictionaries, stored, assignment, history, level, level)},
-        stored,
+        level, label, values[level, None], {level: values[level, level]}, stored
     )
     return DirectRepresenter(
         members=(member,),

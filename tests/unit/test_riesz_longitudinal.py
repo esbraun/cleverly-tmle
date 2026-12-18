@@ -622,7 +622,12 @@ def test_the_population_direct_solve_returns_each_true_node_factor(
     masks = plan.masks(data)
 
     def solve(fit: Any) -> ComposedRepresenter:
-        monkeypatch.setattr(riesz_longitudinal, "fit_direct", fit)
+        def dense(source: Any, weights: Any, units: Any, **kwargs: Any) -> Any:
+            # The solver reads its rows a block at a time; this one reads them all at once.
+            observed, intervened = source.columns(np.arange(source.n))
+            return fit(observed, intervened, weights, units, **kwargs)
+
+        monkeypatch.setattr(riesz_longitudinal, "fit_streamed", dense)
         composed, _ = riesz_longitudinal.direct_regimen_representer(
             data, plan, folds, DirectRiesz(), horizon=3, seed=0
         )
@@ -1022,12 +1027,12 @@ def test_a_penalty_search_that_reaches_the_sweep_limit_warns_and_keeps_the_inter
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Review-4 m1: an inner-fold cap with a solved chosen penalty warns, as the point path does."""
-    original = riesz_longitudinal.fit_direct
+    original = riesz_longitudinal.fit_streamed
 
     def searching(*args: Any, **kwargs: Any) -> DirectFit:
         return replace(original(*args, **kwargs), selection_converged=False)
 
-    monkeypatch.setattr(riesz_longitudinal, "fit_direct", searching)
+    monkeypatch.setattr(riesz_longitudinal, "fit_streamed", searching)
     settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
     study = _panel_study(1500, 12)
     with pytest.warns(ConvergenceWarning, match="penalty search of the direct representer"):
@@ -1046,13 +1051,13 @@ def test_the_planned_fits_count_each_node_s_direct_solves(monkeypatch: pytest.Mo
     row = planned[planned["role"] == "representer"]
     assert len(row) == 1
     calls = []
-    original = riesz_longitudinal.fit_direct
+    original = riesz_longitudinal.fit_streamed
 
     def counted(*args: Any, **kwargs: Any) -> Any:
         calls.append(1)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(riesz_longitudinal, "fit_direct", counted)
+    monkeypatch.setattr(riesz_longitudinal, "fit_streamed", counted)
     _quiet(effect.estimate, "riesz_tmle", **settings)
     # One minimum-distance fit per regimen, node and outer fold, each running the penalty
     # path on its five inner folds and once on its training rows.
