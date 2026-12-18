@@ -7,7 +7,8 @@ Grams and boundedness bases, the members' accumulators (an unpacked Gram and its
 each), the members' packed triangles (one per inner fold), one ``eigh`` call (its copy of the
 matrix, the eigenvectors and LAPACK's ``dsyevd`` workspace, ``32 p^2`` bytes), the linear
 program where a stage's Gram can be singular (its dense constraints, at most ``16 p^2`` bytes,
-and HiGHS's own, a fixed part), one block of both states per
+with scipy's conversion and HiGHS's copies of them: its coefficient is the program's own
+largest measured multiple of that term, ``program.jsonl``), one block of both states per
 member with the appendix tuning's cache when :func:`cleverly.riesz._moments.cached` keeps it,
 the per-row vectors, and a fixed part. Policies read one observed state, so they share one
 accumulator and one set of triangles. The dictionaries are read by
@@ -58,7 +59,7 @@ COEFFICIENTS: dict[str, float] = {
     "accumulators": 1.0,
     "triangles": 1.0,
     "transient": 1.0,
-    "program": 1.0,
+    "program": 26.7,
     "solver": 0.0,
     "block": 1.69,
     "rows": 24.63,

@@ -9,7 +9,9 @@ them to ``records.jsonl``) and fits :data:`cleverly.riesz._memory.COEFFICIENTS` 
 The coefficients are found by a linear program that keeps every reading at or under its
 prediction before the margin and minimizes the largest ratio of a prediction to its reading
 over the readings of at least :data:`SETTING` bytes. The terms the code allocates in full
-(:data:`cleverly.riesz._memory.EXACT`) keep a coefficient of at least 1. The margin is the least
+(:data:`cleverly.riesz._memory.EXACT`) keep a coefficient of at least 1, and ``program`` at least
+the linear program's own largest reading over its ``16 p^2`` term (``program.jsonl``, written
+by :mod:`.program`): the grid's fits reach the program only on a narrow node. The margin is the least
 multiple of 0.05, at least :data:`FLOOR`, that lifts every cell's readings to their prediction
 when the program is fitted without that cell (leave one cell out), and ``FACTOR`` the largest
 margined prediction over a reading of at least :data:`SETTING` bytes, rounded up to a quarter.
@@ -78,6 +80,9 @@ def terms(record: dict[str, Any], phase: dict[str, Any]) -> np.ndarray:
     return np.array([values[key] for key in TERMS])
 
 
+#: The linear program's own records (:mod:`.program`).
+PROGRAM = Path(__file__).parent / "program.jsonl"
+
 #: The committed records: one ``run.py`` record a line, sorted by cell.
 RECORDS = Path(__file__).parent / "records.jsonl"
 
@@ -104,13 +109,31 @@ def readings(path: Path = RECORDS) -> list[tuple[str, np.ndarray, float]]:
     return out
 
 
+def program_floor(path: Path = PROGRAM) -> float:
+    """The ``program`` coefficient the linear program alone needs: the largest reading of
+    :mod:`.program` over its ``16 p^2`` term, rounded up to a hundredth."""
+    readings = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    if not readings or not all(int(r["linprog"]) == 1 for r in readings):
+        raise RuntimeError("every program record must run the linear program once")
+    ratio = max(float(r["above"]) / (16.0 * float(r["p"]) ** 2) for r in readings)
+    return math.ceil(ratio * 100 - 1e-9) / 100
+
+
+def floor(key: str) -> float:
+    """A term's least coefficient: the linear program's own reading for ``program``, 1 for
+    another term the code allocates in full, 0 otherwise."""
+    if key == "program":
+        return program_floor()
+    return 1.0 if key in riesz_memory.EXACT else 0.0
+
+
 def coefficients(rows: list[tuple[str, np.ndarray, float]]) -> np.ndarray:
     """The two linear programs' coefficients, rounded up to a hundredth."""
     a = np.array([t for _, t, _ in rows])
     b = np.array([max(peak, 1.0) for *_, peak in rows])
     setting = b >= SETTING
     k = a.shape[1]
-    floors = [(1.0 if key in riesz_memory.EXACT else 0.0, None) for key in TERMS]
+    floors = [(floor(key), None) for key in TERMS]
     # Variables (x, t): minimize the largest unmargined ratio t over the setting readings,
     # subject to every reading lying at or under its prediction before the margin, so the
     # margin is left whole for what the grid did not measure. Each row is divided by its

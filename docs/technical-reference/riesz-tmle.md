@@ -199,8 +199,10 @@ at any budget). The direct representer adds its phase:
 - each member's accumulator (an unpacked Gram and its packed copy) and packed triangles, which
   grow with the treatment's levels;
 - one eigendecomposition (its copy of the matrix, the eigenvectors and LAPACK's workspace) and,
-  where a Gram can be singular, the boundedness test's linear program (its dense constraints and
-  the solver's own), one block per member and the per-row vectors;
+  where a Gram can be singular, the boundedness test's linear program (its dense constraints, the
+  conversion of them and the solver's copies, up to about 27 times the $16 p^2$ bytes of a square
+  constraint block, measured alone up to the 4,096-column limit and a rank of 0.99 p), one block per member and the
+  per-row vectors;
 - the stage's history and member states, counted exactly: a policy fit holds the history with the
   dose twice and one copy per policy, and a regimen fit every node's covariate history.
 

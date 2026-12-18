@@ -469,26 +469,46 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
     assert np.max(riesz_memory.MARGIN * predicted[setting] / peaks[setting]) <= riesz_memory.FACTOR
 
 
-#: The terms no reading of width exercises: only a 257-column longitudinal node ran the
-#: boundedness test's linear program, so ``program`` sits at its floor of 1 (its dense
-#: constraints are allocated in full) and ``solver`` (HiGHS's fixed part) at 0.
-UNMEASURED = ("program", "solver")
+#: The term no reading exercises: HiGHS's fixed part, which the program's own readings carry.
+UNMEASURED = ("solver",)
 
 
 @pytest.mark.parametrize("term", [key for key in riesz_fit.TERMS if key not in UNMEASURED])
 def test_a_dropped_term_breaks_the_bound(term: str) -> None:
     """A witness that each term carries a reading: without it some reading exceeds its
-    prediction before the margin, the bound the linear program holds."""
+    prediction before the margin, the bound the linear program holds. The ``program`` term's
+    readings are the linear program's own (``program.jsonl``) beside the grid's."""
+    import json
+
     _names, terms, peaks = _readings()
     shipped = np.array(
         [0.0 if key == term else riesz_memory.COEFFICIENTS[key] for key in riesz_fit.TERMS]
     )
-    assert np.any(terms @ shipped < peaks * (1 - 1e-9))
+    broken = bool(np.any(terms @ shipped < peaks * (1 - 1e-9)))
+    if term == "program":
+        readings = riesz_fit.PROGRAM.read_text().splitlines()
+        broken = broken or any(json.loads(line)["above"] > 0 for line in readings if line)
+    assert broken
 
 
-def test_the_unmeasured_program_keeps_its_floor() -> None:
+def test_the_program_term_covers_the_linear_program_alone() -> None:
+    """Implementation review 5, B1: the boundedness test's linear program needs up to about 27
+    times its dense ``16 p^2`` term (scipy's conversion and HiGHS's copies). Its coefficient is the
+    largest of its own readings (``program.jsonl``, up to the 4,096-column limit), every reading
+    is covered, and halving the coefficient leaves one uncovered."""
+    import json
+
+    readings = [
+        json.loads(line) for line in riesz_fit.PROGRAM.read_text().splitlines() if line.strip()
+    ]
+    assert max(r["p"] for r in readings) >= 4_096
+    coefficient = riesz_memory.COEFFICIENTS["program"]
+    assert coefficient == riesz_fit.program_floor()
     assert "program" in riesz_memory.EXACT
-    assert riesz_memory.COEFFICIENTS["program"] >= 1.0
+    for r in readings:
+        assert r["linprog"] == 1
+        assert coefficient * 16.0 * r["p"] ** 2 >= r["above"], (r["p"], r["k"])
+    assert any(coefficient / 2 * 16.0 * r["p"] ** 2 < r["above"] for r in readings)
 
 
 def test_a_narrower_dictionary_that_caches_sets_the_phase() -> None:
