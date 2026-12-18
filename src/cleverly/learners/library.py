@@ -196,8 +196,8 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
         """
         x = np.asarray(X, dtype=float)
         probe = np.hstack(list(self._parts(x[: min(x.shape[0], 2)])))
-        order = "C" if probe.flags.c_contiguous else "F"
-        out = np.empty((x.shape[0], probe.shape[1]), order=order)
+        shape = (x.shape[0], probe.shape[1])
+        out = np.empty(shape, order="C") if probe.flags.c_contiguous else np.empty(shape, order="F")
         at = 0
         for part in self._parts(x):
             out[:, at : at + part.shape[1]] = part

@@ -121,7 +121,9 @@ def test_the_fit_and_probabilities_are_bit_identical(
     assert np.array_equal(fitted["model"].coef_, reference.named_steps["model"].coef_)
     assert np.array_equal(fitted["model"].intercept_, reference.named_steps["model"].intercept_)
     fresh = _input(_design(300, 8, 9), layout)
-    assert np.array_equal(model.predict_proba(fresh), reference.predict_proba(_stacked(model, fresh)))
+    assert np.array_equal(
+        model.predict_proba(fresh), reference.predict_proba(_stacked(model, fresh))
+    )
 
 
 def test_neither_fit_nor_predict_changes_the_callers_design() -> None:
