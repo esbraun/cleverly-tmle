@@ -2972,6 +2972,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # The SE of a clustered fit made without its cluster column, which must leave the band
         # from below.
         "unclustered_se",
+        # ``structural-nested-mean-repeated``: an ``indep`` control (a collapsed split variance)
+        # answers to its own SE-ratio interval lying wholly below the calibration band; the
+        # ``draw0`` and ``nospread`` readings carry the diagnostic role and state no verdict.
+        "split_variance_witness",
         # X33's binding witness: the iterated-mean cell answers to two share floors, and the
         # hazard cell carries the diagnostic role and states no verdict.  ``isotonic-binding``
         # names its binding share the same, and its material-move share beside it; each answers

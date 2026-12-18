@@ -472,14 +472,12 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
     2026144401: SharedRoot(
         _holders(
             _study("structural-nested-mean", *RESAMPLING),
-            _module(f"{PILOT}structural_nested_mean_repeated_properties", "PAIRED_SAMPLE_SEED"),
+            _study("structural-nested-mean-repeated", "PAIRED_SAMPLE_SEED"),
         ),
         "the repeated-split study refits structural-nested-mean's property samples on purpose, "
         "so its paired differences cancel the sampling noise the two studies share; "
         "PAIRED_SAMPLE_SEED only checks that the base root has not moved",
-        paired=frozenset(
-            {"structural-nested-mean", f"{PILOT}structural_nested_mean_repeated_properties"}
-        ),
+        paired=frozenset({"structural-nested-mean", "structural-nested-mean-repeated"}),
         property_draws=f"{PILOT}structural_nested_mean_repeated_properties",
     ),
     2026111201: SharedRoot(
@@ -744,7 +742,9 @@ def test_paired_studies_share_their_samples(value: int) -> None:
     studies = [record for record in registered() if record.slug in entry.paired]
     if entry.property_draws is not None:
         pairing = importlib.import_module(entry.property_draws)
-        (study,) = studies
+        (study,) = [
+            record for record in studies if record.properties_module != entry.property_draws
+        ]
         own = study.properties()
         for fit_set, paired in pairing.PAIRED_FIT_SETS.items():
             for replicate in (0, 1):

@@ -1915,6 +1915,18 @@ def _long_cases() -> tuple[RowCase, ...]:
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
         )
 
+    # The repeated two-fold structural fits (X165-F10b): 2 x 11 at the rows' floor of 500 units.
+    for row, scenario in (("G42.repeated", "s2"), ("G42.repeated_covariate_feature", "l")):
+        seeded(
+            row,
+            "structural-nested-mean-repeated",
+            scenario,
+            "structural_nested_mean_repeated.py:265",
+            scenario,
+            500,
+            lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
+        )
+
     # The blip projection (X99): the fit of each gated scene, on a small draw of its law.
     for row, scene in (
         ("G66.end_of_study.two_nodes", "p_cf"),

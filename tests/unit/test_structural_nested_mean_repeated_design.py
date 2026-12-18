@@ -76,15 +76,16 @@ def test_the_declared_numbers() -> None:
     assert properties.PROPERTY_RULES and properties.PROPERTY_WITNESS is not None
 
 
-def test_the_study_is_declared_and_not_yet_registered() -> None:
-    """Registration comes with the committed run, its rows and its support rows."""
-    assert study.STUDY.slug not in {record.slug for record in registered()}
+def test_the_study_is_registered() -> None:
+    """Registered with the committed run, its rows and its support rows."""
+    assert study.STUDY in registered()
 
 
 def test_the_seeds_are_the_studys_own() -> None:
     others = {
         seed
         for record in registered()
+        if record.slug != study.STUDY.slug
         for seed in (record.seed, record.resampling_seed)
         if seed is not None
     }
