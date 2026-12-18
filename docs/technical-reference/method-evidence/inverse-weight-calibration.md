@@ -107,8 +107,8 @@ fit's standard error, not its fitted score. Every property row reads the score, 
 reproduced the record before it value for value. Only the primary row moved: its
 coverage rose from 0.931 to 0.943 and its SE ratio from 0.970 to 0.998, and its bias is unchanged.
 
-On oracle scores, `propensity[1]` rejected at 0.05 in 0.0518 of L0 fits, 0.0462 of clustered LC
-fits and 0.0497 of weighted LW fits. The shipped four-member rule gave a finding on 0.0178 of L0
+On oracle scores, `propensity[1]` rejected at 0.05 in 0.0518 of L0 fits, 0.0461 of clustered LC
+fits and 0.0497 of weighted LW fits. The shipped four-member rule gave a finding on 0.0177 of L0
 oracle fits. The large-call fallback rejected at the member level 0.0125 in 0.0138 of 40,000 draws
 at $n = 10^5$, inside its ceiling, so calls above the work cap keep findings. Dropping the cross term
 of the clustered variance raised the rejection rate to 0.1920.
@@ -213,8 +213,9 @@ from the committed results and checked at the precision printed.
 `tests/canonical/inverse_weight_calibration/regenerate.py` runs the declared study in four shards
 and merges them. One machine fitted 67,082 of the committed run's keys in an unsharded attempt at
 the same commit. They are every primary replicate, every key of the eight groups at $n = 2000$,
-and 1,582 keys of `large` and `L1_large`. Four shard machines fitted the other 43,418 keys of
-those two groups from that machine's checkpoints, and the merge fitted nothing. The
+and 1,582 keys of `large` and `L1_large`. Four shard machines, seeded with that machine's checkpoints, fitted the
+other 43,418 keys of those two groups, and the merge fitted nothing. The manifest's shard times
+cover only those 43,418 keys. The
 [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/inverse_weight_calibration/manifest.json)
 records the seeds, margins, laws, source hashes and result hashes. The
 [gate table](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/inverse_weight_calibration/gates.csv)
