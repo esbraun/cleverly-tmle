@@ -100,8 +100,9 @@ The primary sanity row reads over-wide. P-ok's interval on 1,000 draws of L1 cov
 its SE ratio is 1.1554, with a 99% interval of 1.0896 to 1.2311 that crosses the 1.20 screen, so
 the row reads red. Its bias stays equivalent to 0. The arm leverage correction widens this
 interval; before it, the same draws covered 0.9550 with an SE ratio of 1.0467. No verdict reads
-the row, and X151-F5, which replaces the correction, owns it in the
-[red-cell ledger](red-cells.md).
+the row. X151-F5 owns it in the [red-cell ledger](red-cells.md) until the declared study of
+0.2.12 ([F44](../../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor))
+replaces the correction.
 
 ## Measured values
 
