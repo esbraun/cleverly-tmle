@@ -1,26 +1,13 @@
 """Fit the direct Riesz phase's coefficients from the calibration records (X141 part 2, 2b).
 
 ``python -m tests.diagnostics.x141_riesz_memory.fit DIR`` reads every ``DIR/*.json`` that
-:mod:`.run` wrote and fits the phase's shape (plan section 3, "Memory guard"), in bytes, with
-``p`` a stage's widest outer fold, ``m`` its members, ``K`` the inner folds, ``n`` its rows:
+:mod:`.run` wrote and fits :data:`cleverly.riesz._memory.COEFFICIENTS` to the terms of
+:func:`cleverly.riesz._memory.terms`, with each stage fit's counts read as the guard reads them
+(:func:`counts`).
 
-=============  ==============================================================================
-term           what it counts
-=============  ==============================================================================
-``problems``   ``16 p^2`` per live problem: its unpacked ``G`` and its ``Boundedness`` basis;
-               ``6 m`` live problems on the appendix route, one on the theorem route
-``triangles``  ``4 p^2`` per packed triangle, ``K + 1`` per member
-``transient``  ``p^2``: the larger of ``eigh``'s and ``lstsq``'s workspaces
-``program``    ``16 p^2`` where the stage reaches ``linprog``: its ``A_ub`` and HiGHS's copies
-``block``      one block of both states per member, at most ``BLOCK_BYTES``, and the kept
-               cache, ``16 m n p``
-``rows``       ``8 n (m + 1)``: the per-row vectors, the history and its states
-``fixed``      1 MiB: the stage's Python objects and the allocator's arenas
-=============  ==============================================================================
-
-Each coefficient is the least that keeps every reading at or under its margined prediction,
-found by a linear program that minimizes the sum of the predictions over the readings (as
-``tests/diagnostics/x169_f2_memory/fit.py``); the margin is then the least multiple of 0.05,
+The coefficients are found by a linear program that keeps every reading at or under its
+margined prediction and minimizes the largest ratio of a prediction to its reading over the
+readings of at least :data:`SETTING` bytes, the ratio ``FACTOR`` bounds; the margin is then the least multiple of 0.05,
 at least :data:`FLOOR`, that lifts every reading to its prediction, and ``FACTOR`` the largest
 margined prediction over a reading at least :data:`SETTING` bytes, rounded up to a quarter.
 A reading is the larger of a stage fit's resident peak above its entry (``phases[*].above``)
@@ -41,6 +28,10 @@ from typing import Any
 import numpy as np
 from scipy.optimize import linprog
 
+from cleverly.riesz import _memory as riesz_memory
+from cleverly.riesz._memory import StageCounts
+from cleverly.riesz._moments import CACHE_BYTES
+
 #: The point guard's margin, the floor of the phase's own.
 FLOOR = 1.35
 
@@ -50,32 +41,29 @@ INNER = 5
 #: The least reading that sets ``FACTOR``.
 SETTING = 32 * 2**20
 
-TERMS = ("problems", "triangles", "transient", "program", "block", "rows", "fixed")
+TERMS = tuple(riesz_memory.COEFFICIENTS)
+
+
+def counts(record: dict[str, Any], phase: dict[str, Any]) -> StageCounts:
+    """One stage fit's counts, as the guard reads them before the fit."""
+    p = int(max(phase["columns"]))
+    n_train = int(max(phase["n_train"]))
+    return StageCounts(
+        n=int(phase["rows"] or record["n"]),
+        p=p,
+        n_train=n_train,
+        members=int(phase["members"]),
+        inner_folds=INNER,
+        tuning=str(record["tuning"]),
+        program=record["family"] in ("ltmle", "user") or p > n_train,
+        cache_threshold=CACHE_BYTES,
+    )
 
 
 def terms(record: dict[str, Any], phase: dict[str, Any]) -> np.ndarray:
     """The terms of one stage fit, in bytes, before their coefficients."""
-    p = float(max(phase["columns"]))
-    m = float(phase["members"])
-    n = float(phase["rows"] or record["n"])
-    live = 6.0 * m if record["tuning"] == "appendix" else 1.0
-    cached = phase["calls"]["cached"] > 0
-    rows = float(max(phase["n_train"]))
-    block = m * min(float(record["block_bytes"]), 16.0 * rows * p) + (
-        16.0 * m * n * p if cached else 0.0
-    )
-    program = 16.0 * p * p if phase["calls"]["linprog"] else 0.0
-    return np.array(
-        [
-            16.0 * p * p * live,
-            4.0 * p * p * (INNER + 1) * m,
-            p * p,
-            program,
-            block,
-            8.0 * n * (m + 1),
-            float(2**20),
-        ]
-    )
+    values = riesz_memory.terms(counts(record, phase))
+    return np.array([values[key] for key in TERMS])
 
 
 def readings(directory: Path) -> list[tuple[str, np.ndarray, float]]:
@@ -96,19 +84,25 @@ def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, f
     """The coefficients, ``MARGIN`` and ``FACTOR``."""
     a = np.array([t for _, t, _ in rows])
     b = np.array([max(peak, 1.0) for *_, peak in rows])
+    setting = b >= SETTING
+    k = a.shape[1]
+    # Variables (x, t): minimize the largest unmargined ratio t over the setting readings,
+    # subject to every reading lying at or under its margined prediction.
+    upper = np.hstack([a[setting], -b[setting, None]])
+    lower = np.hstack([-a, np.zeros((a.shape[0], 1))])
     result = linprog(
-        (a / b[:, None]).sum(0),
-        A_ub=-a,
-        b_ub=-b / FLOOR,
-        bounds=[(0, None)] * a.shape[1],
+        np.r_[np.zeros(k), 1.0],
+        A_ub=np.vstack([upper, lower]),
+        b_ub=np.r_[np.zeros(int(setting.sum())), -b / FLOOR],
+        bounds=[(0, None)] * (k + 1),
         method="highs",
     )
     if result.status != 0:
         raise RuntimeError(result.message)
+    result.x = result.x[:k]
     x = np.ceil(result.x * 100) / 100
     unmargined = a @ x
     margin = max(FLOOR, math.ceil(float(np.max(b / unmargined)) * 20) / 20)
-    setting = b >= SETTING
     factor = math.ceil(float(np.max(margin * unmargined[setting] / b[setting])) * 4) / 4
     return x, margin, factor
 

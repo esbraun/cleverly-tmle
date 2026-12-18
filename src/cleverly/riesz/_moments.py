@@ -17,6 +17,8 @@ equal those rows of a whole evaluation bit for bit.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Final
 
@@ -33,14 +35,22 @@ __all__ = [
     "FoldMoments",
     "TrainingMoments",
     "block_rows",
+    "cache_limit",
+    "cache_threshold",
+    "cached",
     "row_blocks",
 ]
 
 #: The bytes one block of both states holds: rows per block are ``BLOCK_BYTES / (16 p)``.
 BLOCK_BYTES: Final[int] = 64 * 2**20
 
-#: The most bytes the appendix tuning keeps of evaluated blocks between its loading passes.
+#: The most bytes the appendix tuning keeps of evaluated blocks between its loading passes,
+#: whatever the budget (the continuous-time guard's cap on its reusable blocks).
 CACHE_BYTES: Final[int] = 2 * 2**30
+
+#: The cache threshold of the fit running in this context: ``min(budget / 4, CACHE_BYTES)``,
+#: which the estimator sets from its memory guard's budget (:func:`cache_limit`).
+_CACHE_LIMIT: ContextVar[int] = ContextVar("riesz_cache_limit", default=CACHE_BYTES)
 
 #: A private override of the rows per block, for tests and the equivalence study only; a block
 #: size changes no value beyond rounding.
@@ -48,6 +58,71 @@ _BLOCK_ROWS: int | None = None
 
 #: A private switch that forbids the block cache, for tests and the equivalence study only.
 _NO_CACHE: bool = False
+
+
+def cache_threshold(budget: int | None) -> int:
+    """The block cache's threshold under a memory budget: ``min(budget / 4, CACHE_BYTES)``.
+
+    Parameters
+    ----------
+    budget : int or None
+        The memory guard's budget: ``max_memory_bytes``, or the memory available when the
+        guard read it; ``None`` where the platform reports none.
+
+    Returns
+    -------
+    int
+        The most bytes the cache may keep.
+    """
+    if budget is None:
+        return CACHE_BYTES
+    return max(0, min(int(budget) // 4, CACHE_BYTES))
+
+
+@contextmanager
+def cache_limit(threshold: int) -> Iterator[None]:
+    """Apply a cache threshold to every :class:`Blocks` built inside the context.
+
+    The estimator stores the threshold, not the decision, so a refit with another ``p``
+    decides afresh. The cache changes no value.
+
+    Parameters
+    ----------
+    threshold : int
+        The most bytes a cache may keep (:func:`cache_threshold`).
+
+    Yields
+    ------
+    None
+        Nothing.
+    """
+    token = _CACHE_LIMIT.set(int(threshold))
+    try:
+        yield
+    finally:
+        _CACHE_LIMIT.reset(token)
+
+
+def cached(n: int, p: int, members: int, threshold: int) -> bool:
+    """Whether :class:`Blocks` keeps its cache: ``16 m n p`` bytes within ``threshold``.
+
+    Parameters
+    ----------
+    n : int
+        The training rows.
+    p : int
+        The columns.
+    members : int
+        The members whose columns each block holds.
+    threshold : int
+        The cache threshold.
+
+    Returns
+    -------
+    bool
+        Whether the evaluated blocks are kept.
+    """
+    return 2 * int(members) * int(n) * int(p) * 8 <= int(threshold)
 
 
 def block_rows(p: int) -> int:
@@ -185,9 +260,10 @@ class Blocks:
             for fold in range(n_folds)
             for block in row_blocks(order[bounds[fold] : bounds[fold + 1]], size)
         ]
-        kept = 2 * self.members * self.n * self.p * 8
+        keep = cache and not _NO_CACHE
+        keep = keep and cached(self.n, self.p, self.members, _CACHE_LIMIT.get())
         self._cache: list[list[tuple[FloatArray, FloatArray]] | None] | None = (
-            [None] * len(self.parts) if cache and not _NO_CACHE and kept <= CACHE_BYTES else None
+            [None] * len(self.parts) if keep else None
         )
 
     @property
