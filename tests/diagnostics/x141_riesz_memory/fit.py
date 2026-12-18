@@ -6,7 +6,7 @@
 (:func:`counts`).
 
 The coefficients are found by a linear program that keeps every reading at or under its
-margined prediction and minimizes the largest ratio of a prediction to its reading over the
+prediction before the margin and minimizes the largest ratio of a prediction to its reading over the
 readings of at least :data:`SETTING` bytes, the ratio ``FACTOR`` bounds; the margin is then the least multiple of 0.05,
 at least :data:`FLOOR`, that lifts every reading to its prediction, and ``FACTOR`` the largest
 margined prediction over a reading at least :data:`SETTING` bytes, rounded up to a quarter.
@@ -39,7 +39,7 @@ FLOOR = 1.35
 INNER = 5
 
 #: The least reading that sets ``FACTOR``.
-SETTING = 32 * 2**20
+SETTING = 64 * 2**20
 
 TERMS = tuple(riesz_memory.COEFFICIENTS)
 
@@ -55,7 +55,8 @@ def counts(record: dict[str, Any], phase: dict[str, Any]) -> StageCounts:
         members=int(phase["members"]),
         inner_folds=INNER,
         tuning=str(record["tuning"]),
-        program=record["family"] in ("ltmle", "user") or p > n_train,
+        # As the guards read it: whether a stage's Gram is singular is known only once fitted.
+        program=True,
         cache_threshold=CACHE_BYTES,
     )
 
@@ -87,19 +88,36 @@ def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, f
     setting = b >= SETTING
     k = a.shape[1]
     # Variables (x, t): minimize the largest unmargined ratio t over the setting readings,
-    # subject to every reading lying at or under its margined prediction.
-    upper = np.hstack([a[setting], -b[setting, None]])
-    lower = np.hstack([-a, np.zeros((a.shape[0], 1))])
+    # subject to every reading lying at or under its prediction before the margin, so the
+    # margin is left whole for what the grid did not measure. Each row is divided by its
+    # reading, so the program compares ratios, not bytes.
+    r = a / b[:, None]
     result = linprog(
         np.r_[np.zeros(k), 1.0],
-        A_ub=np.vstack([upper, lower]),
-        b_ub=np.r_[np.zeros(int(setting.sum())), -b / FLOOR],
+        A_ub=np.vstack(
+            [
+                np.hstack([r[setting], -np.ones((int(setting.sum()), 1))]),
+                np.hstack([-r, np.zeros((r.shape[0], 1))]),
+            ]
+        ),
+        b_ub=np.r_[np.zeros(int(setting.sum())), -np.ones(r.shape[0])],
         bounds=[(0, None)] * (k + 1),
         method="highs",
     )
     if result.status != 0:
         raise RuntimeError(result.message)
-    result.x = result.x[:k]
+    # Second, at that largest ratio, the least sum of ratios over every reading, so the
+    # readings the first program leaves free are not over-predicted for nothing.
+    worst = float(result.x[-1]) * (1 + 1e-6)
+    result = linprog(
+        r.sum(0),
+        A_ub=np.vstack([r[setting], -r]),
+        b_ub=np.r_[np.full(int(setting.sum()), worst), -np.ones(r.shape[0])],
+        bounds=[(0, None)] * k,
+        method="highs",
+    )
+    if result.status != 0:
+        raise RuntimeError(result.message)
     x = np.ceil(result.x * 100) / 100
     unmargined = a @ x
     margin = max(FLOOR, math.ceil(float(np.max(b / unmargined)) * 20) / 20)

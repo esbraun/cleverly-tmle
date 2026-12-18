@@ -1778,6 +1778,12 @@ class Prediction:
     recursion : float
         The recursion's phase with the joint learner's residents
         (:func:`joint_resident`), before :data:`MARGIN`; 0 without a joint learner.
+    riesz : float
+        A direct Riesz representer's widest node fit beside the kept draws
+        (:mod:`cleverly.riesz._memory`), before its own margin; 0 for any other fit.
+    factor : float
+        The most the prediction can exceed the true peak by where the Riesz phase sets it; 0
+        otherwise, when :func:`_bound_sentence` states the bound.
 
     Attributes
     ----------
@@ -1795,6 +1801,8 @@ class Prediction:
     drift: float = 0.0
     joint: float = 0.0
     recursion: float = 0.0
+    riesz: float = 0.0
+    factor: float = 0.0
 
     @property
     def parallel(self) -> bool:
@@ -2309,6 +2317,8 @@ def _whole_call(prediction: Prediction) -> str:
         parts.append("the simultaneous band")
     if prediction.parallel:
         parts.append("the parallel workers")
+    if prediction.factor:
+        parts.append("the direct Riesz representer's widest node fit")
     listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     return f"counting the whole call including {listed}"
 
@@ -2355,6 +2365,16 @@ def _bound_sentence(counts: FitCounts) -> str:
     )
 
 
+def _riesz_bound(prediction: Prediction) -> str:
+    """The bound sentence where a direct Riesz node fit sets the prediction, else empty."""
+    if not prediction.factor:
+        return ""
+    return (
+        f"It can exceed the true peak by up to {prediction.factor:g} times on a direct fit "
+        "whose representer phase reaches 64 MiB, more on smaller ones."
+    )
+
+
 def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> LongitudinalMemoryError:
     """The error of a guarded call whose prediction exceeds its budget.
 
@@ -2379,13 +2399,19 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
     condition = (
         f"{name}'s fit ({_described(counts)}) is predicted to need about {_size(predicted)} "
         f"({predicted:,} bytes) at its peak, {_whole_call(prediction)}; the budget is "
-        f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} {_bound_sentence(counts)}"
+        f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} "
+        f"{_riesz_bound(prediction) or _bound_sentence(counts)}"
         f"{_range_clause(counts)} No learner was fitted."
     )
     remedies = [
         f"Pass max_memory_bytes= a value above {predicted:,} (an argument of {name}, and a "
         "keyword of estimate() or a field of Runtime on a study)"
     ]
+    if prediction.factor:
+        remedies.append(
+            "for the direct representer, a smaller DirectRiesz(dictionary=), a fixed "
+            "penalty=, or representer=AnalyticRepresenter()"
+        )
     if prediction.parallel:
         remedies.append("n_jobs=1")
     if counts.bins:
