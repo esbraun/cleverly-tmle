@@ -243,7 +243,8 @@ about three times as long on threads as in processes. Keep the default processes
 Seven kinds of fit check their memory before they train anything: a single treatment fitted with
 `TMLE` (the default method), the Riesz-representer TMLE (`RieszTMLEMethod`) on a single
 treatment or over time, treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
-survival fit `SurvivalDRTMLE`, and the collaborative survival fit `SurvivalCTMLE`), fits with exact
+survival fit `SurvivalDRTMLE`, the collaborative survival fit `SurvivalCTMLE`, the blip
+projection `BlipProjection` and the structural nested mean model `StructuralNestedMean`), fits with exact
 event times, a straight-line or other simple model of the effect over a continuous dose
 (`MSMProjection` with `doses=`), the smoothed dose-response curve (`DoseResponseCurve`), and a
 trial combined with external data (`AdaptiveTMLEMethod`).
