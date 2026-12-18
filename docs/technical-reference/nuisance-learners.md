@@ -536,6 +536,13 @@ and shows where a miss lies
 registered [study](method-evidence/survival-calibration-local.md) licenses its verdict with the
 default regressor inside its scope, and its non-rejection certifies no learner either.
 
+On the longitudinal families the same two calls read
+the fitted event, censoring and visit hazards along each unit's observed path
+([calibration of the fitted hazards](longitudinal-tmle.md#calibration-of-the-fitted-hazards)).
+Their registered [study](method-evidence/longitudinal-calibration.md) licenses a verdict on
+ten-fold cross-fitted `LTMLE` hazard fits and `ContinuousLongitudinalTMLE` fits inside the scope it
+measured; its non-rejection certifies no learner either.
+
 ## What the checks do not establish
 
 The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,

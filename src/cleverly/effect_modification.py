@@ -756,11 +756,17 @@ class EffectModificationSet:
         t, r = self._arm_index()
         if self.scale == "difference":
             tau = q[:, t] - q[:, r]
-            gram = (phi * w[:, None]).T @ phi / mass
-            moment = (phi * w[:, None]).T @ tau / mass
+            # One weighted copy of the basis serves the Gram, the moment and the residual,
+            # then holds the absolute values, rather than four copies at once (X159-F5).
+            weighted = phi * w[:, None]
+            gram = weighted.T @ phi / mass
+            moment = weighted.T @ tau / mass
             beta = np.asarray(np.linalg.solve(gram, moment), dtype=float)
-            residual = (phi * w[:, None]).T @ (tau - phi @ beta) / mass
-            scale = (np.abs(phi) * w[:, None]).T @ np.ones(self.n) / mass
+            residual = weighted.T @ (tau - phi @ beta) / mass
+            np.abs(phi, out=weighted)
+            weighted *= w[:, None]
+            scale = weighted.T @ np.ones(self.n) / mass
+            del weighted
             relative = float(np.max(np.abs(residual) / np.where(scale > 0, scale, 1.0)))
             return ProjectionFit(beta, gram, converged=True, n_iter=0, score=relative)
         qt, qr = q[:, t], q[:, r]

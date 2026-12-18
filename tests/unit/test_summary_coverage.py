@@ -192,9 +192,9 @@ def _calibration_readings() -> dict[str, Any]:
     fit = _fitted("survival_continuous:single_cause")
     nuisances = fit.diagnostics.nuisance_models()
     return {
-        "CensoredPIT": nuisances.calibration[0],
+        "CensoredPIT": nuisances.calibration["survival"],
         "RiskCalibration": nuisances.risk_calibration[0],
-        "LocalCalibration": local_calibration(fit)[0],
+        "LocalCalibration": local_calibration(fit)["survival"],
     }
 
 

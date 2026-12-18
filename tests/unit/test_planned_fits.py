@@ -1454,3 +1454,23 @@ def test_the_grouped_lasso_reports_its_own_folds_on_the_ratio_route() -> None:
     count = plan_classifier_ratio(default, 200, folds, dose_columns=(0,))
     assert count.internal_cv["lasso"] == 5
     assert not [note for note in count.notes if "UnitGroupedLogisticCV" in note]
+
+
+def test_the_adaptive_tmle_plan_counts_the_workers_n_jobs_starts() -> None:
+    """With ``n_jobs`` the plan names the route and its peak counts the workers (X141 F2
+    stage C); without, its peak is the serial selection's."""
+    from cleverly.estimators import atmle
+
+    effect = _trial_effect(_trial_frame())
+    plans = {}
+    for jobs in (1, 2):
+        method = AdaptiveTMLEMethod(
+            models=ModelSpec(
+                outcome_learner=support.linear("o"), treatment_learner=support.logistic("t")
+            ),
+            cross_fitting=CrossFitting(n_folds=3, learner_folds=3),
+        ).with_overrides(random_state=0, n_jobs=jobs, max_memory_bytes=8 * 1024**3)
+        plans[jobs] = effect.planned_fits(method=method)
+    assert not any("worker processes" in note for note in plans[1].notes)
+    assert any("selections in 2 worker processes" in note for note in plans[2].notes)
+    assert plans[2].peak_bytes > plans[1].peak_bytes + 2 * atmle._WORKER_BYTES - 1

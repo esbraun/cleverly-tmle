@@ -16,13 +16,16 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
 from cleverly import CausalStudy, CollaborativeTMLEMethod, RegimeMean, TimeToEvent
 from cleverly.datasets import make_point_survival
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, CostWarning
+from cleverly.longitudinal import _selection_cost
 from cleverly.longitudinal import collaborative as module
+from cleverly.longitudinal._selection_cost import SplitShape, censoring_terms
 from cleverly.longitudinal.collaborative import SELECTION_SEARCH, SurvivalCTMLE, greedy_rule
 from tests.unit.summary_fixtures._setup_readers import read_planned_fits
 from tests.unit.test_survival_ctmle import ARMS, _data, _frame
@@ -277,3 +280,278 @@ def test_study_route_carries_the_search_work(newton_fits: dict[str, int]) -> Non
     assert sum(sum(record.candidate_pairs) for record in records.values()) == work.pairs
     for name, low, high in work.mechanism_fits:
         assert low <= newton_fits[name] <= high, (name, newton_fits[name], low, high)
+
+
+# ------------------------------------------------------------- the price (X169-F1 items 2-3)
+
+
+def _path_censoring_terms(w: int, order: tuple[int, ...]) -> int:
+    """The censoring terms summed over one path's pairs, the path taking moves in ``order``.
+
+    Moves ``0 .. w - 1`` are treatment terms and ``w .. 2w`` censoring terms.  The start has
+    none; at each step every remaining move is scored added to the accepted ones.
+    """
+    m = 2 * w + 1
+    total = 0
+    for s in range(m):
+        accepted = sum(move >= w for move in order[:s])
+        total += sum(accepted + (move >= w) for move in order[s:])
+    return total
+
+
+def _mutated_terms(w: int) -> tuple[int, int]:
+    """A deliberate mutation: the move each candidate adds is not counted."""
+    v, m = w + 1, 2 * w + 1
+    low = sum((m - s) * max(0, s - w) for s in range(m))
+    high = sum((m - s) * min(s, v) for s in range(m))
+    return low, high
+
+
+@pytest.mark.parametrize("w", [1, 2, 4])
+def test_censoring_terms_bound_every_move_order(w: int) -> None:
+    """The bounds hold for every order and are reached by the two extreme orders."""
+    low, high = censoring_terms(w)
+    m = 2 * w + 1
+    treatment_first = tuple(range(m))
+    censoring_first = (*range(w, m), *range(w))
+    assert _path_censoring_terms(w, treatment_first) == low
+    assert _path_censoring_terms(w, censoring_first) == high
+    rng = np.random.default_rng(w)
+    for _ in range(50):
+        order = tuple(int(move) for move in rng.permutation(m))
+        assert low <= _path_censoring_terms(w, order) <= high
+    # Mutation control: a count that drops the added move misses the extremes.
+    assert _mutated_terms(w) != (low, high)
+
+
+def test_newton_sets_match_the_counted_sets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pricing each Newton fit at one second gives the distinct sets the count states."""
+    monkeypatch.setattr(_selection_cost, "newton_seconds", lambda rows, columns: 1.0)
+    for w in (1, 3, 7):
+        v = w + 1
+        split = [SplitShape(100, 300, 3)]
+        fewest = _selection_cost.newton_core_seconds(w, split, 4, most=False)
+        assert fewest == (w * (w + 1) // 2, 1 + v * (v + 1) // 2)
+        assert _selection_cost.newton_core_seconds(w, split, 1, most=True) == fewest
+        most = _selection_cost.newton_core_seconds(w, split, 10**6, most=True)
+        # With unboundedly many paths every non-empty treatment set and every censoring set.
+        assert most == (2**w - 1, 2**v)
+        assert _selection_cost.newton_core_seconds(w, [SplitShape(100, 0, 0)], 4, most=True)[1] == 0
+
+
+@pytest.mark.parametrize("design", DESIGNS[:3])
+def test_selection_is_priced_serial_work(design: tuple[Any, ...]) -> None:
+    p, n_times, horizons, regimens, selection_folds, n_folds, censoring = design
+    plan = _estimator(regimens, horizons, selection_folds, n_folds)._planned_fits(
+        _panel(p, n_times, censoring)
+    )
+    (work,) = plan.serial_work
+    assert work.name == "the collaborative selection"
+    point, low, high = work.core_seconds
+    assert 0.0 < low <= point <= high
+    assert work.speedup == 1.0
+    assert f"{plan.search_work[0].pairs:,} candidate pairs" in work.why
+    assert "horizons=" in work.options and "SurvivalDRTMLE" in work.options
+
+
+def test_price_grows_with_the_units_and_the_horizons() -> None:
+    """A wider panel or more horizons cost more; the count's growth carries into the price."""
+    small = _estimator(ARMS, (1,), 2, 1)._planned_fits(_panel(3, 3, -1.2))
+    horizons = _estimator(ARMS, None, 2, 1)._planned_fits(_panel(3, 3, -1.2))
+    units = _estimator(ARMS, (1,), 2, 1)._planned_fits(_panel(3, 3, -1.2, n=800))
+    base = small.serial_core_hours
+    assert base is not None
+    assert horizons.serial_core_hours is not None and units.serial_core_hours is not None
+    assert horizons.serial_core_hours[0] > 2.5 * base[0]
+    assert units.serial_core_hours[0] > 3.0 * base[0]
+
+
+def test_r0_price_states_its_extrapolation() -> None:
+    """At R0's width the price is marked extrapolated and runs to thousands of core-hours."""
+    (point, low, high), extrapolated = _selection_cost.selection_core_seconds(
+        n=100_000,
+        n_times=20,
+        levels=2,
+        w=100,
+        pairs=4_872_480,
+        solves=(4_872_480, 9_744_720),
+        paths=240,
+        branch_paths=40,
+        splits=[SplitShape(90_000, 1_000_000, 20)] * 15,
+    )
+    assert extrapolated
+    assert 1_000 * 3600 < low <= point <= high
+    # Wide at modest n is past the cells calibrated at w = 100 only for n T = 40,000.
+    assert _selection_cost.extrapolates(32_000 * 20, 100)
+    assert not _selection_cost.extrapolates(32_000 * 20, 50)
+    assert not _selection_cost.extrapolates(2_000 * 20, 100)
+
+
+@pytest.fixture
+def realized(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The ``(rows, columns)`` of every Newton fit the fit makes, its candidate builds, and the
+    shapes the price read."""
+    seen: dict[str, Any] = {"newton": [], "builds": 0, "price": {}}
+    newton, blocked = module._newton, module._newton_blocked
+    candidate, price = module._Mechanisms.candidate, module.selection_core_seconds
+
+    def fit_dense(design: Any, target: Any, weights: Any) -> Any:
+        seen["newton"].append((design.shape[0], design.shape[1] + 1))
+        return newton(design, target, weights)
+
+    def fit_blocked(design: Any, target: Any, weights: Any) -> Any:
+        seen["newton"].append((design.n_rows, design.n_columns))
+        return blocked(design, target, weights)
+
+    def build(self: Any, *args: Any, **kwargs: Any) -> Any:
+        seen["builds"] += 1
+        return candidate(self, *args, **kwargs)
+
+    def priced(**kwargs: Any) -> Any:
+        seen["price"] = kwargs
+        return price(**kwargs)
+
+    monkeypatch.setattr(module, "_newton", fit_dense)
+    monkeypatch.setattr(module, "_newton_blocked", fit_blocked)
+    monkeypatch.setattr(module._Mechanisms, "candidate", build)
+    monkeypatch.setattr(module, "selection_core_seconds", priced)
+    return seen
+
+
+def _newton_range(price: dict[str, Any], splits: Any = None) -> tuple[float, float]:
+    shapes = price["splits"] if splits is None else splits
+    return (
+        sum(
+            _selection_cost.newton_core_seconds(
+                price["w"], shapes, price["branch_paths"], most=False
+            )
+        ),
+        sum(
+            _selection_cost.newton_core_seconds(
+                price["w"], shapes, price["branch_paths"], most=True
+            )
+        ),
+    )
+
+
+@pytest.mark.parametrize("design", DESIGNS)
+def test_price_reads_the_work_the_fit_does(
+    design: tuple[Any, ...], realized: dict[str, Any]
+) -> None:
+    """The fit's own Newton fits, priced call by call, lie in the planned Newton range, and
+    it builds one candidate per solve (plus the assembled mechanism's)."""
+    p, n_times, horizons, regimens, selection_folds, n_folds, censoring = design
+    data = _panel(p, n_times, censoring)
+    estimator = _estimator(regimens, horizons, selection_folds, n_folds)
+    estimator._planned_fits(data)
+    price = realized["price"]
+    realized["newton"].clear()
+    realized["builds"] = 0
+    _, _, solves = _realized(estimator, data, regimens)
+    spent = sum(
+        _selection_cost.newton_seconds(rows, columns) for rows, columns in realized["newton"]
+    )
+    low, high = _newton_range(price)
+    assert low * (1 - 1e-9) <= spent <= high * (1 + 1e-9), (low, spent, high)
+    assert solves <= realized["builds"] <= solves + 2
+    # Mutation control: a price that leaves out the selection folds' splits misses the work.
+    outer = 1 if n_folds == 1 else n_folds
+    assert _newton_range(price, price["splits"][:outer])[1] < spent
+
+
+@pytest.fixture
+def dear(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each targeting solve costs an hour, so any selection passes the warning line."""
+    monkeypatch.setattr(_selection_cost, "SOLVE", (3600.0, 0.0))
+
+
+def _cost_warnings(caught: list[warnings.WarningMessage]) -> list[str]:
+    return [str(item.message) for item in caught if issubclass(item.category, CostWarning)]
+
+
+@pytest.mark.usefixtures("dear")
+def test_a_dear_selection_warns_once_before_it_runs_with_any_learner() -> None:
+    data = _panel(2, 2, -1.2)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        _estimator(ARMS, None, 2, 1).fit(data)
+    (text,) = _cost_warnings(caught)
+    assert text.startswith("The collaborative selection is estimated at")
+    assert "on one core whatever the fit has" in text
+    assert "horizons=" in text and "LTMLE" in text and "SurvivalDRTMLE" in text
+    assert text.endswith("Price a change with planned_fits() before fitting.")
+    assert text.count("planned_fits()") == 1
+
+
+def test_the_warning_moves_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the line crossed, the fit's estimates, warnings and selection equal a quiet fit."""
+    data = _panel(2, 2, -1.2)
+    with warnings.catch_warnings(record=True) as quiet_caught:
+        warnings.simplefilter("always")
+        quiet = _estimator(ARMS, None, 2, 2).fit(data)
+    assert not _cost_warnings(quiet_caught)
+    monkeypatch.setattr(_selection_cost, "SOLVE", (3600.0, 0.0))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        warned = _estimator(ARMS, None, 2, 2).fit(data)
+    assert len(_cost_warnings(caught)) == 1
+    pd.testing.assert_frame_equal(warned.to_frame(), quiet.to_frame())
+    assert warned.fit_warnings == quiet.fit_warnings
+    assert warned.selection is not None and quiet.selection is not None
+    for key, record in quiet.selection.items():
+        pd.testing.assert_frame_equal(
+            pd.DataFrame(warned.selection[key].to_frame()), pd.DataFrame(record.to_frame())
+        )
+
+
+@pytest.mark.usefixtures("dear")
+def test_the_study_route_warns_once() -> None:
+    frame, _ = make_point_survival(n=200, seed=4, n_times=2)
+    design = TimeToEvent(
+        time="time", event="event", treatment="A", baseline=("W1", "W2"), grid=(1, 2)
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        CausalStudy(frame, design=design).estimate(
+            RegimeMean({"arm1": 1, "arm0": 0}, horizons=(2,)),
+            method=CollaborativeTMLEMethod(),
+            outcome_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=0,
+        )
+    (text,) = _cost_warnings(caught)
+    assert "collaborative selection" in text
+
+
+@pytest.mark.usefixtures("dear")
+def test_the_warning_comes_before_the_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    warned_before: list[bool] = []
+    selection = module.run_selection
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+
+        def run(*args: Any, **kwargs: Any) -> Any:
+            warned_before.append(bool(_cost_warnings(caught)))
+            return selection(*args, **kwargs)
+
+        monkeypatch.setattr(module, "run_selection", run)
+        _estimator(ARMS, (1,), 2, 1).fit(_panel(2, 2, -1.2))
+    assert warned_before == [True]
+    assert len(_cost_warnings(caught)) == 1
+
+
+def test_a_nested_refit_does_not_warn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A refutation's refit repeats a fit already checked, so it does not warn again."""
+    data = _panel(2, 2, -1.2)
+    estimator = _estimator(ARMS, (1,), 2, 1)
+    monkeypatch.setattr(_selection_cost, "SOLVE", (3600.0, 0.0))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        estimator.refit(data)
+    assert not _cost_warnings(caught)
+    # Mutation control: the same estimator's fit does warn.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        estimator.fit(data)
+    assert len(_cost_warnings(caught)) == 1

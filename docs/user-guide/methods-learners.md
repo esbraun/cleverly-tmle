@@ -291,7 +291,8 @@ default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as t
 [Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
 says when it helps, what the study found and what the search costs: it runs on one core, and its
 work grows with the square of the covariate count and linearly in the time points, to days per
-time point at 100,000 rows and 100 covariates. `planned_fits` counts that work before the fit.
+time point at 100,000 rows and 100 covariates. `planned_fits` counts and prices that work before
+the fit, and a fit whose search would take more than an hour warns before it starts.
 
 ### Sequentially doubly robust estimator
 
@@ -692,7 +693,9 @@ external data fit also tests one over each predicted chance the estimator divide
 of that chance, in the same family as the slopes
 ([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)). On the
 continuous-time fits that includes the running product over the censoring steps. These tests are
-checked on small exact examples; their study is pending.
+checked on small exact examples; their study is pending. The calibration check does not read the
+event, censoring or visit hazards of a continuous-time or longitudinal fit: `censored_pit(result)`
+and `local_calibration(result)` in `cleverly.survival.diagnostics` read those.
 
 A simulation study measured these checks at three settings only
 ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).

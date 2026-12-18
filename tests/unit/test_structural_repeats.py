@@ -12,12 +12,17 @@ combines the splits by the median rule of Chernozhukov et al. (2018, equation 3.
 * a split whose training rows cannot identify a blip, or on which a nuisance learner raises a
   ``DataError``, is redrawn from one pool, up to three draws per requested split, and each split
   records how many draws of each kind it replaced; a check on the full data is never redrawn;
-* every caller that reads the splits supports the repeated fit or refuses it by name.
+* every caller that reads the splits supports the repeated fit or refuses it by name;
+* the splits a fit combines are distinct partitions (X165-F10b): a drawn split that holds out
+  the same groups of rows as a kept one, whatever its fold labels, is redrawn from the same
+  pool; frozen copies and repeated frozen seeds are refused; and units too few to supply
+  eleven distinct few-fold splits are refused with a message naming their count.
 """
 
 from __future__ import annotations
 
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -456,6 +461,256 @@ def test_a_frozen_refit_is_never_redrawn(
     with pytest.raises(DataError):
         repeated.estimator.refit(repeated.data, frozen_folds=folds)
     assert len(calls) == 1
+
+
+# ------------------------------------------------------------------- distinct splits
+
+
+def _clustered(clusters: int, n: int = 300) -> pd.DataFrame:
+    frame = FRAME.iloc[:n].copy()
+    frame["cluster"] = np.random.default_rng(clusters).integers(0, clusters, size=n)
+    return frame
+
+
+def _clustered_fit(clusters: int, **settings: Any) -> StructuralNestedMeanResult:
+    frame = _clustered(clusters)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _estimator(**settings).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            id="cluster",
+        )
+
+
+def _partitions(result: StructuralNestedMeanResult) -> set[bytes]:
+    return {module._partition(repeat.folds) for repeat in result.repeats}
+
+
+def _swapped(folds: Any) -> Any:
+    """The same split with its two fold labels exchanged."""
+    return replace(folds, assignment=1 - np.asarray(folds.assignment))
+
+
+def test_a_partition_ignores_the_fold_labels(repeated: StructuralNestedMeanResult) -> None:
+    folds = repeated.repeats[0].folds
+    assert module._partition(_swapped(folds)) == module._partition(folds)
+    assert tuple(_swapped(folds).assignment) != tuple(folds.assignment)
+    assert module._partition(repeated.repeats[1].folds) != module._partition(folds)
+
+
+@pytest.mark.parametrize(
+    ("units", "n_folds", "count"),
+    [(2, 2, 1), (4, 2, 3), (6, 2, 10), (7, 2, 35), (8, 2, 35), (10, 2, 126), (5, 5, 1)],
+)
+def test_the_partition_count_of_a_drawn_split(units: int, n_folds: int, count: int) -> None:
+    assert module._partition_count(units, n_folds) == count
+
+
+def test_seven_clusters_redraw_their_repeated_partitions() -> None:
+    """Seven clusters admit 35 two-fold partitions, so 11 draws often repeat one."""
+    result = _clustered_fit(7, random_state=2)
+    assert result.n_repeats == 11
+    assert len(_partitions(result)) == 11
+    redraws = [repeat.fold_redraws for repeat in result.repeats]
+    assert sum(redraws) > 0
+    assert not any(repeat.learner_redraws for repeat in result.repeats)
+    assert dict(result.config.support_key.options)["repeats"] == 11
+
+
+def test_without_the_redraw_seven_clusters_keep_a_repeated_partition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mutation control: skip the duplicate redraw and the fit is refused by the guard after
+    the draws; skip the guard too and the same seed keeps a repeat."""
+    monkeypatch.setattr(module, "_repeats_partition", lambda *args: False)
+    with pytest.raises(
+        MethodConfigurationError, match=r"11 splits, of which only \d+ are distinct"
+    ):
+        _clustered_fit(7, random_state=2)
+    monkeypatch.setattr(module, "_refuse_repeated_partitions", lambda splits: None)
+    result = _clustered_fit(7, random_state=2)
+    assert result.n_repeats == 11
+    assert len(_partitions(result)) < 11
+    assert not any(repeat.fold_redraws for repeat in result.repeats)
+
+
+def test_four_clusters_are_refused_naming_their_count() -> None:
+    with pytest.raises(MethodConfigurationError) as raised:
+        _clustered_fit(4)
+    message = str(raised.value)
+    assert "The data hold 4 clusters, which admit only 3 distinct 2-fold splits;" in message
+    assert "needs at least 11 distinct splits, and this one combines 11" in message
+    assert "n_folds >= 5 with at least 5 clusters, or n_folds=1" in message
+
+
+def test_a_spent_pool_is_refused_naming_the_distinct_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every draw reads one partition, so the pool of 22 replacements is spent."""
+    monkeypatch.setattr(module, "_partition", lambda folds: b"one")
+    with pytest.raises(MethodConfigurationError) as raised:
+        _fit()
+    message = str(raised.value)
+    # Above 64 units the count of partitions is not printed: it is no number a fit reaches.
+    assert message.startswith(
+        "The fit split the data's 300 rows and spent its 22 replacement draws with only 1 "
+        "distinct 2-fold splits;"
+    )
+    assert "admit" not in message
+
+
+def test_frozen_copies_of_one_split_are_refused(repeated: StructuralNestedMeanResult) -> None:
+    folds = repeated.repeats[0].folds
+    with pytest.raises(MethodConfigurationError, match="only 1 are distinct"):
+        repeated.estimator.refit(repeated.data, frozen_folds=[folds] * 11)
+
+
+def test_a_label_swapped_frozen_copy_counts_once(repeated: StructuralNestedMeanResult) -> None:
+    splits = [repeat.folds for repeat in repeated.repeats]
+    copied = [*splits[:10], _swapped(splits[0])]
+    with pytest.raises(MethodConfigurationError, match="11 splits, of which only 10"):
+        repeated.estimator.refit(repeated.data, frozen_folds=copied)
+
+
+def test_raw_labels_would_count_a_swapped_copy_twice(
+    repeated: StructuralNestedMeanResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation control: compare label vectors, not partitions, and the copy is accepted."""
+    monkeypatch.setattr(module, "_partition", lambda folds: np.asarray(folds.assignment).tobytes())
+    splits = [repeat.folds for repeat in repeated.repeats]
+    copied = [*splits[:10], _swapped(splits[0])]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        refit = repeated.estimator.refit(repeated.data, frozen_folds=copied)
+    assert refit.n_repeats == 11
+
+
+def test_repeated_frozen_seeds_are_refused(repeated: StructuralNestedMeanResult) -> None:
+    with pytest.raises(MethodConfigurationError, match="only 1 are distinct"):
+        repeated.estimator.refit(repeated.data, frozen_seeds=[7] * 11)
+
+
+def test_repeated_frozen_seeds_are_refused_at_five_folds() -> None:
+    """At five folds frozen copies of one split are valid; a repeated seed is still refused."""
+    five = _fit(n_folds=5, repeats=3)
+    with pytest.raises(MethodConfigurationError, match="frozen_seeds holds 11 seeds, of which"):
+        five.estimator.refit(five.data, frozen_seeds=[7] * 11)
+    with pytest.raises(MethodConfigurationError, match="frozen_seeds holds 11 seeds, of which"):
+        five.estimator._refit_settings(None, None, [7] * 11)
+
+
+def test_frozen_copies_are_refused_before_any_fit(repeated: StructuralNestedMeanResult) -> None:
+    folds = repeated.repeats[0].folds
+    with pytest.raises(MethodConfigurationError, match="11 splits, of which only 1"):
+        repeated.estimator._refit_settings(None, [folds] * 11, None)
+
+
+def test_distinct_frozen_seeds_that_draw_one_partition_are_refused() -> None:
+    """Two distinct seeds can draw one partition of seven clusters; a refit cannot redraw them,
+    so the check after the draws refuses the refit and its preview."""
+    drawn = _clustered_fit(7, random_state=2)
+    estimator, data = drawn.estimator, drawn.data
+    first: dict[bytes, int] = {}
+    pair: tuple[int, int] | None = None
+    others: list[int] = []
+    for seed in range(1000):
+        key = module._partition(estimator._folds(data, seed))
+        if key in first:
+            if pair is None:
+                pair = (first[key], seed)
+            continue
+        first[key] = seed
+        if pair is not None and len(others) < 9 and seed != pair[0]:
+            others.append(seed)
+        if pair is not None and len(others) == 9:
+            break
+    assert pair is not None and len(others) == 9
+    seeds = [*pair, *others]
+    assert len(set(seeds)) == 11
+    for call in (estimator._planned_refit, estimator.refit):
+        with pytest.raises(MethodConfigurationError, match="11 splits, of which only 10"):
+            call(data, frozen_seeds=seeds)
+
+
+def test_a_few_fold_repeat_is_never_kept(repeated: StructuralNestedMeanResult) -> None:
+    """With every partition taken, a five-fold repeat is kept and a two-fold one never is, so a
+    learner redraw at few folds cannot repeat a kept partition."""
+    two = repeated.repeats[0].folds
+    taken = {module._partition(two)}
+    assert module._repeats_partition(two, taken, available=1)
+    five = _fit(n_folds=5, repeats=3).repeats[0].folds
+    assert not module._repeats_partition(five, {module._partition(five)}, available=1)
+    assert module._repeats_partition(five, {module._partition(five)}, available=2)
+
+
+def test_the_preview_refuses_what_the_fit_refuses(
+    repeated: StructuralNestedMeanResult,
+) -> None:
+    estimator = repeated.estimator
+    folds = repeated.repeats[0].folds
+    copied = [*[r.folds for r in repeated.repeats[:10]], _swapped(folds)]
+    for options in ({"frozen_folds": [folds] * 11}, {"frozen_folds": copied},
+                    {"frozen_seeds": [7] * 11}):  # fmt: skip
+        with pytest.raises(MethodConfigurationError, match="distinct"):
+            estimator._planned_refit(repeated.data, **options)
+        with pytest.raises(MethodConfigurationError, match="distinct"):
+            estimator.refit(repeated.data, **options)
+    with pytest.raises(MethodConfigurationError, match="The data hold 4 clusters"):
+        _estimator()._planned_fits(
+            _clustered(4),
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            id="cluster",
+        )
+
+
+def test_the_preview_plans_the_fits_redrawn_splits() -> None:
+    """The preview redraws a repeated partition from the fit's pool, so it plans 11 splits."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plan = _estimator(random_state=2)._planned_fits(
+            _clustered(7),
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            id="cluster",
+        )
+    assert plan.total_fits > 0
+
+
+def test_a_replacement_never_repeats_a_kept_partition(
+    repeated: StructuralNestedMeanResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first replacement after a learner failure draws a copy of the second split, with
+    its labels swapped; the fit skips it and draws the next seed."""
+    first = repeated.repeats[0].seed
+    pool = list(_estimator()._replacement_seeds(11, [r.seed for r in repeated.repeats]))
+    copy = _swapped(repeated.repeats[1].folds)
+    original = StructuralNestedMean._folds
+
+    def folds(self: Any, data: Any, seed: int) -> Any:
+        return copy if seed == pool[0] else original(self, data, seed)
+
+    monkeypatch.setattr(StructuralNestedMean, "_folds", folds)
+    _failing_learner(monkeypatch, {first})
+    result = _fit()
+    assert len(_partitions(result)) == 11
+    assert result.repeats[0].learner_redraws == 1
+    assert result.repeats[0].fold_redraws == 1
+    assert result.repeats[0].seed == pool[1]
+    # Mutation control: without the duplicate test the copy is kept.
+    monkeypatch.setattr(module, "_repeats_partition", lambda *args: False)
+    monkeypatch.setattr(module, "_refuse_repeated_partitions", lambda splits: None)
+    broken = _fit()
+    assert broken.repeats[0].seed == pool[0]
+    assert len(_partitions(broken)) == 10
 
 
 # ------------------------------------------------------------------- the callers

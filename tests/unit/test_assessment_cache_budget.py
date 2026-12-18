@@ -1066,7 +1066,11 @@ def test_every_operation_is_classified() -> None:
 #: call changes a count and must be classified here (design review finding 26).
 _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
-    "survival/_pit.py": (1, "local_calibration's split regressor, a post-fit check never cached"),
+    "survival/_pit.py": (
+        2,
+        "local_calibration's split regressor and the per-step regressor of the path readings, "
+        "post-fit checks never cached",
+    ),
     "estimators/_working_basis.py": (1, "fit time"),
     "estimators/atmle.py": (1, "fit time"),
     "estimators/mediation.py": (
