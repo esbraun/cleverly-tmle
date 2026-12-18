@@ -10,10 +10,12 @@ term           what it counts
 ``problems``   ``16 p^2`` per live problem: its unpacked ``G`` and its ``Boundedness`` basis;
                ``6 m`` live problems on the appendix route, one on the theorem route
 ``triangles``  ``4 p^2`` per packed triangle, ``K + 1`` per member
-``transient``  ``p^2``: the largest of ``eigh``'s, ``linprog``'s and ``lstsq``'s workspaces
+``transient``  ``p^2``: the larger of ``eigh``'s and ``lstsq``'s workspaces
+``program``    ``16 p^2`` where the stage reaches ``linprog``: its ``A_ub`` and HiGHS's copies
 ``block``      one block of both states per member, at most ``BLOCK_BYTES``, and the kept
                cache, ``16 m n p``
 ``rows``       ``8 n (m + 1)``: the per-row vectors, the history and its states
+``fixed``      1 MiB: the stage's Python objects and the allocator's arenas
 =============  ==============================================================================
 
 Each coefficient is the least that keeps every reading at or under its margined prediction,
@@ -48,7 +50,7 @@ INNER = 5
 #: The least reading that sets ``FACTOR``.
 SETTING = 32 * 2**20
 
-TERMS = ("problems", "triangles", "transient", "block", "rows")
+TERMS = ("problems", "triangles", "transient", "program", "block", "rows", "fixed")
 
 
 def terms(record: dict[str, Any], phase: dict[str, Any]) -> np.ndarray:
@@ -62,8 +64,17 @@ def terms(record: dict[str, Any], phase: dict[str, Any]) -> np.ndarray:
     block = m * min(float(record["block_bytes"]), 16.0 * rows * p) + (
         16.0 * m * n * p if cached else 0.0
     )
+    program = 16.0 * p * p if phase["calls"]["linprog"] else 0.0
     return np.array(
-        [16.0 * p * p * live, 4.0 * p * p * (INNER + 1) * m, p * p, block, 8.0 * n * (m + 1)]
+        [
+            16.0 * p * p * live,
+            4.0 * p * p * (INNER + 1) * m,
+            p * p,
+            program,
+            block,
+            8.0 * n * (m + 1),
+            float(2**20),
+        ]
     )
 
 
