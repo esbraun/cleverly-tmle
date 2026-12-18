@@ -608,6 +608,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "longitudinal/blip.py",
             S + "longitudinal/_blip_summary.py",
+            S + "longitudinal/_blip_memory.py",
             S + "longitudinal/_prefix.py",
         ),
         (TR + "blip-projections.md", UG + "longitudinal-estimators.md"),

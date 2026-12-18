@@ -49,6 +49,18 @@ def records(source: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in source.read_text().splitlines() if line.strip()]
 
 
+def counts(record: dict[str, Any]) -> guard.BlipCounts:
+    """The counts the guard read for the record's fit."""
+    values = dict(record["counts"])
+    values["nodes"] = tuple(guard.NodeCounts(**node) for node in values["nodes"])
+    return guard.BlipCounts(**values)
+
+
+def terms(record: dict[str, Any]) -> dict[str, dict[str, float]]:
+    """Each phase's terms for the record's counts, read by the current model."""
+    return guard.phases(counts(record))
+
+
 def _phase(record: dict[str, Any], reading: dict[str, Any]) -> str | None:
     """The modelled phase a traced reading measures, or ``None`` for one the model leaves to
     the phases around it (the features, read before any learner)."""
@@ -58,7 +70,11 @@ def _phase(record: dict[str, Any], reading: dict[str, Any]) -> str | None:
     if name in ("fit_node", "stage_a_counts"):
         return f"A{node}"
     if name in ("read_node", "target_prefix"):
-        return f"P{node}" if f"P{node}" in record["terms"] else f"A{node}"
+        return (
+            f"P{node}"
+            if any(n["time"] == node and n["prefixed"] for n in record["counts"]["nodes"])
+            else f"A{node}"
+        )
     if name in ("estimates", "bands"):
         return "final"
     return None
@@ -70,13 +86,14 @@ def readings(rows: list[dict[str, Any]]) -> list[tuple[str, dict[str, float], fl
     for record in rows:
         if record["mode"] != "traced":
             continue
+        phases = terms(record)
         for reading in record["phases"]:
             phase = _phase(record, reading)
             if phase is None:
                 continue
             peak = reading["entry"] - record["entry"] + reading["above"]
             name = f"{record['cell']}#{reading['phase']}{reading['node'] or ''}"
-            out.append((name, record["terms"][phase], float(peak)))
+            out.append((name, phases[phase], float(peak)))
     return out
 
 
@@ -126,7 +143,7 @@ def main() -> None:
 
     def largest(record: dict[str, Any]) -> float:
         return max(
-            sum(constants[k] * v for k, v in terms.items()) for terms in record["terms"].values()
+            sum(constants[k] * v for k, v in phase.items()) for phase in terms(record).values()
         )
 
     resident = [r for r in rows if r["mode"] == "resident"]
