@@ -681,14 +681,14 @@ class _Recording(LogisticRegression):
 
 def _spy_fits(monkeypatch: pytest.MonkeyPatch) -> list[tuple[np.ndarray, Any]]:
     records: list[tuple[np.ndarray, Any]] = []
-    original = direct_module.fit_streamed
+    original = direct_module.fit_members
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        fit = original(*args, **kwargs)
-        records.append((np.array(args[2]), fit))
-        return fit
+        fits = original(*args, **kwargs)
+        records.extend((np.array(args[2]), fit) for fit in fits)
+        return fits
 
-    monkeypatch.setattr(direct_module, "fit_streamed", spy)
+    monkeypatch.setattr(direct_module, "fit_members", spy)
     return records
 
 
@@ -702,14 +702,14 @@ def test_no_fit_that_predicts_a_row_saw_it(monkeypatch: pytest.MonkeyPatch) -> N
             sizes[-1].append(n)
         return level(n, p, c1, c2)
 
-    fit_direct_spied = direct_module.fit_streamed
+    fit_direct_spied = direct_module.fit_members
 
     def open_record(*args: Any, **kwargs: Any) -> Any:
         sizes.append([])
         return fit_direct_spied(*args, **kwargs)
 
     monkeypatch.setattr(min_distance, "penalty_level", spy_level)
-    monkeypatch.setattr(direct_module, "fit_streamed", open_record)
+    monkeypatch.setattr(direct_module, "fit_members", open_record)
     _Recording.designs = []
     frame, _ = _arm_law(500, 13)
     result = _fit(frame, learner=_Recording(max_iter=1000))
@@ -734,7 +734,8 @@ def test_no_fit_that_predicts_a_row_saw_it(monkeypatch: pytest.MonkeyPatch) -> N
         counts = np.bincount(fit.inner_folds, minlength=5)
         assert fit.inner_sizes == tuple(int(fit.n_train - c) for c in counts)
         # Each inner fit's penalty reads its own training size, and the final fit the fold's.
-        assert set(sizes[index]) == {*fit.inner_sizes, fit.n_train}
+        # One record per outer fold: every member of the fold shares its rows.
+        assert set(sizes[fold]) == {*fit.inner_sizes, fit.n_train}
 
 
 def test_inner_folds_keep_each_cluster_whole(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1524,11 +1525,11 @@ def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
 ) -> None:
     """Review 2, m2: only the chosen outer solve gives ``rho``, so only it withholds.
 
-    ``fit_direct`` runs one path per inner fold, then the outer path. Capping the inner
+    ``fit_members`` runs each member's path per inner fold, then its outer path. Capping the inner
     paths' solves at one sweep leaves every outer solve exact.
     """
     path, descent = min_distance._path, min_distance.coordinate_descent
-    fit = direct_module.fit_streamed
+    fit = direct_module.fit_members
 
     def capped(*args: Any, **kwargs: Any) -> Any:
         return descent(*args, **(kwargs | {"max_sweeps": 1}))
@@ -1538,7 +1539,8 @@ def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
 
         def counted(*path_args: Any, **path_kwargs: Any) -> Any:
             calls.append(1)
-            if len(calls) > kwargs["inner_folds"]:
+            # Each member runs its inner paths, then its outer one.
+            if (len(calls) - 1) % (kwargs["inner_folds"] + 1) == kwargs["inner_folds"]:
                 return path(*path_args, **path_kwargs)
             with monkeypatch.context() as inner:
                 inner.setattr(min_distance, "coordinate_descent", capped)
@@ -1548,7 +1550,7 @@ def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
             outer.setattr(min_distance, "_path", counted)
             return fit(*args, **kwargs)
 
-    monkeypatch.setattr(direct_module, "fit_streamed", inner_capped)
+    monkeypatch.setattr(direct_module, "fit_members", inner_capped)
     frame, _ = _arm_law(400, 24)
     study = CausalStudy(
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))

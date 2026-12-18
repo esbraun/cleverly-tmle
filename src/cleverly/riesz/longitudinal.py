@@ -97,7 +97,7 @@ from .direct import (
     MemberRepresenter,
     PointHistory,
     _evaluate,
-    member_source,
+    stage_source,
 )
 from .min_distance import MAX_SWEEPS, DirectFit, fit_streamed
 from .representers import (
@@ -314,7 +314,7 @@ def _fit_stage(
         dictionary = dictionaries[fold]
         fits.append(
             fit_streamed(
-                member_source(dictionary, history, level, trains[-1]),
+                stage_source(dictionary, history, (level,), trains[-1]),
                 weights[rows],
                 units[rows],
                 penalty=strategy.penalty,

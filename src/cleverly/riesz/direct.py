@@ -31,7 +31,7 @@ from ..learners.crossfit import Folds
 from ._moments import block_rows, row_blocks
 from ._refusals import dictionary_size_refusal
 from .dictionary import DictionaryKind, StageDictionary, fit_dictionary, history_kinds
-from .min_distance import MAX_SWEEPS, DirectFit, fit_streamed, low_size
+from .min_distance import MAX_SWEEPS, DirectFit, fit_members, low_size
 from .representers import DirectRiesz
 from .targeting import StageName
 
@@ -41,9 +41,9 @@ __all__ = [
     "PointHistory",
     "fit_point",
     "history_columns",
-    "member_source",
     "plan_dictionaries",
     "point_history",
+    "stage_source",
 ]
 
 
@@ -423,12 +423,16 @@ def _evaluate(
 
 
 @dataclass(frozen=True)
-class _MemberSource:
-    """One member's dictionary on one outer fold's training rows, a block at a time."""
+class _StageSource:
+    """The members' dictionary on one outer fold's training rows, a block at a time.
+
+    Each history is evaluated once per block for every member and state: an arm's history is
+    the covariates at every state, so one evaluation serves every arm.
+    """
 
     dictionary: StageDictionary
     history: PointHistory
-    member: float
+    levels: tuple[float, ...]
     rows: IntArray
     keep: int
 
@@ -440,28 +444,42 @@ class _MemberSource:
     def p(self) -> int:
         return int(self.dictionary.n_columns)
 
-    def columns(self, local: IntArray) -> tuple[FloatArray, FloatArray]:
+    @property
+    def members(self) -> int:
+        return len(self.levels)
+
+    def columns(self, local: IntArray) -> list[tuple[FloatArray, FloatArray]]:
         rows = self.rows[local]
         evaluated: dict[int, FloatArray] = {}
-        observed = _columns(self.dictionary, self.history, self.member, None, rows, evaluated)
-        star = _columns(self.dictionary, self.history, self.member, self.member, rows, evaluated)
-        return observed, star
+        return [
+            (
+                _columns(self.dictionary, self.history, level, None, rows, evaluated),
+                _columns(self.dictionary, self.history, level, level, rows, evaluated),
+            )
+            for level in self.levels
+        ]
 
-    def low_columns(self, local: IntArray) -> tuple[FloatArray, FloatArray]:
-        """The appendix start ``b^low`` at both states (D13)."""
+    def low_columns(self, local: IntArray) -> list[tuple[FloatArray, FloatArray]]:
+        """Each member's appendix start ``b^low`` at both states (D13)."""
         rows = self.rows[local]
         history = self.history
-        observed = self.dictionary.low_columns(history.observed[rows])[:, : self.keep]
-        observed = observed * history.cells[self.member][rows][:, None]
-        star = self.dictionary.low_columns(history.states[self.member][rows])[:, : self.keep]
-        cell = history.cell_at(self.member, self.member)
-        return observed, star if cell is None else star * cell
+        out = []
+        for level in self.levels:
+            observed = self.dictionary.low_columns(history.observed[rows])[:, : self.keep]
+            observed = observed * history.cells[level][rows][:, None]
+            star = self.dictionary.low_columns(history.states[level][rows])[:, : self.keep]
+            cell = history.cell_at(level, level)
+            out.append((observed, star if cell is None else star * cell))
+        return out
 
 
-def member_source(
-    dictionary: StageDictionary, history: PointHistory, member: float, rows: IntArray
-) -> _MemberSource:
-    """The solver's view of one member's training rows (:func:`fit_streamed`'s ``source``).
+def stage_source(
+    dictionary: StageDictionary,
+    history: PointHistory,
+    levels: Sequence[float],
+    rows: IntArray,
+) -> _StageSource:
+    """The solver's view of the members' training rows (:func:`fit_members`'s ``source``).
 
     Parameters
     ----------
@@ -469,20 +487,20 @@ def member_source(
         The outer fold's dictionary.
     history : PointHistory
         The stage history.
-    member : float
-        The member's level.
+    levels : sequence of float
+        The members' levels, in the order the fits come back.
     rows : ndarray of int
         The outer fold's training moment rows.
 
     Returns
     -------
     object
-        ``n``, ``p``, ``columns(rows)`` and ``low_columns(rows)`` over those rows.
+        ``n``, ``p``, ``members``, ``columns(rows)`` and ``low_columns(rows)`` over those rows.
     """
-    return _MemberSource(
+    return _StageSource(
         dictionary,
         history,
-        member,
+        tuple(float(level) for level in levels),
         np.asarray(rows, dtype=np.int64),
         low_size(dictionary.n_columns),
     )
@@ -550,22 +568,21 @@ def fit_point(
         rows[train] = True
         trains.append(np.asarray(train, dtype=np.int64))
         dictionary = dictionaries[fold]
-        for index, level in enumerate(history.levels):
-            fits[level].append(
-                fit_streamed(
-                    member_source(dictionary, history, level, np.flatnonzero(rows)),
-                    weights[rows],
-                    units[rows],
-                    penalty=strategy.penalty,
-                    tuning=strategy.tuning,
-                    c2=float(strategy.c2),
-                    c3=c3,
-                    max_iter=max_iter,
-                    inner_folds=int(strategy.inner_folds),
-                    rng=np.random.default_rng([0 if seed is None else int(seed), fold]),
-                    where=f"{stage.text(history.labels[index])}, outer fold {fold}",
-                )
-            )
+        fitted = fit_members(
+            stage_source(dictionary, history, history.levels, np.flatnonzero(rows)),
+            weights[rows],
+            units[rows],
+            penalty=strategy.penalty,
+            tuning=strategy.tuning,
+            c2=float(strategy.c2),
+            c3=c3,
+            max_iter=max_iter,
+            inner_folds=int(strategy.inner_folds),
+            rng=np.random.default_rng([0 if seed is None else int(seed), fold]),
+            where=[f"{stage.text(label)}, outer fold {fold}" for label in history.labels],
+        )
+        for level, fit in zip(history.levels, fitted, strict=True):
+            fits[level].append(fit)
     for level, label in zip(history.levels, history.labels, strict=True):
         unsolved = [fold for fold, fit in enumerate(fits[level]) if not fit.converged]
         if unsolved:

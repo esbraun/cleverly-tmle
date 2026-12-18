@@ -258,19 +258,19 @@ def _penalty_from_weight(patch: pytest.MonkeyPatch) -> None:
 
 
 def _drop_weight(patch: pytest.MonkeyPatch) -> None:
-    accumulate = FoldMoments.accumulate.__func__  # type: ignore[attr-defined]
+    accumulate = FoldMoments.accumulate_members.__func__  # type: ignore[attr-defined]
 
     def unweighted(cls: Any, blocks: Blocks, weights: Any, *, low: bool) -> Any:
         return accumulate(cls, blocks, np.ones_like(weights), low=low)
 
-    patch.setattr(FoldMoments, "accumulate", classmethod(unweighted))
+    patch.setattr(FoldMoments, "accumulate_members", classmethod(unweighted))
 
 
 def _own_held_out_scales(patch: pytest.MonkeyPatch) -> None:
     losses = md._held_out_losses
 
     def own(blocks: Blocks, weights: Any, scales: Any, paths: Any, grid: Any) -> Any:
-        return losses(blocks, weights, [s * 1.5 for s in scales], paths, grid)
+        return losses(blocks, weights, [[s * 1.5 for s in fold] for fold in scales], paths, grid)
 
     patch.setattr(md, "_held_out_losses", own)
 
@@ -280,6 +280,8 @@ def _loss_from_moments(patch: pytest.MonkeyPatch) -> None:
 
     def from_moments(blocks: Blocks, weights: Any, scales: Any, paths: Any, grid: Any) -> Any:
         sums = FoldMoments.accumulate(blocks, weights, low=False)
+        (scales,) = scales
+        (paths,) = paths
         out = []
         for fold, fits in enumerate(paths):
             gram = _moments._unpack(sums.gram[fold], blocks.p) / np.outer(
@@ -294,7 +296,7 @@ def _loss_from_moments(patch: pytest.MonkeyPatch) -> None:
                     if c1 in fits
                 }
             )
-        return out
+        return [out]
 
     patch.setattr(md, "_held_out_losses", from_moments)
 
@@ -384,13 +386,14 @@ def _peak(solver: Any, n: int) -> int:
 
     class Source:
         p = dictionary.n_columns
+        members = 1
 
         def __init__(self) -> None:
             self.n = n
 
-        def columns(self, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        def columns(self, rows: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
             q = dictionary.evaluate(history[rows])
-            return q * cell[rows][:, None], q
+            return [(q * cell[rows][:, None], q)]
 
     settings = {
         "penalty": "cv",

@@ -624,7 +624,7 @@ def test_the_population_direct_solve_returns_each_true_node_factor(
     def solve(fit: Any) -> ComposedRepresenter:
         def dense(source: Any, weights: Any, units: Any, **kwargs: Any) -> Any:
             # The solver reads its rows a block at a time; this one reads them all at once.
-            observed, intervened = source.columns(np.arange(source.n))
+            ((observed, intervened),) = source.columns(np.arange(source.n))
             return fit(observed, intervened, weights, units, **kwargs)
 
         monkeypatch.setattr(riesz_longitudinal, "fit_streamed", dense)

@@ -16,7 +16,7 @@ whole evaluation bit for bit.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Final
 
@@ -48,10 +48,6 @@ _BLOCK_ROWS: int | None = None
 
 #: A private switch that forbids the block cache, for tests and the equivalence study only.
 _NO_CACHE: bool = False
-
-#: A dictionary block at given training rows: the columns at the observed and the intervention
-#: state, each ``(rows, p)``.
-Columns = Callable[[IntArray], tuple[FloatArray, FloatArray]]
 
 
 def block_rows(p: int) -> int:
@@ -119,7 +115,10 @@ class ArraySource:
         """The dictionary's columns."""
         return int(self.observed.shape[1])
 
-    def columns(self, rows: IntArray) -> tuple[FloatArray, FloatArray]:
+    #: One member.
+    members = 1
+
+    def columns(self, rows: IntArray) -> list[tuple[FloatArray, FloatArray]]:
         """The columns at ``rows`` at both states.
 
         Parameters
@@ -129,12 +128,12 @@ class ArraySource:
 
         Returns
         -------
-        tuple of ndarray
-            The observed and the intervention columns there.
+        list of tuple of ndarray
+            The one member's observed and intervention columns there.
         """
-        return self.observed[rows], self.intervened[rows]
+        return [(self.observed[rows], self.intervened[rows])]
 
-    def low_columns(self, rows: IntArray) -> tuple[FloatArray, FloatArray]:
+    def low_columns(self, rows: IntArray) -> list[tuple[FloatArray, FloatArray]]:
         """The start columns at ``rows`` at both states.
 
         Parameters
@@ -144,11 +143,11 @@ class ArraySource:
 
         Returns
         -------
-        tuple of ndarray
-            The observed and the intervention start columns there.
+        list of tuple of ndarray
+            The one member's observed and intervention start columns there.
         """
         assert self.low is not None
-        return self.low[0][rows], self.low[1][rows]
+        return [(self.low[0][rows], self.low[1][rows])]
 
 
 class Blocks:
@@ -162,7 +161,8 @@ class Blocks:
     Parameters
     ----------
     source : object
-        ``n``, ``p``, ``columns(rows)`` and, for the appendix tuning, ``low_columns(rows)``.
+        ``n``, ``p``, ``members`` and ``columns(rows)`` (one pair of states per member) and,
+        for the appendix tuning, ``low_columns(rows)``.
     fold_of_row : ndarray of int
         The inner fold of each training row; zeros for one fold.
     n_folds : int
@@ -175,6 +175,7 @@ class Blocks:
         self.source = source
         self.n = int(source.n)  # type: ignore[attr-defined]
         self.p = int(source.p)  # type: ignore[attr-defined]
+        self.members = int(getattr(source, "members", 1))
         self.n_folds = int(n_folds)
         size = block_rows(self.p)
         order = np.argsort(np.asarray(fold_of_row), kind="stable")
@@ -184,8 +185,8 @@ class Blocks:
             for fold in range(n_folds)
             for block in row_blocks(order[bounds[fold] : bounds[fold + 1]], size)
         ]
-        kept = 2 * self.n * self.p * 8
-        self._cache: list[tuple[FloatArray, FloatArray] | None] | None = (
+        kept = 2 * self.members * self.n * self.p * 8
+        self._cache: list[list[tuple[FloatArray, FloatArray]] | None] | None = (
             [None] * len(self.parts) if cache and not _NO_CACHE and kept <= CACHE_BYTES else None
         )
 
@@ -194,8 +195,8 @@ class Blocks:
         """Whether evaluated blocks are kept between passes."""
         return self._cache is not None
 
-    def columns(self, index: int) -> tuple[FloatArray, FloatArray]:
-        """Block ``index`` at both states.
+    def columns(self, index: int) -> list[tuple[FloatArray, FloatArray]]:
+        """Block ``index`` at both states, for each member.
 
         Parameters
         ----------
@@ -204,8 +205,8 @@ class Blocks:
 
         Returns
         -------
-        tuple of ndarray
-            The observed and the intervention columns of its rows.
+        list of tuple of ndarray
+            Each member's observed and intervention columns of its rows.
         """
         if self._cache is not None:
             kept = self._cache[index]
@@ -215,8 +216,8 @@ class Blocks:
             return kept
         return self.source.columns(self.parts[index][1])  # type: ignore[attr-defined]
 
-    def low_columns(self, index: int) -> tuple[FloatArray, FloatArray]:
-        """Block ``index``'s appendix start columns at both states.
+    def low_columns(self, index: int) -> list[tuple[FloatArray, FloatArray]]:
+        """Block ``index``'s appendix start columns at both states, for each member.
 
         Parameters
         ----------
@@ -225,8 +226,8 @@ class Blocks:
 
         Returns
         -------
-        tuple of ndarray
-            The observed and the intervention start columns of its rows.
+        list of tuple of ndarray
+            Each member's observed and intervention start columns of its rows.
         """
         return self.source.low_columns(self.parts[index][1])  # type: ignore[attr-defined]
 
@@ -286,7 +287,7 @@ class FoldMoments:
 
     @classmethod
     def accumulate(cls, blocks: Blocks, weights: FloatArray, *, low: bool) -> FoldMoments:
-        """One pass over the blocks.
+        """One pass over the blocks of a one-member source.
 
         Parameters
         ----------
@@ -302,58 +303,97 @@ class FoldMoments:
         FoldMoments
             Each fold's sums.
         """
-        p, folds = blocks.p, blocks.n_folds
+        (only,) = cls.accumulate_members(blocks, weights, low=low)
+        return only
+
+    @classmethod
+    def accumulate_members(
+        cls, blocks: Blocks, weights: FloatArray, *, low: bool
+    ) -> list[FoldMoments]:
+        """One pass over the blocks for every member of the source.
+
+        Each block is evaluated once for all members. A member's rows whose columns are all
+        zero at the observed state (rows off an arm's cell) add exactly zero to its Gram, so
+        its ``dsyrk`` reads only its other rows: the arms' Grams cost one Gram of the rows
+        between them.
+
+        Parameters
+        ----------
+        blocks : Blocks
+            The training rows.
+        weights : ndarray of shape (n,)
+            The training rows' weights.
+        low : bool
+            Whether to sum the appendix start's columns too.
+
+        Returns
+        -------
+        list of FoldMoments
+            Each member's per-fold sums, in the source's member order.
+        """
+        p, folds, members = blocks.p, blocks.n_folds, blocks.members
         w = np.asarray(weights, dtype=float)
-        grams: list[FloatArray] = []
-        moment = [np.zeros(p) for _ in range(folds)]
+        grams: list[list[FloatArray]] = [[] for _ in range(members)]
+        moment = [[np.zeros(p) for _ in range(folds)] for _ in range(members)]
         weight = [0.0] * folds
         count = [0] * folds
-        low_gram: list[FloatArray] = []
-        low_moment: list[FloatArray] = []
+        low_gram: list[list[FloatArray]] = [[] for _ in range(members)]
+        low_moment: list[list[FloatArray]] = [[] for _ in range(members)]
+        low_work: list[FloatArray | None] = [None] * members
+        low_sum: list[FloatArray | None] = [None] * members
         work = np.zeros((p, p), order="F")
+        works = [work] + [np.zeros((p, p), order="F") for _ in range(members - 1)]
         current = 0
-        low_work: FloatArray | None = None
-        low_sum: FloatArray | None = None
 
-        def close(fold: int) -> None:
-            grams.append(_pack(work))
-            work[...] = 0.0
-            if low:
-                low_gram.append(np.zeros((0, 0)) if low_work is None else low_work)
-                low_moment.append(np.zeros(0) if low_sum is None else low_sum)
+        def close() -> None:
+            for k in range(members):
+                grams[k].append(_pack(works[k]))
+                works[k][...] = 0.0
+                if low:
+                    held_gram, held_sum = low_work[k], low_sum[k]
+                    low_gram[k].append(np.zeros((0, 0)) if held_gram is None else held_gram)
+                    low_moment[k].append(np.zeros(0) if held_sum is None else held_sum)
+                    low_work[k], low_sum[k] = None, None
 
         for index, (fold, rows) in enumerate(blocks.parts):
             while current < fold:
-                close(current)
-                low_work, low_sum = None, None
+                close()
                 current += 1
             wb = w[rows]
-            b, bs = blocks.columns(index)
-            if np.all(wb >= 0.0):
-                dsyrk(1.0, (b * np.sqrt(wb)[:, None]).T, beta=1.0, c=work, overwrite_c=1)
-            else:
-                work += np.triu((b * wb[:, None]).T @ b)
-            moment[fold] += wb @ bs
             weight[fold] += float(np.sum(wb))
             count[fold] += int(rows.shape[0])
-            if low:
-                lo, los = blocks.low_columns(index)
-                part = (lo * wb[:, None]).T @ lo
-                low_work = part if low_work is None else low_work + part
-                low_sum = wb @ los if low_sum is None else low_sum + wb @ los
+            positive = bool(np.all(wb >= 0.0))
+            starts = blocks.low_columns(index) if low else None
+            for k, (b, bs) in enumerate(blocks.columns(index)):
+                held = np.flatnonzero(np.any(b != 0.0, axis=1))
+                part, part_w = (b, wb) if held.size == b.shape[0] else (b[held], wb[held])
+                if positive:
+                    a = (part * np.sqrt(part_w)[:, None]).T
+                    dsyrk(1.0, a, beta=1.0, c=works[k], overwrite_c=1)
+                else:
+                    works[k] += np.triu((part * part_w[:, None]).T @ part)
+                moment[k][fold] += wb @ bs
+                if starts is not None:
+                    lo, los = starts[k]
+                    gram, total = (lo * wb[:, None]).T @ lo, wb @ los
+                    before, summed = low_work[k], low_sum[k]
+                    low_work[k] = gram if before is None else before + gram
+                    low_sum[k] = total if summed is None else summed + total
         while current < folds:
-            close(current)
-            low_work, low_sum = None, None
+            close()
             current += 1
-        return cls(
-            gram=tuple(grams),
-            moment=tuple(moment),
-            weight=tuple(weight),
-            count=tuple(count),
-            low_gram=tuple(low_gram) if low else None,
-            low_moment=tuple(low_moment) if low else None,
-            p=p,
-        )
+        return [
+            cls(
+                gram=tuple(grams[k]),
+                moment=tuple(moment[k]),
+                weight=tuple(weight),
+                count=tuple(count),
+                low_gram=tuple(low_gram[k]) if low else None,
+                low_moment=tuple(low_moment[k]) if low else None,
+                p=p,
+            )
+            for k in range(members)
+        ]
 
     def training(self, held: int | None) -> TrainingMoments:
         """The moments of the rows outside fold ``held``, or of every row.
