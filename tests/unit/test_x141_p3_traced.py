@@ -16,6 +16,8 @@ import pytest
 from cleverly.fluctuation import _stacked, iterative
 from tests.diagnostics.x141_p3_c1 import run, traced
 
+pytestmark = pytest.mark.filterwarnings("ignore::cleverly.exceptions.ConvergenceWarning")
+
 #: The sources the copies follow. A change to one means updating ``traced.py`` to match and
 #: then this pin.
 PINNED = {
@@ -94,48 +96,142 @@ def test_every_kind_of_decision_is_recorded():
     assert traced.EVENTS[-1].decision  # the solve stopped on a passing test
 
 
-def test_a_differing_decision_inside_its_band_is_a_near_tie():
-    point = ("score", 0, 0, 0)
-    kron = [(*point, 1.0e-10 * (1 + 1e-14), 1e-10, False)]
-    stacked = [(*point, 1.0e-10 * (1 - 1e-14), 1e-10, True)]
-    found = run.first_difference(kron, stacked)
+def _at(statistic: float, decision: bool, threshold: float = 1e-10) -> tuple:
+    return ("score", 0, 0, 0, statistic, threshold, decision, threshold)
+
+
+def test_a_differing_decision_inside_the_kron_rounding_band_is_a_near_tie():
+    kron = [_at(1e-10 * (1 + 1e-14), False)]
+    stacked = [_at(1e-10 * (1 - 1e-14), True)]
+    reverse = [_at(1e-10 * (1 - 1e-14), True)]  # reordering alone flips the kron decision
+    found = run.first_difference(kron, stacked, reverse)
     assert found is not None
     assert found["near_tie"]
-    # Far from the threshold with the two statistics close: a real mismatch.
-    far = [(*point, 2e-10, 1e-10, False)]
-    near = [(*point, 2e-10 * (1 + 1e-15), 1e-10, True)]
-    found = run.first_difference(far, near)
+    assert run.first_difference(kron, kron, kron) is None
+
+
+def test_the_band_comes_from_the_kron_path_not_from_the_cross_path_gap():
+    # Design review 1, blocker 1: two paths on opposite sides of the threshold are always
+    # within 4 times their own gap of it, so that band would call every difference a tie.
+    kron = [_at(2e-10, False)]
+    stacked = [_at(0.5e-10, True)]
+    reverse = [_at(2e-10 * (1 + 1e-15), False)]
+    found = run.first_difference(kron, stacked, reverse)
     assert found is not None
     assert not found["near_tie"]
-    assert run.first_difference(kron, kron) is None
+    # Near the threshold, but the stacked reading is far from the kron one: no tie either.
+    kron = [_at(1e-10 * (1 + 1e-15), False)]
+    stacked = [_at(0.9e-10, True)]
+    found = run.first_difference(kron, stacked, [_at(1e-10 * (1 + 2e-15), False)])
+    assert found is not None
+    assert not found["near_tie"]
 
 
 def test_a_divergence_in_the_points_is_never_a_near_tie():
-    kron = [("gradient", 0, 0, 0, 1.0, 1.0, True)]
-    stacked = [("gradient", 0, 0, 0, 1.0, 1.0, True), ("search", 0, 0, 0, 0.0, 0.0, True)]
-    found = run.first_difference(kron, stacked)
+    kron = [("gradient", 0, 0, 0, 1.0, 1.0, True, 1.0)]
+    stacked = [*kron, ("search", 0, 0, 0, 0.0, 0.0, True, 1.0)]
+    found = run.first_difference(kron, stacked, kron)
     assert found == {"index": 1, "kind": "length", "near_tie": False}
 
 
-def test_a_stacked_solve_on_a_prefix_problem_matches_the_kron_one():
-    from cleverly.fluctuation._stacked import solve_stacked
+# -- the comparison of one solve: witnesses that must match and defects that must not
 
-    rng = np.random.default_rng(7)
-    r, n = 3, 400
+
+def _inputs(seed: int = 7, r: int = 3, n: int = 400, *, spread: float = 0.1, unobserved_loss=False):
+    rng = np.random.default_rng(seed)
     outcome = rng.uniform(size=(r, n))
-    initial = np.clip(outcome + rng.normal(scale=0.1, size=(r, n)), 0.05, 0.95)
+    initial = np.clip(outcome + rng.normal(scale=spread, size=(r, n)), 0.01, 0.99)
     loss = rng.uniform(0.5, 1.5, size=n)
     observed = rng.uniform(size=n) > 0.2
-    names = tuple(f"e{j}" for j in range(r))
+    if not unobserved_loss:
+        loss = np.where(observed, loss, 0.0)
+    outcome = np.where(observed, outcome, 0.0)
+    return outcome, initial, loss, observed, tuple(f"e{j}" for j in range(r))
+
+
+OPTIONS = {"alpha": 0.9995, "max_iter": 20, "tol": 1e-10}
+
+
+def _compare(*inputs, **options):
+    run._CONTROL["name"] = options.pop("control", None)
+    try:
+        return run.compare_solve(*inputs, **(OPTIONS | options))
+    finally:
+        run._CONTROL["name"] = None
+
+
+def test_a_stacked_solve_returns_the_shipped_result_and_matches_the_kron_one():
+    from cleverly.fluctuation._stacked import solve_stacked
+
+    inputs = _inputs()
     run._STATE["solves"] = []
-    returned = run.stacked_solve(
-        outcome, initial, loss, observed, names, alpha=0.9995, max_iter=20, tol=1e-10
-    )
-    shipped = solve_stacked(
-        outcome, initial, loss, observed, names, alpha=0.9995, max_iter=20, tol=1e-10
-    )
+    run._STATE["digests"] = []
+    returned = run.stacked_solve(*inputs, **OPTIONS)
+    shipped = solve_stacked(*inputs, **OPTIONS)
     assert np.array_equal(returned.epsilon, shipped.epsilon)
     (solve,) = run._STATE["solves"]
-    assert solve["fidelity"]
-    assert solve["match"]
+    assert solve["fidelity"] and solve["calibrated"] and solve["match"]
     assert solve["difference"] is None
+
+
+@pytest.mark.parametrize(
+    ("label", "inputs", "options"),
+    [
+        ("one component", _inputs(r=1), {}),
+        ("loss on unobserved rows", _inputs(unobserved_loss=True), {}),
+        ("unconverged at max_iter", _inputs(spread=1.0), {"max_iter": 1, "tol": 1e-300}),
+        ("several outer iterations", _inputs(seed=3, spread=2.0), {"max_iter": 3, "tol": 1e-300}),
+    ],
+)
+def test_the_witnesses_match(label, inputs, options):
+    _, solve = _compare(*inputs, **options)
+    assert solve["fidelity"], label
+    assert solve["match"], (label, solve["fields"], solve["difference"])
+
+
+def test_the_witnesses_reach_the_branches_they_name():
+    _, solve = _compare(*_inputs(spread=1.0), max_iter=1, tol=1e-300)
+    assert solve["converged"] == [False, False, False]
+    assert solve["failure"][0] == solve["failure"][1] is not None
+    _, solve = _compare(*_inputs(seed=3, spread=2.0), max_iter=3, tol=1e-300)
+    assert solve["n_iter"] == [3, 3, 3]
+
+
+def _separated(seed: int = 11, r: int = 2, n: int = 300):
+    """Outcomes at the edge the initial fit sits far from: the fluctuation runs away."""
+    rng = np.random.default_rng(seed)
+    outcome = np.where(rng.uniform(size=(r, n)) < 0.999, 1.0, 0.0)
+    initial = np.full((r, n), 0.02)
+    loss = np.ones(n)
+    observed = np.ones(n, dtype=bool)
+    return outcome, initial, loss, observed, tuple(f"e{j}" for j in range(r))
+
+
+def test_a_runaway_fluctuation_classifies_alike_on_both_paths():
+    _, solve = _compare(*_separated(), max_iter=3, tol=1e-300)
+    assert solve["converged"][:2] == [False, False]
+    assert solve["failure"][:2] == ["separation_suspected"] * 2
+    assert solve["match"], (solve["fields"], solve["difference"])
+
+
+@pytest.mark.parametrize("control", run.CONTROLS)
+@pytest.mark.parametrize("seed", [7, 8])
+def test_each_deliberate_defect_is_a_mismatch(control, seed):
+    _, solve = _compare(*_inputs(seed=seed), control=control)
+    assert not solve["match"]
+
+
+def test_a_score_defect_shows_in_the_score_fields_alone():
+    # Design review 1, major 2: the score vanishes at convergence, so only the initial score
+    # and the trace witness a wrong score; epsilon and the targeted values do not move.
+    _, solve = _compare(*_inputs(), control="score")
+    assert solve["fields"]["epsilon"]["ok"]
+    assert solve["fields"]["targeted"]["ok"]
+    assert not solve["fields"]["score_initial"]["ok"]
+
+
+def test_an_unusable_self_gap_fails_the_solve(monkeypatch):
+    monkeypatch.setattr(run, "CALIBRATION_LIMIT", -1.0)
+    _, solve = _compare(*_inputs())
+    assert not solve["calibrated"]
+    assert not solve["match"]

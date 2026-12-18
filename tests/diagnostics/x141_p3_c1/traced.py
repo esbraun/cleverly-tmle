@@ -50,6 +50,9 @@ class Event:
     statistic: float
     threshold: float
     decision: bool
+    #: The size a rounding gap in ``statistic`` is relative to: ``max(1, |loglik|)`` for a
+    #: search margin (its threshold is 0), ``|threshold|`` otherwise.
+    scale: float
 
 
 #: The events of the solve being traced, in order; the hook clears it before each solve.
@@ -58,9 +61,20 @@ EVENTS: list[Event] = []
 _OUTER = {"index": 0}
 
 
-def _event(kind: str, inner: int, trial: int, statistic: float, threshold: float, decision: bool):
+def _event(
+    kind: str,
+    inner: int,
+    trial: int,
+    statistic: float,
+    threshold: float,
+    decision: bool,
+    scale: float | None = None,
+) -> None:
+    size = abs(float(threshold)) if scale is None else float(scale)
     EVENTS.append(
-        Event(kind, _OUTER["index"], inner, trial, float(statistic), float(threshold), decision)
+        Event(
+            kind, _OUTER["index"], inner, trial, float(statistic), float(threshold), decision, size
+        )
     )
 
 
@@ -111,7 +125,15 @@ def traced_newton_logistic(x, y, offset, weights, *, max_iter=50, tol=1e-12):
             candidate = epsilon + scale * step
             candidate_loglik = quasi_loglik(y, expit(offset + x @ candidate), weights)
             margin = candidate_loglik - (loglik - slack)
-            _event("search", inner, trial, margin, 0.0, bool(candidate_loglik >= loglik - slack))
+            _event(
+                "search",
+                inner,
+                trial,
+                margin,
+                0.0,
+                bool(candidate_loglik >= loglik - slack),
+                max(1.0, abs(loglik)),
+            )
             if candidate_loglik >= loglik - slack:
                 epsilon, loglik = candidate, candidate_loglik
                 detail.loglik = loglik
@@ -167,7 +189,15 @@ def traced_newton(y, offset, flat_weights, *, max_iter=50, tol=1e-12):
             fitted = expit(offset + candidate[:, None]).reshape(-1)
             candidate_loglik = quasi_loglik(flat_y, fitted, flat_weights)
             margin = candidate_loglik - (loglik - slack)
-            _event("search", inner, trial, margin, 0.0, bool(candidate_loglik >= loglik - slack))
+            _event(
+                "search",
+                inner,
+                trial,
+                margin,
+                0.0,
+                bool(candidate_loglik >= loglik - slack),
+                max(1.0, abs(loglik)),
+            )
             if candidate_loglik >= loglik - slack:
                 epsilon, loglik = candidate, candidate_loglik
                 detail.loglik = loglik

@@ -1,53 +1,66 @@
 """X141 part 3, C1: fit blip-projection replicates on the kron path and on the stacked one.
 
-``python -m tests.diagnostics.x141_p3_c1.run fit --out DIR [--replicates 100] [--shard i/k]
-[--jobs J] [--keys SCENE ...]`` fits each key twice and appends one JSON line per key to
-``DIR/records-<pid>.jsonl``; it skips the keys already recorded in ``DIR``, so a rerun resumes.
-``python -m tests.diagnostics.x141_p3_c1.run summarize DIR [DIR ...]`` reads the records back
-and prints the verdict. ``... smoke --out DIR`` times one key of each scene on both paths, the
-brief's cost input.
+``python -m tests.diagnostics.x141_p3_c1.run fit --out DIR [--shard i/k] [--jobs J]
+[--replicates CAP] [--keys SCENE ...] [--control NAME]`` fits each key twice and appends one JSON
+line per key to ``DIR/records-<pid>.jsonl``; it skips the keys of the same control already
+recorded in ``DIR``, so a rerun resumes. ``... summarize DIR [DIR ...] [--control NAME]
+[--replicates CAP] [--keys SCENE ...]`` reads every shard's records and prints the verdict,
+exiting 1 when it fails. ``... smoke --out DIR`` times one key of each scene.
 
-The keys (``rows/X141/p3/plan.md`` section 5) are the first replicates of the ``blip_projection``
-scenes ``q_cf``, ``d_pi``, ``d_r`` and ``n_sl`` (their ``property`` streams), and of the
-``blip_projection_ladder`` primary ``l_1000`` (its record's replicate seed). Every one runs
-the censored pre-node stage through ``_prefix.solve_stacked``.
+The keys (``rows/X141/p3/plan.md`` section 5) are the first :data:`REPLICATES` replicates of
+the ``blip_projection`` scenes ``q_cf``, ``d_pi``, ``d_r`` and ``n_sl`` (their ``property``
+streams) and of the ``blip_projection_ladder`` primary ``l_1000`` (its record's replicate
+seed). Each runs the censored pre-node stage through ``_prefix.solve_stacked``.
 
 Each key is fitted twice in one process:
 
 1. **kron**: ``_prefix.solve_stacked`` is replaced by ``tests/unit/_prefix_kron.solve_kron``,
-   the indicator design through ``solve_fluctuation``, as main fitted it. Each solve records a
-   digest of its inputs.
-2. **stacked**: the shipped path. Beside every solve the hook also runs, on the same inputs:
-   the traced stacked solve (``traced.py``; it must equal the shipped result bit for bit,
-   ``fidelity``), the traced kron solve, and the kron solve with the components' order
-   reversed (the kron path's own rounding gap). It returns the shipped result.
+   the indicator design through ``solve_fluctuation``, as main fitted it.
+2. **stacked**: the shipped path. Beside every solve the hook runs, on the same inputs, the
+   traced stacked solve (``traced.py``; it must equal the shipped result bit for bit in every
+   field, ``fidelity``), the traced kron solve, and the traced kron solve with the components
+   in reverse order (the kron path's own rounding). It returns the shipped result.
 
-**Solve level.** ``epsilon`` and the targeted values match when their gap, the largest entry gap
-over the largest entry, is at most ``4 * max(self_gap, 1e-12)``, where ``self_gap`` is the
-kron path's gap against its reversed-order solve. ``n_iter``, ``converged`` and ``failure``
-match exactly. When a decision differs between the traced kron and stacked solves, the first
-differing decision is a **near tie** when the kron path's statistic lies within its band of the
-threshold: ``|statistic - threshold| <= max(4 |kron - stacked|, 1e-12 |threshold|)``, the gap
-taken between the two paths' statistics at that decision. The outer decisions (the relative
-score of ``trace`` against ``tol``, and ``max|step|`` against ``tol`` after an inner solve that
-converged) and ``_classify``'s (``max|epsilon|`` against ``_SEPARATION_EPSILON``, the pinned
-share against 0.01) are read the same way. A solve with a differing decision that is not a near
-tie mismatches; so does a solve whose values miss the rule without a near tie.
+**Solve level.** Every numeric field of the fluctuation is compared: ``epsilon``, the targeted
+values, ``score``, ``score_initial``, ``score_scale``, ``trace``, ``loglik``,
+``hessian_condition`` and ``epsilon_std_error``. The scores and the trace are read on the
+relative-score scale as absolute gaps, the rest as the largest entry gap over the largest
+entry. A field matches when its gap is at most ``4 * max(self, 1e-12)``, ``self`` being the kron
+path's gap against its reversed solve. A self gap that is not finite or exceeds
+:data:`CALIBRATION_LIMIT`, or a reversed solve whose ``n_iter``, ``converged`` or ``failure``
+differs from the kron one, leaves the solve uncalibrated, and it fails. ``n_iter``,
+``converged``, ``failure``, the names, ``method`` and ``absolute_score_weights is None`` must
+match exactly.
 
-**Fit level.** The two fits' estimates, standard errors and interval ends are compared field by
-field over every coefficient of every fit, as the largest gap over the largest entry. They match
-when the gap is at most ``1e-12``. When it is larger, a third fit runs with every solve on the
-reversed-order kron path, and the rule becomes ``4 * max(fit_self_gap, 1e-12)``, the kron fit's
-gap against that one. The two fits' solves must agree in number, and each solve's initial
-fit, loss and mask (which the path cannot move) bit for bit: a difference means the learners
-are not reproducible, which is reported and fails the key. The outcome a solve fluctuates is the
-later node's targeted value, which the path does move; its gap is recorded and must lie within
-``4 * 1e-12``. A key with a recorded near tie is reported
-with its gaps and not held to the fit rule.
+**Decisions.** Both traced solves record every decision: the inner gradient, condition,
+line-search and step tests, the outer relative score and step tests, and ``_classify``'s
+separation and pinned-share tests. At the first decision that differs, it is a **near tie**
+when the kron statistic lies within ``band = max(4 |k - k_rev|, 1e-12 scale)`` of the threshold
+and the stacked statistic within ``band`` of the kron one, ``k_rev`` being the reversed solve's
+statistic at that decision and ``scale`` the threshold's size (``max(1, |loglik|)`` for a
+line-search margin). The band is the kron path's own rounding: a band from the gap between the
+two paths would call every differing decision a tie (design review 1, blocker 1). A solve with a
+differing decision passes only as a near tie, its gaps reported; with none, every field and
+decision is held to the rule.
 
-The run matches when every key was recorded, no key raised on one path only, no solve or fit
-mismatched, every solve's fidelity held, and at most 1% of keys carry a near tie (more is
-reported as a finding, not a failure).
+**Fit level.** The two fits' estimates, standard errors and interval ends are compared over
+every coefficient of every fit, as the largest gap over the largest entry, and match at
+``1e-12``. Past that, a third fit runs with every solve on the reversed kron path, and the
+bound becomes ``4 * max(self, 1e-12)`` from its gap to the kron fit, under the same calibration
+limit. The two fits must run the same number of solves, with each solve's initial fit, loss and
+mask (which the path cannot move) bit for bit equal; the fluctuated outcome, a later node's
+targeted value, must lie within ``4e-12``. A key with a near tie is not held to the fit rule. An
+error on either path fails the key.
+
+**Controls.** ``--control score`` (the stacked score scaled by ``1e-6``, which leaves
+``epsilon`` and the targeted values alone) and ``--control weights`` (the loss weights laid
+out unit-major) install a defect in the stacked path; ``summarize --control`` passes only when
+every key of that control mismatches. Summation order alone (``_sequential_sums`` against a
+pairwise sum) moves results at rounding level, which the rule accepts by design.
+
+**Verdict.** The run passes when every key was recorded under one harness version, duplicates
+agree, no key errs or mismatches, every solve's fidelity holds, and at most 1% of keys carry a
+near tie.
 """
 
 from __future__ import annotations
@@ -114,16 +127,20 @@ def bound(self_gap: float) -> float:
 
 # ------------------------------------------------------------------------------- decisions
 
+#: Event tuples: ``(kind, outer, inner, trial, statistic, threshold, decision, scale)``.
+#: A self gap past this marks the kron path's own calibration unusable (review 1, major 4).
+CALIBRATION_LIMIT = 1e-9
+
 
 def _outer_events(fluctuation: Any, steps: list[tuple[float, bool]], tol: float) -> list[tuple]:
     """The outer loop's decisions: each iteration's relative score against ``tol``, and its
     ``max|step|`` against ``tol`` when the inner solve converged."""
     events = []
     for index, value in enumerate(fluctuation.trace[1:]):
-        events.append(("score", index, 0, 0, float(value), tol, bool(value <= tol)))
+        events.append(("score", index, 0, 0, float(value), tol, bool(value <= tol), tol))
         if index < len(steps) and steps[index][1]:
             moved = steps[index][0]
-            events.append(("outer_step", index, 0, 0, moved, tol, bool(moved <= tol)))
+            events.append(("outer_step", index, 0, 0, moved, tol, bool(moved <= tol), tol))
     return events
 
 
@@ -140,17 +157,40 @@ def _classify_events(fluctuation: Any, mask: np.ndarray, alpha: float) -> list[t
     scored = np.asarray(fluctuation.targeted.observed, dtype=float)[mask]
     pinned = float(np.mean((scored <= edge * 1.000001) | (scored >= alpha * 0.999999)))
     return [
-        ("separation", -1, 0, 0, largest, separation, bool(largest >= separation)),
-        ("pinned", -1, 0, 0, pinned, 0.01, bool(pinned > 0.01)),
+        ("separation", -1, 0, 0, largest, separation, bool(largest >= separation), separation),
+        ("pinned", -1, 0, 0, pinned, 0.01, bool(pinned > 0.01), 0.01),
     ]
 
 
-def first_difference(kron: list[tuple], stacked: list[tuple]) -> dict[str, Any] | None:
-    """The first decision that differs between the two paths, read as a near tie or not.
+def _order(event: tuple) -> tuple:
+    """Inner events by outer iteration, then the outer decisions of that iteration, then the
+    endpoint tests (outer -1 sorts last).
+
+    The sort is stable and both traced copies emit their inner events in one order, so two
+    paths that take the same decisions give the same sequence of points; any divergence shows
+    as a ``point`` or ``length`` difference in :func:`first_difference`.
+    """
+    kind, outer, inner, trial = event[:4]
+    rank = {"gradient": 0, "condition": 0, "search": 0, "step": 0, "score": 1, "outer_step": 2}
+    return (outer if outer >= 0 else 10**9, rank.get(kind, 3), inner, trial)
+
+
+def first_difference(
+    kron: list[tuple], stacked: list[tuple], reverse: list[tuple]
+) -> dict[str, Any] | None:
+    """The first decision that differs between the kron and stacked paths, read as a near tie.
+
+    ``reverse`` is the kron path with the components in reverse order: its statistic at the
+    same decision is the kron path's own rounding. A differing decision is a **near tie** when
+    the kron statistic ``k`` lies within ``band = max(4 |k - k_rev|, 1e-12 scale)`` of the
+    threshold, and the stacked statistic lies within ``band`` of ``k``: both paths' readings
+    are as close to the threshold, and to each other, as reordering moves the kron path. The
+    band comes from the kron path's rounding, never from the cross-path gap, which would make
+    every differing decision a tie (design review 1, blocker 1).
 
     Events align by position. Two events at one position must be the same decision point
-    (kind, outer, inner, trial); a position past either list's end, or two different points,
-    is a divergence with no near tie (an earlier decision would have had to differ first).
+    (kind, outer, inner, trial); a position past either list's end, two different points, or a
+    reversed path with a different point there, is a divergence with no near tie.
     """
     for index in range(max(len(kron), len(stacked))):
         if index >= len(kron) or index >= len(stacked):
@@ -165,18 +205,24 @@ def first_difference(kron: list[tuple], stacked: list[tuple]) -> dict[str, Any] 
                 "near_tie": False,
             }
         if k[6] != s[6]:
-            statistic, other, threshold = k[4], s[4], k[5]
-            band = max(FACTOR * abs(statistic - other), TOLERANCE * abs(threshold))
-            return {
+            found: dict[str, Any] = {
                 "index": index,
                 "kind": k[0],
-                "where": k[1:4],
-                "kron": statistic,
-                "stacked": other,
-                "threshold": threshold,
+                "where": list(k[1:4]),
+                "kron": k[4],
+                "stacked": s[4],
+                "threshold": k[5],
+                "distance": abs(k[4] - k[5]),
+                "near_tie": False,
+            }
+            if index >= len(reverse) or reverse[index][:4] != k[:4]:
+                return found | {"reverse": None}
+            own = abs(k[4] - reverse[index][4])
+            band = max(FACTOR * own, TOLERANCE * k[7])
+            return found | {
+                "reverse": reverse[index][4],
                 "band": band,
-                "distance": abs(statistic - threshold),
-                "near_tie": bool(abs(statistic - threshold) <= band),
+                "near_tie": bool(abs(k[4] - k[5]) <= band and abs(k[4] - s[4]) <= band),
             }
     return None
 
@@ -185,6 +231,8 @@ def first_difference(kron: list[tuple], stacked: list[tuple]) -> dict[str, Any] 
 
 
 _STATE: dict[str, Any] = {"solves": [], "digests": []}
+#: A deliberate defect of the stacked path, installed by ``fit --control``; see :data:`CONTROLS`.
+_CONTROL: dict[str, Any] = {"name": None}
 
 
 def _digest(*arrays: Any) -> str:
@@ -225,32 +273,87 @@ def _traced(solver: Any, owner: Any, name: str, replacement: Any, *args: Any, **
         warnings.simplefilter("ignore")
         result = solver(*args, **options)
     events = [
-        (e.kind, e.outer, e.inner, e.trial, e.statistic, e.threshold, e.decision)
+        (e.kind, e.outer, e.inner, e.trial, e.statistic, e.threshold, e.decision, e.scale)
         for e in traced.EVENTS
     ]
     return result, events, steps
 
 
-def _same(left: Any, right: Any) -> bool:
+def _optional(value: Any) -> np.ndarray | None:
+    return None if value is None else np.asarray(value, dtype=float)
+
+
+def _fields(fit: Any, r: int, n: int, reverse: bool = False) -> dict[str, Any]:
+    """Every numeric output of a fluctuation, in the original component order.
+
+    ``score``, ``score_initial`` and the ``trace`` are put on the relative-score scale (each
+    component's score over its ``score_scale``), where rounding is about ``1e-16``; a raw score
+    near zero at convergence would make every relative gap noise.
+    """
+    order = slice(None, None, -1) if reverse else slice(None)
+    scale = np.maximum(np.asarray(fit.score_scale, dtype=float)[order], 1e-300)
+    error = _optional(fit.epsilon_std_error)
+    return {
+        "epsilon": np.asarray(fit.epsilon, dtype=float)[order],
+        "targeted": np.asarray(fit.targeted.observed, dtype=float).reshape(r, n)[order].reshape(-1),
+        "score": np.asarray(fit.score, dtype=float).reshape(r, -1)[order].reshape(-1)
+        / np.repeat(scale, np.size(fit.score) // r),
+        "score_initial": np.asarray(fit.score_initial, dtype=float)[order] / scale,
+        "score_scale": scale,
+        "trace": np.asarray(fit.trace, dtype=float),
+        "loglik": np.asarray([fit.loglik], dtype=float),
+        "hessian_condition": np.asarray([fit.hessian_condition], dtype=float),
+        "epsilon_std_error": None if error is None else error[order],
+    }
+
+
+#: Fields compared as an absolute gap: already on the relative-score scale.
+ABSOLUTE = ("score", "score_initial", "trace")
+
+
+def _field_gap(name: str, left: Any, right: Any) -> float | None:
+    if left is None or right is None:
+        return 0.0 if left is None and right is None else float("inf")
+    if name in ABSOLUTE:
+        left, right = np.asarray(left), np.asarray(right)
+        if left.shape != right.shape:
+            return None
+        both = np.isnan(left) & np.isnan(right)
+        if np.any(np.isnan(left) ^ np.isnan(right)):
+            return float("inf")
+        return float(np.max(np.abs(np.where(both, 0.0, left - right)), initial=0.0))
+    return gap(left, right)
+
+
+def _bitwise(left: Any, right: Any) -> bool:
     """Bit-identical fluctuation results (the traced copy against the shipped one)."""
-    return (
-        np.array_equal(left.epsilon, right.epsilon)
-        and np.array_equal(left.targeted.observed, right.targeted.observed)
-        and left.n_iter == right.n_iter
-        and left.converged == right.converged
-        and left.failure == right.failure
-        and tuple(left.trace) == tuple(right.trace)
-    )
+    if (left.n_iter, left.converged, left.failure, tuple(left.names), left.method) != (
+        right.n_iter,
+        right.converged,
+        right.failure,
+        tuple(right.names),
+        right.method,
+    ):
+        return False
+    pairs = [
+        (left.epsilon, right.epsilon),
+        (left.targeted.observed, right.targeted.observed),
+        (left.score, right.score),
+        (left.score_initial, right.score_initial),
+        (left.score_scale, right.score_scale),
+        (left.trace, right.trace),
+        ([left.loglik], [right.loglik]),
+        ([left.hessian_condition], [right.hessian_condition]),
+    ]
+    if (left.epsilon_std_error is None) != (right.epsilon_std_error is None):
+        return False
+    if left.epsilon_std_error is not None:
+        pairs.append((left.epsilon_std_error, right.epsilon_std_error))
+    return all(np.array_equal(np.asarray(a), np.asarray(b), equal_nan=True) for a, b in pairs)
 
 
-def _reversed_kron(outcome, initial, loss, observed, names, **options):
-    """The kron solve with the components in reverse order, returned in the original order."""
-    from tests.unit._prefix_kron import solve_kron
-
-    r, n = np.shape(outcome)
-    fit = solve_kron(outcome[::-1], initial[::-1], loss, observed, tuple(names)[::-1], **options)
-    targeted = np.asarray(fit.targeted.observed, dtype=float).reshape(r, n)[::-1].reshape(-1)
-    return np.asarray(fit.epsilon, dtype=float)[::-1], targeted
+def _decisions(fit: Any) -> tuple:
+    return (fit.n_iter, bool(fit.converged), fit.failure)
 
 
 def kron_solve(outcome, initial, loss, observed, names, **options):
@@ -262,7 +365,7 @@ def kron_solve(outcome, initial, loss, observed, names, **options):
 
 
 def reversed_solve(outcome, initial, loss, observed, names, **options):
-    """The third fit's ``solve_stacked``: the reversed-order kron solve."""
+    """The third fit's ``solve_stacked``: the reversed-order kron solve, in the original order."""
     import dataclasses
 
     from cleverly.fluctuation.iterative import InitialFit
@@ -279,27 +382,30 @@ def reversed_solve(outcome, initial, loss, observed, names, **options):
     )
 
 
-def stacked_solve(outcome, initial, loss, observed, names, **options):
-    """The stacked fit's ``solve_stacked``: the shipped solve, compared with the kron one."""
+def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[Any, dict[str, Any]]:
+    """The shipped stacked solve, and its comparison with the kron path on the same inputs."""
     from cleverly.fluctuation import _stacked, iterative
     from tests.diagnostics.x141_p3_c1 import traced
     from tests.unit._prefix_kron import solve_kron
 
-    _STATE["digests"].append((_digest(initial, loss, observed), np.array(outcome, dtype=float)))
-    shipped = _stacked.solve_stacked(outcome, initial, loss, observed, names, **options)
-    quiet = {**options, "warn": False}
-    copy, stacked_events, stacked_steps = _traced(
-        _stacked.solve_stacked,
-        _stacked,
-        "_newton",
-        traced.traced_newton,
-        outcome,
-        initial,
-        loss,
-        observed,
-        names,
-        **quiet,
-    )
+    outcome = np.asarray(outcome, dtype=float)
+    initial = np.asarray(initial, dtype=float)
+    r, n = outcome.shape
+    with _control():
+        shipped = _stacked.solve_stacked(outcome, initial, loss, observed, names, **options)
+        quiet = {**options, "warn": False}
+        copy, stacked_events, stacked_steps = _traced(
+            _stacked.solve_stacked,
+            _stacked,
+            "_newton",
+            traced.traced_newton,
+            outcome,
+            initial,
+            loss,
+            observed,
+            names,
+            **quiet,
+        )
     kron, kron_events, kron_steps = _traced(
         solve_kron,
         iterative,
@@ -310,86 +416,155 @@ def stacked_solve(outcome, initial, loss, observed, names, **options):
         loss,
         observed,
         names,
-        **options,
+        **quiet,
+    )
+    rev, rev_events, rev_steps = _traced(
+        solve_kron,
+        iterative,
+        "_newton_logistic",
+        traced.traced_newton_logistic,
+        outcome[::-1],
+        initial[::-1],
+        loss,
+        observed,
+        tuple(names)[::-1],
+        **quiet,
     )
     tol = float(options.get("tol", 1e-10))
     alpha = float(options.get("alpha", 0.9995))
-    mask = np.tile(np.asarray(observed, dtype=bool), np.shape(outcome)[0])
-    kron_all = (
-        kron_events + _outer_events(kron, kron_steps, tol) + _classify_events(kron, mask, alpha)
+    mask = np.tile(np.asarray(observed, dtype=bool), r)
+
+    def sequence(fit: Any, events: list[tuple], steps: list[tuple[float, bool]]) -> list[tuple]:
+        every = events + _outer_events(fit, steps, tol) + _classify_events(fit, mask, alpha)
+        return sorted(every, key=_order)
+
+    kron_seq = sequence(kron, kron_events, kron_steps)
+    stacked_seq = sequence(copy, stacked_events, stacked_steps)
+    rev_seq = sequence(rev, rev_events, rev_steps)
+
+    kron_fields = _fields(kron, r, n)
+    shipped_fields = _fields(shipped, r, n)
+    rev_fields = _fields(rev, r, n, reverse=True)
+    fields: dict[str, Any] = {}
+    calibrated = _decisions(rev) == _decisions(kron)
+    values = True
+    for name in kron_fields:
+        own = _field_gap(name, rev_fields[name], kron_fields[name])
+        cross = _field_gap(name, shipped_fields[name], kron_fields[name])
+        usable = own is not None and np.isfinite(own) and own <= CALIBRATION_LIMIT
+        calibrated = calibrated and usable
+        limit = bound(own) if usable else None
+        ok = bool(usable and cross is not None and cross <= limit)
+        values = values and ok
+        fields[name] = {"gap": cross, "self": own, "bound": limit, "ok": ok}
+    decisions = _decisions(shipped) == _decisions(kron)
+    labels = (
+        tuple(shipped.names) == tuple(names)
+        and shipped.method == "iterative"
+        and shipped.absolute_score_weights is None
     )
-    stacked_all = (
-        stacked_events
-        + _outer_events(copy, stacked_steps, tol)
-        + _classify_events(copy, mask, alpha)
-    )
-    reversed_epsilon, reversed_targeted = _reversed_kron(
-        outcome, initial, loss, observed, names, **quiet
-    )
-    self_epsilon = gap(reversed_epsilon, kron.epsilon)
-    self_targeted = gap(reversed_targeted, kron.targeted.observed)
-    epsilon_gap = gap(shipped.epsilon, kron.epsilon)
-    targeted_gap = gap(shipped.targeted.observed, kron.targeted.observed)
-    values = (
-        epsilon_gap is not None
-        and targeted_gap is not None
-        and epsilon_gap <= bound(self_epsilon or 0.0)
-        and targeted_gap <= bound(self_targeted or 0.0)
-    )
-    decisions = (
-        shipped.n_iter == kron.n_iter
-        and shipped.converged == kron.converged
-        and shipped.failure == kron.failure
-    )
-    # The decision sequences, in one order: inner events by position, then the outer ones.
-    difference = first_difference(sorted(kron_all, key=_order), sorted(stacked_all, key=_order))
+    difference = first_difference(kron_seq, stacked_seq, rev_seq)
     near_tie = bool(difference and difference["near_tie"])
-    _STATE["solves"].append(
-        {
-            "names": list(names)[:1],
-            "r": int(np.shape(outcome)[0]),
-            "n": int(np.shape(outcome)[1]),
-            "fidelity": _same(copy, shipped),
-            "epsilon_gap": epsilon_gap,
-            "targeted_gap": targeted_gap,
-            "self_epsilon": self_epsilon,
-            "self_targeted": self_targeted,
-            "values": bool(values),
-            "decisions": bool(decisions),
-            "n_iter": [kron.n_iter, shipped.n_iter],
-            "converged": [kron.converged, shipped.converged],
-            "failure": [kron.failure, shipped.failure],
-            "difference": difference,
-            "near_tie": near_tie,
-            "match": bool((values and decisions and difference is None) or near_tie),
-            "closest": _closest(kron_all),
-        }
-    )
+    fidelity = _bitwise(copy, shipped)
+    # With no differing decision every field is held to its rule; a differing decision passes
+    # only as a near tie, its gaps reported.
+    match = bool(values and decisions and calibrated) if difference is None else near_tie
+    w = np.asarray(loss, dtype=float)
+    seen = np.asarray(observed, dtype=bool)
+    record = {
+        "names": list(names)[:1],
+        "r": r,
+        "n": n,
+        "fidelity": fidelity,
+        "labels": bool(labels),
+        "fields": fields,
+        "calibrated": bool(calibrated),
+        "values": bool(values),
+        "decisions": bool(decisions),
+        "n_iter": [kron.n_iter, shipped.n_iter, rev.n_iter],
+        "converged": [kron.converged, shipped.converged, rev.converged],
+        "failure": [kron.failure, shipped.failure, rev.failure],
+        "difference": difference,
+        "near_tie": near_tie,
+        "match": bool(match and fidelity and labels),
+        "closest": _closest(kron_seq),
+        # The witnesses the real inputs carry (review 1, minor 11).
+        "observed_share": float(seen.mean()),
+        "loss_observed": [float(w[seen].min()), float(w[seen].max())] if seen.any() else None,
+        "loss_unobserved_nonzero": int(np.count_nonzero(w[~seen])),
+    }
+    return shipped, record
+
+
+def stacked_solve(outcome, initial, loss, observed, names, **options):
+    """The stacked fit's ``solve_stacked``: the shipped solve, compared with the kron one."""
+    _STATE["digests"].append((_digest(initial, loss, observed), np.array(outcome, dtype=float)))
+    shipped, record = compare_solve(outcome, initial, loss, observed, names, **options)
+    _STATE["solves"].append(record)
     return shipped
 
 
-def _order(event: tuple) -> tuple:
-    """Inner events by outer iteration, then the outer decisions of that iteration, then the
-    endpoint tests (outer -1 sorts last)."""
-    kind, outer, inner, trial = event[:4]
-    rank = {"gradient": 0, "condition": 0, "search": 0, "step": 0, "score": 1, "outer_step": 2}
-    return (outer if outer >= 0 else 10**9, rank.get(kind, 3), inner, trial)
-
-
 def _closest(events: list[tuple]) -> dict[str, Any] | None:
-    """The kron decision nearest its threshold, relative to the threshold's scale: a tie
-    statistic for the summary."""
+    """The kron decision nearest its threshold, relative to its scale: a tie statistic for the
+    summary."""
     best = None
     for event in events:
-        statistic, threshold = event[4], event[5]
+        statistic, threshold, scale = event[4], event[5], event[7]
         if not np.isfinite(statistic):
             continue
-        distance = abs(statistic - threshold) / max(abs(threshold), 1e-300)
+        distance = abs(statistic - threshold) / max(scale, 1e-300)
         if best is None or distance < best[0]:
             best = (distance, event)
     if best is None:
         return None
     return {"kind": best[1][0], "relative_distance": best[0]}
+
+
+# ---------------------------------------------------------------------------------- controls
+
+
+def _scaled_score(factor: float):
+    from cleverly.fluctuation import _stacked
+
+    original = _stacked._score
+
+    def score(*args: Any) -> Any:
+        return factor * original(*args)
+
+    return score
+
+
+class _RepeatingNumpy:
+    """``numpy`` with ``tile`` answered by ``repeat``: the weight-tiling defect."""
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "tile":
+            return np.repeat
+        return getattr(np, name)
+
+
+#: The deliberate defects ``fit --control NAME`` installs in the stacked path; each must turn
+#: every key into a mismatch. ``score`` shrinks the reported score a millionfold (design
+#: review 1, major 2: it leaves epsilon and the targeted values alone); ``weights`` lays the
+#: loss weights out unit-major (``np.repeat``) where the components need them tiled.
+CONTROLS = ("score", "weights")
+
+
+@contextlib.contextmanager
+def _control() -> Iterator[None]:
+    from cleverly.fluctuation import _stacked
+
+    name = _CONTROL["name"]
+    if name is None:
+        yield
+    elif name == "score":
+        with _patched(_stacked, "_score", _scaled_score(1e-6)):
+            yield
+    elif name == "weights":
+        with _patched(_stacked, "np", _RepeatingNumpy()):
+            yield
+    else:
+        raise ValueError(f"unknown control {name!r}")
 
 
 # -------------------------------------------------------------------------------------- fits
@@ -447,7 +622,13 @@ def run_key(study: str, scene: str, replicate: int) -> dict[str, Any]:
     """Both fits of one key, and their comparison."""
     from cleverly.longitudinal import _prefix
 
-    record: dict[str, Any] = {"study": study, "scene": scene, "replicate": replicate}
+    record: dict[str, Any] = {
+        "study": study,
+        "scene": scene,
+        "replicate": replicate,
+        "control": _CONTROL["name"],
+        "hashes": module_hashes(),
+    }
     fits: dict[str, Any] = {}
     digests: dict[str, list[Any]] = {}
     errors: dict[str, str | None] = {}
@@ -472,35 +653,43 @@ def run_key(study: str, scene: str, replicate: int) -> dict[str, Any]:
     record["outcome_gap"] = max(
         (g if g is not None else float("inf") for g in outcome_gaps), default=0.0
     )
+    record["outcome_bound"] = bound(0.0)
     record["inputs_agree"] = bool(
         len(digests["kron"]) == len(digests["stacked"])
         and all(k[0] == s[0] for k, s in pairs)
-        and record["outcome_gap"] <= bound(0.0)
+        and record["outcome_gap"] <= record["outcome_bound"]
     )
     record["n_solves"] = len(digests["stacked"])
     near_tie = any(s["near_tie"] for s in solves)
     record["near_tie"] = near_tie
     if errors["kron"] or errors["stacked"]:
-        same = (errors["kron"] or "").split(":")[0] == (errors["stacked"] or "").split(":")[0]
-        record |= {"fit_gap": None, "fit_bound": None, "fit_match": bool(same and errors["kron"])}
+        # An error on either path fails the key: both paths raising is reported, never passed
+        # (design review 1, minor 5).
+        record |= {"fit_gap": None, "fit_bound": None, "fit_match": False}
     else:
         fit_gap = _fit_gap(fits["kron"], fits["stacked"])
-        fit_bound = TOLERANCE
+        fit_bound: float | None = TOLERANCE
         if fit_gap is None or fit_gap > TOLERANCE:
             _STATE["digests"] = []
             with _patched(_prefix, "solve_stacked", reversed_solve):
                 reversed_fit = _fit(study, scene, replicate)
-            fit_bound = bound(_fit_gap(reversed_fit, fits["kron"]) or 0.0)
-            record["fit_self_gap"] = _fit_gap(reversed_fit, fits["kron"])
+            own = _fit_gap(reversed_fit, fits["kron"])
+            record["fit_self_gap"] = own
+            usable = own is not None and np.isfinite(own) and own <= CALIBRATION_LIMIT
+            fit_bound = bound(own) if usable else None
         record |= {
             "fit_gap": fit_gap,
             "fit_bound": fit_bound,
-            "fit_match": bool(fit_gap is not None and fit_gap <= fit_bound),
+            "fit_match": bool(
+                fit_gap is not None and fit_bound is not None and fit_gap <= fit_bound
+            ),
         }
-    record["solve_match"] = all(s["match"] for s in solves)
+    record["solve_match"] = bool(solves) and all(s["match"] for s in solves)
     record["fidelity"] = all(s["fidelity"] for s in solves)
     record["match"] = bool(
-        record["inputs_agree"]
+        not errors["kron"]
+        and not errors["stacked"]
+        and record["inputs_agree"]
         and record["fidelity"]
         and record["solve_match"]
         and (record["fit_match"] or near_tie)
@@ -511,22 +700,45 @@ def run_key(study: str, scene: str, replicate: int) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------------ driver
 
+#: Replicates per scene: the first of each scene's stream. More than the plan's 100 where a
+#: key costs seconds, so the near-tie share reads finer (design review 1; ~5 CPU-hours).
+REPLICATES = {"q_cf": 200, "d_pi": 500, "d_r": 500, "n_sl": 200, "l_1000": 500}
 
-def keys(replicates: int, scenes: Sequence[str] | None = None) -> list[tuple[str, str, int]]:
+
+def keys(
+    replicates: int | None = None, scenes: Sequence[str] | None = None
+) -> list[tuple[str, str, int]]:
+    """The run's keys; ``replicates`` caps each scene's count (a smoke or a control)."""
     chosen = [(s, c) for s, c in SCENES if scenes is None or c in scenes]
-    return [(study, scene, r) for study, scene in chosen for r in range(replicates)]
+    return [
+        (study, scene, r)
+        for study, scene in chosen
+        for r in range(
+            REPLICATES[scene] if replicates is None else min(replicates, REPLICATES[scene])
+        )
+    ]
 
 
-def _recorded(directory: Path) -> set[tuple[str, str, int]]:
-    done = set()
-    for path in directory.glob("records-*.jsonl"):
+def _lines(directory: Path) -> tuple[list[dict[str, Any]], int]:
+    """Every record in ``directory``, and the count of lines that do not parse."""
+    rows, bad = [], 0
+    for path in sorted(directory.glob("records-*.jsonl")):
         for line in path.read_text().splitlines():
             try:
-                row = json.loads(line)
+                rows.append(json.loads(line))
             except json.JSONDecodeError:
-                continue
-            done.add((row["study"], row["scene"], int(row["replicate"])))
-    return done
+                bad += 1
+    return rows, bad
+
+
+def _recorded(directory: Path, control: str | None) -> set[tuple[str, str, int]]:
+    """The keys of ``control`` (``None``: the run itself) already recorded in ``directory``."""
+    rows, _ = _lines(directory)
+    return {
+        (row["study"], row["scene"], int(row["replicate"]))
+        for row in rows
+        if row.get("control") == control
+    }
 
 
 def _write(directory: Path, record: dict[str, Any]) -> None:
@@ -546,13 +758,14 @@ def _write(directory: Path, record: dict[str, Any]) -> None:
 def _json(value: Any) -> Any:
     if isinstance(value, np.generic):
         return value.item()
-    if isinstance(value, tuple):
+    if isinstance(value, (tuple, np.ndarray)):
         return list(value)
     raise TypeError(type(value))
 
 
-def _work(payload: tuple[str, str, str, int]) -> str:
-    out, study, scene, replicate = payload
+def _work(payload: tuple[str, str | None, str, str, int]) -> str:
+    out, control, study, scene, replicate = payload
+    _CONTROL["name"] = control
     record = run_key(study, scene, replicate)
     _write(Path(out), record)
     return f"{scene}/{replicate} match={record['match']} {record['seconds']}"
@@ -564,13 +777,23 @@ def fit(args: argparse.Namespace) -> None:
     chosen = keys(args.replicates, args.keys)
     index, total = (int(x) for x in args.shard.split("/"))
     chosen = [k for position, k in enumerate(chosen) if position % total == index - 1]
-    done = _recorded(out)
+    done = _recorded(out, args.control)
     todo = [k for k in chosen if k not in done]
     (out / f"run-{os.getpid()}.json").write_text(
-        json.dumps({"hashes": module_hashes(), "keys": len(chosen), "todo": len(todo)}, indent=1)
+        json.dumps(
+            {
+                "hashes": module_hashes(),
+                "keys": len(chosen),
+                "todo": len(todo),
+                "replicates": args.replicates,
+                "control": args.control,
+                "shard": args.shard,
+            },
+            indent=1,
+        )
     )
     print(f"{len(chosen)} keys, {len(todo)} to fit", flush=True)
-    payloads = [(str(out), *k) for k in todo]
+    payloads = [(str(out), args.control, *k) for k in todo]
     if args.jobs <= 1:
         for payload in payloads:
             print(_work(payload), flush=True)
@@ -582,39 +805,80 @@ def fit(args: argparse.Namespace) -> None:
                 print(line, flush=True)
 
 
-def summarize(directories: Sequence[str], replicates: int) -> dict[str, Any]:
+def summarize(
+    directories: Sequence[str],
+    replicates: int | None = None,
+    control: str | None = None,
+    scenes: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """The run's verdict over every shard's records.
+
+    Without ``control``: every key recorded once (duplicates must agree; the worse one is
+    kept), one harness version, no error, no mismatch, every solve's fidelity, and at most 1%
+    of keys with a near tie. With ``control``: every key of that control recorded, and every
+    one a mismatch.
+    """
     rows: dict[tuple[str, str, int], dict[str, Any]] = {}
+    bad = 0
+    disagreeing = []
     for directory in directories:
-        for path in Path(directory).glob("records-*.jsonl"):
-            for line in path.read_text().splitlines():
-                row = json.loads(line)
-                rows[(row["study"], row["scene"], int(row["replicate"]))] = row
-    expected = keys(replicates)
+        found, broken = _lines(Path(directory))
+        bad += broken
+        for row in found:
+            if row.get("control") != control:
+                continue
+            key = (row["study"], row["scene"], int(row["replicate"]))
+            if key in rows and rows[key]["match"] != row["match"]:
+                disagreeing.append(key)
+            if key not in rows or not row["match"]:
+                rows[key] = row
+    expected = keys(replicates, scenes)
     missing = [k for k in expected if k not in rows]
     present = [rows[k] for k in expected if k in rows]
+    hashes = {json.dumps(r.get("hashes"), sort_keys=True) for r in present}
     ties = sum(r["near_tie"] for r in present)
     solves = [s for r in present for s in r["solves"]]
+    errors = [r for r in present if r["errors"]["kron"] or r["errors"]["stacked"]]
+
+    def largest(field: str) -> float:
+        values = [
+            s["fields"][field]["gap"] for s in solves if s["fields"][field]["gap"] is not None
+        ]
+        return max(values, default=0.0)
+
     summary = {
+        "control": control,
         "expected": len(expected),
         "recorded": len(present),
         "missing": len(missing),
+        "unparsed_lines": bad,
+        "disagreeing_duplicates": [list(k) for k in disagreeing],
+        "harness_versions": len(hashes),
         "mismatched": [(r["scene"], r["replicate"]) for r in present if not r["match"]],
+        "errors": [(r["scene"], r["replicate"], r["errors"]) for r in errors],
         "near_tie_keys": ties,
         "near_tie_share": ties / max(len(present), 1),
         "solves": len(solves),
         "fidelity_failures": sum(not s["fidelity"] for s in solves),
-        "largest_epsilon_gap": max((s["epsilon_gap"] or 0.0 for s in solves), default=0.0),
-        "largest_targeted_gap": max((s["targeted_gap"] or 0.0 for s in solves), default=0.0),
+        "uncalibrated_solves": sum(not s["calibrated"] for s in solves),
+        "unconverged_solves": sum(not all(s["converged"]) for s in solves),
+        "largest_gaps": {
+            field: largest(field) for field in (solves[0]["fields"] if solves else {})
+        },
         "largest_fit_gap": max((r["fit_gap"] or 0.0 for r in present), default=0.0),
         "third_fits": sum("fit_self_gap" in r for r in present),
-        "one_path_errors": sum(
-            bool(r["errors"]["kron"]) != bool(r["errors"]["stacked"]) for r in present
-        ),
         "seconds": {path: sum(r["seconds"][path] for r in present) for path in ("kron", "stacked")},
     }
-    summary["tie_finding"] = summary["near_tie_share"] > TIE_SHARE
-    summary["match"] = (
-        not missing and not summary["mismatched"] and summary["fidelity_failures"] == 0
+    if control is not None:
+        summary["match"] = bool(not missing and len(summary["mismatched"]) == len(present))
+        return summary
+    summary["match"] = bool(
+        not missing
+        and not summary["mismatched"]
+        and not disagreeing
+        and summary["harness_versions"] == 1
+        and summary["fidelity_failures"] == 0
+        and summary["near_tie_share"] <= TIE_SHARE
     )
     return summary
 
@@ -642,22 +906,26 @@ def main(argv: Sequence[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("fit")
     run.add_argument("--out", required=True)
-    run.add_argument("--replicates", type=int, default=100)
+    run.add_argument("--replicates", type=int, default=None)
     run.add_argument("--shard", default="1/1")
     run.add_argument("--jobs", type=int, default=1)
     run.add_argument("--keys", nargs="*", default=None)
+    run.add_argument("--control", choices=CONTROLS, default=None)
     read = commands.add_parser("summarize")
     read.add_argument("directories", nargs="+")
-    read.add_argument("--replicates", type=int, default=100)
+    read.add_argument("--replicates", type=int, default=None)
+    read.add_argument("--control", choices=CONTROLS, default=None)
+    read.add_argument("--keys", nargs="*", default=None)
     timing = commands.add_parser("smoke")
     timing.add_argument("--out", required=True)
     args = parser.parse_args(argv)
     if args.command == "fit":
+        _CONTROL["name"] = args.control
         fit(args)
     elif args.command == "smoke":
         smoke(args)
     else:
-        summary = summarize(args.directories, args.replicates)
+        summary = summarize(args.directories, args.replicates, args.control, args.keys)
         print(json.dumps(summary, indent=1, default=_json))
         sys.exit(0 if summary["match"] else 1)
 
