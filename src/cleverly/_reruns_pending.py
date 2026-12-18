@@ -28,7 +28,6 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
         "adaptive-iptw-pairing": "the comparison of standard errors before arm leverage scaling",
         "clustered-few-cluster-tmle": "the cluster and arm leverage adjustments",
         "few-cluster-adaptive-learners": "the cluster and arm leverage adjustments",
-        "learner-assessment-point": "the arm leverage correction",
         "two-phase-tmle": "the arm leverage correction",
     }
 )
