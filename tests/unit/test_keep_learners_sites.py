@@ -44,6 +44,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.study", "_estimate_mediation"): "a mediation fit, which refuses keep_learners",
     ("cleverly.interventions.fitted", "fit_policy"): "a FittedPolicy, part of the intervention",
     ("cleverly.learners.library", "fit"): _INSIDE,
+    ("cleverly.learners.pooled_hazard", "fit"): _INSIDE,
     ("cleverly.sensitivity.marginal", "_fit_primal"): _INSIDE,
     ("cleverly.learners.screeners", "build"): _SCREEN,
     ("cleverly.learners.screeners", "_lasso_screen"): _SCREEN,
@@ -93,6 +94,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.survival._longitudinal_nuisance", "fit"): _CONTINUOUS,
     ("cleverly.survival.cox", "select_hazard.fitted"): _CONTINUOUS,
     ("cleverly.survival._pit", "split_test"): _CHECK,
+    ("cleverly.survival._pit", "step_test"): _CHECK,
     ("cleverly.survival.engine", "_fit_propensity"): _CONTINUOUS,
     ("cleverly.survival.engine", "_fit_propensity_rows"): _CONTINUOUS,
     ("cleverly.survival.engine", "_standardize"): (

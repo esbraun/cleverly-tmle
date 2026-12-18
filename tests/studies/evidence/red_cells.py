@@ -200,6 +200,21 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
+    RedKey(
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ate__corrected",
+    ): AcceptedRow(
+        reason=(
+            'Eric, 2026-12-18 15:04Z, on the X151 decision card: "Accept, owned by X151-F5". '
+            "The X151 post-release rerun at 08a5e5ac (runner results 09e18bd3) reads the cubic-kappa "
+            "ATE over-wide: SE ratio 1.068, its 99% interval 1.054 to 1.082 crossing the band's "
+            "1.07, with coverage 0.961 inside its band and the bias equivalent. The sparse-arm "
+            "leverage multiplier (#1152) widens that interval; X151-F5 owns it and re-selects the "
+            "multiplier in 0.2.12."
+        ),
+        replicates_sha256="e288bde09b2d37c9a3ad41f371ebe05b7c756f3b4b68dae2668f980f3d74ce88",
+    ),
 }
 
 
@@ -207,12 +222,32 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
 MOMENT_FLOOR_TABLE = "point-floors.csv"
 
 
-def moment_floor_keys(path: Path) -> list[str]:
+def package_floor(package_family: str, kind: str) -> int:
+    """The floor the package ships for one floor key: the family's ATE floor for the measured
+    point estimand, else its ``POINT_ESTIMAND_FLOORS`` entry."""
+    from cleverly import _inference_status as status
+
+    if kind == status.MEASURED_POINT_ESTIMAND:
+        return int(status.CLUSTER_INTERVAL_FLOORS[package_family])
+    return int(status.POINT_ESTIMAND_FLOORS[(package_family, kind)])
+
+
+def over_package(row: Any) -> bool:
+    """Whether a floor-table row's recorded floor exceeds the package's entry (the X151
+    over-width keys of ``few-cluster-point-estimands``, owned by ``X151-F5``)."""
+    return int(row.floor) > package_floor(str(row.package_family), str(row.kind))
+
+
+def moment_floor_keys(path: Path, *, raised: bool) -> list[str]:
     """The ledger keys of a moments record's floor table: one per ``family/kind`` key that
-    holds a red cell, every one of them owned by its route (``unowned`` is 0)."""
+    holds a red cell, every one of them owned by its route (``unowned`` is 0). ``raised``
+    selects the keys whose recorded floor exceeds the package's entry (:func:`over_package`),
+    or the others."""
     table = pd.read_csv(path)
     held = table.loc[(table["reds"] > 0) & (table["unowned"] == 0)]
-    return [f"key/{row.family}/{row.kind}" for row in held.itertuples()]
+    return [
+        f"key/{row.family}/{row.kind}" for row in held.itertuples() if over_package(row) == raised
+    ]
 
 
 def _keys(slug: str, kind: str, *keys: str) -> tuple[RedKey, ...]:
@@ -560,80 +595,167 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "fold_variance_calibration/equal10__v2_j4__t_reference",
         "fold_variance_calibration/equal10__v2_j4__known_propensity",
     ),
-    # The few-cluster floor studies (X54 parts (a) to (c)): every red of
-    # ``few-cluster-floor-tmle`` below its family's floor, under the reading ``declared_route``
-    # or ``candidate_owners`` returns from the committed summary (``few_cluster_floor.red_owners``;
-    # the design test recomputes it), and the primary's arm-mean truth row below the arm-mean
-    # floor of 20 (``few_cluster_floor.primary_owners``; post-run ruling 2, R3), and the one red
-    # no declared reading holds, the five-covariate estimated stacked IID control at 10 clusters,
-    # under ``superseded (study defect)``: few-cluster-floor-stacked re-measures the family
-    # (``few_cluster_floor.SUPERSEDED_REDS``). The one red of ``few-cluster-floor-cross-fitted-ltmle``
-    # is its unequal-size t reference at 4 clusters, below its floor of 5 (X151 F1 withholds the
-    # interval when fewer than 3 effective clusters remain). Then the reds of ``few-cluster-floor-stacked`` (X54 part (j)), every one below the
-    # redeclared stacked floor of 6, under the same readings.
+    # The few-cluster floor studies (X54 parts (a) to (c)): every red of ``few-cluster-floor-tmle``
+    # below its family's shipped floor (the over-wide IID controls at or above it are X151-F5's,
+    # below), under the reading ``declared_route``, and every red part (c) row, under the reading
+    # ``candidate_owners`` returns from the committed summary (``few_cluster_floor.red_owners``; the
+    # design test recomputes it; its primary has no red row since the X151 regeneration,
+    # ``few_cluster_floor.primary_owners``), and the one red no declared reading holds, the
+    # five-covariate estimated stacked IID control at 10 clusters, under ``superseded (study
+    # defect)``: few-cluster-floor-stacked re-measures the family
+    # (``few_cluster_floor.SUPERSEDED_REDS``). The one red of
+    # ``few-cluster-floor-cross-fitted-ltmle`` is its unequal-size t reference at 4 clusters, below
+    # its floor of 5 (X151 F1 withholds the interval when fewer than 3 effective clusters remain).
+    # Then the reds of ``few-cluster-floor-stacked`` (X54 part (j)), every one below the redeclared
+    # stacked floor of 6, under the same readings.
     "X54-cluster-floor": _keys(
         "few-cluster-floor-tmle",
-        "truth",
-        "cleverly/floor_unequal_informative_j10/ey_regimen[never]",
-    )
-    + _keys(
-        "few-cluster-floor-tmle",
         "property",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j15__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j15__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__equal10__j4__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__equal10__j4__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__equal10__j5__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__equal10__j5__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__equal10__j6__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__equal10__j6__reference_for_cluster_jackknife",
-        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j4__cluster_jackknife",
-        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j4__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j7__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j7__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j8__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j8__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j9__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__equal10__j9__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j20__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j20__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j5__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j5__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j6__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j6__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j7__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j7__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j8__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j8__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j9__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_estimated__unequal_informative__j9__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j10__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__equal10__j4__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__equal10__j4__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__equal10__j5__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__equal10__j5__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__equal10__j6__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__equal10__j6__reference_for_cluster_jackknife",
-        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j4__cluster_jackknife",
-        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j4__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j7__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j7__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j8__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j8__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j9__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__equal10__j9__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j10__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j5__cluster_jackknife",
         "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j5__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j6__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j6__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j7__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j7__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j8__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j8__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j9__cluster_jackknife",
+        "few_cluster_candidate/tmle_in_sample_known__unequal_informative__j9__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j15__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j15__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j20__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j20__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j30__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j30__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j4__reference_for_wang_inflated",
         "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j4__wang_inflated",
         "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j5__reference_for_wang_inflated",
         "few_cluster_candidate/tmle_stacked_d5_estimated__unequal_informative__j5__wang_inflated",
+        "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j20__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j20__reference_for_cluster_jackknife",
         "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j4__reference_for_wang_inflated",
         "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j4__wang_inflated",
         "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j5__reference_for_wang_inflated",
         "few_cluster_candidate/tmle_stacked_d5_known__unequal_informative__j5__wang_inflated",
+        "few_cluster_candidate/tmle_stacked_estimated__equal10__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__equal10__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__equal10__j15__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__equal10__j15__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__unequal_informative__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__unequal_informative__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__unequal_informative__j15__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__unequal_informative__j15__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__unequal_informative__j20__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_estimated__unequal_informative__j20__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__equal10__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__equal10__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__unequal_informative__j10__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__unequal_informative__j10__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__unequal_informative__j15__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__unequal_informative__j15__reference_for_cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__unequal_informative__j20__cluster_jackknife",
+        "few_cluster_candidate/tmle_stacked_known__unequal_informative__j20__reference_for_cluster_jackknife",
+        "few_cluster_candidate_pooled/tmle_in_sample_estimated__cluster_jackknife",
+        "few_cluster_candidate_pooled/tmle_in_sample_known__cluster_jackknife",
+        "few_cluster_candidate_pooled/tmle_stacked_d5_estimated__cluster_jackknife",
+        "few_cluster_candidate_pooled/tmle_stacked_d5_known__cluster_jackknife",
+        "few_cluster_candidate_pooled/tmle_stacked_estimated__cluster_jackknife",
+        "few_cluster_candidate_pooled/tmle_stacked_known__cluster_jackknife",
         "few_cluster_reference/drtmle_known__equal10__j4__iid_t_control",
         "few_cluster_reference/drtmle_known__equal10__j5__iid_t_control",
         "few_cluster_reference/drtmle_known__equal10__j6__iid_t_control",
         "few_cluster_reference/drtmle_known__equal10__j7__iid_t_control",
+        "few_cluster_reference/drtmle_known__equal10__j8__iid_t_control",
         "few_cluster_reference/drtmle_known__unequal_informative__j4__iid_t_control",
         "few_cluster_reference/drtmle_known__unequal_informative__j4__t_reference",
         "few_cluster_reference/drtmle_known__unequal_informative__j5__iid_t_control",
         "few_cluster_reference/drtmle_known__unequal_informative__j6__iid_t_control",
+        "few_cluster_reference/drtmle_known__unequal_informative__j7__iid_t_control",
+        "few_cluster_reference/drtmle_known__unequal_informative__j8__iid_t_control",
         "few_cluster_reference/ltmle_in_sample__equal10__j4__t_reference",
         "few_cluster_reference/ltmle_in_sample__equal10__j5__t_reference",
         "few_cluster_reference/ltmle_in_sample__unequal_informative__j4__t_reference",
         "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j4__iid_t_control",
-        "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j4__t_reference",
         "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j5__iid_t_control",
-        "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j5__t_reference",
         "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j6__iid_t_control",
         "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j7__iid_t_control",
         "few_cluster_reference/tmle_fold_evaluated_known__equal10__j4__iid_t_control",
-        "few_cluster_reference/tmle_fold_evaluated_known__equal10__j4__t_reference",
         "few_cluster_reference/tmle_fold_evaluated_known__equal10__j5__iid_t_control",
-        "few_cluster_reference/tmle_fold_evaluated_known__equal10__j5__t_reference",
         "few_cluster_reference/tmle_fold_evaluated_known__equal10__j6__iid_t_control",
         "few_cluster_reference/tmle_fold_evaluated_known__equal10__j7__iid_t_control",
-        "few_cluster_reference/tmle_in_sample_estimated__equal10__j4__t_reference",
-        "few_cluster_reference/tmle_in_sample_estimated__equal10__j5__t_reference",
-        "few_cluster_reference/tmle_in_sample_known__equal10__j4__t_reference",
-        "few_cluster_reference/tmle_in_sample_known__equal10__j5__t_reference",
+        "few_cluster_reference/tmle_in_sample_estimated__equal10__j4__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__equal10__j5__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__equal10__j6__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__equal10__j7__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__equal10__j8__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j4__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j4__t_reference",
+        "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j5__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j6__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j7__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j8__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__equal10__j4__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__equal10__j5__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__equal10__j6__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__equal10__j7__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__equal10__j8__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__unequal_informative__j4__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__unequal_informative__j4__t_reference",
+        "few_cluster_reference/tmle_in_sample_known__unequal_informative__j5__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__unequal_informative__j6__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__unequal_informative__j7__iid_t_control",
+        "few_cluster_reference/tmle_in_sample_known__unequal_informative__j8__iid_t_control",
+        "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j10__iid_t_control",
         "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j4__iid_t_control",
         "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j4__t_reference",
         "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j5__iid_t_control",
@@ -642,17 +764,34 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j6__t_reference",
         "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j7__iid_t_control",
         "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j8__iid_t_control",
-        "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j9__iid_t_control",
-        "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j10__iid_t_control",
+        "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j4__iid_t_control",
+        "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j4__t_reference",
+        "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j5__iid_t_control",
+        "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j6__iid_t_control",
+        "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j7__iid_t_control",
+        "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j8__iid_t_control",
         "few_cluster_reference/tmle_stacked_estimated__equal10__j4__iid_t_control",
         "few_cluster_reference/tmle_stacked_estimated__equal10__j5__iid_t_control",
         "few_cluster_reference/tmle_stacked_estimated__equal10__j6__iid_t_control",
+        "few_cluster_reference/tmle_stacked_estimated__equal10__j7__iid_t_control",
+        "few_cluster_reference/tmle_stacked_estimated__equal10__j8__iid_t_control",
         "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j4__iid_t_control",
         "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j4__t_reference",
         "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j5__iid_t_control",
         "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j6__iid_t_control",
+        "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j7__iid_t_control",
+        "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j8__iid_t_control",
         "few_cluster_reference/tmle_stacked_known__equal10__j4__iid_t_control",
-        "few_cluster_reference/tmle_stacked_known__equal10__j4__t_reference",
+        "few_cluster_reference/tmle_stacked_known__equal10__j5__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__equal10__j6__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__equal10__j7__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__equal10__j8__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__unequal_informative__j4__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__unequal_informative__j4__t_reference",
+        "few_cluster_reference/tmle_stacked_known__unequal_informative__j5__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__unequal_informative__j6__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__unequal_informative__j7__iid_t_control",
+        "few_cluster_reference/tmle_stacked_known__unequal_informative__j8__iid_t_control",
     )
     + _keys(
         "few-cluster-floor-stacked",
@@ -821,12 +960,14 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     )
     # The other point estimates' floor study (X54 (l) S-l1), a moments record: one ledger row
     # per floor key that holds a red cell, owned by its route (``moment_key_rows``;
-    # ``test_few_cluster_point_estimands_record`` recomputes the routes).
+    # ``test_few_cluster_point_estimands_record`` recomputes the routes). The keys whose
+    # recorded floor exceeds the package's entry are X151-F5's (over-width, below).
     + _keys(
         "few-cluster-point-estimands",
         "property",
         *moment_floor_keys(
-            ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE
+            ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE,
+            raised=False,
         ),
     )
     + _keys(
@@ -1086,6 +1227,13 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "property",
             "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
             "clustered_inference/iid_control_fold_evaluated_cluster_covariate",
+        ),
+        # X151 post-release Q1: the leverage-widened cubic-kappa ATE reads over-wide (SE ratio
+        # 1.068, its 99% interval 1.054 to 1.082 crossing the band's 1.07; coverage 0.961 passes).
+        *_keys(
+            "ctmle-oat-per-arm-parametric",
+            "property",
+            "interval_calibration/kappa_cubic__ate__corrected",
         ),
         *_keys(
             "few-cluster-arm-means",
@@ -1498,6 +1646,59 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "truth",
             "cleverly/floor_stacked_d5_estimated_unequal_informative_j10/ate",
         ),
+        # The reds of the X151 regeneration of ``few-cluster-floor-tmle`` at or above their
+        # family's shipped floor: IID controls of over-wide positives (``over_width_owners`` in
+        # ``test_few_cluster_floor_design``, which pins that the floors stay as shipped).
+        *_keys(
+            "few-cluster-floor-tmle",
+            "property",
+            "few_cluster_reference/drtmle_known__equal10__j10__iid_t_control",
+            "few_cluster_reference/drtmle_known__equal10__j15__iid_t_control",
+            "few_cluster_reference/drtmle_known__equal10__j9__iid_t_control",
+            "few_cluster_reference/drtmle_known__unequal_informative__j10__iid_t_control",
+            "few_cluster_reference/drtmle_known__unequal_informative__j15__iid_t_control",
+            "few_cluster_reference/drtmle_known__unequal_informative__j20__iid_t_control",
+            "few_cluster_reference/drtmle_known__unequal_informative__j9__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j10__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j15__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j20__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j8__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_estimated__equal10__j9__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_known__equal10__j10__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_known__equal10__j8__iid_t_control",
+            "few_cluster_reference/tmle_fold_evaluated_known__equal10__j9__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_estimated__equal10__j10__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_estimated__equal10__j9__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j10__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j15__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_estimated__unequal_informative__j9__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_known__equal10__j10__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_known__equal10__j9__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_known__unequal_informative__j10__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_known__unequal_informative__j15__iid_t_control",
+            "few_cluster_reference/tmle_in_sample_known__unequal_informative__j9__iid_t_control",
+            "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j15__iid_t_control",
+            "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j20__iid_t_control",
+            "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j30__iid_t_control",
+            "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j9__iid_t_control",
+            "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j10__iid_t_control",
+            "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j15__iid_t_control",
+            "few_cluster_reference/tmle_stacked_d5_known__unequal_informative__j9__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__equal10__j10__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__equal10__j15__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__equal10__j20__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__equal10__j9__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j10__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j15__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j20__iid_t_control",
+            "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j9__iid_t_control",
+            "few_cluster_reference/tmle_stacked_known__equal10__j10__iid_t_control",
+            "few_cluster_reference/tmle_stacked_known__equal10__j9__iid_t_control",
+            "few_cluster_reference/tmle_stacked_known__unequal_informative__j10__iid_t_control",
+            "few_cluster_reference/tmle_stacked_known__unequal_informative__j15__iid_t_control",
+            "few_cluster_reference/tmle_stacked_known__unequal_informative__j20__iid_t_control",
+            "few_cluster_reference/tmle_stacked_known__unequal_informative__j9__iid_t_control",
+        ),
         *_keys(
             "few-cluster-fold-variance",
             "property",
@@ -1524,6 +1725,21 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "cleverly/equal10__v5_j20/ate",
             "cleverly/equal10__v5_j20/ey0",
             "cleverly/equal10__v5_j20/ey1",
+        ),
+        *_keys(
+            "few-cluster-point-estimands",
+            "truth",
+            "cleverly/point_estimands_unequal_share_j10/att",
+        ),
+        # The keys the X151 regeneration raises above the package's entry on the IID controls
+        # of over-wide positives alone (``test_every_raise_over_the_package_tables_is_over_width``).
+        *_keys(
+            "few-cluster-point-estimands",
+            "property",
+            *moment_floor_keys(
+                ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE,
+                raised=True,
+            ),
         ),
         *_keys(
             "learner-assessment-reassignment",
@@ -1987,16 +2203,24 @@ def moment_key_rows(record: StudyRecord) -> list[RedRow]:
     out = []
     for row in table.loc[table["reds"] > 0].itertuples():
         unowned = int(row.unowned)
+        if unowned:
+            reading = f"{unowned} of {int(row.reds)} red cells at or above the floor"
+        elif "package_family" in table.columns and over_package(row):
+            reading = (
+                f"{int(row.reds)} cells: below the shipped floor "
+                f"{package_floor(str(row.package_family), str(row.kind))}, controls unpowered "
+                "by law, or IID controls of over-wide positives"
+            )
+        else:
+            reading = (
+                f"{int(row.reds)} cells below the key's floor {int(row.floor)} or controls "
+                "unpowered by law"
+            )
         out.append(
             RedRow(
                 RedKey(record.slug, "property", f"key/{row.family}/{row.kind}"),
                 "key",
-                (
-                    f"{int(row.reds)} cells below the key's floor {int(row.floor)} or controls "
-                    "unpowered by law"
-                    if not unowned
-                    else f"{unowned} of {int(row.reds)} red cells at or above the floor"
-                ),
+                reading,
                 f"floor {int(row.floor)} ({row.route})",
             )
         )

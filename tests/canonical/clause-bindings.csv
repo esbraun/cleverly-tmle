@@ -597,11 +597,11 @@ ctmle-oat-per-arm,type_i_error,coverage floor,rejection/0.01
 ctmle-oat-per-arm,type_i_error,rejection ceiling,coverage/0.94
 ctmle-oat-per-arm-parametric,generated_design,coverage in calibration band,affine
 ctmle-oat-per-arm-parametric,generated_design,se ratio in calibration band,se/0.05
-ctmle-oat-per-arm-parametric,interval_calibration,coverage in calibration band,bias
+ctmle-oat-per-arm-parametric,interval_calibration,coverage in calibration band,shift/0.7
 ctmle-oat-per-arm-parametric,interval_calibration,noise se ratio below band,se_high
 ctmle-oat-per-arm-parametric,interval_calibration,se ratio above band,se_low
 ctmle-oat-per-arm-parametric,interval_calibration,se ratio below band,se_high
-ctmle-oat-per-arm-parametric,interval_calibration,se ratio in calibration band,affine
+ctmle-oat-per-arm-parametric,interval_calibration,se ratio in calibration band,none
 ctmle-oat-per-arm-parametric,power,rejection floor,se_high
 ctmle-oat-per-arm-parametric,type_i_error,coverage floor,coverage/0.5
 ctmle-oat-per-arm-parametric,type_i_error,rejection ceiling,rejection/0.1
@@ -1114,6 +1114,9 @@ long-horizon-sdr,root_n_and_efficiency,se ratio sanity,se_high
 long-horizon-sdr,root_n_rate,slope in root-n band,contract
 long-horizon-sdr,sequential_double_robustness,bias discriminated,pair_collapse
 long-horizon-sdr,sequential_double_robustness,bias equivalent,bias
+longitudinal-calibration,path_calibration,control: Wilson upper at most 0.20,rejection/0.5
+longitudinal-calibration,path_calibration,power: Wilson lower at least its floor,se_low
+longitudinal-calibration,path_calibration,size: Wilson upper at most 0.075,rejection/0.1
 longitudinal-incremental,interval_calibration,coverage in calibration band,bias
 longitudinal-incremental,interval_calibration,efficiency above band,pair_collapse
 longitudinal-incremental,interval_calibration,efficiency empirical in efficiency band,two_point/1.092/1
@@ -2063,6 +2066,16 @@ structural-nested-mean,root_n_and_efficiency,coverage floor,affine
 structural-nested-mean,root_n_and_efficiency,se ratio sanity,se_high
 structural-nested-mean,root_n_rate,slope in root-n band,contract
 structural-nested-mean,warning_rate,false warnings under the ceiling,se_low
+structural-nested-mean-repeated,interval_calibration,bias equivalent,bias
+structural-nested-mean-repeated,interval_calibration,coverage in calibration band,coverage/0.5
+structural-nested-mean-repeated,interval_calibration,noise se ratio below band,se_high
+structural-nested-mean-repeated,interval_calibration,se ratio below band,se_high
+structural-nested-mean-repeated,interval_calibration,se ratio in calibration band,affine
+structural-nested-mean-repeated,root_n_and_efficiency,bias equivalent,bias
+structural-nested-mean-repeated,root_n_and_efficiency,coverage floor,coverage/0.5
+structural-nested-mean-repeated,root_n_and_efficiency,se ratio sanity,se_high
+structural-nested-mean-repeated,root_n_rate,slope in root-n band,contract
+structural-nested-mean-repeated,split_variance_witness,se ratio below band,se/20
 vector-mtp,double_robustness,bias discriminated,pair_collapse
 vector-mtp,double_robustness,bias equivalent,bias
 vector-mtp,double_robustness,se ratio in union band,se/0.05

@@ -267,7 +267,7 @@ main-terms logistic with $W_1 W_2$ and $W_1^2$ declared, the redraw reference re
 fits; the large-call normal reference serves learned scores above the cap with no measured
 learned-score rate. The declared $W_1 W_2$ row of an omitted interaction was a finding on 0.9110
 of fits. The package default library, as information only, gave a finding on 0.0067 of its fits
-on a law it could represent. **Rerun pending** for inverse-weight calibration.
+on a law it could represent.
 
 A normal reference with the empirical influence-curve variance was rejected: it under-covers where
 the weights are heavy, because the variance estimate is small when few heavy-weight rows land in a
@@ -632,7 +632,12 @@ of predicted against IPCW observed risk.
 [Calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)
 states the construction, the null and what the test cannot show. The local test of the same
 curves given the covariates, `survival.diagnostics.local_calibration(result)`, is a separate call
-([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). On a
+longitudinal or continuous-time longitudinal fit both calls read each clock's fitted hazards along
+each unit's observed path
+([calibration of the fitted hazards](longitudinal-tmle.md#calibration-of-the-fitted-hazards)),
+and their registered [study](method-evidence/longitudinal-calibration.md) licenses a verdict inside
+the scope it measured.
 
 `loss_name` is `log_loss`, `brier`, or `mse`. `loss` holds that role-specific value. The nested
 `model` is a `NuisanceModelReport`. It retains calibration and learner-library details.
@@ -4339,7 +4344,9 @@ B-spline of each continuous column with 4 degrees of freedom, and each indicator
 columns it falls back to the standardized linear terms, and above $n/20$ again to the leading
 $\lfloor n/20 \rfloor - 1$ principal components. A user `coverage_basis` must read $x$ alone. The
 local tests (Alg. 1) read $T(x_0)$ at the rows nearest the 10th, 50th and 90th percentiles of the
-first principal component, Bonferroni over the points; they say where to look and never flag.
+first principal component, Bonferroni over the points; they say where to look and never flag. The
+component's sign makes its largest loading positive (the earliest column among tied loadings), so
+the first point is where that column is low, and a tie between rows goes to the lowest row index.
 
 A density fitted on a reduction $W_g$ of the covariates can be exactly calibrated given $W_g$
 (Zhao et al. 2021, Thm. 1), so a test regressed on $W_g$ alone does not reject it, and nor does a

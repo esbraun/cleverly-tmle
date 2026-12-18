@@ -1706,6 +1706,66 @@ cells. Its 15 paired comparisons with R `tmle3` `tmle_survival` pass under the d
 The registered study [point survival curve crossfit](method-evidence/point-survival-curve-crossfit.md)
 validates the one-step walk at five folds on the same exact laws. It has no comparator.
 
+### Calibration of the fitted hazards
+
+`cleverly.survival.diagnostics.censored_pit(result)` and `local_calibration(result)` read a
+TMLE, SDR, IPSI or Riesz-TMLE fit's out-of-fold hazards with no refit and return a dict keyed by
+clock: `"survival"`, the all-cause event hazard summed over causes at each unit's observed
+treatment path (`initial_hazards`), and `"censoring"`, one minus the out-of-fold retention at the
+observed history (`mechanism.censoring_observed`). Within a node censoring comes first: a unit
+censored at node $t$ leaves the event clock after $t - 1$, and a unit with an event at $t$ leaves
+the censoring clock after $t$. A node whose retention is declared, or that has no censoring, is not
+a step of the censoring clock. The registered study
+[`longitudinal-calibration`](method-evidence/longitudinal-calibration.md) licenses a verdict on
+both clocks of a ten-fold cross-fitted `LTMLE` hazard fit with $n \ge 2000$ on a six-node survival
+panel whose treatment is decided at baseline, with unit weights, no clusters and no declared
+censoring node, inside the burden its size cells ran. Every other reading, a competing-risk,
+`SurvivalCTMLE`, SDR or IPSI fit's included, prints its p-value with `passed=None` and a reason:
+no power cell ran them.
+
+The censored PIT reads each unit's path. With $\hat P_i(s) = \prod_{r \le s}(1 - \hat\lambda_{ir})$
+over the nodes the unit was at risk at, a unit that fired at node $s$ contributes the uniform
+distribution on $[\hat P_i(s), \hat P_i(s - 1)]$ and a unit that stopped without firing contributes
+$[0, \hat P_i(s)]$ (`cleverly.survival._pit.path_intervals`). Under the true hazards given any
+filtration that holds the clock's own past, each bin's expected mass is its width: the path is a
+unit-rate Poisson clock on the scale $-\log(1 - \lambda)$, and the interval form is Czado, Gneiting
+and Held's randomized PIT (2009, eqs 1 to 5) in expectation. For a clock that fires, this is the
+discrete time-rescaling theorem of Haslinger, Pipa and Brown (2010, section 2.4, eqs 23 to 25),
+whose history is the clock's own past and external covariates. The interval of a stopped clock and
+the general filtration are derived in this library and are not in that paper.
+
+The Wald test of the bin masses uses unit sums, or cluster sums with `id=`, and the fit's
+observation weights. Because the argument holds for any such filtration, the global reading cannot
+see a covariate that the fitted hazard omits at every node, and it can reject a hazard that is
+correct given its own window (`markov_order=`), which the reading's text says.
+
+`local_calibration(result)` on these families is the per-step split test
+(`LocalCalibration.form == "per_step"`). Each at-risk unit-node's residual
+$e_{is} = dN_{is} - \hat\lambda_{is}$ has mean 0 given the unit's full observed history at the
+node under the true hazard. The test regresses the residuals on that history (the node index, the
+baseline covariates, every covariate block and treatment measured by the node, later columns set
+to 0) on a random half of the units, forms $f_i = \omega_i \sum_s e_{is} \hat h(X_{is})$ on the
+other half, and reads the studentized mean of the unit sums one-sided (Kim and Ramdas 2024,
+Lemma 2.1). It sees a covariate omitted inside the observed history; a rejection can also be a
+window too short or a wrong functional form.
+
+| case | outcome |
+| --- | --- |
+| an in-sample fit (`n_folds=1`) | both clocks withheld, as on a continuous-time survival fit |
+| an iterated-mean fit, or an outcome that is not a time to event | the survival clock withheld: no event hazard is fitted |
+| no censoring model, or no censored unit | the censoring clock withheld |
+| `SurvivalCTMLE` | read, with a note that the censoring model is the collaboratively selected one |
+| several fold draws | the first draw's nuisances, with a note |
+| an eliminated competing event | `CapabilityError`, implementation gap |
+| `SequentialGComputation`, `SequentialIPW`, the parametric g-formula | `CapabilityError`, API redirection |
+
+The readings test the fitted hazard against the observed-data hazard; coarsening at random is what
+makes that the full-data hazard, and they cannot check it. They read the initial hazards, not the
+targeted ones. `tests/unit/test_path_calibration.py` checks the bin masses under the true hazards
+at $n = 20{,}000$, the node order against the raw data, that the per-step history holds no later
+value, that each clock reads its own stored array and the observed treatment level, a declared
+node, clusters and weights, and the in-sample, iterated-mean, eliminated-event and non-TMLE cases.
+
 ### A modified treatment policy on the hazard path
 
 `survival_model="hazard"` takes a modified treatment policy at the baseline decision, on both
@@ -4405,11 +4465,17 @@ families.
 it is given, which is `treatment_learner` or its seeded clone, so the guard reads the index route
 only when both carry it. A `bin_design` set on an instance and dropped by cloning counts as binned,
 which over-counts the fit. A `SuperLearner` carries no `bin_design`, so the density step builds the
-indicator block whatever its library holds, and the guard counts it as binned. In the J2d runs, before the part
+indicator block whatever its library holds, and the guard counts it as binned.
+
+In the J2d runs, before the part
 D change to the binned density, the three routes at 2,000 units, two nodes, four regimens, one
 fold and 320 bins traced about 1,600 MiB (`rev9/bins.jsonl`), 43 MiB and 3.5 to 3.9 MiB
-(`rev9/dens.jsonl`). The route families' constants, fitted on the `dens` grid with the same
-program:
+(`rev9/dens.jsonl`). A table-free treatment learner, `PooledHazardLogistic`, builds no pooled
+design, and no family measures it yet. The guard counts it under the binned or index-only family,
+which over-counts the fit, and a refusal says so and names `max_memory_bytes=`
+([the table-free hazard learner](nuisance-learners.md#the-table-free-hazard-learner)).
+
+The route families' constants, fitted on the `dens` grid with the same program:
 
 | count | `ltmle_continuous_index` | `sdr_continuous_index` | `ltmle_continuous_classifier` | `sdr_continuous_classifier` |
 | --- | ---: | ---: | ---: | ---: |

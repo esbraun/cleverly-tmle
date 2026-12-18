@@ -1063,11 +1063,26 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         False,
         0,
     )
-    from .atmle import selection_budget
+    from .atmle import _parallel_route, _picklable, _resolved_jobs, _route_peak, selection_budget
 
     inner = kwargs["inner_folds"]
     budget = selection_budget(
-        prefix.checked.w, split, kwargs["form"], kwargs["basis"], prefix.seed, controls_only
+        prefix.checked.w,
+        split,
+        kwargs["form"],
+        kwargs["basis"],
+        prefix.seed,
+        controls_only,
+        inner,
+    )
+    jobs = _resolved_jobs(kwargs.get("n_jobs", 1))
+    route = _parallel_route(
+        budget,
+        jobs,
+        prefix.checked.w,
+        inner,
+        kwargs.get("max_memory_bytes"),
+        jobs > 1 and _picklable((kwargs["basis"], budget.bases)),
     )
     q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
     problems = selections * 2 * (inner + 1)
@@ -1078,6 +1093,11 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         "peak_bytes is its predicted memory, checked before any learner runs. The working "
         "units are checked again at their selected widths after the learners."
     )
+    if route[1] > 1:
+        builder.note(
+            f"n_jobs runs the {route[0]} in {route[1]} worker processes, as many as the memory "
+            "budget allows now; peak_bytes counts them."
+        )
     # Every learner reads the covariates, plus the treatment and trial indicators at most.
     from .._cost_check import fit_threads
     from ..learners._cost import add_shapes, design_shape
@@ -1088,7 +1108,7 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
     wide = add_shapes(narrow, (2.0, 0.0, 0.0, 0.0))
     return replace(
         builder.build(state, shape=(narrow, wide), threads=fit_threads(method)),
-        peak_bytes=budget.peak_bytes,
+        peak_bytes=_route_peak(budget, route, prefix.checked.w, inner),
     )
 
 
@@ -1135,6 +1155,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
             outcome_family=family,
             keep_learners=kwargs.get("keep_learners", False),
             max_memory_bytes=kwargs.get("max_memory_bytes"),
+            n_jobs=kwargs.get("n_jobs", 1),
         )
     alpha = method.inference.alpha
     n = data.n
@@ -1286,6 +1307,8 @@ def refit_trial_effect(
             random_state=seed,
             outcome_family=family,
             working_models=result.fit.working_models if frozen else None,
+            max_memory_bytes=kwargs.get("max_memory_bytes"),
+            n_jobs=kwargs.get("n_jobs", 1),
         )
     original = result.estimates["ate"]
     estimate = replace(

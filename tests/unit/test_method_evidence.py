@@ -598,11 +598,11 @@ class TestArtifacts:
             names.append(witnesses.name)
         # A row file in parts is checked part by part, each in its compact form.
         files = [
-            (part.name, part, len(row_parts(study.artifact(name))) > 1)
+            (part.name, part, study.artifact(name), len(row_parts(study.artifact(name))) > 1)
             for name in names
             for part in row_parts(study.artifact(name))
         ]
-        for name, path, in_parts in files:
+        for name, path, whole, in_parts in files:
             assert path.read_bytes()[:4] == b"PAR1", f"{name} is not Parquet"
             schema = pq.read_schema(path)
             assert schema.metadata is None, f"{name} carries pandas schema metadata"
@@ -630,12 +630,21 @@ class TestArtifacts:
                         if dtype is None
                         else {key: value for key, value in dtype.items() if key == field.name}
                     )
+                    values = column[field.name]
+                    if in_parts and values.isna().all():
+                        # The writer infers a column's type from the text of the whole row
+                        # file, so a part in which the column is empty takes its type from
+                        # the other parts, and its own text names none.
+                        column = read_rows(whole, columns=[field.name])
                     rows = pd.read_csv(
                         io.BytesIO(csv_text(column)), float_precision="round_trip", dtype=kept
                     )
                     again = pa.Table.from_pandas(rows, preserve_index=False)
                     assert again.schema.field(field.name).equals(field), (name, field.name)
                     stored = pq.read_table(path, columns=[field.name]).column(0)
+                    if len(rows) != len(values):
+                        assert stored.null_count == len(stored), (name, field.name)
+                        continue
                     assert again.column(0).equals(stored), (name, field.name)
                 continue
             committed = pq.read_table(path)
@@ -1215,10 +1224,17 @@ class TestPublishedVerdicts:
             atol=1e-9,
         )
         if study.publication_policy == "gated":
-            assert published["passed"].all(), published.loc[~published["passed"]].to_string()
-            assert published["property_passed"].all(), published.loc[
-                ~published["property_passed"]
-            ].to_string()
+            # The named exceptions: property rows of ``ACCEPTED_BY_EXCEPTION`` keyed to this
+            # study's property and cell.  Any other failed row still fails here.
+            accepted = {
+                key.key
+                for key in ACCEPTED_BY_EXCEPTION
+                if key.slug == study.slug and key.kind == "property"
+            }
+            named = published["property"] + "/" + published["cell"]
+            gated = published.loc[~named.isin(accepted)]
+            assert gated["passed"].all(), gated.loc[~gated["passed"]].to_string()
+            assert gated["property_passed"].all(), gated.loc[~gated["property_passed"]].to_string()
 
     def test_a_budgeted_summary_publishes_every_declared_cell(self, study: StudyRecord) -> None:
         """The fast tier recomputes a budgeted study on some cells; the summary holds them all."""
@@ -1354,6 +1370,26 @@ class TestPublishedVerdicts:
                 f"endpoints: bias {endpoint}, SE ratio {row.se_ratio}"
             )
 
+        # The split-variance witness of a repeated-split study: an ``indep`` row is a control
+        # that passes when its own SE-ratio interval lies wholly below the calibration band, and
+        # the ``draw0`` and ``nospread`` rows report and state no verdict.
+        witness = published.loc[published["property"] == "split_variance_witness"]
+        band_low = study.margins.calibration_se_ratio[0]
+        for row in witness.itertuples():
+            if str(row.cell).endswith("indep"):
+                assert row.role == "control", f"{row.cell} is an indep witness, not a control"
+                assert bool(row.passed) is bool(row.se_ratio_ci_upper < band_low), (
+                    f"{row.cell} publishes passed={row.passed} against its own SE-ratio upper "
+                    f"end {row.se_ratio_ci_upper} and the band's lower limit {band_low}"
+                )
+            else:
+                assert row.role == property_verdicts.DIAGNOSTIC_ROLE, (
+                    f"{row.cell} is a descriptive witness and carries a gated role"
+                )
+                assert bool(row.passed) and bool(row.property_passed), (
+                    f"{row.cell} is a diagnostic row and publishes a verdict"
+                )
+
         refuter = published.loc[published["property"].isin({"refuter_size", "refuter_power"})]
         if not refuter.empty:
             declared = study.runner()
@@ -1388,7 +1424,9 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
-        local = published.loc[published["property"] == "censored_pit_local"]
+        local = published.loc[
+            published["property"].isin({"censored_pit_local", "path_calibration"})
+        ]
         if not local.empty:
             declared = study.runner()
             for row in local.itertuples():
@@ -2856,6 +2894,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # their own Wilson limits (checked below against the study's declared gates); the
         # D-cell other runs, D5 to D7, L1 and "either" rows are readings.
         "censored_pit_local",
+        # X131 Part C: the path readings' size, power, mutation and M4 control rows answer to
+        # their own Wilson limits (checked below against the study's declared gates); the other
+        # clocks of the power cells, LC's unit sums, LF6's censoring clock and L1 are readings.
+        "path_calibration",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",
@@ -2966,6 +3008,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # The SE of a clustered fit made without its cluster column, which must leave the band
         # from below.
         "unclustered_se",
+        # ``structural-nested-mean-repeated``: an ``indep`` control (a collapsed split variance)
+        # answers to its own SE-ratio interval lying wholly below the calibration band; the
+        # ``draw0`` and ``nospread`` readings carry the diagnostic role and state no verdict.
+        # Checked row by row below.
+        "split_variance_witness",
         # X33's binding witness: the iterated-mean cell answers to two share floors, and the
         # hazard cell carries the diagnostic role and states no verdict.  ``isotonic-binding``
         # names its binding share the same, and its material-move share beside it; each answers
@@ -3477,7 +3524,7 @@ class TestNegativeControls:
     ) -> None:
         """The failure the primary study's one-sided coverage floor lets through.
 
-        A reported standard error uniformly 10% too small leaves true coverage at 0.922, which
+        A reported standard error cut to an SE ratio of at most 0.90 (at least 10%) leaves true coverage at 0.922, which
         clears a 0.90 floor at 1,600 replications about two times in three, and sits inside the
         0.80--1.20 sanity band that :class:`~tests.studies.evidence.registry.Margins` refuses to
         let anyone tighten -- the band is a screen behind the coverage gate by construction.
@@ -3513,7 +3560,12 @@ class TestNegativeControls:
         mutated = rows.copy()
         mask = (mutated["property"] == family) & mutated["cell"].isin(positive_cells)
         assert mask.any(), "the study declares no calibration cell to corrupt"
-        mutated.loc[mask, "std_error"] *= 0.90
+        # Cut each cell to an SE ratio of at most 0.90: by 10%, or more where the committed
+        # interval is over-wide (the X151-F5 leverage widening, SE ratios up to about 1.08),
+        # where a flat 10% cut would leave a conservative interval inside the band.
+        ratio = calibration["se_ratio"].droplevel(0)
+        factor = mutated.loc[mask, "cell"].map(lambda cell: min(0.90, 0.90 / float(ratio[cell])))
+        mutated.loc[mask, "std_error"] *= factor
         summary = study.properties().summarize_properties(mutated).set_index(["property", "cell"])
         changed = [(family, cell) for cell in positive_cells]
         assert not summary.loc[changed, "passed"].any()

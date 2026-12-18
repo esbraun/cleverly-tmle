@@ -1066,7 +1066,11 @@ def test_every_operation_is_classified() -> None:
 #: call changes a count and must be classified here (design review finding 26).
 _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
-    "survival/_pit.py": (1, "local_calibration's split regressor, a post-fit check never cached"),
+    "survival/_pit.py": (
+        2,
+        "local_calibration's split regressor and the per-step regressor of the path readings, "
+        "post-fit checks never cached",
+    ),
     "estimators/_working_basis.py": (1, "fit time"),
     "estimators/atmle.py": (1, "fit time"),
     "estimators/mediation.py": (
@@ -1079,6 +1083,10 @@ _DIRECT_FITS = {
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
     "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
+    "learners/pooled_hazard.py": (
+        1,
+        "inside PooledHazardLogistic's own fit: the multinomial model of a 3-or-more class target",
+    ),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/blip.py": (3, "fit time, each node's inner fit and the refit truncation curve"),

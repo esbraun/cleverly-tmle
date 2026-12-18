@@ -886,6 +886,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learner_assessment_reassignment_record import (
         STUDY as LEARNER_ASSESSMENT_REASSIGNMENT,
     )
+    from tests.studies.longitudinal_calibration import STUDY as LONGITUDINAL_CALIBRATION
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
     from tests.studies.mediation_incremental import STUDY as MEDIATION_INCREMENTAL
@@ -925,6 +926,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
+    from tests.studies.structural_nested_mean_repeated import (
+        STUDY as STRUCTURAL_NESTED_MEAN_REPEATED,
+    )
     from tests.studies.survival_calibration_continuous import (
         STUDY as SURVIVAL_CALIBRATION_CONTINUOUS,
     )
@@ -1147,6 +1151,7 @@ def registered() -> tuple[StudyRecord, ...]:
         REFUTER_SAMPLED,
         SURVIVAL_CALIBRATION_CONTINUOUS,
         SURVIVAL_CALIBRATION_LOCAL,
+        LONGITUDINAL_CALIBRATION,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
@@ -1159,4 +1164,5 @@ def registered() -> tuple[StudyRecord, ...]:
         TWO_PHASE_TMLE_SMALL,
         CASE_CONTROL_KNOWN_PREVALENCE,
         CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
+        STRUCTURAL_NESTED_MEAN_REPEATED,
     )

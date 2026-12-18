@@ -132,9 +132,12 @@ The lasso is the R-loss lasso on `cv.glmnet`'s standardized scale, with only the
 unpenalized. The penalty is the largest one attaining the smallest cross-validated R-loss risk over
 a 100-point grid (`learner_folds` inner folds); identical fold solutions are scored once, so exact
 ties keep the largest penalty. Each lasso is built from weighted moments of the dictionary, which
-is computed a block of rows at a time and never held whole, and the columns are centred on the
-span of the unpenalized columns before the moments are taken, which the exact partialling-out
-removes again.
+is computed a block of rows at a time and never held whole. Two passes over the selection rows,
+one inner fold's rows at a time, give each fold's moments, and every fold path and the final path
+combines the folds it uses. Each fold's columns are centred on the span of the unpenalized columns
+over that fold's rows before its moments are taken, and a combination adds each fold's exact shift
+to the span of the rows it covers (the between-fold spread). The moments are then as accurate as
+the dense columns', and the exact partialling-out leaves only rounding to remove.
 
 Each path follows the LARS-lasso homotopy (Efron, Hastie, Johnstone and Tibshirani 2004, Section
 3.1) on the Gram matrix, knot by knot, with one Cholesky factor updated as columns
@@ -187,9 +190,9 @@ not on the columns. The selection's memory therefore grows with $q^2$ and only l
 rows. Before any learner runs, the fit predicts the peak of each selection from the widths of the
 default or declared dictionary before the screens, $q_e$ for $\phi$ and $q_b$ for $\psi$: the
 larger of the screens ($8 \max(12 q_e^2, 5 q_b^2)$ bytes), the lasso's stages (its Gram and the
-homotopy's or the active-set search's buffers, at most $8 \cdot 5 q^2$ bytes with
-$q \le \min(q_b, n)$), three blocks
-and the selection rows' arrays. A prediction above `max_memory_bytes`, or above the free memory when
+homotopy's or the active-set search's buffers, at most $8 \cdot 5 q^2$ bytes, beside each inner
+fold's moments, one packed triangle of $4 q^2$ bytes a fold, with $q \le \min(q_b, n)$), three
+blocks and the selection rows' arrays. A prediction above `max_memory_bytes`, or above the free memory when
 it is unset, refuses the fit and names `cleverly.WorkingBasis(interactions=False)` with its widths
 and predicted memory. Once the working models are chosen, the fit checks the working units' arrays
 at the selected widths before building them.
@@ -197,7 +200,7 @@ at the selected widths before building them.
 The default `WorkingBasis` adds a product for every pair of covariates, so its width grows with the
 square of their number: with 100 continuous covariates the effect dictionary has 5,551 columns and
 the bias dictionary 11,102, and the prediction is about 4.7 GiB at $n = 4{,}000$ (its screen term
-does not depend on $n$), while the additive basis has 1,202 bias columns and needs about 100 MiB
+does not depend on $n$), while the additive basis has 1,202 bias columns and needs about 130 MiB
 (`test_the_default_and_additive_widths_on_100_covariates`). The prediction is an upper bound on
 the selection's own allocations, measured with `tracemalloc` at 0.71 to 0.83 of the prediction
 where the blocks dominate (narrow dictionaries on 40,000 to 400,000 rows) and at least two thirds
@@ -206,6 +209,41 @@ of it where the $q^2$ terms dominate and the screens keep most columns
 `test_the_selection_peak_is_within_its_prediction`). It reads the widths before the screens, so
 where they drop most columns it was up to 2.6 times the peak on the fixtures measured. The lasso paths run with one BLAS thread,
 because their active-set solves are small and extra threads only add hand-offs.
+
+`Runtime(n_jobs=...)` runs the nuisance fits in worker processes, and then either the selections
+of `form="cv"`, one whole selection (dictionary, screens and both lassos) per worker, or one
+selection at a time with the inner fold paths of each problem of at least 1,000 columns in workers.
+The second route is the pooled form's, and the CV form's when the memory holds one selection at a
+time; the fit picks the route with the fewer predicted rounds. A path worker receives its
+assembled fold problem and solves it on one thread. The fit takes as many workers, up to `n_jobs`,
+as keep 1.5 times their predicted peak within the budget of the memory check above, counting every
+worker's peak, the copies sent to it and its own process memory (320 MiB). The refusal is still
+the serial one's, and the route taken is `AdaptiveTMLEFit.parallel`.
+
+At an integer `threads_per_fit` the result is bitwise the serial one; with `threads_per_fit=None`
+a worker keeps joblib's thread cap while the parent does not, so a screen's pivots can differ on a
+near-tie, while the fold paths, always on one thread, cannot. A selection or fold path that fails
+raises the first error in their order, with the warnings recorded up to it, as the serial fit
+does (`tests/unit/test_atmle_parallel.py`). The nuisance fits' own memory is not part of the check.
+Inside a process that is itself a joblib worker, joblib may run the nested pool on threads, which
+costs time but changes no result.
+
+The fit's time grows with the rows through the moments, the screens' factors and the held-out
+losses, and with the dictionary widths through the lasso paths and the screens' pivoted QRs. One
+fit of 20 continuous covariates (default `WorkingBasis`, 211 effect and 422 bias columns before the
+screens), with least-squares and logistic nuisance learners, took these times on a 4-core cloud
+container (Intel Xeon at 2.1 GHz, `threads_per_fit=1`, 2026-12-17):
+
+| rows | form | `n_jobs=1` | `n_jobs=4` |
+| --- | --- | --- | --- |
+| 1,000 | `"cv"` | about 55 s | not measured |
+| 10,000 | `"cv"` | 518 s | 237 s |
+| 10,000 | `"pooled"` | 106 s | 80 s |
+| 100,000 | `"cv"` | 954 s | 460 s |
+
+At 100,000 rows, `n_jobs=1` with `threads_per_fit=4` took 810 s, since only the streamed parts
+use the extra threads. These times are the library's own work with fast learners; a flexible
+nuisance library adds its own fitting time on top.
 
 ## The estimator
 
@@ -398,7 +436,7 @@ lists the codes.
 | any method other than `atmle` on the pooled design | `different_estimand` | the other methods read the pooled rows as one population |
 | `CrossFitting(repeats > 1)` | `inference_gap` | no source combines adaptive working-model fits across splits |
 | `form="cv"` with fewer than three folds, or with cross-fitting off | `invalid_declaration` | the form selects and targets on other folds |
-| a setting the method does not read (bootstrap, simultaneous band, outcome fluctuation, `n_jobs`) | `invalid_declaration` | each is refused by name with its reason |
+| a setting the method does not read (bootstrap, simultaneous band, outcome fluctuation) | `invalid_declaration` | each is refused by name with its reason |
 | a classifier `outcome_learner` (or a `SuperLearner` of classifiers) on an outcome that is not binary | `invalid_declaration` | the outcome regressions are conditional means, and a classifier's `predict()` returns a class label |
 | `weights=`, `cluster=`, `strata=`, `intermediate=`, `treatment_missingness=` on `TrialWithExternalData` | `implementation_gap`, F40 | no weighted, clustered, stratum, held-intermediate or missing-treatment form is derived |
 | `treatment_probabilities=` on `TrialWithExternalData` | `implementation_gap`, F40 | the fit estimates the pooled $g$ and $\Pi$, which a known trial probability does not fix, and no estimator attains the smaller influence function of the model that knows it |

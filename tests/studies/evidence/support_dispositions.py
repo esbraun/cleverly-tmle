@@ -1479,6 +1479,18 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "",
     ),
+    # The X151 post-release rerun (2026-12-18): Eric accepted this gated cell as a named
+    # exception owned by X151-F5.
+    (
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ate__corrected",
+        "C11.binary",
+        ("wald",),
+        LIMIT,
+        "X151-F5: the ATE interval on the U-shaped law with the cubic basis is conservative after the sparse-arm leverage correction: coverage 0.9612, SE ratio 1.068 (99% interval 1.054 to 1.082), past the 1.07 bound",
+        "",
+    ),
 )
 
 #: The committed decisions, one per positive red row.

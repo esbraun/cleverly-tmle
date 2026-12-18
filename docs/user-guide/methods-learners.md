@@ -291,7 +291,8 @@ default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as t
 [Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
 says when it helps, what the study found and what the search costs: it runs on one core, and its
 work grows with the square of the covariate count and linearly in the time points, to days per
-time point at 100,000 rows and 100 covariates. `planned_fits` counts that work before the fit.
+time point at 100,000 rows and 100 covariates. `planned_fits` counts and prices that work before
+the fit, and a fit whose search would take more than an hour warns before it starts.
 
 ### Sequentially doubly robust estimator
 
@@ -457,7 +458,14 @@ yourself, or pass a `SuperLearner`, whose folds take the codes
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
-model. `cleverly` validates learner task compatibility and sample-weight support. A
+model.
+
+That model's treatment learner is fitted on one row per person and bin, so at many rows and many
+columns that table can need more memory than the machine has. `PooledHazardLogistic` fits the same
+logistic model as `LogisticRegression` on that table without building it, and its memory grows
+with the data alone. It is opt-in; pass it as `treatment_learner=`. Inside a `SuperLearner` or a
+pipeline it receives the table and saves nothing
+([the table-free hazard learner](../technical-reference/nuisance-learners.md#the-table-free-hazard-learner)). `cleverly` validates learner task compatibility and sample-weight support. A
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
 
@@ -692,7 +700,9 @@ external data fit also tests one over each predicted chance the estimator divide
 of that chance, in the same family as the slopes
 ([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)). On the
 continuous-time fits that includes the running product over the censoring steps. These tests are
-checked on small exact examples; their study is pending.
+checked on small exact examples; their study is pending. The calibration check does not read the
+event, censoring or visit hazards of a continuous-time or longitudinal fit: `censored_pit(result)`
+and `local_calibration(result)` in `cleverly.survival.diagnostics` read those.
 
 A simulation study measured these checks at three settings only
 ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).

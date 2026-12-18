@@ -216,6 +216,7 @@ CURRENT: dict[str, str] = {
     "survival-calibration-continuous": "run under the shipped intervals (X131 Part A second rerun at "
     "8e4cda89)",
     "survival-calibration-local": "run under the shipped intervals (X131 Part B rerun at ef741538)",
+    "longitudinal-calibration": "run under the shipped intervals (X131 Part C rerun at 041cd884)",
     "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
     "primary run at d8ec2236)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
@@ -253,6 +254,10 @@ CURRENT: dict[str, str] = {
     "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
     "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",
     "deep-ltmle-stack": "run under the shipped intervals (X94 part D declared run at 336ce617)",
+    # X165-F10b: every row reads the median fit's reported interval (``estimate.ci``), the
+    # split-adjusted variance on the fit's t reference, not the identity normal interval.
+    "structural-nested-mean-repeated": "run under the shipped intervals (X165-F10b declared "
+    "run at caaa4a2f)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row

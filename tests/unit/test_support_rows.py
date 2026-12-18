@@ -893,7 +893,9 @@ class TestTheoryAndOptions:
     def test_every_longitudinal_row_keys_the_x76_options_at_the_defaults(self) -> None:
         for row in LONGITUDINAL_ROWS:
             if row.key.engine == ("snmm",):
-                continue  # A structural key holds no fitting option (structural_key).
+                # A structural key holds none of these options; a repeated one holds the
+                # options of its splits instead (structural_key).
+                continue
             if row.key.engine == ("blip_tmle",):
                 # A blip key holds ``markov_order`` alone of these options (blip_key):
                 # BlipProjection exposes no trim, stopping, step bound or iterate.

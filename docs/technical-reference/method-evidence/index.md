@@ -86,6 +86,7 @@ repeated-cross-fitting
 stacked-arm-indexed-missing-outcome-cvtmle
 stacked-missing-outcome-natural-course-cvtmle
 stacked-point-treatment-cv-tmle
+structural-nested-mean-repeated
 ```
 
 ```{toctree}
@@ -339,6 +340,7 @@ learner-assessment-families
 learner-assessment-longitudinal
 learner-assessment-point
 learner-assessment-reassignment
+longitudinal-calibration
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error

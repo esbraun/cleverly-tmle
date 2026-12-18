@@ -15,6 +15,7 @@ thread limits. Learners follow the relevant scikit-learn fit and predict contrac
    cleverly.learners.ParametricOutcome
    cleverly.learners.ParametricMechanism
    cleverly.learners.ParametricFitDiagnostics
+   cleverly.learners.PooledHazardLogistic
    cleverly.learners.CrossFitPlan
    cleverly.learners.Folds
    cleverly.learners.FoldOrigin

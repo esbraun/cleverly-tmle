@@ -132,6 +132,8 @@ def test_mutation_skipping_the_merge_of_the_blocks_fails() -> None:
         tuple(np.eye(c) for _ in projected.bounds),
         projected.singular,
         projected.vt,
+        projected.ones,
+        projected.residual,
     )
     q = reference_orthonormal(design)
     want = np.sum((q.T @ values) ** 2, axis=0)

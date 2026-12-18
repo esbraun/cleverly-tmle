@@ -593,6 +593,8 @@ NOT_DECLARATIONS = frozenset(
         "classes_",
         "diagnostics_",
         "fitted_learners_",
+        # A fitted flag the share sets itself in ``fit_hazards`` (a table-free hazard fit).
+        "hazards_fitted_",
         "one_vs_rest_",
         "get_params",
         "set_params",
@@ -909,7 +911,9 @@ def test_t4_mutation_without_padding_the_atom_fit_raises(monkeypatch: pytest.Mon
     atom_units = np.arange(3)
     seed = _seed_dropping(atom_units, 0.2)
 
-    def unpadded(self: Any, y: Any, units: Any) -> tuple[np.ndarray, tuple[int, ...]]:
+    def unpadded(
+        self: Any, y: Any, units: Any, carriers: Any = None
+    ) -> tuple[np.ndarray, tuple[int, ...]]:
         codes = np.asarray(units)
         keys = _keys(int(self.seed), int(codes.max()) + 1)
         return np.flatnonzero(keys[codes] < float(self.share)), ()

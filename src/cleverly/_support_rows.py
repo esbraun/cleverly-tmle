@@ -2890,6 +2890,12 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 #: (``tests/studies/evidence/support_dispositions.py`` holds the decision of each cell). The
 #: row note prints each sentence after the limits of the row itself.
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
+    # X151-F5 (2026-12-18, a named exception): the post-release C-TMLE rerun.
+    "C11.binary": (
+        "X151-F5: the ATE interval on the U-shaped law with the cubic basis is conservative "
+        "after the sparse-arm leverage correction: coverage 0.9612, SE ratio 1.068 (99% "
+        "interval 1.054 to 1.082), past the 1.07 bound",
+    ),
     # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
     "T-case-control.design-ii": (
         "X151-F5: design II's interval is conservative after the sparse-arm leverage "
@@ -6733,6 +6739,51 @@ def _structural_cells(*setups: str) -> list[str]:
     return cells
 
 
+#: The study of the repeated two-fold structural fits (X165-F10b).
+_STRUCTURAL_REPEATED: Final[str] = "structural-nested-mean-repeated"
+#: The setups of ``structural-nested-mean-repeated`` whose labels carry a size ladder.
+_STRUCTURAL_REPEATED_LADDERS: Final[frozenset[str]] = frozenset({"s2", "h", "l"})
+#: The suffix of a label of the repeated study's five-fold single-split arm.
+_FIVE_FOLD: Final[str] = "_k5"
+
+
+def _structural_repeated_cells(*setups: str) -> list[str]:
+    """The gated cells of ``structural-nested-mean-repeated`` that license repeated fits.
+
+    Each label's 2 x 11 calibration cell and its ``indep`` witness (a collapsed split variance,
+    which must read below the band), and, for a setup with a ladder, every rung and the two
+    rate rows of each label. The derived controls and the descriptive ``draw0`` and ``nospread``
+    readings license nothing.
+    """
+    cells: list[str] = []
+    for setup in setups:
+        for label in _STRUCTURAL_LABELS[setup]:
+            name = f"{setup}_{label}"
+            cells += [
+                f"interval_calibration/{name}__correctly_specified",
+                f"split_variance_witness/{name}__indep",
+            ]
+            if setup in _STRUCTURAL_REPEATED_LADDERS:
+                cells += [f"root_n_and_efficiency/{name}__n_{n}" for n in (500, 2000, 8000)]
+                cells += [f"root_n_rate/{name}__{leg}" for leg in ("empirical_sd", "reported_se")]
+    return cells
+
+
+def _structural_five_fold_cells(*setups: str) -> list[str]:
+    """The five-fold single-split cells of the repeated study, cited by the single-split rows.
+
+    The shipped rows cover one split of five folds or more; their own study fits ten. The
+    repeated study's five-fold arm refits every calibration label on the same draws at five
+    folds (decision E5 of X165-F10b), so the floor rests on a cited cell.
+    """
+    return [
+        f"{_STRUCTURAL_REPEATED}:interval_calibration/{setup}_{label}{_FIVE_FOLD}"
+        "__correctly_specified"
+        for setup in setups
+        for label in _STRUCTURAL_LABELS[setup]
+    ]
+
+
 def _structural_rows() -> list[SupportRow]:
     """The rows of the structural nested mean model (``G42``): one per key the study fits.
 
@@ -6749,16 +6800,55 @@ def _structural_rows() -> list[SupportRow]:
     which the limits state.
     """
     study = ("structural-nested-mean",)
-    limits = (
+    with_five_fold = ("structural-nested-mean", _STRUCTURAL_REPEATED)
+    model = (
         "The intervals are valid under the linear structural nested mean model with the "
         "declared blip features. The study laws satisfy that model.",
+    )
+    limits = (
+        *model,
         "Measured with GLM outcome and treatment learners on laws where they are correct, and "
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
         "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
         "does not vanish at n = 512,000 in an earlier draft of the study.",
         "The EconML DynamicDML comparator runs are pending.",
+    )
+    single = (
         "Single-split fits use five or more folds; two-fold single-split intervals "
         "under-cover (measured).",
+    )
+    five_fold = (
+        "Every estimate was measured with one split of ten folds and of five folds at "
+        "n = 2,000, on the same draws (structural-nested-mean-repeated).",
+    )
+
+    def repeated(ladder: str) -> tuple[str, ...]:
+        """The limits of a repeated row whose size ladder covers the laws ``ladder`` names."""
+        return (
+            *model,
+            "Measured at two folds with 11 splits on i.i.d. unweighted data with GLM nuisances "
+            "on laws where they are correct (structural-nested-mean-repeated): every estimate "
+            f"at n = 2,000, and every estimate of {ladder} at 500, 2,000 and 8,000. Other n, "
+            "n above 8,000 included, and odd split counts above 11 are a stated transfer by "
+            "theory.",
+            *repeated_shared,
+        )
+
+    repeated_shared = (
+        "An even number of splits, splits supplied as frozen folds, and repeated fits of three "
+        "folds or more were not measured and read experimental.",
+        "On these laws a single two-fold split also calibrates: the study's cells cannot tell "
+        "11 splits from one two-fold split. The need for 11 splits rests on the few-fold "
+        "decision study (snmm_few_folds), where one two-fold split under-covered on thin cells "
+        "and two folds with 11 splits did not, and on theory. That study is a decision study, "
+        "so no row cites it.",
+        "The interval needs nuisance fits that meet the rate condition, which the analyst "
+        "checks. Each nuisance is trained on half the sample, so the condition is harder to "
+        "meet than at ten folds. Two folds with 11 splits were measured with an adaptive "
+        "learner only on the few-fold study's thin cells.",
+        "No comparator: EconML DynamicDML takes a fold list but no repeat option.",
+        "Fits below 500 units are not covered: the two-fold defect is larger there (few-fold "
+        "study scope).",
     )
 
     def row(
@@ -6771,7 +6861,18 @@ def _structural_rows() -> list[SupportRow]:
         regimens: bool = True,
         covariate_features: bool = False,
         extra: tuple[str, ...] = (),
+        evidence: tuple[str, ...] = study,
+        is_repeated: bool = False,
+        ladder: str = "laws S2 and H",
     ) -> SupportRow:
+        options: tuple[tuple[str, Any], ...] = (("covariate_features", covariate_features),)
+        if is_repeated:
+            options += (
+                ("split_source", "drawn"),
+                ("outer_folds", 2),
+                ("repeats", 11),
+                ("units", 500),
+            )
         key = SupportKey(
             kind="longitudinal",
             engine=("snmm",),
@@ -6782,30 +6883,64 @@ def _structural_rows() -> list[SupportRow]:
             missing=("complete",),
             treatment=treatment,
             weighting=weighting,
-            splitting=("cross_fitted",),
+            splitting=("cross_fitted", "repeated") if is_repeated else ("cross_fitted",),
             dependence=dependence,
             qualifiers=frozenset(),
-            options=(("covariate_features", covariate_features),),
+            options=options,
         )
-        return SupportRow(row_id, key, _LONG_WALD, study, tuple(cells), None, (*limits, *extra))
+        return SupportRow(
+            row_id,
+            key,
+            _LONG_WALD,
+            evidence,
+            tuple(cells),
+            None,
+            (*(repeated(ladder) if is_repeated else (*limits, *single)), *extra),
+        )
 
+    covariate_feature = (
+        "A feature that reads a time-varying covariate reports the blips and the "
+        "reference mean only. A static level or contrast is refused.",
+    )
     return [
-        row("G42.two_nodes", _structural_cells("s2", "h", "p", "m")),
+        row(
+            "G42.two_nodes",
+            [
+                *_structural_cells("s2", "h", "p", "m"),
+                *_structural_five_fold_cells("s2", "h", "p", "m"),
+            ],
+            extra=five_fold,
+            evidence=with_five_fold,
+        ),
         row("G42.three_nodes", _structural_cells("s3"), treatment=("2", "2", "2")),
         row("G42.categorical", _structural_cells("k"), treatment=("3", "3")),
         row("G42.dose", _structural_cells("c"), treatment=("continuous", "continuous")),
         row(
             "G42.covariate_feature",
-            _structural_cells("l"),
+            [*_structural_cells("l"), *_structural_five_fold_cells("l")],
             regimens=False,
             covariate_features=True,
-            extra=(
-                "A feature that reads a time-varying covariate reports the blips and the "
-                "reference mean only. A static level or contrast is refused.",
-            ),
+            extra=(*covariate_feature, *five_fold),
+            evidence=with_five_fold,
         ),
         row("G42.weighted", _structural_cells("s2w"), weighting="fixed"),
         row("G42.clustered", _structural_cells("s2c"), dependence="clustered"),
+        row(
+            "G42.repeated",
+            _structural_repeated_cells("s2", "h", "p", "m"),
+            evidence=(_STRUCTURAL_REPEATED,),
+            is_repeated=True,
+        ),
+        row(
+            "G42.repeated_covariate_feature",
+            _structural_repeated_cells("l"),
+            regimens=False,
+            covariate_features=True,
+            extra=covariate_feature,
+            evidence=(_STRUCTURAL_REPEATED,),
+            is_repeated=True,
+            ladder="law L",
+        ),
     ]
 
 
@@ -8900,6 +9035,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "survival fit's survival and censoring curves. A verdict on a nuisance curve is no "
         "estimate, and VERDICT_EVIDENCE, not a support row, records what the study licenses."
     ),
+    "longitudinal-calibration": (
+        "It measures the size and power of the path calibration readings of a longitudinal or "
+        "continuous-time longitudinal fit's event, censoring and visit hazards. A verdict on a "
+        "nuisance hazard is no estimate, and VERDICT_EVIDENCE, not a support row, records what "
+        "the study licenses."
+    ),
     "refuter-sampled": (
         "It measures the size and power of refutation verdict rules on a sample of the units. A "
         "verdict is no estimate, and a sampled call reads the existing VERDICT_EVIDENCE rows at "
@@ -9032,6 +9173,9 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: study covers the target at every value. A row names a learner class only where it sets
 #: ``learners``. ``g_bounds`` is not here: a fixed bound narrower than the one a row's studies
 #: ran, and than ``"auto"``, makes the fit experimental through the truncation condition.
+#: ``n_folds`` stays out of every key, but a repeated structural key holds the realized fold
+#: count of its splits as ``outer_folds`` (``structural_key``, X165-F10b): the few-fold defect
+#: of a structural fit was measured, so its repeated rows cover the fold count they measured.
 OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "outcome_learner": "src/cleverly/estimators/tmle.py",
     "treatment_learner": "src/cleverly/estimators/tmle.py",

@@ -4,7 +4,8 @@
 :func:`resolve_ratio`, before any check reads the value.  The classifier route
 (Díaz, Williams, Hoffman and Schenck 2023, Section 5.4) serves a policy on a continuous or
 vector dose.  The binned density serves every other fit, and these even with such a dose:
-a fit that sets ``density_bins``, a treatment learner that declares ``bin_design``, and an
+a fit that sets ``density_bins``, a treatment learner that declares ``bin_design`` or is a
+table-free hazard learner (:class:`~cleverly.learners.PooledHazardLogistic`), and an
 estimator or composition that refuses the classifier.  An explicit ``"density"`` or
 ``"classifier"`` keeps its meaning and its refusals.  The resolved route and the rule that
 chose it are recorded on the result.
@@ -38,6 +39,7 @@ REQUESTED = "requested"
 POLICY_DOSE = "default: a policy on a continuous or vector dose"
 DENSITY_BINS = "default: density_bins is set"
 BIN_DESIGN = "default: the treatment learner declares bin_design"
+TABLE_FREE = "default: the treatment learner is a table-free hazard learner"
 NO_DOSE = "default: no policy ratio on a continuous or vector dose"
 
 
@@ -90,6 +92,13 @@ def _declares_bin_design(learner: Any) -> bool:
     return getattr(learner, "bin_design", None) is not None
 
 
+def _table_free(learner: Any) -> bool:
+    """Whether the learner is a table-free hazard learner, which only the density reads."""
+    from .learners.pooled_hazard import is_table_free
+
+    return is_table_free(learner)
+
+
 def refuse_classifier_settings(ratio: Any, density_bins: Any, learner: Any) -> None:
     """Refuse ``ratio="classifier"`` beside a setting only the density route reads.
 
@@ -105,13 +114,15 @@ def refuse_classifier_settings(ratio: Any, density_bins: Any, learner: Any) -> N
     Raises
     ------
     MethodConfigurationError
-        If ``ratio="classifier"`` is combined with ``density_bins`` or a learner that
-        declares ``bin_design``.
+        If ``ratio="classifier"`` is combined with ``density_bins``, a learner that
+        declares ``bin_design``, or a table-free hazard learner.
     """
     if ratio != "classifier":
         return
     if density_bins is not None:
         setting = f"density_bins={density_bins!r}"
+    elif _table_free(learner):
+        setting = "a table-free hazard learner, PooledHazardLogistic,"
     elif _declares_bin_design(learner):
         setting = f"a treatment learner that declares bin_design={learner.bin_design!r}"
     else:
@@ -165,6 +176,8 @@ def resolve_ratio(
         return RatioRoute("density", NO_DOSE)
     if density_bins is not None:
         return RatioRoute("density", DENSITY_BINS)
+    if _table_free(learner):
+        return RatioRoute("density", TABLE_FREE)
     if _declares_bin_design(learner):
         return RatioRoute("density", BIN_DESIGN)
     return RatioRoute("classifier", POLICY_DOSE)

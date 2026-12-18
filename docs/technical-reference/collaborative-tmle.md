@@ -16,7 +16,7 @@ mechanism against the *target parameter* instead.
 | a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting. The greedy search fits $p'(p'+1)/2 \times (V + S(V_{\text{inner}} + 1))$ top-level treatment models over $p'$ encoded mechanism columns, $V$ outer folds and $S$ selection folds: about 1.6 million at 100,000 rows and 100 covariates ([the search's cost](#the-searchs-cost)) |
 | near-positivity failure driven by strong treatment predictors | a less adaptive mechanism when the data says a less adaptive one estimates better | selection is data-dependent, and post-selection coverage has not been established |
 | the outcome regression is already good | the *empty* propensity model is a legitimate choice, and the selector will make it | that is not evidence the search discriminates. See the validation section |
-| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: days per horizon at 100,000 rows and 100 covariates ([time-to-event outcomes](#time-to-event-outcomes)) |
+| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: about 25 days per horizon at 100,000 rows and 100 covariates, priced and warned before the search ([time-to-event outcomes](#time-to-event-outcomes)) |
 
 Reach for a different entry when your worry is the *inference* rather than the *selection*
 ([DR-TMLE](dr-tmle/index.md)), or when the adjustment set is small and you would include all of it
@@ -619,11 +619,38 @@ node makes no fit.
 
 `planned_fits` prints the three counts in its "Search work outside the learners" table, from the
 same preflight the fit runs, and `PlannedFits.search_work` holds them; the learner count stays
-exact, since the search fits no learner. At $n = 100{,}000$, $w = 100$ and 20 nodes that is
-4,872,480 pairs, at least about 7.9 days per horizon on one core counted on pairs and 9.6 counted
-on solves; at $n = 10{,}000$, at least 18.8 to 22.8 hours per horizon. These project a time per
-solve measured at $w \le 20$, which grew linearly in $n$, so they are floors. Naming fewer
-`horizons` cuts the cost linearly.
+exact, since the search fits no learner.
+
+`planned_fits` also prices the search as serial work (`PlannedFits.serial_work`, Serial CPU in the
+summary). Each kind of call has its own single-core power law, fitted to timings of each call in
+isolation: a targeting solve and its score, $c\,(nT)^a$, which works on whole $(n, T)$ arrays
+whatever the horizon; a candidate build from the cached fits, $c\,(nTL)^a(1 + \beta k_2)$, with
+$L$ treatment levels and $k_2$ censoring terms; and a Newton fit, $c\,\text{rows}^a k^b$, with
+$k$ columns. The point price takes the exact pairs, and for the Newton fits the geometric middle
+of full sharing (the paths of a branch share every model they can) and least sharing (they share
+only the single terms), since how far the paths share is known only as they run. The range runs
+from the fewest solves and fits at each term's low calibration spread to the most at its high
+one.
+
+The calibration covers $n$ from 2,000 to 32,000 by $w$ from 7 to 50 at 20 nodes, $w = 100$ at
+$n = 2{,}000$, and 10 and 40 nodes, on one BLAS thread. A held-out cell ($n = 8{,}000$,
+$w = 50$) ran 0.86 to 1.31 times its price, term by term, and a check at $n = 100{,}000$,
+$w = 100$ ran 0.79 to 1.17 times. A price past $nT = 640{,}000$, past $w = 100$, or past
+$w = 50$ above $nT = 40{,}000$ is marked extrapolated. Two caveats: Newton fits on more BLAS
+threads run faster than priced, and the build's cost per cell rose sharply from $n = 8{,}000$ to
+32,000, a cache effect its exponent carries on, so a price far past $n = 100{,}000$ is likely high.
+
+On the audit's discrete-survival law with 20 nodes and the study's 10 outer folds, at
+$n = 100{,}000$ and $w = 100$ with every node a horizon, the price is about 12,000 core-hours
+(4,500 to 63,000), about 25 days per horizon. One horizon alone is about 950 core-hours (420 to
+3,200): more per horizon, because the horizons share the model fits. At $n = 10{,}000$ the 20
+horizons are about 630 core-hours (270 to 3,200).
+
+Because the search runs in turn, its price is wall time whatever `n_jobs` is. When the price
+and the learners' priced fits pass an hour at best, the fit raises a `CostWarning` before the
+search, whatever learners it was given. The warning names the cheaper routes: fewer `horizons`
+(each adds about one horizon's searches), `LTMLE` on the same `TimeToEvent` design,
+`SurvivalDRTMLE`, or, as analysis choices, fewer covariates or selection folds.
 
 **Memory.** Before it fits any model, the fit predicts the peak of its search and stops with an
 error when that is more than `max_memory_bytes=` or, without it, the memory the machine has free.
@@ -891,8 +918,8 @@ result cited in the audit fixes its data-adaptive complexity bound rather than r
 | [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md) | `strategy="derivative"` on three binary scenarios, at a declared penalty pair, at the package's own penalty cross-validation, and with a constant outcome regression. All three paired rows against R `ctmle` `ctmletype = 3` are equivalent. Five of six truth tests and all 21 property cells pass; the `cleverly` declared-pair row's coverage is red on one draw set |
 | [outcome-adaptive point-treatment C-TMLE](method-evidence/outcome-adaptive-point-treatment-c-tmle.md) | the shared design, comparator-backed against the archived `ctmle3`, including a pinned-versus-estimated design pair that measures the finite-sample cost of estimating the design |
 | [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md) | the per-arm design, comparator-backed against R `drtmle` 1.1.2 with `adapt_g = TRUE`, by a binary recode per arm, on two laws with an arm-specific outcome index and an instrument. Its declared revert cells are red, so every per-arm fit with a scikit-learn learner withholds its interval. [The applied revert](#the-applied-revert) gives the cells |
-| [outcome-adaptive per-arm C-TMLE (parametric)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md) | the stacked interval of the in-sample per-arm fit with `ParametricOutcome` and `ParametricMechanism`. Python property evidence, no comparator. Calibration on six laws, two negative controls that read red, the sharp null and power **Rerun pending** for in-sample parametric C-TMLE. |
-| [outcome-adaptive per-arm C-TMLE (parametric crossfit)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md) | the stacked interval of the cross-fitted per-arm fit at five folds, at one draw and at the median of three draws. Python property evidence, no comparator. Calibration from $n = 500$ to $n = 8000$, two negative controls that read red, and the sharp null **Rerun pending** for cross-fitted parametric C-TMLE. |
+| [outcome-adaptive per-arm C-TMLE (parametric)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md) | the stacked interval of the in-sample per-arm fit with `ParametricOutcome` and `ParametricMechanism`. Python property evidence, no comparator. Calibration on six laws, two negative controls that read red, the sharp null and power |
+| [outcome-adaptive per-arm C-TMLE (parametric crossfit)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md) | the stacked interval of the cross-fitted per-arm fit at five folds, at one draw and at the median of three draws. Python property evidence, no comparator. Calibration from $n = 500$ to $n = 8000$, two negative controls that read red, and the sharp null |
 | `tests/diagnostics/x17_generated_design/` | the generated-design term $c^\top \mathrm{IF}_\beta$ restores the standard-error ratio on the binary law |
 | `tests/unit/test_outcome_adaptive_per_arm.py` | an exact law on which the two designs differ, the curve of Theorem 1 row by row, in-sample and cross-fitted longhands to `1e-8`, the joint covariance, and fixed weights against duplicated rows. Its class `TestEachMutationFailsItsCheck` applies 13 mutations by `monkeypatch`, and each one fails its check |
 | `tests/unit/test_shared_oat_replay.py` | the shared design refits replication 0 of each registered `ctmle3` study to its committed rows |
@@ -1157,7 +1184,7 @@ The registered study `ctmle-oat-per-arm-parametric-extensions` measures these ca
 the declared run, and every gated cell passes. The exact SD of each curve comes from the quadrature
 module `tests/studies/oat_multi_arm_quadrature.py`. The tests `tests/unit/test_oat_multi_arm_stack.py`,
 `tests/unit/test_oat_population_weighted.py` and `tests/unit/test_oat_per_arm_k_arm_support.py` give
-each extension a witness on a law where it is nonzero. **Rerun pending** for parametric C-TMLE extensions.
+each extension a witness on a law where it is nonzero.
 
 **The simultaneous band.** An admitted single-split fit with the default `simultaneous=None` builds the max-t
 multiplier band over the stacked curves of its estimates.
