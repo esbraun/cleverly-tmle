@@ -51,14 +51,13 @@ statement of :math:`\Psi(P_w)`.
 from __future__ import annotations
 
 import math
-import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import numpy as np
-from scipy.linalg import LinAlgWarning, lu_factor, lu_solve
+from scipy.linalg.lapack import dgetrf, dgetrs
 from scipy.special import expit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -5278,13 +5277,13 @@ def effect_modification_coefficients(
     # The influence curves are built a block of rows at a time against one factorization of
     # the Jacobian, so the fit holds the (n, p) result and one block, not the plug-in, the
     # contribution and the solver's copies of each at once (X159-F5).
-    with warnings.catch_warnings():
-        # A singular Jacobian raises below, as np.linalg.solve did, without scipy's warning.
-        warnings.simplefilter("ignore", LinAlgWarning)
-        lu = lu_factor(fit.jacobian, check_finite=False)
-    if not np.all(np.diag(lu[0])):
-        # np.linalg.solve's refusal, kept: an exactly singular Jacobian has no curve.
+    # LAPACK's getrf, as lu_factor calls it, without lu_factor's process-wide warning on a
+    # singular matrix: an exactly singular Jacobian raises as np.linalg.solve did.
+    lu, pivots, info = dgetrf(np.asarray(fit.jacobian, dtype=float))
+    if info > 0:
         raise np.linalg.LinAlgError("Singular matrix")
+    if info < 0:  # pragma: no cover - a malformed argument, which numpy's arrays never are
+        raise ValueError(f"illegal value in argument {-info} of getrf")
     influence = np.empty((phi.shape[0], phi.shape[1]), order="F")
     for start in range(0, phi.shape[0], _INFLUENCE_BLOCK):
         rows = slice(start, start + _INFLUENCE_BLOCK)
@@ -5296,7 +5295,8 @@ def effect_modification_coefficients(
                 correction_pair[0][rows] - correction_pair[1][rows]
             )
             contribution -= w[rows, None] * correction
-        block = lu_solve(lu, contribution.T).T
+        solved, _ = dgetrs(lu, pivots, contribution.T)
+        block = solved.T
         influence[rows] = block if difference else -block
     return {
         float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]))
