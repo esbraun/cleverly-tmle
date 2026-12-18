@@ -6,7 +6,7 @@
     "subject": {
       "implementation": "cleverly",
       "cleverly_version": "0.2.11",
-      "cleverly_commit": "e6c2d14adaa7bc917ca176e1b335932caa0591e3",
+      "cleverly_commit": "feda7c52463955b6f09ab8ff0f7468658c03ed38",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
       "numpy": "2.5.4",
@@ -95,6 +95,7 @@
     "drtmle_max_replacements": 50,
     "record_kind": "moments",
     "primary": "point_estimands_unequal_share_j10: tmle_stacked_estimated, att, 10 clusters",
+    "property_run_commit": "9029c60edcc18b29f7da62a8c22462064330eaaa",
     "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
@@ -123,7 +124,7 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/few_cluster_point_estimands.py": "b2620ee7a41149108b0690fc255e19241486e1e3345b3c9b304bd62dbb79080b",
+    "tests/studies/few_cluster_point_estimands.py": "76ee6a06b616fdfce87cac625cd5dcebd421d48bc5d71aff35f2da9635e29cb3",
     "tests/studies/few_cluster_point_estimands_properties.py": "3c0a14530f13bb4783748aeff995bf09f387162bb76fc5b8b2d02f5ecb4f48bd",
     "tests/studies/few_cluster_point_estimands_pilot.py": "a72012b0aa9325001e91316fd3373c3b72ba67a7cd278c7209213a89ccbe4004",
     "tests/studies/few_cluster_point_laws.py": "2e08aad70cf9ff24d82a1ebff5e03840e35b06f6e1347a386aca3736c4c9dcd3",
