@@ -280,7 +280,8 @@ Long panels, many regimens and parallel workers also need memory. Before it fits
 `LTMLE`, `SDR`, `IPSI`, the drift-corrected survival fit `SurvivalDRTMLE` or the collaborative
 survival fit `SurvivalCTMLE` estimates how much
 memory the whole fit will need and stops with an error
-if that is more than the memory the machine has free. Pass `max_memory_bytes=` to the estimator,
+if that is more than the memory the machine has free. `BlipProjection` and
+`StructuralNestedMean` check the same way. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
 

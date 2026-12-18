@@ -4,6 +4,10 @@ Before any learner, :meth:`~cleverly.longitudinal.estimator._SequentialEstimator
 predicts the peak memory of the whole call from counts known once the plans, the horizons and
 the draws are resolved (:class:`FitCounts`), and raises :class:`LongitudinalMemoryError` when
 the prediction exceeds ``max_memory_bytes``, or the memory available when that is ``None``.
+``BlipProjection`` and ``StructuralNestedMean`` keep families of their own
+(:mod:`~cleverly.longitudinal._blip_memory`, :mod:`~cleverly.longitudinal._structural_memory`);
+the blip guard reads each declared node's :class:`FitCounts` from the inner ``LTMLE``'s preflight
+and turns the inner guard off.
 
 One draw is predicted as ``c0 + 8 n * sum_k c_k x_k`` over the count terms of :data:`TERMS`,
 with one constant set per family (:data:`CONSTANTS`), fitted to ``tracemalloc`` peaks over a
