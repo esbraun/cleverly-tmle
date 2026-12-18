@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import importlib
 import json
 import re
 from collections import defaultdict
@@ -132,12 +133,17 @@ class SharedRoot:
     reseed : Mapping
         Owner -> the pin of the committed run it drew from this root.  The owner takes a fresh
         seed at its next run.
+    property_draws : str or None
+        A properties module, by dotted name, that draws a paired study's property samples rather
+        than its primary samples.  Its ``draw(fit_set, replicate)`` must return the paired
+        properties module's draw of the fit set its ``PAIRED_FIT_SETS`` names.
     """
 
     holders: frozenset[Holder]
     reason: str
     paired: frozenset[str] = frozenset()
     reseed: Mapping[str, RunPin | FilePin] = field(default_factory=dict)
+    property_draws: str | None = None
 
     @property
     def owners(self) -> frozenset[str]:
@@ -463,6 +469,17 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         "purpose",
         paired=frozenset({"canonical-stratified-drtmle", "stratified-drtmle-foldwise"}),
     ),
+    2026144401: SharedRoot(
+        _holders(
+            _study("structural-nested-mean", *RESAMPLING),
+            _study("structural-nested-mean-repeated", "PAIRED_SAMPLE_SEED"),
+        ),
+        "the repeated-split study refits structural-nested-mean's property samples on purpose, "
+        "so its paired differences cancel the sampling noise the two studies share; "
+        "PAIRED_SAMPLE_SEED only checks that the base root has not moved",
+        paired=frozenset({"structural-nested-mean", "structural-nested-mean-repeated"}),
+        property_draws=f"{PILOT}structural_nested_mean_repeated_properties",
+    ),
     2026111201: SharedRoot(
         _holders(_study("drtmle-foldwise-n1500", *SEED), _study("small-sample-wald", *SEED)),
         "legacy: small-sample-wald (2026-11-12 23:55 UTC) declared drtmle-foldwise-n1500's seed "
@@ -721,7 +738,20 @@ def test_a_rerun_draws_from_a_fresh_root(value: int, owner: str) -> None:
     "value", [value for value, entry in SHARED_ROOTS.items() if entry.paired], ids=str
 )
 def test_paired_studies_share_their_samples(value: int) -> None:
-    studies = [record for record in registered() if record.slug in SHARED_ROOTS[value].paired]
+    entry = SHARED_ROOTS[value]
+    studies = [record for record in registered() if record.slug in entry.paired]
+    if entry.property_draws is not None:
+        pairing = importlib.import_module(entry.property_draws)
+        (study,) = [
+            record for record in studies if record.properties_module != entry.property_draws
+        ]
+        own = study.properties()
+        for fit_set, paired in pairing.PAIRED_FIT_SETS.items():
+            for replicate in (0, 1):
+                pd.testing.assert_frame_equal(
+                    pairing.draw(fit_set, replicate), own.draw(paired, replicate)
+                )
+        return
     common = [s for s in studies[0].scenarios if all(s in r.scenarios for r in studies)]
     assert common
     for replicate in (0, 1):

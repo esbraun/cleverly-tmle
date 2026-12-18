@@ -1011,6 +1011,12 @@ bitwise invariant across `n_jobs` only at an integer setting
 (`tests/unit/test_threads_per_fit.py`). Do not copy the parent's pool sizes into workers:
 `n_jobs` processes each at the machine's count oversubscribe it many times over.
 
+Adaptive TMLE also gives `n_jobs` to its working-model selections or, for one wide selection, to
+its inner fold paths, each path on one thread. It takes as many workers as its memory budget
+allows, counting each worker's own memory. It raises the first error and merges the warnings in
+task order, so its selections and fold paths fail and warn as the serial ones do
+(`tests/unit/test_atmle_parallel.py`).
+
 Concurrency is `outer × inner × threads-per-fit`. The test harness pins the third factor to one
 (`tests/__init__.py` sets `CLEVERLY_THREAD_LIMIT=1`), and the split
 of the first two belongs to the test tier. The fast tier consists of thousands of short tests, so

@@ -373,13 +373,16 @@ def fit(
     clustered: bool | None = None,
     order: int | None = None,
     random_state: int = 0,
+    repeats: int = 1,
 ) -> Any:
     """One fit of the estimator on a draw of setup ``name``.
 
-    ``folds`` replaces the setup's outer folds.  ``clustered=False`` fits a clustered draw
-    without its cluster column (the unclustered diagnostic).  A setup with no declared regimen
-    (``L``, whose feature reads a covariate) reports the blips and ``ey_reference`` only.  ``order``
-    replaces the ``GLM`` interaction order.
+    ``folds`` replaces the setup's outer folds, and ``repeats`` the number of splits the fit
+    combines: ``1``, the shipped default, in every fit of this study, and ``11`` in the
+    repeated-split supplement ``structural-nested-mean-repeated``.  ``clustered=False`` fits a
+    clustered draw without its cluster column (the unclustered diagnostic).  A setup with no
+    declared regimen (``L``, whose feature reads a covariate) reports the blips and
+    ``ey_reference`` only.  ``order`` replaces the ``GLM`` interaction order.
     """
     chosen = laws.setup(name)
     law = chosen.law
@@ -391,6 +394,7 @@ def fit(
         n_folds=(FOLDS.get(name, DEFAULT_FOLDS) if folds is None else folds),
         simultaneous=False,
         random_state=random_state,
+        repeats=repeats,
         **learners(name, order),
     )
     with warnings.catch_warnings():

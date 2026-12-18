@@ -107,6 +107,10 @@ STOP_CONTEXT_MISSING = (
 )
 
 
+#: Rows per block when a score's weights are built from a wide covariate (X159-F5).
+_SCORE_BLOCK = 4096
+
+
 def absolute_score_weights(h: FloatArray, weights: FloatArray, mask: BoolArray) -> FloatArray:
     """Return ``abs(w_i * h_ij)`` on exactly the rows an outcome score uses.
 
@@ -115,10 +119,15 @@ def absolute_score_weights(h: FloatArray, weights: FloatArray, mask: BoolArray) 
     including estimator-specific submodels and validation-risk weights that cannot be
     reconstructed from the initial nuisance estimates alone.
     """
-    selected = np.asarray(mask, dtype=bool)
-    w = np.asarray(weights, dtype=float).reshape(-1)
+    selected = np.flatnonzero(np.asarray(mask, dtype=bool))
+    w = np.abs(np.asarray(weights, dtype=float).reshape(-1))
     covariate = np.asarray(h, dtype=float)
-    return np.asarray(np.abs(w[selected])[:, None] * np.abs(covariate[selected]), dtype=float)
+    out = np.empty((selected.size, *covariate.shape[1:]))
+    # A block at a time, so a wide covariate is not copied three times over (X159-F5).
+    for start in range(0, selected.size, _SCORE_BLOCK):
+        rows = selected[start : start + _SCORE_BLOCK]
+        out[start : start + rows.size] = w[rows][:, None] * np.abs(covariate[rows])
+    return out
 
 
 def score_columns(
@@ -152,7 +161,13 @@ def score_scale(h: FloatArray, weights: FloatArray, mask: BoolArray) -> FloatArr
     bounds ``|score|`` and makes the ratio dimensionless.
     """
     contribution = np.zeros_like(h)
-    contribution[mask] = np.abs(weights[mask])[:, None] * np.abs(h[mask])
+    w = np.abs(np.asarray(weights, dtype=float).reshape(-1))
+    selected = np.flatnonzero(np.asarray(mask, dtype=bool))
+    # Filled a block at a time: the zero rows stay in the mean, and a wide covariate is not
+    # copied four times over (X159-F5).
+    for start in range(0, selected.size, _SCORE_BLOCK):
+        rows = selected[start : start + _SCORE_BLOCK]
+        contribution[rows] = w[rows][:, None] * np.abs(h[rows])
     return np.asarray(contribution.mean(axis=0), dtype=float)
 
 
