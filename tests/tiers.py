@@ -398,6 +398,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "learner_assessment_families",
         "learner_assessment_longitudinal",
+        "pooled_hazard",
         "longitudinal_score_label",
         "refusal_codes",
         "estimand_floors",

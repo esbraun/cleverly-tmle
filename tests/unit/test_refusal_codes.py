@@ -326,6 +326,12 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/learners/pooled_hazard.py",
+        "the hazard fit has no positive weight",
+    ): "PooledHazardLogistic.fit_hazards malformed argument (X142 Part I): sample weights "
+    "that are all zero give the pooled likelihood no term to fit; the density routes pass "
+    "the data's positive weights, so only a direct call with zero weights reaches it",
+    (
         "src/cleverly/validation/_learner_families.py",
         "the trial effect's refit is priced on the fit's own rows only",
     ): "trial-effect refit preview internal invariant (X179-F1): price_checks reports a "

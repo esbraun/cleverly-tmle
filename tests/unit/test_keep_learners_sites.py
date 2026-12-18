@@ -44,6 +44,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.study", "_estimate_mediation"): "a mediation fit, which refuses keep_learners",
     ("cleverly.interventions.fitted", "fit_policy"): "a FittedPolicy, part of the intervention",
     ("cleverly.learners.library", "fit"): _INSIDE,
+    ("cleverly.learners.pooled_hazard", "fit"): _INSIDE,
     ("cleverly.sensitivity.marginal", "_fit_primal"): _INSIDE,
     ("cleverly.learners.screeners", "build"): _SCREEN,
     ("cleverly.learners.screeners", "_lasso_screen"): _SCREEN,

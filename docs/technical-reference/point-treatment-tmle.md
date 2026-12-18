@@ -3103,8 +3103,9 @@ randomizer (`tests/unit/test_policy_randomizer_refusal.py`).
 On a continuous or vector dose the default `ratio=None` resolves to `ratio="classifier"`, which
 replaces the density with the stacked classification of Section 5.4 of Díaz et al. (2023). The
 treatment learner classifies an observed row against its policy copy, and the ratio is the odds
-$u / (1 - u)$. `ratio="density"`, a set `density_bins=`, a learner that declares `bin_design`,
-and the estimators that read the density only resolve to the binned density instead.
+$u / (1 - u)$. `ratio="density"`, a set `density_bins=`, a learner that declares `bin_design`, a
+table-free hazard learner (`PooledHazardLogistic`) and the estimators that read the density only
+resolve to the binned density instead.
 [The density-ratio route](scope-and-refusals.md#density-ratio-route) gives every rule, the record
 the result keeps, and the warning of an isolated dose cluster on the classifier route. This route fits no density, so the support report gives
 `min_density` and `unsupported` as `None` and says that they are not measured.

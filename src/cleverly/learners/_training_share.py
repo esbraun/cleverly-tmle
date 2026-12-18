@@ -170,8 +170,15 @@ class _TrainingShare(BaseEstimator):
             )
         return bool(classify)
 
-    def _unit_rows(self, y: FloatArray, units: IntArray) -> tuple[np.ndarray, tuple[int, ...]]:
-        """Bernoulli unit thinning: the kept records and the units padded in."""
+    def _unit_rows(
+        self, y: FloatArray, units: IntArray, carriers: list[np.ndarray] | None = None
+    ) -> tuple[np.ndarray, tuple[int, ...]]:
+        """Bernoulli unit thinning: the kept records and the units padded in.
+
+        ``carriers`` replaces the target's classes when the records are units that each carry
+        several records (a table-free hazard fit): one mask per class, in class order, of the
+        units that hold a record of that class.
+        """
         codes = np.asarray(units, dtype=np.int64).reshape(-1)
         share = float(self.share)
         if self.unit_groups is not None:
@@ -210,20 +217,26 @@ class _TrainingShare(BaseEstimator):
             unit = int(codes[np.argmin(record_keys)])
             padded.append(unit)
             kept |= codes == unit
-        if self._classify(y):
+        if carriers is None and self._classify(y):
             target = np.asarray(y)
-            for value in np.unique(target):
-                carriers = target == value
-                if kept[carriers].any():
-                    continue
-                # A class the kept records miss gains its smallest-key carrying unit.
-                unit = int(codes[carriers][np.argmin(record_keys[carriers])])
-                padded.append(unit)
-                kept |= codes == unit
+            carriers = [target == value for value in np.unique(target)]
+        elif self.classification is False:
+            carriers = None
+        for carrying in carriers or ():
+            if not carrying.any() or kept[carrying].any():
+                continue
+            # A class the kept records miss gains its smallest-key carrying unit.
+            unit = int(codes[carrying][np.argmin(record_keys[carrying])])
+            padded.append(unit)
+            kept |= codes == unit
         return np.flatnonzero(kept), tuple(padded)
 
     def _rows(
-        self, y: FloatArray, groups: IntArray | None, units: IntArray | None = None
+        self,
+        y: FloatArray,
+        groups: IntArray | None,
+        units: IntArray | None = None,
+        carriers: list[np.ndarray] | None = None,
     ) -> np.ndarray | None:
         """The kept rows, in order, or ``None`` for every row (share 1)."""
         share = float(self.share)
@@ -244,11 +257,11 @@ class _TrainingShare(BaseEstimator):
         n = int(np.asarray(y).shape[0])
         if self.unit_groups is not None and units is not None and n:
             # A design share maps each row to its design unit, whatever the cluster codes.
-            rows, self.padded_units_ = self._unit_rows(y, units)
+            rows, self.padded_units_ = self._unit_rows(y, units, carriers)
             return rows
         if groups is not None and units is not None and n:
             # The records of a dose fit on a clustered fit: thin whole clusters by their keys.
-            rows, self.padded_units_ = self._unit_rows(y, groups)
+            rows, self.padded_units_ = self._unit_rows(y, groups, carriers)
             return rows
         if groups is not None:
             codes = np.asarray(groups)
@@ -257,7 +270,7 @@ class _TrainingShare(BaseEstimator):
             chosen = rng.choice(levels, size=keep, replace=False)
             return np.flatnonzero(np.isin(codes, chosen))
         if units is not None and n:
-            rows, self.padded_units_ = self._unit_rows(y, units)
+            rows, self.padded_units_ = self._unit_rows(y, units, carriers)
             return rows
         classify = self._classify(y)
         if not classify:
@@ -327,6 +340,82 @@ class _TrainingShare(BaseEstimator):
         if classes is not None:
             self.classes_ = classes
         return self
+
+    def fit_hazards(
+        self,
+        covariates: FloatArray,
+        bins: IntArray,
+        n_hazards: int,
+        sample_weight: FloatArray | None = None,
+        units: IntArray | None = None,
+        groups: IntArray | None = None,
+    ) -> _TrainingShare:
+        """Fit a table-free hazard learner on the share of the units, as :meth:`fit` thins.
+
+        :meth:`fit` on the pooled hazard table keeps or drops each unit's records together;
+        this keeps the same units from the units themselves. The classes a kept set must hold
+        are carried by units: a unit beyond the first bin holds a record without its event,
+        and a unit below the last bin holds its event.
+
+        Parameters
+        ----------
+        covariates : array-like of shape (n, p)
+            Each unit's covariates.
+        bins : array-like of shape (n,)
+            Each unit's bin.
+        n_hazards : int
+            Hazards ``K``.
+        sample_weight : array-like of shape (n,) or None
+            Each unit's weight.
+        units : array-like of shape (n,) or None
+            Each unit's row, which the share thins by.
+        groups : array-like of shape (n,) or None
+            Each unit's cluster; the share thins whole clusters when given.
+
+        Returns
+        -------
+        _TrainingShare
+            This wrapper, fitted.
+        """
+        from .pooled_hazard import fit_hazard_learner
+
+        b = np.asarray(bins, dtype=np.int64).reshape(-1)
+        carriers = [b >= 1, b <= int(n_hazards) - 1]
+        rows = self._rows(b.astype(float), groups, units, carriers)
+        record = _PADDING.get()
+        if record is not None and units is not None and self.share < 1.0:
+            record.append(bool(self.padded_units_))
+        x = np.asarray(covariates)
+        weights = None if sample_weight is None else np.asarray(sample_weight, dtype=float)
+        codes = None if groups is None else np.asarray(groups)
+        kept_units = None if units is None else np.asarray(units)
+        if rows is not None:
+            x, b = x[rows], b[rows]
+            weights = None if weights is None else weights[rows]
+            codes = None if codes is None else codes[rows]
+            kept_units = None if kept_units is None else kept_units[rows]
+        self.learner_ = fit_hazard_learner(
+            self.learner, x, b, n_hazards, weights, units=kept_units, groups=codes
+        )
+        self.n_trained_ = int(np.sum(np.minimum(b, int(n_hazards) - 1) + 1))
+        self.classes_ = getattr(self.learner_, "classes_", np.array([0.0, 1.0]))
+        self.hazards_fitted_ = True
+        return self
+
+    def predict_hazards(self, covariates: FloatArray) -> FloatArray:
+        """The fitted table-free learner's hazards.
+
+        Parameters
+        ----------
+        covariates : array-like of shape (n, p)
+            Each unit's covariates.
+
+        Returns
+        -------
+        ndarray
+            ``(n, K)`` hazards.
+        """
+        return np.asarray(self.learner_.predict_hazards(covariates))
 
     def predict(self, X: FloatArray) -> FloatArray:
         """Predict with the fitted learner.

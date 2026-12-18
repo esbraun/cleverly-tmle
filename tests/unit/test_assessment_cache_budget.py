@@ -1083,6 +1083,10 @@ _DIRECT_FITS = {
     "interventions/fitted.py": (1, "fit time: the user's fit, one call per outer fold"),
     "interventions/tuning.py": (2, "fit time"),
     "learners/library.py": (2, "inside a library learner's own fit: its inner model"),
+    "learners/pooled_hazard.py": (
+        1,
+        "inside PooledHazardLogistic's own fit: the multinomial model of a 3-or-more class target",
+    ),
     "learners/screeners.py": (1, "fit time and refit rows, the screen inside a nuisance fit"),
     "learners/super_learner.py": (1, "inside fit_learner's own learner"),
     "longitudinal/blip.py": (3, "fit time, each node's inner fit and the refit truncation curve"),

@@ -518,6 +518,7 @@ AREAS: tuple[Area, ...] = (
             S + "_ratio_route.py",
             S + "learners/density.py",
             S + "learners/density_ratio.py",
+            S + "learners/pooled_hazard.py",
         ),
         (TR + "point-treatment-tmle.md", UG + "policies.md"),
         see=(EX + "schedules-and-intensity.ipynb", EX + "sequential-pricing.ipynb"),
