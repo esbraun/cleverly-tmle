@@ -1192,8 +1192,9 @@ class Runtime:
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
         drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
         :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
-        continuous-dose MSM, and the smoothed dose-response curve
-        (:class:`~cleverly.estimators.DoseResponseTMLE`), run before any learner. ``None``
+        continuous-dose MSM, the Riesz-representer TMLE (:class:`RieszTMLEMethod`), and the
+        smoothed dose-response curve (:class:`~cleverly.estimators.DoseResponseTMLE`), run
+        before any learner. ``None``
         reads the memory available when the fit starts. The budget sets how a fit runs, never
         what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
         :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.TMLE`. Every
@@ -1556,7 +1557,8 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
         "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of the continuous-time TMLE, "
         "of the TMLE point-treatment fit of a binary or categorical treatment or of a "
-        "continuous-dose MSM, and of the smoothed dose-response curve. "
+        "continuous-dose MSM, of the Riesz-representer TMLE, and of the smoothed "
+        "dose-response curve. "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the "
         "targeting curve.",
@@ -4082,7 +4084,8 @@ class RieszTMLEMethod:
     inference : Inference
         The influence-curve interval and the simultaneous band.
     runtime : Runtime
-        Seed, run identifier, and parallelism.
+        Seed, run identifier, parallelism, and the memory budget (``max_memory_bytes``) the
+        memory guard checks before any learner.
     representer : AnalyticRepresenter, DirectRiesz or ProvidedRepresenter
         Where each stage's representer comes from.
     name : str
@@ -4166,10 +4169,6 @@ class RieszTMLEMethod:
         unread = [name for group, names in _RIESZ_UNREAD.items() for name in changed(group, names)]
         if unread:
             raise MethodConfigurationError.from_refusal(_unread_settings_refusal(unread))
-        if self.runtime.max_memory_bytes is not None:
-            raise MethodConfigurationError.from_refusal(
-                memory_budget_refusal("The Riesz-representer TMLE")
-            )
 
     def with_overrides(self, **overrides: Any) -> RieszTMLEMethod:
         """Return a copy with flat shortcuts normalized by concern.
@@ -4269,6 +4268,7 @@ class RieszTMLEMethod:
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
             "threads_per_fit": runtime.threads_per_fit,
+            "max_memory_bytes": runtime.max_memory_bytes,
         }
         if inference.simultaneous is None and cross.repeats > 1:
             # The same reading as the point route: an unset value on a repeated fit asks

@@ -41,10 +41,10 @@ from cleverly.fluctuation.submodel import Submodel
 from cleverly.interventions import Shift, Support
 from cleverly.riesz import AnalyticRepresenter, RieszResult, RieszStageFit
 from cleverly.riesz.direct import PointHistory, point_history
-from cleverly.riesz.min_distance import moments
 from cleverly.riesz.targeting import solve_stage
 from tests import discrete_law_mar as law
 from tests.conftest import OracleMissingness, OracleOutcome, OracleTreatment
+from tests.unit._riesz_dense import moments
 from tests.unit.test_riesz_parity import _assert_parity, _assert_stored_curve, _frame
 
 #: The named absolute floor of plan section 4.

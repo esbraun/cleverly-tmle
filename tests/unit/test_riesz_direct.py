@@ -69,6 +69,7 @@ from cleverly.interventions import ModifiedPolicy, Piece, Piecewise, PolicySet, 
 from cleverly.learners.crossfit import Folds, SplitPlan, random_partition
 from cleverly.riesz import AnalyticRepresenter, DirectRiesz, min_distance
 from cleverly.riesz import direct as direct_module
+from cleverly.riesz._moments import ArraySource, Blocks, FoldMoments
 from cleverly.riesz._refusals import (
     DICTIONARY_LIMIT,
     DIRECT_NO_BOUND,
@@ -93,16 +94,15 @@ from cleverly.riesz.min_distance import (
     APPENDIX_OFFSET,
     GRID,
     bounded,
-    column_scales,
     coordinate_descent,
     fit_direct,
     inflation,
     low_size,
-    moments,
     penalty_level,
 )
 from cleverly.sensitivity.balance import covariate_balance
 from cleverly.sensitivity.positivity import positivity_report, truncation_refusal
+from tests.unit._riesz_dense import column_scales, moments
 
 INF = float("inf")
 C2 = 0.1
@@ -328,9 +328,13 @@ def test_the_grid_is_searched_from_its_largest_value_with_warm_starts(
         scales.append(c1)
         return level(n, p, c1, c2)
 
+    grams: list[np.ndarray] = []
+
     def spy_descent(*args: Any, **kwargs: Any) -> Any:
         start = args[3] if len(args) > 3 else kwargs.get("start")
         starts.append(None if start is None else np.array(start))
+        # Each training set's G is one array, so it names the set's path.
+        grams.append(args[0])
         solve = descent(*args, **kwargs)
         solves.append(solve.rho.copy())
         return solve
@@ -355,15 +359,24 @@ def test_the_grid_is_searched_from_its_largest_value_with_warm_starts(
         rng=np.random.default_rng(0),
         low=low,
     )
-    # Five inner paths and the final one, each over the whole grid, largest value first.
-    assert scales == list(grid) * 6
-    assert starts[0] is not None and not np.any(starts[0])
-    # Each solve after the first of a path starts from the solve before it.
-    for index in range(1, len(starts)):
-        start = starts[index]
-        assert start is not None
-        if np.any(start):
-            np.testing.assert_array_equal(start, solves[index - 1])
+    # Five inner paths and the final one, each over the whole grid, largest value first. The
+    # theorem paths run one after another; the appendix paths in lockstep, one grid value at
+    # a time, so a loading pass reads each block once for all six.
+    if tuning == "theorem":
+        assert scales == list(grid) * 6
+    else:
+        assert scales == [c1 for c1 in grid for _ in range(6)]
+    paths = [[k for k in range(len(grams)) if grams[k] is gram] for gram in grams]
+    assert len({tuple(path) for path in paths}) == 6
+    # Each solve after the first of a path starts from the solve before it on that path.
+    for path in {tuple(path) for path in paths}:
+        first = starts[path[0]]
+        assert first is not None and not np.any(first)
+        for previous, index in itertools.pairwise(path):
+            start = starts[index]
+            assert start is not None
+            if np.any(start):
+                np.testing.assert_array_equal(start, solves[previous])
 
 
 # ------------------------------------------------------------------ T-ELL
@@ -607,11 +620,12 @@ def test_the_held_out_moments_balance_and_a_wrong_arm_does_not() -> None:
     worst = 0.0
     for fold, fit in enumerate(representer.member(1.0).fits):
         test = representer.folds == fold
+        rows = np.flatnonzero(test)
         worst = max(
             worst,
             held_out_balance(
-                representer.columns(fold, 1.0, None)[test] / fit.scales,
-                representer.columns(fold, 1.0, 1.0)[test] / fit.scales,
+                representer.columns(fold, 1.0, None, rows) / fit.scales,
+                representer.columns(fold, 1.0, 1.0, rows) / fit.scales,
                 control.alpha[test],
                 weights[test],
             ),
@@ -645,7 +659,9 @@ def test_each_row_reads_the_fit_of_its_own_fold(monkeypatch: pytest.MonkeyPatch)
         # Nonzero witness: the next fold's coefficients give other values on these rows.
         fold, other = 0, member.fits[1]
         test = representer.folds == fold
-        moved = other.predict(representer.columns(0, member.level, member.level)[test])
+        moved = other.predict(
+            representer.columns(0, member.level, member.level, np.flatnonzero(test))
+        )
         assert np.max(np.abs(moved - member.alpha_star[test])) > 1e-3
 
 
@@ -664,14 +680,14 @@ class _Recording(LogisticRegression):
 
 def _spy_fits(monkeypatch: pytest.MonkeyPatch) -> list[tuple[np.ndarray, Any]]:
     records: list[tuple[np.ndarray, Any]] = []
-    original = direct_module.fit_direct
+    original = direct_module.fit_members
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        fit = original(*args, **kwargs)
-        records.append((np.array(args[3]), fit))
-        return fit
+        fits = original(*args, **kwargs)
+        records.extend((np.array(args[2]), fit) for fit in fits)
+        return fits
 
-    monkeypatch.setattr(direct_module, "fit_direct", spy)
+    monkeypatch.setattr(direct_module, "fit_members", spy)
     return records
 
 
@@ -685,14 +701,14 @@ def test_no_fit_that_predicts_a_row_saw_it(monkeypatch: pytest.MonkeyPatch) -> N
             sizes[-1].append(n)
         return level(n, p, c1, c2)
 
-    fit_direct_spied = direct_module.fit_direct
+    fit_direct_spied = direct_module.fit_members
 
     def open_record(*args: Any, **kwargs: Any) -> Any:
         sizes.append([])
         return fit_direct_spied(*args, **kwargs)
 
     monkeypatch.setattr(min_distance, "penalty_level", spy_level)
-    monkeypatch.setattr(direct_module, "fit_direct", open_record)
+    monkeypatch.setattr(direct_module, "fit_members", open_record)
     _Recording.designs = []
     frame, _ = _arm_law(500, 13)
     result = _fit(frame, learner=_Recording(max_iter=1000))
@@ -717,7 +733,8 @@ def test_no_fit_that_predicts_a_row_saw_it(monkeypatch: pytest.MonkeyPatch) -> N
         counts = np.bincount(fit.inner_folds, minlength=5)
         assert fit.inner_sizes == tuple(int(fit.n_train - c) for c in counts)
         # Each inner fit's penalty reads its own training size, and the final fit the fold's.
-        assert set(sizes[index]) == {*fit.inner_sizes, fit.n_train}
+        # One record per outer fold: every member of the fold shares its rows.
+        assert set(sizes[fold]) == {*fit.inner_sizes, fit.n_train}
 
 
 def test_inner_folds_keep_each_cluster_whole(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1507,11 +1524,11 @@ def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
 ) -> None:
     """Review 2, m2: only the chosen outer solve gives ``rho``, so only it withholds.
 
-    ``fit_direct`` runs one path per inner fold, then the outer path. Capping the inner
+    ``fit_members`` runs each member's path per inner fold, then its outer path. Capping the inner
     paths' solves at one sweep leaves every outer solve exact.
     """
     path, descent = min_distance._path, min_distance.coordinate_descent
-    fit = direct_module.fit_direct
+    fit = direct_module.fit_members
 
     def capped(*args: Any, **kwargs: Any) -> Any:
         return descent(*args, **(kwargs | {"max_sweeps": 1}))
@@ -1521,7 +1538,8 @@ def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
 
         def counted(*path_args: Any, **path_kwargs: Any) -> Any:
             calls.append(1)
-            if len(calls) > kwargs["inner_folds"]:
+            # Each member runs its inner paths, then its outer one.
+            if (len(calls) - 1) % (kwargs["inner_folds"] + 1) == kwargs["inner_folds"]:
                 return path(*path_args, **path_kwargs)
             with monkeypatch.context() as inner:
                 inner.setattr(min_distance, "coordinate_descent", capped)
@@ -1531,7 +1549,7 @@ def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
             outer.setattr(min_distance, "_path", counted)
             return fit(*args, **kwargs)
 
-    monkeypatch.setattr(direct_module, "fit_direct", inner_capped)
+    monkeypatch.setattr(direct_module, "fit_members", inner_capped)
     frame, _ = _arm_law(400, 24)
     study = CausalStudy(
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
@@ -1579,17 +1597,11 @@ def test_a_theorem_path_on_a_wide_dictionary_solves_at_most_one_program(
 
     monkeypatch.setattr(min_distance, "linprog", counted)
     observed, intervened, weights = _wide_moments()
-    _, fits = min_distance._path(
-        observed,
-        intervened,
-        weights,
-        min_distance.GRID,
-        c2=0.1,
-        tuning="theorem",
-        c3=1.0,
-        max_iter=1,
-        low=None,
+    blocks = Blocks(
+        ArraySource(observed, intervened), np.zeros(observed.shape[0], dtype=int), 1, cache=False
     )
+    problem = FoldMoments.accumulate(blocks, weights, low=False).training(None)
+    fits = min_distance._path(problem, min_distance.GRID, c2=0.1)
     assert fits
     assert len(calls) <= 1
 
@@ -1735,8 +1747,8 @@ def test_the_population_solve_on_a_saturated_dictionary_returns_the_arm_represen
         False,
     )
     for level in (0.0, 1.0):
-        observed = direct_module._columns(dictionary, history_record, level, None)
-        star = direct_module._columns(dictionary, history_record, level, level)
+        observed = direct_module._columns(dictionary, history_record, level, None, np.arange(8))
+        star = direct_module._columns(dictionary, history_record, level, level, np.arange(8))
         pi = g if level == 1.0 else 1.0 - g
         alpha, alpha_star = _saturated_solve(observed, star, weights)
         np.testing.assert_allclose(alpha, cells[level] / pi, rtol=0, atol=1e-12)
@@ -1765,8 +1777,8 @@ def test_the_population_solve_on_a_saturated_dictionary_returns_the_policy_ratio
     record = direct_module.PointHistory(
         ("W1", "D"), rows, (False, True), (0.0,), ("up",), {0.0: shifted}, {0.0: np.ones(6)}, True
     )
-    observed = direct_module._columns(dictionary, record, 0.0, None)
-    star = direct_module._columns(dictionary, record, 0.0, 0.0)
+    observed = direct_module._columns(dictionary, record, 0.0, None, np.arange(6))
+    star = direct_module._columns(dictionary, record, 0.0, 0.0, np.arange(6))
     alpha, _ = _saturated_solve(observed, star, weights)
     truth = p_a[w_of, (d_of - 1) % 3] / p_a[w_of, d_of]
     np.testing.assert_allclose(alpha, truth, rtol=0, atol=1e-12)

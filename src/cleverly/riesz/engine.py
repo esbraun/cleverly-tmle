@@ -37,6 +37,7 @@ from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
 from .._support import Preflight, riesz_policy_form
 from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
+from ..estimators import _memory as point_memory
 from ..estimators._nuisance import NuisanceEstimates
 from ..estimators.base import TMLEConfig, TMLEResult
 from ..estimators.tmle import TMLE
@@ -48,6 +49,8 @@ from ..inference.influence import ParameterEstimate, stamp_inference
 from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler, g_bounds_for
+from . import _memory as riesz_memory
+from ._moments import CACHE_BYTES, cache_limit, cache_threshold
 from ._refusals import direct_conditions, strategy_pending_refusal
 from .diagnostics import (
     StageDiagnostics,
@@ -210,9 +213,24 @@ class RieszTMLE(TMLE):
     _assessment_method = "riesz_tmle"
     simulated_confounding_replay = False
 
-    #: The point-treatment memory check (X136 B3) does not cover this class: its direct
-    #: representer holds one stacked design per level.
-    _point_memory_guard: ClassVar[bool] = False
+    #: The point-treatment memory check (X136 B3) covers this class; a direct fit adds the
+    #: representer's phase (:mod:`cleverly.riesz._memory`) to its prediction (X141 part 2).
+    _point_memory_guard: ClassVar[bool] = True
+
+    #: The block cache's threshold, set from the budget by the outer fit's memory check and
+    #: applied to every direct fit this estimator runs
+    #: (:func:`~cleverly.riesz._moments.cache_limit`).
+    _riesz_cache_threshold: int = CACHE_BYTES
+    #: The memory available as the running check read it, so its prediction and the
+    #: threshold read one figure; ``None`` outside the check.
+    _riesz_read: int | None = None
+    #: The running check's representer phase before the margin, read by the linear
+    #: program's check; ``None`` until a prediction sets it.
+    _riesz_phase: float | None = None
+    #: What the boundedness test's linear program is checked against when it runs
+    #: (:func:`~cleverly.riesz._memory.check_program`), set by the outer fit's memory check;
+    #: ``None`` checks nothing.
+    _riesz_program_limit: riesz_memory.ProgramLimit | None = None
 
     def __init__(
         self,
@@ -332,7 +350,11 @@ class RieszTMLE(TMLE):
         policies = nuisance.policies
         labels = {} if policies is None else {float(k): str(v) for k, v in policies.labels.items()}
         history = point_history(data, None if policies is None else policies.shifted, labels)
-        representer = fit_point(data, folds, strategy, history, dictionaries, seed=seed)
+        with (
+            cache_limit(self._riesz_cache_threshold),
+            riesz_memory.program_limit(self._riesz_program_limit),
+        ):
+            representer = fit_point(data, folds, strategy, history, dictionaries, seed=seed)
         changes: dict[str, Any] = {"riesz": representer}
         if policies is not None:
             members = representer.members
@@ -346,6 +368,142 @@ class RieszTMLE(TMLE):
             )
             changes["policies"] = replace(policies, ratio=ratio, ratio_at=ratio_at)
         return replace(nuisance, **changes), {}
+
+    def _point_memory_prediction(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        draws: Sequence[tuple[Folds, int]],
+        levels: int = 1,
+    ) -> point_memory.PointPrediction | None:
+        """The point model's prediction, with a direct fit's representer phase.
+
+        The representer is learned after the outcome regression, one outer fold at a time,
+        beside the fit's per-row vectors: the phase is those vectors plus
+        :func:`~cleverly.riesz._memory.phase_bytes` of the widest fold, with its own
+        :data:`~cleverly.riesz._memory.MARGIN`. The dictionaries are sized by
+        :func:`~cleverly.riesz.direct.plan_dictionaries` on every draw's folds, which refuses an
+        oversized one (R-D4) before any memory figure. The analytic route keeps the point
+        model alone.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+        draws : sequence of (Folds, int)
+            The realized outer draws.
+        levels : int
+            The intermediate levels whose results the fit keeps.
+
+        Returns
+        -------
+        PointPrediction or None
+            ``None`` outside the point model's scope.
+        """
+        strategy = self._direct
+        if strategy is None:
+            return super()._point_memory_prediction(data, estimands, draws, levels)
+        names, observed, declared = history_columns(data, policy=bool(self.policies))
+        planned = [
+            dictionary
+            for folds, _ in draws
+            for dictionary in plan_dictionaries(names, observed, declared, folds, strategy)
+        ]
+        base = super()._point_memory_prediction(data, estimands, draws, levels)
+        if base is None:
+            return None
+        policy = bool(self.policies)
+        members = len(self.policies) if policy else len(data.arm_codes)
+        n = float(data.n)
+        # The history (point_history) holds each member's cell, and for policies the
+        # observed history with the dose twice (history_columns builds it here and again in
+        # point_history) and each member's state, one (n, d + 1) copy each.
+        history = 8.0 * n * members
+        if policy:
+            history += 8.0 * n * observed.shape[1] * (2 + members)
+        counts = riesz_memory.StageCounts(
+            n=int(data.n),
+            p=max(int(d.n_columns) for d in planned),
+            n_train=max(int(d.n_train) for d in planned),
+            members=members,
+            inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
+            tuning=strategy.tuning,
+            # The linear program is checked when it runs (riesz_memory.check_program).
+            program=False,
+            cache_threshold=cache_threshold(self._riesz_budget()),
+            shared=policy,
+            history=history,
+            clustered=data.cluster is not None,
+        )
+        phase = riesz_memory.largest_phase(
+            counts, [(int(d.n_columns), int(d.n_train)) for d in planned]
+        )
+        riesz = 8.0 * n * point_memory.vector_count(base.counts) + phase
+        self._riesz_phase = riesz
+        margined = int(np.ceil(riesz_memory.MARGIN * riesz))
+        if margined > base.predicted:
+            return replace(
+                base, riesz=riesz, predicted=margined, factor=riesz_memory.FACTOR, riesz_sets=True
+            )
+        return replace(base, riesz=riesz)
+
+    def _riesz_budget(self) -> int | None:
+        """The budget the block cache's threshold reads: ``max_memory_bytes``, or the memory
+        available now."""
+        from ..utils import memory
+
+        if self.max_memory_bytes is not None:
+            return int(self.max_memory_bytes)
+        if self._riesz_read is not None:
+            return self._riesz_read
+        return memory.available_memory()
+
+    def _check_point_memory(
+        self,
+        data: CausalData,
+        estimands: Sequence[str],
+        draws: Sequence[tuple[Folds, int]],
+        levels: int = 1,
+    ) -> None:
+        """Set the block cache's threshold from the budget, then run the point check.
+
+        The threshold is ``min(budget / 4, 2 GiB)``, with the budget ``max_memory_bytes`` or
+        the memory available now (:func:`~cleverly.riesz._moments.cache_threshold`); the
+        prediction counts the cache where the threshold keeps it. It then arms the boundedness
+        test's linear program check with the admitted phase
+        (:func:`~cleverly.riesz._memory.check_program`): the prediction leaves the program out.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+        draws : sequence of (Folds, int)
+            The realized outer draws.
+        levels : int
+            The intermediate levels whose results the fit keeps.
+        """
+        # One reading of the memory available serves the threshold and the prediction.
+        budget = self._riesz_budget()
+        self._riesz_cache_threshold = cache_threshold(budget)
+        self._riesz_read = budget
+        self._riesz_phase = None
+        self._riesz_program_limit = None
+        try:
+            super()._check_point_memory(data, estimands, draws, levels)
+        finally:
+            self._riesz_read = None
+        if self._riesz_phase is not None:
+            from ..estimators._memory import PointMemoryError
+
+            self._riesz_program_limit = riesz_memory.ProgramLimit(
+                budget=None if self.max_memory_bytes is None else int(self.max_memory_bytes),
+                phase=self._riesz_phase,
+                error=PointMemoryError,
+            )
 
     def _submodel(
         self,

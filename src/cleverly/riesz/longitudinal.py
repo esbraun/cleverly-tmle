@@ -55,6 +55,7 @@ from ..fluctuation.submodel import Submodel
 from ..inference.influence import stamp_inference
 from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
 from ..learners.crossfit import Folds
+from ..longitudinal import _memory_guard
 from ..longitudinal.data import LongitudinalData, RegimenMasks
 from ..longitudinal.estimator import (
     LTMLE,
@@ -83,6 +84,8 @@ from ..longitudinal.sequential import (
     untargeted_fold_recursions,
 )
 from ..utils.bounds import OutcomeScaler
+from . import _memory as riesz_memory
+from ._moments import CACHE_BYTES, cache_limit, cache_threshold
 from ._refusals import R_L1, dictionary_size_refusal
 from .diagnostics import (
     StageDiagnostics,
@@ -96,11 +99,10 @@ from .direct import (
     DirectRepresenter,
     MemberRepresenter,
     PointHistory,
-    _columns,
     _evaluate,
-    _low,
+    stage_source,
 )
-from .min_distance import MAX_SWEEPS, DirectFit, fit_direct
+from .min_distance import MAX_SWEEPS, DirectFit, fit_streamed
 from .representers import (
     AnalyticRepresenter,
     Component,
@@ -314,9 +316,8 @@ def _fit_stage(
         trains.append(np.flatnonzero(rows).astype(np.int64))
         dictionary = dictionaries[fold]
         fits.append(
-            fit_direct(
-                _columns(dictionary, history, level, None)[rows],
-                _columns(dictionary, history, level, level)[rows],
+            fit_streamed(
+                stage_source(dictionary, history, (level,), trains[-1]),
                 weights[rows],
                 units[rows],
                 penalty=strategy.penalty,
@@ -327,11 +328,6 @@ def _fit_stage(
                 inner_folds=int(strategy.inner_folds),
                 rng=np.random.default_rng(
                     [0 if seed is None else int(seed), fold, stage.paper_index]
-                ),
-                low=(
-                    _low(dictionary, history, level, rows)
-                    if strategy.tuning == "appendix"
-                    else None
                 ),
                 where=f"{stage.text(label)}, outer fold {fold}",
             )
@@ -360,12 +356,11 @@ def _fit_stage(
             stacklevel=2,
         )
     stored = tuple(fits)
+    values = _evaluate(
+        dictionaries, {level: stored}, assignment, history, [(level, None), (level, level)]
+    )
     member = MemberRepresenter(
-        level,
-        label,
-        _evaluate(dictionaries, stored, assignment, history, level, None),
-        {level: _evaluate(dictionaries, stored, assignment, history, level, level)},
-        stored,
+        level, label, values[level, None], {level: values[level, level]}, stored
     )
     return DirectRepresenter(
         members=(member,),
@@ -812,9 +807,124 @@ class RieszLTMLE(LTMLE):
         self.fluctuation = fluctuation
         super().__init__(regimens, **settings)
 
+    #: The block cache's threshold, set from the budget by the memory check and applied to
+    #: every direct node fit this estimator runs (:func:`~cleverly.riesz._moments.cache_limit`).
+    _riesz_cache_threshold: int = CACHE_BYTES
+
+    #: What the boundedness test's linear program is checked against when it runs
+    #: (:func:`~cleverly.riesz._memory.check_program`), set by the memory check; ``None``
+    #: checks nothing.
+    _riesz_program_limit: riesz_memory.ProgramLimit | None = None
+
+    #: The memory check's counts, held from the shipped preflight until R-D4 has sized every
+    #: node's dictionary; ``None`` outside a direct fit's preflight.
+    _deferred_memory: dict[str, Any] | None = None
+
     @property
     def _direct(self) -> bool:
         return isinstance(self.representer, DirectRiesz)
+
+    def _memory_check(self, prepared: LongitudinalData, **counts: Any) -> Any:
+        """The shipped check, or on a direct fit its counts held for :meth:`_preflight`.
+
+        A direct fit's prediction needs every node's dictionary, which R-D4 sizes after the
+        shipped preflight, so an oversized dictionary gets the R-D4 refusal, never a memory
+        refusal; :meth:`_riesz_memory_check` runs the check then.
+
+        Parameters
+        ----------
+        prepared : LongitudinalData
+            The prepared panel.
+        **counts : Any
+            The keyword arguments of :func:`~cleverly.longitudinal._memory_guard.fit_counts`
+            after ``data``.
+
+        Returns
+        -------
+        Prediction or SelectionPrediction or None
+            The shipped check's prediction, or ``None`` while a direct fit's is held.
+        """
+        if not self._direct or not self._retention_guard:
+            return super()._memory_check(prepared, **counts)
+        self._deferred_memory = counts
+        return None
+
+    def _riesz_memory_check(
+        self, prepared: LongitudinalData, planned: Sequence[StageDictionary], horizon: int
+    ) -> _memory_guard.Prediction:
+        """The guard's check with the direct representer's widest node fit (X141 part 2).
+
+        The node fits run one at a time inside the recursion, beside the kept draws, so the
+        phase is the draws plus :func:`~cleverly.riesz._memory.phase_bytes` of the widest node
+        and fold, with its own :data:`~cleverly.riesz._memory.MARGIN`. The block cache's
+        threshold is ``min(budget / 4, 2 GiB)``.
+
+        Parameters
+        ----------
+        prepared : LongitudinalData
+            The prepared panel.
+        planned : sequence of StageDictionary
+            Every regimen's, node's and fold's dictionary.
+        horizon : int
+            The last node a regimen's representer is composed to: its node histories, all
+            built before its first node fit, are counted exactly.
+
+        Returns
+        -------
+        Prediction
+            The prediction the fit was admitted with.
+
+        Raises
+        ------
+        LongitudinalMemoryError
+            When the prediction exceeds the budget.
+        """
+        from ..utils.memory import available_memory
+
+        self._riesz_program_limit = None
+        counts = self._deferred_memory or {}
+        self._deferred_memory = None
+        explicit = self.max_memory_bytes is not None
+        budget = self.max_memory_bytes if explicit else available_memory()
+        self._riesz_cache_threshold = cache_threshold(budget)
+        base = _memory_guard.predict(_memory_guard.fit_counts(self, prepared, **counts))
+        strategy = self.representer
+        assert isinstance(strategy, DirectRiesz)
+        stage = riesz_memory.StageCounts(
+            n=int(prepared.n),
+            p=max(int(d.n_columns) for d in planned),
+            n_train=max(int(d.n_train) for d in planned),
+            members=1,
+            inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
+            tuning=strategy.tuning,
+            # The linear program is checked when it runs (riesz_memory.check_program).
+            program=False,
+            cache_threshold=self._riesz_cache_threshold,
+            # One regimen's node histories at a time: each node's covariate history and cell.
+            history=8.0
+            * prepared.n
+            * sum(len(prepared.history_names(t)) + 1 for t in range(1, horizon + 1)),
+            clustered=prepared.cluster is not None,
+        )
+        phase = riesz_memory.largest_phase(
+            stage, [(int(d.n_columns), int(d.n_train)) for d in planned]
+        )
+        # The kept draws and the learners' residents are live while a node's representer fits.
+        riesz = base.counts.repeats * base.draw + base.learner + phase
+        predicted = int(np.ceil(riesz_memory.MARGIN * riesz))
+        prediction = base
+        if predicted > base.predicted:
+            prediction = replace(base, riesz=riesz, predicted=predicted, factor=riesz_memory.FACTOR)
+        else:
+            prediction = replace(base, riesz=riesz)
+        if budget is not None and prediction.predicted > budget:
+            raise _memory_guard.refusal(prediction, int(budget), explicit=explicit)
+        self._riesz_program_limit = riesz_memory.ProgramLimit(
+            budget=None if self.max_memory_bytes is None else int(self.max_memory_bytes),
+            phase=riesz,
+            error=_memory_guard.LongitudinalMemoryError,
+        )
+        return prediction
 
     @property
     def _support_engine(self) -> tuple[str, ...]:
@@ -978,6 +1088,9 @@ class RieszLTMLE(LTMLE):
             "Fit in sample"
             + _CROSS_FIT_NODE_REMEDY.split("Fit in sample", 1)[1].split("{alternative}", 1)[0]
         )
+        # A refusal after an earlier call's deferral can leave its counts behind; this call
+        # holds only its own.
+        self._deferred_memory = None
         try:
             state = super()._preflight(data, **declaration)
         except LongitudinalError as error:
@@ -994,14 +1107,27 @@ class RieszLTMLE(LTMLE):
         if any(folds.is_single for folds, _ in state.draws):
             raise CapabilityError.from_refusal(R_L1)
         strategy = self.representer
+        self._riesz_program_limit = None
         if isinstance(strategy, DirectRiesz) and state.plans and state.horizons:
             # R-D4 before any learner, on fits and plans alike: every regimen's dictionaries
             # at every node of every draw. A node's history and at-risk rows do not depend on
             # the horizon, so the last horizon covers every node.
             horizon = max(int(h) for h in state.horizons)
-            for folds, _ in state.draws:
-                for plan in state.plans:
-                    plan_regimen_dictionaries(prepared, plan, folds, strategy, horizon=horizon)
+            planned = [
+                dictionary
+                for folds, _ in state.draws
+                for plan in state.plans
+                for _, dictionaries in plan_regimen_dictionaries(
+                    prepared, plan, folds, strategy, horizon=horizon
+                ).values()
+                for dictionary in dictionaries
+            ]
+            if self._deferred_memory is not None:
+                state = state._replace(memory=self._riesz_memory_check(prepared, planned, horizon))
+        if self._deferred_memory is not None:
+            # No dictionary to size: the shipped check alone.
+            counts, self._deferred_memory = self._deferred_memory, None
+            state = state._replace(memory=super()._memory_check(prepared, **counts))
         return state
 
     def _plan_draw(
@@ -1127,7 +1253,11 @@ class RieszLTMLE(LTMLE):
         sweep limit, withholds the interval (``riesz_score_unsolved``); a direct dictionary that
         is not dense withholds it too (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
-        result = super()._fit_preflighted(state)
+        with (
+            cache_limit(self._riesz_cache_threshold),
+            riesz_memory.program_limit(self._riesz_program_limit),
+        ):
+            result = super()._fit_preflighted(state)
         regimen_fits = [
             fit
             for repeat in result.repeats
