@@ -364,6 +364,10 @@ class FitCounts:
         other fit, a ``guard=()`` fit included (X168-F7).
     joint : JointCounts or None
         The joint learner's counts (:func:`joint_bytes`), ``None`` without one (X167-F1).
+    table_free_density : bool
+        Whether a binned density's treatment learner is a table-free hazard learner
+        (:class:`~cleverly.learners.PooledHazardLogistic`), which builds none of the pooled
+        hazard table the binned families count; a refusal says so.
     """
 
     estimator: str
@@ -397,6 +401,7 @@ class FitCounts:
     pooled: tuple[tuple[int, int], ...] = ()
     drift: int = 0
     joint: JointCounts | None = None
+    table_free_density: bool = False
 
     @property
     def steps(self) -> int:
@@ -2395,6 +2400,13 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
     # A learned regimen is fitted alone at its one horizon, so neither count can shrink.
     fewer = "" if counts.learned_nodes else "; or fit fewer regimens or horizons per call"
     alternative = ", or ".join(remedies) + f"{fewer}."
+    if counts.table_free_density:
+        # The binned families were measured with the table this learner does not build.
+        condition += (
+            " The prediction counts the binned density's pooled hazard table, which the "
+            "table-free PooledHazardLogistic treatment learner does not build, so it can exceed "
+            "this fit's peak by a wide margin; max_memory_bytes= admits the fit."
+        )
     error = LongitudinalMemoryError(
         condition, reason=RefusalReason.INVALID_DECLARATION, alternative=alternative
     )
@@ -2636,6 +2648,7 @@ def fit_counts(
     """
     from .._support import default_library_learner
     from ..learners.density import default_density_bins
+    from ..learners.pooled_hazard import is_table_free
 
     n, n_times = int(data.n), int(data.n_times)
     continuous = any(data.node_kind(t) in ("continuous", "mixed") for t in range(1, n_times + 1))
@@ -2715,6 +2728,8 @@ def fit_counts(
             and tuple(getattr(estimator, "guard", ())) == ("Q", "g")
             else 0
         ),
+        table_free_density=family.endswith(("_continuous", "_continuous_index"))
+        and is_table_free(getattr(estimator, "treatment_learner", None)),
         joint=(
             joint_counts(
                 estimator.joint_learner,

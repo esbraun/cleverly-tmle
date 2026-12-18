@@ -37,6 +37,7 @@ from .density import (
 from .glm import GLM
 from .library import default_library
 from .parametric import ParametricFitDiagnostics, ParametricMechanism, ParametricOutcome
+from .pooled_hazard import PooledHazardLogistic
 from .screeners import screen_by_outcome
 from .super_learner import SuperLearner, SuperLearnerDiagnostics
 
@@ -51,6 +52,7 @@ __all__ = [
     "ParametricFitDiagnostics",
     "ParametricMechanism",
     "ParametricOutcome",
+    "PooledHazardLogistic",
     "SplitPlan",
     "SuperLearner",
     "SuperLearnerDiagnostics",
