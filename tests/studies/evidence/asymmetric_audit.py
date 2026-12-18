@@ -254,6 +254,10 @@ CURRENT: dict[str, str] = {
     "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
     "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",
     "deep-ltmle-stack": "run under the shipped intervals (X94 part D declared run at 336ce617)",
+    # X165-F10b: every row reads the median fit's reported interval (``estimate.ci``), the
+    # split-adjusted variance on the fit's t reference, not the identity normal interval.
+    "structural-nested-mean-repeated": "run under the shipped intervals (X165-F10b declared "
+    "run at caaa4a2f)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
