@@ -244,6 +244,40 @@ passes the positivity checks reports. Second, the outer folds split
 units, never stacked rows, and the Super Learner's inner folds are grouped by unit, because a
 unit's two copies share its covariates.
 
+### The table-free hazard learner
+
+The long expansion holds about $n K / 2$ records of $p + K$ columns for $K$ hazards. At a wide
+design or a large sample it is far more memory than the data: about 21 GiB at one million rows,
+100 covariates and 40 bins. `PooledHazardLogistic` (`src/cleverly/learners/pooled_hazard.py`) is
+opt-in, and it fits the same model without the table. The model is scikit-learn's
+`LogisticRegression` on the expansion, with the same penalty `C` and an unpenalized intercept.
+Every record of a unit shares its covariates, so the linear predictor is
+$\eta_{ib} = x_i^\top \beta + \alpha_b$, where $\alpha = M \theta$ maps the intercept and the
+bin-block coefficients to one effect per bin. Each sum over records is then a sum over units of a
+sum over the unit's bins.
+
+A Newton fit needs the covariates and one block of units at a time. The gradient and the Hessian
+come from per-unit sums of the residuals and the weights: $X^\top \operatorname{diag}(v_{i\cdot}) X$,
+$X^\top V$ and a diagonal over the bins. The stopping rule is scikit-learn's `newton-cholesky`
+rule on the objective divided by the total record weight, and a step-halving line search keeps
+the objective falling. With `C=numpy.inf` the bin index and the indicators are collinear. The
+fit then reads the bin effects through the indicators alone, and it warns when a bin has no event
+or only events, whose effect has no finite estimate.
+
+The memory is about $n p$ doubles for the fit, against $n K (p + K) / 2$ for the table. The
+prediction holds about six $(n, B)$ arrays. The point memory guard counts both
+(`table_free_bytes` and the density's own term), and measured peaks came to 0.68 to 0.89 of the
+count. The binned density calls the learner's `fit_hazards` through a type test that reads
+through a training share and a covariate screen, never through `hasattr`, because the screen
+forwards attributes. Any other wrapper, such as a `SuperLearner` or a pipeline, hands the learner
+the table through `fit`. It then fits the same model on the table and saves no memory. The
+learner counts as a density declaration, so a policy on a continuous dose resolves to the binned
+density and `ratio="classifier"` beside it is refused.
+
+The longitudinal memory guard has no family for this learner yet. It counts the table this
+learner does not build, so it over-counts the fit, and a refusal says so and names
+`max_memory_bytes=`. The density's own check counts the table-free fit.
+
 ## Neural-network learners
 
 The package ships no neural-network nuisance learner. A user who wants one brings their own: any
@@ -381,6 +415,7 @@ its own; the continuous-time survival engine; a mediation fit; and `rank_exposur
 | the parametric C-TMLE learners | equality with unpenalized scikit-learn fits, invariance to column scale, the refusals, and parity with the study pipelines, which a mutated basis breaks | `tests/unit/test_parametric_learners.py` |
 | the binned density | exact arithmetic invariants; the grid and the reading against closed forms with deliberate-mutation controls; a tail error that falls with $n$ under the default bin count | `tests/unit/test_density.py`, `tests/unit/test_density_reconstruction.py`, `tests/unit/test_density_bins_consistency.py` |
 | the classifier ratio | the folds split units on a vector treatment block | `tests/unit/test_density_ratio_vector.py` |
+| the table-free hazard learner | coefficients and hazards equal scikit-learn's `newton-cholesky` on the table to a relative $10^{-6}$, at three penalties, one-hot and index-only, weighted with zero weights; the density, a share refit and a screened fit against their table routes; point TMLE and longitudinal `LTMLE` estimates against the table learner; a traced fit within its memory count. Ten mutations fail the tests: the penalty, the intercept, the risk mask, the own-bin event, the weights, drop-first, the hazard read, the share, the screen and a built table | `tests/unit/test_pooled_hazard.py` |
 | the covariate screen | each component of the screen (partialling on the treatment, the interactions, the spline basis, the floor), each with a mutation control that fails | `tests/unit/test_outcome_screen.py` |
 | an adaptive learner at few clusters | interval calibration of stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20, with the default library on every nuisance | the reporting [few-cluster default library](method-evidence/few-cluster-adaptive-learners.md) study **Rerun pending** for adaptive learners with few clusters. |
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |

@@ -381,7 +381,7 @@ class _TrainingShare(BaseEstimator):
 
         b = np.asarray(bins, dtype=np.int64).reshape(-1)
         carriers = [b >= 1, b <= int(n_hazards) - 1]
-        rows = self._rows(b, groups, units, carriers)
+        rows = self._rows(b.astype(float), groups, units, carriers)
         record = _PADDING.get()
         if record is not None and units is not None and self.share < 1.0:
             record.append(bool(self.padded_units_))

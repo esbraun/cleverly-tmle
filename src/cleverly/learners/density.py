@@ -257,9 +257,7 @@ def _refuse_unaffordable(
     density fit, nested and refit ones included, against the memory available now.
     """
     free = available_memory()
-    table = (
-        table_free_bytes(n, n_covariates, n_bins - 1) if table_free else records * columns * 8
-    )
+    table = table_free_bytes(n, n_covariates, n_bins - 1) if table_free else records * columns * 8
     needed = table * concurrent + retained + designs
     if free is None or needed <= free:
         return
@@ -1647,11 +1645,9 @@ def _hazard_matrix(
     them from the covariates alone.
     """
     if getattr(model, "hazards_fitted_", False):
-        return np.clip(
-            np.asarray(model.predict_hazards(covariates), dtype=float),
-            _HAZARD_EPS,
-            1.0 - _HAZARD_EPS,
-        )
+        hazards = np.array(model.predict_hazards(covariates), dtype=float, copy=None)
+        # Clipped in place: the hazards are a fresh array, and a copy would hold them twice.
+        return np.clip(hazards, _HAZARD_EPS, 1.0 - _HAZARD_EPS, out=hazards)
     n = covariates.shape[0]
     columns = [
         predict_mean(
@@ -1873,8 +1869,9 @@ def density_fit_memory(
             if mask is not None:
                 rows = rows[mask[rows]]
             if free:
-                fit = table_free_bytes(rows.size, n_covariates, grid.n_hazards)
-                mechanism = max(mechanism, fit + 8 * a.size * total)
+                mechanism = max(
+                    mechanism, _table_free_fold(rows.size, a.size, folds, n_covariates, grid)
+                )
                 continue
             records = int(np.sum(np.minimum(grid.bins[rows], grid.n_hazards - 1) + 1))
             sparse = _sparse_route(learner, records, n_covariates, grid.n_hazards)
@@ -1892,6 +1889,31 @@ def density_fit_memory(
     reading = 30 * 8 * min(a.size * total, _BLOCK_ENTRIES)
     kept = 3 * 8 * a.size * total
     return mechanism, reading, kept
+
+
+#: Doubles per held-out row and bin of a table-free fold's prediction: the hazards, the
+#: log-survival steps and the bin probabilities (:func:`_probabilities_from_hazards`).
+_PREDICTION_PER_BIN = 6
+
+
+def _table_free_fold(train: int, n: int, folds: Folds, n_covariates: int, grid: _Grid) -> int:
+    """A table-free fold's peak: its fit or its prediction, beside the output probabilities.
+
+    With no table the prediction can pass the fit: the held-out rows' covariates and about
+    :data:`_PREDICTION_PER_BIN` ``(rows, B)`` arrays. A cross-fitted density also holds every
+    fold's bin probabilities until they are written to the output. Measured peaks up to the
+    density's reading (``tracemalloc``, 20,000 to 100,000 rows, 2 to 100 covariates, 20 to
+    177 bins, one to three folds) came to 0.80 to 0.86 of the term.
+    """
+    total = grid.n_total
+    if folds.is_single:
+        # One fold predicts on the caller's covariates, with no gather.
+        predict = n * _PREDICTION_PER_BIN * total
+    else:
+        test = max(int(np.size(t)) for _, t in folds)
+        predict = test * (n_covariates + _PREDICTION_PER_BIN * total) + n * total
+    fit = table_free_bytes(train, n_covariates, grid.n_hazards)
+    return max(fit, 8 * predict) + 8 * n * total
 
 
 def _concurrent_folds(folds: Folds, n_jobs: int) -> int:

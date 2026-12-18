@@ -1367,11 +1367,13 @@ replay, reuses the recorded route.
 | a point fit that declares its treatment mechanism | density | `default: a declared treatment mechanism fixes the ratio's denominator` |
 | a point fit with no policy, or a fit with no continuous or vector dose | density | `default: no policy ratio on a continuous or vector dose` |
 | a policy on a dose with `density_bins=` set | density | `default: density_bins is set` |
+| a policy on a dose whose treatment learner is a table-free hazard learner, `PooledHazardLogistic` | density | `default: the treatment learner is a table-free hazard learner` |
 | a policy on a dose whose treatment learner declares `bin_design` | density | `default: the treatment learner declares bin_design` |
 | any other policy on a continuous or vector dose | classifier | `default: a policy on a continuous or vector dose` |
 
 An explicit `ratio="classifier"` keeps its refusals: it raises `MethodConfigurationError`
-(`invalid_declaration`) beside `density_bins=` or a learner that declares `bin_design`, because
+(`invalid_declaration`) beside `density_bins=`, a table-free hazard learner or a learner that
+declares `bin_design`, because
 the classifier fits no binned density and the setting would change nothing. The rows above that
 refuse the classifier for a declared mechanism or a fit with no policy ratio apply to the
 explicit setting only. `tests/unit/test_ratio_route.py` checks every row of the table, and a

@@ -458,7 +458,12 @@ yourself, or pass a `SuperLearner`, whose folds take the codes
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
-model. `cleverly` validates learner task compatibility and sample-weight support. A
+model. Its treatment learner is fitted on one row per person and bin, so at many rows and many
+columns that table can need more memory than the machine has. `PooledHazardLogistic` fits the same
+logistic model as `LogisticRegression` on that table without building it, and its memory grows
+with the data alone. It is opt-in; pass it as `treatment_learner=`. Inside a `SuperLearner` or a
+pipeline it receives the table and saves nothing
+([the table-free hazard learner](../technical-reference/nuisance-learners.md#the-table-free-hazard-learner)). `cleverly` validates learner task compatibility and sample-weight support. A
 `SuperLearner` passed without `task=` takes the task of a classification slot, so in a
 treatment slot it fits class probabilities at any number of arms.
 

@@ -431,7 +431,7 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
         warned = False
         steps = 0
         current = objective(xb, beta, theta)
-        for steps in range(1, max_iter + 1):  # noqa: B007
+        for steps in range(1, max_iter + 1):
             alpha = M @ theta
             g_beta = np.zeros(p)
             g_alpha = np.zeros(k)
@@ -485,9 +485,7 @@ class PooledHazardLogistic(ClassifierMixin, BaseEstimator):
             accepted = False
             for _ in range(_HALVINGS):
                 trial = objective(xb + t * xd, beta + t * d_beta, theta + t * d_theta)
-                if trial <= current + _ARMIJO * t * slope + 64 * np.finfo(float).eps * abs(
-                    current
-                ):
+                if trial <= current + _ARMIJO * t * slope + 64 * np.finfo(float).eps * abs(current):
                     accepted = True
                     break
                 t *= 0.5
