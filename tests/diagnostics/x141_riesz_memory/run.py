@@ -144,6 +144,8 @@ def main() -> None:
 
     from cleverly.riesz import _moments
 
+    if not cell.cache:
+        _moments.cached = lambda *args, **kwargs: False  # type: ignore[assignment]
     if cell.traced:
         tracemalloc.start()
     before = _status("VmRSS")
@@ -167,6 +169,8 @@ def main() -> None:
         "members": cell.members,
         "declared_columns": cell.columns,
         "nodes": cell.nodes,
+        "inner_folds": int(cell.options.get("inner_folds", 5)),
+        "cache": cell.cache,
         "before": before,
         "whole": _status("VmHWM") - before,
         "wall": wall,

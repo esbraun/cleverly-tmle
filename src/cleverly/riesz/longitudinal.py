@@ -897,9 +897,13 @@ class RieszLTMLE(LTMLE):
             history=8.0
             * prepared.n
             * sum(len(prepared.history_names(t)) + 1 for t in range(1, horizon + 1)),
+            clustered=prepared.cluster is not None,
+        )
+        phase = riesz_memory.largest_phase(
+            stage, [(int(d.n_columns), int(d.n_train)) for d in planned]
         )
         # The kept draws and the learners' residents are live while a node's representer fits.
-        riesz = base.counts.repeats * base.draw + base.learner + riesz_memory.phase_bytes(stage)
+        riesz = base.counts.repeats * base.draw + base.learner + phase
         predicted = int(np.ceil(riesz_memory.MARGIN * riesz))
         prediction = base
         if predicted > base.predicted:

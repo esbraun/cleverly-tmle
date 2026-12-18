@@ -408,10 +408,11 @@ class RieszTMLE(TMLE):
         members = len(self.policies) if policy else len(data.arm_codes)
         n = float(data.n)
         # The history (point_history) holds each member's cell, and for policies the
-        # observed history with the dose and each member's state, one (n, d + 1) copy each.
+        # observed history with the dose twice (history_columns builds it here and again in
+        # point_history) and each member's state, one (n, d + 1) copy each.
         history = 8.0 * n * members
         if policy:
-            history += 8.0 * n * observed.shape[1] * (1 + members)
+            history += 8.0 * n * observed.shape[1] * (2 + members)
         counts = riesz_memory.StageCounts(
             n=int(data.n),
             p=max(int(d.n_columns) for d in planned),
@@ -423,8 +424,12 @@ class RieszTMLE(TMLE):
             cache_threshold=cache_threshold(self._riesz_budget()),
             shared=policy,
             history=history,
+            clustered=data.cluster is not None,
         )
-        riesz = 8.0 * n * point_memory.vector_count(base.counts) + riesz_memory.phase_bytes(counts)
+        phase = riesz_memory.largest_phase(
+            counts, [(int(d.n_columns), int(d.n_train)) for d in planned]
+        )
+        riesz = 8.0 * n * point_memory.vector_count(base.counts) + phase
         margined = int(np.ceil(riesz_memory.MARGIN * riesz))
         if margined > base.predicted:
             return replace(

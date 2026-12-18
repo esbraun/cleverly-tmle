@@ -198,19 +198,24 @@ at any budget). The direct representer adds its phase:
   `tuning="theorem"`, every member's training sets at once under `tuning="appendix"`);
 - each member's accumulator (an unpacked Gram and its packed copy) and packed triangles, which
   grow with the treatment's levels;
-- the eigendecomposition's or linear program's workspace, one block per member and the per-row
-  vectors;
+- one eigendecomposition (its copy of the matrix, the eigenvectors and LAPACK's workspace) and,
+  where a Gram can be singular, the boundedness test's linear program (its dense constraints and
+  the solver's own), one block per member and the per-row vectors;
 - the stage's history and member states, counted exactly: a policy fit holds the history with the
-  dose and one copy per policy, and a regimen fit every node's covariate history.
+  dose twice and one copy per policy, and a regimen fit every node's covariate history.
 
-The fitted coefficients come from resident-set measurements
-(`tests/diagnostics/x141_riesz_memory/`), with the terms the code allocates in full held at a
-coefficient of at least 1 and the margin set by leaving each calibration cell out of the fit.
-`tuning="appendix"` keeps the evaluated rows between its loading passes when they fit within a
-quarter of the budget, at most 2 GiB; the preview and the fit read the same threshold, and the
-cache changes no value. `max_memory_bytes=` sets the budget. An analytic representer runs the
-point or longitudinal model alone; it is now checked against the memory available when no budget
-is set.
+Each planned dictionary (each outer fold's and each node's) is priced with its own columns,
+training rows and cache decision, and the phase is the largest of them. The fitted coefficients
+come from resident-set measurements of 42 calibration fits
+(`tests/diagnostics/x141_riesz_memory/`, records in `records.jsonl`), with every term the code
+allocates in full held at a coefficient of at least 1. The phase's margin is 1.35: the point guard's
+margin, which also covers each calibration cell's peak with the coefficients fitted without that
+cell; the margined phase exceeds the measured peaks of at least 64 MiB by at most
+2.75 times, which the refusal states. `tuning="appendix"` keeps the evaluated rows between
+its loading passes when they fit within a quarter of the budget, at most 2 GiB; the preview and
+the fit read the same threshold, and the cache changes no value. `max_memory_bytes=` sets the
+budget. An analytic representer runs the point or longitudinal model alone, checked against the
+memory available when no budget is set.
 
 ## Remainder and the support condition
 

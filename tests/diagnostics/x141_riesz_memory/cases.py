@@ -58,6 +58,9 @@ class Cell:
         does not depend on the fold count, while the time is proportional to it.
     options : dict
         Further ``DirectRiesz`` settings.
+    cache : bool
+        Whether the appendix tuning may keep its block cache; ``False`` drops it, as a budget
+        under four times the cache, or a cache over 2 GiB, does.
     """
 
     name: str
@@ -70,6 +73,7 @@ class Cell:
     nodes: int = 0
     folds: int = 10
     options: dict[str, Any] = field(default_factory=dict)
+    cache: bool = True
 
     @property
     def traced(self) -> bool:
@@ -94,6 +98,7 @@ def _grid() -> dict[str, Cell]:
         for n in (2_000, 8_000, 30_000):
             cells.append(Cell(f"ltmle-{nodes}-n{n}", "ltmle", n, 3, "theorem", 2, nodes=nodes))
     cells.extend(MEMBER_CELLS.values())
+    cells.extend(REVIEW4_CELLS.values())
     return {cell.name: cell for cell in cells}
 
 
@@ -110,6 +115,72 @@ MEMBER_CELLS: dict[str, Cell] = {
     )
 }
 
+
+#: The cells of implementation review 4 (B1, M1): the appendix tuning without its block cache,
+#: whose live problems the cache's term had stood in for; more inner folds, whose problems and
+#: triangles grow with them; and a declared basis wider than its training rows, whose singular
+#: Gram reaches the boundedness test's linear program at width.
+REVIEW4_CELLS: dict[str, Cell] = {
+    cell.name: cell
+    for cell in (
+        Cell(
+            "user-1729-appendix-m2-nocache",
+            "user",
+            20_000,
+            3,
+            "appendix",
+            2,
+            1_729,
+            folds=2,
+            cache=False,
+        ),
+        Cell(
+            "user-3376-appendix-m2-nocache",
+            "user",
+            20_000,
+            3,
+            "appendix",
+            2,
+            3_376,
+            folds=2,
+            cache=False,
+        ),
+        Cell(
+            "user-1729-appendix-m2-k10",
+            "user",
+            20_000,
+            3,
+            "appendix",
+            2,
+            1_729,
+            folds=2,
+            options={"inner_folds": 10},
+        ),
+        Cell(
+            "user-1729-appendix-m2-k20",
+            "user",
+            20_000,
+            3,
+            "appendix",
+            2,
+            1_729,
+            folds=2,
+            options={"inner_folds": 20},
+        ),
+        Cell(
+            "user-1729-theorem-m2-k20",
+            "user",
+            20_000,
+            3,
+            "theorem",
+            2,
+            1_729,
+            folds=2,
+            options={"inner_folds": 20},
+        ),
+        Cell("user-3376-n6000-theorem-m2", "user", 6_000, 3, "theorem", 2, 3_376, folds=2),
+    )
+}
 
 CELLS = _grid()
 

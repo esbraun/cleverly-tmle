@@ -41,7 +41,8 @@ from cleverly.riesz._memory import StageCounts
 #: The point guard's margin, the floor of the phase's own.
 FLOOR = 1.35
 
-#: The inner folds of every cell (``DirectRiesz.inner_folds``' default).
+#: The inner folds of a record that predates ``inner_folds`` in the record
+#: (``DirectRiesz.inner_folds``' default).
 INNER = 5
 
 #: The least reading that sets ``FACTOR``.
@@ -62,7 +63,7 @@ def counts(record: dict[str, Any], phase: dict[str, Any]) -> StageCounts:
         p=p,
         n_train=n_train,
         members=int(phase["members"]),
-        inner_folds=INNER,
+        inner_folds=int(record.get("inner_folds", INNER)),
         tuning=str(record["tuning"]),
         program=int(calls.get("linprog", 0)) > 0,
         # A threshold that keeps the cache exactly where the run kept it.
@@ -141,7 +142,8 @@ def coefficients(rows: list[tuple[str, np.ndarray, float]]) -> np.ndarray:
     )
     if result.status != 0:
         raise RuntimeError(result.message)
-    return np.ceil(result.x * 100) / 100
+    # Rounded up to a hundredth, past a solver's last-digit noise on a value at its bound.
+    return np.ceil(result.x * 100 - 1e-9) / 100 + 0.0
 
 
 def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, float]:

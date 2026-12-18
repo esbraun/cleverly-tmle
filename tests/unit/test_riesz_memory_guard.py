@@ -21,6 +21,7 @@ point treatment and the LTMLE guard on a regimen. The checks:
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import warnings
 from typing import Any
@@ -299,13 +300,13 @@ def test_a_budget_that_drops_the_cache_is_the_figure_the_preview_and_the_fit_che
     fit read the one threshold, every block the fit builds (each outer fold, each inner set)
     drops its cache, and the phase runs once, in the outer fit."""
     counts: list[riesz_memory.StageCounts] = []
-    phase = riesz_memory.phase_bytes
+    phase = riesz_memory.largest_phase
 
-    def spy(stage: riesz_memory.StageCounts) -> float:
+    def spy(stage: riesz_memory.StageCounts, dictionaries: Any) -> float:
         counts.append(stage)
-        return phase(stage)
+        return phase(stage, dictionaries)
 
-    monkeypatch.setattr(riesz_memory, "phase_bytes", spy)
+    monkeypatch.setattr(riesz_memory, "largest_phase", spy)
     effect = _point(20_000)
     method = _point_method(representer=DirectRiesz(dictionary=_wide_basis(150), tuning="appendix"))
     # With a one-byte budget nothing is cached: the figure without the cache.
@@ -402,20 +403,20 @@ def test_the_history_is_counted_exactly_outside_the_fitted_terms() -> None:
 
 
 def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Implementation review 3, M4: two shift policies hold the observed history with the dose
-    and one state each, every one ``n x (d + 1)``, and one cell vector each; an arm fit holds
+    """Implementation review 3, M4 (and review 4, m1): two shift policies hold the observed
+    history with the dose twice and one state each, every one ``n x (d + 1)``, and one cell vector each; an arm fit holds
     its cells only (its states are the covariates)."""
     from cleverly import ModifiedTreatmentPolicy
     from cleverly.interventions import Shift, Support
 
     seen: list[riesz_memory.StageCounts] = []
-    phase = riesz_memory.phase_bytes
+    phase = riesz_memory.largest_phase
 
-    def spy(stage: riesz_memory.StageCounts) -> float:
+    def spy(stage: riesz_memory.StageCounts, dictionaries: Any) -> float:
         seen.append(stage)
-        return phase(stage)
+        return phase(stage, dictionaries)
 
-    monkeypatch.setattr(riesz_memory, "phase_bytes", spy)
+    monkeypatch.setattr(riesz_memory, "largest_phase", spy)
     n = 1_000
     rng = np.random.default_rng(0)
     x = rng.normal(size=(n, 3))
@@ -435,7 +436,7 @@ def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPa
     _quiet(effect.planned_fits, _point_method())
     (stage,) = seen
     assert stage.shared and stage.members == 2
-    assert stage.history == 8 * n * 4 * (1 + 2) + 8 * n * 2
+    assert stage.history == 8 * n * 4 * (2 + 2) + 8 * n * 2
     seen.clear()
     _quiet(_point(n).planned_fits, _point_method())
     (stage,) = seen
@@ -468,16 +469,45 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
     assert np.max(riesz_memory.MARGIN * predicted[setting] / peaks[setting]) <= riesz_memory.FACTOR
 
 
-@pytest.mark.parametrize(
-    "term", [key for key, value in riesz_memory.COEFFICIENTS.items() if value > 0]
-)
+#: The terms no reading of width exercises: only a 257-column longitudinal node ran the
+#: boundedness test's linear program, so ``program`` sits at its floor of 1 (its dense
+#: constraints are allocated in full) and ``solver`` (HiGHS's fixed part) at 0.
+UNMEASURED = ("program", "solver")
+
+
+@pytest.mark.parametrize("term", [key for key in riesz_fit.TERMS if key not in UNMEASURED])
 def test_a_dropped_term_breaks_the_bound(term: str) -> None:
-    """A witness that each fitted term carries a reading: without it some reading exceeds its
+    """A witness that each term carries a reading: without it some reading exceeds its
     prediction before the margin, the bound the linear program holds."""
     _names, terms, peaks = _readings()
     shipped = np.array(
         [0.0 if key == term else riesz_memory.COEFFICIENTS[key] for key in riesz_fit.TERMS]
     )
-    if term in riesz_memory.EXACT:
-        assert riesz_memory.COEFFICIENTS[term] >= 1.0
     assert np.any(terms @ shipped < peaks * (1 - 1e-9))
+
+
+def test_the_unmeasured_program_keeps_its_floor() -> None:
+    assert "program" in riesz_memory.EXACT
+    assert riesz_memory.COEFFICIENTS["program"] >= 1.0
+
+
+def test_a_narrower_dictionary_that_caches_sets_the_phase() -> None:
+    """Implementation review 4, M2: the cache is decided per planned dictionary. With the
+    maxima of columns and rows together the cache does not fit, while a narrower node's does:
+    the phase is that node's, cache included."""
+    template = _stage(p=865, n_train=27_000, tuning="appendix", cache_threshold=300 * 2**20)
+    assert not template.cached
+    wide = dataclasses.replace(template, p=865, n_train=8_106)
+    narrow = dataclasses.replace(template, p=344, n_train=27_000)
+    assert narrow.cached
+    assert riesz_memory.terms(narrow)["block"] >= 16 * 2 * 27_000 * 344
+    largest = riesz_memory.largest_phase(template, [(865, 8_106), (344, 27_000)])
+    assert largest == max(riesz_memory.phase_bytes(stage) for stage in (template, wide, narrow))
+
+
+def test_clustered_rows_count_a_block_of_every_training_row() -> None:
+    """Implementation review 4, m2: inner folds deal whole clusters, so one can hold nearly
+    every training row; a clustered stage's block is not divided by the inner folds."""
+    plain = riesz_memory.terms(_stage(p=50, n_train=20_000))
+    clustered = riesz_memory.terms(_stage(p=50, n_train=20_000, clustered=True))
+    assert clustered["block"] > plain["block"]
