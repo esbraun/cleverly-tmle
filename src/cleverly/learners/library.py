@@ -7,7 +7,7 @@ here as three ordinary scikit-learn estimators for the target task.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import numpy as np
@@ -137,6 +137,10 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
     The classifier ratio route adds it, at each level of :data:`DOSE_SECOND_ORDER_C`, to the
     package's default library (:func:`ratio_library`).
 
+    The features are written into one array and standardized in place, so the fitted pipeline
+    ``model_`` overwrites whatever array is passed to its ``transform`` or ``predict_proba``;
+    :meth:`predict_proba` hands it a fresh feature array.
+
     Parameters
     ----------
     dose_columns : tuple of int
@@ -161,8 +165,8 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
         self.C = C
         self.max_iter = max_iter
 
-    def _features(self, X: Any) -> np.ndarray:
-        x = np.asarray(X, dtype=float)
+    def _parts(self, x: np.ndarray) -> Iterator[np.ndarray]:
+        """The feature blocks of ``x``, in column order, one at a time."""
         dose = list(self.dose_columns)
         a = x[:, dose] - self.dose_mean_
         rest = [j for j in range(x.shape[1]) if j not in set(dose)]
@@ -171,17 +175,34 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
             set(self.atom_columns[k]) if k < len(self.atom_columns) else set()
             for k in range(len(dose))
         ]
-        parts = [a, a**2]
+        yield a
+        yield a**2
         for j in range(a.shape[1]):
             for k in range(j + 1, a.shape[1]):
-                parts.append(a[:, [j]] * a[:, [k]])
-        parts.append(h)
+                yield a[:, [j]] * a[:, [k]]
+        yield h
         for j in range(a.shape[1]):
             keep = [m for m, column in enumerate(rest) if column not in owned[j]]
             if keep:
-                parts.append(a[:, [j]] * h[:, keep])
-                parts.append(a[:, [j]] ** 2 * h[:, keep])
-        return np.hstack(parts)
+                yield a[:, [j]] * h[:, keep]
+                yield a[:, [j]] ** 2 * h[:, keep]
+
+    def _features(self, X: Any) -> np.ndarray:
+        """The features, written block by block into one array.
+
+        The array takes the memory order that ``np.hstack`` of the blocks would have, read from
+        the blocks of the first two rows: the scaler's sums run in memory order, so this keeps
+        the fit the same, bit for bit, as stacking the blocks (X142 part F).
+        """
+        x = np.asarray(X, dtype=float)
+        probe = np.hstack(list(self._parts(x[: min(x.shape[0], 2)])))
+        order = "C" if probe.flags.c_contiguous else "F"
+        out = np.empty((x.shape[0], probe.shape[1]), order=order)
+        at = 0
+        for part in self._parts(x):
+            out[:, at : at + part.shape[1]] = part
+            at += part.shape[1]
+        return out
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> DoseSecondOrder:
         """Fit the logistic regression on the second-order features.
@@ -204,7 +225,7 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
         self.dose_mean_ = x[:, list(self.dose_columns)].mean(axis=0)
         self.model_ = Pipeline(
             [
-                ("scale", StandardScaler()),
+                ("scale", StandardScaler(copy=False)),
                 ("model", logistic_regression(C=self.C, max_iter=self.max_iter)),
             ]
         )
