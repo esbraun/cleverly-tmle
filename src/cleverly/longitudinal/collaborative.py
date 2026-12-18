@@ -59,7 +59,7 @@ import numpy as np
 from scipy.special import expit, xlogy
 
 from .._inference_status import InferenceStatus, precedent_status
-from .._planned_fits import PlanBuilder, SearchWork
+from .._planned_fits import PlanBuilder, SearchWork, SerialWork
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray, Learner
 from .._warnings import warn as _warn
@@ -79,6 +79,7 @@ from ..learners.crossfit import Folds, make_folds
 from ..learners.glm import _active_columns, _active_columns_blocked
 from ..utils.bounds import bound
 from ._fit_cache import frozen
+from ._selection_cost import SplitShape, selection_core_seconds
 from .data import LongitudinalData
 from .estimator import (
     LTMLE,
@@ -1880,10 +1881,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     runs one path per arm, horizon and selection fold plus one, one after another, so the
     work grows with the square of :math:`w` and linearly in the horizons and
     ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100,000
-    rows, 100 covariates and 20 horizons that is 4,872,480 pairs, at least about 7.9 days per
-    horizon on one core.  ``CausalStudy(...).planned_fits(...)`` with
-    ``CollaborativeTMLEMethod()`` counts the pairs, solves and Newton fits before any model
-    is fitted.
+    rows, 100 covariates and 20 horizons that is 4,872,480 pairs.
+    ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
+    pairs, solves and Newton fits before any model is fitted, and prices them as serial
+    work: about 12,000 core-hours (4,500 to 63,000) at 100,000 rows, 100 covariates and 20
+    horizons.  A fit whose price passes an hour raises a
+    :class:`~cleverly.exceptions.CostWarning` before the search, whatever its learners, naming
+    fewer ``horizons``, :class:`~cleverly.longitudinal.LTMLE` on the same design and
+    :class:`~cleverly.longitudinal.SurvivalDRTMLE` as cheaper routes.
 
     Examples
     --------
@@ -1925,6 +1930,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: retention check is off; :meth:`_memory_check` checks the selection's model instead
     #: (X169-F2).
     _retention_guard: ClassVar[bool] = False
+    #: The selection is priced serial work, so the cost check plans the fit whatever its
+    #: learners are (X169-F1, :func:`cleverly._cost_check.check`).
+    _cost_serial_work: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -2348,18 +2356,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             Takes the selection's work.
         """
         prepared = state.prepared
-        work = plan_selection(
-            prepared,
-            plans,
-            state.horizons,
-            folds,
-            self._selection_partition(prepared),
-        )
+        partition = self._selection_partition(prepared)
+        work = plan_selection(prepared, plans, state.horizons, folds, partition)
         # Every path takes all M = 2w + 1 moves: the rule never stops a path early.
         moves = 2 * len(prepared.baseline_names) + 1
         paths = work.pairs // (1 + moves * (moves + 1) // 2)
         builder.search(SELECTION_SEARCH, paths * moves, False, 0, work=work)
         builder.note(SELECTION_NOTE)
+        builder.serial(price_selection(prepared, plans, state.horizons, folds, partition, work))
         add(
             "outcome",
             "initial hazard by node",
@@ -2529,6 +2533,111 @@ def plan_selection(
             ("treatment", g1_sets[0] * g1_splits, g1_sets[1] * g1_splits),
             ("censoring", g2_sets[0] * g2_splits, g2_sets[1] * g2_splits),
         ),
+    )
+
+
+def _split_shapes(
+    data: LongitudinalData, outer: Folds, selection: Folds
+) -> tuple[list[SplitShape], int]:
+    """The rows each split of every branch fits the two mechanisms on, as the fit splits them,
+    and the treatment levels the candidates are built at."""
+    mechanisms = _Mechanisms(data, outer, (0.0, 1.0))
+    trains: list[BoolArray | None] = [None]
+    for fit_rows, _test in selection:
+        selected = np.zeros(data.n, dtype=bool)
+        selected[fit_rows] = True
+        trains.append(selected)
+    shapes = []
+    for train in trains:
+        for fold, fit_rows, _ in mechanisms._make_splits(train):
+            rows = int(np.count_nonzero(fit_rows))
+            stacked, nodes = 0, 0
+            if data.censoring_names:
+                fitted = mechanisms.node_status(fold, fit_rows)[0]
+                nodes = len(fitted)
+                stacked = sum(
+                    int(np.count_nonzero(mechanisms.eligible[:, k] & fit_rows)) for k in fitted
+                )
+            shapes.append(SplitShape(rows, stacked, nodes))
+    return shapes, mechanisms.n_levels
+
+
+def price_selection(
+    data: LongitudinalData,
+    plans: Sequence[Plan],
+    horizons: Sequence[int],
+    outer: Folds,
+    selection: Folds,
+    work: SearchWork,
+) -> SerialWork:
+    """The selection's work of :func:`plan_selection`, priced on one core (X169-F1).
+
+    The paths run one after another and each step waits on the last, so the price is wall
+    time whatever ``n_jobs`` is.  :mod:`~cleverly.longitudinal._selection_cost` holds the
+    calibrated terms.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plans : sequence of Plan
+        The static plans of the regimens.
+    horizons : sequence of int
+        The reported horizons.
+    outer : Folds
+        The realized outer split.
+    selection : Folds
+        The selection split.
+    work : SearchWork
+        The counted work, from :func:`plan_selection`.
+
+    Returns
+    -------
+    SerialWork
+        The priced selection, with the cheaper options it names.
+    """
+    w = len(data.baseline_names)
+    m = 2 * w + 1
+    paths = work.pairs // (1 + m * (m + 1) // 2)
+    arms = len({int(np.asarray(plan.values)[0, 0]) for plan in plans})
+    n_horizons = len(tuple(horizons))
+    splits, levels = _split_shapes(data, outer, selection)
+    core, extrapolated = selection_core_seconds(
+        n=data.n,
+        n_times=data.n_times,
+        levels=levels,
+        w=w,
+        pairs=work.pairs,
+        solves=work.solves,
+        paths=paths,
+        branch_paths=arms * n_horizons,
+        splits=splits,
+    )
+    beyond = (
+        "The price is extrapolated past the calibrated sizes, and the paths' sharing of "
+        "their models moves it. "
+        if extrapolated
+        else "The paths' sharing of their models moves the price. "
+    )
+    why = (
+        f"{beyond}It targets {work.pairs:,} candidate pairs: 1 + M(M + 1)/2 per path with "
+        f"M = 2w + 1 = {m} moves for the w = {w} baseline covariates, on {paths:,} paths "
+        f"({arms} arm{'s' if arms != 1 else ''} x {n_horizons} "
+        f"horizon{'s' if n_horizons != 1 else ''} x {selection.n_folds + 1}, the "
+        "selection folds plus the full data). Each pair builds a candidate and solves the "
+        "targeting over every unit and node. The work grows with the square of w, about "
+        "linearly in the horizons and the selection folds, and faster than linearly in the "
+        "units."
+    )
+    options = (
+        "Cheaper options: name only the horizons= you need, since each adds about one "
+        "horizon's searches and the default is every node; LTMLE on the same TimeToEvent "
+        "design, hazard targeting with a fitted mechanism and intervals, whose cost is its "
+        "learner fits; SurvivalDRTMLE, for risk curves with doubly robust inference; or, as "
+        "analysis choices, fewer covariates or selection_folds."
+    )
+    return SerialWork(
+        name="the collaborative selection", core_seconds=core, why=why, options=options
     )
 
 

@@ -9,6 +9,7 @@ the constant-cell check, odd widths and non-contiguous views for the band's Mamm
 from __future__ import annotations
 
 import importlib
+import warnings
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -206,7 +207,10 @@ def _indicator_design(levels: np.ndarray, count: int) -> np.ndarray:
     return np.column_stack(columns)
 
 
-def test_projection_check_matches_the_full_loop_on_random_designs() -> None:
+@pytest.mark.parametrize("block", [1, 3, 7, 4096])
+def test_projection_check_matches_the_full_loop_on_random_designs(monkeypatch, block) -> None:
+    # Blocks of 1, 3 and 7 rows cross the scan's block boundary (X159-F5).
+    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(20261114)
     nonempty = 0
     for _ in range(600):
@@ -295,7 +299,9 @@ def test_more_patterns_than_terms_skips_the_cell_scan(monkeypatch) -> None:
     assert calls == 3
 
 
-def test_working_model_check_is_unchanged() -> None:
+@pytest.mark.parametrize("block", [1, 3, 7, 4096])
+def test_working_model_check_is_unchanged(monkeypatch, block) -> None:
+    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(11)
     for _ in range(200):
         n = int(rng.integers(8, 40))
@@ -337,6 +343,161 @@ def test_a_saturated_working_model_reports_its_constant_cell() -> None:
     found = _coefficients_on_constant_cells(outcome, treatment, ones, ones, msm=msm, contrast=None)
     assert found
     assert found == _cells_reference(outcome, treatment, ones, ones, msm=msm, contrast=None)
+
+
+@pytest.mark.parametrize("block", [1, 3, 7, 4096])
+def test_positions_read_the_rows_of_the_whole_design(monkeypatch, block) -> None:
+    # X159-F5: the caller passes the full design and the rows it reads, not a subset copy.
+    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
+    rng = np.random.default_rng(20261218)
+    for _ in range(300):
+        n = int(rng.integers(10, 60))
+        terms = int(rng.integers(1, 5))
+        levels = rng.integers(0, int(rng.integers(1, terms + 3)), n)
+        design = _indicator_design(levels, terms)
+        rows = np.sort(rng.choice(n, size=int(rng.integers(6, n + 1)), replace=False))
+        treatment = rng.integers(0, 2, rows.size).astype(float)
+        outcome = rng.integers(0, 2, rows.size).astype(float)
+        positive = rng.random(rows.size) > 0.15
+        whole = SimpleNamespace(design=design, pair=(1.0, 0.0))
+        subset = SimpleNamespace(design=design[rows], pair=(1.0, 0.0))
+        expected = _cells_reference(
+            outcome, treatment, positive, positive, msm=None, contrast=subset
+        )
+        found = _coefficients_on_constant_cells(
+            outcome, treatment, positive, positive, msm=None, contrast=whole, positions=rows
+        )
+        assert found == expected
+
+
+def test_the_pattern_scan_holds_a_block_not_the_design() -> None:
+    # X159-F5: np.unique over the whole basis held about five copies of it. The block scan
+    # holds one block and a key per pattern; the reference shows the witness can fail.
+    import tracemalloc
+
+    n, terms = 160_000, 64
+    levels = np.arange(n) % terms
+    design = _indicator_design(levels, terms)
+    contrast = SimpleNamespace(design=design, pair=(1.0, 0.0))
+    treatment = (np.arange(n) % 2).astype(float)
+    outcome = ((np.arange(n) // 2) % 2).astype(float)
+    ones = np.ones(n, dtype=bool)
+
+    if tracemalloc.is_tracing():
+        pytest.skip("an outer tracemalloc session is running")
+
+    def peak(function) -> int:
+        tracemalloc.start()
+        try:
+            function(outcome, treatment, ones, ones, msm=None, contrast=contrast)
+            return tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    assert peak(_coefficients_on_constant_cells) < 0.25 * design.nbytes
+    assert peak(_cells_reference) > design.nbytes
+
+
+def test_the_score_weights_are_the_plain_form_at_any_block(monkeypatch) -> None:
+    # X159-F5: the blocked score weights and scale against their plain forms, bitwise, with
+    # blocks that split the rows unevenly.
+    from cleverly.fluctuation import _score
+
+    rng = np.random.default_rng(5)
+    h = rng.normal(size=(1001, 7))
+    h[::9] = -0.0
+    weights = rng.normal(size=1001)
+    mask = rng.random(1001) > 0.3
+    plain_weights = np.abs(weights[mask])[:, None] * np.abs(h[mask])
+    plain = np.zeros_like(h)
+    plain[mask] = plain_weights
+    for block in (1, 13, 4096):
+        monkeypatch.setattr(_score, "_SCORE_BLOCK", block)
+        assert np.array_equal(_score.absolute_score_weights(h, weights, mask), plain_weights)
+        assert np.array_equal(_score.score_scale(h, weights, mask), plain.mean(axis=0))
+
+
+@pytest.mark.parametrize("scale", ["difference", "log_ratio"])
+def test_a_projection_s_influence_curves_do_not_depend_on_the_block(monkeypatch, scale) -> None:
+    # X159-F5: the curves are built a block of rows at a time; blocks of 7 rows and one block
+    # give the same fit to rounding.
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    import cleverly
+    from cleverly.bases import Additive, Linear, Modifiers, interactions
+    from cleverly.inference import influence
+
+    rng = np.random.default_rng(7)
+    n = 600
+    x = rng.normal(size=(n, 3))
+    a = rng.binomial(1, 0.5, n)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(0.4 * a + 0.3 * x[:, 0] + 0.3 * a * x[:, 1]))))
+    frame = pd.DataFrame(x, columns=["x0", "x1", "x2"]).assign(a=a, y=y)
+    modifiers = Modifiers(["x0", "x1"], domains={"x0": (-5, 5), "x1": (-5, 5)}, outside="clip")
+    model = interactions(Additive(Linear(["x0"]), Linear(["x1"])), order=2)
+    study = cleverly.CausalStudy(
+        frame,
+        design=cleverly.PointTreatment(outcome="y", treatment="a", adjustment=["x0", "x1", "x2"]),
+    )
+    effect = study.identify(cleverly.ConditionalContrast(modifiers, model=model, scale=scale))
+
+    def fit():
+        result = effect.estimate(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=0,
+        )
+        return result.to_frame().select_dtypes("number").to_numpy(dtype=float)
+
+    whole = fit()
+    monkeypatch.setattr(influence, "_INFLUENCE_BLOCK", 7)
+    blocked = fit()
+    assert np.allclose(blocked, whole, rtol=1e-12, atol=1e-15, equal_nan=True)
+
+
+def test_a_singular_projection_jacobian_raises_without_a_warning(monkeypatch) -> None:
+    # The blocked curves keep np.linalg.solve's refusal of an exactly singular Jacobian, and
+    # scipy's LinAlgWarning does not come first (X159-F5 review).
+    import dataclasses
+
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    import cleverly
+    from cleverly import effect_modification
+    from cleverly.bases import Linear, Modifiers
+
+    original = effect_modification.EffectModificationSet.project
+    calls = 0
+
+    def singular(self, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        fit = original(self, *args, **kwargs)
+        return dataclasses.replace(fit, jacobian=np.zeros_like(fit.jacobian))
+
+    monkeypatch.setattr(effect_modification.EffectModificationSet, "project", singular)
+    rng = np.random.default_rng(7)
+    n = 400
+    x = rng.normal(size=(n, 2))
+    a = rng.binomial(1, 0.5, n)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(0.4 * a + 0.3 * x[:, 0]))))
+    frame = pd.DataFrame(x, columns=["x0", "x1"]).assign(a=a, y=y)
+    study = cleverly.CausalStudy(
+        frame, design=cleverly.PointTreatment(outcome="y", treatment="a", adjustment=["x0", "x1"])
+    )
+    modifiers = Modifiers(["x0"], domains={"x0": (-5, 5)}, outside="clip")
+    effect = study.identify(cleverly.ConditionalContrast(modifiers, model=Linear(["x0"])))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
+            effect.estimate(
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                random_state=0,
+            )
+    assert calls > 0
 
 
 # Mammen multiplier fill: the band's draws, written into the buffer in fewer passes.

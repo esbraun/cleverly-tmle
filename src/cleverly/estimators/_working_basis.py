@@ -164,19 +164,28 @@ class WorkingBasis(TransformerMixin, BaseEstimator):
                 f"{matrix.shape[1]}"
             )
         standardized = (matrix - self.mean_) / np.where(self.scale_ > 0.0, self.scale_, 1.0)
-        blocks: list[FloatArray] = []
-        for j in range(matrix.shape[1]):
+        widths = [
+            1 + self.knots_[j].size if j in self.knots_ else self.levels_[j].size
+            for j in range(matrix.shape[1])
+        ]
+        # Every column is written into one array in place, with the values the column-wise
+        # build gave (X141 F2: the per-column stacking dominated the dictionary's build).
+        out = np.empty((matrix.shape[0], sum(widths) + len(self.pairs_)))
+        at = 0
+        for j, width in enumerate(widths):
+            view = out[:, at : at + width]
             if j in self.knots_:
-                z = standardized[:, [j]]
-                blocks.append(np.column_stack([z, np.maximum(z - self.knots_[j][None, :], 0.0)]))
+                z = standardized[:, j]
+                view[:, 0] = z
+                np.subtract(z[:, None], self.knots_[j][None, :], out=view[:, 1:])
+                np.maximum(view[:, 1:], 0.0, out=view[:, 1:])
             else:
-                levels = self.levels_[j]
-                blocks.append((matrix[:, [j]] == levels[None, :]).astype(float))
-        for j, k in self.pairs_:
-            blocks.append((standardized[:, j] * standardized[:, k])[:, None])
-        if not blocks:
-            return np.zeros((matrix.shape[0], 0))
-        return np.column_stack(blocks)
+                np.equal(matrix[:, j][:, None], self.levels_[j][None, :], out=view)
+            at += width
+        if self.pairs_:
+            first, second = (np.asarray(index) for index in zip(*self.pairs_, strict=True))
+            np.multiply(standardized[:, first], standardized[:, second], out=out[:, at:])
+        return out
 
     def get_feature_names_out(self, input_features: Any = None) -> np.ndarray:
         """Name each dictionary column.
@@ -719,7 +728,16 @@ def _arm_factors(
         parts = [block[np.ix_(~arm, columns)], block[np.ix_(arm, columns)]]
         del block
         for t in (0, 1):
-            if parts[t].shape[0]:
+            if parts[t].shape[0] and factors[t].shape[0] == columns.size > 0:
+                # A square factor so far: the QR of [R; block] by LAPACK's triangular-
+                # pentagonal QR, which leaves R's zeros alone, so a block costs about
+                # 2 rows q^2 and not 2 (rows + q) q^2 - 2 q^3 / 3 (X141 F2).
+                # The Fortran-ordered factor is overwritten in place by its successor.
+                factor, factors[t] = factors[t], np.zeros((0, 0))
+                part, parts[t] = parts[t], np.zeros((0, 0))
+                factors[t] = _stacked_r(factor, part)
+                del factor, part
+            elif parts[t].shape[0]:
                 stacked = np.empty(
                     (factors[t].shape[0] + parts[t].shape[0], columns.size), order="F"
                 )
@@ -729,7 +747,7 @@ def _arm_factors(
                 # LAPACK's QR in place: R is the upper triangle of the first q rows; the
                 # rows below would grow the factor with the rows, and are dropped by copy.
                 qr = _r_in_place(stacked)
-                factors[t] = np.triu(qr[: min(qr.shape)])
+                factors[t] = np.asfortranarray(np.triu(qr[: min(qr.shape)]))
                 del stacked, qr
     return factors[0], factors[1]
 
@@ -757,6 +775,28 @@ def _bias_factor(
     factor[top:, plain] = treated[:, order[plain]]
     factor[top:, ~plain] = treated[:, order[~plain] - q]
     return factor
+
+
+#: The block size of LAPACK's triangular-pentagonal QR in :func:`_stacked_r`.
+_TPQRT_BLOCK = 32
+
+
+def _stacked_r(factor: FloatArray, rows: FloatArray) -> FloatArray:
+    """The ``R`` of ``[factor; rows]`` for a square upper-triangular ``factor``, by LAPACK's
+    ``tpqrt`` (the compact WY form of Elmroth and Gustavson 2000 on a triangular-pentagonal
+    matrix). Both inputs may be overwritten: a Fortran-ordered one is used in place, and a
+    Fortran-ordered ``factor`` holds the result."""
+    q = factor.shape[1]
+    top = np.asfortranarray(factor)
+    below = np.asfortranarray(rows)
+    r, _, _, info = scipy.linalg.lapack.dtpqrt(
+        0, min(_TPQRT_BLOCK, q), top, below, overwrite_a=1, overwrite_b=1
+    )
+    if info != 0:
+        raise np.linalg.LinAlgError(f"the QR of a dictionary block failed (LAPACK info {info})")
+    for j in range(q - 1):
+        r[j + 1 :, j] = 0.0
+    return r
 
 
 def _r_in_place(stacked: FloatArray) -> FloatArray:

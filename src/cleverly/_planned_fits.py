@@ -1679,6 +1679,7 @@ class PlanBuilder:
         self._unpreviewed: list[str] = []
         self._searches: dict[str, tuple[int, bool, int]] = {}
         self._work: dict[str, SearchWork] = {}
+        self._serial: list[SerialWork] = []
 
     def add(
         self,
@@ -1770,6 +1771,16 @@ class PlanBuilder:
             known = self._work.get(name)
             self._work[name] = replace(work, name=name) if known is None else known + work
 
+    def serial(self, work: SerialWork) -> None:
+        """Record priced work of the method's own that runs on one core.
+
+        Parameters
+        ----------
+        work : SerialWork
+            The work and its price.
+        """
+        self._serial.append(work)
+
     def absorb(
         self,
         plan: PlannedFits,
@@ -1778,7 +1789,7 @@ class PlanBuilder:
         upper: str | None = None,
         continuous: Callable[[PlannedFitRow], bool] | None = None,
     ) -> None:
-        """Add every row of another preview, under a new scope.
+        """Add every row, search and serial work of another preview, under a new scope.
 
         Parameters
         ----------
@@ -1815,6 +1826,8 @@ class PlanBuilder:
         work = {entry.name: entry for entry in plan.search_work}
         for name, maximum, early, fits in plan.searches:
             self.search(name, maximum, early, fits, work=work.get(name))
+        for serial in plan.serial_work:
+            self.serial(serial)
 
     def defer(self, *names: str) -> None:
         """Name checks ``estimate`` runs after the point where the preview stops.
@@ -1937,6 +1950,7 @@ class PlanBuilder:
                 (name, steps, early, fits) for name, (steps, early, fits) in self._searches.items()
             ),
             search_work=tuple(self._work.values()),
+            serial_work=tuple(self._serial),
             folds=folds,
             unpreviewed=tuple(self._unpreviewed),
             notes=tuple(notes),

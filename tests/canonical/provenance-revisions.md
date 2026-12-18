@@ -1238,6 +1238,26 @@ unchanged (`test_few_cluster_point_estimands_record.py`, `test_few_cluster_floor
 | `tests/studies/few_cluster_point_estimands_pilot.py` | the same, for the pilot's Jeffreys end |
 | `tests/studies/few_cluster_point_estimands.py` | `draw_and_fit` declares its `replication.PhaseResult` return type |
 
+## The X151 property run of `few-cluster-point-estimands` at `9029c60e` (X151 post-release Q3)
+
+The X151 F1 and F5 regeneration ran the property stream at `9029c60e` (12 runners, plans branches
+`claude/x151-regen-property-P0` to `-P11`, the 96 declared shards). The combine ran at
+`08a5e5ac`. The declared primary ran on the registration branch, whose library code
+differs from `08a5e5ac` only in comments and the rerun ledger (its commits add the combined
+record, tests and documents), so the manifest records
+the module hashes of that commit, and its `configuration` names the property commit
+(`property_run_commit`). Before the combine, all 736 property keys were replayed at `08a5e5ac`
+over their whole audit blocks (replicates 0 to 99, about 2.27 million rows): the audit rows,
+the draw replacements and the lost counts are bytewise equal, with no tolerance (`step0-replay.csv`, one row per key; the
+replay script, its design review and the per-key outputs are in the plans repository,
+`rows/X151/fixes/regen/step0/`). The rows the property record keeps were therefore written by
+code that writes the same bytes at the primary's commit. The replay is evidence for the sampled
+replicates of every key, not a proof for the unsampled ones.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_point_estimands.py` | after the primary run, `registered_floors` reads the kept pre-X151 floors (`point-floors-registered.csv`, X151-F5) and `recorded_floors` the record's own table; neither is read by a draw, fit, seed or verdict |
+
 ## The registration of the incremental mediation studies (X5)
 
 Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python
@@ -1338,20 +1358,6 @@ declaration into the record (`reference="lmtp"`). The reference inputs were draw
 the run's input hashes do not list. The subject rows of `replicates.parquet` and the property
 files are unchanged; the subject rows of `performance-tests.csv` differ only in the last digit
 of float rounding.
-
-## The sidecar word in the `learner-assessment-dose` supplement (X130 Part B)
-
-After the declared supplement run at `33fac4910`, one module that
-`tests/canonical/learner_assessment_dose/supplement/manifest.json` records was edited. The edit
-reaches no seed, no fit, no replay and no row. `tests/unit/test_band_rerun.py` fails any study
-source whose text holds the band rerun module's identifier. The module named that identifier in
-its docstring and in one comment, and it reads no sidecar. The manifest keeps the hash of the
-bytes that ran, `69c0245f793401682172619e019809d88e8caecfdbed8aa17fcbb5cce63007d3`. The file now
-hashes to `0336ec62cbf1478c8cabc3a6bf64e09740f72608b5e4d7edc19e8cf60748674a`.
-
-| source | edit |
-| --- | --- |
-| `tests/studies/learner_assessment_dose_supplement.py` | comment-only: the module docstring and the comment on `REPLAY_TOLERANCE` describe the band study's targeted rerun in words instead of naming its module. Python ignores both. |
 
 ## The pending `lmtp` comparator of `mtp-pricing-censored` (X77)
 
@@ -1690,3 +1696,15 @@ while one pilot fit runs and restores it on exit. The edit is result-neutral: th
 a fit before any computation, so a fit the hook lets through draws the same folds and seeds,
 fits the same cells and runs the same arithmetic it ran before the refusal existed. No cell,
 seed or published byte moved, so a manifest's `study_module_sha256` keeps the bytes that ran.
+
+## The longitudinal calibration driver's `regimens=` keyword (2026-12-15)
+
+`ContinuousLongitudinalTMLE` renamed its `regimes=` keyword to `regimens=` with no alias (X171-F2,
+#1144). `tests/studies/longitudinal_calibration.py` now passes `regimens={"always": 1, "never": 0}`
+where it passed the same mapping as `regimes=`. The same commit makes two more edits. The driver's
+unpenalized logistic learner now passes `C=numpy.inf` in place of `penalty=None`, as the
+scikit-learn 1.10 port did for the other study modules. Law CT's study learners in
+`tests/studies/_longitudinal_calibration_laws.py` also refuse a window whose width is not 8. The edits are result-neutral: the keyword carries the
+same mapping to the same attribute, so a continuous-time cell draws the same folds and seeds and
+fits the same models. No cell, seed or published byte moved, so the manifest's
+`study_module_sha256` keeps the bytes that ran.

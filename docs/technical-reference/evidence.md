@@ -795,7 +795,7 @@ for the two arm means, and
 point-treatment estimate kind, which also raised three point ATE floors to 9. The
 [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
-both ratios. **Rerun pending** for few-cluster TMLE, the clustered interval floors, the point-estimand floors, and clustered in-sample TMLE.
+both ratios. **Rerun pending** for few-cluster TMLE and the clustered interval floors.
 
 ## What this table says is missing
 

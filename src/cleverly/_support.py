@@ -973,15 +973,27 @@ def _weighting(data: Any) -> str:
     return "estimated" if data.weight_spec.estimated else "fixed"
 
 
-#: Options a row holds as the measured range rather than one value (X157-F3, F10).
+#: The options of a repeated structural key (:func:`structural_key`, X165-F10b): where its
+#: splits come from, their realized fold count, how many splits the median combines, and the
+#: unit count.
+SPLIT_SOURCE: Final[str] = "split_source"
+OUTER_FOLDS: Final[str] = "outer_folds"
+REPEATS: Final[str] = "repeats"
+UNITS: Final[str] = "units"
+
+#: Options a row holds as the measured range rather than one value (X157-F3, F10, X165-F10b).
 RANGE_OPTIONS: Final[frozenset[str]] = frozenset(
-    {"tilt_ratio", "rr_delta", "cluster_size", "cluster_count"}
+    {"tilt_ratio", "rr_delta", "cluster_size", "cluster_count", REPEATS, UNITS}
 )
+
+#: The options only a repeated structural key holds.
+_SPLIT_OPTIONS: Final[frozenset[str]] = frozenset({SPLIT_SOURCE, OUTER_FOLDS, REPEATS, UNITS})
 
 #: Range options a row may hold that a fit without them still reaches: a regimen row's measured
 #: tilt range binds no fit without a tilt. ``cluster_size`` and ``cluster_count`` are not among
 #: them: a clustered row covers no fit key that lacks either, and a fit that holds either matches
-#: no row that lacks it.
+#: no row that lacks it. Nor are ``repeats`` and ``units``: a repeated structural fit matches no
+#: row that lacks them.
 _ROW_ONLY_RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta"})
 
 #: The relative slack of a range comparison, so that a ratio computed as 2.0000000001 from the
@@ -1008,7 +1020,10 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
         ``rr_delta``, whether the fit's ``(smallest, largest)`` delta lies in the row's range.
         For ``cluster_size``, whether each of the fit's ``(by_rows, by_weight)`` imbalances is at
         most the row's. For ``cluster_count``, whether the fit has at least the row's fewest
-        clusters. For every other option, whether the two values are equal.
+        clusters. For ``repeats``, whether the fit combines at least the row's fewest splits and
+        an odd number of them, so that one split is the central one. For ``units``, whether the
+        fit has at least the row's fewest units. For every other option, whether the two values
+        are equal.
 
     Examples
     --------
@@ -1023,9 +1038,15 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
     False
     >>> option_covered("cluster_count", 200, 200), option_covered("cluster_count", 199, 200)
     (True, False)
+    >>> [option_covered("repeats", count, 11) for count in (9, 11, 12, 13)]
+    [False, True, False, True]
+    >>> option_covered("units", 500, 500), option_covered("units", 499, 500)
+    (True, False)
     """
-    if name == CLUSTER_COUNT:
+    if name in (CLUSTER_COUNT, UNITS):
         return int(fit) >= int(row)
+    if name == REPEATS:
+        return int(fit) >= int(row) and int(fit) % 2 == 1
     if name == CLUSTER_SIZE:
         return all(
             float(mine) <= float(theirs) * (1.0 + _RANGE_SLACK)
@@ -1084,9 +1105,28 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     Returns
     -------
     str or None
-        One sentence for each of ``tilt_ratio``, ``rr_delta``, ``cluster_size`` and
-        ``cluster_count`` that both keys hold and whose fit value is outside the row's, or
-        ``None`` when there is none.
+        One sentence for each of ``tilt_ratio``, ``rr_delta``, ``cluster_size``,
+        ``cluster_count``, ``units``, ``repeats``, ``outer_folds`` and ``split_source`` that
+        both keys hold and whose fit value is outside the row's, or ``None`` when there is none.
+
+    Examples
+    --------
+    >>> from cleverly._support import SupportKey, range_reason
+    >>> def key(**options):
+    ...     return SupportKey(kind="longitudinal", engine=("snmm",), family=frozenset(),
+    ...                       outcome="binary", missing=("complete",), treatment=("binary",),
+    ...                       weighting="none", splitting=("cross_fitted", "repeated"),
+    ...                       dependence="iid", qualifiers=frozenset(),
+    ...                       options=tuple(options.items()))
+    >>> row = key(split_source="drawn", outer_folds=2, repeats=11, units=500)
+    >>> reason = range_reason(key(split_source="drawn", outer_folds=2, repeats=12, units=499), row)
+    >>> print(reason)  # doctest: +NORMALIZE_WHITESPACE
+    The fit has 499 units; the nearest row's study measured no fewer than 500. The fit combines
+    12 splits, an even count; the nearest row's study measured odd counts (one central split) only.
+    >>> reason = range_reason(key(split_source="frozen", outer_folds=3, repeats=11, units=500), row)
+    >>> print(reason)  # doctest: +NORMALIZE_WHITESPACE
+    The fit's splits have 3 folds; the nearest row's study measured repeated fits of 2 folds
+    only. The fit's splits were supplied as frozen folds; the rows cover splits the fit draws.
     """
     mine, theirs = dict(key.options), dict(row_key.options)
     sentences = []
@@ -1134,7 +1174,44 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
             f"The fit has {int(mine[CLUSTER_COUNT])} clusters; the nearest row's study measured "
             f"no fewer than {int(theirs[CLUSTER_COUNT])}."
         )
+    sentences.extend(_split_sentences(mine, theirs))
     return " ".join(sentences) or None
+
+
+def _split_sentences(mine: Mapping[str, Any], theirs: Mapping[str, Any]) -> list[str]:
+    """The :func:`range_reason` sentences of the options of a repeated structural key."""
+    sentences = []
+    if UNITS in mine and UNITS in theirs and not option_covered(UNITS, mine[UNITS], theirs[UNITS]):
+        sentences.append(
+            f"The fit has {int(mine[UNITS])} units; the nearest row's study measured no fewer "
+            f"than {int(theirs[UNITS])}."
+        )
+    if REPEATS in mine and REPEATS in theirs:
+        count, floor = int(mine[REPEATS]), int(theirs[REPEATS])
+        if count < floor:
+            sentences.append(
+                f"The fit combines {count} splits; the nearest row's study measured no fewer "
+                f"than {floor}."
+            )
+        elif count % 2 == 0:
+            sentences.append(
+                f"The fit combines {count} splits, an even count; the nearest row's study "
+                "measured odd counts (one central split) only."
+            )
+    if OUTER_FOLDS in mine and OUTER_FOLDS in theirs and mine[OUTER_FOLDS] != theirs[OUTER_FOLDS]:
+        sentences.append(
+            f"The fit's splits have {int(mine[OUTER_FOLDS])} folds; the nearest row's study "
+            f"measured repeated fits of {int(theirs[OUTER_FOLDS])} folds only."
+        )
+    if (
+        mine.get(SPLIT_SOURCE) == "frozen"
+        and SPLIT_SOURCE in theirs
+        and theirs[SPLIT_SOURCE] != "frozen"
+    ):
+        sentences.append(
+            "The fit's splits were supplied as frozen folds; the rows cover splits the fit draws."
+        )
+    return sentences
 
 
 def _option(value: Any) -> Any:
@@ -2695,6 +2772,10 @@ def structural_key(
     cross_fitted: bool,
     has_regimens: bool,
     covariate_features: bool,
+    outer_folds: int,
+    distinct_splits: int,
+    combined_splits: int,
+    split_source: str,
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a structural nested mean fit.
 
@@ -2704,6 +2785,18 @@ def structural_key(
     declared mechanism and a working model before it classifies, so the missing and qualifier
     axes are fixed.
 
+    A cross-fitted fit of more than one distinct split reads the splitting
+    ``("cross_fitted", "repeated")`` and four more options (X165-F10b): ``split_source``,
+    ``outer_folds``, ``repeats`` (the splits the median combines; a row covers at least its
+    count and an odd count only) and ``units`` (the unit count; a row covers at least its
+    count). Eleven copies of one split are that split, so a fit whose splits are one partition
+    reads a single split. A single-split and an in-sample key hold none of the four.
+
+    ``repeats`` counts the splits the median combines. At two to four folds they are all
+    distinct (:meth:`~cleverly.longitudinal.StructuralNestedMean.fit` redraws or refuses a
+    repeat). At five folds or more a repeat the data cannot avoid is kept and counted, so a row
+    that covers a repeated key of five folds or more would need the distinct count as well.
+
     Parameters
     ----------
     estimator : StructuralNestedMean
@@ -2711,19 +2804,35 @@ def structural_key(
     data : LongitudinalData
         The prepared panel.
     cross_fitted : bool
-        Whether the outer split holds more than one fold.  A cross-fitted fit that combines
-        more than one split (``estimator.repeats``) reads the splitting
-        ``("cross_fitted", "repeated")``.
+        Whether the outer split holds more than one fold.
     has_regimens : bool
         Whether the fit declares static regimens.
     covariate_features : bool
         Whether a blip feature reads a time-varying covariate.
+    outer_folds : int
+        The fewest realized folds of the fit's splits.
+    distinct_splits : int
+        How many distinct partitions the fit's splits hold, whatever their fold labels.
+    combined_splits : int
+        How many splits the median rule combines.
+    split_source : {"drawn", "frozen"}
+        ``"frozen"`` for splits supplied as ``frozen_folds``, ``"drawn"`` for splits the fit
+        drew from seeds.
 
     Returns
     -------
     tuple of SupportKey and dict
         The key, and the learner class per nuisance role (``None`` for a default learner).
     """
+    repeated = cross_fitted and distinct_splits > 1
+    options: tuple[tuple[str, Any], ...] = (("covariate_features", bool(covariate_features)),)
+    if repeated:
+        options += (
+            (SPLIT_SOURCE, str(split_source)),
+            (OUTER_FOLDS, int(outer_folds)),
+            (REPEATS, int(combined_splits)),
+            (UNITS, int(data.n)),
+        )
     levels = tuple(
         kind if kind != "categorical" else str(len(node))
         for kind, node in (
@@ -2742,14 +2851,14 @@ def structural_key(
         weighting=_weighting(data),
         splitting=(
             ("cross_fitted", "repeated")
-            if cross_fitted and getattr(estimator, "repeats", 1) != 1
+            if repeated
             else ("cross_fitted",)
             if cross_fitted
             else ("in_sample",)
         ),
         dependence="",
         qualifiers=frozenset(),
-        options=(("covariate_features", bool(covariate_features)),),
+        options=options,
     )
     key = _with_dependence(key, data)
     learners = {
@@ -3225,7 +3334,11 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     parentheses, and :func:`cleverly._summary._estimates.plain_support_reason` can still split
     it. When the estimation method differs too, an option the row's method does not have is
     left out: it belongs to the fit's method, which the method axis already names, and the
-    axis reads its bare name when no other option differs.
+    axis reads its bare name when no other option differs. When the splitting differs, an
+    option of a repeated structural key (:data:`_SPLIT_OPTIONS`) that the row does not have is
+    left out in the same way: it belongs to the fit's splitting, which the splitting axis
+    already names. The axis then reads ``""`` when no other option differs, and the reason
+    names the splitting alone.
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
@@ -3238,6 +3351,8 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
         return axis
     mine, theirs = dict(key.options), dict(row_key.options)
     other_method = key.engine != row_key.engine
+    other_splitting = key.splitting != row_key.splitting
+    split_only = 0
     named = []
     for name in sorted(mine.keys() | theirs.keys()):
         if name in mine and name in theirs and option_covered(name, mine[name], theirs[name]):
@@ -3247,6 +3362,9 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
             continue
         if other_method and name not in theirs:
             continue
+        if other_splitting and name in _SPLIT_OPTIONS and name not in theirs:
+            split_only += 1
+            continue
         value = mine.get(name)
         # A range option reads its bare name: the reason's own sentence gives its value.
         plain = name not in RANGE_OPTIONS and (
@@ -3254,7 +3372,9 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
             or (isinstance(value, str) and value.isidentifier())
         )
         named.append(f"{name}={value!r}" if name in mine and plain else name)
-    return f"options ({' and '.join(named)})" if named else axis
+    if named:
+        return f"options ({' and '.join(named)})"
+    return "" if split_only else axis
 
 
 def _sentence(text: str) -> str:
@@ -3332,7 +3452,8 @@ def support_for(
             nearest = next((r for r in registered_rows() if r.id == nearest_id), None)
             study = "" if nearest is None or not nearest.evidence else f" ({nearest.evidence[0]})"
             if nearest is not None:
-                axes = tuple(_named_axis(axis, classification.key, nearest.key) for axis in axes)
+                named = (_named_axis(axis, classification.key, nearest.key) for axis in axes)
+                axes = tuple(name for name in named if name)
             text += f" Nearest row: {nearest_id}{study}, differing on {', '.join(axes)}."
             if nearest is not None:
                 extra = range_reason(classification.key, nearest.key)
@@ -5108,6 +5229,10 @@ def classify_structural_fit(
     cross_fitted: bool,
     has_regimens: bool,
     covariate_features: bool,
+    outer_folds: int,
+    distinct_splits: int,
+    combined_splits: int,
+    split_source: str,
 ) -> Classification | None:
     """Classify a structural nested mean fit before any nuisance is fitted.
 
@@ -5127,6 +5252,14 @@ def classify_structural_fit(
         Whether the fit declares static regimens.
     covariate_features : bool
         Whether a blip feature reads a time-varying covariate.
+    outer_folds : int
+        The fewest realized folds of the fit's splits.
+    distinct_splits : int
+        How many distinct partitions the fit's splits hold.
+    combined_splits : int
+        How many splits the median rule combines.
+    split_source : {"drawn", "frozen"}
+        Whether the fit drew its splits or was given them as ``frozen_folds``.
 
     Returns
     -------
@@ -5140,6 +5273,10 @@ def classify_structural_fit(
             cross_fitted=cross_fitted,
             has_regimens=has_regimens,
             covariate_features=covariate_features,
+            outer_folds=outer_folds,
+            distinct_splits=distinct_splits,
+            combined_splits=combined_splits,
+            split_source=split_source,
         )
         classification = classify_key(key, learners)
     except Exception as error:

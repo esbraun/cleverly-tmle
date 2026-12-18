@@ -177,7 +177,7 @@ and
 | option | what it changes | is it a different estimator? |
 | --- | --- | --- |
 | `cross_fit=False` | one fold, no splitting. This is ordinary TMLE | **yes**. See [point-treatment TMLE](point-treatment-tmle.md) |
-| `n_folds=` | the outer split count. Default 10 | no |
+| `n_folds=` | the outer split count. Default 10. No support key holds it, except that a repeated `StructuralNestedMean` key holds the realized fold count of its splits as `outer_folds`, because the few-fold defect of that estimator was measured ([support label](structural-dynamic-effects.md#support-label)) | no |
 | `split_plan=` | replaces generated outer assignments with a realized plan. See [reusable outer split plans](#reusable-outer-split-plans) for the counts it must match and the rows it is bound to | no |
 | `learner_folds=` | model-selection folds inside an outer training set. Default 5. It reaches the Super Learner `cleverly` builds when you pass no learner. An explicitly supplied `SuperLearner` keeps its own `n_folds` | no |
 | `repeats=` | repeats the outer split, runs a complete estimator per draw, and reports the median over draws with split-adjusted variance. A learned-rule fit reports the mean over draws instead. The value must be at least 1, and a value above 1 requires `cross_fit=True`. The engine raises `ValueError` and `CrossFitting` raises `MethodConfigurationError`, both at construction | no. It is the same estimator over several draws |
@@ -615,7 +615,7 @@ fold-evaluated, the counts from which
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
 stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
-wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. **Rerun pending** for the clustered interval floors and the point-estimand floors.
+wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. **Rerun pending** for the clustered interval floors.
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
@@ -630,7 +630,7 @@ with a data-adaptive learner below 40 clusters is not measured and reads experim
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-studies. **Rerun pending** for the point-estimand floors and adaptive learners with few clusters.
+studies. **Rerun pending** for adaptive learners with few clusters.
 
 ### Clusters of unequal mass
 
