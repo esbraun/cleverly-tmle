@@ -667,8 +667,24 @@ class CoverageTest:
         return bool(self.pvalue <= COVERAGE_LEVEL)
 
 
+#: The relative tolerance within which :func:`default_points` counts two loadings, or two rows'
+#: distances to a percentile, as tied: rounding alone decides closer than this.
+POINT_TIE_TOLERANCE: Final = 1e-9
+
+
 def default_points(x: Any) -> np.ndarray:
     """The rows nearest the 10th, 50th and 90th percentiles of the first principal component.
+
+    The component is the leading eigenvector of the standardized columns' ``p x p`` Gram,
+    accumulated over row blocks of :data:`BLOCK_ROWS`, so no standardized copy of ``x`` is
+    held (X142 part G1).  Two rules make the points a function of ``x`` alone:
+
+    - Sign: the loading largest in absolute value is positive.  Loadings within
+      :data:`POINT_TIE_TOLERANCE` times the largest of it count as tied, and the earliest such
+      column decides.
+    - Point: for each percentile, the rows whose distance to it is within
+      :data:`POINT_TIE_TOLERANCE` times the largest absolute score of the smallest distance
+      are tied, and the lowest row index wins.
 
     Parameters
     ----------
@@ -683,13 +699,34 @@ def default_points(x: Any) -> np.ndarray:
     matrix = np.asarray(x, dtype=float)
     if matrix.ndim == 1:
         matrix = matrix.reshape(-1, 1)
-    sd = matrix.std(axis=0)
-    standardized = (matrix - matrix.mean(axis=0)) / np.where(sd > 0, sd, 1.0)
+    n, p = matrix.shape
+    centre = matrix.mean(axis=0) if n else np.zeros(p)
+    squares = np.zeros(p)
+    bounds = [(start, min(start + BLOCK_ROWS, n)) for start in range(0, n, BLOCK_ROWS)]
+    for start, stop in bounds:
+        squares += np.sum((matrix[start:stop] - centre) ** 2, axis=0)
+    sd = np.sqrt(squares / n) if n else squares
     if not np.any(sd > 0):
         return matrix[:3]
-    _, _, vt = np.linalg.svd(standardized, full_matrices=False)
-    score = standardized @ vt[0]
-    picks = [int(np.argmin(np.abs(score - np.quantile(score, q)))) for q in (0.1, 0.5, 0.9)]
+    scale = np.where(sd > 0, sd, 1.0)
+    gram = np.zeros((p, p))
+    for start, stop in bounds:
+        block = (matrix[start:stop] - centre) / scale
+        gram += block.T @ block
+    _, vectors = np.linalg.eigh(gram)
+    loading = vectors[:, -1]
+    size = np.abs(loading)
+    lead = int(np.flatnonzero(size >= size.max() * (1.0 - POINT_TIE_TOLERANCE))[0])
+    if loading[lead] < 0:
+        loading = -loading
+    score = np.empty(n)
+    for start, stop in bounds:
+        score[start:stop] = ((matrix[start:stop] - centre) / scale) @ loading
+    tolerance = POINT_TIE_TOLERANCE * float(np.abs(score).max())
+    picks = []
+    for q in (0.1, 0.5, 0.9):
+        distance = np.abs(score - np.quantile(score, q))
+        picks.append(int(np.flatnonzero(distance <= distance.min() + tolerance)[0]))
     return matrix[picks]
 
 
