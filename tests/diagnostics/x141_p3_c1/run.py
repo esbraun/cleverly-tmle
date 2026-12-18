@@ -38,9 +38,11 @@ tie mismatches; so does a solve whose values miss the rule without a near tie.
 field over every coefficient of every fit, as the largest gap over the largest entry. They match
 when the gap is at most ``1e-12``. When it is larger, a third fit runs with every solve on the
 reversed-order kron path, and the rule becomes ``4 * max(fit_self_gap, 1e-12)``, the kron fit's
-gap against that one. The two fits' solve-input digests must agree in number and in value: the
-nuisance fits do not depend on the path, so a difference means the learners are not
-reproducible, which is reported and fails the key. A key with a recorded near tie is reported
+gap against that one. The two fits' solves must agree in number, and each solve's initial
+fit, loss and mask (which the path cannot move) bit for bit: a difference means the learners
+are not reproducible, which is reported and fails the key. The outcome a solve fluctuates is the
+later node's targeted value, which the path does move; its gap is recorded and must lie within
+``4 * 1e-12``. A key with a recorded near tie is reported
 with its gaps and not held to the fit rule.
 
 The run matches when every key was recorded, no key raised on one path only, no solve or fit
@@ -255,7 +257,7 @@ def kron_solve(outcome, initial, loss, observed, names, **options):
     """The kron fit's ``solve_stacked``: the kron reference, its inputs digested."""
     from tests.unit._prefix_kron import solve_kron
 
-    _STATE["digests"].append(_digest(outcome, initial, loss, observed))
+    _STATE["digests"].append((_digest(initial, loss, observed), np.array(outcome, dtype=float)))
     return solve_kron(outcome, initial, loss, observed, names, **options)
 
 
@@ -283,7 +285,7 @@ def stacked_solve(outcome, initial, loss, observed, names, **options):
     from tests.diagnostics.x141_p3_c1 import traced
     from tests.unit._prefix_kron import solve_kron
 
-    _STATE["digests"].append(_digest(outcome, initial, loss, observed))
+    _STATE["digests"].append((_digest(initial, loss, observed), np.array(outcome, dtype=float)))
     shipped = _stacked.solve_stacked(outcome, initial, loss, observed, names, **options)
     quiet = {**options, "warn": False}
     copy, stacked_events, stacked_steps = _traced(
@@ -447,7 +449,7 @@ def run_key(study: str, scene: str, replicate: int) -> dict[str, Any]:
 
     record: dict[str, Any] = {"study": study, "scene": scene, "replicate": replicate}
     fits: dict[str, Any] = {}
-    digests: dict[str, list[str]] = {}
+    digests: dict[str, list[Any]] = {}
     errors: dict[str, str | None] = {}
     seconds: dict[str, float] = {}
     for path, solver in (("kron", kron_solve), ("stacked", stacked_solve)):
@@ -465,7 +467,16 @@ def run_key(study: str, scene: str, replicate: int) -> dict[str, Any]:
         digests[path] = list(_STATE["digests"])
     solves = list(_STATE["solves"])
     record |= {"seconds": seconds, "errors": errors, "solves": solves}
-    record["inputs_agree"] = digests["kron"] == digests["stacked"]
+    pairs = list(zip(digests["kron"], digests["stacked"], strict=False))
+    outcome_gaps = [gap(s[1], k[1]) for k, s in pairs]
+    record["outcome_gap"] = max(
+        (g if g is not None else float("inf") for g in outcome_gaps), default=0.0
+    )
+    record["inputs_agree"] = bool(
+        len(digests["kron"]) == len(digests["stacked"])
+        and all(k[0] == s[0] for k, s in pairs)
+        and record["outcome_gap"] <= bound(0.0)
+    )
     record["n_solves"] = len(digests["stacked"])
     near_tie = any(s["near_tie"] for s in solves)
     record["near_tie"] = near_tie
