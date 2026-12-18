@@ -1109,8 +1109,8 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
             "clustered_inference/iid_control_fold_evaluated_cluster_covariate",
         ),
-        # X151 post-release Q1: the leverage-widened cubic-kappa ATE over-covers (0.961, SE
-        # ratio 1.068, its interval 1.054 to 1.082 above the band).
+        # X151 post-release Q1: the leverage-widened cubic-kappa ATE reads over-wide (SE ratio
+        # 1.068, its 99% interval 1.054 to 1.082 crossing the band's 1.07; coverage 0.961 passes).
         *_keys(
             "ctmle-oat-per-arm-parametric",
             "property",

@@ -3483,7 +3483,7 @@ class TestNegativeControls:
     ) -> None:
         """The failure the primary study's one-sided coverage floor lets through.
 
-        A reported standard error uniformly 10% too small leaves true coverage at 0.922, which
+        A reported standard error cut to an SE ratio of at most 0.90 (at least 10%) leaves true coverage at 0.922, which
         clears a 0.90 floor at 1,600 replications about two times in three, and sits inside the
         0.80--1.20 sanity band that :class:`~tests.studies.evidence.registry.Margins` refuses to
         let anyone tighten -- the band is a screen behind the coverage gate by construction.

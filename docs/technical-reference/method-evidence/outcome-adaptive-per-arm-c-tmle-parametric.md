@@ -16,8 +16,12 @@ point estimate agrees with the pipelines of the registered study
 the empty equivalence artifact records the absence of a comparator. The evidence is the exact
 truth of each law, the declared calibration bands, and two negative controls that must read red.
 
-The study publishes under the `gated` policy. Every gated row passed, and both negative controls
-read red as declared. The [red-cell ledger](red-cells.md) lists no cell of this study.
+The study publishes under the `gated` policy. Every gated row passes except
+`interval_calibration/kappa_cubic__ate__corrected`, which reads over-wide: coverage 0.961, inside
+its band, and SE ratio 1.068, whose 99% interval of 1.054 to 1.082 crosses the band's 1.07, with
+the bias equivalent. The sparse-arm leverage correction widens that interval, and the
+[red-cell ledger](red-cells.md) lists the cell under `X151-F5`. Both negative controls read red as
+declared.
 
 ## What was tested
 
