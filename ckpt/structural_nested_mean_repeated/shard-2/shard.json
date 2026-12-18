@@ -1,0 +1,42 @@
+{
+ "complete": true,
+ "declared": true,
+ "head": "caaa4a2f095d625de45c73743a87e934e128ba18",
+ "index": 2,
+ "key": "e0d68c7dbc229cbf98060251649b45b40f2b3e300fa0769f2c0c091fcd1fa249",
+ "keys": 52750,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.106.0 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+ },
+ "replicates": 1600,
+ "run_key": {
+  "declaration": "f14c4625f7257320883bd7f45055850ff1dd452a7d8a7d02e8e738e92b4c59e6",
+  "git": {
+   "clean": true,
+   "head": "caaa4a2f095d625de45c73743a87e934e128ba18"
+  },
+  "n": 2000,
+  "replicates": 1600,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [
+  {
+   "seconds": 2061.5,
+   "started": "2026-12-18T02:52:25+00:00"
+  }
+ ],
+ "seconds": 2061.5,
+ "shard": "2/2",
+ "slug": "structural-nested-mean-repeated",
+ "total": 2
+}

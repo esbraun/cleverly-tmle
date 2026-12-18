@@ -1,0 +1,15 @@
+=== structural-nested-mean-repeated shard 2/2
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/studies/structural_nested_mean_repeated_run.py run --shard 2/2 --output /home/user/x165rs-run/shard-2 --jobs 4
+commit: caaa4a2f095d625de45c73743a87e934e128ba18; upstream caaa4a2f095d625de45c73743a87e934e128ba18
+clean tree: True
+cleverly 0.2.11 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 fd1af320036822e4898af3cec684e2364ddd59144fea4a45f7021cf90aadaa0e
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-18T02:52:25+00:00
+finished: 2026-12-18T03:26:46+00:00
+wall seconds: 2061.4
+exit code: 0
+sha256 shard.json: 1535a2f70ab14c7622a3465f611468e977b2aa71fe4b06a1f8b5af25300b253f
+
