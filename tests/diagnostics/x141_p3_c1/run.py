@@ -879,6 +879,11 @@ def _work(payload: tuple[str, str | None, str, str, int]) -> str:
 
 
 def fit(args: argparse.Namespace) -> None:
+    from tests.studies.blip_projection import require_study_extra
+
+    # The learned keys (n_sl, l_1000) fit CatBoost; without it their Super Learner would lose a
+    # member and the keys would not be the study's.
+    require_study_extra()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     chosen = keys(args.replicates, args.keys)
