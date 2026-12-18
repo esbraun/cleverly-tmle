@@ -47,7 +47,9 @@ pairs of treatment and censoring models, serially, and the search can dwarf the 
 days per horizon at 100,000 rows and 100 covariates. Its plan adds a table, "Search work outside
 the learners", with the pairs, the targeting solves and the model fits the search makes, and
 `plan.search_work` holds the same counts ([let the data choose the treatment and censoring
-models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)).
+models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)). It also
+prices the search as serial work, described below, and warns before a search that would take more
+than an hour.
 
 If the fit would refuse your data or settings before training its first model, `planned_fits`
 raises the same error. To cut the count, use fewer outer folds, fewer inner folds, or a smaller

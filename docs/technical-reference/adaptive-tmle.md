@@ -132,9 +132,12 @@ The lasso is the R-loss lasso on `cv.glmnet`'s standardized scale, with only the
 unpenalized. The penalty is the largest one attaining the smallest cross-validated R-loss risk over
 a 100-point grid (`learner_folds` inner folds); identical fold solutions are scored once, so exact
 ties keep the largest penalty. Each lasso is built from weighted moments of the dictionary, which
-is computed a block of rows at a time and never held whole, and the columns are centred on the
-span of the unpenalized columns before the moments are taken, which the exact partialling-out
-removes again.
+is computed a block of rows at a time and never held whole. Two passes over the selection rows,
+one inner fold's rows at a time, give each fold's moments, and every fold path and the final path
+combines the folds it uses. Each fold's columns are centred on the span of the unpenalized columns
+over that fold's rows before its moments are taken, and a combination adds each fold's exact shift
+to the span of the rows it covers (the between-fold spread). The moments are then as accurate as
+the dense columns', and the exact partialling-out leaves only rounding to remove.
 
 Each path follows the LARS-lasso homotopy (Efron, Hastie, Johnstone and Tibshirani 2004, Section
 3.1) on the Gram matrix, knot by knot, with one Cholesky factor updated as columns
@@ -187,9 +190,9 @@ not on the columns. The selection's memory therefore grows with $q^2$ and only l
 rows. Before any learner runs, the fit predicts the peak of each selection from the widths of the
 default or declared dictionary before the screens, $q_e$ for $\phi$ and $q_b$ for $\psi$: the
 larger of the screens ($8 \max(12 q_e^2, 5 q_b^2)$ bytes), the lasso's stages (its Gram and the
-homotopy's or the active-set search's buffers, at most $8 \cdot 5 q^2$ bytes with
-$q \le \min(q_b, n)$), three blocks
-and the selection rows' arrays. A prediction above `max_memory_bytes`, or above the free memory when
+homotopy's or the active-set search's buffers, at most $8 \cdot 5 q^2$ bytes, beside each inner
+fold's moments, one packed triangle of $4 q^2$ bytes a fold, with $q \le \min(q_b, n)$), three
+blocks and the selection rows' arrays. A prediction above `max_memory_bytes`, or above the free memory when
 it is unset, refuses the fit and names `cleverly.WorkingBasis(interactions=False)` with its widths
 and predicted memory. Once the working models are chosen, the fit checks the working units' arrays
 at the selected widths before building them.
@@ -197,7 +200,7 @@ at the selected widths before building them.
 The default `WorkingBasis` adds a product for every pair of covariates, so its width grows with the
 square of their number: with 100 continuous covariates the effect dictionary has 5,551 columns and
 the bias dictionary 11,102, and the prediction is about 4.7 GiB at $n = 4{,}000$ (its screen term
-does not depend on $n$), while the additive basis has 1,202 bias columns and needs about 100 MiB
+does not depend on $n$), while the additive basis has 1,202 bias columns and needs about 130 MiB
 (`test_the_default_and_additive_widths_on_100_covariates`). The prediction is an upper bound on
 the selection's own allocations, measured with `tracemalloc` at 0.71 to 0.83 of the prediction
 where the blocks dominate (narrow dictionaries on 40,000 to 400,000 rows) and at least two thirds

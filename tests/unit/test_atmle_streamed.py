@@ -638,7 +638,8 @@ def test_the_default_and_additive_widths_on_100_covariates() -> None:
     assert "computed at the dictionary widths before the screens" in text
     alternative = str(refusal.value.refusal.alternative)
     found = re.search(r"which has 1,202 bias columns and needs about ([\d.]+) MiB", alternative)
-    assert found is not None and 90 <= float(found[1]) <= 115
+    # About 130 MiB since the folds' packed moments joined the lasso term (X141 F2 stage B).
+    assert found is not None and 120 <= float(found[1]) <= 140
 
 
 def test_the_units_are_checked_again_at_the_selected_widths(
@@ -702,12 +703,13 @@ def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyP
     assert kept >= 0.9 * q_b
     assert peak <= prediction
     assert peak >= prediction / atmle._BUDGET_FACTOR
-    # The dictionary phase sets this fixture's prediction, so the tightness bound is the
-    # dictionary's; the lasso term is checked by the witness below (X141 F2 plan section 3.4).
+    # Since the folds' packed moments joined the lasso term (X141 F2 stage B), that term
+    # sets this fixture's prediction at five inner folds; the path's share of it is checked
+    # by the witness below (X141 F2 plan section 3.4), the moments' by the one after it.
     rows, covariates = int(0.8 * N_TIGHT), P_TIGHT
     q_e = q_b // 2
-    lasso = atmle._lasso_bytes(min(q_b, rows), rows, covariates, q_b)
-    assert atmle._dictionary_bytes(q_e, q_b, rows, covariates) > lasso
+    lasso = atmle._lasso_bytes(min(q_b, rows), rows, covariates, q_b, 5)
+    assert prediction >= lasso > atmle._dictionary_bytes(q_e, q_b, rows, covariates)
 
 
 class _ForcedFallbacks(atmle._Homotopy):
@@ -768,6 +770,172 @@ def test_the_lasso_term_holds_through_a_restart_and_a_fallback(
     if newton:
         assert len(newton_calls) == 2
     assert (peak > 8 * 5 * q * q) is kept
+
+
+@pytest.mark.parametrize("folds", [2, 5, 10])
+def test_the_fold_moments_are_within_the_lasso_term(folds: int) -> None:
+    """The moments terms of the lasso phase (X141 F2 stage B), on more columns than rows so
+    the blocks are small beside ``q^2``. The folds' packed triangles are exactly what the
+    prediction adds for them, ``4 q^2`` bytes a fold; building them holds them and one
+    ``q^2`` accumulator and one block (within the building term); assembling every fold's problem and the full
+    one holds at most ``3.5 q^2`` beside them, below the path's ``5 q^2`` (measured about
+    3.05). An extra ``q^2`` held in either stage fails the bounds."""
+    rng = np.random.default_rng(folds)
+    n, q = 300, 800
+    x = np.column_stack([np.ones(n), rng.normal(size=(n, q))])
+    m, r = rng.normal(size=n), rng.normal(size=n)
+    inner = np.arange(n) % folds
+    blocks = atmle._BLOCK_COPIES * atmle._block_bytes(n, q + 1)
+    tracemalloc.start()
+    try:
+        start = tracemalloc.get_traced_memory()[0]
+        moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, 1, inner)
+        built = tracemalloc.get_traced_memory()[1] - start
+        tracemalloc.reset_peak()
+        held = tracemalloc.get_traced_memory()[0]
+        for fold in [*moments.folds, None]:
+            problem = atmle._RLoss.from_moments(moments, fold)
+            del problem
+        assembled = tracemalloc.get_traced_memory()[1] - held
+    finally:
+        tracemalloc.stop()
+    packed = sum(piece.nbytes for piece in moments.packed)
+    assert packed == folds * 8 * (q * (q + 1) // 2)
+    with_folds = atmle._lasso_bytes(q, n, 1, q + 1, folds)
+    assert with_folds - atmle._lasso_bytes(q, n, 1, q + 1, 0) == 4 * folds * q * q
+    # The building term allows three blocks; a dense dictionary copies one per block.
+    assert packed < built <= 8 * q * q + packed + blocks
+    assert built <= 8 * q * q + packed + atmle._block_bytes(n, q + 1) < built + 8 * q * q
+    assert assembled <= 3.5 * 8 * q * q
+    assert assembled + 8 * q * q > 3.5 * 8 * q * q
+
+
+def _union_fixture(kind: str, k: int, seed: int = 0) -> tuple[Any, Any, Any, Any]:
+    """Columns, multiplier, response and five inner folds for the union equivalence."""
+    rng = np.random.default_rng(seed)
+    n, q = 250, 9
+    x = rng.normal(size=(n, q))
+    if k:
+        x[:, 0] = 1.0
+    if k == 2:
+        x[:, 1] = (rng.random(n) < 0.4).astype(float)
+    m = rng.normal(size=n)
+    r = x[:, k] + rng.normal(size=n)
+    inner = np.arange(n) % 5
+    if kind == "far":
+        # A near-constant column whose fold-0 rows sit far away: centring every fold on
+        # the all-row span cancelled to a Gram error of 0.45 and a negative diagonal
+        # (stage B implementation review 1).
+        x[:, k + 2] = 1e-9 * rng.normal(size=n)
+        x[inner == 0, k + 2] = 1e3
+    elif kind == "zero-weight":
+        m[inner == 3] = 0.0
+    elif kind == "constant-on-union":
+        # Constant off fold 1, so constant on the union that excludes it.
+        x[:, k + 1] = 2.0
+        x[inner == 1, k + 1] = rng.normal(size=np.count_nonzero(inner == 1))
+    return x, m, r, inner
+
+
+@pytest.mark.parametrize("k", [0, 1, 2])
+@pytest.mark.parametrize("kind", ["ordinary", "far", "zero-weight", "constant-on-union"])
+def test_a_union_of_folds_equals_the_problem_on_its_rows(kind: str, k: int) -> None:
+    """Every fold path's problem and the full one, assembled from the folds' moments, equal
+    the problem built on their rows alone: the same usable columns, and the scales, Gram and
+    linear term to rounding."""
+    x, m, r, inner = _union_fixture(kind, k)
+    moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, k, inner)
+    for fold in [*moments.folds, None]:
+        rows = np.ones(inner.size, dtype=bool) if fold is None else inner != fold
+        union = atmle._RLoss.from_moments(moments, fold)
+        alone = atmle._RLoss(x[rows], m[rows], r[rows], k)
+        np.testing.assert_array_equal(union.usable, alone.usable)
+        assert union.total == pytest.approx(alone.total, rel=1e-14)
+        assert _relative(union.scale, alone.scale) < 1e-12
+        assert _relative(union.gram, alone.gram) < 1e-12
+        assert _relative(union.linear, alone.linear) < 1e-12
+        if kind == "constant-on-union" and fold == 1:
+            assert k + 1 not in union.usable
+
+
+@pytest.mark.parametrize("dropped", [None, "C'D", "D'C", "D'UD", "UD", "D'r"])
+@pytest.mark.parametrize("k", [1, 2])
+def test_the_shift_terms_are_load_bearing_off_the_folds_own_span(
+    monkeypatch: pytest.MonkeyPatch, k: int, dropped: str | None
+) -> None:
+    """Nonzero witness: on its own least-squares span a fold's cross-products with the
+    unpenalized columns vanish, and with them the shift terms ``C'D + D'C`` and ``U D``.
+    Centring is exact for any coefficients, so with each fold centred off its span by its
+    own offset (a common offset lies in the union's span and the partialling-out absorbs it,
+    stage B implementation review 3) a union still equals the problem on its rows; dropping
+    any one term breaks it (the controls)."""
+    x, m, r, inner = _union_fixture("ordinary", k)
+    shipped = atmle._FoldMoments._own_projection
+    rng = np.random.default_rng(23)
+
+    def off(gram: Any, ku: Any) -> Any:
+        return shipped(gram, ku) + rng.normal(size=ku.shape)
+
+    monkeypatch.setattr(atmle._FoldMoments, "_own_projection", staticmethod(off))
+    if dropped is not None:
+        terms = tuple(t for t in atmle._FoldMoments._SHIFT_TERMS if t != dropped)
+        monkeypatch.setattr(atmle._FoldMoments, "_SHIFT_TERMS", terms)
+    moments = atmle._FoldMoments(atmle._Columns.dense(x), m, r, k, inner)
+    assert max(float(np.max(np.abs(c))) for c in moments.cross) > 1.0
+    rows = inner != 2
+    union = atmle._RLoss.from_moments(moments, 2)
+    alone = atmle._RLoss(x[rows], m[rows], r[rows], k)
+    gap = max(_relative(union.gram, alone.gram), _relative(union.linear, alone.linear))
+    if dropped is None:
+        assert gap < 1e-12
+    else:
+        assert gap > 1e-3
+
+
+@pytest.mark.parametrize("rows", [1, 3, 7])
+def test_the_stacked_factor_steps_keep_the_gram_and_the_screen(
+    monkeypatch: pytest.MonkeyPatch, rows: int
+) -> None:
+    """Blocks of a few rows, fewer than the columns, so the TSQR factor grows by the stacked
+    QR until it is square and then takes the triangular-pentagonal steps
+    (:func:`_stacked_r`), with a duplicated column: each arm's factor has its rows' Gram, and
+    the screen drops one copy of the duplicate, as it does on the dense columns (either copy
+    may go: the two tie)."""
+    rng = np.random.default_rng(rows)
+    n = 400
+    w = rng.normal(size=(n, 3))
+    treated = rng.random(n) < 0.5
+    basis = basis_module.WorkingBasis().fit(w)
+    dense = basis_module._with_constant(basis, w)
+    width = dense.shape[1]
+    columns = np.r_[np.arange(width), 1]
+    dense = dense[:, columns]
+    calls: list[int] = []
+    shipped = basis_module._stacked_r
+
+    def counted(factor: Any, block: Any) -> Any:
+        calls.append(block.shape[0])
+        return shipped(factor, block)
+
+    monkeypatch.setattr(basis_module, "_stacked_r", counted)
+    monkeypatch.setattr(basis_module, "_block_rows", lambda width, share=1: rows)
+    factors = basis_module._arm_factors(basis, w, width, columns, treated)
+    assert len(calls) > 10
+    for factor, arm in zip(factors, (~treated, treated), strict=True):
+        gram = dense[arm].T @ dense[arm]
+        assert _relative(factor.T @ factor, gram) < 1e-12
+        for kept in (
+            basis_module.independent_columns(factor, 1),
+            basis_module.independent_columns(dense[arm], 1),
+        ):
+            assert set(np.setdiff1d(np.arange(columns.size), kept)) in ({1}, {width})
+
+
+def test_one_inner_fold_refuses_as_an_empty_problem() -> None:
+    """With one inner fold its fold path has no rows; the refusal is the empty problem's."""
+    x, m, r, _ = _union_fixture("ordinary", 1)
+    with pytest.raises(ValueError, match="nonzero multiplier"):
+        atmle.select_working_model(x, m, r, 1, np.zeros(r.size, dtype=np.int64))
 
 
 def test_the_block_terms_of_the_prediction_hold_at_the_default_blocks(
@@ -878,7 +1046,7 @@ def test_each_selection_has_its_own_width() -> None:
     held = np.asarray(split.assignment) == 0
     # The ninth level appears only on fold 0's rows, so the selection without them sees 8.
     w[~held & (w[:, 0] == 8.0), 0] = 7.0
-    budget = atmle.selection_budget(w, split, "cv", None, 0, False)
+    budget = atmle.selection_budget(w, split, "cv", None, 0, False, 5)
     widths = [q_e for q_e, _ in budget.widths]
     assert len(set(widths)) > 1
 
@@ -1483,10 +1651,10 @@ def test_degenerate_designs_end_in_accepted_points(
     columns' gradients differ by about 2e-11 at one penalty, and which member of the pair
     the fallback's feature-sign search activates depends on rounding: numpy 2.5 on Python
     3.13 picks the optimal one, numpy 2.4 on 3.11 the other, 16 times the slack from
-    optimal. Newton started there does not move the weight across the pair, a known stall
-    of the fallback on columns this close. That point is still well inside the tolerance at
-    which the estimator accepts a solution, :data:`atmle.KKT_TOLERANCE` of the scale, and is
-    counted as inexact."""
+    optimal. Newton started there did not move the weight across the pair, a stall of the
+    fallback observed on columns this close. That point is still well inside the tolerance
+    at which the estimator accepts a solution, :data:`atmle.KKT_TOLERANCE` of the scale, so
+    the test bounds every point by the tolerance and allows one past the slack."""
     gram, linear = _degenerate(kind)
     grid = _grid(linear, 100, 1e-2 if kind in ("binary", "wide") else 1e-4)
     if variant is not None:
@@ -1691,6 +1859,8 @@ def test_x141_f1_newton_starts_from_the_better_point(monkeypatch: pytest.MonkeyP
     penalty = float(grid[int(step["index"])])
     monkeypatch.setattr(atmle, "_feature_sign", lambda *_args, **_kwargs: step["search"].copy())
     fixed = atmle._lasso(gram, linear, penalty, step["start"].copy())
+    # The estimator's acceptance is the tolerance; the slack is the homotopy's own, finer
+    # bar (the fixed point measured 0.93 of it with numpy 2.5), so it is not asserted here.
     tolerance = atmle.KKT_TOLERANCE * float(np.max(np.abs(linear)))
     assert atmle._optimality(gram, linear, penalty, fixed) <= tolerance
     assert float(np.max(np.abs(fixed))) < 1e3
