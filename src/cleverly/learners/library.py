@@ -227,6 +227,8 @@ class DoseSecondOrder(ClassifierMixin, BaseEstimator):
             at += len(keep)
             np.multiply(a[:, [j]] ** 2, kept, out=out[:, at : at + len(keep)])
             at += len(keep)
+        if at != out.shape[1]:
+            raise AssertionError(f"wrote {at} of {out.shape[1]} feature columns")
         return out
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> DoseSecondOrder:

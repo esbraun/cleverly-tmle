@@ -66,6 +66,10 @@ CASES = [
     (200, 1, (0,), (), "C"),
     (1, 6, (0,), (), "C"),
     (1, 6, (0, 1), (), "F"),
+    (0, 6, (0,), (), "C"),
+    (200, 6, (0, 1, 2), ((5,),), "F"),
+    (200, 6, (0,), (), "strided"),
+    (200, 6, (0,), (), "mixed"),
 ]
 
 
@@ -74,6 +78,13 @@ def _input(x: np.ndarray, layout: str) -> Any:
         return np.asfortranarray(x)
     if layout == "frame":
         return pd.DataFrame(x)
+    if layout == "strided":
+        return np.repeat(x, 2, axis=1)[:, ::2]
+    if layout == "mixed":
+        frame = pd.DataFrame(x)
+        frame[4] = np.round(frame[4] * 10).astype(int)
+        frame[5] = frame[5] > 0
+        return frame
     return np.ascontiguousarray(x)
 
 
@@ -83,7 +94,8 @@ def test_the_features_equal_the_stacked_blocks_in_value_and_layout(
 ) -> None:
     x = _input(_design(max(n, 2), p, 1)[:n], layout)
     model = DoseSecondOrder(dose_columns=dose, atom_columns=atoms)
-    model.dose_mean_ = np.asarray(x, dtype=float)[:, list(dose)].mean(axis=0)
+    design = np.asarray(x, dtype=float)
+    model.dose_mean_ = design[:, list(dose)].mean(axis=0) if n else np.zeros(len(dose))
     expected = _stacked(model, x)
     got = model._features(x)
     assert np.array_equal(got, expected)
