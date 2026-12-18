@@ -434,6 +434,12 @@ class Projection:
     are ``z = sum_i weights[i]^T Q_i^T E_i``, so ``||z||^2`` is the squared norm of ``E``'s
     projection and ``Q U_keep z`` the projection itself.
 
+    The kept columns of ``Q U_keep`` are orthonormal, so the squared distance from the
+    projection of a column ``e`` to a constant ``alpha`` needs no pass over the rows:
+    ``||Q U_keep z - alpha 1||^2 = ||z - alpha w||^2 + alpha^2 r``, with ``w = U_keep^T Q^T 1``
+    (``ones``) and ``r = ||1 - Q U_keep w||^2`` (``residual``, zero when the basis holds the
+    constant), the two orthogonal parts (X142 part G2).
+
     Parameters
     ----------
     q : ndarray
@@ -446,6 +452,10 @@ class Projection:
         ``(kept,)`` the kept singular values.
     vt : ndarray
         ``(kept, c)`` the kept right singular vectors.
+    ones : ndarray
+        ``(kept,)`` the coefficients ``w`` of the constant column.
+    residual : float
+        ``r``, the squared norm of the constant column's residual off the projection.
     """
 
     q: np.ndarray
@@ -453,6 +463,8 @@ class Projection:
     weights: tuple[np.ndarray, ...]
     singular: np.ndarray
     vt: np.ndarray
+    ones: np.ndarray
+    residual: float
 
     @property
     def columns(self) -> int:
@@ -475,6 +487,24 @@ class Projection:
         """``(Q U_keep z)`` on one block's rows."""
         start, stop = self.bounds[block]
         return self.q[start:stop] @ (self.weights[block] @ coefficients)
+
+    def distance_to_levels(self, coefficients: np.ndarray, levels: np.ndarray) -> float:
+        """``sum_k ||Q U_keep z_k - alpha_k 1||^2`` from ``z`` alone (the class's identity).
+
+        Parameters
+        ----------
+        coefficients : ndarray
+            ``(kept, m)`` the coefficients ``z`` of ``m`` columns.
+        levels : ndarray
+            ``(m,)`` the constants ``alpha_k``.
+
+        Returns
+        -------
+        float
+            The summed squared distances.
+        """
+        off = coefficients - self.ones[:, None] * levels[None, :]
+        return float(np.sum(off**2) + self.residual * np.sum(levels**2))
 
     def solve(self, coefficients: np.ndarray) -> np.ndarray:
         """``B^+ E = V_keep diag(1 / s_keep) z``, the minimum-norm least-squares coefficients."""
@@ -519,7 +549,16 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
             at += height
         del block
     if at == 0:
-        return Projection(q, bounds, (np.zeros((0, 0)),), np.zeros(0), np.zeros((0, columns)))
+        # No rows or no columns: nothing is projected, and the constant's residual is all of it.
+        return Projection(
+            q,
+            bounds,
+            tuple(np.zeros((0, 0)) for _ in bounds),
+            np.zeros(0),
+            np.zeros((0, columns)),
+            np.zeros(0),
+            float(rows),
+        )
     offsets = np.cumsum([0, *heights])
     if len(bounds) == 1:
         upper = stacked
@@ -533,7 +572,14 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
     u_keep = u[:, keep]
     weights = tuple(part @ u_keep for part in merge)
     del merge
-    return Projection(q, bounds, weights, s[keep], vt[keep])
+    ones = np.zeros(u_keep.shape[1])
+    for (start, stop), weight in zip(bounds, weights, strict=True):
+        ones += weight.T @ q[start:stop].sum(axis=0)
+    # The residual is summed directly, not read as n - ||w||^2, which cancels at large n.
+    residual = 0.0
+    for (start, stop), weight in zip(bounds, weights, strict=True):
+        residual += float(np.sum((1.0 - q[start:stop] @ (weight @ ones)) ** 2))
+    return Projection(q, bounds, weights, s[keep], vt[keep], ones, residual)
 
 
 def _design_projection(
@@ -705,9 +751,7 @@ def coverage_test(
     def statistics(sample: np.ndarray) -> tuple[float, np.ndarray]:
         below = (sample[:, None] < alphas[None, :]).astype(float)
         z = projected.coefficients(below)
-        squared = 0.0
-        for block in range(len(projected.bounds)):
-            squared += float(np.sum((projected.block_fitted(block, z) - alphas) ** 2))
+        squared = projected.distance_to_levels(z, alphas)
         local = np.mean((local_design @ projected.solve(z) - alphas) ** 2, axis=1)
         return squared / total, local
 
