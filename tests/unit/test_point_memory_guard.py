@@ -37,7 +37,6 @@ from cleverly.exceptions import MethodConfigurationError, RefusalReason
 from cleverly.interventions import LearnedRule
 from cleverly.longitudinal import _memory_guard
 from cleverly.methods import CollaborativeTMLEMethod, TMLEMethod
-from cleverly.riesz.engine import RieszTMLE
 from tests.diagnostics.x136_point_memory import generate
 
 MIB = 2**20
@@ -917,7 +916,6 @@ def test_the_study_route_forwards_the_budget_to_the_point_guard() -> None:
     [
         (CTMLE, "CTMLE runs no memory guard"),
         (DRTMLE, "DRTMLE runs no memory guard"),
-        (RieszTMLE, "RieszTMLE runs no memory guard"),
         (AdaptiveIPTW, "AdaptiveIPTW runs no memory guard"),
     ],
 )

@@ -240,8 +240,9 @@ about three times as long on threads as in processes. Keep the default processes
 
 ## Set a memory limit
 
-Six kinds of fit check their memory before they train anything: a single treatment fitted with
-`TMLE` (the default method), treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
+Seven kinds of fit check their memory before they train anything: a single treatment fitted with
+`TMLE` (the default method), the Riesz-representer TMLE (`RieszTMLEMethod`) on a single
+treatment or over time, treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
 survival fit `SurvivalDRTMLE`, and the collaborative survival fit `SurvivalCTMLE`), fits with exact
 event times, a straight-line or other simple model of the effect over a continuous dose
 (`MSMProjection` with `doses=`), the smoothed dose-response curve (`DoseResponseCurve`), and a
@@ -254,7 +255,7 @@ a fit can be refused that would have run; a limit you set overrides the reading.
 how a fit runs, never the number it returns.
 
 A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
-the Riesz-representer TMLE, adaptive IPTW, the EP learner, a treatment of several columns, a
+adaptive IPTW, the EP learner, a treatment of several columns, a
 continuous treatment whose policy is tuned on the data or fitted by your own function, a
 continuous treatment with declared atoms on the binned density, a learned rule (`learned_rule=`)
 and a two-phase or case-control sample. Those fits build arrays the check does not count, such as
@@ -265,6 +266,7 @@ read it.
 | fit | what the limit controls | read more |
 | --- | --- | --- |
 | a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; on a continuous dose, under a policy or for a model of the effect over the dose, it also counts the binned density's table, or the classifier's stacked copies of the data, for each fold fit running at once; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
+| the Riesz-representer TMLE, `RieszTMLEMethod` | the single-treatment or over-time check, which on the default learned representer (`DirectRiesz`) adds its fit: one training fold at a time, its matrices grow with the square of the dictionary's columns and with the treatment's levels; the check sizes the dictionary first, so a dictionary over 4,096 columns is refused for its size, never for memory. With `tuning="appendix"` the fit can also keep the dictionary's values for every row, which it does only within a quarter of the limit, at most 2 GiB. When a stage's matrix is singular the fit solves a small linear program, which the check reserves up to 8 MiB for; a larger one is checked against the limit when it runs, during the fit | [memory](../technical-reference/riesz-tmle.md#memory) |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | a structural nested mean model, set with `StructuralNestedMean(max_memory_bytes=...)` | the check before the first model, from the units, nodes, history columns, blip coefficients, folds, repeats, regimens and fold workers; the simultaneous band often sets the peak, and `simultaneous=False` removes it | [memory](../technical-reference/structural-dynamic-effects.md#memory) |
 | a blip projection, set with `BlipProjection(max_memory_bytes=...)` | the check before the first model, from the units, declared nodes, history columns, levels, slots and features of each node, folds, workers and the simultaneous band | [memory](../technical-reference/blip-projections.md#memory) |
@@ -279,7 +281,8 @@ Each check counts the arrays the fit itself holds. A learner's own working memor
 learner library's included, is not counted, so a fit that passes can still run out of memory. On a
 continuous dose the default learner library's inner folds copy the density's table, or the
 classifier's stacked data, once more, which the check does not count. The binned density also keeps a check of its own, which reads the
-free memory and not `max_memory_bytes=`. A targeting curve's refit of the effect runs under the curve's own limit, not
+free memory and not `max_memory_bytes=`. With `PooledHazardLogistic` as the treatment learner the
+density builds no table, and both checks count its smaller fit. A targeting curve's refit of the effect runs under the curve's own limit, not
 the single-treatment check.
 
 A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the

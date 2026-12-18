@@ -3103,8 +3103,9 @@ randomizer (`tests/unit/test_policy_randomizer_refusal.py`).
 On a continuous or vector dose the default `ratio=None` resolves to `ratio="classifier"`, which
 replaces the density with the stacked classification of Section 5.4 of Díaz et al. (2023). The
 treatment learner classifies an observed row against its policy copy, and the ratio is the odds
-$u / (1 - u)$. `ratio="density"`, a set `density_bins=`, a learner that declares `bin_design`,
-and the estimators that read the density only resolve to the binned density instead.
+$u / (1 - u)$. `ratio="density"`, a set `density_bins=`, a learner that declares `bin_design`, a
+table-free hazard learner (`PooledHazardLogistic`) and the estimators that read the density only
+resolve to the binned density instead.
 [The density-ratio route](scope-and-refusals.md#density-ratio-route) gives every rule, the record
 the result keeps, and the warning of an isolated dose cluster on the classifier route. This route fits no density, so the support report gives
 `min_density` and `unsupported` as `None` and says that they are not measured.
@@ -3706,7 +3707,8 @@ and an intermediate holds the same design and shared copies as `delta=`.
 | `TMLE` on a continuous treatment with fixed policies (a `Shift`, a `Scale`, a piecewise map) on either ratio route, or a continuous-dose MSM | runs, with the mechanism phase above. The binned density also keeps its own check of its long table, which covers nested and refit density fits and reads the memory available now, not `max_memory_bytes=` |
 | `TMLE` on a continuous treatment with a tuned value or a `FittedPolicy`, or with `dose_atoms=` on the density route | does not run; an explicit `max_memory_bytes=` is refused by name. The tuners' fits and per-fold maps, and the mixed density's atom model, are not counted. On the classifier route the atoms are dose columns of the stack, which is counted |
 | `TMLE` on a vector treatment, with `learned_rule=` (and so a natural course), or on a two-phase or case-control sample | does not run; an explicit `max_memory_bytes=` is refused by name |
-| `CTMLE`, `DRTMLE`, `RieszTMLE`, `AdaptiveIPTW`, the EP learner | does not run; an explicit `max_memory_bytes=` is refused. Each builds whole designs the model does not count, and no calibration cell measured `DRTMLE` |
+| `RieszTMLE` | runs. A direct representer adds its own phase, with its own margin ([Riesz memory](riesz-tmle.md#memory)); an analytic one runs the point model alone, so a fit with no `max_memory_bytes=` is checked against the memory available |
+| `CTMLE`, `DRTMLE`, `AdaptiveIPTW`, the EP learner | does not run; an explicit `max_memory_bytes=` is refused. Each builds whole designs the model does not count, and no calibration cell measured `DRTMLE` |
 | `DoseResponseTMLE`, mediation | keep their own guards, unchanged |
 
 Some hosts report less available memory than an allocation could reclaim (a ZFS cache, for

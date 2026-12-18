@@ -1843,6 +1843,12 @@ def _route_refusal(estimator: Any, data: Any) -> Any:
     return None
 
 
+def _is_table_free(learner: Any) -> bool:
+    from ..learners.pooled_hazard import is_table_free
+
+    return is_table_free(learner)
+
+
 def _route_sentences(result: Any, chosen: Mapping[str, Any]) -> list[str]:
     """The route the swaps refit on, and each alternative declaration that route ignores.
 
@@ -1857,6 +1863,12 @@ def _route_sentences(result: Any, chosen: Mapping[str, Any]) -> list[str]:
     unread = _UNREAD_ON_ROUTE.get(str(route.route))
     for name, learner in chosen.items():
         treatment = _treatment_alternative(learner)
+        if route.route == "classifier" and _is_table_free(treatment):
+            lines.append(
+                f"{name} is a table-free hazard learner, PooledHazardLogistic, which the "
+                "classifier route fits as a plain logistic regression."
+            )
+            continue
         if unread is not None and getattr(treatment, unread, None) is not None:
             lines.append(
                 f"{name} declares {unread}={getattr(treatment, unread)!r}, which the "

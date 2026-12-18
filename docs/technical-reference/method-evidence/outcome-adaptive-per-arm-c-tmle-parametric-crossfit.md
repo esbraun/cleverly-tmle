@@ -1,9 +1,5 @@
 # Cross-fitted outcome-adaptive per-arm C-TMLE with a parametric outcome
 
-**Rerun pending.** The reported standard errors and coverage predate the arm leverage correction.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study measures the interval of
 `CTMLE(strategy="oat", oat_design="per_arm", cross_fit=True, n_folds=5)` with `ParametricOutcome`
 and `ParametricMechanism`. The fit is an exact V-fold stacked Z-estimator. Each fold fits one
@@ -76,11 +72,11 @@ gives its joint pass probability. That probability is 0.99985 at 1,200 replicati
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ate` | average treatment effect | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0019 to 0.0025 | 0.9433 | 0.9831 | pass |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ey0` | counterfactual mean under no treatment | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0019 to 0.0012 | 0.9408 | 0.9840 | pass |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ey1` | counterfactual mean under treatment | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0016 to 0.0016 | 0.9483 | 0.9678 | pass |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `or` | marginal odds ratio, reported on the log scale | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0069 to 0.0110 | 0.9433 | 0.9832 | pass |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `rr` | marginal risk ratio, reported on the log scale | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0034 to 0.0056 | 0.9417 | 0.9844 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ate` | average treatment effect | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0019 to 0.0025 | 0.9467 | 0.9882 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ey0` | counterfactual mean under no treatment | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0019 to 0.0012 | 0.9425 | 0.9874 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ey1` | counterfactual mean under treatment | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0016 to 0.0016 | 0.9500 | 0.9710 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `or` | marginal odds ratio, reported on the log scale | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0069 to 0.0110 | 0.9467 | 0.9882 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `rr` | marginal risk ratio, reported on the log scale | `cleverly` cross-fitted per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0034 to 0.0056 | 0.9442 | 0.9895 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -88,38 +84,38 @@ gives its joint pass probability. That probability is 0.99985 at 1,200 replicati
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `generated_design` | `binary_active__estimated` | positive | two-arm law with an arm-specific outcome index and an instrument: the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9476 to 0.9581, SE ratio 0.9941 to 1.0299 | pass |
+| `generated_design` | `binary_active__estimated` | positive | two-arm law with an arm-specific outcome index and an instrument: the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9489 to 0.9594, SE ratio 1.0007 to 1.0365 | pass |
 | `generated_design` | `binary_active__oracle_design` | positive | two-arm law with an arm-specific outcome index and an instrument: the outcome-adaptive design is supplied rather than estimated | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9471 to 0.9577, SE ratio 0.9935 to 1.0279 | pass |
-| `interval_calibration` | `crossfit_1500__ate__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9427 to 0.9521, SE ratio 0.9787 to 1.0090 | pass |
-| `interval_calibration` | `crossfit_1500__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8239 to 0.8396, SE ratio 0.6918 to 0.7126 | pass |
+| `interval_calibration` | `crossfit_1500__ate__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9438 to 0.9531, SE ratio 0.9855 to 1.0158 | pass |
+| `interval_calibration` | `crossfit_1500__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8260 to 0.8416, SE ratio 0.6965 to 0.7176 | pass |
 | `interval_calibration` | `crossfit_1500__ate__shipped_curve__shrunken_se_control` | control | the ATE standard errors come from the shipped adaptive-propensity curve of the same cross-fitted fits, which omits the generated-design term | the SE-ratio interval must fall below the calibration band | coverage 0.8941 to 0.9067, SE ratio 0.8304 to 0.8560 | pass |
-| `interval_calibration` | `crossfit_1500__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8186 to 0.8345, SE ratio 0.6853 to 0.7063 | pass |
-| `interval_calibration` | `crossfit_1500__ey0__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9399 to 0.9495, SE ratio 0.9776 to 1.0072 | pass |
-| `interval_calibration` | `crossfit_1500__ey1__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9458 to 0.9549, SE ratio 0.9926 to 1.0232 | pass |
-| `interval_calibration` | `crossfit_1500__log_or__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: log odds ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9435 to 0.9528, SE ratio 0.9785 to 1.0086 | pass |
-| `interval_calibration` | `crossfit_1500__log_rr__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: log risk ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9438 to 0.9531, SE ratio 0.9780 to 1.0079 | pass |
-| `interval_calibration` | `crossfit_500__ate__corrected` | positive | the cross-fitted stacked curve at n = 500, five folds: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9471 to 0.9516, SE ratio 1.0010 to 1.0155 | pass |
-| `interval_calibration` | `crossfit_500__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8337 to 0.8411, SE ratio 0.7086 to 0.7188 | pass |
-| `interval_calibration` | `crossfit_500__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8285 to 0.8361, SE ratio 0.7006 to 0.7110 | pass |
-| `interval_calibration` | `crossfit_500__ey0__corrected` | positive | the cross-fitted stacked curve at n = 500, five folds: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9467 to 0.9512, SE ratio 1.0011 to 1.0153 | pass |
-| `interval_calibration` | `crossfit_500__ey1__corrected` | positive | the cross-fitted stacked curve at n = 500, five folds: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9455 to 0.9500, SE ratio 1.0013 to 1.0161 | pass |
-| `interval_calibration` | `crossfit_8000__ate__corrected` | positive | the cross-fitted stacked curve at n = 8,000, five folds: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9477 to 0.9587, SE ratio 0.9869 to 1.0228 | pass |
-| `interval_calibration` | `crossfit_8000__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8213 to 0.8407, SE ratio 0.6920 to 0.7177 | pass |
-| `interval_calibration` | `crossfit_8000__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8227 to 0.8420, SE ratio 0.6904 to 0.7153 | pass |
-| `interval_calibration` | `crossfit_8000__ey0__corrected` | positive | the cross-fitted stacked curve at n = 8,000, five folds: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9423 to 0.9538, SE ratio 0.9891 to 1.0246 | pass |
-| `interval_calibration` | `crossfit_8000__ey1__corrected` | positive | the cross-fitted stacked curve at n = 8,000, five folds: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9462 to 0.9573, SE ratio 0.9854 to 1.0211 | pass |
-| `interval_calibration` | `crossfit_pseudo_true__ate__corrected` | positive | the cross-fitted stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9452 to 0.9564, SE ratio 0.9955 to 1.0322 | pass |
-| `interval_calibration` | `crossfit_pseudo_true__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8328 to 0.8517, SE ratio 0.7076 to 0.7335 | pass |
-| `interval_calibration` | `crossfit_pseudo_true__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8290 to 0.8481, SE ratio 0.6971 to 0.7229 | pass |
-| `interval_calibration` | `crossfit_pseudo_true__ey0__corrected` | positive | the cross-fitted stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9444 to 0.9557, SE ratio 1.0000 to 1.0379 | pass |
-| `interval_calibration` | `crossfit_pseudo_true__ey1__corrected` | positive | the cross-fitted stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9488 to 0.9596, SE ratio 0.9975 to 1.0346 | pass |
-| `interval_calibration` | `repeats__ate__corrected` | positive | the median over three cross-fitting draws, with the split-adjusted variance of the stacked curve: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9468 to 0.9574, SE ratio 0.9929 to 1.0285 | pass |
-| `interval_calibration` | `repeats__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8262 to 0.8446, SE ratio 0.7032 to 0.7278 | pass |
+| `interval_calibration` | `crossfit_1500__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8213 to 0.8371, SE ratio 0.6899 to 0.7112 | pass |
+| `interval_calibration` | `crossfit_1500__ey0__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9409 to 0.9504, SE ratio 0.9818 to 1.0114 | pass |
+| `interval_calibration` | `crossfit_1500__ey1__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9463 to 0.9554, SE ratio 0.9968 to 1.0274 | pass |
+| `interval_calibration` | `crossfit_1500__log_or__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: log odds ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9444 to 0.9536, SE ratio 0.9854 to 1.0156 | pass |
+| `interval_calibration` | `crossfit_1500__log_rr__corrected` | positive | the cross-fitted stacked curve at n = 1,500, five folds: log risk ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9449 to 0.9541, SE ratio 0.9847 to 1.0150 | pass |
+| `interval_calibration` | `crossfit_500__ate__corrected` | positive | the cross-fitted stacked curve at n = 500, five folds: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9538 to 0.9580, SE ratio 1.0500 to 1.0657 | pass |
+| `interval_calibration` | `crossfit_500__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8481 to 0.8554, SE ratio 0.7433 to 0.7542 | pass |
+| `interval_calibration` | `crossfit_500__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8430 to 0.8504, SE ratio 0.7351 to 0.7460 | pass |
+| `interval_calibration` | `crossfit_500__ey0__corrected` | positive | the cross-fitted stacked curve at n = 500, five folds: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9509 to 0.9552, SE ratio 1.0289 to 1.0436 | pass |
+| `interval_calibration` | `crossfit_500__ey1__corrected` | positive | the cross-fitted stacked curve at n = 500, five folds: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9495 to 0.9539, SE ratio 1.0288 to 1.0442 | pass |
+| `interval_calibration` | `crossfit_8000__ate__corrected` | positive | the cross-fitted stacked curve at n = 8,000, five folds: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9479 to 0.9589, SE ratio 0.9872 to 1.0230 | pass |
+| `interval_calibration` | `crossfit_8000__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8213 to 0.8407, SE ratio 0.6922 to 0.7179 | pass |
+| `interval_calibration` | `crossfit_8000__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8228 to 0.8421, SE ratio 0.6906 to 0.7155 | pass |
+| `interval_calibration` | `crossfit_8000__ey0__corrected` | positive | the cross-fitted stacked curve at n = 8,000, five folds: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9423 to 0.9538, SE ratio 0.9894 to 1.0248 | pass |
+| `interval_calibration` | `crossfit_8000__ey1__corrected` | positive | the cross-fitted stacked curve at n = 8,000, five folds: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9462 to 0.9573, SE ratio 0.9856 to 1.0214 | pass |
+| `interval_calibration` | `crossfit_pseudo_true__ate__corrected` | positive | the cross-fitted stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9461 to 0.9572, SE ratio 1.0003 to 1.0374 | pass |
+| `interval_calibration` | `crossfit_pseudo_true__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8344 to 0.8532, SE ratio 0.7111 to 0.7371 | pass |
+| `interval_calibration` | `crossfit_pseudo_true__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8299 to 0.8489, SE ratio 0.7005 to 0.7265 | pass |
+| `interval_calibration` | `crossfit_pseudo_true__ey0__corrected` | positive | the cross-fitted stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9451 to 0.9563, SE ratio 1.0033 to 1.0411 | pass |
+| `interval_calibration` | `crossfit_pseudo_true__ey1__corrected` | positive | the cross-fitted stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9495 to 0.9603, SE ratio 1.0005 to 1.0377 | pass |
+| `interval_calibration` | `repeats__ate__corrected` | positive | the median over three cross-fitting draws, with the split-adjusted variance of the stacked curve: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9482 to 0.9588, SE ratio 1.0046 to 1.0406 | pass |
+| `interval_calibration` | `repeats__ate__noise_control` | control | a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8295 to 0.8478, SE ratio 0.7116 to 0.7366 | pass |
 | `interval_calibration` | `repeats__ate__shipped_curve__shrunken_se_control` | control | the ATE standard errors are the median over the three draws of the shipped adaptive-propensity standard error, with the split-adjusted variance | the SE-ratio interval must fall below the calibration band | coverage 0.8987 to 0.9132, SE ratio 0.8428 to 0.8729 | pass |
-| `interval_calibration` | `repeats__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8249 to 0.8435, SE ratio 0.6952 to 0.7196 | pass |
-| `interval_calibration` | `repeats__ey0__corrected` | positive | the median over three cross-fitting draws, with the split-adjusted variance of the stacked curve: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9487 to 0.9592, SE ratio 1.0016 to 1.0374 | pass |
-| `interval_calibration` | `repeats__ey1__corrected` | positive | the median over three cross-fitting draws, with the split-adjusted variance of the stacked curve: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9441 to 0.9550, SE ratio 0.9886 to 1.0242 | pass |
-| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0567, 0.0408 to 0.0761 | pass |
+| `interval_calibration` | `repeats__ate__shrunken_se_control` | control | the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8294 to 0.8477, SE ratio 0.7034 to 0.7280 | pass |
+| `interval_calibration` | `repeats__ey0__corrected` | positive | the median over three cross-fitting draws, with the split-adjusted variance of the stacked curve: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9490 to 0.9595, SE ratio 1.0087 to 1.0445 | pass |
+| `interval_calibration` | `repeats__ey1__corrected` | positive | the median over three cross-fitting draws, with the split-adjusted variance of the stacked curve: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9453 to 0.9561, SE ratio 0.9953 to 1.0312 | pass |
+| `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0558, 0.0401 to 0.0752 | pass |
 <!-- /generated -->
 
 Read the two `generated_design` cells with this study's setting. The shared descriptions come
@@ -267,10 +263,10 @@ the committed results and checked at the precision printed.
 | `property_cells_total` | 32 | repeated-sampling property cells |
 | `property_cells_passed` | 32 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.0181 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9408 | lowest measured primary-study coverage |
-| `min_coverage_ci_lower` | 0.9211 | lowest exact 99% primary coverage endpoint |
-| `min_se_ratio_ci_lower` | 0.9211 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.0425 | highest bootstrap primary SE-ratio endpoint |
+| `min_coverage` | 0.9425 | lowest measured primary-study coverage |
+| `min_coverage_ci_lower` | 0.9229 | lowest exact 99% primary coverage endpoint |
+| `min_se_ratio_ci_lower` | 0.9240 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0479 | highest bootstrap primary SE-ratio endpoint |
 | `subject_failures` | 0 | primary fits lost |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |
@@ -304,20 +300,20 @@ the committed results and checked at the precision printed.
 | `properties[interval_calibration/repeats__ate__shipped_curve__shrunken_se_control]:se_ratio` | 0.8572 | SE ratio, median shipped-curve control |
 | `properties[interval_calibration/repeats__ate__shipped_curve__shrunken_se_control]:se_ratio_ci_upper` | 0.8729 | its 99% upper endpoint |
 | `properties[interval_calibration/repeats__ate__shipped_curve__shrunken_se_control]:coverage` | 0.9061 | coverage, median shipped-curve control |
-| `properties[interval_calibration/crossfit_pseudo_true__ey0__corrected]:psi0_coverage` | 0.5676 | coverage of $\psi_0$, arm-0 mean, wrong outcome model |
-| `properties[interval_calibration/crossfit_pseudo_true__ey1__corrected]:psi0_coverage` | 0.5687 | coverage of $\psi_0$, arm-1 mean, wrong outcome model |
-| `properties[interval_calibration/crossfit_pseudo_true__ate__corrected]:psi0_coverage` | 0.3073 | coverage of $\psi_0$, ATE, wrong outcome model |
+| `properties[interval_calibration/crossfit_pseudo_true__ey0__corrected]:psi0_coverage` | 0.5695 | coverage of $\psi_0$, arm-0 mean, wrong outcome model |
+| `properties[interval_calibration/crossfit_pseudo_true__ey1__corrected]:psi0_coverage` | 0.5706 | coverage of $\psi_0$, arm-1 mean, wrong outcome model |
+| `properties[interval_calibration/crossfit_pseudo_true__ate__corrected]:psi0_coverage` | 0.3101 | coverage of $\psi_0$, ATE, wrong outcome model |
 | `properties[interval_calibration/crossfit_500__ey0__corrected]:quadrature_sd` | 0.7943 | asymptotic $\sqrt{n}$ SD of an arm mean |
 | `properties[interval_calibration/crossfit_500__ate__corrected]:quadrature_sd` | 1.1234 | asymptotic $\sqrt{n}$ SD of the ATE curve |
 | `properties[interval_calibration/crossfit_500__ate__corrected]:sqrt_n_empirical_sd` | 1.1273 | empirical $\sqrt{n}$ SD, $n = 500$ |
-| `properties[interval_calibration/crossfit_500__ate__corrected]:sqrt_n_reported_se` | 1.1365 | reported $\sqrt{n}$ SE, $n = 500$ |
+| `properties[interval_calibration/crossfit_500__ate__corrected]:sqrt_n_reported_se` | 1.1924 | reported $\sqrt{n}$ SE, $n = 500$ |
 | `properties[interval_calibration/crossfit_8000__ate__corrected]:sqrt_n_empirical_sd` | 1.1190 | empirical $\sqrt{n}$ SD, $n = 8000$ |
-| `properties[interval_calibration/crossfit_8000__ate__corrected]:sqrt_n_reported_se` | 1.1236 | reported $\sqrt{n}$ SE, $n = 8000$ |
+| `properties[interval_calibration/crossfit_8000__ate__corrected]:sqrt_n_reported_se` | 1.1239 | reported $\sqrt{n}$ SE, $n = 8000$ |
 | `properties[interval_calibration/repeats__ate__corrected]:draw_spread_mean` | 0.0012 | mean SD of the three draws' ATE estimates |
-| `properties[generated_design/binary_active__estimated]:se_ratio_deficit_lower` | -0.0127 | paired SE-ratio deficit, lower endpoint |
-| `properties[generated_design/binary_active__estimated]:se_ratio_deficit_upper` | 0.0139 | paired SE-ratio deficit, upper endpoint |
-| `properties[type_i_error/sharp_null]:rejection_rate` | 0.0567 | rejection rate at the sharp null |
-| `properties[type_i_error/sharp_null]:rejection_ci_upper` | 0.0761 | its 99% upper endpoint |
+| `properties[generated_design/binary_active__estimated]:se_ratio_deficit_lower` | -0.0062 | paired SE-ratio deficit, lower endpoint |
+| `properties[generated_design/binary_active__estimated]:se_ratio_deficit_upper` | 0.0205 | paired SE-ratio deficit, upper endpoint |
+| `properties[type_i_error/sharp_null]:rejection_rate` | 0.0558 | rejection rate at the sharp null |
+| `properties[type_i_error/sharp_null]:rejection_ci_upper` | 0.0752 | its 99% upper endpoint |
 
 ## Limits
 

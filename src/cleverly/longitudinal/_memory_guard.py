@@ -211,8 +211,10 @@ LEARNERS = (
 class LongitudinalMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
     """A longitudinal fit predicted to need more memory than its budget.
 
-    Raised before any learner.  ``predicted`` and ``budget`` are in bytes, ``None`` on a copy
-    rebuilt from the refusal alone.
+    Raised before any learner, except for a direct representer's linear program
+    (:func:`cleverly.riesz._memory.check_program`), which is checked when it runs.
+    ``predicted`` and ``budget`` are in bytes, ``None`` on a copy rebuilt from the refusal
+    alone.
     """
 
     predicted: int | None = None
@@ -368,6 +370,10 @@ class FitCounts:
         other fit, a ``guard=()`` fit included (X168-F7).
     joint : JointCounts or None
         The joint learner's counts (:func:`joint_bytes`), ``None`` without one (X167-F1).
+    table_free_density : bool
+        Whether a binned density's treatment learner is a table-free hazard learner
+        (:class:`~cleverly.learners.PooledHazardLogistic`), which builds none of the pooled
+        hazard table the binned families count; a refusal says so.
     """
 
     estimator: str
@@ -401,6 +407,7 @@ class FitCounts:
     pooled: tuple[tuple[int, int], ...] = ()
     drift: int = 0
     joint: JointCounts | None = None
+    table_free_density: bool = False
 
     @property
     def steps(self) -> int:
@@ -1782,6 +1789,12 @@ class Prediction:
     recursion : float
         The recursion's phase with the joint learner's residents
         (:func:`joint_resident`), before :data:`MARGIN`; 0 without a joint learner.
+    riesz : float
+        A direct Riesz representer's widest node fit beside the kept draws
+        (:mod:`cleverly.riesz._memory`), before its own margin; 0 for any other fit.
+    factor : float
+        The most the prediction can exceed the true peak by where the Riesz phase sets it; 0
+        otherwise, when :func:`_bound_sentence` states the bound.
 
     Attributes
     ----------
@@ -1799,6 +1812,8 @@ class Prediction:
     drift: float = 0.0
     joint: float = 0.0
     recursion: float = 0.0
+    riesz: float = 0.0
+    factor: float = 0.0
 
     @property
     def parallel(self) -> bool:
@@ -2313,6 +2328,8 @@ def _whole_call(prediction: Prediction) -> str:
         parts.append("the simultaneous band")
     if prediction.parallel:
         parts.append("the parallel workers")
+    if prediction.factor:
+        parts.append("the direct Riesz representer's widest node fit")
     listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     return f"counting the whole call including {listed}"
 
@@ -2359,6 +2376,25 @@ def _bound_sentence(counts: FitCounts) -> str:
     )
 
 
+def _program_note(prediction: Prediction) -> str:
+    """On a direct Riesz fit, the sentence on the linear program checked when it runs."""
+    if not prediction.riesz:
+        return ""
+    from ..riesz._memory import PROGRAM_NOTE
+
+    return " " + PROGRAM_NOTE
+
+
+def _riesz_bound(prediction: Prediction) -> str:
+    """The bound sentence where a direct Riesz node fit sets the prediction, else empty."""
+    if not prediction.factor:
+        return ""
+    return (
+        f"It can exceed the true peak by up to {prediction.factor:g} times on a direct fit "
+        "whose representer phase reaches 64 MiB, more on smaller ones."
+    )
+
+
 def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> LongitudinalMemoryError:
     """The error of a guarded call whose prediction exceeds its budget.
 
@@ -2383,22 +2419,41 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
     condition = (
         f"{name}'s fit ({_described(counts)}) is predicted to need about {_size(predicted)} "
         f"({predicted:,} bytes) at its peak, {_whole_call(prediction)}; the budget is "
-        f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} {_bound_sentence(counts)}"
-        f"{_range_clause(counts)} No learner was fitted."
+        f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} "
+        f"{_riesz_bound(prediction) or _bound_sentence(counts)}"
+        f"{_range_clause(counts)} No learner was fitted.{_program_note(prediction)}"
     )
     remedies = [
         f"Pass max_memory_bytes= a value above {predicted:,} (an argument of {name}, and a "
         "keyword of estimate() or a field of Runtime on a study)"
     ]
+    if prediction.factor:
+        remedies.append(
+            "for the direct representer, a smaller DirectRiesz(dictionary=), a fixed "
+            "penalty=, or representer=AnalyticRepresenter()"
+        )
     if prediction.parallel:
         remedies.append("n_jobs=1")
     if counts.bins:
         remedies.append("fewer density_bins=")
     if counts.family in ("ltmle_continuous", "sdr_continuous"):
-        remedies.append('ratio="classifier" (no binned density)')
+        # A table-free treatment learner refuses the classifier route (it is a density
+        # declaration), so the remedy names another learner.
+        remedies.append(
+            'ratio="classifier" with another treatment learner (no binned density)'
+            if counts.table_free_density
+            else 'ratio="classifier" (no binned density)'
+        )
     # A learned regimen is fitted alone at its one horizon, so neither count can shrink.
     fewer = "" if counts.learned_nodes else "; or fit fewer regimens or horizons per call"
     alternative = ", or ".join(remedies) + f"{fewer}."
+    if counts.table_free_density:
+        # The binned families were measured with the table this learner does not build.
+        condition += (
+            " The prediction counts the binned density's pooled hazard table, which the "
+            "table-free PooledHazardLogistic treatment learner does not build, so it can exceed "
+            "this fit's peak by a wide margin; max_memory_bytes= admits the fit."
+        )
     error = LongitudinalMemoryError(
         condition, reason=RefusalReason.INVALID_DECLARATION, alternative=alternative
     )
@@ -2425,6 +2480,7 @@ def preview_note(prediction: Prediction) -> str:
         f"{_whole_call(prediction)}, which the memory guard checks against max_memory_bytes "
         "or the memory available when the fit starts. The figure depends on the worker count "
         f"n_jobs resolves to. {LEARNERS}{_range_clause(prediction.counts)}"
+        f"{_program_note(prediction)}"
     )
 
 
@@ -2640,6 +2696,7 @@ def fit_counts(
     """
     from .._support import default_library_learner
     from ..learners.density import default_density_bins
+    from ..learners.pooled_hazard import is_table_free
 
     n, n_times = int(data.n), int(data.n_times)
     continuous = any(data.node_kind(t) in ("continuous", "mixed") for t in range(1, n_times + 1))
@@ -2719,6 +2776,8 @@ def fit_counts(
             and tuple(getattr(estimator, "guard", ())) == ("Q", "g")
             else 0
         ),
+        table_free_density=family.endswith(("_continuous", "_continuous_index"))
+        and is_table_free(getattr(estimator, "treatment_learner", None)),
         joint=(
             joint_counts(
                 estimator.joint_learner,

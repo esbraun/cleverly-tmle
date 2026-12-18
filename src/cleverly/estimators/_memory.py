@@ -133,8 +133,10 @@ LEARNERS = (
 class PointMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
     """A point-treatment fit predicted to need more memory than its budget.
 
-    Raised before any learner.  ``predicted`` and ``budget`` are in bytes, ``None`` on a copy
-    rebuilt from the refusal alone.
+    Raised before any learner, except for a direct representer's linear program
+    (:func:`cleverly.riesz._memory.check_program`), which is checked when it runs.
+    ``predicted`` and ``budget`` are in bytes, ``None`` on a copy rebuilt from the refusal
+    alone.
     """
 
     predicted: int | None = None
@@ -250,6 +252,14 @@ class PointPrediction:
         The treatment mechanism phase's bytes on a continuous treatment; 0 otherwise.
     predicted : int
         :data:`MARGIN` times the largest phase, in whole bytes.
+    riesz : float
+        A direct Riesz representer's phase (:mod:`cleverly.riesz._memory`), before its own
+        margin; 0 for any other fit.
+    factor : float
+        The most the prediction can exceed the true peak by: :data:`FACTOR`, or the Riesz
+        phase's where that phase sets the prediction.
+    riesz_sets : bool
+        Whether the direct Riesz phase, with its own margin, sets the prediction.
     """
 
     counts: PointCounts
@@ -261,6 +271,9 @@ class PointPrediction:
     workers: float
     predicted: int
     mechanism: float = 0.0
+    riesz: float = 0.0
+    factor: float = FACTOR
+    riesz_sets: bool = False
 
 
 def band_bytes(n: int, n_multiplier: int = DEFAULT_N_REPLICATES) -> float:
@@ -635,8 +648,12 @@ def _phase(prediction: PointPrediction) -> str:
         "the simultaneous band": prediction.band,
         "the bootstrap replicates": prediction.bootstrap,
         "the refits": prediction.jackknife,
+        "the direct Riesz representer's fits": prediction.riesz,
     }
     name = max(phases, key=lambda key: phases[key])
+    if prediction.riesz_sets:
+        # The Riesz phase carries its own margin, so the unmargined sizes do not rank it.
+        name = "the direct Riesz representer's fits"
     parts = [name]
     if prediction.msm:
         parts.append(
@@ -646,6 +663,22 @@ def _phase(prediction: PointPrediction) -> str:
     if prediction.workers:
         parts.append(f"{_size(prediction.workers)} for the worker processes n_jobs starts")
     return "; its largest phase is " + ", with ".join(parts)
+
+
+def _program_note(prediction: PointPrediction) -> str:
+    """On a direct Riesz fit, the sentence on the linear program checked when it runs."""
+    if not prediction.riesz:
+        return ""
+    from ..riesz._memory import PROGRAM_NOTE
+
+    return " " + PROGRAM_NOTE
+
+
+def _riesz_floor(prediction: PointPrediction) -> str:
+    """Where a direct Riesz phase sets the prediction, the size its factor holds from."""
+    if not prediction.riesz_sets:
+        return ""
+    return " on a direct fit whose representer phase reaches 64 MiB, more on smaller ones"
 
 
 def refusal(prediction: PointPrediction, budget: int, *, explicit: bool) -> PointMemoryError:
@@ -672,14 +705,22 @@ def refusal(prediction: PointPrediction, budget: int, *, explicit: bool) -> Poin
         f"{_size(predicted)} ({predicted:,} bytes) above the prepared data at its peak"
         f"{_phase(prediction)}; the budget is {_size(budget)} ({budget:,} bytes), {source}. "
         f"{LEARNERS}{_msm_sentence(prediction)} The prediction can exceed the arrays' true "
-        f"peak by up to {FACTOR:g} times{_msm_factor(prediction)}, and the available memory is "
-        "read once, before the first learner. No learner was fitted."
+        f"peak by up to {prediction.factor:g} times{_riesz_floor(prediction)}"
+        f"{_msm_factor(prediction)}, and the "
+        "available memory is read once, before the first learner. No learner was fitted."
+        f"{_program_note(prediction)}"
     )
     remedies = [
-        f"Pass max_memory_bytes= a value above {predicted:,} (an argument of TMLE, and a "
+        f"Pass max_memory_bytes= a value above {predicted:,} (an argument of "
+        f"{'RieszTMLE' if prediction.riesz else 'TMLE'}, and a "
         "keyword of estimate() or a field of Runtime on a study) where the machine has the "
         "memory"
     ]
+    if prediction.riesz_sets:
+        remedies.append(
+            "for the direct representer, a smaller DirectRiesz(dictionary=), a fixed "
+            "penalty=, or representer=AnalyticRepresenter()"
+        )
     if prediction.workers:
         remedies.append("n_jobs=1, or joblib.parallel_config(backend='threading')")
     if prediction.counts.bootstrap:
@@ -715,7 +756,7 @@ def preview_note(prediction: PointPrediction) -> str:
         f"({prediction.predicted:,} bytes) above the prepared data at its peak "
         f"({_described(prediction.counts)}){_phase(prediction)}. The fit checks it against "
         "max_memory_bytes, or the memory available when the fit starts, before its first "
-        f"learner. {LEARNERS}{_msm_sentence(prediction)}"
+        f"learner. {LEARNERS}{_msm_sentence(prediction)}{_program_note(prediction)}"
     )
 
 

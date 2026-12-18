@@ -10,17 +10,18 @@ propensity: the tails are read off the representer itself.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
 import numpy as np
 
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..exceptions import PositivityWarning
+from ._moments import block_rows, row_blocks
 from .dictionary import DictionaryKind
-from .direct import DirectRepresenter
+from .direct import DirectRepresenter, _columns
 
 __all__ = [
     "TAIL_ESS_SHARE",
@@ -314,6 +315,47 @@ def held_out_balance(
     return float(np.max(np.abs(mean[keep]) / sd[keep])) if np.any(keep) else 0.0
 
 
+def _streamed_balance(
+    representer: DirectRepresenter,
+    fold: int,
+    level: float,
+    test: IntArray,
+    alpha: FloatArray,
+    weights: FloatArray,
+) -> float:
+    """:func:`held_out_balance` of one fold's held-out rows, read a block at a time.
+
+    Two passes: the weighted means of ``bt*_k - alpha bt_k``, then their spread about them.
+    Each pass evaluates a history once per block: an arm's two states read the same one.
+    """
+    fit = representer.member(level).fits[fold]
+    dictionary, history = representer.dictionaries[fold], representer.history
+    size = block_rows(dictionary.n_columns)
+
+    def terms() -> Iterator[tuple[IntArray, FloatArray]]:
+        for block in row_blocks(test, size):
+            evaluated: dict[int, FloatArray] = {}
+            observed = _columns(dictionary, history, level, None, block, evaluated) / fit.scales
+            star = _columns(dictionary, history, level, level, block, evaluated) / fit.scales
+            observed *= alpha[block][:, None]
+            star -= observed
+            yield block, star
+
+    total = float(np.sum(weights[test]))
+    mean = np.zeros(fit.scales.shape[0])
+    for block, term in terms():
+        mean += weights[block] @ term
+    mean /= total
+    spread = np.zeros_like(mean)
+    for block, term in terms():
+        term -= mean
+        term **= 2
+        spread += weights[block] @ term
+    sd = np.sqrt(spread / total)
+    keep = sd > 0.0
+    return float(np.max(np.abs(mean[keep]) / sd[keep])) if np.any(keep) else 0.0
+
+
 @dataclass(frozen=True)
 class DirectDiagnostics:
     """What a direct member's fit can be checked by, and how it was tuned.
@@ -381,27 +423,19 @@ def direct_diagnostics(
     n = w.shape[0]
     cell, cell_star = np.zeros(n), np.zeros(n)
     balance = 0.0
-    for fold, fit in enumerate(member.fits):
-        test = representer.folds == fold
-        train = np.zeros(n, dtype=bool)
-        train[representer.train_rows[fold]] = True
-        observed = representer.columns(fold, level, None)
-        star = representer.columns(fold, level, level)
-        # The unpenalized fit on the cell column alone, on the fold's training rows.
-        gram = float(np.sum(w[train] * observed[train, 0] ** 2))
-        moment = float(np.sum(w[train] * star[train, 0]))
+    seen = representer.history.cells[level]
+    for fold in range(len(member.fits)):
+        test = np.flatnonzero(representer.folds == fold)
+        train = representer.train_rows[fold]
+        # The unpenalized fit on the cell column alone, on the fold's training rows. The
+        # dictionary's column 0 is 1, so the column is the cell at the observed state and 1
+        # at the member's own intervention state.
+        gram = float(np.sum(w[train] * seen[train] ** 2))
+        moment = float(np.sum(w[train]))
         coefficient = moment / gram if gram > 0.0 else 0.0
-        cell[test] = coefficient * observed[test, 0]
-        cell_star[test] = coefficient * star[test, 0]
-        balance = max(
-            balance,
-            held_out_balance(
-                observed[test] / fit.scales,
-                star[test] / fit.scales,
-                member.alpha[test],
-                w[test],
-            ),
-        )
+        cell[test] = coefficient * seen[test]
+        cell_star[test] = coefficient
+        balance = max(balance, _streamed_balance(representer, fold, level, test, member.alpha, w))
     dictionaries = representer.dictionaries
     terms = tuple(int(d.terms) for d in dictionaries if d.terms is not None)
     return DirectDiagnostics(

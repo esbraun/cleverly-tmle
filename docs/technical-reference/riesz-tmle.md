@@ -185,6 +185,49 @@ product follows from the stage rates by telescoping over a fixed number of bound
 cumulative $\omega_t$ learned in one problem is refused (R-D2): its moment needs every dictionary
 element pushed back through the earlier stages, and no rate result for it was read.
 
+### Memory
+
+The solver reads the rows in blocks of about 64 MiB and keeps, per member and inner fold, the
+packed $p \times p$ moment triangles (policies read one observed state, so they share one set), so
+no $n \times p$ array is formed; each outer fold is fitted in turn. A point fit runs the
+point-treatment memory guard and a regimen fit the longitudinal one, each before any learner and
+after R-D4 has sized every fold's dictionary (so a dictionary over the limit gets the R-D4 refusal
+at any budget). The direct representer adds its phase:
+
+- the live problems' unpacked Gram matrices and boundedness bases (one problem at a time under
+  `tuning="theorem"`, every member's training sets at once under `tuning="appendix"`);
+- each member's accumulator (an unpacked Gram and its packed copy) and packed triangles, which
+  grow with the treatment's levels;
+- one eigendecomposition (its copy of the matrix, the eigenvectors and LAPACK's workspace), one
+  block per member and the per-row vectors;
+- the stage's history and member states, counted exactly: a policy fit holds the history with the
+  dose twice and one copy per policy, and a regimen fit every node's covariate history.
+
+Each planned dictionary (each outer fold's and each node's) is priced with its own columns,
+training rows and cache decision, and the phase is the largest of them. The fitted coefficients
+come from resident-set measurements of 42 calibration fits
+(`tests/diagnostics/x141_riesz_memory/`, records in `records.jsonl`), with every term the code
+allocates in full held at a coefficient of at least 1. The phase's margin is 1.35: the point guard's
+margin, which also covers each calibration cell's peak with the coefficients fitted without that
+cell; the margined phase exceeds the measured peaks of at least 64 MiB by at most
+2.75 times, which the refusal states. `tuning="appendix"` keeps the evaluated rows between
+its loading passes when they fit within a quarter of the budget, at most 2 GiB; the preview and
+the fit read the same threshold, and the cache changes no value. `max_memory_bytes=` sets the
+budget. An analytic representer runs the point or longitudinal model alone, checked against the
+memory available when no budget is set.
+
+The boundedness test's linear program is left out of that check, beyond up to 8 MiB that the phase
+reserves for it. It runs only when a Gram is singular and the penalty falls between the test's
+two certificates, and its size depends on the Gram's rank $k$, which only the fit learns. Its
+constraints are a dense $2p \times (k + 1)$ block, and with the solver's conversion and copies it
+peaks at up to 26.95 times their $16 p (k + 1)$ bytes (`program.jsonl`, 17 measurements of the
+program alone from 500 to 4,096 columns, at ranks from 0.3 p to 0.99 p up to 2,000 columns and to
+0.9 p beyond). Just before `linprog` runs, the fit prices it at its exact $p$ and $k$ with the
+1.35 margin: under `max_memory_bytes=` beside the admitted phase, in place of the
+eigendecomposition it follows and the reserved 8 MiB, and otherwise against the memory available
+at that moment. A program that does not fit is refused there, during the fit, with the same
+alternatives; the preview and the refusals say so.
+
 ## Remainder and the support condition
 
 Remark 2 of Balkus et al. gives $\psi^* - \psi_0 = P_n D(P_0) + (P_n - P_0)[D(P^*) - D(P_0)] + R$
