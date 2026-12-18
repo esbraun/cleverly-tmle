@@ -598,11 +598,11 @@ class TestArtifacts:
             names.append(witnesses.name)
         # A row file in parts is checked part by part, each in its compact form.
         files = [
-            (part.name, part, len(row_parts(study.artifact(name))) > 1)
+            (part.name, part, study.artifact(name), len(row_parts(study.artifact(name))) > 1)
             for name in names
             for part in row_parts(study.artifact(name))
         ]
-        for name, path, in_parts in files:
+        for name, path, whole, in_parts in files:
             assert path.read_bytes()[:4] == b"PAR1", f"{name} is not Parquet"
             schema = pq.read_schema(path)
             assert schema.metadata is None, f"{name} carries pandas schema metadata"
@@ -630,12 +630,21 @@ class TestArtifacts:
                         if dtype is None
                         else {key: value for key, value in dtype.items() if key == field.name}
                     )
+                    values = column[field.name]
+                    if in_parts and values.isna().all():
+                        # The writer infers a column's type from the text of the whole row
+                        # file, so a part in which the column is empty takes its type from
+                        # the other parts, and its own text names none.
+                        column = read_rows(whole, columns=[field.name])
                     rows = pd.read_csv(
                         io.BytesIO(csv_text(column)), float_precision="round_trip", dtype=kept
                     )
                     again = pa.Table.from_pandas(rows, preserve_index=False)
                     assert again.schema.field(field.name).equals(field), (name, field.name)
                     stored = pq.read_table(path, columns=[field.name]).column(0)
+                    if len(rows) != len(values):
+                        assert stored.null_count == len(stored), (name, field.name)
+                        continue
                     assert again.column(0).equals(stored), (name, field.name)
                 continue
             committed = pq.read_table(path)
