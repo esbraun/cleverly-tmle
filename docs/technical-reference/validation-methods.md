@@ -4344,7 +4344,9 @@ B-spline of each continuous column with 4 degrees of freedom, and each indicator
 columns it falls back to the standardized linear terms, and above $n/20$ again to the leading
 $\lfloor n/20 \rfloor - 1$ principal components. A user `coverage_basis` must read $x$ alone. The
 local tests (Alg. 1) read $T(x_0)$ at the rows nearest the 10th, 50th and 90th percentiles of the
-first principal component, Bonferroni over the points; they say where to look and never flag.
+first principal component, Bonferroni over the points; they say where to look and never flag. The
+component's sign makes its largest loading positive (the earliest column among tied loadings), so
+the first point is where that column is low, and a tie between rows goes to the lowest row index.
 
 A density fitted on a reduction $W_g$ of the covariates can be exactly calibrated given $W_g$
 (Zhao et al. 2021, Thm. 1), so a test regressed on $W_g$ alone does not reject it, and nor does a
