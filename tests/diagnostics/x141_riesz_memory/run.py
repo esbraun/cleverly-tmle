@@ -10,7 +10,9 @@ The record's ``phases`` hold one entry per Riesz stage fit (``fit_point``, or ea
 ``_fit_stage``): the resident set at entry and the peak above it, read by resetting the
 kernel's high-water mark (``/proc/self/clear_refs``) at entry and reading ``VmHWM`` at exit;
 ``tracemalloc``'s peak above its entry (``traced``), which pages an earlier stage freed cannot
-hide but which misses LAPACK's and HiGHS's own workspaces;
+hide but which misses LAPACK's and HiGHS's own workspaces (only where ``Cell.traced``: it
+slows the solver's Python loops about fourfold, and a wide cell's one stage reads well
+without it);
 with each outer fold's columns and training rows, the members, the inner folds, whether the
 block cache was kept and how many times ``linprog`` and ``eigh`` ran. ``whole`` is the fit's
 ``VmHWM`` above the resident set before it. Times are wall seconds.
@@ -70,14 +72,16 @@ def _install(phases: list[dict[str, Any]], counter: _Counter) -> None:
             folds = args[3] if kind == "node" else args[1]
             before = dict(counter.calls)
             entry = _status("VmRSS")
-            traced_entry = tracemalloc.get_traced_memory()[0]
-            tracemalloc.reset_peak()
+            tracing = tracemalloc.is_tracing()
+            traced_entry = tracemalloc.get_traced_memory()[0] if tracing else 0
+            if tracing:
+                tracemalloc.reset_peak()
             _reset_peak()
             start = time.perf_counter()
             out = fit(*args, **kwargs)
             wall = time.perf_counter() - start
             peak = _status("VmHWM")
-            traced = tracemalloc.get_traced_memory()[1] - traced_entry
+            traced = tracemalloc.get_traced_memory()[1] - traced_entry if tracing else 0
             phases.append(
                 {
                     "kind": kind,
@@ -140,7 +144,8 @@ def main() -> None:
 
     from cleverly.riesz import _moments
 
-    tracemalloc.start()
+    if cell.traced:
+        tracemalloc.start()
     before = _status("VmRSS")
     _reset_peak()
     start = time.perf_counter()

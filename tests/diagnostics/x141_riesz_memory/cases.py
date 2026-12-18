@@ -52,6 +52,9 @@ class Cell:
         A declared basis's columns; 0 for the default dictionary.
     nodes : int
         Treatment nodes of a longitudinal cell; 0 for a point cell.
+    folds : int
+        Outer folds. The wide cells use two: the stage fits one fold at a time, so the peak
+        does not depend on the fold count, while the time is proportional to it.
     options : dict
         Further ``DirectRiesz`` settings.
     """
@@ -64,7 +67,14 @@ class Cell:
     members: int = 2
     columns: int = 0
     nodes: int = 0
+    folds: int = 10
     options: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def traced(self) -> bool:
+        """Whether :mod:`.run` traces the fit: the longitudinal cells, whose later stages
+        reuse freed pages, and the point cells up to 8,000 rows, whose peaks are a few MiB."""
+        return self.family == "ltmle" or self.n <= 8_000
 
 
 def _grid() -> dict[str, Cell]:
@@ -73,10 +83,12 @@ def _grid() -> dict[str, Cell]:
         for m in (2, 3):
             for n in (2_000, 8_000, 30_000, 100_000):
                 cells.append(Cell(f"arm-{n}-{tuning}-m{m}", "arm", n, 3, tuning, m))
-            # n_train = 16,807 under five outer folds: p = 2,402 on four continuous covariates.
-            cells.append(Cell(f"arm4-21009-{tuning}-m{m}", "arm", 21_009, 4, tuning, m))
+            # n_train = 16,807 under two outer folds: p = 2,402 on four continuous covariates.
+            cells.append(Cell(f"arm4-33614-{tuning}-m{m}", "arm", 33_614, 4, tuning, m, folds=2))
             for p in (1_729, 3_376):
-                cells.append(Cell(f"user-{p}-{tuning}-m{m}", "user", 20_000, 3, tuning, m, p))
+                cells.append(
+                    Cell(f"user-{p}-{tuning}-m{m}", "user", 20_000, 3, tuning, m, p, folds=2)
+                )
     for nodes in (2, 3):
         for n in (2_000, 8_000, 30_000):
             cells.append(Cell(f"ltmle-{nodes}-n{n}", "ltmle", n, 3, "theorem", 2, nodes=nodes))
@@ -169,7 +181,9 @@ def method(cell: Cell) -> Any:
     learners: dict[str, Any] = {"outcome_learner": LogisticRegression(max_iter=1000)}
     if cell.family == "ltmle":
         learners = {"outcome_learner": LinearRegression(), "pseudo_learner": LinearRegression()}
-    return RieszTMLEMethod(representer=representer).with_overrides(random_state=0, **learners)
+    return RieszTMLEMethod(representer=representer).with_overrides(
+        random_state=0, n_folds=cell.folds, **learners
+    )
 
 
 def effect(cell: Cell) -> Any:
