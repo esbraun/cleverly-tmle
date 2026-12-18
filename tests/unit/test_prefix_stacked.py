@@ -5,18 +5,19 @@ fluctuation without the indicator design ``kron(I_r, 1_n)``. :func:`tests.unit._
 solves the same problem as ``target_prefix`` did before, through ``solve_fluctuation``. The checks:
 
 - every field of the two fits agrees: the decisions exactly (iterations, convergence, the failure
-  label, names), the numbers within rounding, on fixtures that reach every failure label;
+  label, names), the numbers within rounding, on fixtures that reach every failure label and on
+  1,500 seeded random problems, about a tenth of which backtrack their line search;
 - where the two read identical inputs (the score before any step, its scale) they agree to the
   last place, because the reductions follow the kron path's order;
 - the inner Newton's sticky singular-Hessian flag and its pseudo-inverse step are the kron path's;
 - each mutation of the stacked solver moves its fit away from the kron one;
 - the stacked solver's memory grows linearly in the components, the kron path's quadratically;
-- a blip fit keeps no component-squared array.
+- a blip fit keeps neither the design's loads nor a component-squared targeted array.
 
 A control that solves each component's line search separately is not here: the problem
-separates by component, so each component reaches the same root either way, and the joint
-rules (one line search, one stopping test) show only in decisions that need a fixture where a
-component's backtracking cuts another's step short before the outer tolerance stops both.
+separates by component, so each component reaches the same root either way. The joint rules
+(one line search, its halving and slack, one stopping test) show in the random problems that
+backtrack, which the line-search mutations below are run against.
 """
 
 from __future__ import annotations
@@ -104,6 +105,60 @@ def _fixtures() -> dict[str, tuple[tuple[Any, ...], dict[str, Any], str | None]]
 
 FIXTURES = _fixtures()
 
+#: The random problems' seed and count: 1,500 reach every line-search mutation below.
+RANDOM_SEED, RANDOM_COUNT = 3, 1_500
+
+
+def _random_problem(rng: np.random.Generator) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """A problem with extreme starts, weights and tolerances, so some backtrack or stall."""
+    r = int(rng.choice([1, 1, 2, 3, 7]))
+    n = int(rng.choice([1, 2, 5, 50, 300]))
+    kind = int(rng.integers(8))
+    seen = rng.uniform(size=n) < rng.choice([1.0, 0.5, 0.05])
+    if kind == 0:  # all but one unobserved
+        seen[:] = False
+        seen[rng.integers(n)] = True
+    if not seen.any():
+        seen[0] = True
+    loss = rng.gamma(2, 0.5, n)
+    if kind == 1:
+        loss[rng.uniform(size=n) < 0.4] = 0.0
+    if kind == 2:
+        loss *= 1e-200
+    if kind == 3:
+        loss *= 1e150
+    loss = np.where(seen, loss, rng.choice([0.0, 1.0]))
+    y = rng.uniform(size=(r, n))
+    if rng.uniform() < 0.5:
+        y = (y < 0.5).astype(float)
+    if kind == 4:
+        y[:] = 1.0
+    start = rng.uniform(0.001, 0.999, (r, n))
+    if kind == 5:
+        start = rng.choice([1e-12, 1 - 1e-12, 0.5], size=(r, n))
+    if kind == 6:
+        start[0] = 1e-300
+    if kind == 7:
+        y[-1] = start[-1]  # one component already solved
+    options = {
+        "max_iter": int(rng.choice([0, 1, 2, 5, 20])),
+        "tol": float(rng.choice([1e-10, 1e-4, 1e-14])),
+        "alpha": float(rng.choice([0.9995, 0.999, 1 - 1e-12])),
+    }
+    return (y, start, loss, seen), options
+
+
+RANDOM = [_random_problem(np.random.default_rng([RANDOM_SEED, k])) for k in range(RANDOM_COUNT)]
+
+
+def _kron_random() -> list[Any]:
+    if not _KRON_RANDOM:
+        _KRON_RANDOM.extend(_solve(solve_kron, args, options) for args, options in RANDOM)
+    return _KRON_RANDOM
+
+
+_KRON_RANDOM: list[Any] = []
+
 
 def _solve(solver: Callable[..., Any], args: tuple[Any, ...], options: dict[str, Any]) -> Any:
     y = args[0]
@@ -144,6 +199,25 @@ def _assert_equivalent(a: Any, b: Any) -> None:
     assert a.absolute_score_weights is None
 
 
+def _differs(a: Any, b: Any) -> bool:
+    try:
+        _assert_equivalent(a, b)
+    except AssertionError:
+        return True
+    return False
+
+
+def test_random_problems_fit_as_the_kron_path_fits() -> None:
+    reference = _kron_random()
+    differing = [
+        k
+        for k, (args, options) in enumerate(RANDOM)
+        if _differs(_solve(solve_stacked, args, options), reference[k])
+    ]
+    assert not differing
+    assert sum(fit_.n_iter > 1 for fit_ in reference) > 100
+
+
 @pytest.mark.parametrize("name", sorted(FIXTURES))
 def test_the_stacked_fit_equals_the_kron_fit(name: str) -> None:
     args, options, failure = FIXTURES[name]
@@ -164,7 +238,8 @@ def test_the_line_search_exhausted_label_is_the_kron_path_s(
 
 
 def test_the_warning_text_is_the_kron_path_s() -> None:
-    args, options, _ = FIXTURES["max-iter"]
+    """On a fit whose relative score (about 5e-4) is far above rounding, so its text is exact."""
+    args, options, _ = FIXTURES["bounds-pinned"]
     names = ["c0", "c1"]
     with pytest.warns(Warning) as stacked:
         solve_stacked(*args, names, **options)
@@ -175,17 +250,19 @@ def test_the_warning_text_is_the_kron_path_s() -> None:
 
 @pytest.mark.parametrize("r", [1, 2, 3, 6])
 def test_identical_inputs_reduce_to_the_same_bits(r: int) -> None:
-    """Before any step the two read the same doubles; their reductions agree to the last place.
+    """Before any step the two read the same doubles; their reductions agree to rounding.
 
-    The bound is a few units of the last place, so a NumPy that reorders a reduction does not
-    fail it, while a wrong divisor or a dropped row does.
+    The bound is ``n`` units of the last place of the scale, the most any summation order can
+    move a sum of ``n`` terms, so a NumPy that reorders a reduction does not fail it, while a
+    wrong divisor or a dropped row (a change of about ``1 / n``) does.
     """
     args = _problem(20 + r, r, 600)
     a = _solve(solve_stacked, args, {"max_iter": 0})
     b = _solve(solve_kron, args, {"max_iter": 0})
+    bound = 600 * np.finfo(float).eps * np.asarray(b.score_scale)
     for field in ("score_initial", "score_scale"):
         x, y = np.asarray(getattr(a, field)), np.asarray(getattr(b, field))
-        assert np.all(np.abs(x - y) <= 4 * np.finfo(float).eps * np.abs(y)), field
+        assert np.all(np.abs(x - y) <= bound), field
 
 
 def test_the_singular_hessian_flag_and_the_pseudo_inverse_are_the_kron_path_s() -> None:
@@ -215,6 +292,10 @@ def test_the_preconditions_are_refused() -> None:
         solve_stacked(y[:0], start[:0], loss, seen, [])
     with pytest.raises(ValueError, match="must both be"):
         solve_stacked(y, start[:1], loss, seen, ["a", "b"])
+    with pytest.raises(ValueError, match="must both be"):
+        solve_stacked(y[0], start[0], loss, seen, ["a"])
+    with pytest.raises(ValueError, match="one name per component"):
+        solve_stacked(y, start, loss, seen, ["a"])
 
 
 def test_a_zero_total_weight_returns_the_start() -> None:
@@ -275,6 +356,57 @@ MUTATIONS: dict[str, tuple[str, list[tuple[str, str]]]] = {
 }
 
 
+#: Mutations of the line search and the outer loop, which only problems that backtrack or
+#: stall show: each must move at least one random problem's fit away from the kron one.
+RANDOM_MUTATIONS: dict[str, tuple[str, list[tuple[str, str]]]] = {
+    "three halvings in place of thirty": (
+        "_newton",
+        [("for _ in range(30):", "for _ in range(3):")],
+    ),
+    "a quarter in place of a half": ("_newton", [("scale *= 0.5", "scale *= 0.25")]),
+    "an absolute slack": (
+        "_newton",
+        [
+            (
+                "slack = _iterative._LINE_SEARCH_SLACK * max(1.0, abs(loglik))",
+                "slack = _iterative._LINE_SEARCH_SLACK",
+            )
+        ],
+    ),
+    "no stop on a converged small step": (
+        "solve_stacked",
+        [
+            (
+                "if trace[-1] <= tol or (step_converged and np.max(np.abs(step)) <= tol):",
+                "if trace[-1] <= tol:",
+            )
+        ],
+    ),
+    "the mask repeated in place of tiled": (
+        "solve_stacked",
+        [
+            (
+                "_classify(epsilon, targeted, detail, alpha, iterations, max_iter, np.tile(mask, r))",
+                "_classify(epsilon, targeted, detail, alpha, iterations, max_iter, np.repeat(mask, r))",
+            )
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("mutation", sorted(RANDOM_MUTATIONS))
+def test_each_line_search_mutation_moves_a_random_fit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reference = _kron_random()
+    name, edits = RANDOM_MUTATIONS[mutation]
+    mutate(monkeypatch, stacked_module, stacked_module, name, edits)
+    assert any(
+        _differs(_solve(stacked_module.solve_stacked, args, options), reference[k])
+        for k, (args, options) in enumerate(RANDOM)
+    )
+
+
 @pytest.mark.parametrize("mutation", sorted(MUTATIONS))
 def test_each_mutation_moves_the_stacked_fit(
     mutation: str, monkeypatch: pytest.MonkeyPatch
@@ -318,7 +450,7 @@ def _peak(solver: Callable[..., Any], r: int, n: int) -> int:
 
 @pytest.mark.skipif(tracemalloc.is_tracing(), reason="another tracer is running")
 def test_the_stacked_memory_is_linear_in_the_components() -> None:
-    n = 4_000
+    n = 1_000
     stacked = _peak(solve_stacked, 40, n) - _peak(solve_stacked, 10, n)
     kron = _peak(solve_kron, 40, n) - _peak(solve_kron, 10, n)
     # Linear: about a dozen (r, n) vectors for the 30 more components.
@@ -327,7 +459,7 @@ def test_the_stacked_memory_is_linear_in_the_components() -> None:
     assert kron >= 8 * n * (40**2 - 10**2)
 
 
-def test_a_blip_fit_keeps_no_component_squared_array() -> None:
+def test_a_blip_fit_keeps_neither_loads_nor_a_component_squared_array() -> None:
     result = fit(laws.law_q())
     stages = [stage for stage in result.prefix_fits if stage is not None]
     assert stages

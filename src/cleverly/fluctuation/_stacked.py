@@ -204,12 +204,15 @@ def solve_stacked(
     Raises
     ------
     ValueError
-        When the shapes disagree or no unit is observed.
+        When the shapes disagree, there is no component, ``names`` does not name each
+        component, or no unit is observed.
     """
     y = np.asarray(outcome, dtype=float)
     start = np.asarray(initial, dtype=float)
     w = np.asarray(loss, dtype=float).reshape(-1)
     mask = np.asarray(observed, dtype=bool).reshape(-1)
+    if y.ndim != 2:
+        raise ValueError(f"outcome and initial must both be (r, n); got outcome {y.shape}")
     r, n = y.shape
     if start.shape != (r, n) or w.shape[0] != n or mask.shape[0] != n:
         raise ValueError(
@@ -218,6 +221,8 @@ def solve_stacked(
         )
     if r < 1:
         raise ValueError("a stacked fluctuation needs at least one component")
+    if len(names) != r:
+        raise ValueError(f"one name per component: {r} components, {len(names)} names")
     if not mask.any():
         raise ValueError("no observed outcomes: the fluctuation has nothing to fit")
     weights = np.broadcast_to(w, (r, n))
