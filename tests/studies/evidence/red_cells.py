@@ -200,6 +200,21 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
+    RedKey(
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ate__corrected",
+    ): AcceptedRow(
+        reason=(
+            'Eric, 2026-12-18 15:04Z, on the X151 decision card: "Accept, owned by X151-F5". '
+            "The X151 post-release rerun at 08a5e5ac (runner results 09e18bd3) reads the cubic-kappa "
+            "ATE over-wide: SE ratio 1.068, its 99% interval 1.054 to 1.082 crossing the band's "
+            "1.07, with coverage 0.961 inside its band and the bias equivalent. The sparse-arm "
+            "leverage multiplier (#1152) widens that interval; X151-F5 owns it and re-selects the "
+            "multiplier in 0.2.12."
+        ),
+        replicates_sha256="e288bde09b2d37c9a3ad41f371ebe05b7c756f3b4b68dae2668f980f3d74ce88",
+    ),
 }
 
 

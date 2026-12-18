@@ -1224,10 +1224,17 @@ class TestPublishedVerdicts:
             atol=1e-9,
         )
         if study.publication_policy == "gated":
-            assert published["passed"].all(), published.loc[~published["passed"]].to_string()
-            assert published["property_passed"].all(), published.loc[
-                ~published["property_passed"]
-            ].to_string()
+            # The named exceptions: property rows of ``ACCEPTED_BY_EXCEPTION`` keyed to this
+            # study's property and cell.  Any other failed row still fails here.
+            accepted = {
+                key.key
+                for key in ACCEPTED_BY_EXCEPTION
+                if key.slug == study.slug and key.kind == "property"
+            }
+            named = published["property"] + "/" + published["cell"]
+            gated = published.loc[~named.isin(accepted)]
+            assert gated["passed"].all(), gated.loc[~gated["passed"]].to_string()
+            assert gated["property_passed"].all(), gated.loc[~gated["property_passed"]].to_string()
 
     def test_a_budgeted_summary_publishes_every_declared_cell(self, study: StudyRecord) -> None:
         """The fast tier recomputes a budgeted study on some cells; the summary holds them all."""

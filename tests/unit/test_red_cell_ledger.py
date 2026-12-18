@@ -145,8 +145,15 @@ OWNED_EXCEPTION_KEY = RedKey(
     "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
 )
 #: Each exception and the dated written decision of the project owner that granted it.
+#: An owned exception: X151-F5 holds the over-wide parametric C-TMLE cell (Eric, 2026-12-18).
+OWNED_PARAMETRIC_KEY = RedKey(
+    "ctmle-oat-per-arm-parametric",
+    "property",
+    "interval_calibration/kappa_cubic__ate__corrected",
+)
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
+    OWNED_PARAMETRIC_KEY: "2026-12-18",
 }
 
 
@@ -160,6 +167,7 @@ def test_the_exceptions_admit_exactly_the_decided_rows() -> None:
 def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released() -> None:
     assert ACCEPTED_KEY not in OWNERS
     assert OWNED_EXCEPTION_KEY not in OWNERS
+    assert OWNERS[OWNED_PARAMETRIC_KEY] == "X151-F5"
 
 
 def _exception_id(key: RedKey) -> str:
