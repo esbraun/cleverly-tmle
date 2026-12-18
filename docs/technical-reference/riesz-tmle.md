@@ -185,6 +185,21 @@ product follows from the stage rates by telescoping over a fixed number of bound
 cumulative $\omega_t$ learned in one problem is refused (R-D2): its moment needs every dictionary
 element pushed back through the earlier stages, and no rate result for it was read.
 
+### Memory
+
+The solver reads the rows in blocks of about 64 MiB and keeps, per member and training set, the
+packed $p \times p$ moment triangles, so no $n \times p$ array is formed; each outer fold is
+fitted in turn. A point fit runs the point-treatment memory guard and a regimen fit the
+longitudinal one, each before any learner and after R-D4 has sized every fold's dictionary (so a
+dictionary over the limit gets the R-D4 refusal at any budget). The direct representer adds its
+phase: the live problems' unpacked Gram matrices and boundedness bases (one problem at a time
+under `tuning="theorem"`, every member's training sets at once under `tuning="appendix"`), the
+packed triangles, the eigendecomposition's or linear program's workspace, one block per member,
+and the per-row vectors, with coefficients fitted to resident-set measurements
+(`tests/diagnostics/x141_riesz_memory/`). `tuning="appendix"` keeps the evaluated blocks between
+its loading passes when they fit within a quarter of the budget, at most 2 GiB; the threshold is
+stored, not the decision, and the cache changes no value. `max_memory_bytes=` sets the budget.
+
 ## Remainder and the support condition
 
 Remark 2 of Balkus et al. gives $\psi^* - \psi_0 = P_n D(P_0) + (P_n - P_0)[D(P^*) - D(P_0)] + R$

@@ -240,8 +240,9 @@ about three times as long on threads as in processes. Keep the default processes
 
 ## Set a memory limit
 
-Six kinds of fit check their memory before they train anything: a single treatment fitted with
-`TMLE` (the default method), treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
+Seven kinds of fit check their memory before they train anything: a single treatment fitted with
+`TMLE` (the default method), the Riesz-representer TMLE (`RieszTMLEMethod`) on a single
+treatment or over time, treatments over time (`LTMLE`, `SDR`, `IPSI`, the drift-corrected
 survival fit `SurvivalDRTMLE`, and the collaborative survival fit `SurvivalCTMLE`), fits with exact
 event times, a straight-line or other simple model of the effect over a continuous dose
 (`MSMProjection` with `doses=`), the smoothed dose-response curve (`DoseResponseCurve`), and a
@@ -254,7 +255,7 @@ a fit can be refused that would have run; a limit you set overrides the reading.
 how a fit runs, never the number it returns.
 
 A single-treatment fit refuses the keyword where it runs no check: collaborative TMLE, DR-TMLE,
-the Riesz-representer TMLE, adaptive IPTW, the EP learner, a treatment of several columns, a
+adaptive IPTW, the EP learner, a treatment of several columns, a
 continuous treatment whose policy is tuned on the data or fitted by your own function, a
 continuous treatment with declared atoms on the binned density, a learned rule (`learned_rule=`)
 and a two-phase or case-control sample. Those fits build arrays the check does not count, such as
@@ -265,6 +266,7 @@ read it.
 | fit | what the limit controls | read more |
 | --- | --- | --- |
 | a single treatment, `TMLE` | the check before the first model, which counts the copies of the covariates each fold fit trains on (one per fit running at once), a whole missingness or intermediate design, the kept predictions, the simultaneous band, the bootstrap and jackknife refits, and the worker processes `n_jobs=` starts beyond those already running; on a continuous dose, under a policy or for a model of the effect over the dose, it also counts the binned density's table, or the classifier's stacked copies of the data, for each fold fit running at once; `planned_fits` shows the figure | [memory](../technical-reference/point-treatment-tmle.md#memory) |
+| the Riesz-representer TMLE, `RieszTMLEMethod` | the single-treatment or over-time check, which on the default learned representer (`DirectRiesz`) adds its fit: one training fold at a time, its matrices grow with the square of the dictionary's columns; the check sizes the dictionary first, so a dictionary over 4,096 columns is refused for its size, never for memory. A quarter of the limit, at most 2 GiB, also caps the evaluated rows that `tuning="appendix"` keeps between passes | [memory](../technical-reference/riesz-tmle.md#memory) |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | a trial combined with external data | the check before the first model, from the number of candidate terms the working models choose from, and a second check once they are chosen; a refusal names a smaller set of terms and its memory | [trial with external data](trial-with-external-data.md); [memory](../technical-reference/adaptive-tmle.md#memory-and-run-time) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |

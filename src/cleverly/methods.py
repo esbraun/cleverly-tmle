@@ -1190,8 +1190,9 @@ class Runtime:
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
         drift-corrected survival TMLE fit, the continuous-time TMLE and a point-treatment
         :class:`~cleverly.TMLE` fit of a binary or categorical treatment or of a
-        continuous-dose MSM, and the smoothed dose-response curve
-        (:class:`~cleverly.estimators.DoseResponseTMLE`), run before any learner. ``None``
+        continuous-dose MSM, the Riesz-representer TMLE (:class:`RieszTMLEMethod`), and the
+        smoothed dose-response curve (:class:`~cleverly.estimators.DoseResponseTMLE`), run
+        before any learner. ``None``
         reads the memory available when the fit starts. The budget sets how a fit runs, never
         what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
         :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.TMLE`. Every
