@@ -1,11 +1,13 @@
 """The calibration cells of the direct Riesz phase (X141 part 2, step 2b).
 
 Each cell is one fit in a fresh process (:mod:`.run`). The grid follows the plan's step 2b:
-the default dictionary on a point arm at three sizes, a four-covariate history at 2,402
+the default dictionary on a point arm at four sizes, a four-covariate history at 2,402
 columns, a declared ``UserBasis`` of 1,729 and 3,376 columns, each under both tunings and with
-one and two members; two rank-deficient ``UserBasis`` cells, more columns than a
-training fold's treated rows, so ``min_distance.Boundedness`` reaches its linear program; and ``RieszLTMLE`` with two and three nodes. A cell's name reads
-``<family>-<size>-<tuning>-m<members>``.
+two and three members (the treatment's levels); and ``RieszLTMLE`` with two and three nodes.
+The three-node fits' last node has empty cells (a binary time-varying covariate by
+treatment), so its Gram is singular and ``min_distance.Boundedness`` reaches its linear
+program there; a rank-deficient declared basis reaches it too, but one such fit takes 20
+minutes at 2,000 rows. A cell's name reads ``<family>-<size>-<tuning>-m<members>``.
 """
 
 from __future__ import annotations
@@ -20,10 +22,10 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 #: The pilot cells: small, quick, one of every route, run before the brief's grid.
 PILOT = (
-    "arm-2000-theorem-m1",
-    "arm-2000-appendix-m2",
-    "user-rank-1729-theorem-m1",
+    "arm-2000-theorem-m2",
+    "arm-2000-appendix-m3",
     "ltmle-2-n2000",
+    "ltmle-3-n2000",
 )
 
 
@@ -36,8 +38,7 @@ class Cell:
     name : str
         The cell's name.
     family : str
-        ``arm`` (the default dictionary), ``user`` (a declared basis), ``user-rank`` (a
-        declared basis wider than a training fold's treated rows) or ``ltmle``.
+        ``arm`` (the default dictionary), ``user`` (a declared basis) or ``ltmle``.
     n : int
         Rows.
     d : int
@@ -45,7 +46,8 @@ class Cell:
     tuning : str
         ``theorem`` or ``appendix``.
     members : int
-        Members of the stage: 1 (one counterfactual mean) or 2 (an ATE's two arms).
+        Members of the stage: the treatment's levels, 2 (binary) or 3. The point route fits
+        every level's representer whatever the estimand reads.
     columns : int
         A declared basis's columns; 0 for the default dictionary.
     nodes : int
@@ -68,17 +70,15 @@ class Cell:
 def _grid() -> dict[str, Cell]:
     cells: list[Cell] = []
     for tuning in ("theorem", "appendix"):
-        for m in (1, 2):
+        for m in (2, 3):
             for n in (2_000, 8_000, 30_000, 100_000):
                 cells.append(Cell(f"arm-{n}-{tuning}-m{m}", "arm", n, 3, tuning, m))
             # n_train = 16,807 under five outer folds: p = 2,402 on four continuous covariates.
             cells.append(Cell(f"arm4-21009-{tuning}-m{m}", "arm", 21_009, 4, tuning, m))
             for p in (1_729, 3_376):
                 cells.append(Cell(f"user-{p}-{tuning}-m{m}", "user", 20_000, 3, tuning, m, p))
-    cells.append(Cell("user-rank-1729-theorem-m1", "user-rank", 2_000, 3, "theorem", 1, 1_729))
-    cells.append(Cell("user-rank-3376-theorem-m1", "user-rank", 4_000, 3, "theorem", 1, 3_376))
     for nodes in (2, 3):
-        for n in (2_000, 30_000):
+        for n in (2_000, 8_000, 30_000):
             cells.append(Cell(f"ltmle-{nodes}-n{n}", "ltmle", n, 3, "theorem", 2, nodes=nodes))
     return {cell.name: cell for cell in cells}
 
@@ -113,14 +113,18 @@ def point_effect(cell: Cell) -> Any:
     rng = np.random.default_rng(0)
     x = rng.normal(size=(cell.n, cell.d))
     names = [f"x{j}" for j in range(cell.d)]
-    a = rng.binomial(1, expit(0.4 * x[:, 0]))
+    if cell.members == 2:
+        a = rng.binomial(1, expit(0.4 * x[:, 0]))
+    else:
+        a = (rng.uniform(size=cell.n) < expit(0.4 * x[:, 0])).astype(int) + rng.binomial(
+            1, 0.4, cell.n
+        )
     y = rng.binomial(1, expit(0.5 * a + 0.3 * x[:, 1]))
     frame = pd.DataFrame(x, columns=names).assign(a=a, y=y)
     study = cleverly.CausalStudy(
         frame, design=cleverly.PointTreatment(outcome="y", treatment="a", adjustment=names)
     )
-    estimand = cleverly.ATE() if cell.members == 2 else cleverly.CounterfactualMean(1)
-    return study.identify(estimand)
+    return study.identify(cleverly.CounterfactualMean(1))
 
 
 def longitudinal_effect(cell: Cell) -> Any:
@@ -160,7 +164,7 @@ def method(cell: Cell) -> Any:
     from cleverly import RieszTMLEMethod
     from cleverly.riesz import DirectRiesz
 
-    dictionary = user_basis(cell) if cell.family.startswith("user") else None
+    dictionary = user_basis(cell) if cell.family == "user" else None
     representer = DirectRiesz(dictionary=dictionary, tuning=cell.tuning, **cell.options)
     learners: dict[str, Any] = {"outcome_learner": LogisticRegression(max_iter=1000)}
     if cell.family == "ltmle":

@@ -8,7 +8,9 @@ process or a reused allocator would blur.
 
 The record's ``phases`` hold one entry per Riesz stage fit (``fit_point``, or each node's
 ``_fit_stage``): the resident set at entry and the peak above it, read by resetting the
-kernel's high-water mark (``/proc/self/clear_refs``) at entry and reading ``VmHWM`` at exit,
+kernel's high-water mark (``/proc/self/clear_refs``) at entry and reading ``VmHWM`` at exit;
+``tracemalloc``'s peak above its entry (``traced``), which pages an earlier stage freed cannot
+hide but which misses LAPACK's and HiGHS's own workspaces;
 with each outer fold's columns and training rows, the members, the inner folds, whether the
 block cache was kept and how many times ``linprog`` and ``eigh`` ran. ``whole`` is the fit's
 ``VmHWM`` above the resident set before it. Times are wall seconds.
@@ -21,6 +23,7 @@ import json
 import os
 import platform
 import time
+import tracemalloc
 import warnings
 from pathlib import Path
 from typing import Any
@@ -67,17 +70,21 @@ def _install(phases: list[dict[str, Any]], counter: _Counter) -> None:
             folds = args[3] if kind == "node" else args[1]
             before = dict(counter.calls)
             entry = _status("VmRSS")
+            traced_entry = tracemalloc.get_traced_memory()[0]
+            tracemalloc.reset_peak()
             _reset_peak()
             start = time.perf_counter()
             out = fit(*args, **kwargs)
             wall = time.perf_counter() - start
             peak = _status("VmHWM")
+            traced = tracemalloc.get_traced_memory()[1] - traced_entry
             phases.append(
                 {
                     "kind": kind,
                     "stage": _stage(kwargs.get("stage")),
                     "entry": entry,
                     "above": peak - entry,
+                    "traced": traced,
                     "wall": wall,
                     "columns": [int(d.n_columns) for d in dictionaries],
                     "n_train": [int(d.n_train) for d in dictionaries],
@@ -133,6 +140,7 @@ def main() -> None:
 
     from cleverly.riesz import _moments
 
+    tracemalloc.start()
     before = _status("VmRSS")
     _reset_peak()
     start = time.perf_counter()
@@ -141,7 +149,7 @@ def main() -> None:
         warnings.simplefilter("ignore")
         try:
             identified.estimate(chosen)
-        except Exception as exc:  # noqa: BLE001 - recorded, not raised
+        except Exception as exc:  # recorded, not raised
             error = f"{type(exc).__name__}: {str(exc)[:400]}"
     wall = time.perf_counter() - start
     record = {
