@@ -507,6 +507,9 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ("src/cleverly/estimators/tmle.py", "reduction record has no observation bound"): (_INTERNAL),
     ("src/cleverly/fluctuation/iterative.py", "the fluctuation has nothing to fit"): "a "
     "statement about the sample: no outcome is observed",
+    ("src/cleverly/fluctuation/_stacked.py", "the fluctuation has nothing to fit"): "a "
+    "statement about the sample: no outcome is observed (the stacked solver's copy of the "
+    "iterative check)",
     ("src/cleverly/fluctuation/mechanism.py", "has no mechanism covariate"): _MALFORMED,
     ("src/cleverly/fluctuation/node_arms.py", "node arms move along node covariates only"): (
         _INTERNAL
