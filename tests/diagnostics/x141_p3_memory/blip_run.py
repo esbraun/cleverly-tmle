@@ -8,7 +8,9 @@ Traced mode (the default) runs under ``tracemalloc`` and records, per phase, the
 phase's entry and what the phase leaves behind: the features (``_evaluate``), the retention
 (``fit_prefix_retention``), each node's stage A (``_fit_node``), its reading with the pre-node
 stage (``_read_node``, which holds ``target_prefix``), the estimates (``_estimates``) and the
-band (``_bands``). ``whole`` is the fit's peak above its entry. ``--resident`` records the same
+band (``_bands``), and the guard's pre-pass of each node's stage-A checks (``_stage_a_counts``).
+The record keeps the counts the guard read (``counts``) and each phase's terms before their
+constants (``terms``), which ``blip_fit.py`` fits against. ``whole`` is the fit's peak above its entry. ``--resident`` records the same
 phases from the kernel's high-water mark (``/proc/self/clear_refs`` reset at each phase's
 entry, ``VmHWM`` at its exit); with ``jobs > 1`` it misses the workers, whose peaks
 ``--tree`` adds by sampling every child's resident set each 50 ms.
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import json
 import os
 import platform
@@ -26,6 +29,8 @@ import tracemalloc
 import warnings
 from pathlib import Path
 from typing import Any
+
+from cleverly.longitudinal import _blip_memory
 
 from .blip_cases import CELLS, estimator, frame
 
@@ -61,6 +66,19 @@ class _Meter:
 
     def peak(self) -> int:
         return tracemalloc.get_traced_memory()[1] if self.traced else _status("VmHWM")
+
+
+def _capture_counts(captured: dict[str, Any]) -> None:
+    """Keep the counts the guard reads, and admit every cell: the calibration measures fits
+    the guard may refuse on this machine."""
+    from cleverly.longitudinal import _blip_memory
+
+    def check(budget: Any, counts: Any) -> Any:
+        del budget
+        captured["counts"] = counts
+        return _blip_memory.blip_prediction(counts)
+
+    _blip_memory.check_blip = check  # type: ignore[assignment]
 
 
 def _install(meter: _Meter, phases: list[dict[str, Any]], stack: list[list[int]]) -> None:
@@ -99,7 +117,7 @@ def _install(meter: _Meter, phases: list[dict[str, Any]], stack: list[list[int]]
 
     for name in ("target_prefix", "fit_prefix_retention", "_read_node"):
         wrap(blip, name)
-    for name in ("_evaluate", "_fit_node", "_estimates", "_bands"):
+    for name in ("_evaluate", "_stage_a_counts", "_fit_node", "_estimates", "_bands"):
         wrap(blip.BlipProjection, name)
 
 
@@ -150,6 +168,8 @@ def main() -> None:
     entry_rss = _status("VmRSS")
     entry = meter.enter()
     stack = [[entry]]
+    captured: dict[str, Any] = {}
+    _capture_counts(captured)
     _install(meter, phases, stack)
     start = time.perf_counter()
     tree = _Tree() if args.tree else None
@@ -172,6 +192,8 @@ def main() -> None:
         "wall": round(time.perf_counter() - start, 2),
         "estimates": len(result.estimates),
         "phases": phases,
+        "counts": dataclasses.asdict(captured["counts"]),
+        "terms": _blip_memory.phases(captured["counts"]),
         "machine": {"cpus": os.cpu_count(), "python": platform.python_version()},
         "threads": os.environ.get("OPENBLAS_NUM_THREADS"),
     }

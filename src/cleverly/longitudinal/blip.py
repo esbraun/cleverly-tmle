@@ -128,6 +128,8 @@ from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
 from ..utils.bounds import OutcomeScaler, resolve_cumulative_g_bounds
+from ..utils.memory import check_max_memory_bytes
+from . import _blip_memory, _memory_guard
 from ._blip_features import _Node, _parse_blip_features, _phi
 from ._prefix import PrefixFit, PrefixRetention, fit_prefix_retention, target_prefix
 from .data import LongitudinalData, Repeated
@@ -855,6 +857,13 @@ class BlipProjection:
         this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
         :func:`cleverly.learners.set_thread_limit`, or an enclosing
         :func:`cleverly.learners.thread_limit` block.
+    max_memory_bytes : int or None, default=None
+        The memory budget of one fit, in bytes.  Before any learner the fit predicts its peak
+        from the counts it fixes (units, declared nodes, history columns, levels, slots and
+        features of each node, folds, workers and the band) and raises
+        :class:`~cleverly.longitudinal.LongitudinalMemoryError` when the prediction exceeds the
+        budget.  ``None`` reads the memory available when the fit starts.  The prediction does
+        not count a learner's own working memory beyond its design and predictions.
     **refused : Any
         ``link``, ``msm`` and ``regimens`` are refused with their reasons; any other
         keyword is refused by name.
@@ -950,6 +959,7 @@ class BlipProjection:
         run_id: str | None = None,
         n_jobs: int = 1,
         threads_per_fit: int | None = None,
+        max_memory_bytes: int | None = None,
         **refused: Any,
     ) -> None:
         link = refused.pop("link", None)
@@ -1012,6 +1022,7 @@ class BlipProjection:
         self.run_id = run_id
         self.n_jobs = n_jobs
         self.threads_per_fit = check_threads_per_fit(threads_per_fit)
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
 
     # ------------------------------------------------------------------ fit
 
@@ -1138,6 +1149,19 @@ class BlipProjection:
             covariate_features=reads_covariates,
             pre_node_censoring=any(_censored_before(prepared, node.time) for node in nodes),
         )
+        q_bounds = self._inner_q_bounds(prepared, folds)
+        # Before any learner, and after every refusal: each node's stage-A checks, whose counts
+        # the memory guard reads, then the predicted peak of the whole call against the budget
+        # (X141 part 3).
+        node_counts = [
+            self._stage_a_counts(
+                prepared, node, references, phi, weight, folds, fit_seed, q_bounds, prefixed
+            )
+            for node, phi, weight in zip(nodes, phis, node_weights, strict=True)
+        ]
+        _blip_memory.check_blip(
+            self.max_memory_bytes, self._memory_counts(prepared, node_counts, folds)
+        )
         retention = (
             fit_prefix_retention(
                 prepared,
@@ -1165,7 +1189,6 @@ class BlipProjection:
             if prefixed
             else None
         )
-        q_bounds = self._inner_q_bounds(prepared, folds)
         node_fits: list[LongitudinalResult] = []
         pieces: list[_NodePieces] = []
         for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
@@ -1354,7 +1377,47 @@ class BlipProjection:
         inner, sub = self._node_estimator(
             data, node, references, phi, weight, folds, seed, q_bounds
         )
+        # The blip projection's own guard has checked the whole call (:meth:`_stage_a_counts`).
+        inner._check_memory = False
         return _at_node(node, lambda: inner.fit(sub))
+
+    def _stage_a_counts(
+        self,
+        data: LongitudinalData,
+        node: BlipNode,
+        references: tuple[object, ...],
+        phi: FloatArray,
+        weight: FloatArray,
+        folds: Folds,
+        seed: int,
+        q_bounds: tuple[float, float] | None,
+        prefixed: Sequence[int],
+    ) -> _blip_memory.NodeCounts:
+        """Run node ``node``'s stage-A checks before any learner, and read its counts.
+
+        The stage-A fit's own guard reads its counts and is not applied: the blip projection
+        checks the whole call (:func:`~cleverly.longitudinal._blip_memory.check_blip`).
+        """
+        inner, sub = self._node_estimator(
+            data, node, references, phi, weight, folds, seed, q_bounds
+        )
+        captured: dict[str, Any] = {}
+        inner._memory_check = partial(_capture, captured)  # type: ignore[method-assign]
+        _at_node(node, lambda: inner._preflight(sub, **_INNER_DEFAULTS))
+        return _node_counts(node, sub, inner, captured, prefixed)
+
+    def _memory_counts(
+        self, data: LongitudinalData, nodes: Sequence[_blip_memory.NodeCounts], folds: Folds
+    ) -> _blip_memory.BlipCounts:
+        """The counts the memory guard and the planned-fit preview read."""
+        return _blip_memory.blip_counts(
+            data,
+            nodes,
+            folds=folds.n_folds,
+            jobs=_memory_guard.effective_jobs(self.n_jobs),
+            simultaneous=self.simultaneous,
+            n_multiplier=self.n_multiplier,
+        )
 
     def _node_estimator(
         self,
@@ -1878,14 +1941,21 @@ class BlipProjection:
                 role, name = names[factor]
                 builder.add(role, f"pre-node {factor} retention, per node and fold", name, count)
         q_bounds = self._inner_q_bounds(prepared, folds)
+        node_counts: list[_blip_memory.NodeCounts] = []
         for node, phi, weight in zip(nodes, phis, node_weights, strict=True):
             # The retention weight kappa reaches the working model's loss weight alone, never
             # a learner, so the stage-A preview reads the declared weight.
             inner, sub = self._node_estimator(
                 prepared, node, references, phi, weight, folds, seed, q_bounds
             )
+            # The stage-A preview's memory check reads the node's counts and adds no note: the
+            # blip projection's own note follows (a preview inside a fit runs no check).
+            captured: dict[str, Any] = {}
+            inner._memory_check = partial(_capture, captured)  # type: ignore[method-assign]
             plan = _at_node(node, partial(inner._planned_fits, sub, nominal=nominal))
             builder.absorb(plan, partial(_stage_a_scope, node.time))
+            if captured:
+                node_counts.append(_node_counts(node, sub, inner, captured, prefixed))
             # One node's sub-panel at a time: the next node's is built after this one is freed.
             del inner, sub, plan
             if node.time in prefixed:
@@ -1917,6 +1987,12 @@ class BlipProjection:
                     ),
                     min_fits=0,
                 )
+        if len(node_counts) == len(nodes):
+            builder.note(
+                _blip_memory.blip_note(
+                    _blip_memory.blip_prediction(self._memory_counts(prepared, node_counts, folds))
+                )
+            )
         return builder.build(fold_state, shape=history_shapes(prepared), threads=fit_threads(self))
 
     def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
@@ -1960,6 +2036,54 @@ def _slots(
 def _censored_before(data: LongitudinalData, time: int) -> bool:
     """Whether some unit is censored before node ``time``."""
     return bool(np.any(~data.uncensored_through(time - 1)))
+
+
+#: The arguments :meth:`LTMLE.fit` passes its preflight on a prepared sub-panel.
+_INNER_DEFAULTS: dict[str, Any] = {
+    "outcome": None,
+    "treatment": None,
+    "baseline": None,
+    "time_varying": None,
+    "censoring": None,
+    "id": None,
+    "weights": None,
+    "weights_type": "probability",
+    "weights_estimated": False,
+    "family": "auto",
+    "continuous_treatment": (),
+    "treatment_probabilities": None,
+    "censoring_probabilities": None,
+    "mechanism_law": None,
+    "dose_atoms": None,
+    "eliminate": (),
+}
+
+
+def _capture(captured: dict[str, Any], prepared: LongitudinalData, **counts: Any) -> None:
+    """A stage-A fit's memory check that keeps its counts and checks nothing."""
+    del prepared
+    captured.update(counts)
+
+
+def _node_counts(
+    node: BlipNode,
+    sub: LongitudinalData,
+    inner: LTMLE,
+    captured: Mapping[str, Any],
+    prefixed: Sequence[int],
+) -> _blip_memory.NodeCounts:
+    """Node ``node``'s counts, from its stage-A fit's captured memory-check counts."""
+    return _blip_memory.NodeCounts(
+        time=node.time,
+        rows=int(sub.n),
+        levels=len(node.levels),
+        slots=len(node.slots),
+        contrasts=len(node.contrasts),
+        features=node.p,
+        components=len(_components(node)),
+        draw=_memory_guard.draw_bytes(_memory_guard.fit_counts(inner, sub, **captured)),
+        prefixed=node.time in prefixed,
+    )
 
 
 def _stage_a_scope(time: int, scope: str) -> str:
