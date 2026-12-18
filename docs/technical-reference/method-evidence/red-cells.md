@@ -1181,4 +1181,5 @@ row. A move to `gated` is a separate registry decision.
 | [held-out cell of the per-estimate t reference band](band-t-reference-held-out.md) | 10 | 0 |
 | [Ratio trimming on the hazard LTMLE](option-ratio-trim-hazard.md) | 17 | 0 |
 | [The augmented two-phase TMLE at n = 1,000](two-phase-tmle-small.md) | 8 | 0 |
+| [structural nested mean model, repeated two-fold splits](structural-nested-mean-repeated.md) | 384 | 0 |
 <!-- /generated -->

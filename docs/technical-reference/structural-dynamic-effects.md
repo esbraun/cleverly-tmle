@@ -313,10 +313,17 @@ The few-fold study (`tests/studies/snmm_few_folds.py`, results in
 
 The study measured one estimate per law, the node-2 blip of the least-informed cell, and it is
 a decision study: it tested the refusal constants `_MIN_SINGLE_SPLIT_FOLDS` and `_MIN_REPEATS`,
-and no support row cites it. No study measures the other estimates of a repeated fit, three or four
-folds with repeats, other laws, or a dose, clustered or weighted fit. So a repeated fit reads
-`experimental`, and the reason names the splitting ([support label](#support-label)). A study
-of every estimate of a repeated fit is the follow-up of row X165, fix F10b.
+and no support row cites it.
+
+The [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) measured every
+estimate of laws `S2`, `H`, `P`, `M` and `L` at two folds with 11 splits: the calibration cells at
+n = 2,000 and a ladder of `S2`, `H` and `L` at 500, 2,000 and 8,000. Every gated cell passed, and
+every `indep` witness failed the band as declared. On these laws one two-fold split calibrates too,
+so the study cannot tell 11 splits from one; the need for 11 splits rests on the few-fold study
+above and on theory. A drawn fit of two folds and an odd number of at least 11 splits at n >= 500 on
+the two-node or covariate-feature key reads `supported` ([support label](#support-label)). Three or
+four folds with repeats, an even count, frozen folds, and a dose, three-level, three-node, clustered
+or weighted fit were not measured, and read `experimental`.
 
 With `id=`, the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
@@ -341,16 +348,19 @@ and the Wald interval. The study fits no simultaneous band, so a band reads `exp
 | `G42.covariate_feature` | a feature that reads a time-varying covariate, with no regimen. Law `L` |
 | `G42.weighted` | two binary nodes with known weights. Law `S2W` |
 | `G42.clustered` | two binary nodes with 200 or more equal clusters. Law `S2C` |
+| `G42.repeated` | the key of `G42.two_nodes` with drawn repeated splits: two folds, an odd number of at least 11 splits, and at least 500 units. Laws `S2`, `H`, `P` and `M` of the [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) |
+| `G42.repeated_covariate_feature` | the key of `G42.covariate_feature` with the same repeated splits. Law `L` of the same study |
 
 A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
-fewer than 200 clusters and a fit of more than one distinct split, whose splitting reads
-`("cross_fitted", "repeated")`. No row names a learner: the analyst brings the outcome, treatment and
-regression learners and checks them on their own data
-([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on laws where they
-are correct, and its law `N` one early-stopped booster, which passed. The row's limits say so,
-and that the interval needs nuisance fits that meet the rate condition. An earlier draft of the
-study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ = 512,000, so
-a fit with such a learner can read `supported` and still miss.
+fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of
+more than one distinct split reads `("cross_fitted", "repeated")`.
+
+No row names a learner: the analyst brings the outcome, treatment and regression learners and checks
+them on their own data ([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on
+laws where they are correct, and its law `N` one early-stopped booster, which passed. The row's
+limits say so, and that the interval needs nuisance fits that meet the rate condition. An earlier
+draft of the study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ =
+512,000, so a fit with such a learner can read `supported` and still miss.
 
 The key of a repeated fit holds four more options, so that a row can cover the repeated fits
 its study measured and no others:
@@ -363,10 +373,9 @@ its study measured and no others:
 | `units` | the number of units `n` | at least the row's count |
 
 The repeated flag reads the distinct partitions, so a fit whose splits are one partition keys a
-single split. No row covers a repeated fit yet. Its reason names the splitting alone, since the
-four options have no meaning against a single-split row: "Nearest row: G42.two_nodes
-(structural-nested-mean), differing on splitting." Against a row that holds the options, the
-reason adds one sentence for each option the fit falls outside. For example: "The fit combines
+single split. A repeated fit outside the two repeated rows names its nearest row and the axes
+that differ. When that row is a repeated row, the reason adds one sentence for each option the fit
+falls outside. For example: "The fit combines
 12 splits, an even count; the nearest row's study measured odd counts (one central split) only.",
 "The fit has 499 units; the nearest row's study measured no fewer than 500.", "The fit's splits
 have 3 folds; the nearest row's study measured repeated fits of 2 folds only." and "The fit's
@@ -380,7 +389,9 @@ survives `save()` and `load()`, and so does the key in `config.support_key`.
 The label is separate from the status. A status that shows its interval adds its own reason to the
 label. A status that withholds its interval raises on `ci`, as for the other estimators.
 `tests/unit/test_structural_support.py` checks that a fit inside a `G42` row reads `supported`.
-A fit that differs on one axis reads `experimental`.
+A fit that differs on one axis reads `experimental`. Its class `TestTheRepeatedRowsComparisonsBite`
+replaces each of the four comparisons against `G42.repeated` with a wrong one and shows that a
+fit the comparison keeps `experimental` then reads `supported`.
 
 ## The model check
 
@@ -572,7 +583,10 @@ blocks.
 
 The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
 [structural nested mean study](method-evidence/structural-nested-mean.md) gives the
-repeated-sampling evidence, and the tests below give the exact-law evidence.
+repeated-sampling evidence, the
+[repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) gives it for two
+folds with 11 splits (no comparator for repeated splits: `DynamicDML` has no repeat option), and
+the tests below give the exact-law evidence.
 
 | id | what it checks | test |
 | --- | --- | --- |
@@ -588,7 +602,7 @@ repeated-sampling evidence, and the tests below give the exact-law evidence.
 | W9 | `check_model` reports the closed-form gap between the structural and the nonparametric contrasts on law L, and its covariance, degrees of freedom and p-value follow from the curves, at the cluster level | `test_check_model_statistic_on_exact_law_l`, `test_check_model_covariance_degrees_of_freedom_and_clusters` |
 | W10 | the share of rows with an extreme class probability equals the mass of the extreme cell | `test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one` |
 | W11 | a fit inside `G42.two_nodes` reads `supported` and its band reads `experimental`. A fit that no row covers and the model check read `experimental`. The key covers a fit when a row names it, and the shown and withheld statuses keep their intervals | `tests/unit/test_structural_support.py` |
-| W12 | a repeated fit keys `split_source`, `outer_folds`, `repeats` and `units`, and reads `experimental` with the reason that names the splitting alone. A row of the repeated shape, registered by the test, covers drawn `2 x 11` and `2 x 13` fits at n = 500, and leaves `experimental`, each with its sentence, a `2 x 12` fit, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit keys a single split. The range options cover 500 units and not 499, and 11 and 13 splits and not 12 | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
+| W12 | a repeated fit keys `split_source`, `outer_folds`, `repeats` and `units`. `G42.repeated` covers drawn `2 x 11` and `2 x 13` fits at n = 500, and leaves `experimental`, each with its sentence, a `2 x 12` fit, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit keys a single split. The range options cover 500 units and not 499, and 11 and 13 splits and not 12 | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
 | W12 | the splits are distinct partitions: a label-swapped split reads one partition; seven clusters redraw their repeated partitions and fit 11 distinct ones, counted in `fold_redraws`; two and four clusters, a spent pool, frozen copies, a label-swapped frozen copy, repeated frozen seeds (at five folds too) and distinct seeds that draw one partition are refused in the fit, the refit and its preview; a learner redraw never repeats a kept partition, and at two to four folds never keeps one. Eleven frozen copies of one five-fold split key a single split and read `supported` with its estimates | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
 | M1 | dropping the adjustment for later blips fails W1 on S3 | `test_m1_dropping_the_later_blip_adjustment_misses_the_truth_by_its_limit` |
 | M2 | residualizing on the period state fails W5 | `test_m2_a_period_state_treatment_nuisance_misses_by_the_limit` |
@@ -598,6 +612,7 @@ repeated-sampling evidence, and the tests below give the exact-law evidence.
 | M6 | dropping the $E_n[Z_t]$ derivative fails the level curve on law H | `test_m6_dropping_the_mean_of_z_derivative_fails_the_level_curve_only` |
 | M7 | using the treatment mean in place of the product nuisance fails W1 on law P | `test_m7_the_treatment_mean_in_place_of_the_product_nuisance_fails_on_law_p` |
 | M8 | without the duplicate redraw, seven clusters are refused by the check after the draws, and without that check too they keep a repeated partition; comparing raw labels instead of partitions accepts a label-swapped frozen copy; without the duplicate test a learner redraw keeps a copy | `test_without_the_redraw_seven_clusters_keep_a_repeated_partition`, `test_raw_labels_would_count_a_swapped_copy_twice`, `test_a_replacement_never_repeats_a_kept_partition` |
+| M9 | a units comparison that always covers reads a 499-unit fit `supported`, and one read as an equality leaves a 600-unit fit `experimental`; an `outer_folds` comparison that always covers reads a three-fold repeated fit `supported`; a `repeats` comparison without the parity clause reads `2 x 12` `supported`, and one read as an equality leaves `2 x 13` `experimental`; a `split_source` comparison that always covers reads a frozen-fold fit `supported` | `TestTheRepeatedRowsComparisonsBite` in `tests/unit/test_structural_support.py` |
 
 The exact-law tests give each saturated `GLM` the exact probabilities as weights. A saturated
 learner then returns the population conditional means, so the fit returns the population solution.

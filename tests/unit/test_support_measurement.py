@@ -342,3 +342,22 @@ class TestCommandLine:
 
     def test_a_missing_record_root_is_an_error(self, tmp_path: Path) -> None:
         assert sm.main(["--records", str(tmp_path / "absent")], case_source=lambda: {}) == 2
+
+
+def test_a_study_key_matches_a_case_at_or_above_its_units() -> None:
+    """``units`` is n-specific on every repeated structural key (X165-F10b plan 2.2): a ladder
+    key at 2,000 or 8,000 units matches its case at 500, and one below the case does not.  The
+    control: any other option still compares by equality."""
+    repeated = [["covariate_features", False], ["repeats", 11]]
+
+    def text(units: int, options: list[list[Any]] = repeated) -> str:
+        return sm._key_text(
+            key(splitting=["cross_fitted", "repeated"], options=[*options, ["units", units]])
+        )
+
+    case = {text(500)}
+    assert sm.matches_a_case(text(500), case)
+    assert sm.matches_a_case(text(8000), case)
+    assert not sm.matches_a_case(text(499), case)
+    assert not sm.matches_a_case(text(2000, [["covariate_features", True], ["repeats", 11]]), case)
+    assert not sm.matches_a_case(sm._key_text(SUPPORTED), {sm._key_text(EXPERIMENTAL)})
