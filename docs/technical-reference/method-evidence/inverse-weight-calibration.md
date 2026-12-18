@@ -213,9 +213,11 @@ from the committed results and checked at the precision printed.
 `tests/canonical/inverse_weight_calibration/regenerate.py` runs the declared study in four shards
 and merges them. One machine fitted 67,082 of the committed run's keys in an unsharded attempt at
 the same commit. They are every primary replicate, every key of the eight groups at $n = 2000$,
-and 1,582 keys of `large` and `L1_large`. Four shard machines, seeded with that machine's checkpoints, fitted the
-other 43,418 keys of those two groups, and the merge fitted nothing. The manifest's shard times
-cover only those 43,418 keys. The
+and 1,582 keys of `large` and `L1_large`. Four shard machines, seeded with that machine's
+checkpoints, fitted the other 43,418 keys of those two groups, and the merge fitted nothing. The
+manifest's shard times cover only those 43,418 keys.
+
+The
 [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/inverse_weight_calibration/manifest.json)
 records the seeds, margins, laws, source hashes and result hashes. The
 [gate table](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/inverse_weight_calibration/gates.csv)
