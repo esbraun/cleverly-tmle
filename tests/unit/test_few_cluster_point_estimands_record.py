@@ -160,12 +160,28 @@ def test_the_package_tables_are_the_floor_table() -> None:
     """Test 15: each point kind's entry is its measured floor raised to its family's ATE floor;
     each family's ATE floor is the larger of the earlier studies' and S-l1's; every point entry
     is a measured key."""
-    measured = study.registered_floors()
+    measured = study.recorded_floors()
     for family, before in floor.POINT_CONTRAST_FLOORS_BEFORE_L.items():
         assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, measured[(family, "ate")])
     expected = {
         (family, kind): max(value, status.CLUSTER_INTERVAL_FLOORS[family])
         for (family, kind), value in measured.items()
+        if kind != status.MEASURED_POINT_ESTIMAND
+    }
+    assert dict(status.POINT_ESTIMAND_FLOORS) == expected
+
+
+def test_the_package_tables_are_the_registered_floors() -> None:
+    """Test 15 on the registered floors (X151-F5): the package tables are the pre-X151 record's
+    floor table (``point-floors-registered.csv``), read by the same rule, and that table holds
+    the record's keys."""
+    registered = study.registered_floors()
+    assert set(registered) == set(study.recorded_floors())
+    for family, before in floor.POINT_CONTRAST_FLOORS_BEFORE_L.items():
+        assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, registered[(family, "ate")])
+    expected = {
+        (family, kind): max(value, status.CLUSTER_INTERVAL_FLOORS[family])
+        for (family, kind), value in registered.items()
         if kind != status.MEASURED_POINT_ESTIMAND
     }
     assert dict(status.POINT_ESTIMAND_FLOORS) == expected

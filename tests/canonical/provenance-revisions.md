@@ -1254,6 +1254,10 @@ replay script, its design review and the per-key outputs are in the plans reposi
 code that writes the same bytes at the primary's commit. The replay is evidence for the sampled
 replicates of every key, not a proof for the unsampled ones.
 
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_point_estimands.py` | after the primary run, `registered_floors` reads the kept pre-X151 floors (`point-floors-registered.csv`, X151-F5) and `recorded_floors` the record's own table; neither is read by a draw, fit, seed or verdict |
+
 ## The registration of the incremental mediation studies (X5)
 
 Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python
