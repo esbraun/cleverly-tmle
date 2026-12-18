@@ -5,13 +5,13 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-inverse-weight-calibration",
-      "cleverly_version": "0.2.10",
-      "cleverly_commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
+      "cleverly_version": "0.2.11",
+      "cleverly_commit": "08a5e5acfd881c0c0b6c08a80c859da3f2d8a831",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.4",
+      "numpy": "2.5.5",
       "scipy": "1.18.1",
-      "pandas": "3.1.1",
+      "pandas": "3.1.2",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
@@ -20,52 +20,52 @@
     "shards": [
       {
         "shard": "1/4",
-        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
-        "seconds": 1932.2,
+        "commit": "08a5e5acfd881c0c0b6c08a80c859da3f2d8a831",
+        "seconds": 143.3,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.106.0 SkylakeX"
-          ],
-          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
-        }
-      },
-      {
-        "shard": "2/4",
-        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
-        "seconds": 1752.8,
-        "invocations": 1,
-        "machine": {
-          "blas": [
-            "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.106.0 SkylakeX"
-          ],
-          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
-        }
-      },
-      {
-        "shard": "3/4",
-        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
-        "seconds": 2323.0,
-        "invocations": 1,
-        "machine": {
-          "blas": [
-            "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.106.0 SkylakeX"
+            "openblas 0.3.34.237.2 SkylakeX"
           ],
           "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
         }
       },
       {
-        "shard": "4/4",
-        "commit": "7f60fe2863cbad36234ddfbc410e86f92651a0e8",
-        "seconds": 2091.1,
+        "shard": "2/4",
+        "commit": "08a5e5acfd881c0c0b6c08a80c859da3f2d8a831",
+        "seconds": 792.6,
         "invocations": 1,
         "machine": {
           "blas": [
             "openblas 0.3.31.dev SkylakeX",
-            "openblas 0.3.34.106.0 SkylakeX"
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/4",
+        "commit": "08a5e5acfd881c0c0b6c08a80c859da3f2d8a831",
+        "seconds": 1003.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "4/4",
+        "commit": "08a5e5acfd881c0c0b6c08a80c859da3f2d8a831",
+        "seconds": 777.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
           ],
           "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
         }
@@ -423,19 +423,19 @@
     "tests/studies/inverse_weight_calibration.py": "786a6bd4622c91d18681c6f3d21f8cb245e6b8db9f1e90a85b4f0bd6ce714e81",
     "tests/studies/inverse_weight_calibration_properties.py": "11844b6726afe467ee72863ca119f7f93e68a4758a311aefc96531efe1d00641",
     "tests/studies/_inverse_weight_laws.py": "a80eb46555b1b1ed072d0ada019b6d8646045133b620f6c00843fb63ba16b361",
-    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
-    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "5d42b75c3790343e8481fe0cc4daa670540b63b5e4633e3e8fc9b83e9fe1ccf4",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd"
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "467c072be940c3a0dc51b66370de69bad8f2e558ed6e437c5b7b0317bc8f2c5f",
-    "summary.csv": "7f09cf7b0918f6e6ec93b5f499cbaedc0c0b07cb4ed7e8cef9ad5303ecf894b0",
+    "replicates.parquet": "fd2bc179a84e0c7a0db2101e3639ac7fb25ef66d9a7c2c9c0a897f5fe8e29b2e",
+    "summary.csv": "e5e1305c6d55c2c1a5be41d8e8f8acb53bcf4fe63aa731886ca1d8c10f8d6d6b",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "11ce9ca91c3cf541dce2db8a1b3a62b9377adccd7993f58b270709c49dd8596a",
-    "property-replicates.parquet": "29bdb3dcd81b6a315613d17e1afaf7260c910d71e5860eb4fceb09f0b0af0770",
+    "performance-tests.csv": "6f36ef0b03381cd0a7b59e4fcaac4a38d3b0d4e2f02317989bb4a669032edfec",
+    "property-replicates.parquet": "9ac3207fbd4d08de89f19015fadae03f3d7b1313507c1c1c901667d4582ba0df",
     "properties.csv": "3f471f423194fe6a35ee9d5f033147bdb0113a687ee00f1c717413b953824f81",
     "gates.csv": "3be02a9e9f897b85b15aaacb146fb799134eefebdc8ba01eb592ac162956c0aa"
   }
