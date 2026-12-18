@@ -82,7 +82,10 @@ intervals where the doses thin out, then draws a smooth curve through the interv
 so even a small shift changes the ratio. The estimate is only as good as the treatment learner
 behind it, so pass a flexible one, such as gradient boosting. A simple parametric learner can fit
 the narrow outer intervals poorly. Both `ratio=` and `density_bins=` are settings of `ModelSpec`,
-which `estimate` also takes as keywords ([settings reference](settings.md)).
+which `estimate` also takes as keywords ([settings reference](settings.md)). On many rows and
+columns the learner's table of rows and intervals can pass the memory you have.
+`treatment_learner=PooledHazardLogistic()` fits the same logistic model without that table, and
+it also selects this route ([learner choices](methods-learners.md#learner-choices)).
 
 The treatment learner is yours to choose and check. When the thin tail of the dose matters to the
 policy, compare the estimate with a second treatment learner

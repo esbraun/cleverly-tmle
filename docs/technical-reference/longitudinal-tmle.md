@@ -4465,15 +4465,17 @@ families.
 it is given, which is `treatment_learner` or its seeded clone, so the guard reads the index route
 only when both carry it. A `bin_design` set on an instance and dropped by cloning counts as binned,
 which over-counts the fit. A `SuperLearner` carries no `bin_design`, so the density step builds the
-indicator block whatever its library holds, and the guard counts it as binned. A table-free
-treatment learner, `PooledHazardLogistic`, builds no pooled design, and no family measures it yet.
-The guard counts it under the binned or index-only family, which over-counts the fit, and a refusal
-says so and names `max_memory_bytes=`
-([the table-free hazard learner](nuisance-learners.md#the-table-free-hazard-learner)). In the J2d runs, before the part
+indicator block whatever its library holds, and the guard counts it as binned.
+
+In the J2d runs, before the part
 D change to the binned density, the three routes at 2,000 units, two nodes, four regimens, one
 fold and 320 bins traced about 1,600 MiB (`rev9/bins.jsonl`), 43 MiB and 3.5 to 3.9 MiB
-(`rev9/dens.jsonl`). The route families' constants, fitted on the `dens` grid with the same
-program:
+(`rev9/dens.jsonl`). A table-free treatment learner, `PooledHazardLogistic`, builds no pooled
+design, and no family measures it yet. The guard counts it under the binned or index-only family,
+which over-counts the fit, and a refusal says so and names `max_memory_bytes=`
+([the table-free hazard learner](nuisance-learners.md#the-table-free-hazard-learner)).
+
+The route families' constants, fitted on the `dens` grid with the same program:
 
 | count | `ltmle_continuous_index` | `sdr_continuous_index` | `ltmle_continuous_classifier` | `sdr_continuous_classifier` |
 | --- | ---: | ---: | ---: | ---: |

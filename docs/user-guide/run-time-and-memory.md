@@ -277,7 +277,8 @@ Each check counts the arrays the fit itself holds. A learner's own working memor
 learner library's included, is not counted, so a fit that passes can still run out of memory. On a
 continuous dose the default learner library's inner folds copy the density's table, or the
 classifier's stacked data, once more, which the check does not count. The binned density also keeps a check of its own, which reads the
-free memory and not `max_memory_bytes=`. A targeting curve's refit of the effect runs under the curve's own limit, not
+free memory and not `max_memory_bytes=`. With `PooledHazardLogistic` as the treatment learner the
+density builds no table, and both checks count its smaller fit. A targeting curve's refit of the effect runs under the curve's own limit, not
 the single-treatment check.
 
 A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the

@@ -458,7 +458,9 @@ yourself, or pass a `SuperLearner`, whose folds take the codes
 
 Outcome regressions need predictions on the outcome's mean scale. Binary treatment and censoring
 mechanisms need probability predictions. Continuous treatment policies use a conditional density
-model. Its treatment learner is fitted on one row per person and bin, so at many rows and many
+model.
+
+That model's treatment learner is fitted on one row per person and bin, so at many rows and many
 columns that table can need more memory than the machine has. `PooledHazardLogistic` fits the same
 logistic model as `LogisticRegression` on that table without building it, and its memory grows
 with the data alone. It is opt-in; pass it as `treatment_learner=`. Inside a `SuperLearner` or a
