@@ -3513,7 +3513,12 @@ class TestNegativeControls:
         mutated = rows.copy()
         mask = (mutated["property"] == family) & mutated["cell"].isin(positive_cells)
         assert mask.any(), "the study declares no calibration cell to corrupt"
-        mutated.loc[mask, "std_error"] *= 0.90
+        # Cut each cell to an SE ratio of at most 0.90: by 10%, or more where the committed
+        # interval is over-wide (the X151-F5 leverage widening, SE ratios up to about 1.08),
+        # where a flat 10% cut would leave a conservative interval inside the band.
+        ratio = calibration["se_ratio"].droplevel(0)
+        factor = mutated.loc[mask, "cell"].map(lambda cell: min(0.90, 0.90 / float(ratio[cell])))
+        mutated.loc[mask, "std_error"] *= factor
         summary = study.properties().summarize_properties(mutated).set_index(["property", "cell"])
         changed = [(family, cell) for cell in positive_cells]
         assert not summary.loc[changed, "passed"].any()
