@@ -2890,6 +2890,12 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 #: (``tests/studies/evidence/support_dispositions.py`` holds the decision of each cell). The
 #: row note prints each sentence after the limits of the row itself.
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
+    # X151-F5 (2026-12-18, a named exception): the post-release C-TMLE rerun.
+    "C11.binary": (
+        "X151-F5: the ATE interval on the U-shaped law with the cubic basis is conservative "
+        "after the sparse-arm leverage correction: coverage 0.9612, SE ratio 1.068 (99% "
+        "interval 1.054 to 1.082), past the 1.07 bound",
+    ),
     # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
     "T-case-control.design-ii": (
         "X151-F5: design II's interval is conservative after the sparse-arm leverage "
