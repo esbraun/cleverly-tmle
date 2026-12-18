@@ -1487,6 +1487,8 @@ STUDY = StudyRecord(
 )
 
 
+#: The commit the committed property record's shards ran at (X151 F1 + F5 regeneration).
+PROPERTY_RUN_COMMIT: Final[str] = "9029c60edcc18b29f7da62a8c22462064330eaaa"
 #: The declared configuration the manifest records beside the run.
 CONFIGURATION: Final[dict[str, Any]] = {
     "fits": dict(CONFIGURATIONS),
@@ -1497,6 +1499,9 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "drtmle_max_replacements": MAX_REPLACEMENTS,
     "record_kind": "moments",
     "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
+    # The commit the property shards ran at (X151 post-release Q3); every key's audit block
+    # replayed equal at the primary's commit (``step0-replay.csv``, ``provenance-revisions.md``).
+    "property_run_commit": PROPERTY_RUN_COMMIT,
 }
 
 

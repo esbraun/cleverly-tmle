@@ -13,7 +13,9 @@ measured again on the study's laws. It is part (l) of X54, study S-l1.
 No other implementation computes these intervals at these counts, so the study has no comparator.
 The publication policy is `reporting`. The floors it ships are the entries of
 `POINT_ESTIMAND_FLOORS`, raised to the family's ATE floor where a kind measured lower, and the
-ATE floors of `CLUSTER_INTERVAL_FLOORS`:
+ATE floors of `CLUSTER_INTERVAL_FLOORS`. They are the pre-X151 record's measurement (commit
+`fda49c30`), kept under `X151-F5` after the X151 regeneration, whose own floor table reads
+differently ([the X151 regeneration](#the-x151-regeneration)):
 
 | kind | in-sample `TMLE` | stacked `TMLE` | fold-evaluated `TMLE` | `DRTMLE`, declared mechanism |
 | --- | --- | --- | --- | --- |
@@ -71,6 +73,10 @@ ratio) also reads 40.
 
 ## What raised the shipped floors
 
+These are the readings of the pre-X151 record (commit `fda49c30`), which set the shipped floors.
+The X151 regeneration no longer shows this under-coverage (the in-sample ATE on `unequal_share`
+covers 0.955 to 0.968 at 6 to 8 clusters), so the shipped floors are now conservative there.
+
 Three ATE floors and two arm-mean floors rise. The in-sample and stacked ATE floors were 6 from
 [`few-cluster-floor-tmle`](few-cluster-floor-tmle.md) and
 [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md). On this study's `unequal_share` law
@@ -87,20 +93,29 @@ keys on the fit, not the law, so each raise applies to every fit of the family.
 
 The record was regenerated after the effective-cluster $t$ reference and the arm leverage
 correction ([few clusters](../inference.md#few-clusters),
-[arm leverage correction](../inference.md#arm-leverage-correction)): the property shards ran at
-`9029c60e`, every finished key's audit block replayed equal at `08a5e5ac`, and the combine and
-the primary ran at `08a5e5ac`. Positive reds fall from 2,749 to 1,149 cells, but the leverage
+[arm leverage correction](../inference.md#arm-leverage-correction)). The property shards ran at
+`9029c60e`, and all 736 keys' audit blocks replayed equal at `08a5e5ac`. The combine and the
+declared primary ran on `08a5e5ac` with the combined record committed (its `manifest.json`
+names the property commit). Positive reds fall from 2,749 to 1,149 cells, but the leverage
 widening pushes many positive intervals past the second control clause's SE-ratio ceiling of
 1.20. Under the declared route those IID controls read red, and the record's floor table raises
-62 keys above the package's tables, up to 30 to 40 clusters.
+62 keys above the package's tables: its ATE floors read 30 (in-sample `TMLE` and `DRTMLE`) and
+40 (stacked and fold-evaluated `TMLE`).
 
-Every red at or above a package
-entry is such an IID control: its positive passes, and it fails only the second clause, or the
-first clause on a law that does not license it, as before the regeneration. No positive reads red
-at or above its package entry. The intervals are wider than they need to be, not too narrow, so
-the package keeps the floors above, and the over-width is owned by `X151-F5`, to be re-declared
-with the 0.2.12 few-cluster study of the leverage correction. The primary's 10-cluster ATT
-over-covers the same way (0.981, SE ratio 1.78) with its bias unchanged.
+Every red at or above a package entry is such an IID control. Its positive passes, and it fails
+only the second clause on a positive whose SE-ratio interval lies wholly above 1, or the first
+clause on a law that does not license it, as before the regeneration. No positive reads red at
+or above its package entry. Where the positive is over-wide, the IID control cannot show its
+failure, so at those counts the floor rests on the positives alone: the control is
+uninformative there, not passed.
+
+The intervals are wider than they need to be, not too narrow, so
+the package keeps the floors above. The over-width and the raised keys are owned by `X151-F5`, to
+be re-declared with the 0.2.12 few-cluster study of the leverage correction. Fifteen keys read
+lower floors than the pre-X151 record, for example in-sample `known_regime_mean` (15 to 6) and
+stacked `msm_log` (20 to 15). Their wider intervals pass sooner, so they are not lowered either,
+pending the same study. The primary's 10-cluster ATT over-covers the same way (0.981, SE ratio
+1.78) with its bias unchanged.
 
 ## What was fitted
 
@@ -276,9 +291,8 @@ committed `properties.csv`.
 ## The declared route
 
 `tests/unit/test_few_cluster_point_estimands_record.py` recomputes each key's floor from the
-committed summary and failure accounting and checks the package tables against it (a strict expected failure since the X151 regeneration,
-[the X151 regeneration](#the-x151-regeneration)). A new key's
-floor is the smallest ladder count, at least its family's contrast floor, from which every count
+committed summary and failure accounting and checks the package tables against it, a strict
+expected failure since [the X151 regeneration](#the-x151-regeneration). A new key's floor is the smallest ladder count, at least its family's contrast floor, from which every count
 passes on every law of the key. A key the package shipped before (the ATE and the arm means) keeps
 its shipped floor unless a cell at or above it is red, and then rises to the next count from which
 every cell passes. A cell whose lost fits exceed 1% of its draws is red in every role. A red IID
@@ -306,7 +320,7 @@ In 1,638 cells the positive arm's standard error has a sample kurtosis above 20:
 fits at 6 to 10 clusters give rare SEs far above the mean. There neither the bootstrap nor the
 delta method holds the level of the SE-ratio intervals, so the control-clause readings of those
 cells are unreliable. The rule is unchanged for them, and every such cell that is red lies below
-its key's floor.
+its key's recorded floor.
 
 ## Reported readings
 
@@ -315,7 +329,8 @@ These readings carry no verdict.
 - 4,829 fits were lost: a GLM with a singular information matrix or a fitted probability at
   separation (2,739), a fit that did not report the estimate (1,966, every one a fold-evaluated
   attributable fraction), and cross-fitted folds with one outcome class or one treated cluster. 851 cells
-  exceeded their failure bound and read red in every role, each below its key's floor.
+  failed their failure accounting (134 over the bound, the rest on their complete-case or
+  worst-case verdict) and read red in every role, each below its key's recorded floor.
 - The fits took 901 CPU-hours across 96 shards.
 - In the primary, one of the 3,000 draws (replicate 1241) has an arm with one outcome value, so
   the package withholds its interval. That draw is published as the interval at the point and
@@ -331,7 +346,9 @@ These readings carry no verdict.
 
 The study is registered under `reporting`. The red-cell readings and the route were declared
 before the run. The [red-cell ledger](red-cells.md) holds the study by key: each key with a red
-cell, owned by `X54-estimand-floor`, with its count.
+cell, with its count. A key whose recorded floor is at or below its package entry is owned by
+`X54-estimand-floor`; the 62 keys the X151 regeneration raises above it, and the primary's
+over-wide ATT, are owned by `X151-F5`.
 
 ## Measured values
 

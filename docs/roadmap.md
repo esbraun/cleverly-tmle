@@ -2596,7 +2596,10 @@ and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin
 | an interval below 4 clusters | arbitrary dependence | a supported construction for a fixed number of dependent units. Below 4 clusters the reference has fewer than 2 degrees of freedom, and at 2 clusters or fewer no independent-cluster argument applies |
 
 The studies record these limits below the shipped floors. Each count below a floor has a red
-cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds.
+cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds. The `few-cluster-point-estimands`
+readings below are those of its pre-X151 record (commit `fda49c30`), which set these floors. Its
+X151 regeneration no longer shows that under-coverage and reads higher floors from over-wide
+intervals alone; `X151-F5` owns that, and the floors are kept until it re-declares them.
 
 | fit and estimate | measured limit | source |
 | --- | --- | --- |
