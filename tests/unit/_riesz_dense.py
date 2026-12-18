@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -35,7 +35,7 @@ from cleverly.riesz.min_distance import (
     unbounded_error,
 )
 
-__all__ = ["fit_direct_dense"]
+__all__ = ["direct_diagnostics_dense", "fit_direct_dense"]
 
 
 def _loadings(
@@ -244,3 +244,40 @@ def fit_direct_dense(
         inner_folds=assignment,
         inner_sizes=sizes,
     )
+
+
+def direct_diagnostics_dense(representer: Any, level: float, weights: FloatArray) -> tuple:
+    """Main's held-out checks of one member: the cell baseline's fits and the largest balance.
+
+    The loop of main's ``direct_diagnostics`` (``riesz/diagnostics.py``), on the whole rows.
+    Returns the cell fit at the observed and the intervention state and the balance.
+    """
+    from cleverly.riesz.diagnostics import held_out_balance
+
+    w = np.asarray(weights, dtype=float)
+    member = representer.member(level)
+    n = w.shape[0]
+    every = np.arange(n)
+    cell, cell_star = np.zeros(n), np.zeros(n)
+    balance = 0.0
+    for fold, fit in enumerate(member.fits):
+        test = representer.folds == fold
+        train = np.zeros(n, dtype=bool)
+        train[representer.train_rows[fold]] = True
+        observed = representer.columns(fold, level, None, every)
+        star = representer.columns(fold, level, level, every)
+        gram = float(np.sum(w[train] * observed[train, 0] ** 2))
+        moment = float(np.sum(w[train] * star[train, 0]))
+        coefficient = moment / gram if gram > 0.0 else 0.0
+        cell[test] = coefficient * observed[test, 0]
+        cell_star[test] = coefficient * star[test, 0]
+        balance = max(
+            balance,
+            held_out_balance(
+                observed[test] / fit.scales,
+                star[test] / fit.scales,
+                member.alpha[test],
+                w[test],
+            ),
+        )
+    return cell, cell_star, balance
