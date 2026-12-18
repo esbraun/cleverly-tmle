@@ -641,9 +641,10 @@ class TestArtifacts:
                     )
                     again = pa.Table.from_pandas(rows, preserve_index=False)
                     assert again.schema.field(field.name).equals(field), (name, field.name)
-                    if len(rows) != len(values):
-                        continue
                     stored = pq.read_table(path, columns=[field.name]).column(0)
+                    if len(rows) != len(values):
+                        assert stored.null_count == len(stored), (name, field.name)
+                        continue
                     assert again.column(0).equals(stored), (name, field.name)
                 continue
             committed = pq.read_table(path)

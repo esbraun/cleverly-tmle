@@ -11,6 +11,7 @@ that drops it from the untreated arm.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import types
 import warnings
@@ -166,6 +167,8 @@ def pilot_floors(monkeypatch, tmp_path):
 #: pilot's declared forecast read. The X151 F1+F5 regeneration of ``few-cluster-floor-tmle``
 #: widened those cells, and four forecast reds then read as defect suspects against them.
 PILOT_SOURCE_CELLS = study.STUDY.artifact("pilot-source-cells.csv")
+#: The sha256 of :data:`PILOT_SOURCE_CELLS`: the copy is a declaration input, not a result.
+PILOT_SOURCE_SHA256 = "82f868bd90d655afe624f36c8a589c2688c5abe04e3ae0e287de36cb9e5bf8cc"
 
 
 class _PilotSource:
@@ -175,6 +178,30 @@ class _PilotSource:
         self.STUDY = types.SimpleNamespace(
             slug=source.STUDY.slug, artifact=lambda name: directory / name
         )
+
+
+def test_the_pilot_source_copy_holds_exactly_the_cells_the_forecast_reads():
+    """:data:`PILOT_SOURCE_CELLS` is the pinned copy, and its cells are exactly the
+    ``few-cluster-floor-tmle`` transfer counterparts and their positives that
+    :func:`properties.transfer_counterparts` reads, so no forecast cell falls back to the
+    regenerated record and the copy carries nothing else."""
+    assert hashlib.sha256(PILOT_SOURCE_CELLS.read_bytes()).hexdigest() == PILOT_SOURCE_SHA256
+    read = set()
+    for name in study.PUBLISHED_CELLS:
+        fit, estimand, law, clusters, arm = study.parse(name)
+        if arm not in (floor.REFERENCE_ARM, "iid_t_control"):
+            continue
+        if not study.transfer_check(fit, law, estimand):
+            continue
+        record, committed = properties.committed_name(name)
+        if record is not source.STUDY:
+            continue
+        positive = study.cell_name(fit, estimand, law, clusters, floor.REFERENCE_ARM)
+        read |= {committed, properties.committed_name(positive)[1]}
+    cells = pd.read_csv(PILOT_SOURCE_CELLS)
+    assert set(cells["property"]) == {properties.FAMILY}
+    assert cells["cell"].is_unique
+    assert set(cells["cell"]) == read
 
 
 @pytest.mark.usefixtures("pilot_floors")
