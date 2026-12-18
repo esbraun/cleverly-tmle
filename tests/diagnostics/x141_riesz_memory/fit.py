@@ -1,7 +1,8 @@
 """Fit the direct Riesz phase's coefficients from the calibration records (X141 part 2, 2b).
 
-``python -m tests.diagnostics.x141_riesz_memory.fit DIR`` reads every ``DIR/*.json`` that
-:mod:`.run` wrote and fits :data:`cleverly.riesz._memory.COEFFICIENTS` to the terms of
+``python -m tests.diagnostics.x141_riesz_memory.fit`` reads the committed ``records.jsonl``
+(or, given a directory, every ``*.json`` that :mod:`.run` wrote there; ``--pack`` then writes
+them to ``records.jsonl``) and fits :data:`cleverly.riesz._memory.COEFFICIENTS` to the terms of
 :func:`cleverly.riesz._memory.terms`, with each stage fit's counts read as the guard reads them
 (:func:`counts`).
 
@@ -76,11 +77,23 @@ def terms(record: dict[str, Any], phase: dict[str, Any]) -> np.ndarray:
     return np.array([values[key] for key in TERMS])
 
 
-def readings(directory: Path) -> list[tuple[str, np.ndarray, float]]:
+#: The committed records: one ``run.py`` record a line, sorted by cell.
+RECORDS = Path(__file__).parent / "records.jsonl"
+
+
+def records(path: Path = RECORDS) -> list[dict[str, Any]]:
+    """The records of a directory of ``run.py`` outputs, or of a ``records.jsonl`` file."""
+    if path.is_dir():
+        found = [json.loads(item.read_text()) for item in sorted(path.glob("*.json"))]
+    else:
+        found = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return sorted(found, key=lambda record: record["cell"])
+
+
+def readings(path: Path = RECORDS) -> list[tuple[str, np.ndarray, float]]:
     """Each stage fit's name (``cell#index``), terms and peak above entry."""
     out = []
-    for path in sorted(directory.glob("*.json")):
-        record = json.loads(path.read_text())
+    for record in records(path):
         if record.get("error"):
             print("skipped", record["cell"], record["error"])
             continue
@@ -154,9 +167,15 @@ def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, f
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("path", type=Path, nargs="?", default=RECORDS)
+    parser.add_argument(
+        "--pack", action="store_true", help="write the directory's records to records.jsonl"
+    )
     args = parser.parse_args()
-    rows = readings(args.directory)
+    if args.pack:
+        found = [record for record in records(args.path) if not record.get("error")]
+        RECORDS.write_text("".join(json.dumps(record, sort_keys=True) + "\n" for record in found))
+    rows = readings(args.path)
     x, margin, factor = fit(rows)
     print("coefficients", dict(zip(TERMS, x.tolist(), strict=True)))
     print(f"MARGIN = {margin}\nFACTOR = {factor}")

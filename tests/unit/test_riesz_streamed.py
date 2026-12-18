@@ -210,16 +210,16 @@ def test_the_streamed_fit_takes_every_dense_decision(
         assert dense.passes > 1
 
 
-def test_the_cache_is_kept_only_when_it_fits_and_only_for_the_appendix_tuning(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_cache_is_kept_only_when_it_fits_and_only_for_the_appendix_tuning() -> None:
     fixture = FIXTURES["arm-appendix"]
     source = ArraySource(fixture.observed, fixture.intervened, fixture.low)
     folds = np.zeros(source.n, dtype=int)
     assert Blocks(source, folds, 1, cache=True).cached
     assert not Blocks(source, folds, 1, cache=False).cached
-    monkeypatch.setattr(_moments, "CACHE_BYTES", 2 * source.n * source.p * 8 - 1)
-    assert not Blocks(source, folds, 1, cache=True).cached
+    with _moments.cache_limit(2 * source.n * source.p * 8 - 1):
+        assert not Blocks(source, folds, 1, cache=True).cached
+    with _moments.cache_limit(2 * source.n * source.p * 8):
+        assert Blocks(source, folds, 1, cache=True).cached
 
 
 # ------------------------------------------------------------------ mutations

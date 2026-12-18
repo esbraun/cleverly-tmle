@@ -11,7 +11,12 @@ point treatment and the LTMLE guard on a regimen. The checks:
   small the budget (the dictionaries are sized before the memory figure);
 - the block cache keeps its blocks only within ``min(budget / 4, 2 GiB)``, which the fit applies
   through its context, and the prediction counts the cache where the threshold keeps it;
-- the analytic route keeps the point model alone.
+- the analytic route keeps the point model alone;
+- the shipped constants are the fit script's on the committed records
+  (``tests/diagnostics/x141_riesz_memory/records.jsonl``): every reading lies under its
+  unmargined prediction, no prediction over a 64 MiB reading exceeds it by more than
+  :data:`~cleverly.riesz._memory.FACTOR`, and dropping any fitted term leaves a reading above its
+  unmargined prediction.
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ from cleverly.longitudinal._memory_guard import LongitudinalMemoryError
 from cleverly.riesz import AnalyticRepresenter, DirectRiesz, _moments
 from cleverly.riesz import _memory as riesz_memory
 from cleverly.riesz._refusals import DICTIONARY_LIMIT
+from tests.diagnostics.x141_riesz_memory import fit as riesz_fit
 
 
 class _Counting(LogisticRegression):
@@ -434,3 +440,44 @@ def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPa
     _quiet(_point(n).planned_fits, _point_method())
     (stage,) = seen
     assert not stage.shared and stage.history == 8 * n * stage.members
+
+
+def _readings() -> tuple[list[str], np.ndarray, np.ndarray]:
+    rows = riesz_fit.readings()
+    names = [name for name, _, _ in rows]
+    terms = np.array([values for _, values, _ in rows])
+    peaks = np.array([max(peak, 1.0) for *_, peak in rows])
+    return names, terms, peaks
+
+
+def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
+    coefficients, margin, factor = riesz_fit.fit(riesz_fit.readings())
+    shipped = [riesz_memory.COEFFICIENTS[key] for key in riesz_fit.TERMS]
+    assert np.allclose(coefficients, shipped, rtol=0, atol=1e-9)
+    assert margin == riesz_memory.MARGIN
+    assert factor == riesz_memory.FACTOR
+
+
+def test_every_reading_is_covered_and_the_factor_holds() -> None:
+    _names, terms, peaks = _readings()
+    shipped = np.array([riesz_memory.COEFFICIENTS[key] for key in riesz_fit.TERMS])
+    predicted = terms @ shipped
+    assert np.all(predicted >= peaks * (1 - 1e-12))
+    setting = peaks >= riesz_fit.SETTING
+    assert setting.sum() >= 10
+    assert np.max(riesz_memory.MARGIN * predicted[setting] / peaks[setting]) <= riesz_memory.FACTOR
+
+
+@pytest.mark.parametrize(
+    "term", [key for key, value in riesz_memory.COEFFICIENTS.items() if value > 0]
+)
+def test_a_dropped_term_breaks_the_bound(term: str) -> None:
+    """A witness that each fitted term carries a reading: without it some reading exceeds its
+    prediction before the margin, the bound the linear program holds."""
+    _names, terms, peaks = _readings()
+    shipped = np.array(
+        [0.0 if key == term else riesz_memory.COEFFICIENTS[key] for key in riesz_fit.TERMS]
+    )
+    if term in riesz_memory.EXACT:
+        assert riesz_memory.COEFFICIENTS[term] >= 1.0
+    assert np.any(terms @ shipped < peaks * (1 - 1e-9))
