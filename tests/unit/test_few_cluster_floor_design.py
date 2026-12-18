@@ -1846,7 +1846,9 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
     names. Read with the over-wide controls passing, every floor family's route lowers to at
     most its shipped floor, so the widening alone moves the floors. Mutations: a positive red, a
     control whose positive's SE-ratio interval reaches 1 (which :func:`over_width_owners` then
-    refuses), and a candidate whose copy of (A) does not cover above nominal are not over-width.
+    refuses), a candidate whose copy of (A) does not cover above nominal, and a pooled row whose
+    candidate under-covers are not over-width; a committed positive turned red makes
+    :func:`over_width_owners` refuse the routes' reds.
     """
     outcomes = committed_outcomes
     if outcomes is None:
@@ -1864,6 +1866,14 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
             assert family not in departures, family
             departures[family] = "jackknife"
     assert departures == OVER_WIDTH_DEPARTURES
+    # What the xfail no longer reaches: (B) is adopted nowhere, stacked alone is redeclared and
+    # by few-cluster-floor-stacked, and no (C) departure is named.
+    assert not any(outcome.wang_adopted for outcome in outcomes.values())
+    assert outcomes["tmle_stacked"].route == f"{floor.REDECLARED}: {floor.STACKED_REDECLARATION}"
+    assert [o.family for o in outcomes.values() if o.route.startswith(floor.REDECLARED)] == [
+        "tmle_stacked"
+    ]
+    assert floor.JACKKNIFE_DEPARTURES == {}
 
     summary = _summary_of(study_a)
     routes = [*properties_a.routes(summary).values(), properties_a.reported_route(summary)]
@@ -1912,6 +1922,41 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
     nominal = rows.copy()
     nominal.loc[tuple(copy.split("/", 1)), "coverage_ci_lower"] = NOMINAL
     assert not over_width(candidate, nominal)
+
+    # A pooled row whose candidate under-covers is not over-width, however (A)'s copies cover.
+    pooled = min(
+        name
+        for family, outcome in outcomes.items()
+        if departures.get(family) == "jackknife"
+        for name in _refused_cells(outcome.jackknife)
+        if name.startswith(f"{floor.POOLED_FAMILY}/")
+    )
+    configuration, arm = pooled.split("/", 1)[1].split("__")
+    start = float(rows.loc[tuple(pooled.split("/", 1)), "pooled_start"])
+    under = rows.copy()
+    for other in rows.loc[floor.CANDIDATE_FAMILY].index:
+        if (
+            other.startswith(f"{configuration}__")
+            and other.endswith(f"__{arm}")
+            and floor.parse(other)[2] >= start
+        ):
+            under.loc[(floor.CANDIDATE_FAMILY, other), ["coverage", "coverage_ci_upper"]] = 0.70
+    assert over_width(pooled, rows)
+    assert not over_width(pooled, under)
+
+    # A committed positive at or above its shipped floor turned red is not over-width, and the
+    # owner map read through the routes then refuses it.
+    red = summary.copy()
+    red.loc[
+        red["property"].eq(floor.FAMILY) & red["cell"].eq(positive.split("/", 1)[1]), "passed"
+    ] = False
+    red_routes = [*properties_a.routes(red).values(), properties_a.reported_route(red)]
+    red_names = {name for route in red_routes for name in route.owners} | set(
+        floor.candidate_owners(red)
+    )
+    assert positive in red_names
+    with pytest.raises(ValueError, match="not over-width"):
+        over_width_owners(red, red_names)
 
 
 def shipped_status(family: str, declared: str) -> str:
@@ -2090,22 +2135,41 @@ def over_width(name: str, rows: pd.DataFrame, lost=frozenset()) -> bool:
     and holds clause 1, its positive passes with its SE-ratio interval wholly above 1, and it
     fails clause 2 alone, and its failure accounting passed. A red ``few_cluster_candidate`` pair
     has (A)'s copy covering above :data:`NOMINAL` at its 99% lower end while the candidate
-    reaches :data:`NOMINAL_REACH`. A red pooled row has every pair it reads at or above its
-    start with (A)'s copy covering above :data:`NOMINAL`. A positive red is never over-width.
+    reaches :data:`NOMINAL_REACH`. A red pooled row reads, at or above its start, only pairs
+    whose candidate reaches :data:`NOMINAL_REACH` and whose copy of (A) covers above
+    :data:`NOMINAL`, and each pair short of :data:`floor.PER_CELL_MARGIN` reads as a red
+    candidate pair does. A positive red is never over-width.
     """
     family, cell = name.split("/", 1)
     if family == floor.POOLED_FAMILY:
         configuration, candidate = cell.split("__")
         pairs = rows.loc[floor.CANDIDATE_FAMILY]
         start = float(rows.loc[(family, cell), "pooled_start"])
+        suffix = f"__{floor.reference_for(candidate)}"
         copies = [
-            row
-            for other, row in pairs.iterrows()
+            other
+            for other in pairs.index
             if other.startswith(f"{configuration}__")
-            and other.endswith(f"__{floor.reference_for(candidate)}")
+            and other.endswith(suffix)
             and floor.parse(other)[2] >= start
         ]
-        return bool(copies) and all(float(row["coverage"]) > NOMINAL for row in copies)
+        # Every pair's candidate reaches nominal and its copy of (A) covers above it; a pair
+        # short of the per-cell margin reads as the candidate branch does. At 39 clusters the
+        # copy's 99% lower end falls to 0.9445 on the known stacked fits, and those pairs clear
+        # the per-cell margin.
+        for copy in copies:
+            pair = rows.loc[(floor.CANDIDATE_FAMILY, copy)]
+            positive = rows.loc[
+                (floor.CANDIDATE_FAMILY, copy.removesuffix(suffix) + f"__{candidate}")
+            ]
+            if float(positive["coverage_ci_upper"]) < NOMINAL_REACH:
+                return False
+            if not float(pair["coverage"]) > NOMINAL:
+                return False
+            short = float(positive["coverage_gain_ci_lower"]) < floor.PER_CELL_MARGIN
+            if short and not over_width(f"{floor.CANDIDATE_FAMILY}/{copy}", rows):
+                return False
+        return bool(copies)
     stem, arm = cell.rsplit("__", 1)
     if family == floor.CANDIDATE_FAMILY:
         candidate = arm.removeprefix("reference_for_")
