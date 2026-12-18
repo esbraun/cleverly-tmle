@@ -1847,7 +1847,8 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
     most its shipped floor, so the widening alone moves the floors. Mutations: a positive red, a
     control whose positive's SE-ratio interval reaches 1 (which :func:`over_width_owners` then
     refuses), a candidate whose copy of (A) does not cover above nominal, and a pooled row whose
-    candidate under-covers are not over-width; a committed positive turned red makes
+    candidate under-covers, far below nominal or a little beside a near-nominal (A), are not
+    over-width; a committed positive turned red makes
     :func:`over_width_owners` refuse the routes' reds.
     """
     outcomes = committed_outcomes
@@ -1943,6 +1944,24 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
             under.loc[(floor.CANDIDATE_FAMILY, other), ["coverage", "coverage_ci_upper"]] = 0.70
     assert over_width(pooled, rows)
     assert not over_width(pooled, under)
+    # Nor is one whose (A) copies sit near nominal while the candidate under-covers a little in
+    # every pair, each pair inside the per-pair bounds.
+    near = rows.copy()
+    copy_arm = floor.reference_for(arm)
+    for other in rows.loc[floor.CANDIDATE_FAMILY].index:
+        if other.startswith(f"{configuration}__") and floor.parse(other)[2] >= start:
+            columns = ["coverage", "all_draw_coverage", "coverage_ci_lower", "coverage_ci_upper"]
+            if other.endswith(f"__{copy_arm}"):
+                near.loc[(floor.CANDIDATE_FAMILY, other), columns] = [0.952, 0.952, 0.939, 0.963]
+            elif other.endswith(f"__{arm}"):
+                near.loc[(floor.CANDIDATE_FAMILY, other), [*columns, "coverage_gain_ci_lower"]] = [
+                    0.935,
+                    0.935,
+                    0.920,
+                    0.9465,
+                    -0.029,
+                ]
+    assert not over_width(pooled, near)
 
     # A committed positive at or above its shipped floor turned red is not over-width, and the
     # owner map read through the routes then refuses it.
@@ -2138,7 +2157,9 @@ def over_width(name: str, rows: pd.DataFrame, lost=frozenset()) -> bool:
     reaches :data:`NOMINAL_REACH`. A red pooled row reads, at or above its start, only pairs
     whose candidate reaches :data:`NOMINAL_REACH` and whose copy of (A) covers above
     :data:`NOMINAL`, and each pair short of :data:`floor.PER_CELL_MARGIN` reads as a red
-    candidate pair does. A positive red is never over-width.
+    candidate pair does; pooled over those pairs, the copy's exact 99% lower end lies above
+    :data:`NOMINAL` and the candidate's upper end reaches :data:`NOMINAL_REACH`. A positive red
+    is never over-width.
     """
     family, cell = name.split("/", 1)
     if family == floor.POOLED_FAMILY:
@@ -2169,7 +2190,24 @@ def over_width(name: str, rows: pd.DataFrame, lost=frozenset()) -> bool:
             short = float(positive["coverage_gain_ci_lower"]) < floor.PER_CELL_MARGIN
             if short and not over_width(f"{floor.CANDIDATE_FAMILY}/{copy}", rows):
                 return False
-        return bool(copies)
+        if not copies:
+            return False
+        # Pooled over those pairs, (A)'s copy covers above nominal at its exact 99% lower end and
+        # the candidate reaches nominal at its upper end: a near-nominal (A) beside a
+        # candidate that under-covers in every pair is not over-width.
+        pooled = {}
+        for arm in (floor.reference_for(candidate), candidate):
+            names = [copy.removesuffix(suffix) + f"__{arm}" for copy in copies]
+            draws = [int(rows.loc[(floor.CANDIDATE_FAMILY, n), "requested_draws"]) for n in names]
+            hits = sum(
+                round(float(rows.loc[(floor.CANDIDATE_FAMILY, n), "coverage"]) * d)
+                for n, d in zip(names, draws, strict=True)
+            )
+            pooled[arm] = clopper_pearson(hits, sum(draws), confidence_level=0.99)
+        return (
+            pooled[floor.reference_for(candidate)].low > NOMINAL
+            and pooled[candidate].high >= NOMINAL_REACH
+        )
     stem, arm = cell.rsplit("__", 1)
     if family == floor.CANDIDATE_FAMILY:
         candidate = arm.removeprefix("reference_for_")
