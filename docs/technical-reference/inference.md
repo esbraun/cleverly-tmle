@@ -934,7 +934,7 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone. **Rerun pending** for the clustered interval floors and the point-estimand floors.
+the measured contrast alone. **Rerun pending** for the clustered interval floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), and
