@@ -224,6 +224,13 @@ class RieszTMLE(TMLE):
     #: The memory available as the running check read it, so its prediction and the
     #: threshold read one figure; ``None`` outside the check.
     _riesz_read: int | None = None
+    #: The running check's representer phase before the margin, read by the linear
+    #: program's check; ``None`` until a prediction sets it.
+    _riesz_phase: float | None = None
+    #: What the boundedness test's linear program is checked against when it runs
+    #: (:func:`~cleverly.riesz._memory.check_program`), set by the outer fit's memory check;
+    #: ``None`` checks nothing.
+    _riesz_program_limit: riesz_memory.ProgramLimit | None = None
 
     def __init__(
         self,
@@ -343,7 +350,10 @@ class RieszTMLE(TMLE):
         policies = nuisance.policies
         labels = {} if policies is None else {float(k): str(v) for k, v in policies.labels.items()}
         history = point_history(data, None if policies is None else policies.shifted, labels)
-        with cache_limit(self._riesz_cache_threshold):
+        with (
+            cache_limit(self._riesz_cache_threshold),
+            riesz_memory.program_limit(self._riesz_program_limit),
+        ):
             representer = fit_point(data, folds, strategy, history, dictionaries, seed=seed)
         changes: dict[str, Any] = {"riesz": representer}
         if policies is not None:
@@ -420,7 +430,8 @@ class RieszTMLE(TMLE):
             members=members,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,
-            program=True,
+            # The linear program is checked when it runs (riesz_memory.check_program).
+            program=False,
             cache_threshold=cache_threshold(self._riesz_budget()),
             shared=policy,
             history=history,
@@ -430,6 +441,7 @@ class RieszTMLE(TMLE):
             counts, [(int(d.n_columns), int(d.n_train)) for d in planned]
         )
         riesz = 8.0 * n * point_memory.vector_count(base.counts) + phase
+        self._riesz_phase = riesz
         margined = int(np.ceil(riesz_memory.MARGIN * riesz))
         if margined > base.predicted:
             return replace(
@@ -459,7 +471,9 @@ class RieszTMLE(TMLE):
 
         The threshold is ``min(budget / 4, 2 GiB)``, with the budget ``max_memory_bytes`` or
         the memory available now (:func:`~cleverly.riesz._moments.cache_threshold`); the
-        prediction counts the cache where the threshold keeps it.
+        prediction counts the cache where the threshold keeps it. It then arms the boundedness
+        test's linear program check with the admitted phase
+        (:func:`~cleverly.riesz._memory.check_program`): the prediction leaves the program out.
 
         Parameters
         ----------
@@ -476,10 +490,20 @@ class RieszTMLE(TMLE):
         budget = self._riesz_budget()
         self._riesz_cache_threshold = cache_threshold(budget)
         self._riesz_read = budget
+        self._riesz_phase = None
+        self._riesz_program_limit = None
         try:
             super()._check_point_memory(data, estimands, draws, levels)
         finally:
             self._riesz_read = None
+        if self._riesz_phase is not None:
+            from ..estimators._memory import PointMemoryError
+
+            self._riesz_program_limit = riesz_memory.ProgramLimit(
+                budget=None if self.max_memory_bytes is None else int(self.max_memory_bytes),
+                phase=self._riesz_phase,
+                error=PointMemoryError,
+            )
 
     def _submodel(
         self,

@@ -207,8 +207,10 @@ LEARNERS = (
 class LongitudinalMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
     """A longitudinal fit predicted to need more memory than its budget.
 
-    Raised before any learner.  ``predicted`` and ``budget`` are in bytes, ``None`` on a copy
-    rebuilt from the refusal alone.
+    Raised before any learner, except for a direct representer's linear program
+    (:func:`cleverly.riesz._memory.check_program`), which is checked when it runs.
+    ``predicted`` and ``budget`` are in bytes, ``None`` on a copy rebuilt from the refusal
+    alone.
     """
 
     predicted: int | None = None

@@ -811,6 +811,11 @@ class RieszLTMLE(LTMLE):
     #: every direct node fit this estimator runs (:func:`~cleverly.riesz._moments.cache_limit`).
     _riesz_cache_threshold: int = CACHE_BYTES
 
+    #: What the boundedness test's linear program is checked against when it runs
+    #: (:func:`~cleverly.riesz._memory.check_program`), set by the memory check; ``None``
+    #: checks nothing.
+    _riesz_program_limit: riesz_memory.ProgramLimit | None = None
+
     #: The memory check's counts, held from the shipped preflight until R-D4 has sized every
     #: node's dictionary; ``None`` outside a direct fit's preflight.
     _deferred_memory: dict[str, Any] | None = None
@@ -876,6 +881,7 @@ class RieszLTMLE(LTMLE):
         """
         from ..utils.memory import available_memory
 
+        self._riesz_program_limit = None
         counts = self._deferred_memory or {}
         self._deferred_memory = None
         explicit = self.max_memory_bytes is not None
@@ -891,7 +897,8 @@ class RieszLTMLE(LTMLE):
             members=1,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,
-            program=True,
+            # The linear program is checked when it runs (riesz_memory.check_program).
+            program=False,
             cache_threshold=self._riesz_cache_threshold,
             # One regimen's node histories at a time: each node's covariate history and cell.
             history=8.0
@@ -912,6 +919,11 @@ class RieszLTMLE(LTMLE):
             prediction = replace(base, riesz=riesz)
         if budget is not None and prediction.predicted > budget:
             raise _memory_guard.refusal(prediction, int(budget), explicit=explicit)
+        self._riesz_program_limit = riesz_memory.ProgramLimit(
+            budget=None if self.max_memory_bytes is None else int(self.max_memory_bytes),
+            phase=riesz,
+            error=_memory_guard.LongitudinalMemoryError,
+        )
         return prediction
 
     @property
@@ -1095,6 +1107,7 @@ class RieszLTMLE(LTMLE):
         if any(folds.is_single for folds, _ in state.draws):
             raise CapabilityError.from_refusal(R_L1)
         strategy = self.representer
+        self._riesz_program_limit = None
         if isinstance(strategy, DirectRiesz) and state.plans and state.horizons:
             # R-D4 before any learner, on fits and plans alike: every regimen's dictionaries
             # at every node of every draw. A node's history and at-risk rows do not depend on
@@ -1240,7 +1253,10 @@ class RieszLTMLE(LTMLE):
         sweep limit, withholds the interval (``riesz_score_unsolved``); a direct dictionary that
         is not dense withholds it too (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
-        with cache_limit(self._riesz_cache_threshold):
+        with (
+            cache_limit(self._riesz_cache_threshold),
+            riesz_memory.program_limit(self._riesz_program_limit),
+        ):
             result = super()._fit_preflighted(state)
         regimen_fits = [
             fit

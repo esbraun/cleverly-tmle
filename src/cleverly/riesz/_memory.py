@@ -22,14 +22,27 @@ The point guard (:mod:`cleverly.estimators._memory`) and the longitudinal guard
 (:mod:`cleverly.longitudinal._memory_guard`) each add the phase to their own prediction, with
 :data:`MARGIN`, and the refusal says the prediction can exceed the peak by up to
 :data:`FACTOR` times. The constants come from ``tests/diagnostics/x141_riesz_memory``.
+
+The guards count the phase without the linear program (``program=False``): it runs only when a
+Gram is singular and the penalty falls between the test's two certificates, and its size
+depends on the Gram's rank, which only the fit learns. Counting it at the widest dictionary's
+full rank upfront would over-predict every other fit several times. Instead
+:func:`check_program` prices the program from its exact columns and rank just before
+``linprog`` runs (:data:`PROGRAM` times ``16 p (k + 1)``, its largest measured multiple) and
+refuses there when it would not fit: against ``max_memory_bytes`` beside the admitted phase,
+or against the memory available at that moment. The estimators set the check with
+:func:`program_limit` around their direct fits.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
+from ..exceptions import MethodConfigurationError, RefusalReason
 from ._moments import BLOCK_BYTES, cached
 
 __all__ = [
@@ -37,9 +50,14 @@ __all__ = [
     "EXACT",
     "FACTOR",
     "MARGIN",
+    "PROGRAM",
+    "ProgramLimit",
     "StageCounts",
+    "check_program",
     "largest_phase",
     "phase_bytes",
+    "program_bytes",
+    "program_limit",
     "terms",
 ]
 
@@ -53,7 +71,7 @@ __all__ = [
 # MARGIN: the least multiple of 0.05, at least the point guard's 1.35, that covers each cell's
 #     readings with the coefficients fitted without that cell.
 # FACTOR: the largest margined prediction over a reading of at least 64 MiB, rounded up to a
-#     quarter.
+#     quarter, with the program left out as the guards leave it out (check_program prices it).
 COEFFICIENTS: dict[str, float] = {
     "problems": 1.0,
     "accumulators": 1.0,
@@ -67,6 +85,10 @@ COEFFICIENTS: dict[str, float] = {
 }
 MARGIN = 1.35
 FACTOR = 2.75
+
+# The linear program's largest measured peak over ``16 p (k + 1)``, its dense constraints'
+# bytes, in ``tests/diagnostics/x141_riesz_memory/program.jsonl``, rounded up to a hundredth.
+PROGRAM = 26.95
 
 #: The terms whose bytes the code allocates in full: their coefficients are at least 1.
 EXACT = ("problems", "accumulators", "triangles", "transient", "program", "block", "rows")
@@ -209,3 +231,128 @@ def largest_phase(counts: StageCounts, dictionaries: Sequence[tuple[int, int]]) 
         phase_bytes(replace(counts, p=int(p), n_train=int(n_train))) for p, n_train in dictionaries
     )
     return max(sizes)
+
+
+def program_bytes(p: int, k: int) -> int:
+    """The boundedness test's linear program at ``p`` columns and a Gram of rank ``k``.
+
+    Its constraints are a dense ``2p x (k + 1)`` matrix; scipy's conversion of them and HiGHS's
+    copies bring its peak to at most :data:`PROGRAM` times their bytes.
+
+    Parameters
+    ----------
+    p : int
+        The dictionary's columns.
+    k : int
+        The rank of the stage's Gram: the columns of its range basis.
+
+    Returns
+    -------
+    int
+        Bytes above the test's basis.
+    """
+    return math.ceil(PROGRAM * 16.0 * p * (k + 1))
+
+
+@dataclass(frozen=True)
+class ProgramLimit:
+    """What :func:`check_program` compares the linear program with.
+
+    Parameters
+    ----------
+    budget : int or None
+        ``max_memory_bytes``, or ``None`` to read the memory available when the program runs.
+    phase : float
+        The phase the fit was admitted with, before :data:`MARGIN`: the arrays live while a
+        representer fits, with one ``eigh`` call's ``32 p^2`` bytes, which the program
+        replaces (the test's ``eigh`` returns before its program starts).
+    error : type of MethodConfigurationError
+        The guard's error: ``PointMemoryError`` or ``LongitudinalMemoryError``.
+    """
+
+    budget: int | None
+    phase: float
+    error: type[MethodConfigurationError]
+
+
+#: The check of the direct fit running in this context; ``None`` checks nothing.
+_PROGRAM_LIMIT: ContextVar[ProgramLimit | None] = ContextVar("riesz_program_limit", default=None)
+
+
+@contextmanager
+def program_limit(limit: ProgramLimit | None) -> Iterator[None]:
+    """Check every boundedness test's linear program inside the context against ``limit``.
+
+    Parameters
+    ----------
+    limit : ProgramLimit or None
+        The budget and admitted phase; ``None`` checks nothing.
+
+    Yields
+    ------
+    None
+        Nothing.
+    """
+    token = _PROGRAM_LIMIT.set(limit)
+    try:
+        yield
+    finally:
+        _PROGRAM_LIMIT.reset(token)
+
+
+def check_program(p: int, k: int) -> None:
+    """Refuse a linear program the budget cannot hold, before it runs.
+
+    With ``max_memory_bytes`` the need is :data:`MARGIN` times the admitted phase with the
+    program in place of its ``eigh`` term; without it, :data:`MARGIN` times the program alone
+    against the memory available now, which already excludes what the fit holds. Nothing is
+    checked outside :func:`program_limit`, or where the platform reports no memory.
+
+    Parameters
+    ----------
+    p : int
+        The dictionary's columns.
+    k : int
+        The rank of the stage's Gram.
+
+    Raises
+    ------
+    MethodConfigurationError
+        The limit's error, with ``predicted`` and ``budget`` set, when the program would not
+        fit.
+    """
+    limit = _PROGRAM_LIMIT.get()
+    if limit is None:
+        return
+    program = program_bytes(p, k)
+    if limit.budget is not None:
+        budget = int(limit.budget)
+        need = math.ceil(MARGIN * (max(limit.phase - 32.0 * p * p, 0.0) + program))
+        source = "which max_memory_bytes sets, beside the arrays the fit holds"
+    else:
+        from ..utils.memory import available_memory
+
+        read = available_memory()
+        if read is None:
+            return
+        budget = int(read)
+        need = math.ceil(MARGIN * program)
+        source = "the memory available now"
+    if need <= budget:
+        return
+    error = limit.error(
+        "the direct representer's test of whether its minimum-distance problem has a minimizer "
+        f"needs a linear program over {p:,} columns and a Gram of rank {k:,}, predicted to "
+        f"need about {need / 2**30:.2f} GiB ({need:,} bytes); the budget is "
+        f"{budget / 2**30:.2f} GiB ({budget:,} bytes), {source}. The program runs only when a "
+        "stage's Gram is singular, so the check before the first learner leaves it out and "
+        "prices it here, during the fit, from its exact size.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            "Use a smaller DirectRiesz(dictionary=), a fixed penalty=, or "
+            "representer=AnalyticRepresenter(), or pass max_memory_bytes= a value above "
+            f"{need:,} where the machine has the memory."
+        ),
+    )
+    error.predicted, error.budget = need, budget  # type: ignore[attr-defined]
+    raise error

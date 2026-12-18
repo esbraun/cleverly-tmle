@@ -198,11 +198,8 @@ at any budget). The direct representer adds its phase:
   `tuning="theorem"`, every member's training sets at once under `tuning="appendix"`);
 - each member's accumulator (an unpacked Gram and its packed copy) and packed triangles, which
   grow with the treatment's levels;
-- one eigendecomposition (its copy of the matrix, the eigenvectors and LAPACK's workspace) and,
-  where a Gram can be singular, the boundedness test's linear program (its dense constraints, the
-  conversion of them and the solver's copies, up to about 27 times the $16 p^2$ bytes of a square
-  constraint block, measured alone up to the 4,096-column limit and a rank of 0.99 p), one block per member and the
-  per-row vectors;
+- one eigendecomposition (its copy of the matrix, the eigenvectors and LAPACK's workspace), one
+  block per member and the per-row vectors;
 - the stage's history and member states, counted exactly: a policy fit holds the history with the
   dose twice and one copy per policy, and a regimen fit every node's covariate history.
 
@@ -218,6 +215,17 @@ its loading passes when they fit within a quarter of the budget, at most 2 GiB; 
 the fit read the same threshold, and the cache changes no value. `max_memory_bytes=` sets the
 budget. An analytic representer runs the point or longitudinal model alone, checked against the
 memory available when no budget is set.
+
+The boundedness test's linear program is left out of that check. It runs only when a Gram is
+singular and the penalty falls between the test's two certificates, and its size depends on the
+Gram's rank $k$, which only the fit learns. Its constraints are a dense $2p \times (k + 1)$ block,
+and with the solver's conversion and copies it peaks at up to 26.95 times their $16 p (k + 1)$
+bytes (`program.jsonl`, 17 measurements of the program alone from 500 to 4,096 columns, at ranks
+from 0.3 p to 0.99 p up to 2,000 columns and to 0.9 p beyond). Just before `linprog` runs, the
+fit prices it at its exact $p$ and $k$ with the 1.35 margin: under `max_memory_bytes=` beside the
+admitted phase, in place of the eigendecomposition it follows, and otherwise against the memory
+available at that moment. A program that does not fit is refused there, during the fit, with
+the same alternatives.
 
 ## Remainder and the support condition
 

@@ -56,6 +56,7 @@ from scipy.stats import norm
 
 from .._typing import FloatArray, IntArray
 from ..exceptions import CleverlyError, DataError
+from . import _memory as riesz_memory
 from ._moments import ArraySource, Blocks, FoldMoments, TrainingMoments
 
 __all__ = [
@@ -262,6 +263,8 @@ class Boundedness:
         """``min_y max_k |(M_N + Q y)_k| / r_k``, with ``Q`` the range basis."""
         q = self._basis
         k = q.shape[1]
+        # The fit's memory check leaves the program out; it is priced here, at its exact size.
+        riesz_memory.check_program(q.shape[0], k)
         # Variables (y, t): minimize t subject to -t r <= M_N + Q y <= t r.
         program = linprog(
             np.r_[np.zeros(k), 1.0],

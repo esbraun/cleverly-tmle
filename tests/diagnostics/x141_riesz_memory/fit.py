@@ -14,7 +14,8 @@ the linear program's own largest reading over its ``16 p^2`` term (``program.jso
 by :mod:`.program`): the grid's fits reach the program only on a narrow node. The margin is the least
 multiple of 0.05, at least :data:`FLOOR`, that lifts every cell's readings to their prediction
 when the program is fitted without that cell (leave one cell out), and ``FACTOR`` the largest
-margined prediction over a reading of at least :data:`SETTING` bytes, rounded up to a quarter.
+margined prediction over a reading of at least :data:`SETTING` bytes, rounded up to a quarter,
+with the program left out as the guard leaves it out before the first learner.
 
 Each reading's counts are the ones the run saw, not the guard's conservative ones: the linear
 program's term counts only where a stage ran ``linprog``, and the block cache only where the
@@ -186,7 +187,11 @@ def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, f
     setting = b >= SETTING
     if not setting.any():
         raise RuntimeError(f"no reading reaches {SETTING:,} bytes, so FACTOR is not measured")
-    factor = math.ceil(float(np.max(margin * (a @ x)[setting] / b[setting])) * 4) / 4
+    # The factor is the check before the first learner's, which leaves the program out
+    # (:func:`cleverly.riesz._memory.check_program` prices it when it runs).
+    guard = a.copy()
+    guard[:, TERMS.index("program")] = 0.0
+    factor = math.ceil(float(np.max(margin * (guard @ x)[setting] / b[setting])) * 4) / 4
     return x, margin, factor
 
 

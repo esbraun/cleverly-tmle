@@ -149,7 +149,14 @@ def test_the_regimen_route_refuses_below_its_prediction_before_any_learner() -> 
     assert _Linear.fits == 0
     assert refused.value.predicted == predicted
     assert "AnalyticRepresenter()" in str(refused.value)
-    _quiet(effect.estimate, _regimen_method(max_memory_bytes=predicted))
+    # At the prediction the check before the first learner admits the fit. A node whose Gram
+    # is singular can still meet the linear program's own check when the program runs, past
+    # the prediction, which leaves the program out.
+    try:
+        _quiet(effect.estimate, _regimen_method(max_memory_bytes=predicted))
+    except LongitudinalMemoryError as late:
+        assert "linear program" in str(late)
+    _quiet(effect.estimate, _regimen_method(max_memory_bytes=2 * predicted))
     assert _Linear.fits > 0
 
 
@@ -466,7 +473,12 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
     assert np.all(predicted >= peaks * (1 - 1e-12))
     setting = peaks >= riesz_fit.SETTING
     assert setting.sum() >= 10
-    assert np.max(riesz_memory.MARGIN * predicted[setting] / peaks[setting]) <= riesz_memory.FACTOR
+    # Confirmation review M1: the factor the refusal states is the guard's own, which counts no
+    # program before the first learner.
+    guard = terms.copy()
+    guard[:, riesz_fit.TERMS.index("program")] = 0.0
+    upfront = guard @ shipped
+    assert np.max(riesz_memory.MARGIN * upfront[setting] / peaks[setting]) <= riesz_memory.FACTOR
 
 
 #: The term no reading exercises: HiGHS's fixed part, which the program's own readings carry.
@@ -531,3 +543,142 @@ def test_clustered_rows_count_a_block_of_every_training_row() -> None:
     plain = riesz_memory.terms(_stage(p=50, n_train=20_000))
     clustered = riesz_memory.terms(_stage(p=50, n_train=20_000, clustered=True))
     assert clustered["block"] > plain["block"]
+
+
+# ------------------------------------------------------------------ the linear program's check
+
+
+def _program_readings() -> list[dict[str, Any]]:
+    import json
+
+    lines = riesz_fit.PROGRAM.read_text().splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def test_the_program_s_size_covers_its_readings_at_their_rank() -> None:
+    """Confirmation review M1: the program is priced from its exact columns and rank when it
+    runs. :data:`PROGRAM` is the largest reading over ``16 p (k + 1)``, rounded up to a
+    hundredth, so every reading is covered and a hundredth less leaves one uncovered."""
+    readings = _program_readings()
+    ratio = max(r["above"] / (16.0 * r["p"] * (r["k"] + 1)) for r in readings)
+    assert np.ceil(ratio * 100 - 1e-9) / 100 == riesz_memory.PROGRAM
+    for r in readings:
+        assert riesz_memory.program_bytes(r["p"], r["k"]) >= r["above"], (r["p"], r["k"])
+    assert any(
+        (riesz_memory.PROGRAM - 0.01) * 16.0 * r["p"] * (r["k"] + 1) < r["above"] for r in readings
+    )
+
+
+def _singular(p: int = 300, k: int = 120) -> tuple[Any, np.ndarray]:
+    """A Boundedness test that reaches its linear program (``program.py``'s construction)."""
+    from cleverly.riesz import min_distance
+
+    rng = np.random.default_rng(0)
+    q, _ = np.linalg.qr(rng.normal(size=(p, k)))
+    gram = (q * rng.uniform(0.5, 2.0, k)) @ q.T
+    test = min_distance.Boundedness(gram, rng.normal(size=p))
+    outside = np.abs(test._outside)
+    low, high = float(outside @ outside) / float(outside.sum()), float(outside.max())
+    return test, np.full(p, (low * high) ** 0.5)
+
+
+def test_the_program_is_checked_before_it_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under ``max_memory_bytes`` the need is the admitted phase with the program in place of
+    its ``eigh`` term; a budget one byte short refuses before ``linprog``, the need itself
+    admits it, and outside a fit nothing is checked."""
+    from cleverly.riesz import min_distance
+
+    p, k = 300, 120
+    calls: list[int] = []
+    solve = min_distance.linprog
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return solve(*args, **kwargs)
+
+    monkeypatch.setattr(min_distance, "linprog", counted)
+    phase = 64.0 * 2**20
+    need = int(
+        np.ceil(riesz_memory.MARGIN * (phase - 32.0 * p * p + riesz_memory.program_bytes(p, k)))
+    )
+    for error in (PointMemoryError, LongitudinalMemoryError):
+        test, penalties = _singular(p, k)
+        short = riesz_memory.ProgramLimit(budget=need - 1, phase=phase, error=error)
+        with riesz_memory.program_limit(short), pytest.raises(error) as refused:
+            test(penalties)
+        assert calls == []
+        assert refused.value.predicted == need
+        assert refused.value.budget == need - 1
+        message = str(refused.value)
+        assert f"over {p:,} columns and a Gram of rank {k:,}" in message
+        assert "during the fit" in message
+        assert "AnalyticRepresenter()" in message
+    test, penalties = _singular(p, k)
+    with riesz_memory.program_limit(riesz_memory.ProgramLimit(need, phase, PointMemoryError)):
+        test(penalties)
+    assert calls == [1]
+    _singular(p, k)[0](penalties)
+    assert calls == [1, 1]
+
+
+def test_without_a_budget_the_program_reads_the_memory_available(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without ``max_memory_bytes`` the program alone, with the margin, meets the memory
+    available when it runs; a platform that reports none checks nothing."""
+    from cleverly.utils import memory
+
+    p, k = 300, 120
+    need = int(np.ceil(riesz_memory.MARGIN * riesz_memory.program_bytes(p, k)))
+    limit = riesz_memory.ProgramLimit(budget=None, phase=1e12, error=PointMemoryError)
+    monkeypatch.setattr(memory, "available_memory", lambda: need - 1)
+    with riesz_memory.program_limit(limit), pytest.raises(PointMemoryError) as refused:
+        riesz_memory.check_program(p, k)
+    assert refused.value.predicted == need
+    assert "the memory available now" in str(refused.value)
+    monkeypatch.setattr(memory, "available_memory", lambda: need)
+    with riesz_memory.program_limit(limit):
+        riesz_memory.check_program(p, k)
+    monkeypatch.setattr(memory, "available_memory", lambda: None)
+    with riesz_memory.program_limit(limit):
+        riesz_memory.check_program(p, k)
+
+
+def test_the_guards_leave_the_program_out_and_arm_its_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Confirmation review M1: the check before the first learner prices no program, so its
+    factor is the one the records measure; every boundedness test of the fit then runs under
+    the program's check, with the budget and the phase the fit was admitted with."""
+    from cleverly.riesz import min_distance
+
+    stages: list[riesz_memory.StageCounts] = []
+    phase = riesz_memory.largest_phase
+
+    def spied(counts: riesz_memory.StageCounts, dictionaries: Any) -> float:
+        stages.append(counts)
+        return phase(counts, dictionaries)
+
+    limits: list[riesz_memory.ProgramLimit | None] = []
+    build = min_distance.Boundedness.__init__
+
+    def built(self: Any, *args: Any, **kwargs: Any) -> None:
+        limits.append(riesz_memory._PROGRAM_LIMIT.get())
+        build(self, *args, **kwargs)
+
+    monkeypatch.setattr(riesz_memory, "largest_phase", spied)
+    monkeypatch.setattr(min_distance.Boundedness, "__init__", built)
+    budget = 64 * 2**30
+    for effect, method, error in (
+        (_point(), _point_method, PointMemoryError),
+        (_regimen(), _regimen_method, LongitudinalMemoryError),
+    ):
+        stages.clear()
+        limits.clear()
+        _quiet(effect.estimate, method(max_memory_bytes=budget))
+        assert stages and not any(stage.program for stage in stages)
+        assert limits and all(limit is not None for limit in limits)
+        assert {limit.error for limit in limits} == {error}  # type: ignore[union-attr]
+        assert {limit.budget for limit in limits} == {budget}  # type: ignore[union-attr]
+        assert all(limit.phase >= riesz_memory.phase_bytes(stages[0]) for limit in limits)  # type: ignore[union-attr]
+    assert riesz_memory._PROGRAM_LIMIT.get() is None
