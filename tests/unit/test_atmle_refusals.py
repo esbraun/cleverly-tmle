@@ -509,17 +509,19 @@ def test_every_field_off_the_allowlist_is_refused(group: str, name: str) -> None
         assert "inference.n_bootstrap does not apply" in str(error.value)
     else:
         assert f"{group}.{name} does not apply" in str(error.value)
-        if (group, name) in {("runtime", "n_jobs"), ("inference", "n_bootstrap")}:
+        if (group, name) == ("inference", "n_bootstrap"):
             # The reason names the real cause, not an unrelated fluctuation.
             assert "no outcome fluctuation" not in str(error.value)
 
 
 def test_the_allowlist_keeps_what_the_engine_reads() -> None:
-    assert ("runtime", "n_jobs") not in ATMLE_FIELDS
+    # The engine reads n_jobs since X141 F2 stage C (its selections and fold paths).
+    assert ("runtime", "n_jobs") in ATMLE_FIELDS
     method = AdaptiveTMLEMethod(
         cross_fitting=CrossFitting(n_folds=4, learner_folds=3),
-    ).with_overrides(alpha=0.1, random_state=3, run_id="x", g_bounds=(0.05, 0.95))
+    ).with_overrides(alpha=0.1, random_state=3, run_id="x", g_bounds=(0.05, 0.95), n_jobs=3)
     kwargs = method.estimator_kwargs()
+    assert kwargs["n_jobs"] == 3
     assert (kwargs["n_folds"], kwargs["inner_folds"], kwargs["random_state"]) == (4, 3, 3)
     assert kwargs["g_bounds"] == (0.05, 0.95)
     assert method.inference.alpha == 0.1

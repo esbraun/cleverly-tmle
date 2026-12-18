@@ -34,9 +34,12 @@ plug-ins.
 
 from __future__ import annotations
 
+import contextlib
+import functools
 import math
 import os
 import sys
+import traceback
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -47,6 +50,7 @@ import scipy.linalg
 from scipy.special import expit, logit
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
+from .._warnings import merge, recording
 from .._warnings import warn as _warn_at
 from ..exceptions import (
     CapabilityError,
@@ -62,6 +66,7 @@ from ..learners._threads import thread_limit
 from ..learners.crossfit import Folds, make_folds, random_partition
 from ..learners.kept import FittedLearners
 from ..utils.memory import check_max_memory_bytes
+from ..utils.parallel import map_parallel
 from ._working_basis import WorkingDictionary, fit_basis
 
 __all__ = [
@@ -684,12 +689,31 @@ class _RLoss:
             self.inexact += 1
             self.worst = max(self.worst, residual / self.tolerance())
 
+    def slim(self) -> _RLoss:
+        """This problem without its rows (columns, multiplier and response), which
+        :meth:`path` does not read: what a worker process receives."""
+        problem = _RLoss.__new__(_RLoss)
+        problem.__dict__.update(self.__dict__)
+        del problem.columns, problem.multiplier, problem.response
+        return problem
+
     def solve(self, grid: FloatArray) -> list[LassoSolution]:
         values = np.asarray(grid, dtype=float)
         return [
             LassoSolution(float(lam), coef, self.kkt(coef, float(lam)))
             for lam, coef in zip(values, self.path(values), strict=True)
         ]
+
+
+def _fold_path(problem: _RLoss, grid: FloatArray) -> tuple[list[FloatArray], int, float]:
+    """One inner fold's path in a worker: its coefficients and inexact count and share."""
+    path = problem.path(grid)
+    return path, problem.inexact, problem.worst
+
+
+#: The narrowest problem whose inner fold paths may run in worker processes. Narrower paths
+#: take less time than a process start (X141 F2 stage C).
+_PARALLEL_PATH_WIDTH = 1_000
 
 
 def _lasso_objective(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatArray) -> float:
@@ -1926,6 +1950,8 @@ def select_working_model(
     response: FloatArray,
     n_unpenalized: int,
     inner: IntArray,
+    *,
+    workers: int = 1,
 ) -> Selection:
     """Choose a working model by the cross-validated R-loss lasso.
 
@@ -1948,6 +1974,11 @@ def select_working_model(
         The number of leading columns that carry no penalty.
     inner : ndarray of int
         The inner fold of each selection row.
+    workers : int, default=1
+        The processes the inner fold paths may use when the problem has at least
+        :data:`_PARALLEL_PATH_WIDTH` columns. The parent assembles up to ``workers`` fold
+        problems at a time and each worker solves one path on one thread, so the result is
+        the serial one bit for bit (X141 F2 stage C).
 
     Returns
     -------
@@ -1972,7 +2003,31 @@ def select_working_model(
     del problem
     loss = np.zeros(grid.size)
     inexact, worst = 0, 0.0
-    if grid.size > 1:
+    if grid.size > 1 and workers > 1 and columns.width >= _PARALLEL_PATH_WIDTH:
+        folds = list(moments.folds)
+        for start in range(0, len(folds), workers):
+            # Up to ``workers`` problems are assembled here, in fold order, and solved in
+            # workers; an assembly error stops the round after the folds before it, and
+            # _in_order raises the first error in fold order.
+            problems: list[_RLoss] = []
+            failed: Exception | None = None
+            for fold in folds[start : start + workers]:
+                try:
+                    problems.append(_RLoss.from_moments(moments, fold).slim())
+                except Exception as error:
+                    failed = error
+                    break
+            solved = _in_order(_fold_path, [(problem, grid) for problem in problems], workers)
+            del problems
+            if failed is not None:
+                raise failed
+            for fold, (path, sub_inexact, sub_worst) in zip(
+                folds[start : start + workers], solved, strict=False
+            ):
+                held = assignment == fold
+                inexact, worst = inexact + sub_inexact, max(worst, sub_worst)
+                loss += _held_out_loss(columns.take(held), multiplier[held], response[held], path)
+    elif grid.size > 1:
         for fold in moments.folds:
             held = assignment == fold
             sub = _RLoss.from_moments(moments, fold)
@@ -2905,6 +2960,14 @@ class AdaptiveTMLEFit:
         The cross-fitted ``P(Delta = 1 | S, W, A)`` at each row's own ``(S, A)`` before the
         lower bound, when outcomes can be missing; ``out_of_fold.g_delta`` is the bounded value
         the targeting reads.
+    parallel : tuple of (str, int), default=("serial", 1)
+        How the working-model selections ran: ``("serial", 1)``, ``("selections", w)`` (the
+        CV form's selections in ``w`` worker processes) or ``("fold paths", w)`` (each wide
+        selection's inner fold paths in ``w`` processes; a problem the screens narrow below
+        the width gate runs in the parent). A basis that cannot be pickled excludes the
+        selections route. It depends on
+        ``n_jobs`` and the memory free at the fit, and changes no reported number at an
+        integer ``threads_per_fit`` (X141 F2 stage C).
     """
 
     estimate: float
@@ -2929,6 +2992,7 @@ class AdaptiveTMLEFit:
     out_of_fold: Nuisances | None = None
     source_raw: FloatArray | None = None
     missingness_raw: FloatArray | None = None
+    parallel: tuple[str, int] = ("serial", 1)
 
 
 @dataclass(frozen=True)
@@ -3360,6 +3424,7 @@ def fit_adaptive_tmle(
     covariate_names: Sequence[str] | None = None,
     keep_learners: bool = False,
     max_memory_bytes: int | None = None,
+    n_jobs: int | None = 1,
 ) -> AdaptiveTMLEFit:
     """Fit adaptive TMLE of a trial's effect with external data pooled in.
 
@@ -3425,6 +3490,12 @@ def fit_adaptive_tmle(
         The memory budget, in bytes above the arrays already held, of the working-model
         selection, checked before any learner runs, and of the working units, checked at
         their selected widths. ``None`` reads the memory available at each check.
+    n_jobs : int or None, default=1
+        How many worker processes run the nuisance fits, the working-model selections of
+        ``form="cv"``, or the inner fold paths of a wide selection, joblib style (``-1``
+        is one per CPU). The selections and fold paths use as many as the memory budget
+        allows (:attr:`AdaptiveTMLEFit.parallel`). At an integer ``threads_per_fit`` the
+        fit is bitwise the same at every ``n_jobs``.
 
     Returns
     -------
@@ -3475,6 +3546,7 @@ def fit_adaptive_tmle(
         outcome_family=outcome_family,
         keep_learners=keep_learners,
         max_memory_bytes=check_max_memory_bytes(max_memory_bytes),
+        n_jobs=n_jobs,
     )
 
 
@@ -3505,6 +3577,7 @@ def _fit_kept(
     outcome_family: Literal["gaussian", "binomial"],
     working_models: Sequence[WorkingModel] | None = None,
     max_memory_bytes: int | None = None,
+    n_jobs: int | None = 1,
 ) -> AdaptiveTMLEFit:
     """Fit :func:`fit_adaptive_tmle` on inputs :func:`check_adaptive_inputs` already checked.
 
@@ -3550,24 +3623,44 @@ def _fit_kept(
             inner_folds,
             max_memory_bytes,
         )
+    jobs = _resolved_jobs(n_jobs)
+    route: tuple[str, int] = ("serial", 1)
+    if budget is not None:
+        # The selections route sends the bases to the workers, so they must pickle.
+        shippable = jobs > 1 and _picklable((basis, budget.bases))
+        route = _parallel_route(budget, jobs, w, inner_folds, max_memory_bytes, shippable)
+    # Every nuisance fit of the form in one map: the outer folds' fits, then, for the CV
+    # form, the fits on each pair of folds (X141 F2 stage C).
+    tasks: list[tuple[IntArray, IntArray, tuple[int, ...]]] = []
+    for v in range(split.n_folds):
+        held = np.flatnonzero(assignment == v)
+        train = every if split.n_folds == 1 else np.flatnonzero(assignment != v)
+        tasks.append((train, held, (v,)))
+    pair_keys: list[tuple[int, int]] = []
+    if form == "cv":
+        for u in range(split.n_folds):
+            for v in range(u + 1, split.n_folds):
+                both = np.flatnonzero((assignment == u) | (assignment == v))
+                train = np.flatnonzero((assignment != u) & (assignment != v))
+                tasks.append((train, both, (u, v)))
+                pair_keys.append((u, v))
+    fits = map_parallel(
+        _nuisance_task,
+        [
+            (data, learners, train, held, controls_only, g_bounds, split, labels)
+            for train, held, labels in tasks
+        ],
+        n_jobs=jobs,
+        # As the selections' and fold paths' maps (_in_order), so one fit reuses one pool:
+        # loky starts a new pool when the memory-map setting changes.
+        memmap=False,
+    )
     out_of_fold: list[tuple[IntArray, Nuisances]] = []
     raw_pibar = np.full(n, np.nan)
     raw_g = np.full(n, np.nan)
     raw_source = np.full((n, 2), np.nan)
     raw_missingness = None if data.observed is None else np.full(n, np.nan)
-    for v in range(split.n_folds):
-        held = np.flatnonzero(assignment == v)
-        train = every if split.n_folds == 1 else np.flatnonzero(assignment != v)
-        with held_out(v, split):
-            values, raw = _nuisances_on(
-                data,
-                learners,
-                train,
-                held,
-                controls_only=controls_only,
-                bounds=g_bounds,
-                with_pibar=True,
-            )
+    for (_, held, _), (values, raw) in zip(tasks[: split.n_folds], fits, strict=False):
         out_of_fold.append((held, values))
         raw_pibar[held] = raw.pibar
         raw_g[held] = raw.g
@@ -3578,22 +3671,12 @@ def _fit_kept(
     seeds = np.random.default_rng(random_state).integers(0, 2**32 - 1, size=split.n_folds + 1)
     selections: list[tuple[int | None, IntArray, Nuisances, IntArray]] = []
     if form == "cv":
-        pairs: dict[tuple[int, int], tuple[IntArray, Nuisances]] = {}
-        for u in range(split.n_folds):
-            for v in range(u + 1, split.n_folds):
-                both = np.flatnonzero((assignment == u) | (assignment == v))
-                train = np.flatnonzero((assignment != u) & (assignment != v))
-                with held_out(u, split), held_out(v, split):
-                    values, _ = _nuisances_on(
-                        data,
-                        learners,
-                        train,
-                        both,
-                        controls_only=controls_only,
-                        bounds=g_bounds,
-                        with_pibar=True,
-                    )
-                pairs[(u, v)] = (both, values)
+        pairs: dict[tuple[int, int], tuple[IntArray, Nuisances]] = {
+            key: (task[1], fit[0])
+            for key, task, fit in zip(
+                pair_keys, tasks[split.n_folds :], fits[split.n_folds :], strict=True
+            )
+        }
         for v in range(split.n_folds):
             pieces: list[tuple[IntArray, Nuisances]] = []
             for u in range(split.n_folds):
@@ -3616,13 +3699,13 @@ def _fit_kept(
             f"{len(working_models)} frozen working models for {len(selections)} selections"
         )
     chosen: list[tuple[WorkingDictionary, Selection, Selection, IntArray]] = []
-    for index, (_, rows, values, _) in enumerate(selections):
-        if working_models is not None:
-            frozen = working_models[index]
-            dictionary, effect, bias = frozen.dictionary, frozen.effect, frozen.bias
-            inner = np.asarray(frozen.inner)
-        else:
-            inner = stratified_partition(
+    if working_models is not None:
+        for frozen in working_models:
+            chosen.append((frozen.dictionary, frozen.effect, frozen.bias, np.asarray(frozen.inner)))
+    else:
+        assert budget is not None
+        inners = [
+            stratified_partition(
                 data.s[rows],
                 data.y[rows],
                 None if data.observed is None else data.observed[rows],
@@ -3630,19 +3713,52 @@ def _fit_kept(
                 inner_folds,
                 int(seeds[index]),
             ).assignment
-            fitted = None if budget is None else budget.bases[index]
-            dictionary, effect, bias = _select(
-                data,
-                rows,
-                values,
-                inner,
-                controls_only,
-                basis,
-                random_state,
-                force_arm,
-                fitted=fitted,
+            for index, (_, rows, _, _) in enumerate(selections)
+        ]
+        kind, workers = route
+        if kind == "selections":
+            # Each selection in a worker, on its own rows (X141 F2 stage C); the same
+            # arithmetic as below, on the same values.
+            picked = _in_order(
+                _selection_task,
+                [
+                    (
+                        _rows_of(data, rows),
+                        values,
+                        inner,
+                        controls_only,
+                        basis,
+                        random_state,
+                        force_arm,
+                        budget.bases[index],
+                        1,
+                    )
+                    for index, ((_, rows, values, _), inner) in enumerate(
+                        zip(selections, inners, strict=True)
+                    )
+                ],
+                workers,
             )
-        chosen.append((dictionary, effect, bias, inner))
+            for (dictionary, effect, bias), inner in zip(picked, inners, strict=True):
+                chosen.append((dictionary, effect, bias, inner))
+        else:
+            path_workers = workers if kind == "fold paths" else 1
+            for index, ((_, rows, values, _), inner) in enumerate(
+                zip(selections, inners, strict=True)
+            ):
+                dictionary, effect, bias = _select(
+                    data,
+                    rows,
+                    values,
+                    inner,
+                    controls_only,
+                    basis,
+                    random_state,
+                    force_arm,
+                    fitted=budget.bases[index],
+                    workers=path_workers,
+                )
+                chosen.append((dictionary, effect, bias, inner))
     # The working units are built at the selected widths, over every unit the form holds;
     # they are checked before any is built.
     from ..utils.memory import check_memory_budget
@@ -3706,11 +3822,127 @@ def _fit_kept(
         out_of_fold=cross_fitted,
         source_raw=raw_source,
         missingness_raw=raw_missingness,
+        parallel=route,
     )
 
 
 #: How far the memory predictions of the working-model selection may exceed the true peak.
 _BUDGET_FACTOR = 1.5
+
+#: A worker process's own memory: 222 MiB resident (150 MiB unique) for a loky worker once it
+#: imports ``cleverly.estimators.atmle`` (numpy 2.4, scipy 1.17, Python 3.13, Linux,
+#: 2026-12-17), and a worker keeps more after its first tasks (allocator arenas, the
+#: nuisance learners' imports), so 320 MiB (X141 F2 stage C). Learners that import a larger
+#: library (torch) make a worker larger still; nuisance fits are not budgeted.
+_WORKER_BYTES = 320 * 1024**2
+
+#: The share of a selection's time in its inner fold paths, which the route choice reads
+#: (X141 F2 stage C plan section 1: about 0.55 at 10,000 x 20, 0.3 at 100,000 x 20).
+_INNER_PATH_SHARE = 0.5
+
+
+def _path_width(budget: SelectionBudget) -> int:
+    """The widest lasso problem of the selections, in columns."""
+    return max(
+        min(width, int(rows.size))
+        for rows, pair in zip(budget.rows, budget.widths, strict=True)
+        for width in pair
+    )
+
+
+def _route_peak(
+    budget: SelectionBudget, route: tuple[str, int], covariates: FloatArray, inner_folds: int
+) -> int:
+    """The predicted peak in bytes of the selections run by ``route`` (:func:`_parallel_route`),
+    worker processes included.
+
+    Every array goes to a worker by pickle (no memory map, :func:`_in_order`). For
+    ``selections`` the parent builds every selection's payload (its rows of the data and its
+    nuisances, :func:`_row_bytes`) and holds the pickled copies joblib dispatches ahead (two
+    per worker); each worker holds a payload, the selection's own peak, which counts its row
+    copy again, and its process memory. For ``fold paths`` the parent holds the packed
+    moments, the rows, the round's ``w`` assembled problems and their pickled copies beside
+    the next assembly (``(2 w + 3.5) q^2``); each worker a path (``5 q^2``) and its process
+    memory.
+    """
+    kind, w = route
+    rows = max(int(r.size) for r in budget.rows)
+    payload = _row_bytes(rows, covariates.shape[1])
+    if kind == "selections":
+        count = len(budget.rows)
+        return (count + 2 * w) * payload + w * (budget.peak_bytes + payload + _WORKER_BYTES)
+    if kind == "fold paths":
+        q = _path_width(budget)
+        held = 4 * inner_folds * q * q + payload
+        peak = held + int(8 * q * q * (2 * w + 3.5)) + w * (8 * 5 * q * q + _WORKER_BYTES)
+        return max(budget.peak_bytes, peak)
+    return budget.peak_bytes
+
+
+def _resolved_jobs(n_jobs: int | None) -> int:
+    """``n_jobs`` as a count of processes, joblib style (``-1`` is one per CPU)."""
+    from ..utils.parallel import available_cpus, resolve_n_jobs
+
+    jobs = resolve_n_jobs(n_jobs)
+    if jobs < 0:
+        jobs = available_cpus() + 1 + jobs
+    return max(1, jobs)
+
+
+def _parallel_route(
+    budget: SelectionBudget,
+    jobs: int,
+    covariates: FloatArray,
+    inner_folds: int,
+    max_memory_bytes: int | None,
+    shippable: bool = True,
+) -> tuple[str, int]:
+    """How the selections run: ``("serial", 1)``, ``("selections", w)`` or
+    ``("fold paths", w)``.
+
+    Each route takes the most workers, up to ``jobs`` and its task count, whose predicted
+    peak (:func:`_route_peak`) times :data:`_BUDGET_FACTOR` fits the memory budget. That is
+    stricter than the refusal, which compares the one-worker prediction with the budget
+    itself, so the workers fall to one before the fit refuses. ``selections`` runs whole
+    selections in ``w`` workers, and needs a basis that can be pickled (``shippable``).
+    ``fold paths`` runs one selection at a time and its inner fold paths in ``w`` workers,
+    for problems of at least :data:`_PARALLEL_PATH_WIDTH` columns before the screens (a
+    problem the screens narrow below it runs here). The route with fewer predicted rounds
+    wins, a tie going to the selections, with :data:`_INNER_PATH_SHARE` of a selection's time
+    in its inner paths.
+    """
+    from ..utils.memory import available_memory
+
+    if jobs <= 1:
+        return ("serial", 1)
+    limit = max_memory_bytes if max_memory_bytes is not None else available_memory()
+
+    def fits(peak: float) -> bool:
+        return limit is None or _BUDGET_FACTOR * peak <= limit
+
+    count = len(budget.rows)
+    selection_workers = 1
+    if count > 1 and shippable:
+        for w in range(min(jobs, count), 1, -1):
+            if fits(_route_peak(budget, ("selections", w), covariates, inner_folds)):
+                selection_workers = w
+                break
+    path_workers = 1
+    if _path_width(budget) >= _PARALLEL_PATH_WIDTH:
+        for w in range(min(jobs, inner_folds), 1, -1):
+            if fits(_route_peak(budget, ("fold paths", w), covariates, inner_folds)):
+                path_workers = w
+                break
+    # Predicted time over the serial time.
+    by_selections = math.ceil(count / selection_workers) / count
+    by_paths = (1.0 - _INNER_PATH_SHARE) + _INNER_PATH_SHARE * math.ceil(
+        inner_folds / path_workers
+    ) / inner_folds
+    if selection_workers > 1 and by_selections <= by_paths:
+        return ("selections", selection_workers)
+    if path_workers > 1:
+        return ("fold paths", path_workers)
+    return ("serial", 1)
 
 
 def _dictionary_elements(q_e: int, q_b: int) -> int:
@@ -4012,10 +4244,13 @@ def _select(
     random_state: int,
     force_arm: bool,
     fitted: Any = None,
+    workers: int = 1,
 ) -> tuple[WorkingDictionary, Selection, Selection]:
     """Fit the dictionary and select both working models on the selection rows.
 
     ``fitted`` is the working basis already fitted on these rows, or ``None`` to fit it.
+    ``workers`` is the number of processes a wide problem's inner fold paths may use
+    (:func:`select_working_model`).
     """
     a, s, w = data.a[rows], data.s[rows], data.w[rows]
     bias_rows = np.flatnonzero(a == 0.0) if controls_only else np.arange(rows.size)
@@ -4034,7 +4269,10 @@ def _select(
     response_a, response_s = pseudo_responses(data.y[rows], observed, values)
     # The dictionaries are streamed a block of rows at a time (X141).
     phi = _Columns(lambda at: dictionary.phi(w[at]), np.arange(rows.size), dictionary.phi_keep.size)
-    effect = select_working_model(phi, a - values.g, response_a, 1, inner)
+    # ``workers`` is passed only when it is more than one, so a serial fit calls
+    # select_working_model as before and a wrapper of it (the C1 hook) sees the same call.
+    parallel = {"workers": workers} if workers > 1 else {}
+    effect = select_working_model(phi, a - values.g, response_a, 1, inner, **parallel)
     psi = _Columns(
         lambda at: dictionary.psi(w[at], a[at]), np.arange(rows.size), dictionary.psi_keep.size
     )
@@ -4058,8 +4296,110 @@ def _select(
         response_s[bias_rows],
         2 if force_arm else 1,
         inner[bias_rows],
+        **parallel,
     )
     return dictionary, effect, bias if force_arm else arm_hierarchy(bias, dictionary.psi_arm)
+
+
+def _selection_task(
+    data: _Data,
+    values: Nuisances,
+    inner: IntArray,
+    controls_only: bool,
+    basis: Any,
+    random_state: int,
+    force_arm: bool,
+    fitted: Any,
+    workers: int,
+) -> tuple[WorkingDictionary, Selection, Selection]:
+    """:func:`_select` on every row of ``data``, which holds one selection's rows only, so a
+    worker process receives no other row (X141 F2 stage C)."""
+    rows = np.arange(data.y.size, dtype=np.int64)
+    return _select(
+        data, rows, values, inner, controls_only, basis, random_state, force_arm, fitted, workers
+    )
+
+
+def _rows_of(data: _Data, rows: IntArray) -> _Data:
+    """``data`` on ``rows`` only."""
+    return _Data(
+        data.y[rows],
+        data.a[rows],
+        data.s[rows],
+        data.w[rows],
+        None if data.observed is None else data.observed[rows],
+        data.family,
+        data.names,
+    )
+
+
+def _nuisance_task(
+    data: _Data,
+    learners: _Learners,
+    train: IntArray,
+    held: IntArray,
+    controls_only: bool,
+    bounds: tuple[float, float],
+    split: Folds,
+    labels: tuple[int, ...],
+) -> tuple[Nuisances, Any]:
+    """The nuisances trained on ``train`` and predicted on ``held``, labelled as trained
+    without the folds ``labels`` of ``split``; one task of the fit's nuisance map."""
+    with contextlib.ExitStack() as stack:
+        for label in labels:
+            stack.enter_context(held_out(label, split))
+        return _nuisances_on(
+            data,
+            learners,
+            train,
+            held,
+            controls_only=controls_only,
+            bounds=bounds,
+            with_pibar=True,
+        )
+
+
+def _held(
+    func: Callable[..., Any], *args: Any
+) -> tuple[Any, BaseException | None, tuple[Any, ...]]:
+    """Run ``func(*args)`` under its own recorder; return its value or its error, held, with
+    the warnings it recorded."""
+    with recording() as records:
+        try:
+            return func(*args), None, tuple(records)
+        except Exception as error:
+            # The worker's frames, which the parent's traceback of ``raise error`` lacks.
+            error.add_note(traceback.format_exc())
+            return None, error, tuple(records)
+
+
+def _in_order(func: Callable[..., Any], payloads: list[tuple[Any, ...]], jobs: int) -> list[Any]:
+    """``func`` over ``payloads`` in ``jobs`` worker processes, as if run one after another.
+
+    Each task holds its error and its warnings, so the parent merges the warnings of the tasks
+    up to the first that failed, in task order, and raises that task's error: what a serial
+    loop would have warned and raised, whichever task finished first.
+    """
+    foreign = jobs != 1 and len(payloads) > 1
+    outcomes = map_parallel(functools.partial(_held, func), payloads, n_jobs=jobs, memmap=False)
+    values = []
+    for value, error, records in outcomes:
+        merge(records, foreign=foreign)
+        if error is not None:
+            raise error
+        values.append(value)
+    return values
+
+
+def _picklable(value: Any) -> bool:
+    """Whether ``value`` can be sent to a worker process."""
+    import cloudpickle  # joblib depends on it, and loky sends tasks with it
+
+    try:
+        cloudpickle.dumps(value)
+    except Exception:
+        return False
+    return True
 
 
 def arm_hierarchy(selection: Selection, arm: BoolArray) -> Selection:
