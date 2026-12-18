@@ -1067,7 +1067,13 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
 
     inner = kwargs["inner_folds"]
     budget = selection_budget(
-        prefix.checked.w, split, kwargs["form"], kwargs["basis"], prefix.seed, controls_only
+        prefix.checked.w,
+        split,
+        kwargs["form"],
+        kwargs["basis"],
+        prefix.seed,
+        controls_only,
+        inner,
     )
     q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
     problems = selections * 2 * (inner + 1)

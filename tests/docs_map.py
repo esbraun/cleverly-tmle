@@ -410,6 +410,7 @@ AREAS: tuple[Area, ...] = (
             S + "estimators/_option_support.py",
             S + "learners/screeners.py",
             S + "longitudinal/collaborative.py",
+            S + "longitudinal/_selection_cost.py",
         ),
         (TR + "collaborative-tmle.md",),
         see=(EX + "collaborative-tmle.ipynb",),
