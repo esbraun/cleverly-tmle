@@ -57,6 +57,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import numpy as np
+from scipy.linalg import lu_factor, lu_solve
 from scipy.special import expit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -5253,29 +5254,50 @@ def effect_modification_coefficients(
     beta = fit.beta
     phi = model.design
     t, r = model.arms.index(model.pair[0]), model.arms.index(model.pair[1])
-    if model.scale == "difference":
-        plugin = phi * (predictions[:, t] - predictions[:, r] - phi @ beta)[:, None]
-        contribution = w[:, None] * (submodel.observed * residual[:, None] + plugin)
-        if corrections is not None:
-            pair = model.pair
-            correction = scaler.unscale_influence(
-                np.asarray(corrections[pair[0]], dtype=float)
-                - np.asarray(corrections[pair[1]], dtype=float)
-            )
-            contribution = contribution - w[:, None] * correction
-        influence = np.linalg.solve(fit.jacobian, contribution.T).T
+    difference = model.scale == "difference"
+    if not difference and corrections is not None:  # pragma: no cover - refused before any learner
+        raise ValueError("corrections must be None on a log-ratio projection")
+    linear = phi @ beta
+    if difference:
+        # The plug-in's per-row factor: the contrast's residual about the projection.
+        factor = predictions[:, t] - predictions[:, r] - linear
     else:
-        if corrections is not None:  # pragma: no cover - refused before any learner
-            raise ValueError("corrections must be None on a log-ratio projection")
-        e = expit(phi @ beta)
-        total = predictions[:, t] + predictions[:, r]
-        plugin = phi * (total * e - predictions[:, t])[:, None]
-        contribution = w[:, None] * (submodel.observed * residual[:, None] + plugin)
-        influence = -np.linalg.solve(fit.jacobian, contribution.T).T
+        e = expit(linear)
+        factor = (predictions[:, t] + predictions[:, r]) * e - predictions[:, t]
+    correction_pair = None
+    if corrections is not None:
+        correction_pair = (
+            np.asarray(corrections[model.pair[0]], dtype=float),
+            np.asarray(corrections[model.pair[1]], dtype=float),
+        )
+    # The influence curves are built a block of rows at a time against one factorization of
+    # the Jacobian, so the fit holds the (n, p) result and one block, not the plug-in, the
+    # contribution and the solver's copies of each at once (X159-F5).
+    lu = lu_factor(fit.jacobian, check_finite=False)
+    if not np.all(np.diag(lu[0])):
+        # np.linalg.solve's refusal, kept: an exactly singular Jacobian has no curve.
+        raise np.linalg.LinAlgError("Singular matrix")
+    influence = np.empty((phi.shape[0], phi.shape[1]), order="F")
+    for start in range(0, phi.shape[0], _INFLUENCE_BLOCK):
+        rows = slice(start, start + _INFLUENCE_BLOCK)
+        contribution = submodel.observed[rows] * residual[rows, None]
+        contribution += phi[rows] * factor[rows, None]
+        contribution *= w[rows, None]
+        if correction_pair is not None:
+            correction = scaler.unscale_influence(
+                correction_pair[0][rows] - correction_pair[1][rows]
+            )
+            contribution -= w[rows, None] * correction
+        block = lu_solve(lu, contribution.T).T
+        influence[rows] = block if difference else -block
     return {
         float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]))
         for j in range(model.n_terms)
     }
+
+
+#: Rows per block of a projection's influence curves (X159-F5).
+_INFLUENCE_BLOCK = 4096
 
 
 class ICParts(NamedTuple):

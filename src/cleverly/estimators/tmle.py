@@ -10242,13 +10242,16 @@ class TMLE:
         positions = cell_rows if index is None else np.arange(cell_rows.size)
         weights = np.asarray(data.weights, dtype=float)[cell_rows]
         observed = np.asarray(data.observed, dtype=bool)[cell_rows]
+        # The scan reads the model's rows through ``positions`` rather than a subset, which
+        # would copy the whole design (X159-F5).
         return _coefficients_on_constant_cells(
             np.asarray(data.outcome, dtype=float)[cell_rows],
             np.asarray(data.treatment, dtype=float)[cell_rows],
             (weights > 0.0) & observed,
             weights > 0.0,
-            msm=None if msm is None else msm.subset(positions),
-            contrast=None if contrast is None else contrast.subset(positions),
+            msm=msm,
+            contrast=contrast,
+            positions=positions,
         )
 
     def _stratum_estimates(
@@ -10909,6 +10912,7 @@ def _coefficients_on_constant_cells(
     *,
     msm: MSMSet | None,
     contrast: EffectModificationSet | None,
+    positions: IntArray | None = None,
 ) -> frozenset[float]:
     r"""The coefficient codes of a saturated working model that read a constant modifier cell.
 
@@ -10939,7 +10943,10 @@ def _coefficients_on_constant_cells(
     msm : MSMSet or None
         The working model on the same rows.
     contrast : EffectModificationSet or None
-        The projection on the same rows.
+        The projection on the same rows, or on every row when ``positions`` is given.
+    positions : ndarray or None
+        ``(m,)`` the row of ``msm`` or ``contrast`` each of the ``m`` rows reads, so the caller
+        need not copy a design to restrict it; ``None`` when they are on the same rows.
 
     Returns
     -------
@@ -10948,30 +10955,31 @@ def _coefficients_on_constant_cells(
     """
     if contrast is not None:
         design = np.asarray(contrast.design, dtype=float)
-        signature = design
+        weights = None
     elif msm is not None:
         design = np.asarray(msm.design, dtype=float)
         weights = np.asarray(msm.weights, dtype=float)
-        signature = np.concatenate([design.reshape(design.shape[0], -1), weights], axis=1)
     else:
         return frozenset()
     rows = np.flatnonzero(positive)
     if rows.size == 0:
         return frozenset()
-    _, first, label = np.unique(signature[rows], axis=0, return_index=True, return_inverse=True)
-    label = np.asarray(label).reshape(-1)
     terms = design.shape[-1]
-    if contrast is not None and first.size > terms:
-        # Each projection pattern is one cell, so more patterns than terms pools cells and the
-        # loop below could only end in the empty answer. Leaving here skips its scan of every
-        # row per pattern, which is quadratic for a continuous modifier.
+    source = rows if positions is None else np.asarray(positions)[rows]
+    # Each projection pattern is one cell, so more patterns than terms pools cells and the
+    # loop below could only end in the empty answer. Leaving as soon as the scan finds one
+    # pattern too many skips the rest of the scan and the cell loop, which is quadratic for
+    # a continuous modifier.
+    found = _distinct_rows(design, weights, source, limit=terms if contrast is not None else None)
+    if found is None:
         return frozenset()
+    first, label = found
 
     cells: list[FloatArray] = []
     flags: list[bool] = []
-    for pattern, row in enumerate(rows[first]):
+    for pattern, at in enumerate(source[first]):
         if contrast is not None:
-            cells.append(design[row])
+            cells.append(design[at])
             flags.append(
                 _pattern_has_constant_cell(
                     rows[label == pattern], contrast.pair, outcome, treatment, qualifying
@@ -10979,9 +10987,10 @@ def _coefficients_on_constant_cells(
             )
             continue
         assert msm is not None
+        assert weights is not None
         for position, arm in enumerate(msm.arms):
-            if weights[row, position] > 0.0:
-                cells.append(design[row, position])
+            if weights[at, position] > 0.0:
+                cells.append(design[at, position])
                 flags.append(
                     _pattern_has_constant_cell(
                         rows[label == pattern], (arm,), outcome, treatment, qualifying
@@ -10998,6 +11007,61 @@ def _coefficients_on_constant_cells(
     reads = np.abs(inverse) > 1e-10 * np.abs(inverse).max()
     hit = np.asarray(flags, dtype=bool)
     return frozenset(float(j) for j in range(terms) if bool(np.any(reads[j] & hit)))
+
+
+#: Rows per block of the pattern scan: a block's signature copy stays a few MiB.
+_PATTERN_BLOCK = 4096
+
+
+def _distinct_rows(
+    design: FloatArray,
+    weights: FloatArray | None,
+    source: IntArray,
+    *,
+    limit: int | None,
+) -> tuple[IntArray, IntArray] | None:
+    """The distinct modifier patterns of the rows ``source``, scanned a block at a time.
+
+    A row's pattern is its row of ``design`` (flattened over the arms) and, for a working
+    model, its row of ``weights``. Values are compared as numbers, so ``-0.0`` equals
+    ``0.0``, as :func:`numpy.unique` compares them. The scan never copies the whole design
+    (X159-F5): it holds one block and one key per pattern.
+
+    Parameters
+    ----------
+    design : ndarray
+        ``(n, p)`` projection basis or ``(n, K, p)`` working-model design.
+    weights : ndarray or None
+        ``(n, K)`` working-model weights, or ``None`` for a projection.
+    source : ndarray
+        ``(m,)`` the design rows to scan, in order.
+    limit : int or None
+        Return ``None`` as soon as more than ``limit`` patterns are found.
+
+    Returns
+    -------
+    tuple of ndarray, or None
+        ``first``, the position in ``source`` of each pattern's first row in the order found,
+        and ``label``, the pattern of each position; ``None`` past ``limit``.
+    """
+    seen: dict[bytes, int] = {}
+    first: list[int] = []
+    label = np.empty(source.size, dtype=np.intp)
+    for start in range(0, source.size, _PATTERN_BLOCK):
+        at = source[start : start + _PATTERN_BLOCK]
+        block = design[at].reshape(at.size, -1)
+        if weights is not None:
+            block = np.concatenate([block, weights[at]], axis=1)
+        # Adding 0.0 turns -0.0 into 0.0, so equal numbers give equal bytes.
+        block = np.ascontiguousarray(block + 0.0)
+        for offset, row in enumerate(block):
+            code = seen.setdefault(row.tobytes(), len(seen))
+            if code == len(first):
+                if limit is not None and code >= limit:
+                    return None
+                first.append(start + offset)
+            label[start + offset] = code
+    return np.asarray(first, dtype=np.intp), label
 
 
 def _pattern_has_constant_cell(
