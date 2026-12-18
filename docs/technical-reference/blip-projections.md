@@ -305,14 +305,17 @@ resident when it runs:
 - **the end**: the influence curves of the coefficients and the simultaneous band.
 
 Resident throughout are the prepared panel, each node's features and weights, the retention
-factors, and the slim record each earlier node keeps. Each term is a count the fit fixes before
-any learner times a constant fitted to {RECORDS} measured fits with `GLM` learners, from 5,000
-to 300,000 units (`tests/diagnostics/x141_p3_memory/`, records in `blip.jsonl`). The prediction
-is {MARGIN} times the largest phase, plus, for each fold worker `n_jobs=` starts (at most one a
-fold), {SHARE} of that phase and the fixed allowance of a worker process, and
-exceeds the measured peaks by at most {FACTOR} times. Outside the measured range ({RANGE}) the
-refusal says the prediction is an extrapolation. A learner's own working memory beyond the
-design it is handed and its predictions is not counted.
+factors, and the record each earlier node keeps. Each term is a count the fit fixes before any
+learner times a constant fitted to 76 measured fits with `GLM` learners
+(`tests/diagnostics/x141_p3_memory/`, records in `blip.jsonl`). The prediction is 1.35 times the
+largest phase, plus, for each fold worker `n_jobs=` starts (at most one a fold), a tenth of that
+phase and the fixed allowance of a worker process. It exceeds the measured peaks by at most
+2 times. The measured fits span 5,000 to 300,000 units, 2 to 5 declared nodes, 11 to 102 history
+columns, 2 or 3 treatment levels, 2 to 8 features and 1 to 6 slots a node, 2 to 10 folds and 1 to
+4 workers; outside that range the refusal says the prediction is an extrapolation. On 43 of the
+54 traced fits the pre-node stage of the last censored node set the peak, and the end on the
+rest. A learner's own working memory beyond the design it is handed and its predictions is not
+counted.
 
 ## Assessment
 

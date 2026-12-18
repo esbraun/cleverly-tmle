@@ -311,53 +311,53 @@ def phases(counts: BlipCounts) -> dict[str, dict[str, float]]:
     return out
 
 
-#: Each term's constant. Provisional: 1 on every term until the calibration's records are fitted.
+#: Each term's constant, fitted by ``blip_fit.py`` to the records in ``blip.jsonl``.
 BLIP: dict[str, float] = {
-    "fixed": 4_000_000.0,
-    "panel": 1.0,
-    "rows": 1.0,
-    "E_phi": 1.0,
-    "E_ret": 1.0,
-    "R_slim": 1.0,
-    "R_pref": 1.0,
-    "R_piece": 1.0,
-    "R_cell": 1.0,
+    "fixed": 16657979.35,
+    "panel": 0.0,
+    "rows": 0.0,
+    "E_phi": 0.37,
+    "E_ret": 0.0,
+    "R_slim": 0.0,
+    "R_pref": 1.17,
+    "R_piece": 20.73,
+    "R_cell": 43.91,
     "A_draw": 1.0,
-    "A_ff": 1.0,
-    "A_msm": 1.0,
-    "P_cur": 1.0,
-    "P_w": 1.0,
-    "P_slot": 1.0,
-    "P_tgt": 1.0,
-    "P_q": 1.0,
-    "P_kq": 1.0,
-    "P_tq": 1.0,
-    "P_ktq": 1.0,
-    "T_ret": 1.0,
-    "T_w": 1.0,
-    "F_curve": 1.0,
-    "F_band": 1.0,
+    "A_ff": 0.0,
+    "A_msm": 8.59,
+    "P_cur": 0.2,
+    "P_w": 1.65,
+    "P_slot": 6.21,
+    "P_tgt": 0.0,
+    "P_q": 17.84,
+    "P_kq": 4.25,
+    "P_tq": 0.0,
+    "P_ktq": 1.24,
+    "T_ret": 0.79,
+    "T_w": 6.99,
+    "F_curve": 4.94,
+    "F_band": 0.27,
 }
 
 #: Each started fold worker's share of the largest phase, beside the shared baseline
-#: (:data:`~cleverly.estimators._memory.WORKER_BYTES`, ``HELPER_BYTES``). Provisional.
-WORKER_SHARE = 0.25
+#: (:data:`~cleverly.estimators._memory.WORKER_BYTES`, ``HELPER_BYTES``).
+WORKER_SHARE = 0.1
 
-#: The margin over the largest phase. Provisional.
+#: The margin over the largest phase.
 BLIP_MARGIN = 1.35
 
-#: How far the margined prediction may exceed a measured peak. Provisional.
+#: How far the margined prediction may exceed a measured peak.
 BLIP_FACTOR = 2.0
 
-#: The bounds the constants were measured over. Provisional.
+#: The bounds of each count over the records the constants were fitted to.
 BLIP_RANGE: dict[str, tuple[int, int]] = {
-    "n": (5_000, 100_000),
-    "nodes": (2, 4),
-    "width": (12, 104),
+    "n": (5000, 300000),
+    "nodes": (2, 5),
+    "width": (11, 102),
     "folds": (2, 10),
     "jobs": (1, 4),
     "levels": (2, 3),
-    "slots": (1, 3),
+    "slots": (1, 6),
     "features": (2, 8),
     "causes": (1, 2),
 }
