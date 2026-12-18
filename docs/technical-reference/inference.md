@@ -797,7 +797,6 @@ reads experimental. The in-sample rows `T11.in_sample` and `T12`
 ([the in-sample study](method-evidence/clustered-in-sample-tmle.md)) drew sizes uniform on 2
 to 18, with largest clusters up to 3.33 and 2.61 times the mean. A fit past its row's
 imbalance reads experimental, and the reason names the cluster sizes and both imbalances.
-**Rerun pending** for clustered in-sample TMLE.
 
 A clustered row also covers only fits with at least as many clusters as its licensing cells drew.
 At a fixed imbalance the largest cluster's share of the information grows as the cluster count
