@@ -500,6 +500,34 @@ regimen all run. A fit that no `G42` row covers reads `experimental`, and the
 
 `tests/unit/test_structural_nested_mean.py` (W7) pins the code of each refusal.
 
+## Memory
+
+`StructuralNestedMean(max_memory_bytes=)` sets the budget of one fit; `None` reads the memory
+available when the fit starts. After every refusal above and before any learner, the fit
+predicts its peak and raises `LongitudinalMemoryError` when the prediction exceeds the budget.
+`planned_fits` reports the same figure.
+
+The fit runs two phases one after the other, and its peak is the larger:
+
+- **a draw**: the out-of-fold nuisances of every node and their residuals (one vector per node
+  and per column of the treatment means over the pairs $t \le j$), the widest history design a
+  learner is handed, the per-fold state of a cross-fit, and the record each earlier draw keeps;
+- **the band**: the multiplier draws of the simultaneous band beside the record of every draw.
+
+The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
+before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
+regimens) times a constant fitted to 46 measured fits with `GLM` learners, from 5,000 to 300,000
+units (`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is
+1.35 times the larger phase and exceeds the measured peaks by at most 1.75 times. Outside the
+measured range (more than 8 nodes, 102 history columns, 12 blip coefficients, 3 repeats or
+8 regimens, or more than 300,000 units) the refusal says the prediction is an extrapolation.
+
+`n_jobs` starts no worker processes here: every nuisance is fitted in the fit's own process, so
+the prediction has no worker term. A learner's own working memory beyond the design it is handed
+and its predictions is not counted, nor are the fold learners that `keep_learners=True` keeps.
+With ten history columns the band sets the peak below about 100,000 units, and the draw above;
+`simultaneous=False` removes the band.
+
 ## Assessment and refutation
 
 The result declares the `structural` assessment family. `result.diagnostics` returns one row per

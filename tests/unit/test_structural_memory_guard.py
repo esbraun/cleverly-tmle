@@ -3,8 +3,8 @@
 The fit predicts its peak before any learner from the counts it fixes
 (:mod:`cleverly.longitudinal._structural_memory`). The checks:
 
-- the fit refuses below its prediction before any learner, admits above it, and
-  ``planned_fits`` reports the figure the fit checks;
+- the fit refuses below its prediction before any learner, admits above it, and the
+  planned-fit preview reports the figure the fit checks;
 - ``max_memory_bytes`` is validated, kept on the result's estimator and read by a refit;
 - the counts read the node layout: blips, the pairs ``t <= j`` and the codings;
 - the shipped constants are the linear program's fit of the committed records
@@ -84,7 +84,7 @@ def test_the_fit_refuses_below_its_prediction_before_any_learner(
 
 
 def test_the_fit_admits_above_its_prediction_and_the_preview_reports_the_checked_figure() -> None:
-    plan = _estimator().planned_fits(_frame(), **COLUMNS)
+    plan = _estimator()._planned_fits(_frame(), **COLUMNS)
     figure = _figure(_note(plan))
     with pytest.raises(LongitudinalMemoryError) as caught:
         _estimator(max_memory_bytes=figure - 1).fit(_frame(), **COLUMNS)
@@ -94,7 +94,7 @@ def test_the_fit_admits_above_its_prediction_and_the_preview_reports_the_checked
 
 
 def test_a_refit_reads_the_kept_budget() -> None:
-    plan = _estimator().planned_fits(_frame(), **COLUMNS)
+    plan = _estimator()._planned_fits(_frame(), **COLUMNS)
     figure = _figure(_note(plan))
     result = _estimator(max_memory_bytes=figure).fit(_frame(), **COLUMNS)
     result.estimator.max_memory_bytes = 1
@@ -112,7 +112,16 @@ def test_the_counts_read_the_node_layout() -> None:
     from cleverly.longitudinal._blip_features import _parse_blip_features
     from cleverly.longitudinal.estimator import _SequentialEstimator
 
-    prepared = _SequentialEstimator._prepare(_frame(), **COLUMNS)
+    prepared = _SequentialEstimator._prepare(
+        _frame(),
+        **COLUMNS,
+        censoring=None,
+        id=None,
+        weights=None,
+        weights_type="probability",
+        weights_estimated=False,
+        family="auto",
+    )
     nodes = _parse_blip_features(prepared, {2: ["W1"]})
     counts = guard.structural_counts(
         prepared, nodes, folds=5, repeats=2, regimens=2, simultaneous=True, n_multiplier=1000
