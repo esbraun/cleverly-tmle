@@ -10,9 +10,11 @@ above the fit's entry: a draw's (``fit_draw``, with the draws before it kept) an
 minimizes the largest ratio of a prediction to its reading over the readings of at least
 :data:`SETTING` bytes; at that ratio, a second program minimizes the sum of ratios. ``MARGIN``
 is then the least multiple of 0.05, at least :data:`FLOOR`, that lifts every resident-set
-reading (``--resident`` records' ``whole``) to the margined prediction, and ``FACTOR`` the
-largest margined prediction over a traced or resident whole peak of at least :data:`SETTING`
-bytes, rounded up to a quarter.
+reading (``--resident`` and ``--tree`` records' ``whole``) to the margined prediction;
+``WORKER_SHARE`` the least multiple of 0.05 of the larger phase that, beside the shared baseline
+(``WORKER_BYTES`` a started worker, ``HELPER_BYTES``), covers each ``--tree`` record's workers
+(``children``); and ``FACTOR`` the largest margined prediction, workers included on a ``--tree``
+record, over a whole peak of at least :data:`SETTING` bytes, rounded up to a quarter.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from typing import Any
 import numpy as np
 from scipy.optimize import linprog
 
+from cleverly.estimators._memory import HELPER_BYTES, WORKER_BYTES
 from cleverly.longitudinal import _structural_memory as guard
 
 #: The longitudinal guards' margin, the floor of this family's.
@@ -123,17 +126,62 @@ def least_margin(
         + [
             math.ceil(r["whole"] / unmargined(r, draw, band) * 20) / 20
             for r in rows
-            if r["mode"] == "resident"
+            if r["mode"] in ("resident", "tree")
         ]
     )
 
 
+def started(record: dict[str, Any]) -> int:
+    """The fold workers the record's fit started."""
+    return guard.started_workers(counts(record))
+
+
+def least_share(
+    rows: list[dict[str, Any]], draw: dict[str, float], band: dict[str, float]
+) -> float:
+    """The least multiple of 0.05 of the larger phase that, beside the shared baseline, covers
+    each ``--tree`` record's workers."""
+    share = 0.0
+    for record in rows:
+        if record["mode"] == "tree" and started(record) > 1:
+            above = record["children"] - started(record) * WORKER_BYTES - HELPER_BYTES
+            share = max(share, above / (started(record) * unmargined(record, draw, band)))
+    return math.ceil(share * 20) / 20
+
+
+def measured(record: dict[str, Any]) -> float:
+    """The record's whole peak: this process, and its workers on a ``--tree`` record."""
+    return float(record["whole"] + (record.get("children") or 0))
+
+
+def predicted(
+    record: dict[str, Any],
+    draw: dict[str, float],
+    band: dict[str, float],
+    margin: float,
+    share: float,
+) -> float:
+    """The margined prediction of what the record measured: the workers on a ``--tree``
+    record only, as a traced or resident record measures this process alone."""
+    phase = unmargined(record, draw, band)
+    workers = 0.0
+    if record["mode"] == "tree" and started(record) > 1:
+        workers = started(record) * (share * phase + WORKER_BYTES) + HELPER_BYTES
+    return margin * phase + workers
+
+
 def worst(
-    rows: list[dict[str, Any]], draw: dict[str, float], band: dict[str, float], margin: float
+    rows: list[dict[str, Any]],
+    draw: dict[str, float],
+    band: dict[str, float],
+    margin: float,
+    share: float,
 ) -> float:
     """The largest margined prediction over a whole peak of at least :data:`SETTING` bytes."""
     return max(
-        margin * unmargined(r, draw, band) / r["whole"] for r in rows if r["whole"] >= SETTING
+        predicted(r, draw, band, margin, share) / measured(r)
+        for r in rows
+        if measured(r) >= SETTING
     )
 
 
@@ -143,7 +191,8 @@ def measured_range(rows: list[dict[str, Any]]) -> dict[str, tuple[int, int]]:
     for record in rows:
         c = counts(record)
         for name in values:
-            values[name].append(int(getattr(c, name)))
+            value = guard.started_workers(c) if name == "jobs" else getattr(c, name)
+            values[name].append(int(value))
     return {name: (min(v), max(v)) for name, v in values.items()}
 
 
@@ -159,13 +208,15 @@ def main() -> None:
         print(phase, constants[phase])
     draw, band = constants["draw"], constants["band"]
     margin = least_margin(rows, draw, band)
+    share = least_share(rows, draw, band)
     for record in rows:
-        predicted = margin * unmargined(record, draw, band)
+        value = predicted(record, draw, band, margin, share)
         print(
-            f"{record['cell']:18s} {record['mode']:8s} whole {record['whole'] / 2**20:8.1f} MiB"
-            f"  predicted {predicted / 2**20:8.1f}  ratio {predicted / record['whole']:5.2f}"
+            f"{record['cell']:18s} {record['mode']:8s} whole {measured(record) / 2**20:8.1f} MiB"
+            f"  predicted {value / 2**20:8.1f}  ratio {value / measured(record):5.2f}"
         )
-    print(f"MARGIN = {margin}\nFACTOR = {math.ceil(worst(rows, draw, band, margin) * 4) / 4}")
+    factor = math.ceil(worst(rows, draw, band, margin, share) * 4) / 4
+    print(f"MARGIN = {margin}\nWORKER_SHARE = {share}\nFACTOR = {factor}")
     print("RANGE =", measured_range(rows))
 
 

@@ -108,6 +108,21 @@ for _name, _cell in [
 ]:
     CELLS[_name] = replace(_cell, name=_name)
 
+#: The worker cells (``--tree``): ``n_jobs`` 2 and 4 fold workers beside the centre, and four
+#: beside the widest history, run after X165 made the nuisance regressions honour ``n_jobs``.
+TREE: dict[str, Cell] = {}
+for _name, _changes, _n in (
+    ("J2", {"jobs": 2}, 20_000),
+    ("J4", {"jobs": 4}, 20_000),
+    ("J2", {"jobs": 2}, 100_000),
+    ("J4", {"jobs": 4}, 100_000),
+    ("J4w100", {"jobs": 4, "width": 100}, 100_000),
+    ("J4k5", {"jobs": 4, "folds": 5}, 100_000),
+    ("J4", {"jobs": 4}, 300_000),
+):
+    TREE[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, traced=False, **_changes)
+CELLS.update(TREE)
+
 #: The pilot: the centre at 20k.
 PILOT = ("centre-n20000",)
 

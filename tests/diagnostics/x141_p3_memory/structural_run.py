@@ -1,6 +1,6 @@
 """Run one ``StructuralNestedMean`` calibration cell and write its record (X141 part 3).
 
-``python -m tests.diagnostics.x141_p3_memory.structural_run CELL [--out DIR] [--resident]``
+``python -m tests.diagnostics.x141_p3_memory.structural_run CELL [--out DIR] [--resident | --tree]``
 fits the cell of :data:`.structural_cases.CELLS` and writes ``DIR/CELL.json``. Run each cell in
 a fresh process with one BLAS thread.
 
@@ -10,11 +10,14 @@ residuals (``_build_stage``), the solve (``_solve``), the estimates (``_estimate
 draw (``_fit_draw``) and the band (``_bands``). ``whole`` is the fit's peak above its entry.
 ``--resident`` records the same phases from the kernel's high-water mark instead
 (``/proc/self/clear_refs`` reset at each phase's entry, ``VmHWM`` at its exit).
+``--tree`` adds, to a resident run, the largest summed resident set of the fit's worker
+processes (``children``), sampled each 50 ms.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import json
 import os
@@ -108,16 +111,47 @@ def _capture(counts: list[Any]) -> None:
     _structural_memory.check_structural = check
 
 
+class _Tree:
+    """The largest summed resident set of this process's children, sampled each 50 ms."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.peak = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        import psutil
+
+        me = psutil.Process()
+        while not self._stop.wait(0.05):
+            total = 0
+            for child in me.children(recursive=True):
+                with contextlib.suppress(psutil.Error):
+                    total += child.memory_info().rss
+            self.peak = max(self.peak, total)
+
+    def __enter__(self) -> _Tree:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        self._stop.set()
+        self._thread.join()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("cell")
     parser.add_argument("--out", default="records/structural")
     parser.add_argument("--resident", action="store_true")
+    parser.add_argument("--tree", action="store_true")
     args = parser.parse_args()
     cell = CELLS[args.cell]
     data, keywords = frame(cell)
     model = estimator(cell)
-    meter = _Meter(traced=not args.resident)
+    meter = _Meter(traced=not (args.resident or args.tree))
     phases: list[dict[str, Any]] = []
     counts: list[Any] = []
     _capture(counts)
@@ -128,12 +162,15 @@ def main() -> None:
     stack = [[entry]]
     _install(meter, phases, stack)
     start = time.perf_counter()
+    tree = _Tree() if args.tree else None
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = model.fit(data, **keywords)
+        with tree if tree is not None else contextlib.nullcontext():
+            result = model.fit(data, **keywords)
     record = {
         "cell": cell.name,
-        "mode": "resident" if args.resident else "traced",
+        "mode": "tree" if args.tree else "resident" if args.resident else "traced",
+        "children": None if tree is None else tree.peak,
         "settings": {k: v for k, v in vars(cell).items() if k != "name"},
         "counts": dataclasses.asdict(counts[0]),
         "entry": entry,

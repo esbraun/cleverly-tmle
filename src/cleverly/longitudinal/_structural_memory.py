@@ -10,9 +10,11 @@ A structural fit runs two phases one after the other, and its peak is the larger
 
 Each phase is a sum of terms, each an array count the fit fixes before any learner, times a
 measured constant (:data:`DRAW`, :data:`BAND`). The prepared panel and a fixed allowance are
-resident in both. The prediction is :data:`STRUCTURAL_MARGIN` times the larger phase. The fit
-runs every nuisance in this process (``n_jobs`` starts no worker process), so there is no worker
-term.
+resident in both. The prediction is :data:`STRUCTURAL_MARGIN` times the larger phase, plus the
+fold workers at ``n_jobs > 1``: each nuisance regression fits its folds in up to ``n_jobs``
+worker processes (one per fold at most), each holding its fold's training rows and learner, so a
+started worker counts :data:`WORKER_SHARE` of the larger phase beside the shared idle baseline
+(:data:`~cleverly.estimators._memory.WORKER_BYTES`, ``HELPER_BYTES``).
 
 The constants were fitted by ``tests/diagnostics/x141_p3_memory/structural_fit.py`` from the
 records in ``tests/diagnostics/x141_p3_memory/structural.jsonl``, fitted with GLM learners.
@@ -28,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..estimators import _memory as _shared
+from ..estimators._memory import HELPER_BYTES, WORKER_BYTES
 from ..exceptions import RefusalReason
 from ._memory_guard import LongitudinalMemoryError, _counted, _size, panel_bytes
 
@@ -37,6 +40,7 @@ __all__ = [
     "STRUCTURAL_FACTOR",
     "STRUCTURAL_MARGIN",
     "STRUCTURAL_RANGE",
+    "WORKER_SHARE",
     "StructuralCounts",
     "StructuralPrediction",
     "check_structural",
@@ -82,7 +86,7 @@ class StructuralCounts:
     n_multiplier : int
         The band's multiplier draws.
     jobs : int
-        ``n_jobs``, recorded for the range only.
+        ``n_jobs``.
     """
 
     n: int
@@ -227,8 +231,9 @@ BAND: dict[str, float] = {
     "kept": 1.44,
 }
 
-#: The bounds the constants were measured over (54 records: 42 traced, 12 resident-set, from
-#: 5,000 to 300,000 units); a fit outside them is an extrapolation, which the refusal states.
+#: The bounds the constants were measured over (61 records: 42 traced, 12 resident-set, 7 with
+#: fold workers, from 5,000 to 300,000 units); a fit outside them is an extrapolation, which
+#: the refusal states.
 STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
     "n": (5000, 300000),
     "n_times": (3, 8),
@@ -238,7 +243,13 @@ STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
     "repeats": (1, 3),
     "regimens": (0, 64),
     "levels": (2, 3),
+    "jobs": (1, 4),
 }
+
+#: Each started fold worker's share of the larger phase, beside the shared baseline
+#: (:data:`~cleverly.estimators._memory.WORKER_BYTES`, ``HELPER_BYTES``): the least multiple of
+#: 0.05 that covers every ``--tree`` record's workers.
+WORKER_SHARE = 0.75
 
 #: The margin over the larger phase: the least multiple of 0.05, at least the longitudinal
 #: guards' 1.35, that lifts every resident-set peak of the records to its prediction. The
@@ -262,13 +273,16 @@ class StructuralPrediction:
         The draw phase's bytes, before :data:`STRUCTURAL_MARGIN`.
     band : float
         The band phase's bytes, before the margin.
+    workers : float
+        The fold workers' bytes at ``n_jobs > 1``; 0 otherwise.
     predicted : int
-        The margin times the larger phase, in whole bytes.
+        The margin times the larger phase, plus ``workers``, in whole bytes.
     """
 
     counts: StructuralCounts
     draw: float
     band: float
+    workers: float
     predicted: int
 
     def largest(self) -> str:
@@ -280,6 +294,22 @@ class StructuralPrediction:
 
 def _phase(terms: Mapping[str, float], constants: Mapping[str, float]) -> float:
     return sum(constants[name] * value for name, value in terms.items())
+
+
+def started_workers(counts: StructuralCounts) -> int:
+    """The fold workers ``n_jobs`` starts for one nuisance regression: at most one per fold.
+
+    Parameters
+    ----------
+    counts : StructuralCounts
+        The fit's counts.
+
+    Returns
+    -------
+    int
+        The workers; 1 when the regressions run in this process.
+    """
+    return max(1, min(counts.jobs, counts.folds))
 
 
 def structural_prediction(counts: StructuralCounts) -> StructuralPrediction:
@@ -297,8 +327,15 @@ def structural_prediction(counts: StructuralCounts) -> StructuralPrediction:
     """
     draw = _phase(draw_terms(counts), DRAW)
     band = _phase(band_terms(counts), BAND)
-    predicted = math.ceil(STRUCTURAL_MARGIN * max(draw, band))
-    return StructuralPrediction(counts=counts, draw=draw, band=band, predicted=int(predicted))
+    largest = max(draw, band)
+    workers = 0.0
+    started = started_workers(counts)
+    if started > 1:
+        workers = started * (WORKER_SHARE * largest + WORKER_BYTES) + HELPER_BYTES
+    predicted = math.ceil(STRUCTURAL_MARGIN * largest + workers)
+    return StructuralPrediction(
+        counts=counts, draw=draw, band=band, workers=workers, predicted=int(predicted)
+    )
 
 
 _RANGE_NAMES = {
@@ -310,6 +347,7 @@ _RANGE_NAMES = {
     "repeats": "repeats",
     "regimens": "regimens",
     "levels": "treatment levels",
+    "jobs": "workers",
 }
 
 
@@ -328,7 +366,7 @@ def outside_range(counts: StructuralCounts) -> str | None:
     """
     reasons = []
     for name, (low, high) in STRUCTURAL_RANGE.items():
-        value = getattr(counts, name)
+        value = started_workers(counts) if name == "jobs" else getattr(counts, name)
         if not low <= value <= high:
             reasons.append(f"{value:,} {_RANGE_NAMES[name]}, measured {low:,} to {high:,}")
     return "; ".join(reasons) or None
@@ -346,6 +384,8 @@ def _described(counts: StructuralCounts) -> str:
         parts.append(_counted(counts.repeats, "repeat"))
     if counts.regimens:
         parts.append(_counted(counts.regimens, "regimen"))
+    if counts.jobs > 1:
+        parts.append(f"n_jobs {counts.jobs}")
     return ", ".join(parts)
 
 
@@ -402,6 +442,8 @@ def structural_refusal(
         remedies.append("fewer history columns or blip features")
     if counts.repeats > 1:
         remedies.append("fewer repeats=")
+    if prediction.workers:
+        remedies.append("n_jobs=1")
     error = LongitudinalMemoryError(
         condition,
         reason=RefusalReason.INVALID_DECLARATION,

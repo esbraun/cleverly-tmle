@@ -9,8 +9,11 @@ The fit predicts its peak before any learner from the counts it fixes
 - the counts read the node layout: blips, the pairs ``t <= j`` and the codings;
 - the shipped constants are the linear program's fit of the committed records
   (``tests/diagnostics/x141_p3_memory/structural.jsonl``), every traced phase lies under its
-  unmargined prediction, every resident-set peak under the margined one, and no prediction
+  unmargined prediction, every resident-set peak under the margined one, every worker
+  record's process tree under the margined prediction with its workers, and no prediction
   exceeds a peak by more than the stated factor;
+- at ``n_jobs > 1`` the prediction adds one worker per started fold job, and the refusal offers
+  ``n_jobs=1``;
 - dropping a term breaks the bound (a witness that each fitted term carries a reading).
 """
 
@@ -156,17 +159,36 @@ def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
         fitted = structural_fit.fit_phase(structural_fit.readings(rows, phase), list(shipped))
         assert np.allclose(fitted, list(shipped.values()), rtol=1e-9, atol=1e-9), phase
     assert structural_fit.least_margin(rows, guard.DRAW, guard.BAND) == guard.STRUCTURAL_MARGIN
+    assert structural_fit.least_share(rows, guard.DRAW, guard.BAND) == guard.WORKER_SHARE
     assert structural_fit.measured_range(rows) == guard.STRUCTURAL_RANGE
 
 
-def test_the_nuisance_regressions_start_no_workers() -> None:
-    """The guard counts no worker process: each nuisance regression's folds run in this
-    process. A change that hands them ``n_jobs`` must add the workers to the guard
-    (a worker term and records with workers) and change this test."""
+def test_the_nuisance_regressions_hand_their_folds_n_jobs() -> None:
+    """The worker term counts fold workers because each nuisance regression's cross-fit is
+    handed ``n_jobs``; a change that runs them in this process again must drop the term."""
     source = Path(structural.__file__).read_text()
     regress = source[source.index("def _regress(") :]
     regress = regress[: regress.index("\ndef ")]
-    assert "n_jobs=1," in regress
+    assert "n_jobs=n_jobs," in regress
+
+
+def test_the_workers_add_one_share_each_and_the_refusal_offers_one_job() -> None:
+    from cleverly.estimators._memory import HELPER_BYTES, WORKER_BYTES
+
+    base = structural_fit.counts(structural_fit.records(RECORDS)[0])
+    alone = guard.structural_prediction(dataclasses.replace(base, jobs=1))
+    assert alone.workers == 0.0
+    four = guard.structural_prediction(dataclasses.replace(base, jobs=4, folds=10))
+    largest = max(four.draw, four.band)
+    assert four.workers == 4 * (guard.WORKER_SHARE * largest + WORKER_BYTES) + HELPER_BYTES
+    assert four.predicted == math.ceil(guard.STRUCTURAL_MARGIN * largest + four.workers)
+    # At most one worker per fold; one fold runs in this process.
+    capped = guard.structural_prediction(dataclasses.replace(base, jobs=8, folds=3))
+    assert guard.started_workers(capped.counts) == 3
+    assert guard.started_workers(dataclasses.replace(base, jobs=4, folds=1)) == 1
+    error = guard.structural_refusal(four, 1, explicit=True)
+    assert "n_jobs=1" in str(error)
+    assert "n_jobs=1" not in str(guard.structural_refusal(alone, 1, explicit=True))
 
 
 def test_every_reading_is_covered_and_the_factor_holds() -> None:
@@ -175,12 +197,14 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
         for name, terms, peak in structural_fit.readings(rows, phase):
             predicted = sum(constants[k] * v for k, v in terms.items())
             assert predicted >= peak, name
+    share = guard.WORKER_SHARE
     for record in rows:
-        predicted = guard.STRUCTURAL_MARGIN * structural_fit.unmargined(
-            record, guard.DRAW, guard.BAND
+        predicted = structural_fit.predicted(
+            record, guard.DRAW, guard.BAND, guard.STRUCTURAL_MARGIN, share
         )
-        assert predicted >= record["whole"], record["cell"]
-    worst = structural_fit.worst(rows, guard.DRAW, guard.BAND, guard.STRUCTURAL_MARGIN)
+        assert predicted >= structural_fit.measured(record), record["cell"]
+    assert sum(record["mode"] == "tree" for record in rows) >= 5
+    worst = structural_fit.worst(rows, guard.DRAW, guard.BAND, guard.STRUCTURAL_MARGIN, share)
     assert math.ceil(worst * 4) / 4 == guard.STRUCTURAL_FACTOR
 
 

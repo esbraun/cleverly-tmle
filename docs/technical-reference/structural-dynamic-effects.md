@@ -536,15 +536,18 @@ The fit runs two phases one after the other, and its peak is the larger:
 
 The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
 before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
-regimens) times a constant fitted to 54 measured fits with `GLM` learners
+regimens) times a constant fitted to 61 measured fits with `GLM` learners
 (`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.35
-times the larger phase and exceeds the measured peaks by at most 1.75 times. The measured fits
-span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102 history columns, 3 to 90 blip coefficients,
-1 to 10 folds, 1 to 3 repeats, up to 64 regimens and 2 or 3 treatment levels; outside that range
-the refusal says the prediction is an extrapolation.
+times the larger phase, plus the fold workers at `n_jobs > 1`, and exceeds the measured peaks by
+at most 1.75 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
+history columns, 3 to 90 blip coefficients, 1 to 10 folds, 1 to 3 repeats, up to 64 regimens,
+2 or 3 treatment levels and up to 4 workers; outside that range the refusal says the prediction
+is an extrapolation.
 
-`n_jobs` starts no worker processes here: every nuisance is fitted in the fit's own process, so
-the prediction has no worker term. A learner's own working memory beyond the design it is handed
+With `n_jobs > 1` each nuisance regression fits its folds in up to `n_jobs` worker processes,
+at most one per fold. Each started worker counts a started process's idle resident set (240 MiB)
+and 0.75 times the larger phase, beside loky's two helper processes (64 MiB), as measured on
+seven fits with 2 and 4 workers from 20,000 to 300,000 units. A learner's own working memory beyond the design it is handed
 and its predictions is not counted, nor are the fold learners that `keep_learners=True` keeps.
 With ten history columns the band sets the peak below about 100,000 units, and the draw above;
 `simultaneous=False` removes the band.
