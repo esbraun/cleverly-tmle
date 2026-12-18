@@ -94,16 +94,15 @@ from cleverly.riesz.min_distance import (
     APPENDIX_OFFSET,
     GRID,
     bounded,
-    column_scales,
     coordinate_descent,
     fit_direct,
     inflation,
     low_size,
-    moments,
     penalty_level,
 )
 from cleverly.sensitivity.balance import covariate_balance
 from cleverly.sensitivity.positivity import positivity_report, truncation_refusal
+from tests.unit._riesz_dense import column_scales, moments
 
 INF = float("inf")
 C2 = 0.1

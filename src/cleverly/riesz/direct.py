@@ -438,14 +438,17 @@ class _StageSource:
 
     @property
     def n(self) -> int:
+        """The training rows."""
         return int(self.rows.shape[0])
 
     @property
     def p(self) -> int:
+        """The dictionary's columns."""
         return int(self.dictionary.n_columns)
 
     @property
     def members(self) -> int:
+        """The members fitted together: one per level."""
         return len(self.levels)
 
     @property
@@ -454,6 +457,7 @@ class _StageSource:
         return bool(self.history.policy)
 
     def columns(self, local: IntArray) -> list[tuple[FloatArray, FloatArray]]:
+        """Each member's dictionary at the observed and the intervention state."""
         rows = self.rows[local]
         evaluated: dict[int, FloatArray] = {}
         return [
@@ -499,7 +503,7 @@ def stage_source(
 
     Returns
     -------
-    object
+    _StageSource
         ``n``, ``p``, ``members``, ``columns(rows)`` and ``low_columns(rows)`` over those rows.
     """
     return _StageSource(

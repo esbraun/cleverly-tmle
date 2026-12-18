@@ -25,17 +25,94 @@ from cleverly.riesz.min_distance import (
     Boundedness,
     DirectFit,
     Solve,
-    column_scales,
     coordinate_descent,
     inflation,
     inner_assignment,
-    moments,
     penalty_level,
-    riesz_loss,
     unbounded_error,
 )
 
-__all__ = ["direct_diagnostics_dense", "fit_direct_dense"]
+__all__ = [
+    "column_scales",
+    "direct_diagnostics_dense",
+    "fit_direct_dense",
+    "moments",
+    "riesz_loss",
+]
+
+
+def column_scales(columns: FloatArray, weights: FloatArray) -> FloatArray:
+    """``s_k``, each column's weighted root mean square; 1 for a column that is zero (D18).
+
+    Parameters
+    ----------
+    columns : ndarray of shape (n, p)
+        The dictionary at the observed state on the moment rows.
+    weights : ndarray of shape (n,)
+        The mean-one weights of those rows.
+
+    Returns
+    -------
+    ndarray of shape (p,)
+        The scales. A column is divided by its scale and never centered, so it stays zero off
+        its cell.
+    """
+    w = np.asarray(weights, dtype=float)
+    second = (w @ np.asarray(columns, dtype=float) ** 2) / float(np.sum(w))
+    scales = np.sqrt(second)
+    return np.where(scales > 0.0, scales, 1.0)
+
+
+def moments(
+    observed: FloatArray, intervened: FloatArray, weights: FloatArray
+) -> tuple[FloatArray, FloatArray]:
+    """``G`` and ``M`` of the scaled columns, weighted means over the moment rows.
+
+    Parameters
+    ----------
+    observed : ndarray of shape (n, p)
+        The scaled dictionary at the observed state.
+    intervened : ndarray of shape (n, p)
+        The scaled dictionary at the intervention state, ``m(W, bt)``.
+    weights : ndarray of shape (n,)
+        The mean-one weights.
+
+    Returns
+    -------
+    tuple of ndarray
+        ``G`` of shape ``(p, p)`` and ``M`` of shape ``(p,)``.
+    """
+    w = np.asarray(weights, dtype=float)
+    total = float(np.sum(w))
+    b = np.asarray(observed, dtype=float)
+    gram = (b * w[:, None]).T @ b / total
+    return gram, (w @ np.asarray(intervened, dtype=float)) / total
+
+
+def riesz_loss(
+    observed: FloatArray, intervened: FloatArray, weights: FloatArray, rho: FloatArray
+) -> float:
+    """The Riesz loss ``sum w [(bt' rho)^2 - 2 bt*' rho]`` of the rows given (A.1.2).
+
+    Parameters
+    ----------
+    observed : ndarray of shape (n, p)
+        The scaled dictionary at the observed state.
+    intervened : ndarray of shape (n, p)
+        The scaled dictionary at the intervention state.
+    weights : ndarray of shape (n,)
+        The weights.
+    rho : ndarray of shape (p,)
+        The coefficients.
+
+    Returns
+    -------
+    float
+        The summed loss.
+    """
+    alpha = np.asarray(observed, dtype=float) @ rho
+    star = np.asarray(intervened, dtype=float) @ rho
+    return float(np.sum(np.asarray(weights, dtype=float) * (alpha**2 - 2.0 * star)))
 
 
 def _loadings(

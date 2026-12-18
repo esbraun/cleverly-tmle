@@ -2,8 +2,8 @@
 
 Each fixture is the training rows of one outer fold as :func:`cleverly.riesz.direct.fit_point`
 hands them to the solver: the default dictionary at the observed state (cell included) and at
-the intervention state, mean-one weights that are not uniform, clusters larger than one, and
-under the appendix tuning the start columns. Every term the solver reads is nonzero somewhere:
+the intervention state, weights that are not uniform and do not average one on the fold,
+clusters larger than one, and under the appendix tuning the start columns. Every term the solver reads is nonzero somewhere:
 a missing outcome puts the observation indicator in the cell, the default dictionary repeats
 its cell column (so ``G`` is singular), and the appendix fixture holds a categorical column
 beside two continuous ones, so the start basis is no prefix of the main one.
@@ -11,7 +11,7 @@ beside two continuous ones, so the start basis is no prefix of the main one.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -19,7 +19,7 @@ import numpy as np
 from cleverly.riesz.dictionary import fit_dictionary
 from cleverly.riesz.min_distance import low_size
 
-__all__ = ["Fixture", "fixtures"]
+__all__ = ["Fixture", "edge_fixtures", "fixtures"]
 
 
 @dataclass(frozen=True)
@@ -57,8 +57,10 @@ def _law(n: int, seed: int, *, categorical: bool, policy: bool) -> dict[str, Any
         continuous.insert(0, False)
     a = (rng.uniform(size=n) < 1 / (1 + np.exp(-(0.6 * w1 - 0.4 * w2)))).astype(float)
     seen = (rng.uniform(size=n) < 0.9).astype(float)
-    weights = rng.gamma(2.0, 0.5, n)
-    weights /= weights.mean()
+    # Mean one over a larger sample, as ``fit_point`` normalizes over every row, so the
+    # training fold's ``W`` is not its row count.
+    weights = rng.gamma(2.0, 0.5, n + n // 4)
+    weights = weights[:n] / weights.mean()
     sizes = rng.integers(1, 4, n)
     units = np.repeat(np.arange(n), sizes)[:n]
     history = np.column_stack(columns)
@@ -140,4 +142,63 @@ def fixtures() -> dict[str, Fixture]:
             n, seed, low=settings["tuning"] == "appendix", **options
         )
         out[name] = Fixture(observed, intervened, weights, units, start, settings)
+    return out
+
+
+def edge_fixtures() -> dict[str, Fixture]:
+    """Inputs at the solver's edges, checked against the dense solver live (not in the records).
+
+    Returns
+    -------
+    dict of str to Fixture
+        A wide dictionary whose losses run to infinity under both tunings, an appendix run cut
+        short by ``max_iter`` (2 and 0), zero weights beside an all-zero column, negative
+        weights (the full-product Gram update), a categorical appendix with zero weights, and a
+        tiny fixed penalty on a policy.
+    """
+    base = fixtures()
+    out: dict[str, Fixture] = {}
+    rng = np.random.default_rng(5)
+    p, rows = 120, 60
+    observed = rng.standard_normal((4 * rows, p))
+    observed[rows:] = 0.0
+    intervened = rng.standard_normal((4 * rows, p))
+    ones, units = np.ones(4 * rows), np.arange(4 * rows)
+    for tuning in ("theorem", "appendix"):
+        low = (observed[:, :3].copy(), intervened[:, :3].copy()) if tuning == "appendix" else None
+        out[f"wide-{tuning}"] = Fixture(
+            observed, intervened, ones, units, low, {"penalty": "cv", "tuning": tuning, "seed": 1}
+        )
+    arm = base["arm-appendix"]
+    out["appendix-max-iter-2"] = replace(
+        arm, settings={"penalty": "cv", "tuning": "appendix", "max_iter": 2, "seed": 1}
+    )
+    out["appendix-max-iter-0"] = replace(
+        arm, settings={"penalty": 1.0, "tuning": "appendix", "max_iter": 0, "seed": 1}
+    )
+    arm = base["arm-theorem"]
+    weights = arm.weights.copy()
+    weights[::7] = 0.0
+    observed = arm.observed.copy()
+    observed[:, 5] = 0.0
+    out["zero-weights-zero-column"] = replace(
+        arm,
+        observed=observed,
+        weights=weights,
+        settings={"penalty": "cv", "tuning": "theorem", "seed": 1},
+    )
+    weights = arm.weights.copy()
+    weights[::11] *= -0.3
+    out["negative-weights"] = replace(
+        arm, weights=weights, settings={"penalty": "cv", "tuning": "theorem", "seed": 1}
+    )
+    categorical = base["categorical-appendix"]
+    weights = categorical.weights.copy()
+    weights[::5] = 0.0
+    out["categorical-appendix-zero-weights"] = replace(
+        categorical, weights=weights, settings={"penalty": "cv", "tuning": "appendix", "seed": 1}
+    )
+    out["policy-tiny-penalty"] = replace(
+        base["policy-theorem"], settings={"penalty": 0.05, "tuning": "theorem", "seed": 1}
+    )
     return out

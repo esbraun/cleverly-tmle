@@ -21,7 +21,7 @@ from .._warnings import warn as _warn
 from ..exceptions import PositivityWarning
 from ._moments import block_rows, row_blocks
 from .dictionary import DictionaryKind
-from .direct import DirectRepresenter
+from .direct import DirectRepresenter, _columns
 
 __all__ = [
     "TAIL_ESS_SHARE",
@@ -326,14 +326,17 @@ def _streamed_balance(
     """:func:`held_out_balance` of one fold's held-out rows, read a block at a time.
 
     Two passes: the weighted means of ``bt*_k - alpha bt_k``, then their spread about them.
+    Each pass evaluates a history once per block: an arm's two states read the same one.
     """
     fit = representer.member(level).fits[fold]
-    size = block_rows(representer.dictionaries[fold].n_columns)
+    dictionary, history = representer.dictionaries[fold], representer.history
+    size = block_rows(dictionary.n_columns)
 
     def terms() -> Iterator[tuple[IntArray, FloatArray]]:
         for block in row_blocks(test, size):
-            observed = representer.columns(fold, level, None, block) / fit.scales
-            star = representer.columns(fold, level, level, block) / fit.scales
+            evaluated: dict[int, FloatArray] = {}
+            observed = _columns(dictionary, history, level, None, block, evaluated) / fit.scales
+            star = _columns(dictionary, history, level, level, block, evaluated) / fit.scales
             observed *= alpha[block][:, None]
             star -= observed
             yield block, star

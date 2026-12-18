@@ -68,10 +68,11 @@ from cleverly.riesz import longitudinal as riesz_longitudinal
 from cleverly.riesz.adapters import BUILT
 from cleverly.riesz.dictionary import fit_dictionary
 from cleverly.riesz.longitudinal import RieszLTMLE, RieszRegimenFit
-from cleverly.riesz.min_distance import DirectFit, moments
+from cleverly.riesz.min_distance import DirectFit
 from cleverly.riesz.representers import Component, ComposedRepresenter
 from cleverly.riesz.result import stack_curve
 from tests.unit import test_riesz_nested as nested
+from tests.unit._riesz_dense import moments
 
 #: The named absolute floor of plan section 4.
 RIESZ_FLOOR = 1e-10

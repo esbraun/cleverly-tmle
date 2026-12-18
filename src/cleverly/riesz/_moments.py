@@ -9,9 +9,9 @@ the rows, ordered by inner fold and read a block at a time, gives every training
 loss, the appendix tuning's loadings) is streamed row-wise by the solver over the same blocks.
 
 The block size is a number of rows fixed by ``p`` alone, never by the memory available, so a fit
-gives the same numbers on every machine. The dictionary maps are row-wise (Tensor's ``einsum``,
-the empirical-CDF ``searchsorted``, level codes), so a block's columns equal those rows of a
-whole evaluation bit for bit.
+gives the same numbers on any machine with the same BLAS. The dictionary maps are row-wise
+(Tensor's ``einsum``, the empirical-CDF ``searchsorted``, level codes), so a block's columns
+equal those rows of a whole evaluation bit for bit.
 """
 
 from __future__ import annotations
@@ -154,9 +154,9 @@ class Blocks:
     """The training rows of one fit, ordered by inner fold and cut into blocks.
 
     Each block lies in one inner fold. Rows keep their order within a fold. When the
-    appendix tuning will read the rows again and every block fits in :data:`CACHE_BYTES`, the
-    evaluated blocks are kept between passes; they are the same arrays, so the cache changes
-    no value.
+    appendix tuning will read the rows again and all the blocks together fit in
+    :data:`CACHE_BYTES`, the evaluated blocks are kept between passes; they are the same
+    arrays, so the cache changes no value.
 
     Parameters
     ----------
@@ -355,8 +355,10 @@ class FoldMoments:
                 grams[k].append(packed[0 if shared else k])
                 if low:
                     held_gram, held_sum = low_work[k], low_sum[k]
-                    low_gram[k].append(np.zeros((0, 0)) if held_gram is None else held_gram)
-                    low_moment[k].append(np.zeros(0) if held_sum is None else held_sum)
+                    # ``inner_assignment`` deals every inner fold at least one unit.
+                    assert held_gram is not None and held_sum is not None
+                    low_gram[k].append(held_gram)
+                    low_moment[k].append(held_sum)
                     low_work[k], low_sum[k] = None, None
 
         for index, (fold, rows) in enumerate(blocks.parts):
@@ -382,7 +384,7 @@ class FoldMoments:
                 part, part_w = (b, wb) if held.size == b.shape[0] else (b[held], wb[held])
                 if positive:
                     a = (part * np.sqrt(part_w)[:, None]).T
-                    dsyrk(1.0, a, beta=1.0, c=works[k], overwrite_c=1)
+                    works[k] = dsyrk(1.0, a, beta=1.0, c=works[k], overwrite_c=1)
                 else:
                     works[k] += np.triu((part * part_w[:, None]).T @ part)
         while current < folds:
