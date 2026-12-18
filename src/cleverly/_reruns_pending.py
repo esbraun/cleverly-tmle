@@ -31,7 +31,6 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
         "ctmle-oat-per-arm-parametric-crossfit": "the arm leverage correction",
         "ctmle-oat-per-arm-parametric-extensions": "the arm leverage correction",
         "few-cluster-adaptive-learners": "the cluster and arm leverage adjustments",
-        "inverse-weight-calibration": "the arm leverage correction",
         "learner-assessment-point": "the arm leverage correction",
         "two-phase-tmle": "the arm leverage correction",
     }

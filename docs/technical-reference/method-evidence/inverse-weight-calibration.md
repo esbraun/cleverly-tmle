@@ -1,9 +1,5 @@
 # Inverse-weight calibration
 
-**Rerun pending.** These checks use fits from before the arm leverage correction.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates two readings of a point `TMLE` fit. The first is the inverse-weight
 calibration test of `result.diagnostics.nuisance_models()` and
 `cleverly.validation.inverse_weight_calibration()`. It asks whether the weights the clever
@@ -55,7 +51,7 @@ value.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| law L0: two standard normal covariates, logit pi0 = -1 + 0.8 W1 + 0.8 W2, Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25)), n = 2,000 | `ate` | the average treatment effect, by Gauss-Hermite quadrature | `cleverly` ten-fold cross-fitted `TMLE` whose treatment learner returns L0's propensity and whose outcome learner returns the known regression, the primary phase of the inverse-weight calibration study: a sanity row on the law | -0.0023 to 0.0027 | 0.9310 | 0.9698 | pass |
+| law L0: two standard normal covariates, logit pi0 = -1 + 0.8 W1 + 0.8 W2, Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25)), n = 2,000 | `ate` | the average treatment effect, by Gauss-Hermite quadrature | `cleverly` ten-fold cross-fitted `TMLE` whose treatment learner returns L0's propensity and whose outcome learner returns the known regression, the primary phase of the inverse-weight calibration study: a sanity row on the law | -0.0023 to 0.0027 | 0.9430 | 0.9977 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -105,13 +101,14 @@ fails as declared. Cells named C are readings with no verdict; the docs quote th
 
 ## Result
 
-Every gated cell passed, and every control failed as declared. The committed run is a rerun on code that cuts
-each member's groups within its cross-fitting folds; every cross-fitted group's rates moved, the
-oracle groups' too, because their oracle learner's score is read as fitted, and none moved across
-a gate.
+Every gated cell passed, and every control failed as declared. The committed record is the X151
+regeneration, run at `08a5e5ac` on the arm leverage correction. The correction changes a point
+fit's standard error, not its fitted score. Every property row reads the score, and each
+reproduced the record before it value for value. Only the primary row moved: its
+coverage rose from 0.931 to 0.943 and its SE ratio from 0.970 to 0.998, and its bias is unchanged.
 
-On oracle scores, `propensity[1]` rejected at 0.05 in 0.0518 of L0 fits, 0.0462 of clustered LC
-fits and 0.0497 of weighted LW fits. The shipped four-member rule gave a finding on 0.0178 of L0
+On oracle scores, `propensity[1]` rejected at 0.05 in 0.0518 of L0 fits, 0.0461 of clustered LC
+fits and 0.0497 of weighted LW fits. The shipped four-member rule gave a finding on 0.0177 of L0
 oracle fits. The large-call fallback rejected at the member level 0.0125 in 0.0138 of 40,000 draws
 at $n = 10^5$, inside its ceiling, so calls above the work cap keep findings. Dropping the cross term
 of the clustered variance raised the rejection rate to 0.1920.
@@ -214,7 +211,13 @@ from the committed results and checked at the precision printed.
 ## Reproduction
 
 `tests/canonical/inverse_weight_calibration/regenerate.py` runs the declared study in four shards
-and merges them. The
+and merges them. One machine fitted 67,082 of the committed run's keys in an unsharded attempt at
+the same commit. They are every primary replicate, every key of the eight groups at $n = 2000$,
+and 1,582 keys of `large` and `L1_large`. Four shard machines, seeded with that machine's
+checkpoints, fitted the other 43,418 keys of those two groups, and the merge fitted nothing. The
+manifest's shard times cover only those 43,418 keys.
+
+The
 [manifest](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/inverse_weight_calibration/manifest.json)
 records the seeds, margins, laws, source hashes and result hashes. The
 [gate table](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/inverse_weight_calibration/gates.csv)
