@@ -1167,11 +1167,17 @@ ATMLE_MECHANISM_DIVISIONS = {
     ("_augmented", "nuisances.g_delta"),
 }
 ATMLE_OTHER_DIVISIONS = {
-    ("__init__", "np.outer(self.scale, self.scale)"),
-    ("__init__", "self.scale"),
-    ("__init__", "self.total"),
     ("_accept", "self.tolerance()"),
     ("_assemble", "n"),
+    # X141 F2 stage B: the lasso problem is standardized from combined fold moments
+    # (_RLoss._assemble), each fold's mean divides its sums by its weight total, and the
+    # between-fold spread divides by the union's weight total. All are sums of observation
+    # weights, none a membership probability.
+    ("_assemble", "np.outer(self.scale, self.scale)"),
+    ("_assemble", "self.scale"),
+    ("_assemble", "self.total"),
+    ("__init__", "weight"),
+    ("spread", "total"),
     # X141 F2's homotopy: the entering times' denominators 1 - v and 1 + v, the leaving
     # times' direction, a new factor row's pivot and a Givens rotation's norm.
     ("_entering_times", "above"),
