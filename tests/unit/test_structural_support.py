@@ -21,17 +21,21 @@ witness that fails when it does.
   withheld status.
 * ``TestARepeatedFitKeysItsSplits`` pins the four options of a repeated key (X165-F10b): the
   split source, the realized fold count, the splits the median combines and the unit count.
-  No registered row covers a repeated fit, so every repeated fit reads ``experimental`` with
-  the interim reason; a row of the repeated shape, registered by the test, covers drawn
-  ``2 x 11`` and ``2 x 13`` fits at ``n = 500`` and names the option on which every other
-  shape differs. A cluster-capped fit, whose splits are one partition, keys a single split.
+  The row ``G42.repeated``, which the study ``structural-nested-mean-repeated`` measured, covers
+  drawn ``2 x 11`` and ``2 x 13`` fits at ``n = 500``; every other shape reads
+  ``experimental`` with a reason that names the option on which it differs. A cluster-capped
+  fit, whose splits are one partition, keys a single split.
 * ``TestTheSplitOptionsCompare`` pins the boundary witnesses of the range options: 500 units
   covered and 499 not, 11 splits covered, 12 not and 13 covered.
+* ``TestTheRepeatedRowsComparisonsBite`` mutates each of the four comparisons against
+  ``G42.repeated`` (units, outer folds, parity of the split count, split source) and shows the
+  fit that the comparison keeps ``experimental`` then reads ``supported``.
 """
 
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -86,7 +90,10 @@ class TestTheStudyRowsCoverTheFit:
         for name, estimate in result.estimates.items():
             assert estimate.support.label == "supported", name
             assert estimate.support.row == "G42.two_nodes", name
-            assert estimate.support.evidence == ("structural-nested-mean",), name
+            assert estimate.support.evidence == (
+                "structural-nested-mean",
+                "structural-nested-mean-repeated",
+            ), name
         assert set(result.to_frame()["support"]) == {"supported"}
 
     def test_the_band_is_experimental_because_the_row_licenses_no_band(self, result: Any) -> None:
@@ -398,12 +405,8 @@ class TestTheModelCheckCarriesTheLabel:
 
 # ------------------------------------------------------------- repeated splits (X165-F10b)
 
-#: The reason of a repeated fit while no row covers repeated splits: the options the repeated
-#: splitting adds are not named against a single-split row.
-INTERIM = (
-    "No registered study covers this configuration. Nearest row: G42.two_nodes "
-    "(structural-nested-mean), differing on splitting."
-)
+#: The row of drawn repeated splits that the repeated-split study measured on two binary nodes.
+REPEATED_ROW = "G42.repeated"
 
 
 def repeated(frame: Any = None, **settings: Any) -> Any:
@@ -413,29 +416,10 @@ def repeated(frame: Any = None, **settings: Any) -> Any:
 
 
 def repeated_row(**options: Any) -> SupportRow:
-    """A row on ``G42.two_nodes``'s key with repeated splitting and the four split options.
-
-    It has the shape the repeated-split study's row will have; no registered row covers a
-    repeated fit yet, so the label tests register it themselves.
-    """
-    base = next(row for row in _support.registered_rows() if row.id == "G42.two_nodes")
-    values = {
-        "covariate_features": False,
-        "split_source": "drawn",
-        "outer_folds": 2,
-        "repeats": 11,
-        "units": 500,
-    } | options
-    key = replace(base.key, splitting=("cross_fitted", "repeated"), options=tuple(values.items()))
-    return replace(base, id="SNM-REPEATED", key=key)
-
-
-@pytest.fixture
-def with_repeated_row(monkeypatch: pytest.MonkeyPatch) -> SupportRow:
-    row = repeated_row()
-    rows = (*_support.registered_rows(), row)
-    monkeypatch.setattr(_support, "registered_rows", lambda: rows)
-    return row
+    """The registered row ``G42.repeated`` with ``options`` replacing its own."""
+    base = next(row for row in _support.registered_rows() if row.id == REPEATED_ROW)
+    values = dict(base.key.options) | options
+    return replace(base, key=replace(base.key, options=tuple(values.items())))
 
 
 def _reason(result: Any) -> str:
@@ -454,33 +438,28 @@ class TestARepeatedFitKeysItsSplits:
             "units": 500,
         }
 
+    def test_the_registered_row_keys_the_measured_shape(self) -> None:
+        row = repeated_row()
+        assert row.key.splitting == ("cross_fitted", "repeated")
+        assert row.key == repeated().config.support_key
+
     @pytest.mark.parametrize("repeats", [11, 13])
-    def test_supported_shapes_read_experimental_with_the_interim_reason(self, repeats: int) -> None:
+    def test_odd_counts_from_eleven_read_supported_on_the_repeated_row(self, repeats: int) -> None:
         result = repeated(repeats=repeats)
         for name, estimate in result.estimates.items():
-            assert estimate.support.label == "experimental", name
-            assert estimate.support.reason == INTERIM, name
+            assert estimate.support.label == "supported", name
+            assert estimate.support.row == REPEATED_ROW, name
 
-    @pytest.mark.parametrize("repeats", [11, 13])
-    def test_a_row_of_the_repeated_shape_covers_odd_counts_from_eleven(
-        self, repeats: int, with_repeated_row: SupportRow
-    ) -> None:
-        estimate = repeated(repeats=repeats)["ey_regimen[always]"]
-        assert estimate.support.label == "supported"
-        assert estimate.support.row == with_repeated_row.id
-
-    def test_an_even_count_reads_experimental(self, with_repeated_row: SupportRow) -> None:
+    def test_an_even_count_reads_experimental(self) -> None:
         reason = _reason(repeated(repeats=12))
-        assert "Nearest row: SNM-REPEATED" in reason
+        assert "Nearest row: G42.repeated" in reason
         assert "differing on options (repeats)" in reason
         assert (
             "The fit combines 12 splits, an even count; the nearest row's study measured odd "
             "counts (one central split) only."
         ) in reason
 
-    def test_fewer_units_than_the_row_read_experimental(
-        self, with_repeated_row: SupportRow
-    ) -> None:
+    def test_fewer_units_than_the_row_read_experimental(self) -> None:
         assert repeated(_simulated(n=500))["ey_regimen[always]"].support.label == "supported"
         reason = _reason(repeated(_simulated(n=499)))
         assert "differing on options (units)" in reason
@@ -489,9 +468,7 @@ class TestARepeatedFitKeysItsSplits:
         )
 
     @pytest.mark.parametrize("n_folds", [3, 4, 5, 10])
-    def test_another_fold_count_reads_experimental(
-        self, n_folds: int, with_repeated_row: SupportRow
-    ) -> None:
+    def test_another_fold_count_reads_experimental(self, n_folds: int) -> None:
         reason = _reason(repeated(n_folds=n_folds))
         assert f"differing on options (outer_folds={n_folds})" in reason
         assert (
@@ -499,9 +476,7 @@ class TestARepeatedFitKeysItsSplits:
             "fits of 2 folds only."
         ) in reason
 
-    def test_three_levels_weights_and_clusters_read_experimental(
-        self, with_repeated_row: SupportRow
-    ) -> None:
+    def test_three_levels_weights_and_clusters_read_experimental(self) -> None:
         three = _simulated(n=500)
         rng = np.random.default_rng(5)
         three["A2"] = np.where(three["A2"] == 1, rng.integers(1, 3, size=len(three)), 0)
@@ -519,7 +494,7 @@ class TestARepeatedFitKeysItsSplits:
         assert "dependence" in _reason(clustered)
         assert clustered["ey_regimen[always]"].support.label == "experimental"
 
-    def test_frozen_folds_read_experimental(self, with_repeated_row: SupportRow) -> None:
+    def test_frozen_folds_read_experimental(self) -> None:
         drawn = repeated()
         folds = [split.folds for split in drawn.repeats]
         frozen = drawn.estimator.refit(drawn.data, frozen_folds=folds)
@@ -615,3 +590,61 @@ class TestTheSplitOptionsCompare:
         assert _support.range_reason(fit_key, row) == (
             "The fit combines 11 splits; the nearest row's study measured no fewer than 13."
         )
+
+
+class TestTheRepeatedRowsComparisonsBite:
+    """Deliberate-mutation controls of the four comparisons against ``G42.repeated``.
+
+    Each fit below reads ``experimental`` only because one comparison of
+    :func:`cleverly._support.option_covered` fails. The control replaces that comparison with a
+    wrong one, and the same fit then reads ``supported`` on the row (or, for the units floor read
+    as an equality, a covered fit reads ``experimental``). A comparison that vanished would leave
+    the witnesses of :class:`TestARepeatedFitKeysItsSplits` failing.
+    """
+
+    @staticmethod
+    def _mutate(
+        monkeypatch: pytest.MonkeyPatch, option: str, comparison: Callable[[Any, Any], bool]
+    ) -> None:
+        original = _support.option_covered
+
+        def mutated(name: str, fit: Any, row: Any) -> bool:
+            return comparison(fit, row) if name == option else original(name, fit, row)
+
+        monkeypatch.setattr(_support, "option_covered", mutated)
+
+    @staticmethod
+    def _label(result: Any) -> tuple[str, str | None]:
+        support = result["ey_regimen[always]"].support
+        return support.label, support.row
+
+    def test_units_read_as_a_floor(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        below, above = repeated(_simulated(n=499)), repeated(_simulated(n=600))
+        assert self._label(below)[0] == "experimental"
+        assert self._label(above) == ("supported", REPEATED_ROW)
+        self._mutate(monkeypatch, "units", lambda fit, row: True)
+        assert self._label(repeated(_simulated(n=499))) == ("supported", REPEATED_ROW)
+        self._mutate(monkeypatch, "units", lambda fit, row: fit == row)
+        assert self._label(repeated(_simulated(n=600)))[0] == "experimental"
+
+    def test_outer_folds_must_equal_the_rows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert self._label(repeated(n_folds=3))[0] == "experimental"
+        self._mutate(monkeypatch, "outer_folds", lambda fit, row: True)
+        assert self._label(repeated(n_folds=3)) == ("supported", REPEATED_ROW)
+
+    def test_an_even_count_fails_on_parity(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert self._label(repeated(repeats=12))[0] == "experimental"
+        self._mutate(monkeypatch, "repeats", lambda fit, row: int(fit) >= int(row))
+        assert self._label(repeated(repeats=12)) == ("supported", REPEATED_ROW)
+        self._mutate(monkeypatch, "repeats", lambda fit, row: fit == row)
+        assert self._label(repeated(repeats=13))[0] == "experimental"
+
+    def test_frozen_folds_fail_on_the_split_source(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        drawn = repeated()
+        folds = [split.folds for split in drawn.repeats]
+        assert self._label(drawn.estimator.refit(drawn.data, frozen_folds=folds))[0] == (
+            "experimental"
+        )
+        self._mutate(monkeypatch, "split_source", lambda fit, row: True)
+        frozen = drawn.estimator.refit(drawn.data, frozen_folds=folds)
+        assert self._label(frozen) == ("supported", REPEATED_ROW)

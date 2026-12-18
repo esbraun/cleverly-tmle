@@ -243,12 +243,14 @@ def test_the_spread_is_a_diagnostic_and_the_label_names_the_splits(
     assert "median of 11" in str(repeated.summary())
 
 
-def test_a_repeated_fit_is_experimental_on_its_splitting(
+def test_a_repeated_fit_below_the_rows_units_is_experimental(
     repeated: StructuralNestedMeanResult,
 ) -> None:
+    """The 300-row fit is nearest ``G42.repeated`` and falls below its floor of 500 units."""
     for name, estimate in repeated.estimates.items():
         assert estimate.support.label == "experimental", name
-        assert "splitting" in estimate.support.reason, name
+        assert "Nearest row: G42.repeated" in estimate.support.reason, name
+        assert "The fit has 300 units" in estimate.support.reason, name
 
 
 # ------------------------------------------------------------------- the redraw

@@ -820,6 +820,20 @@ ARMS.update(
     }
 )
 
+#: The single five-fold split of ``structural-nested-mean-repeated`` (the ``_k5`` labels), on the
+#: same draws as its two-fold, eleven-split cells.  Mirrored from
+#: ``tests.studies.structural_nested_mean_repeated.FIVE_FOLD_LABELS``.
+_STRUCTURAL_REPEATED_SETUPS = ("s2", "h", "p", "m", "l")
+ARMS.update(
+    {
+        f"{setup}_{key}_k5": (
+            f"{_STRUCTURAL_SETUPS[setup]}, one five-fold split: {_structural_target(key)}"
+        )
+        for setup in _STRUCTURAL_REPEATED_SETUPS
+        for key in _STRUCTURAL_KEYS[setup]
+    }
+)
+
 #: The model-check cells of ``structural-nested-mean``, by their cell prefix.
 ARMS.update(
     {
@@ -6004,6 +6018,47 @@ SCENARIOS.update(
         "n": "law N: nonlinear nuisances on a nine-point baseline, fitted by a shallow booster",
         "s2w": "law S2 with the known weight 0.5 + 1.5 W, target the reweighted population",
         "s2c": "law S2 in clusters of ten that share the baseline and an outcome intercept",
+    }
+)
+# -------------------------------------------------------------- structural-nested-mean-repeated
+IMPLEMENTATIONS["cleverly-structural-nested-mean-repeated"] = (
+    "`cleverly` structural nested mean model, g-estimation with GLM nuisances, two outer folds "
+    "and the median of eleven drawn splits (one five-fold split on the `_k5` cells)"
+)
+PROPERTIES["split_variance_witness"] = (
+    "the repeated fit's interval against two of its parts: whether the calibration rule sees a "
+    "collapsed split variance, and what the first split alone and the median without its spread "
+    "term report"
+)
+_SPLIT_WITNESSES = {
+    "indep": (
+        "the median point with variance median(s_r^2) / 11, as if the eleven splits were "
+        "independent samples",
+        "the 99% SE-ratio interval must lie wholly below the calibration band (a must-fail "
+        "witness: the row passes when the rule rejects it)",
+    ),
+    "draw0": (
+        "the first split's own estimate and interval, as one two-fold split would report them",
+        "reported only",
+    ),
+    "nospread": (
+        "the median point with variance median(s_r^2), without the spread of the split estimates",
+        "reported only",
+    ),
+}
+CELLS.update(
+    {
+        ("split_variance_witness", f"{prefix}{name}"): (
+            f"{tested}{suffix}",
+            required,
+        )
+        for name, (tested, required) in _SPLIT_WITNESSES.items()
+        for prefix, suffix in (
+            ("", ", at n = 2,000"),
+            ("n_500_", ", ladder rung n = 500"),
+            ("n_2000_", ", ladder rung n = 2,000"),
+            ("n_8000_", ", ladder rung n = 8,000"),
+        )
     }
 )
 # -------------------------------------------------------------------- parametric-gformula

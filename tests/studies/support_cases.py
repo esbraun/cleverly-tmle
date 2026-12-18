@@ -1926,6 +1926,19 @@ def _long_cases() -> tuple[RowCase, ...]:
             500,
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
         )
+    # Its single five-fold split (the ``_k5`` cells) on the base rows' keys.
+    for row, scenario in (("G42.two_nodes", "s2"), ("G42.covariate_feature", "l")):
+        seeded(
+            row,
+            "structural-nested-mean-repeated",
+            f"{scenario}_k5",
+            "structural_nested_mean_repeated.py:265",
+            scenario,
+            500,
+            lambda study, frame, scenario=scenario: study.fit(
+                study.SETUP_OF[scenario], frame, folds=5, repeats=1
+            ),
+        )
 
     # The blip projection (X99): the fit of each gated scene, on a small draw of its law.
     for row, scene in (
