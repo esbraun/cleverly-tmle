@@ -11023,8 +11023,9 @@ def _distinct_rows(
     """The distinct modifier patterns of the rows ``source``, scanned a block at a time.
 
     A row's pattern is its row of ``design`` (flattened over the arms) and, for a working
-    model, its row of ``weights``. Values are compared as numbers, so ``-0.0`` equals
-    ``0.0``, as :func:`numpy.unique` compares them. The scan never copies the whole design
+    model, its row of ``weights``. The values are finite (both designs are validated so)
+    and compared as numbers, so ``-0.0`` equals ``0.0``, as :func:`numpy.unique` compares
+    them. The scan never copies the whole design
     (X159-F5): it holds one block and one key per pattern.
 
     Parameters

@@ -51,13 +51,14 @@ statement of :math:`\Psi(P_w)`.
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import numpy as np
-from scipy.linalg import lu_factor, lu_solve
+from scipy.linalg import LinAlgWarning, lu_factor, lu_solve
 from scipy.special import expit
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -5168,6 +5169,10 @@ def msm_coefficients(
     }
 
 
+#: Rows per block of a projection's influence curves (X159-F5).
+_INFLUENCE_BLOCK = 4096
+
+
 def effect_modification_coefficients(
     outcome: FloatArray,
     targeted: InitialFit,
@@ -5273,7 +5278,10 @@ def effect_modification_coefficients(
     # The influence curves are built a block of rows at a time against one factorization of
     # the Jacobian, so the fit holds the (n, p) result and one block, not the plug-in, the
     # contribution and the solver's copies of each at once (X159-F5).
-    lu = lu_factor(fit.jacobian, check_finite=False)
+    with warnings.catch_warnings():
+        # A singular Jacobian raises below, as np.linalg.solve did, without scipy's warning.
+        warnings.simplefilter("ignore", LinAlgWarning)
+        lu = lu_factor(fit.jacobian, check_finite=False)
     if not np.all(np.diag(lu[0])):
         # np.linalg.solve's refusal, kept: an exactly singular Jacobian has no curve.
         raise np.linalg.LinAlgError("Singular matrix")
@@ -5294,10 +5302,6 @@ def effect_modification_coefficients(
         float(j): ArmMean(float(beta[j]), np.ascontiguousarray(influence[:, j]))
         for j in range(model.n_terms)
     }
-
-
-#: Rows per block of a projection's influence curves (X159-F5).
-_INFLUENCE_BLOCK = 4096
 
 
 class ICParts(NamedTuple):

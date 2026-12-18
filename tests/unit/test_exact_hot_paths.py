@@ -9,6 +9,7 @@ the constant-cell check, odd widths and non-contiguous views for the band's Mamm
 from __future__ import annotations
 
 import importlib
+import warnings
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -206,7 +207,10 @@ def _indicator_design(levels: np.ndarray, count: int) -> np.ndarray:
     return np.column_stack(columns)
 
 
-def test_projection_check_matches_the_full_loop_on_random_designs() -> None:
+@pytest.mark.parametrize("block", [1, 3, 7, 4096])
+def test_projection_check_matches_the_full_loop_on_random_designs(monkeypatch, block) -> None:
+    # Blocks of 1, 3 and 7 rows cross the scan's block boundary (X159-F5).
+    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(20261114)
     nonempty = 0
     for _ in range(600):
@@ -295,7 +299,9 @@ def test_more_patterns_than_terms_skips_the_cell_scan(monkeypatch) -> None:
     assert calls == 3
 
 
-def test_working_model_check_is_unchanged() -> None:
+@pytest.mark.parametrize("block", [1, 3, 7, 4096])
+def test_working_model_check_is_unchanged(monkeypatch, block) -> None:
+    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(11)
     for _ in range(200):
         n = int(rng.integers(8, 40))
@@ -339,8 +345,10 @@ def test_a_saturated_working_model_reports_its_constant_cell() -> None:
     assert found == _cells_reference(outcome, treatment, ones, ones, msm=msm, contrast=None)
 
 
-def test_positions_read_the_rows_of_the_whole_design() -> None:
+@pytest.mark.parametrize("block", [1, 3, 7, 4096])
+def test_positions_read_the_rows_of_the_whole_design(monkeypatch, block) -> None:
     # X159-F5: the caller passes the full design and the rows it reads, not a subset copy.
+    monkeypatch.setattr(tmle, "_PATTERN_BLOCK", block)
     rng = np.random.default_rng(20261218)
     for _ in range(300):
         n = int(rng.integers(10, 60))
@@ -374,6 +382,9 @@ def test_the_pattern_scan_holds_a_block_not_the_design() -> None:
     treatment = (np.arange(n) % 2).astype(float)
     outcome = ((np.arange(n) // 2) % 2).astype(float)
     ones = np.ones(n, dtype=bool)
+
+    if tracemalloc.is_tracing():
+        pytest.skip("an outer tracemalloc session is running")
 
     def peak(function) -> int:
         tracemalloc.start()
@@ -443,6 +454,50 @@ def test_a_projection_s_influence_curves_do_not_depend_on_the_block(monkeypatch,
     monkeypatch.setattr(influence, "_INFLUENCE_BLOCK", 7)
     blocked = fit()
     assert np.allclose(blocked, whole, rtol=1e-12, atol=1e-15, equal_nan=True)
+
+
+def test_a_singular_projection_jacobian_raises_without_a_warning(monkeypatch) -> None:
+    # The blocked curves keep np.linalg.solve's refusal of an exactly singular Jacobian, and
+    # scipy's LinAlgWarning does not come first (X159-F5 review).
+    import dataclasses
+
+    import pandas as pd
+    from sklearn.linear_model import LogisticRegression
+
+    import cleverly
+    from cleverly import effect_modification
+    from cleverly.bases import Linear, Modifiers
+
+    original = effect_modification.EffectModificationSet.project
+    calls = 0
+
+    def singular(self, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        fit = original(self, *args, **kwargs)
+        return dataclasses.replace(fit, jacobian=np.zeros_like(fit.jacobian))
+
+    monkeypatch.setattr(effect_modification.EffectModificationSet, "project", singular)
+    rng = np.random.default_rng(7)
+    n = 400
+    x = rng.normal(size=(n, 2))
+    a = rng.binomial(1, 0.5, n)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(0.4 * a + 0.3 * x[:, 0]))))
+    frame = pd.DataFrame(x, columns=["x0", "x1"]).assign(a=a, y=y)
+    study = cleverly.CausalStudy(
+        frame, design=cleverly.PointTreatment(outcome="y", treatment="a", adjustment=["x0", "x1"])
+    )
+    modifiers = Modifiers(["x0"], domains={"x0": (-5, 5)}, outside="clip")
+    effect = study.identify(cleverly.ConditionalContrast(modifiers, model=Linear(["x0"])))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(np.linalg.LinAlgError, match="Singular matrix"):
+            effect.estimate(
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                random_state=0,
+            )
+    assert calls > 0
 
 
 # Mammen multiplier fill: the band's draws, written into the buffer in fewer passes.
