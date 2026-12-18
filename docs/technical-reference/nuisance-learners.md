@@ -265,9 +265,12 @@ fit then reads the bin effects through the indicators alone, and it warns when a
 or only events, whose effect has no finite estimate.
 
 The memory is about $n p$ doubles for the fit, against $n K (p + K) / 2$ for the table. The
-prediction holds about six $(n, B)$ arrays. The point memory guard counts both
-(`table_free_bytes` and the density's own term), and measured peaks came to 0.68 to 0.89 of the
-count. The binned density calls the learner's `fit_hazards` through a type test that reads
+prediction runs a block of rows at a time, beside the $(n, B)$ bin probabilities every route keeps.
+The point memory guard counts both (`table_free_bytes` and the density's own term). Measured
+peaks came to 0.68 to 0.89 of the fit's count, and to 0.82 to 0.96 of the density's term up to its
+reading. At one million rows, 100 covariates and 40 core bins (96 bins after refinement), one
+in-sample density fit took 165 seconds on one core and peaked at 4.9 GiB resident, most of it
+the reading every route holds after the fit. The table would hold 70 GiB. The binned density calls the learner's `fit_hazards` through a type test that reads
 through a training share and a covariate screen, never through `hasattr`, because the screen
 forwards attributes. Any other wrapper, such as a `SuperLearner` or a pipeline, hands the learner
 the table through `fit`. It then fits the same model on the table and saves no memory. The

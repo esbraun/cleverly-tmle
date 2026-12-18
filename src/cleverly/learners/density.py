@@ -1683,6 +1683,26 @@ def _probabilities_from_hazards(hazards: FloatArray) -> FloatArray:
     )
 
 
+def _blocked_probabilities(
+    model: Learner, covariates: FloatArray, n_hazards: int, out: FloatArray | None = None
+) -> FloatArray:
+    """The bin probabilities of a table-free hazard model, a block of rows at a time.
+
+    Every step is row-wise, so the blocks give the values one call gives, without its
+    ``(n, B)`` temporaries: the hazards and the log-survival steps of :data:`_BLOCK_ENTRIES`
+    entries at a time.
+    """
+    n = covariates.shape[0]
+    result = np.empty((n, n_hazards + 1), dtype=float) if out is None else out
+    step = max(1, _BLOCK_ENTRIES // (n_hazards + 1))
+    for start in range(0, n, step):
+        stop = min(start + step, n)
+        result[start:stop] = _probabilities_from_hazards(
+            _hazard_matrix(model, covariates[start:stop], n_hazards)
+        )
+    return result
+
+
 class DesignRows(Protocol):
     """A conditioning design built on demand, a block of rows at a time.
 
@@ -1891,27 +1911,28 @@ def density_fit_memory(
     return mechanism, reading, kept
 
 
-#: Doubles per held-out row and bin of a table-free fold's prediction: the hazards, the
-#: log-survival steps and the bin probabilities (:func:`_probabilities_from_hazards`).
+#: ``(rows, B)`` arrays one block of a table-free prediction holds: the hazards, the
+#: log-survival steps and the bin probabilities (:func:`_blocked_probabilities`).
 _PREDICTION_PER_BIN = 6
 
 
 def _table_free_fold(train: int, n: int, folds: Folds, n_covariates: int, grid: _Grid) -> int:
     """A table-free fold's peak: its fit or its prediction, beside the output probabilities.
 
-    With no table the prediction can pass the fit: the held-out rows' covariates and about
-    :data:`_PREDICTION_PER_BIN` ``(rows, B)`` arrays. A cross-fitted density also holds every
-    fold's bin probabilities until they are written to the output. Measured peaks up to the
-    density's reading (``tracemalloc``, 20,000 to 100,000 rows, 2 to 100 covariates, 20 to
-    177 bins, one to three folds) came to 0.80 to 0.86 of the term.
+    The prediction runs a block of rows at a time (:func:`_blocked_probabilities`), about
+    :data:`_PREDICTION_PER_BIN` arrays of :data:`_BLOCK_ENTRIES` entries. A cross-fitted fold
+    also gathers its held-out rows' covariates and returns their ``(rows, B)`` probabilities,
+    and the density holds every fold's until they are written to the output. Measured peaks up
+    to the density's reading (``tracemalloc``, 20,000 to 100,000 rows, 2 to 100 covariates, 20
+    to 177 bins, one to three folds) came to 0.82 to 0.96 of the term.
     """
     total = grid.n_total
+    block = _PREDICTION_PER_BIN * min(n * total, _BLOCK_ENTRIES)
     if folds.is_single:
-        # One fold predicts on the caller's covariates, with no gather.
-        predict = n * _PREDICTION_PER_BIN * total
+        predict = block
     else:
         test = max(int(np.size(t)) for _, t in folds)
-        predict = test * (n_covariates + _PREDICTION_PER_BIN * total) + n * total
+        predict = test * (n_covariates + total) + n * total + block
     fit = table_free_bytes(train, n_covariates, grid.n_hazards)
     return max(fit, 8 * predict) + 8 * n * total
 
@@ -2354,9 +2375,12 @@ def fit_conditional_density(
         everyone = np.arange(a.size, dtype=np.int64)
         with fold_label(0, folds):
             model = fit_on(everyone)
-        probabilities[:] = _probabilities_from_hazards(
-            _hazard_matrix(model, w, n_hazards, index_only)
-        )
+        if table_free:
+            _blocked_probabilities(model, w, n_hazards, out=probabilities)
+        else:
+            probabilities[:] = _probabilities_from_hazards(
+                _hazard_matrix(model, w, n_hazards, index_only)
+            )
         for key, values in predicted_at(model, everyone).items():
             predictions[key][:] = values
         found = getattr(model, "diagnostics_", None)
@@ -2369,10 +2393,15 @@ def fit_conditional_density(
         ) -> tuple[IntArray, FloatArray, dict[Hashable, FloatArray], Any]:
             with fold_label(fold, folds):
                 model = fit_on(train)
-            hazards = _hazard_matrix(model, w[test], n_hazards, index_only)
+            if table_free:
+                values = _blocked_probabilities(model, w[test], n_hazards)
+            else:
+                values = _probabilities_from_hazards(
+                    _hazard_matrix(model, w[test], n_hazards, index_only)
+                )
             return (
                 test,
-                _probabilities_from_hazards(hazards),
+                values,
                 predicted_at(model, test),
                 getattr(model, "diagnostics_", None),
             )
