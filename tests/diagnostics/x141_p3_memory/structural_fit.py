@@ -104,6 +104,49 @@ def fit_phase(rows: list[tuple[str, dict[str, float], float]], names: list[str])
     return np.ceil(second.x * 100) / 100
 
 
+def unmargined(record: dict[str, Any], draw: dict[str, float], band: dict[str, float]) -> float:
+    """The record's larger phase under the constants, before the margin."""
+    c = counts(record)
+    return max(
+        sum(draw[k] * v for k, v in guard.draw_terms(c).items()),
+        sum(band[k] * v for k, v in guard.band_terms(c).items()),
+    )
+
+
+def least_margin(
+    rows: list[dict[str, Any]], draw: dict[str, float], band: dict[str, float]
+) -> float:
+    """The least multiple of 0.05, at least :data:`FLOOR`, that lifts every resident-set peak to
+    the margined larger phase."""
+    return max(
+        [FLOOR]
+        + [
+            math.ceil(r["whole"] / unmargined(r, draw, band) * 20) / 20
+            for r in rows
+            if r["mode"] == "resident"
+        ]
+    )
+
+
+def worst(
+    rows: list[dict[str, Any]], draw: dict[str, float], band: dict[str, float], margin: float
+) -> float:
+    """The largest margined prediction over a whole peak of at least :data:`SETTING` bytes."""
+    return max(
+        margin * unmargined(r, draw, band) / r["whole"] for r in rows if r["whole"] >= SETTING
+    )
+
+
+def measured_range(rows: list[dict[str, Any]]) -> dict[str, tuple[int, int]]:
+    """The bounds of each count of ``STRUCTURAL_RANGE`` over the records."""
+    values: dict[str, list[int]] = {name: [] for name in guard.STRUCTURAL_RANGE}
+    for record in rows:
+        c = counts(record)
+        for name in values:
+            values[name].append(int(getattr(c, name)))
+    return {name: (min(v), max(v)) for name, v in values.items()}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -114,26 +157,16 @@ def main() -> None:
         x = fit_phase(readings(rows, phase), names)
         constants[phase] = dict(zip(names, x.tolist(), strict=True))
         print(phase, constants[phase])
-
-    def unmargined(record: dict[str, Any]) -> float:
-        c = counts(record)
-        draw = sum(constants["draw"][k] * v for k, v in guard.draw_terms(c).items())
-        band = sum(constants["band"][k] * v for k, v in guard.band_terms(c).items())
-        return max(draw, band)
-
-    resident = [r for r in rows if r["mode"] == "resident"]
-    margin = max([FLOOR] + [math.ceil(r["whole"] / unmargined(r) * 20) / 20 for r in resident])
-    factor = 0.0
+    draw, band = constants["draw"], constants["band"]
+    margin = least_margin(rows, draw, band)
     for record in rows:
-        predicted = margin * unmargined(record)
-        ratio = predicted / max(record["whole"], 1)
-        if record["whole"] >= SETTING:
-            factor = max(factor, ratio)
+        predicted = margin * unmargined(record, draw, band)
         print(
             f"{record['cell']:18s} {record['mode']:8s} whole {record['whole'] / 2**20:8.1f} MiB"
-            f"  predicted {predicted / 2**20:8.1f}  ratio {ratio:5.2f}"
+            f"  predicted {predicted / 2**20:8.1f}  ratio {predicted / record['whole']:5.2f}"
         )
-    print(f"MARGIN = {margin}\nFACTOR = {math.ceil(factor * 4) / 4}")
+    print(f"MARGIN = {margin}\nFACTOR = {math.ceil(worst(rows, draw, band, margin) * 4) / 4}")
+    print("RANGE =", measured_range(rows))
 
 
 if __name__ == "__main__":

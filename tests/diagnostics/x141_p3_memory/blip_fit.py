@@ -235,6 +235,7 @@ def measured_range(rows: list[dict[str, Any]]) -> dict[str, tuple[int, int]]:
         c = counts(record)
         values["n"].append(c.n)
         values["nodes"].append(len(c.nodes))
+        values["time"].append(max(node.time for node in c.nodes))
         values["width"].append(c.width)
         values["folds"].append(c.folds)
         values["jobs"].append(guard.started_workers(c))

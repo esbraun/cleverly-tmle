@@ -250,9 +250,10 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
 
 
 def test_the_prediction_matches_the_records_model() -> None:
-    """The guard's own prediction is the fit script's, on every record."""
+    """The guard's own prediction is the fit script's on every record that measures every
+    process: a traced or resident record of a fit with workers measures this one alone."""
     for record in blip_fit.records(RECORDS):
-        if record["mode"] != "tree":
+        if blip_fit.started(record) > 1 and record["mode"] != "tree":
             continue
         prediction = guard.blip_prediction(blip_fit.counts(record))
         expected = blip_fit.predicted(record, guard.BLIP, guard.BLIP_MARGIN, guard.WORKER_SHARE)

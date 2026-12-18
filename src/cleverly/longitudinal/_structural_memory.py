@@ -188,7 +188,8 @@ def band_terms(counts: StructuralCounts) -> dict[str, float]:
     """The band phase's terms in bytes, before their constants.
 
     ``band`` is the multiplier buffer (:func:`cleverly.estimators._memory.band_bytes`), 0 with
-    the band off; ``kept`` the record of every draw; the rest as :func:`draw_terms`.
+    the band off; ``curves`` the influence curves the band covers, one per regimen mean, contrast
+    and blip coefficient; ``kept`` the record of every draw; the rest as :func:`draw_terms`.
     """
     c = counts
     vector = 8.0 * c.n
@@ -197,44 +198,45 @@ def band_terms(counts: StructuralCounts) -> dict[str, float]:
         "panel": float(c.panel),
         "rows": vector,
         "band": _shared.band_bytes(c.n, c.n_multiplier) if c.simultaneous else 0.0,
+        "curves": vector * (2 * c.regimens + c.blips) if c.simultaneous else 0.0,
         "kept": vector * c.repeats * (c.blips + c.codings + c.regimens + 1),
     }
 
 
 #: The draw phase's constants, one per :func:`draw_terms` term, fitted by
-#: ``tests/diagnostics/x141_p3_memory/structural_fit.py`` on ``structural.jsonl``. ``blips`` and
-#: ``regimens`` came out 0: the solve's and the regimens' arrays fall inside the nuisances' peak.
+#: ``tests/diagnostics/x141_p3_memory/structural_fit.py`` on ``structural.jsonl``.
 DRAW: dict[str, float] = {
-    "fixed": 2769847.82,
-    "panel": 1.61,
-    "rows": 22.44,
-    "width": 3.88,
-    "stored": 1.03,
-    "blips": 0.0,
+    "fixed": 3469888.57,
+    "panel": 0.92,
+    "rows": 0.0,
+    "width": 6.23,
+    "stored": 0.14,
+    "blips": 3.79,
     "folds": 0.65,
-    "regimens": 0.0,
-    "kept": 1.07,
+    "regimens": 1.12,
+    "kept": 1.01,
 }
 
 #: The band phase's constants, one per :func:`band_terms` term, fitted as :data:`DRAW` is.
 BAND: dict[str, float] = {
-    "fixed": 1909052.05,
-    "panel": 0.91,
-    "rows": 4.64,
-    "band": 0.91,
-    "kept": 2.05,
+    "fixed": 4394625.38,
+    "panel": 0.95,
+    "rows": 2.25,
+    "band": 0.82,
+    "curves": 2.11,
+    "kept": 1.44,
 }
 
-#: The bounds the constants were measured over (46 records: 41 traced, 10 resident-set, from
+#: The bounds the constants were measured over (54 records: 42 traced, 12 resident-set, from
 #: 5,000 to 300,000 units); a fit outside them is an extrapolation, which the refusal states.
 STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
-    "n": (5_000, 300_000),
+    "n": (5000, 300000),
     "n_times": (3, 8),
     "width": (12, 102),
-    "blips": (3, 12),
+    "blips": (3, 90),
     "folds": (1, 10),
     "repeats": (1, 3),
-    "regimens": (0, 8),
+    "regimens": (0, 64),
     "levels": (2, 3),
 }
 
@@ -244,7 +246,7 @@ STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
 STRUCTURAL_MARGIN = 1.35
 
 #: How far the margined prediction may exceed a measured peak over the records (the largest
-#: reading, 1.53, rounded up to a quarter).
+#: reading, 1.69, rounded up to a quarter).
 STRUCTURAL_FACTOR = 1.75
 
 

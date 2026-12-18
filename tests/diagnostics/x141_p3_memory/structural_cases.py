@@ -95,6 +95,16 @@ for _name, _cell in [
     ("centre-n300000", replace(CENTRE, n=300_000)),
     ("T8-n20000", replace(CENTRE, n=20_000, nodes=8)),
     ("g8-n20000", replace(CENTRE, n=20_000, regimens=8)),
+    # Implementation review 2: many blip coefficients over a narrow history (F1), and every
+    # static regimen of six nodes (F2), each beside the centre's other settings.
+    *(
+        (f"{name}-n{n}", replace(CENTRE, n=n, **changes))
+        for name, changes in (
+            ("f30w40", {"features": 30, "width": 40}),
+            ("T6g64", {"nodes": 6, "regimens": 64}),
+        )
+        for n in (5_000, 20_000, 50_000)
+    ),
 ]:
     CELLS[_name] = replace(_cell, name=_name)
 

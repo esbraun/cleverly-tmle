@@ -512,15 +512,17 @@ The fit runs two phases one after the other, and its peak is the larger:
 - **a draw**: the out-of-fold nuisances of every node and their residuals (one vector per node
   and per column of the treatment means over the pairs $t \le j$), the widest history design a
   learner is handed, the per-fold state of a cross-fit, and the record each earlier draw keeps;
-- **the band**: the multiplier draws of the simultaneous band beside the record of every draw.
+- **the band**: the multiplier draws of the simultaneous band, and the influence curves it
+  covers (one per regimen mean, contrast and blip coefficient), beside the record of every draw.
 
 The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
 before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
-regimens) times a constant fitted to 46 measured fits with `GLM` learners, from 5,000 to 300,000
-units (`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is
-1.35 times the larger phase and exceeds the measured peaks by at most 1.75 times. Outside the
-measured range (more than 8 nodes, 102 history columns, 12 blip coefficients, 3 repeats or
-8 regimens, or more than 300,000 units) the refusal says the prediction is an extrapolation.
+regimens) times a constant fitted to 54 measured fits with `GLM` learners
+(`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.35
+times the larger phase and exceeds the measured peaks by at most 1.75 times. The measured fits
+span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102 history columns, 3 to 90 blip coefficients,
+1 to 10 folds, 1 to 3 repeats, up to 64 regimens and 2 or 3 treatment levels; outside that range
+the refusal says the prediction is an extrapolation.
 
 `n_jobs` starts no worker processes here: every nuisance is fitted in the fit's own process, so
 the prediction has no worker term. A learner's own working memory beyond the design it is handed

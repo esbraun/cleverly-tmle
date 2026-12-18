@@ -353,6 +353,7 @@ BLIP_FACTOR = 2.0
 BLIP_RANGE: dict[str, tuple[int, int]] = {
     "n": (5000, 300000),
     "nodes": (2, 5),
+    "time": (2, 5),
     "width": (11, 102),
     "folds": (2, 10),
     "jobs": (1, 4),
@@ -443,6 +444,7 @@ def outside_range(counts: BlipCounts) -> str | None:
     values = {
         "n": counts.n,
         "nodes": len(counts.nodes),
+        "time": max(node.time for node in counts.nodes),
         "width": counts.width,
         "folds": counts.folds,
         "jobs": started_workers(counts),
@@ -454,6 +456,7 @@ def outside_range(counts: BlipCounts) -> str | None:
     names = {
         "n": "units",
         "nodes": "declared nodes",
+        "time": "(the last declared node)",
         "width": "history columns",
         "folds": "outer folds",
         "jobs": "workers",

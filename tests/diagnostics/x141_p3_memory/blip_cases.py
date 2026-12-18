@@ -45,6 +45,8 @@ class Cell:
         causes) or ``"eliminate"`` (two causes, the second eliminated, no censoring column).
     jobs : int
         ``n_jobs``.
+    declared : tuple of int
+        The declared nodes; empty declares every node.
     """
 
     name: str
@@ -57,6 +59,7 @@ class Cell:
     censored: bool = True
     outcome: str = "end"
     jobs: int = 1
+    declared: tuple[int, ...] = ()
 
 
 CENTRE = Cell(name="centre", n=20_000)
@@ -93,6 +96,13 @@ for _name, _cell in [
     ("T5-n20000", replace(CENTRE, n=20_000, nodes=5)),
     ("k8w100-n100000", replace(CENTRE, n=100_000, features=8, width=100)),
     ("k8-n300000", replace(CENTRE, n=300_000, features=8)),
+    # Implementation review 2 (F3): a late node declared alone, or with one before it, on a
+    # longer panel, which moves the earlier-node count apart from the declared nodes.
+    *(
+        (f"{name}-n{n}", replace(CENTRE, n=n, nodes=8, declared=declared))
+        for name, declared in (("late8", (8,)), ("late78", (7, 8)), ("T8", ()))
+        for n in SIZES
+    ),
 ]:
     CELLS[_name] = replace(_cell, name=_name)
 
@@ -188,7 +198,7 @@ def estimator(cell: Cell) -> Any:
     from cleverly.longitudinal import BlipProjection
 
     terms = [f"x{c}" for c in range(cell.features - 1)]
-    nodes = list(range(1, cell.nodes + 1))
+    nodes = list(cell.declared or range(1, cell.nodes + 1))
     return BlipProjection(
         nodes,
         features=dict.fromkeys(nodes, terms) if terms else None,

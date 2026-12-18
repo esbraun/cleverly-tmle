@@ -155,14 +155,18 @@ def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
     for phase, shipped in (("draw", guard.DRAW), ("band", guard.BAND)):
         fitted = structural_fit.fit_phase(structural_fit.readings(rows, phase), list(shipped))
         assert np.allclose(fitted, list(shipped.values()), rtol=1e-9, atol=1e-9), phase
+    assert structural_fit.least_margin(rows, guard.DRAW, guard.BAND) == guard.STRUCTURAL_MARGIN
+    assert structural_fit.measured_range(rows) == guard.STRUCTURAL_RANGE
 
 
-def _unmargined(record: dict[str, Any], draw: dict[str, float], band: dict[str, float]) -> float:
-    counts = structural_fit.counts(record)
-    return max(
-        sum(draw[k] * v for k, v in guard.draw_terms(counts).items()),
-        sum(band[k] * v for k, v in guard.band_terms(counts).items()),
-    )
+def test_the_nuisance_regressions_start_no_workers() -> None:
+    """The guard counts no worker process: each nuisance regression's folds run in this
+    process. A change that hands them ``n_jobs`` must add the workers to the guard
+    (a worker term and records with workers) and change this test."""
+    source = Path(structural.__file__).read_text()
+    regress = source[source.index("def _regress(") :]
+    regress = regress[: regress.index("\ndef ")]
+    assert "n_jobs=1," in regress
 
 
 def test_every_reading_is_covered_and_the_factor_holds() -> None:
@@ -171,13 +175,12 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
         for name, terms, peak in structural_fit.readings(rows, phase):
             predicted = sum(constants[k] * v for k, v in terms.items())
             assert predicted >= peak, name
-    worst = 0.0
     for record in rows:
-        predicted = guard.STRUCTURAL_MARGIN * _unmargined(record, guard.DRAW, guard.BAND)
+        predicted = guard.STRUCTURAL_MARGIN * structural_fit.unmargined(
+            record, guard.DRAW, guard.BAND
+        )
         assert predicted >= record["whole"], record["cell"]
-        if record["whole"] >= structural_fit.SETTING:
-            worst = max(worst, predicted / record["whole"])
-    assert worst <= guard.STRUCTURAL_FACTOR
+    worst = structural_fit.worst(rows, guard.DRAW, guard.BAND, guard.STRUCTURAL_MARGIN)
     assert math.ceil(worst * 4) / 4 == guard.STRUCTURAL_FACTOR
 
 
