@@ -1617,7 +1617,7 @@ each construction is calibrated, and adopts (B) only if it wins every compared f
 
 | family | calibrated cells (A, B, C) | winner | jackknife (C) | as shipped |
 | --- | --- | --- | --- | --- |
-| in-sample `TMLE` | 2, 1, - | (A) | not admissible: from 10 clusters the paired coverage gain over an (A) that covers 0.97 to 0.98 has lower ends -0.033 to -0.039 against -0.03. On the pre-X151 record the gain at `equal10`, 6 clusters, had lower end -0.07 | refused, roadmap F28 |
+| in-sample `TMLE` | 2, 1, - | (A) | not admissible: from 10 clusters the paired coverage gain over an (A) that covers 0.97 to 0.98 has lower ends -0.033 to -0.039 against -0.03. At `equal10`, 6 clusters, the lower end is -0.11, against -0.07 on the pre-X151 record | refused, roadmap F28 |
 | stacked `TMLE` | 1, 0, - | (A) | not admissible: from 10 clusters (A) covers 0.97 to 0.99 and (C) 0.94 to 0.96. On the pre-X151 record (C) was admissible from 10 | an option from 10 clusters, under the experimental label, after [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md) re-measured (C) |
 | in-sample `LTMLE` | 11, 17, 17 | (B) | admissible from 6 | an option under the experimental label at every count, below 6 too, with no support row (a declared departure) |
 

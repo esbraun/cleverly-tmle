@@ -69,9 +69,10 @@ learners whose model may be wrong. Keep the default for cross-fitted or data-ada
 which the refit refuses, since no argument covers a refit of them.
 
 The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` found it not
-non-inferior to the influence-curve interval at six clusters of ten rows: the 99% lower end of
-the paired coverage difference is $-0.07$, below the declared margin of $-0.03$, and refits
-withheld the interval on about one draw in ten. The refit on
+non-inferior to the influence-curve interval. At the family's floor of nine clusters, the 99%
+lower end of the paired coverage difference is $-0.034$ to $-0.039$, below the declared margin
+of $-0.03$, with the treatment mechanism estimated and declared known. At six clusters of ten
+rows, refits withheld the interval on about one draw in ten, and that lower end is $-0.11$. The refit on
 JK1 columns is that jackknife, so it refuses below `REPLICATE_DF_FLOOR` too. Study
 [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) measured the refit at df 15,
 31 and 63. Every refit row passed, so the declared reading kept the floor at 15.
