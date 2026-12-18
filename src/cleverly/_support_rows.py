@@ -6795,9 +6795,12 @@ def _structural_rows() -> list[SupportRow]:
     """
     study = ("structural-nested-mean",)
     with_five_fold = ("structural-nested-mean", _STRUCTURAL_REPEATED)
-    limits = (
+    model = (
         "The intervals are valid under the linear structural nested mean model with the "
         "declared blip features. The study laws satisfy that model.",
+    )
+    limits = (
+        *model,
         "Measured with GLM outcome and treatment learners on laws where they are correct, and "
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
         "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
@@ -6813,10 +6816,11 @@ def _structural_rows() -> list[SupportRow]:
         "same draws (structural-nested-mean-repeated).",
     )
     repeated = (
-        "Measured at two folds with 11 splits on i.i.d. unweighted data with GLM nuisances "
-        "(structural-nested-mean-repeated): every estimate at n = 2,000, and every estimate of "
-        "the laws with a size ladder at 500, 2,000 and 8,000. Other n, n above 8,000 included, "
-        "and odd split counts above 11 are a stated transfer by theory.",
+        *model,
+        "Measured at two folds with 11 splits on i.i.d. unweighted data with GLM nuisances on "
+        "laws where they are correct (structural-nested-mean-repeated): every estimate at "
+        "n = 2,000, and every estimate of laws S2, H and L at 500, 2,000 and 8,000. Other n, "
+        "n above 8,000 included, and odd split counts above 11 are a stated transfer by theory.",
         "An even number of splits, splits supplied as frozen folds, and repeated fits of three "
         "folds or more were not measured and read experimental.",
         "On these laws a single two-fold split also calibrates: the study's cells cannot tell "
@@ -6824,9 +6828,11 @@ def _structural_rows() -> list[SupportRow]:
         "decision study (snmm_few_folds), where one two-fold split under-covered on thin cells "
         "and two folds with 11 splits did not, and on theory. That study is a decision study, "
         "so no row cites it.",
-        "Each nuisance is trained on half the sample, so the rate condition is harder to meet "
-        "than at ten folds. Two folds with 11 splits were measured with an adaptive learner "
-        "only on the few-fold study's thin cells.",
+        "The interval needs nuisance fits that meet the rate condition, which the analyst "
+        "checks. Each nuisance is trained on half the sample, so the condition is harder to "
+        "meet than at ten folds. Two folds with 11 splits were measured with an adaptive "
+        "learner only on the few-fold study's thin cells.",
+        "No comparator: EconML DynamicDML takes a fold list but no repeat option.",
         "Fits below 500 units are not covered: the two-fold defect is larger there (few-fold "
         "study scope).",
     )
@@ -6874,7 +6880,7 @@ def _structural_rows() -> list[SupportRow]:
             evidence,
             tuple(cells),
             None,
-            (*limits, *(repeated if is_repeated else single), *extra),
+            (*(repeated if is_repeated else (*limits, *single)), *extra),
         )
 
     covariate_feature = (
