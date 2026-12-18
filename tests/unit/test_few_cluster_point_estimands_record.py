@@ -215,14 +215,15 @@ def test_every_raise_over_the_package_tables_is_over_width(summary: pd.DataFrame
             assert bool(positive["passed"]), name
             shown, one, two = floor.control_clauses({"cell": name, **rows.loc[name].to_dict()})
             assert shown, name
+            head, law = stem.split("__")[:2]
+            licensed = (law, head.split("-", 2)[2]) in set(licensing.get((family, kind), ()))
+            if not one:
+                assert not licensed, name
             if not two:
                 assert float(positive["se_ratio_ci_lower"]) > 1.0, name
                 continue
             assert name not in lost, name
-            head, law = stem.split("__")[:2]
-            estimand = head.split("-", 2)[2]
             assert not one, name
-            assert (law, estimand) not in set(licensing.get((family, kind), ())), name
         assert examined > 0, (family, kind)
     assert raised == OVER_WIDTH_RAISES
 

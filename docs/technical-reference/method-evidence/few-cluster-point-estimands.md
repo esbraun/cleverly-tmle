@@ -292,7 +292,8 @@ committed `properties.csv`.
 
 `tests/unit/test_few_cluster_point_estimands_record.py` recomputes each key's floor from the
 committed summary and failure accounting and checks the package tables against it, a strict
-expected failure since [the X151 regeneration](#the-x151-regeneration). A new key's floor is the smallest ladder count, at least its family's contrast floor, from which every count
+expected failure since [the X151 regeneration](#the-x151-regeneration). A new key's
+floor is the smallest ladder count, at least its family's contrast floor, from which every count
 passes on every law of the key. A key the package shipped before (the ATE and the arm means) keeps
 its shipped floor unless a cell at or above it is red, and then rises to the next count from which
 every cell passes. A cell whose lost fits exceed 1% of its draws is red in every role. A red IID

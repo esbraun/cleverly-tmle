@@ -1242,8 +1242,9 @@ unchanged (`test_few_cluster_point_estimands_record.py`, `test_few_cluster_floor
 
 The X151 F1 and F5 regeneration ran the property stream at `9029c60e` (12 runners, plans branches
 `claude/x151-regen-property-P0` to `-P11`, the 96 declared shards). The combine ran at
-`08a5e5ac`. The declared primary ran on the registration branch, whose library code is
-`08a5e5ac`'s (its commits add the combined record, tests and documents), so the manifest records
+`08a5e5ac`. The declared primary ran on the registration branch, whose library code
+differs from `08a5e5ac` only in comments and the rerun ledger (its commits add the combined
+record, tests and documents), so the manifest records
 the module hashes of that commit, and its `configuration` names the property commit
 (`property_run_commit`). Before the combine, all 736 property keys were replayed at `08a5e5ac`
 over their whole audit blocks (replicates 0 to 99, about 2.27 million rows): the audit rows,
