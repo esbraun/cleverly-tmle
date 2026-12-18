@@ -1178,6 +1178,11 @@ ATMLE_OTHER_DIVISIONS = {
     ("_assemble", "self.total"),
     ("__init__", "weight"),
     ("spread", "total"),
+    # X141 F2 stage C: n_jobs's route counts rounds of selections and of fold paths.
+    ("_parallel_route", "count"),
+    ("_parallel_route", "selection_workers"),
+    ("_parallel_route", "path_workers"),
+    ("_parallel_route", "inner_folds"),
     # X141 F2's homotopy: the entering times' denominators 1 - v and 1 + v, the leaving
     # times' direction, a new factor row's pivot and a Givens rotation's norm.
     ("_entering_times", "above"),
