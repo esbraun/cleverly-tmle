@@ -74,6 +74,7 @@ __all__ = [
     "HISTORY_CHUNK",
     "HISTORY_LEVEL",
     "HISTORY_STOP_EXCEEDANCES",
+    "POINT_TIE_TOLERANCE",
     "ROUNDING_FLOOR",
     "BalanceColumns",
     "BalanceTest",
