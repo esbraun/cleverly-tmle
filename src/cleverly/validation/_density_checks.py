@@ -74,6 +74,7 @@ __all__ = [
     "HISTORY_CHUNK",
     "HISTORY_LEVEL",
     "HISTORY_STOP_EXCEEDANCES",
+    "POINT_TIE_TOLERANCE",
     "ROUNDING_FLOOR",
     "BalanceColumns",
     "BalanceTest",
@@ -434,6 +435,12 @@ class Projection:
     are ``z = sum_i weights[i]^T Q_i^T E_i``, so ``||z||^2`` is the squared norm of ``E``'s
     projection and ``Q U_keep z`` the projection itself.
 
+    The kept columns of ``Q U_keep`` are orthonormal, so the squared distance from the
+    projection of a column ``e`` to a constant ``alpha`` needs no pass over the rows:
+    ``||Q U_keep z - alpha 1||^2 = ||z - alpha w||^2 + alpha^2 r``, with ``w = U_keep^T Q^T 1``
+    (``ones``) and ``r = ||1 - Q U_keep w||^2`` (``residual``, zero when the basis holds the
+    constant), the two orthogonal parts (X142 part G2).
+
     Parameters
     ----------
     q : ndarray
@@ -446,6 +453,10 @@ class Projection:
         ``(kept,)`` the kept singular values.
     vt : ndarray
         ``(kept, c)`` the kept right singular vectors.
+    ones : ndarray
+        ``(kept,)`` the coefficients ``w`` of the constant column.
+    residual : float
+        ``r``, the squared norm of the constant column's residual off the projection.
     """
 
     q: np.ndarray
@@ -453,6 +464,8 @@ class Projection:
     weights: tuple[np.ndarray, ...]
     singular: np.ndarray
     vt: np.ndarray
+    ones: np.ndarray
+    residual: float
 
     @property
     def columns(self) -> int:
@@ -475,6 +488,24 @@ class Projection:
         """``(Q U_keep z)`` on one block's rows."""
         start, stop = self.bounds[block]
         return self.q[start:stop] @ (self.weights[block] @ coefficients)
+
+    def distance_to_levels(self, coefficients: np.ndarray, levels: np.ndarray) -> float:
+        """``sum_k ||Q U_keep z_k - alpha_k 1||^2`` from ``z`` alone (the class's identity).
+
+        Parameters
+        ----------
+        coefficients : ndarray
+            ``(kept, m)`` the coefficients ``z`` of ``m`` columns.
+        levels : ndarray
+            ``(m,)`` the constants ``alpha_k``.
+
+        Returns
+        -------
+        float
+            The summed squared distances.
+        """
+        off = coefficients - self.ones[:, None] * levels[None, :]
+        return float(np.sum(off**2) + self.residual * np.sum(levels**2))
 
     def solve(self, coefficients: np.ndarray) -> np.ndarray:
         """``B^+ E = V_keep diag(1 / s_keep) z``, the minimum-norm least-squares coefficients."""
@@ -519,7 +550,16 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
             at += height
         del block
     if at == 0:
-        return Projection(q, bounds, (np.zeros((0, 0)),), np.zeros(0), np.zeros((0, columns)))
+        # No rows or no columns: nothing is projected, and the constant's residual is all of it.
+        return Projection(
+            q,
+            bounds,
+            tuple(np.zeros((0, 0)) for _ in bounds),
+            np.zeros(0),
+            np.zeros((0, columns)),
+            np.zeros(0),
+            float(rows),
+        )
     offsets = np.cumsum([0, *heights])
     if len(bounds) == 1:
         upper = stacked
@@ -533,7 +573,14 @@ def projection(rows: int, columns: int, build: Callable[[int, int], np.ndarray])
     u_keep = u[:, keep]
     weights = tuple(part @ u_keep for part in merge)
     del merge
-    return Projection(q, bounds, weights, s[keep], vt[keep])
+    ones = np.zeros(u_keep.shape[1])
+    for (start, stop), weight in zip(bounds, weights, strict=True):
+        ones += weight.T @ q[start:stop].sum(axis=0)
+    # The residual is summed directly, not read as n - ||w||^2, which cancels at large n.
+    residual = 0.0
+    for (start, stop), weight in zip(bounds, weights, strict=True):
+        residual += float(np.sum((1.0 - q[start:stop] @ (weight @ ones)) ** 2))
+    return Projection(q, bounds, weights, s[keep], vt[keep], ones, residual)
 
 
 def _design_projection(
@@ -621,29 +668,100 @@ class CoverageTest:
         return bool(self.pvalue <= COVERAGE_LEVEL)
 
 
+#: The relative tolerance within which :func:`default_points` counts two loadings, or two rows'
+#: distances to a percentile, as tied: rounding alone decides closer than this.
+POINT_TIE_TOLERANCE: Final = 1e-9
+
+
+def _principal_score(matrix: np.ndarray) -> np.ndarray | None:
+    """Each row's score on the first principal component of the standardized columns.
+
+    The component is the leading eigenvector of the standardized columns' ``p x p`` Gram,
+    accumulated over row blocks of :data:`BLOCK_ROWS`, and the scores are computed block by
+    block, so no standardized copy of ``matrix`` is held (X142 part G1). The loading largest
+    in absolute value is positive; loadings within :data:`POINT_TIE_TOLERANCE` times the
+    largest absolute loading count as tied, and the earliest such column decides.
+
+    Parameters
+    ----------
+    matrix : ndarray
+        ``(n, p)`` finite floats, ``n >= 1``.
+
+    Returns
+    -------
+    ndarray or None
+        ``(n,)`` scores, or ``None`` when every column is constant.
+    """
+    n, p = matrix.shape
+    centre = matrix.mean(axis=0)
+    squares = np.zeros(p)
+    bounds = [(start, min(start + BLOCK_ROWS, n)) for start in range(0, n, BLOCK_ROWS)]
+    for start, stop in bounds:
+        block = matrix[start:stop]
+        squares += np.sum((block - centre) ** 2, axis=0)
+    sd = np.sqrt(squares / n)
+    varies = sd > 0
+    if not np.any(varies):
+        return None
+    scale = np.where(varies, sd, 1.0)
+    keep = (lambda block: block) if np.all(varies) else (lambda block: block[:, varies])
+    centre, scale = centre[varies], scale[varies]
+    gram = np.zeros((centre.size, centre.size))
+    for start, stop in bounds:
+        block = (keep(matrix[start:stop]) - centre) / scale
+        gram += block.T @ block
+    _, vectors = np.linalg.eigh(gram)
+    loading = vectors[:, -1]
+    size = np.abs(loading)
+    lead = int(np.flatnonzero(size >= size.max() * (1.0 - POINT_TIE_TOLERANCE))[0])
+    if loading[lead] < 0:
+        loading = -loading
+    score = np.empty(n)
+    for start, stop in bounds:
+        score[start:stop] = ((keep(matrix[start:stop]) - centre) / scale) @ loading
+    return score
+
+
 def default_points(x: Any) -> np.ndarray:
     """The rows nearest the 10th, 50th and 90th percentiles of the first principal component.
+
+    The scores come from :func:`_principal_score`, whose sign rule makes the loading largest in
+    absolute value positive, so the 10th-percentile point is the end where that column is low.
+    For each percentile, the rows whose distance to it is within :data:`POINT_TIE_TOLERANCE`
+    times the largest absolute score of the smallest distance are tied, and the lowest row
+    index wins. Constant columns are left out of the component.
 
     Parameters
     ----------
     x : array_like
-        ``(n, p)`` the regressor set.
+        ``(n, p)`` the regressor set, finite.
 
     Returns
     -------
     ndarray
-        ``(3, p)`` rows of ``x``.
+        ``(3, p)`` rows of ``x``, repeated when ``n < 3``; the first ``min(n, 3)`` rows
+        when ``n = 0`` or every column is constant.
+
+    Raises
+    ------
+    ValueError
+        If ``x`` holds a NaN or an infinite value.
     """
     matrix = np.asarray(x, dtype=float)
     if matrix.ndim == 1:
         matrix = matrix.reshape(-1, 1)
-    sd = matrix.std(axis=0)
-    standardized = (matrix - matrix.mean(axis=0)) / np.where(sd > 0, sd, 1.0)
-    if not np.any(sd > 0):
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError("default_points needs finite regressors; x holds a NaN or an infinity.")
+    if matrix.shape[0] == 0:
         return matrix[:3]
-    _, _, vt = np.linalg.svd(standardized, full_matrices=False)
-    score = standardized @ vt[0]
-    picks = [int(np.argmin(np.abs(score - np.quantile(score, q)))) for q in (0.1, 0.5, 0.9)]
+    score = _principal_score(matrix)
+    if score is None:
+        return matrix[:3]
+    tolerance = POINT_TIE_TOLERANCE * float(np.abs(score).max())
+    picks = []
+    for q in (0.1, 0.5, 0.9):
+        distance = np.abs(score - np.quantile(score, q))
+        picks.append(int(np.flatnonzero(distance <= distance.min() + tolerance)[0]))
     return matrix[picks]
 
 
@@ -705,9 +823,7 @@ def coverage_test(
     def statistics(sample: np.ndarray) -> tuple[float, np.ndarray]:
         below = (sample[:, None] < alphas[None, :]).astype(float)
         z = projected.coefficients(below)
-        squared = 0.0
-        for block in range(len(projected.bounds)):
-            squared += float(np.sum((projected.block_fitted(block, z) - alphas) ** 2))
+        squared = projected.distance_to_levels(z, alphas)
         local = np.mean((local_design @ projected.solve(z) - alphas) ** 2, axis=1)
         return squared / total, local
 

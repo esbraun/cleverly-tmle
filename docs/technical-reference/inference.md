@@ -797,7 +797,6 @@ reads experimental. The in-sample rows `T11.in_sample` and `T12`
 ([the in-sample study](method-evidence/clustered-in-sample-tmle.md)) drew sizes uniform on 2
 to 18, with largest clusters up to 3.33 and 2.61 times the mean. A fit past its row's
 imbalance reads experimental, and the reason names the cluster sizes and both imbalances.
-**Rerun pending** for clustered in-sample TMLE.
 
 A clustered row also covers only fits with at least as many clusters as its licensing cells drew.
 At a fixed imbalance the largest cluster's share of the information grows as the cluster count
@@ -934,7 +933,7 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone. **Rerun pending** for the clustered interval floors and the point-estimand floors.
+the measured contrast alone. These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and `few-cluster-point-estimands`; their X151 regenerations read higher floors from over-wide intervals alone, which `X151-F5` owns, and the floors are kept until it re-declares them.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), and
@@ -1113,7 +1112,7 @@ al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the sa
 
 | fit family | jackknife | as shipped |
 | --- | --- | --- |
-| in-sample `TMLE` | not admissible: the paired coverage gain over (A) at `equal10`, 6 clusters, has lower end -0.07 against the margin -0.03 | refused before any learner, code `inference_gap`, roadmap F28 |
+| in-sample `TMLE` | not admissible: the paired coverage gain over (A) has lower end -0.034 to -0.039 at the family's floor of 9 clusters, and -0.11 at `equal10`, 6 clusters, against the margin -0.03 | refused before any learner, code `inference_gap`, roadmap F28 |
 | stacked cross-fitted `TMLE` | admissible from 10 clusters, at `g_bounds="auto"` ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
 | in-sample `LTMLE` | admissible from 6 clusters | an option under the experimental label |
 | cross-fitted `LTMLE` | admissible from 10 clusters | an option under the experimental label |

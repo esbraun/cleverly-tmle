@@ -1335,6 +1335,8 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
 PROPERTY_TIMING: Final[str] = "property-timing.csv"
 #: Each key's floor, route and red count (test 15).
 POINT_FLOORS: Final[str] = "point-floors.csv"
+#: The floors the package registered, kept under X151-F5 (:func:`registered_floors`).
+REGISTERED_POINT_FLOORS: Final[str] = "point-floors-registered.csv"
 
 
 def write_record(output: Any, artifacts: Any = None) -> None:
@@ -1487,6 +1489,8 @@ STUDY = StudyRecord(
 )
 
 
+#: The commit the committed property record's shards ran at (X151 F1 + F5 regeneration).
+PROPERTY_RUN_COMMIT: Final[str] = "9029c60edcc18b29f7da62a8c22462064330eaaa"
 #: The declared configuration the manifest records beside the run.
 CONFIGURATION: Final[dict[str, Any]] = {
     "fits": dict(CONFIGURATIONS),
@@ -1497,15 +1501,30 @@ CONFIGURATION: Final[dict[str, Any]] = {
     "drtmle_max_replacements": MAX_REPLACEMENTS,
     "record_kind": "moments",
     "primary": f"{SCENARIO}: {PRIMARY_FIT}, {PRIMARY_ESTIMAND}, {PRIMARY_CLUSTERS} clusters",
+    # The commit the property shards ran at (X151 post-release Q3); every key's audit block
+    # replayed equal at the primary's commit (``step0-replay.csv``, ``provenance-revisions.md``).
+    "property_run_commit": PROPERTY_RUN_COMMIT,
 }
 
 
-def registered_floors() -> dict[tuple[str, str], int]:
-    """Each measured ``(package family, kind)`` floor of the committed ``point-floors.csv``,
-    before the registry raises an entry to its family's ATE floor. A later reading of a study
-    registered before this one takes the larger of its own floor and this one."""
-
+def recorded_floors() -> dict[tuple[str, str], int]:
+    """Each ``(package family, kind)`` floor the committed record reads (``point-floors.csv``),
+    before the registry raises an entry to its family's ATE floor."""
     table = pd.read_csv(STUDY.artifacts / POINT_FLOORS)
+    return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}
+
+
+def registered_floors() -> dict[tuple[str, str], int]:
+    """Each registered ``(package family, kind)`` floor, before the registry raises an entry to
+    its family's ATE floor. A later reading of a study registered before this one takes the
+    larger of its own floor and this one.
+
+    These are the pre-X151 record's floors (``fda49c30``), committed as
+    :data:`REGISTERED_POINT_FLOORS`. The X151 regeneration's own table (:func:`recorded_floors`)
+    reads higher floors from over-wide intervals alone; X151-F5 owns that and keeps these
+    floors until the 0.2.12 leverage study re-declares them."""
+
+    table = pd.read_csv(STUDY.artifacts / REGISTERED_POINT_FLOORS)
     return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}
 
 

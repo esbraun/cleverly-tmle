@@ -86,6 +86,7 @@ repeated-cross-fitting
 stacked-arm-indexed-missing-outcome-cvtmle
 stacked-missing-outcome-natural-course-cvtmle
 stacked-point-treatment-cv-tmle
+structural-nested-mean-repeated
 ```
 
 ```{toctree}

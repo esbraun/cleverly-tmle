@@ -598,11 +598,11 @@ class TestArtifacts:
             names.append(witnesses.name)
         # A row file in parts is checked part by part, each in its compact form.
         files = [
-            (part.name, part, len(row_parts(study.artifact(name))) > 1)
+            (part.name, part, study.artifact(name), len(row_parts(study.artifact(name))) > 1)
             for name in names
             for part in row_parts(study.artifact(name))
         ]
-        for name, path, in_parts in files:
+        for name, path, whole, in_parts in files:
             assert path.read_bytes()[:4] == b"PAR1", f"{name} is not Parquet"
             schema = pq.read_schema(path)
             assert schema.metadata is None, f"{name} carries pandas schema metadata"
@@ -630,12 +630,21 @@ class TestArtifacts:
                         if dtype is None
                         else {key: value for key, value in dtype.items() if key == field.name}
                     )
+                    values = column[field.name]
+                    if in_parts and values.isna().all():
+                        # The writer infers a column's type from the text of the whole row
+                        # file, so a part in which the column is empty takes its type from
+                        # the other parts, and its own text names none.
+                        column = read_rows(whole, columns=[field.name])
                     rows = pd.read_csv(
                         io.BytesIO(csv_text(column)), float_precision="round_trip", dtype=kept
                     )
                     again = pa.Table.from_pandas(rows, preserve_index=False)
                     assert again.schema.field(field.name).equals(field), (name, field.name)
                     stored = pq.read_table(path, columns=[field.name]).column(0)
+                    if len(rows) != len(values):
+                        assert stored.null_count == len(stored), (name, field.name)
+                        continue
                     assert again.column(0).equals(stored), (name, field.name)
                 continue
             committed = pq.read_table(path)
@@ -1353,6 +1362,26 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its own union-model "
                 f"endpoints: bias {endpoint}, SE ratio {row.se_ratio}"
             )
+
+        # The split-variance witness of a repeated-split study: an ``indep`` row is a control
+        # that passes when its own SE-ratio interval lies wholly below the calibration band, and
+        # the ``draw0`` and ``nospread`` rows report and state no verdict.
+        witness = published.loc[published["property"] == "split_variance_witness"]
+        band_low = study.margins.calibration_se_ratio[0]
+        for row in witness.itertuples():
+            if str(row.cell).endswith("indep"):
+                assert row.role == "control", f"{row.cell} is an indep witness, not a control"
+                assert bool(row.passed) is bool(row.se_ratio_ci_upper < band_low), (
+                    f"{row.cell} publishes passed={row.passed} against its own SE-ratio upper "
+                    f"end {row.se_ratio_ci_upper} and the band's lower limit {band_low}"
+                )
+            else:
+                assert row.role == property_verdicts.DIAGNOSTIC_ROLE, (
+                    f"{row.cell} is a descriptive witness and carries a gated role"
+                )
+                assert bool(row.passed) and bool(row.property_passed), (
+                    f"{row.cell} is a diagnostic row and publishes a verdict"
+                )
 
         refuter = published.loc[published["property"].isin({"refuter_size", "refuter_power"})]
         if not refuter.empty:
@@ -2972,6 +3001,11 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # The SE of a clustered fit made without its cluster column, which must leave the band
         # from below.
         "unclustered_se",
+        # ``structural-nested-mean-repeated``: an ``indep`` control (a collapsed split variance)
+        # answers to its own SE-ratio interval lying wholly below the calibration band; the
+        # ``draw0`` and ``nospread`` readings carry the diagnostic role and state no verdict.
+        # Checked row by row below.
+        "split_variance_witness",
         # X33's binding witness: the iterated-mean cell answers to two share floors, and the
         # hazard cell carries the diagnostic role and states no verdict.  ``isotonic-binding``
         # names its binding share the same, and its material-move share beside it; each answers

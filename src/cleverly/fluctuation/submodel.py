@@ -938,7 +938,8 @@ def msm_submodel(
     covariate = weighted * inverse[:, :, None]
     counterfactual = {float(arm): covariate[:, j, :] for j, arm in enumerate(arms)}
     indicator = np.column_stack([(a == arm) for arm in arms]).astype(float)
-    observed = keep[:, None] * np.einsum("ij,ijp->ip", indicator, covariate)
+    observed = np.einsum("ij,ijp->ip", indicator, covariate)
+    observed *= keep[:, None]  # in place: one (n, p) array, not two (X159-F5)
 
     return Submodel(
         observed,

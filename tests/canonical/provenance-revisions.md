@@ -266,7 +266,7 @@ Remove the row when you regenerate the study. No test parses this table.
 | `canonical-ltmle-competing-crossfit` | `tests/studies/canonical_ltmle.py` | `d1adf8f5df9fdaca29eb3d21367e0e479ed669bd572d7b824acf459d4b8b0bbd` | `db44a0fabb57fc19f37e94b9229f1f425de28745d6b109d4d1600eb60d0678f1` | result-neutral: this PR edits only the `canonical-ltmle` record in this module: its `property_cells`, `modules` and `CONFIGURATION` gain the joint cells. Every name this study imports from the module, such as `G_BOUNDS`, `declared_regimens` and `KnownLongitudinalMechanism`, is unchanged. The file had already moved since the run, before this PR, in edits this table does not record |
 | `canonical-ltmle-survival` | `tests/studies/canonical_ltmle_survival.py` | `5f8e2c2faabd846c39b9ef07d6d80f28f4b88a193d9cacf449cebcbf400143c4` | `f387c57e811c5c1ff5e13cc2ee3d196c86229f1b84c5f87e8b68c41f4c209049` | result-neutral: only the module docstring changed after the run. It now names the red cell's owner `band-finite-sample` and says the multiplier is not the main cause. Python does not read a docstring for any value the study computes |
 | `canonical-stratified-tmle` | `tests/studies/canonical_stratified_tmle.py` | `4415492621576525c176516d477d9bc158690c5c2853db641f0a1abdfe8f2ccd` | `a17cdc28569c469c4012c5bd3ef846735c247501a3731a60bd993b6bf9cec26a` | result-neutral: only the module docstring changed after the run, to say the multiplier is not the main cause. Python does not read a docstring for any value the study computes |
-| `structural-nested-mean` | `tests/studies/canonical_structural_nested_mean.py` | `445a2a7e9ae899af4633469824f7cac3d7782259a91d0143ee1a8d5f746747cf` | `0e0f7c7d83b9513472988bb3784cd6a93faae27646fca5a9a6ac6df9d524c7fb` | result-neutral: only the `PENDING_REASON` string changed. It now names Study queue row 43 of TRACKER.md, which owns the EconML `DynamicDML` container runs. No computation reads the string. The study registry copies it into `comparator.reason`, and `test_the_manifest_and_the_rows_agree_with_the_comparator_state` requires the manifest to equal the registry. So the manifest field carries the new text, and no artifact changed |
+| `structural-nested-mean` | `tests/studies/canonical_structural_nested_mean.py` | `db38363fdea27d1340b4191ef8f6aaa7bc3e518f936fbe46b918629500713851` | `fa975bcb47131d1d5054a5c96e1a67d8518bdb302bf79b9c256af500fc15b89b` | result-neutral, two edits. (1) Commit `107cea92dc`, which committed the regenerated artifacts, also added the post-run docstring note on the measured SE ratios ("r21 SE ratio read 1.031 ...") after the run had recorded the module; Python reads no docstring for any value the study computes. (2) `fit` gains the keyword `repeats=1` and passes it to `StructuralNestedMean`, whose own default is `repeats=1` ("the one-split fit, bit for bit"), and no base runner passes the keyword, so every fit of this study calls the estimator as it ran. The repeated-split supplement `structural-nested-mean-repeated` passes `repeats=11` through it, and the docstring says so |
 | `structural-nested-mean` | `tests/studies/evidence/properties.py` | `38ed24d900fce298ac6b0356e6bce62b3f255727dfdd4d363d81275467cd5ebb` | `30b4a310d318cc5f5a57c407fb6854fef0a2a9665ea57dcc41a1518a871d0577` | result-neutral: `bootstrap_draw_blocks` gathers rows with `np.take` in place of fancy indexing. The comment at the line states that the draws are bit-identical. The merge of main brought the edit |
 | `structural-nested-mean` | `tests/studies/evidence/property_verdicts.py` | `1083dc4f6773c7293637216170a4f4d5debc7ff4c4327ee1ecc0e35c04f027d6` | `e53eeb443f12199ab95d81f818b8f00f17b8a6d355be84f5072b07d2f562d0db` | result-neutral: the merge of main adds two X40 SE controls to `SE_CONTROL_SIDES` and a clause-name helper. This study declares neither control, and the two generic controls keep their clause names |
 | `structural-nested-mean` | `tests/studies/evidence/schema.py` | `0bd947501cc19c2abbbc78826079faf42043806a283889d6e2abe6e325b09c1e` | `86ec2e270376350ecd4c43e07c248e11a4a4c87157d8015384b453356e343865` | result-neutral: the merge of main makes `validate_replicates` read the sample size per scenario. This study draws one size in every primary scenario, so the check accepts the same rows |
@@ -1238,6 +1238,26 @@ unchanged (`test_few_cluster_point_estimands_record.py`, `test_few_cluster_floor
 | `tests/studies/few_cluster_point_estimands_pilot.py` | the same, for the pilot's Jeffreys end |
 | `tests/studies/few_cluster_point_estimands.py` | `draw_and_fit` declares its `replication.PhaseResult` return type |
 
+## The X151 property run of `few-cluster-point-estimands` at `9029c60e` (X151 post-release Q3)
+
+The X151 F1 and F5 regeneration ran the property stream at `9029c60e` (12 runners, plans branches
+`claude/x151-regen-property-P0` to `-P11`, the 96 declared shards). The combine ran at
+`08a5e5ac`. The declared primary ran on the registration branch, whose library code
+differs from `08a5e5ac` only in comments and the rerun ledger (its commits add the combined
+record, tests and documents), so the manifest records
+the module hashes of that commit, and its `configuration` names the property commit
+(`property_run_commit`). Before the combine, all 736 property keys were replayed at `08a5e5ac`
+over their whole audit blocks (replicates 0 to 99, about 2.27 million rows): the audit rows,
+the draw replacements and the lost counts are bytewise equal, with no tolerance (`step0-replay.csv`, one row per key; the
+replay script, its design review and the per-key outputs are in the plans repository,
+`rows/X151/fixes/regen/step0/`). The rows the property record keeps were therefore written by
+code that writes the same bytes at the primary's commit. The replay is evidence for the sampled
+replicates of every key, not a proof for the unsampled ones.
+
+| source | edit |
+| --- | --- |
+| `tests/studies/few_cluster_point_estimands.py` | after the primary run, `registered_floors` reads the kept pre-X151 floors (`point-floors-registered.csv`, X151-F5) and `recorded_floors` the record's own table; neither is read by a draw, fit, seed or verdict |
+
 ## The registration of the incremental mediation studies (X5)
 
 Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python
@@ -1338,20 +1358,6 @@ declaration into the record (`reference="lmtp"`). The reference inputs were draw
 the run's input hashes do not list. The subject rows of `replicates.parquet` and the property
 files are unchanged; the subject rows of `performance-tests.csv` differ only in the last digit
 of float rounding.
-
-## The sidecar word in the `learner-assessment-dose` supplement (X130 Part B)
-
-After the declared supplement run at `33fac4910`, one module that
-`tests/canonical/learner_assessment_dose/supplement/manifest.json` records was edited. The edit
-reaches no seed, no fit, no replay and no row. `tests/unit/test_band_rerun.py` fails any study
-source whose text holds the band rerun module's identifier. The module named that identifier in
-its docstring and in one comment, and it reads no sidecar. The manifest keeps the hash of the
-bytes that ran, `69c0245f793401682172619e019809d88e8caecfdbed8aa17fcbb5cce63007d3`. The file now
-hashes to `0336ec62cbf1478c8cabc3a6bf64e09740f72608b5e4d7edc19e8cf60748674a`.
-
-| source | edit |
-| --- | --- |
-| `tests/studies/learner_assessment_dose_supplement.py` | comment-only: the module docstring and the comment on `REPLAY_TOLERANCE` describe the band study's targeted rerun in words instead of naming its module. Python ignores both. |
 
 ## The pending `lmtp` comparator of `mtp-pricing-censored` (X77)
 

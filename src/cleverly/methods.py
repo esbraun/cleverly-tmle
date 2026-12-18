@@ -1176,7 +1176,9 @@ class Runtime:
     run_id : str or None, default=None
         User-defined identifier stored in provenance.
     n_jobs : int, default=1
-        How many nuisance-model fits run at once (worker processes or threads).
+        How many nuisance-model fits run at once (worker processes or threads). Adaptive TMLE
+        also runs its ``"cv"`` form's working-model selections, or a wide selection's inner
+        fold paths, in up to this many worker processes, as many as its memory budget allows.
     threads_per_fit : int or None, default=None
         Native threads each nuisance-model fit may use: its BLAS, OpenMP and torch pools, in
         this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force,
@@ -2756,6 +2758,7 @@ ATMLE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("runtime", "run_id"),
         ("runtime", "keep_learners"),
         ("runtime", "max_memory_bytes"),
+        ("runtime", "n_jobs"),
     }
 )
 
@@ -2799,7 +2802,10 @@ _ATMLE_UNREAD_REASONS: dict[str, str] = {
         "adaptive TMLE reports one influence-curve interval and draws no bootstrap or "
         "simultaneous band"
     ),
-    "runtime": "the adaptive TMLE engine fits the folds serially",
+    "runtime": (
+        "adaptive TMLE reads the seed, run identifier, n_jobs, threads_per_fit, "
+        "keep_learners and max_memory_bytes of Runtime"
+    ),
 }
 
 
@@ -2840,7 +2846,9 @@ class AdaptiveTMLEMethod(TMLEMethod):
     inference : Inference
         ``alpha`` sets the interval's level.
     runtime : Runtime
-        Seed and run identifier.
+        Seed, run identifier, ``n_jobs`` (worker processes for the nuisance fits, the
+        ``"cv"`` form's working-model selections and wide inner fold paths, as the memory
+        budget allows), ``threads_per_fit``, ``keep_learners`` and ``max_memory_bytes``.
     name : str
         Stable method name.
     form : {"cv", "pooled"}, default="cv"
@@ -2995,6 +3003,7 @@ class AdaptiveTMLEMethod(TMLEMethod):
             "split_plan": cross.split_plan,
             "inner_folds": cross.learner_folds,
             "random_state": self.runtime.random_state,
+            "n_jobs": self.runtime.n_jobs,
             "threads_per_fit": self.runtime.threads_per_fit,
             "keep_learners": self.runtime.keep_learners,
             "max_memory_bytes": self.runtime.max_memory_bytes,
