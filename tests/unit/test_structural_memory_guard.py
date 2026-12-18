@@ -1,0 +1,193 @@
+"""The memory guard of ``StructuralNestedMean`` (X141 part 3).
+
+The fit predicts its peak before any learner from the counts it fixes
+(:mod:`cleverly.longitudinal._structural_memory`). The checks:
+
+- the fit refuses below its prediction before any learner, admits above it, and
+  ``planned_fits`` reports the figure the fit checks;
+- ``max_memory_bytes`` is validated, kept on the result's estimator and read by a refit;
+- the counts read the node layout: blips, the pairs ``t <= j`` and the codings;
+- the shipped constants are the linear program's fit of the committed records
+  (``tests/diagnostics/x141_p3_memory/structural.jsonl``), every traced phase lies under its
+  unmargined prediction, every resident-set peak under the margined one, and no prediction
+  exceeds a peak by more than the stated factor;
+- dropping a term breaks the bound (a witness that each fitted term carries a reading).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from cleverly.datasets import make_longitudinal
+from cleverly.exceptions import MethodConfigurationError
+from cleverly.learners import GLM
+from cleverly.longitudinal import StructuralNestedMean, structural
+from cleverly.longitudinal import _structural_memory as guard
+from cleverly.longitudinal._memory_guard import LongitudinalMemoryError
+from tests.diagnostics.x141_p3_memory import structural_fit
+
+RECORDS = Path(structural_fit.__file__).parent / "structural.jsonl"
+
+COLUMNS = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W1", "W2"],
+    "time_varying": [[], ["L2"]],
+}
+
+
+def _frame() -> Any:
+    frame, _ = make_longitudinal(n=400, seed=0, censoring=False)
+    return frame
+
+
+def _estimator(**settings: Any) -> StructuralNestedMean:
+    return StructuralNestedMean(
+        {"always": 1, "never": 0},
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        n_folds=5,
+        random_state=0,
+        **settings,
+    )
+
+
+def _note(plan: Any) -> str:
+    (note,) = [text for text in plan.notes if "predicted to need" in text]
+    return note
+
+
+def _figure(text: str) -> int:
+    return int(text.split("(")[1].split(" bytes")[0].replace(",", ""))
+
+
+def test_the_fit_refuses_below_its_prediction_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_draw(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a learner was fitted")
+
+    monkeypatch.setattr(StructuralNestedMean, "_fit_draw", no_draw)
+    with pytest.raises(LongitudinalMemoryError) as caught:
+        _estimator(max_memory_bytes=1).fit(_frame(), **COLUMNS)
+    error = caught.value
+    assert "No learner was fitted" in str(error)
+    assert "max_memory_bytes" in str(error)
+    assert error.budget == 1
+    assert error.predicted > 1
+
+
+def test_the_fit_admits_above_its_prediction_and_the_preview_reports_the_checked_figure() -> None:
+    plan = _estimator().planned_fits(_frame(), **COLUMNS)
+    figure = _figure(_note(plan))
+    with pytest.raises(LongitudinalMemoryError) as caught:
+        _estimator(max_memory_bytes=figure - 1).fit(_frame(), **COLUMNS)
+    assert caught.value.predicted == figure
+    result = _estimator(max_memory_bytes=figure).fit(_frame(), **COLUMNS)
+    assert result.estimator.max_memory_bytes == figure
+
+
+def test_a_refit_reads_the_kept_budget() -> None:
+    plan = _estimator().planned_fits(_frame(), **COLUMNS)
+    figure = _figure(_note(plan))
+    result = _estimator(max_memory_bytes=figure).fit(_frame(), **COLUMNS)
+    result.estimator.max_memory_bytes = 1
+    with pytest.raises(LongitudinalMemoryError):
+        result.estimator.fit(_frame(), **COLUMNS)
+
+
+@pytest.mark.parametrize("value", [0, -5, True, 1.5, "1"])
+def test_a_budget_that_is_not_a_positive_integer_is_refused(value: Any) -> None:
+    with pytest.raises(MethodConfigurationError, match="max_memory_bytes"):
+        _estimator(max_memory_bytes=value)
+
+
+def test_the_counts_read_the_node_layout() -> None:
+    from cleverly.longitudinal._blip_features import _parse_blip_features
+    from cleverly.longitudinal.estimator import _SequentialEstimator
+
+    prepared = _SequentialEstimator._prepare(_frame(), **COLUMNS)
+    nodes = _parse_blip_features(prepared, {2: ["W1"]})
+    counts = guard.structural_counts(
+        prepared, nodes, folds=5, repeats=2, regimens=2, simultaneous=True, n_multiplier=1000
+    )
+    # Node 1 holds the intercept (one coefficient), node 2 the intercept and W1 (two).
+    assert (counts.blips, counts.pairs, counts.codings, counts.features) == (3, 1 + 2 * 2, 2, 3)
+    assert counts.width == max(prepared.history_width(t) for t in (1, 2))
+    assert counts.panel > 0
+
+
+def test_the_band_phase_drops_with_the_band_off() -> None:
+    record = structural_fit.records(RECORDS)[0]
+    on = structural_fit.counts(record)
+    off = dataclasses.replace(on, simultaneous=False)
+    assert guard.structural_prediction(off).band < guard.structural_prediction(on).band
+
+
+def test_the_refusal_names_the_band_when_the_band_sets_the_peak() -> None:
+    record = next(r for r in structural_fit.records(RECORDS) if r["cell"] == "centre-n20000")
+    prediction = guard.structural_prediction(structural_fit.counts(record))
+    assert prediction.band > prediction.draw
+    error = guard.structural_refusal(prediction, 1, explicit=True)
+    assert "simultaneous=False" in str(error.refusal.alternative)
+
+
+# ------------------------------------------------------------------ the calibration
+
+
+def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
+    rows = structural_fit.records(RECORDS)
+    for phase, shipped in (("draw", guard.DRAW), ("band", guard.BAND)):
+        fitted = structural_fit.fit_phase(structural_fit.readings(rows, phase), list(shipped))
+        assert np.allclose(fitted, list(shipped.values()), rtol=1e-9, atol=1e-9), phase
+
+
+def _unmargined(record: dict[str, Any], draw: dict[str, float], band: dict[str, float]) -> float:
+    counts = structural_fit.counts(record)
+    return max(
+        sum(draw[k] * v for k, v in guard.draw_terms(counts).items()),
+        sum(band[k] * v for k, v in guard.band_terms(counts).items()),
+    )
+
+
+def test_every_reading_is_covered_and_the_factor_holds() -> None:
+    rows = structural_fit.records(RECORDS)
+    for phase, constants in (("draw", guard.DRAW), ("band", guard.BAND)):
+        for name, terms, peak in structural_fit.readings(rows, phase):
+            predicted = sum(constants[k] * v for k, v in terms.items())
+            assert predicted >= peak, name
+    worst = 0.0
+    for record in rows:
+        predicted = guard.STRUCTURAL_MARGIN * _unmargined(record, guard.DRAW, guard.BAND)
+        assert predicted >= record["whole"], record["cell"]
+        if record["whole"] >= structural_fit.SETTING:
+            worst = max(worst, predicted / record["whole"])
+    assert worst <= guard.STRUCTURAL_FACTOR
+    assert math.ceil(worst * 4) / 4 == guard.STRUCTURAL_FACTOR
+
+
+@pytest.mark.parametrize(
+    ("phase", "term"),
+    [("draw", "width"), ("draw", "stored"), ("band", "band"), ("band", "kept")],
+)
+def test_a_dropped_term_breaks_the_bound(phase: str, term: str) -> None:
+    rows = structural_fit.records(RECORDS)
+    constants = dict(guard.DRAW if phase == "draw" else guard.BAND)
+    constants[term] = 0.0
+    assert any(
+        sum(constants[k] * v for k, v in terms.items()) < peak
+        for _, terms, peak in structural_fit.readings(rows, phase)
+    )
+
+
+def test_the_guard_runs_after_the_refusals_and_before_the_first_draw() -> None:
+    source = Path(structural.__file__).read_text()
+    fit = source[source.index("    def fit(") : source.index("    def _template(")]
+    assert fit.index("classify_structural_fit(") < fit.index("check_structural(")
+    assert fit.index("check_structural(") < fit.index("self._fit_draw(")
