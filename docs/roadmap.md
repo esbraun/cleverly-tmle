@@ -2589,14 +2589,17 @@ Those cells read one contrast, so the floor holds for it alone. Every other poin
 its kind's floor from `few-cluster-point-estimands`, the `LTMLE` arm means take the arm-mean floor
 of [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
 [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
-and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin"`. **Rerun pending** for the clustered interval floors and the point-estimand floors.
+and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin"`. **Rerun pending** for the clustered interval floors.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
 | an interval below 4 clusters | arbitrary dependence | a supported construction for a fixed number of dependent units. Below 4 clusters the reference has fewer than 2 degrees of freedom, and at 2 clusters or fewer no independent-cluster argument applies |
 
 The studies record these limits below the shipped floors. Each count below a floor has a red
-cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds.
+cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds. The `few-cluster-point-estimands`
+readings below are those of its pre-X151 record (commit `fda49c30`), which set these floors. Its
+X151 regeneration no longer shows that under-coverage and reads higher floors from over-wide
+intervals alone; `X151-F5` owns that, and the floors are kept until it re-declares them.
 
 | fit and estimate | measured limit | source |
 | --- | --- | --- |

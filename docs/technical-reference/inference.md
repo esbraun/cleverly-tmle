@@ -797,7 +797,6 @@ reads experimental. The in-sample rows `T11.in_sample` and `T12`
 ([the in-sample study](method-evidence/clustered-in-sample-tmle.md)) drew sizes uniform on 2
 to 18, with largest clusters up to 3.33 and 2.61 times the mean. A fit past its row's
 imbalance reads experimental, and the reason names the cluster sizes and both imbalances.
-**Rerun pending** for clustered in-sample TMLE.
 
 A clustered row also covers only fits with at least as many clusters as its licensing cells drew.
 At a fixed imbalance the largest cluster's share of the information grows as the cluster count
@@ -934,7 +933,7 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone. **Rerun pending** for the clustered interval floors and the point-estimand floors.
+the measured contrast alone. **Rerun pending** for the clustered interval floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), and

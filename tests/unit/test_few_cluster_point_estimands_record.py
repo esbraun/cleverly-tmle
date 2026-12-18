@@ -17,13 +17,25 @@ failure accounting and the per-key floors ``point-floors.csv``. These tests read
   witnesses of checks 2 and 5 are ``test_few_cluster_moments``'s.
 
 **The exceptions to check 2.** The declared check measured at most 0.002 on part (k). On S-l1's
-21,056 light-tailed cells the gap exceeds 0.005 in 146 positive SE-ratio ends, all ratio-scale
+light-tailed cells the gap exceeds 0.005 in 148 positive SE-ratio ends. 146 are ratio-scale
 working-model and projection slopes (``msm_log``, ``msm_logit``, ``log_crr_projection``) at 6 to
 10 clusters: their errors are heavy-tailed (error kurtosis 9 to 145) though their SEs are not, so
-the delta method's fourth-moment term is itself noisy. One paired end misses too (0.011, a
-``DRTMLE`` arm mean at 10 clusters on the cluster-randomized law). Every exception lies below its
-key's floor and reads the same clause verdict both ways. The test holds
-each exception to those conditions and pins their count, so a new one fails.
+the delta method's fourth-moment term is itself noisy. The other two are the in-sample attributable
+fraction at 8 clusters on ``equal10`` (:data:`PAF_EXCEPTIONS`, gaps 0.0058 and 0.0051), which the
+X151 F1 and F5 regeneration added: its SE-ratio end sits near 1.18, where the leverage widening
+puts it. One paired end misses too (0.011, a ``DRTMLE`` arm mean at 10 clusters on the
+cluster-randomized law). Every exception lies below its key's floor and reads the same clause
+verdict both ways. The test holds each exception to those conditions and pins their count, so a
+new one fails.
+
+**Over-width (X151-F5).** The X151 F1 and F5 regeneration (property shards at ``9029c60e``, the
+combine and primary at ``08a5e5ac``) widens many positive intervals past the clause-2 sanity
+ceiling of 1.2 on the SE ratio. Under the registered rule those IID controls read red, and the
+floor table raises 62 keys above the package tables, up to 30 to 40 clusters. No positive reads
+red at or above its package entry. Few-cluster over-width is owned by X151-F5 and re-declared with
+the 0.2.12 few-cluster F5 study (Eric 12-13 15:53Z), so the package keeps its tables:
+``test_the_package_tables_are_the_floor_table`` is a strict xfail, and
+``test_every_raise_over_the_package_tables_is_over_width`` pins the reason.
 """
 
 from __future__ import annotations
@@ -32,6 +44,7 @@ import math
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import pytest
 
 from cleverly import _inference_status as status
@@ -41,6 +54,7 @@ from tests.studies import few_cluster_moments as fm
 from tests.studies import few_cluster_point_estimands as study
 from tests.studies import few_cluster_point_estimands_pilot as pilot
 from tests.studies import few_cluster_point_estimands_properties as properties
+from tests.studies.evidence import red_cells
 
 pytestmark = pytest.mark.xdist_group("few_cluster_point_estimands_record")
 
@@ -57,7 +71,18 @@ CLAUSE_TWO = 1.20
 CLAUSE_ONE = 0.80
 #: The kinds whose light-SE cells may miss the agreement (module docstring), and the count.
 RATIO_SLOPE_KINDS = frozenset({"msm_log", "msm_logit", "log_crr_projection"})
-SE_EXCEPTIONS = 146
+SE_EXCEPTIONS = 148
+#: Of them, the ratio-scale slopes; the rest are :data:`PAF_EXCEPTIONS`, every one present.
+SLOPE_EXCEPTIONS = 146
+#: The two light-tailed SE-ratio exceptions that are not ratio-scale slopes (module docstring).
+PAF_EXCEPTIONS = frozenset(
+    {
+        "tmle_in_sample_estimated-plain-paf__equal10__j8",
+        "tmle_in_sample_known-plain-paf__equal10__j8",
+    }
+)
+#: The keys whose recomputed floor exceeds the package entry (over-width, module docstring).
+OVER_WIDTH_RAISES = 62
 PAIRED_EXCEPTIONS = 1
 #: The moment columns that depend on the per-cell shift, compared at plan 5.7's tolerance.
 SHIFTED = frozenset({"shift", "pd1", "pd2", "pd3", "pd4"})
@@ -122,10 +147,19 @@ def test_the_floor_table_recomputes_and_every_red_is_owned(summary: pd.DataFrame
         assert None not in route.owners.values()
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "X151-F5: the F1/F5 regeneration widens positives past the clause-2 SE-ratio ceiling of "
+        "1.2, so the floor table raises 62 keys (up to 30-40 clusters) on IID-control reds alone; "
+        "few-cluster over-width owned by X151-F5, re-declared with the 0.2.12 few-cluster F5 "
+        "study (Eric 12-13 15:53Z). test_every_raise_over_the_package_tables_is_over_width pins it"
+    ),
+)
 def test_the_package_tables_are_the_floor_table() -> None:
     """Test 15: each point kind's entry is its measured floor raised to its family's ATE floor;
     each family's ATE floor is the larger of the earlier studies' and S-l1's; every point entry
-    is a measured key; the follow-share and shift bounds are the pilot's declared ones."""
+    is a measured key."""
     measured = study.registered_floors()
     for family, before in floor.POINT_CONTRAST_FLOORS_BEFORE_L.items():
         assert status.CLUSTER_INTERVAL_FLOORS[family] == max(before, measured[(family, "ate")])
@@ -135,11 +169,73 @@ def test_the_package_tables_are_the_floor_table() -> None:
         if kind != status.MEASURED_POINT_ESTIMAND
     }
     assert dict(status.POINT_ESTIMAND_FLOORS) == expected
+
+
+def test_the_magnitude_bounds_are_the_pilots() -> None:
+    """Test 15, its magnitude half: the follow-share and shift bounds are the pilot's declared
+    ones (kept out of the strict xfail above, so their drift still fails)."""
     _, follow = pilot.follow_table_bounds(pd.read_csv(ARTIFACTS / pilot.FOLLOW))
     assert dict(status.MEASURED_FOLLOW_SHARES) == follow
     data = pd.read_csv(ARTIFACTS / pilot.DATA)
     assert dict(status.MEASURED_SHIFT_BOUNDS) == pilot.shift_bounds(data)
     assert _estimand_kinds.MEASURED_SHIFT_BOUNDS is status.MEASURED_SHIFT_BOUNDS
+
+
+def test_every_raise_over_the_package_tables_is_over_width(summary: pd.DataFrame) -> None:
+    """The pin of the strict xfail above (X151-F5). Every key whose recomputed floor exceeds its
+    package entry is raised by IID-control reds alone, and each raised key holds at least one.
+    At every count from the package entry up, each red is a control whose positive passes, and
+    the control either fails clause 2 on an over-wide positive (its SE-ratio interval wholly
+    above 1, the upper end past the 1.2 ceiling), whether or not its failure accounting also
+    failed, or fails clause 1 on a ``(law, estimate)`` its key does not license (held unpowered,
+    as before the regeneration). Mutations: a positive red, a licensed clause-1 failure or a
+    clause-2 failure on a positive whose SE ratio may be 1 fails here. The raised-key count is
+    pinned, so the over-width cannot spread silently."""
+    rows = summary.set_index("cell")
+    lost = {name.rsplit("/", 1)[-1] for name in floor.accounting_failures(ARTIFACTS)}
+    routes = properties.routes(summary, floor.accounting_failures(ARTIFACTS))
+    licensing = pilot.clause_one_licensing(
+        pd.read_csv(ARTIFACTS / pilot.CLAUSE_ONE, keep_default_na=False, na_values=[""])
+    )
+    raised = 0
+    for (family, kind), route in routes.items():
+        entry = red_cells.package_floor(study.PACKAGE_FAMILIES[family], kind)
+        if route.floor <= entry:
+            continue
+        raised += 1
+        examined = 0
+        for red in route.owners:
+            name = red.split("/", 1)[1]
+            stem, arm = name.rsplit("__", 1)
+            if int(stem.rsplit("__j", 1)[1]) < entry:
+                continue
+            examined += 1
+            assert arm == properties.CONTROL_ARM, (family, kind, name)
+            positive = rows.loc[f"{stem}__{floor.REFERENCE_ARM}"]
+            assert bool(positive["passed"]), name
+            shown, one, two = floor.control_clauses({"cell": name, **rows.loc[name].to_dict()})
+            assert shown, name
+            head, law = stem.split("__")[:2]
+            licensed = (law, head.split("-", 2)[2]) in set(licensing.get((family, kind), ()))
+            if not one:
+                assert not licensed, name
+            if not two:
+                assert float(positive["se_ratio_ci_lower"]) > 1.0, name
+                continue
+            assert name not in lost, name
+            assert not one, name
+        assert examined > 0, (family, kind)
+    assert raised == OVER_WIDTH_RAISES
+
+
+def test_the_step0_replay_table_covers_every_key() -> None:
+    """``step0-replay.csv`` (``provenance-revisions.md``): one row per declared key, every one
+    replayed equal, over the whole committed audit block."""
+    table = pd.read_csv(ARTIFACTS / "step0-replay.csv")
+    assert sorted(table["key"]) == sorted(map(study.key_label, study.keys()))
+    assert table["equal"].all()
+    audit = pq.ParquetFile(ARTIFACTS / "property-audit-rows.parquet").metadata.num_rows
+    assert int(table["audit_rows"].sum()) == audit
 
 
 # ------------------------------------------------------------------------------------ test 17
@@ -189,6 +285,7 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
     light = cells.loc[_se_kurtosis(cells) <= HEAVY_KURTOSIS]
     assert len(light) > 0.9 * len(cells)
     exceptions = {"se": 0, "paired": 0}
+    paf_seen: set[str] = set()
     for name, row in light.iterrows():
         pairs = (
             ("se", fm.se_ratio(row, LEVEL).high, row["pos_se_ratio_ci_upper"], CLAUSE_TWO),
@@ -207,10 +304,14 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
             exceptions[which] += 1
             family, kind = row["package_family"], row["kind"]
             if which == "se":
-                assert kind in RATIO_SLOPE_KINDS, (name, which)
+                assert kind in RATIO_SLOPE_KINDS or name in PAF_EXCEPTIONS, (name, which)
+                if name in PAF_EXCEPTIONS:
+                    paf_seen.add(name)
             assert row["clusters"] < status.POINT_ESTIMAND_FLOORS[(family, kind)], (name, which)
             assert (delta <= threshold) == (committed <= threshold), (name, which)
     assert exceptions == {"se": SE_EXCEPTIONS, "paired": PAIRED_EXCEPTIONS}
+    assert paf_seen == PAF_EXCEPTIONS
+    assert SE_EXCEPTIONS - len(PAF_EXCEPTIONS) == SLOPE_EXCEPTIONS
 
 
 def _counts(values: np.ndarray) -> bool:
