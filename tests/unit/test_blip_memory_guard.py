@@ -195,7 +195,7 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
         started = min(record["counts"]["jobs"], record["counts"]["folds"])
         workers = (
             started * (guard.WORKER_SHARE * largest + guard.WORKER_BYTES) + guard.HELPER_BYTES
-            if started > 1
+            if started > 1 and record["mode"] == "tree"
             else 0.0
         )
         predicted = guard.BLIP_MARGIN * largest + workers

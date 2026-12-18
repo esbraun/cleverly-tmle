@@ -216,17 +216,30 @@ def resident_terms(counts: BlipCounts, time: int) -> dict[str, float]:
             _share(counts, node) * (2 + node.slots * node.contrasts * node.features)
             for node in earlier
         ),
+        "R_cell": vector * sum(_share(counts, node) * node.levels * node.slots for node in earlier),
     }
 
 
+def _horizons(counts: BlipCounts, node: NodeCounts) -> int:
+    """The node's horizons: its slots for one cause, as each cause's working model fits alone."""
+    return max(node.slots // counts.causes, 1)
+
+
 def stage_terms(counts: BlipCounts, node: NodeCounts) -> dict[str, float]:
-    """Stage A of ``node`` above what is resident, in bytes."""
+    """Stage A of ``node`` above what is resident, in bytes.
+
+    ``A_msm`` is the working model's stacked design, one row per unit and cell (level and
+    horizon) and one column per level, feature and horizon, which the projection solve copies;
+    ``A_pp`` its square in the columns, which the solve's products reach.
+    """
     vector = 8.0 * counts.n
     share = _share(counts, node)
+    horizons = _horizons(counts, node)
     return {
         "A_draw": node.draw,
-        "A_ff": vector * share * counts.folds * node.levels * node.slots,
-        "A_msm": vector * share * node.levels**2 * node.features * node.slots**2,
+        "A_ff": vector * share * counts.folds * node.levels * horizons,
+        "A_msm": vector * share * node.levels**2 * node.features * horizons**2,
+        "A_pp": vector * share * (node.levels * node.features * horizons) ** 2,
     }
 
 
@@ -240,6 +253,7 @@ def prefix_terms(counts: BlipCounts, node: NodeCounts) -> dict[str, float]:
     k, q, earlier = counts.folds, node.components, node.time - 1
     return {
         "P_cur": node.draw,
+        "P_w": vector * share * counts.width,
         "P_slot": vector * share * (k + 2) * node.levels * node.slots,
         "P_tgt": vector * share * (k + 1) * q,
         "P_q": vector * q,
@@ -254,7 +268,11 @@ def retention_terms(counts: BlipCounts) -> dict[str, float]:
     retained = counts.retention_nodes
     if not retained:
         return {}
-    return {"T_ret": 8.0 * counts.n * retained * counts.folds * counts.causes}
+    vector = 8.0 * counts.n
+    return {
+        "T_ret": vector * retained * counts.folds * counts.causes,
+        "T_w": vector * counts.width,
+    }
 
 
 def final_terms(counts: BlipCounts) -> dict[str, float]:
@@ -304,10 +322,13 @@ BLIP: dict[str, float] = {
     "R_slim": 1.0,
     "R_pref": 1.0,
     "R_piece": 1.0,
+    "R_cell": 1.0,
     "A_draw": 1.0,
     "A_ff": 1.0,
     "A_msm": 1.0,
+    "A_pp": 1.0,
     "P_cur": 1.0,
+    "P_w": 1.0,
     "P_slot": 1.0,
     "P_tgt": 1.0,
     "P_q": 1.0,
@@ -315,6 +336,7 @@ BLIP: dict[str, float] = {
     "P_tq": 1.0,
     "P_ktq": 1.0,
     "T_ret": 1.0,
+    "T_w": 1.0,
     "F_curve": 1.0,
     "F_band": 1.0,
 }

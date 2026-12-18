@@ -285,6 +285,34 @@ at or after the node are refused because they change the estimand or break its i
 A horizon before a declared node, and `horizons=` on an end-of-study outcome, are refused as
 declarations that name no blip.
 
+## Memory
+
+`BlipProjection(max_memory_bytes=)` sets the budget of one fit; `None` reads the memory available
+when the fit starts. After every refusal above and before any learner, the fit runs each declared
+node's stage-A checks, reads the counts of that node's working-model fit, predicts the peak of the
+whole call and raises `LongitudinalMemoryError` when the prediction exceeds the budget.
+`planned_fits` reports the same figure. The node fits run no memory check of their own.
+
+The nodes fit one after another, so the peak is the largest of these phases, each beside what is
+resident when it runs:
+
+- **the retention**, before node 1, when a unit is censored before a declared node;
+- **stage A of node $t$**: the node's working-model fit on its sub-panel, read from the
+  longitudinal guard's prediction of that fit
+  ([memory](longitudinal-tmle.md#memory)), its fold-first arrays and its working-model design;
+- **the pre-node stage of node $t$**: the slot values and the $(n, q_t)$ targets of the
+  pre-node regressions, with $q_t$ the blip coefficients and the upper triangle of $M_t$;
+- **the end**: the influence curves of the coefficients and the simultaneous band.
+
+Resident throughout are the prepared panel, each node's features and weights, the retention
+factors, and the slim record each earlier node keeps. Each term is a count the fit fixes before
+any learner times a constant fitted to {RECORDS} measured fits with `GLM` learners, from 5,000
+to 300,000 units (`tests/diagnostics/x141_p3_memory/`, records in `blip.jsonl`). The prediction
+is {MARGIN} times the largest phase, plus {SHARE} of it for each worker `n_jobs=` starts, and
+exceeds the measured peaks by at most {FACTOR} times. Outside the measured range ({RANGE}) the
+refusal says the prediction is an extrapolation. A learner's own working memory beyond the
+design it is handed and its predictions is not counted.
+
 ## Assessment
 
 | operation | status |

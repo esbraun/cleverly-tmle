@@ -80,8 +80,28 @@ def _phase(record: dict[str, Any], reading: dict[str, Any]) -> str | None:
     return None
 
 
+#: Lower bounds of the constants of terms whose size is known: a node's stage A is at least the
+#: longitudinal guard's draw of its fit, unmargined.
+LOWER = {"A_draw": 1.0}
+
+#: Readings that a larger phase's prediction covers but that set no ratio: the guard's pre-pass
+#: and the reading of a node without a pre-node stage, both under their node's stage A.
+COVERED = ("stage_a_counts",)
+
+
+def _sets(record: dict[str, Any], reading: dict[str, Any]) -> bool:
+    if reading["phase"] in COVERED:
+        return False
+    if reading["phase"] in ("read_node", "target_prefix"):
+        return _phase(record, reading) != f"A{reading['node']}"
+    return True
+
+
 def readings(rows: list[dict[str, Any]]) -> list[tuple[str, dict[str, float], float]]:
-    """Each traced reading: its name, the terms of its phase, and its bytes above entry."""
+    """Each traced reading: its name, the terms of its phase, and its bytes above entry.
+
+    A reading that sets no ratio (:data:`COVERED`, and a node's reading without a pre-node
+    stage) is named with a trailing ``~``; :func:`fit` keeps it covered."""
     out = []
     for record in rows:
         if record["mode"] != "traced":
@@ -93,6 +113,8 @@ def readings(rows: list[dict[str, Any]]) -> list[tuple[str, dict[str, float], fl
                 continue
             peak = reading["entry"] - record["entry"] + reading["above"]
             name = f"{record['cell']}#{reading['phase']}{reading['node'] or ''}"
+            if not _sets(record, reading):
+                name += "~"
             out.append((name, phases[phase], float(peak)))
     return out
 
@@ -101,7 +123,7 @@ def fit(rows: list[tuple[str, dict[str, float], float]], names: list[str]) -> np
     """The constants, in the order of ``names``."""
     a = np.array([[terms.get(name, 0.0) for name in names] for _, terms, _ in rows])
     b = np.array([max(peak, 1.0) for *_, peak in rows])
-    setting = b >= SETTING
+    setting = (b >= SETTING) & np.array([not name.endswith("~") for name, *_ in rows])
     k = a.shape[1]
     r = a / b[:, None]
     first = linprog(
@@ -113,7 +135,7 @@ def fit(rows: list[tuple[str, dict[str, float], float]], names: list[str]) -> np
             ]
         ),
         b_ub=np.r_[np.zeros(int(setting.sum())), -np.ones(r.shape[0])],
-        bounds=[(0, None)] * (k + 1),
+        bounds=[(LOWER.get(name, 0.0), None) for name in names] + [(0, None)],
         method="highs",
     )
     if first.status != 0:
@@ -123,7 +145,7 @@ def fit(rows: list[tuple[str, dict[str, float], float]], names: list[str]) -> np
         r.sum(0),
         A_ub=np.vstack([r[setting], -r]),
         b_ub=np.r_[np.full(int(setting.sum()), worst), -np.ones(r.shape[0])],
-        bounds=[(0, None)] * k,
+        bounds=[(LOWER.get(name, 0.0), None) for name in names],
         method="highs",
     )
     if second.status != 0:
@@ -161,7 +183,9 @@ def main() -> None:
         started = min(record["counts"]["jobs"], record["counts"]["folds"])
         workers = (
             started * (share * largest(record) + WORKER_BYTES) + HELPER_BYTES
-            if started > 1
+            # A traced or resident record measures this process alone; a --tree record adds
+            # the workers' resident sets.
+            if started > 1 and record["mode"] == "tree"
             else 0.0
         )
         predicted = margin * largest(record) + workers
