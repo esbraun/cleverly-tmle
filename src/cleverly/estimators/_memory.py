@@ -256,6 +256,8 @@ class PointPrediction:
     factor : float
         The most the prediction can exceed the true peak by: :data:`FACTOR`, or the Riesz
         phase's where that phase sets the prediction.
+    riesz_sets : bool
+        Whether the direct Riesz phase, with its own margin, sets the prediction.
     """
 
     counts: PointCounts
@@ -269,6 +271,7 @@ class PointPrediction:
     mechanism: float = 0.0
     riesz: float = 0.0
     factor: float = FACTOR
+    riesz_sets: bool = False
 
 
 def band_bytes(n: int, n_multiplier: int = DEFAULT_N_REPLICATES) -> float:
@@ -646,6 +649,9 @@ def _phase(prediction: PointPrediction) -> str:
         "the direct Riesz representer's fits": prediction.riesz,
     }
     name = max(phases, key=lambda key: phases[key])
+    if prediction.riesz_sets:
+        # The Riesz phase carries its own margin, so the unmargined sizes do not rank it.
+        name = "the direct Riesz representer's fits"
     parts = [name]
     if prediction.msm:
         parts.append(
@@ -659,7 +665,7 @@ def _phase(prediction: PointPrediction) -> str:
 
 def _riesz_floor(prediction: PointPrediction) -> str:
     """Where a direct Riesz phase sets the prediction, the size its factor holds from."""
-    if prediction.factor == FACTOR:
+    if not prediction.riesz_sets:
         return ""
     return " on a direct fit whose representer phase reaches 64 MiB, more on smaller ones"
 
@@ -693,11 +699,12 @@ def refusal(prediction: PointPrediction, budget: int, *, explicit: bool) -> Poin
         "available memory is read once, before the first learner. No learner was fitted."
     )
     remedies = [
-        f"Pass max_memory_bytes= a value above {predicted:,} (an argument of TMLE, and a "
+        f"Pass max_memory_bytes= a value above {predicted:,} (an argument of "
+        f"{'RieszTMLE' if prediction.riesz else 'TMLE'}, and a "
         "keyword of estimate() or a field of Runtime on a study) where the machine has the "
         "memory"
     ]
-    if prediction.riesz and MARGIN * prediction.riesz >= prediction.predicted - 1:
+    if prediction.riesz_sets:
         remedies.append(
             "for the direct representer, a smaller DirectRiesz(dictionary=), a fixed "
             "penalty=, or representer=AnalyticRepresenter()"

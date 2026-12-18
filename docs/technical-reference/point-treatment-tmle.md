@@ -3706,7 +3706,8 @@ and an intermediate holds the same design and shared copies as `delta=`.
 | `TMLE` on a continuous treatment with fixed policies (a `Shift`, a `Scale`, a piecewise map) on either ratio route, or a continuous-dose MSM | runs, with the mechanism phase above. The binned density also keeps its own check of its long table, which covers nested and refit density fits and reads the memory available now, not `max_memory_bytes=` |
 | `TMLE` on a continuous treatment with a tuned value or a `FittedPolicy`, or with `dose_atoms=` on the density route | does not run; an explicit `max_memory_bytes=` is refused by name. The tuners' fits and per-fold maps, and the mixed density's atom model, are not counted. On the classifier route the atoms are dose columns of the stack, which is counted |
 | `TMLE` on a vector treatment, with `learned_rule=` (and so a natural course), or on a two-phase or case-control sample | does not run; an explicit `max_memory_bytes=` is refused by name |
-| `CTMLE`, `DRTMLE`, `RieszTMLE`, `AdaptiveIPTW`, the EP learner | does not run; an explicit `max_memory_bytes=` is refused. Each builds whole designs the model does not count, and no calibration cell measured `DRTMLE` |
+| `RieszTMLE` | runs. A direct representer adds its own phase, with its own margin ([Riesz memory](riesz-tmle.md#memory)); an analytic one runs the point model alone, so a fit with no `max_memory_bytes=` is now checked against the memory available |
+| `CTMLE`, `DRTMLE`, `AdaptiveIPTW`, the EP learner | does not run; an explicit `max_memory_bytes=` is refused. Each builds whole designs the model does not count, and no calibration cell measured `DRTMLE` |
 | `DoseResponseTMLE`, mediation | keep their own guards, unchanged |
 
 Some hosts report less available memory than an allocation could reclaim (a ZFS cache, for

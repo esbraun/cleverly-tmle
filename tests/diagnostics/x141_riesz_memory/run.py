@@ -163,6 +163,7 @@ def main() -> None:
         "n": cell.n,
         "d": cell.d,
         "tuning": cell.tuning,
+        "policy": cell.family == "policy",
         "members": cell.members,
         "declared_columns": cell.columns,
         "nodes": cell.nodes,

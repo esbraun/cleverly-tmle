@@ -4075,7 +4075,8 @@ class RieszTMLEMethod:
     inference : Inference
         The influence-curve interval and the simultaneous band.
     runtime : Runtime
-        Seed, run identifier, and parallelism.
+        Seed, run identifier, parallelism, and the memory budget (``max_memory_bytes``) the
+        memory guard checks before any learner.
     representer : AnalyticRepresenter, DirectRiesz or ProvidedRepresenter
         Where each stage's representer comes from.
     name : str

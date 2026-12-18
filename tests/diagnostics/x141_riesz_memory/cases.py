@@ -38,7 +38,8 @@ class Cell:
     name : str
         The cell's name.
     family : str
-        ``arm`` (the default dictionary), ``user`` (a declared basis) or ``ltmle``.
+        ``arm`` (the default dictionary), ``user`` (a declared basis), ``policy`` (two shift
+        policies on a dose, the default dictionary) or ``ltmle``.
     n : int
         Rows.
     d : int
@@ -46,8 +47,8 @@ class Cell:
     tuning : str
         ``theorem`` or ``appendix``.
     members : int
-        Members of the stage: the treatment's levels, 2 (binary) or 3. The point route fits
-        every level's representer whatever the estimand reads.
+        Members of the stage: the treatment's levels (2, 3, 6 or 10), or the policies. The
+        point route fits every level's representer whatever the estimand reads.
     columns : int
         A declared basis's columns; 0 for the default dictionary.
     nodes : int
@@ -92,7 +93,22 @@ def _grid() -> dict[str, Cell]:
     for nodes in (2, 3):
         for n in (2_000, 8_000, 30_000):
             cells.append(Cell(f"ltmle-{nodes}-n{n}", "ltmle", n, 3, "theorem", 2, nodes=nodes))
+    cells.extend(MEMBER_CELLS.values())
     return {cell.name: cell for cell in cells}
+
+
+#: The member cells (implementation review 3, B1): a 1,500-column declared basis on a
+#: treatment of 6 and 10 levels, whose accumulators and triangles grow with the members, and
+#: two shift policies on a dose, which share one accumulator and one set of triangles.
+MEMBER_CELLS: dict[str, Cell] = {
+    cell.name: cell
+    for cell in (
+        Cell("user-1500-theorem-m6", "user", 20_000, 3, "theorem", 6, 1_500, folds=2),
+        Cell("user-1500-theorem-m10", "user", 20_000, 3, "theorem", 10, 1_500, folds=2),
+        Cell("user-1500-appendix-m6", "user", 20_000, 3, "appendix", 6, 1_500, folds=2),
+        Cell("policy-33614-theorem-m2", "policy", 33_614, 3, "theorem", 2, folds=2),
+    )
+}
 
 
 CELLS = _grid()
@@ -125,14 +141,35 @@ def point_effect(cell: Cell) -> Any:
     rng = np.random.default_rng(0)
     x = rng.normal(size=(cell.n, cell.d))
     names = [f"x{j}" for j in range(cell.d)]
-    if cell.members == 2:
+    if cell.family == "policy":
+        a = 2 + 0.4 * np.tanh(x[:, 0]) + rng.uniform(-1.4, 1.4, size=cell.n)
+    elif cell.members == 2:
         a = rng.binomial(1, expit(0.4 * x[:, 0]))
+    elif cell.members > 3:
+        scores = 0.2 * np.outer(x[:, 0], np.arange(cell.members))
+        p = np.exp(scores - scores.max(axis=1, keepdims=True))
+        p /= p.sum(axis=1, keepdims=True)
+        a = (rng.uniform(size=cell.n)[:, None] > np.cumsum(p, axis=1)).sum(axis=1)
     else:
         a = (rng.uniform(size=cell.n) < expit(0.4 * x[:, 0])).astype(int) + rng.binomial(
             1, 0.4, cell.n
         )
     y = rng.binomial(1, expit(0.5 * a + 0.3 * x[:, 1]))
     frame = pd.DataFrame(x, columns=names).assign(a=a, y=y)
+    if cell.family == "policy":
+        from cleverly.interventions import Shift, Support
+
+        design = cleverly.PointTreatment(
+            outcome="y",
+            treatment="a",
+            adjustment=names,
+            treatment_kind="continuous",
+            treatment_support=Support(-1.0, 7.0),
+        )
+        study = cleverly.CausalStudy(frame, design=design)
+        return study.identify(
+            cleverly.ModifiedTreatmentPolicy([Shift(0.5, cap=None), Shift(1.0, cap=None)])
+        )
     study = cleverly.CausalStudy(
         frame, design=cleverly.PointTreatment(outcome="y", treatment="a", adjustment=names)
     )

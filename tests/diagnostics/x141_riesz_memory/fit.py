@@ -6,10 +6,16 @@
 (:func:`counts`).
 
 The coefficients are found by a linear program that keeps every reading at or under its
-prediction before the margin and minimizes the largest ratio of a prediction to its reading over the
-readings of at least :data:`SETTING` bytes, the ratio ``FACTOR`` bounds; the margin is then the least multiple of 0.05,
-at least :data:`FLOOR`, that lifts every reading to its prediction, and ``FACTOR`` the largest
-margined prediction over a reading at least :data:`SETTING` bytes, rounded up to a quarter.
+prediction before the margin and minimizes the largest ratio of a prediction to its reading
+over the readings of at least :data:`SETTING` bytes. The terms the code allocates in full
+(:data:`cleverly.riesz._memory.EXACT`) keep a coefficient of at least 1. The margin is the least
+multiple of 0.05, at least :data:`FLOOR`, that lifts every cell's readings to their prediction
+when the program is fitted without that cell (leave one cell out), and ``FACTOR`` the largest
+margined prediction over a reading of at least :data:`SETTING` bytes, rounded up to a quarter.
+
+Each reading's counts are the ones the run saw, not the guard's conservative ones: the linear
+program's term counts only where a stage ran ``linprog``, and the block cache only where the
+stage kept it (``calls``). The guard counts both always where they can happen.
 A reading is the larger of a stage fit's resident peak above its entry (``phases[*].above``)
 and its traced peak (``phases[*].traced``): a later stage reuses pages an earlier one freed,
 so its resident increment can read near zero while ``tracemalloc`` still sees its arrays.
@@ -30,7 +36,6 @@ from scipy.optimize import linprog
 
 from cleverly.riesz import _memory as riesz_memory
 from cleverly.riesz._memory import StageCounts
-from cleverly.riesz._moments import CACHE_BYTES
 
 #: The point guard's margin, the floor of the phase's own.
 FLOOR = 1.35
@@ -45,9 +50,12 @@ TERMS = tuple(riesz_memory.COEFFICIENTS)
 
 
 def counts(record: dict[str, Any], phase: dict[str, Any]) -> StageCounts:
-    """One stage fit's counts, as the guard reads them before the fit."""
+    """One stage fit's counts, as the run saw them: the program where ``linprog`` ran, the
+    cache where the stage kept it. The history is built before the stage, outside the
+    reading, so it is 0 here."""
     p = int(max(phase["columns"]))
     n_train = int(max(phase["n_train"]))
+    calls = phase.get("calls", {})
     return StageCounts(
         n=int(phase["rows"] or record["n"]),
         p=p,
@@ -55,9 +63,10 @@ def counts(record: dict[str, Any], phase: dict[str, Any]) -> StageCounts:
         members=int(phase["members"]),
         inner_folds=INNER,
         tuning=str(record["tuning"]),
-        # As the guards read it: whether a stage's Gram is singular is known only once fitted.
-        program=True,
-        cache_threshold=CACHE_BYTES,
+        program=int(calls.get("linprog", 0)) > 0,
+        # A threshold that keeps the cache exactly where the run kept it.
+        cache_threshold=2**62 if int(calls.get("cached", 0)) > 0 else 0,
+        shared=bool(record.get("policy", False)),
     )
 
 
@@ -68,7 +77,7 @@ def terms(record: dict[str, Any], phase: dict[str, Any]) -> np.ndarray:
 
 
 def readings(directory: Path) -> list[tuple[str, np.ndarray, float]]:
-    """Each stage fit's name, terms and peak above entry."""
+    """Each stage fit's name (``cell#index``), terms and peak above entry."""
     out = []
     for path in sorted(directory.glob("*.json")):
         record = json.loads(path.read_text())
@@ -81,12 +90,13 @@ def readings(directory: Path) -> list[tuple[str, np.ndarray, float]]:
     return out
 
 
-def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, float]:
-    """The coefficients, ``MARGIN`` and ``FACTOR``."""
+def coefficients(rows: list[tuple[str, np.ndarray, float]]) -> np.ndarray:
+    """The two linear programs' coefficients, rounded up to a hundredth."""
     a = np.array([t for _, t, _ in rows])
     b = np.array([max(peak, 1.0) for *_, peak in rows])
     setting = b >= SETTING
     k = a.shape[1]
+    floors = [(1.0 if key in riesz_memory.EXACT else 0.0, None) for key in TERMS]
     # Variables (x, t): minimize the largest unmargined ratio t over the setting readings,
     # subject to every reading lying at or under its prediction before the margin, so the
     # margin is left whole for what the grid did not measure. Each row is divided by its
@@ -101,7 +111,7 @@ def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, f
             ]
         ),
         b_ub=np.r_[np.zeros(int(setting.sum())), -np.ones(r.shape[0])],
-        bounds=[(0, None)] * (k + 1),
+        bounds=[*floors, (0, None)],
         method="highs",
     )
     if result.status != 0:
@@ -113,15 +123,32 @@ def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, f
         r.sum(0),
         A_ub=np.vstack([r[setting], -r]),
         b_ub=np.r_[np.full(int(setting.sum()), worst), -np.ones(r.shape[0])],
-        bounds=[(0, None)] * k,
+        bounds=floors,
         method="highs",
     )
     if result.status != 0:
         raise RuntimeError(result.message)
-    x = np.ceil(result.x * 100) / 100
-    unmargined = a @ x
-    margin = max(FLOOR, math.ceil(float(np.max(b / unmargined)) * 20) / 20)
-    factor = math.ceil(float(np.max(margin * unmargined[setting] / b[setting])) * 4) / 4
+    return np.ceil(result.x * 100) / 100
+
+
+def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, float]:
+    """The coefficients, ``MARGIN`` (leave one cell out) and ``FACTOR``."""
+    x = coefficients(rows)
+    a = np.array([t for _, t, _ in rows])
+    b = np.array([max(peak, 1.0) for *_, peak in rows])
+    cells = sorted({name.split("#")[0] for name, _, _ in rows})
+    worst = 0.0
+    for cell in cells:
+        held = np.array([name.split("#")[0] == cell for name, _, _ in rows])
+        if held.all():
+            continue
+        others = coefficients([row for row, out in zip(rows, held, strict=True) if not out])
+        worst = max(worst, float(np.max(b[held] / (a[held] @ others))))
+    margin = max(FLOOR, math.ceil(worst * 20) / 20)
+    setting = b >= SETTING
+    if not setting.any():
+        raise RuntimeError(f"no reading reaches {SETTING:,} bytes, so FACTOR is not measured")
+    factor = math.ceil(float(np.max(margin * (a @ x)[setting] / b[setting])) * 4) / 4
     return x, margin, factor
 
 

@@ -221,6 +221,9 @@ class RieszTMLE(TMLE):
     #: applied to every direct fit this estimator runs
     #: (:func:`~cleverly.riesz._moments.cache_limit`).
     _riesz_cache_threshold: int = CACHE_BYTES
+    #: The memory available as the running check read it, so its prediction and the
+    #: threshold read one figure; ``None`` outside the check.
+    _riesz_read: int | None = None
 
     def __init__(
         self,
@@ -401,22 +404,44 @@ class RieszTMLE(TMLE):
         base = super()._point_memory_prediction(data, estimands, draws, levels)
         if base is None:
             return None
+        policy = bool(self.policies)
+        members = len(self.policies) if policy else len(data.arm_codes)
+        n = float(data.n)
+        # The history (point_history) holds each member's cell, and for policies the
+        # observed history with the dose and each member's state, one (n, d + 1) copy each.
+        history = 8.0 * n * members
+        if policy:
+            history += 8.0 * n * observed.shape[1] * (1 + members)
         counts = riesz_memory.StageCounts(
             n=int(data.n),
             p=max(int(d.n_columns) for d in planned),
             n_train=max(int(d.n_train) for d in planned),
-            members=len(self.policies) if self.policies else len(data.arm_codes),
+            members=members,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,
             program=True,
-            cache_threshold=self._riesz_cache_threshold,
+            cache_threshold=cache_threshold(self._riesz_budget()),
+            shared=policy,
+            history=history,
         )
-        riesz = 8.0 * data.n * point_memory.vector_count(base.counts) + riesz_memory.phase_bytes(
-            counts
-        )
-        predicted = max(base.predicted, int(np.ceil(riesz_memory.MARGIN * riesz)))
-        factor = riesz_memory.FACTOR if predicted > base.predicted else base.factor
-        return replace(base, riesz=riesz, predicted=predicted, factor=factor)
+        riesz = 8.0 * n * point_memory.vector_count(base.counts) + riesz_memory.phase_bytes(counts)
+        margined = int(np.ceil(riesz_memory.MARGIN * riesz))
+        if margined > base.predicted:
+            return replace(
+                base, riesz=riesz, predicted=margined, factor=riesz_memory.FACTOR, riesz_sets=True
+            )
+        return replace(base, riesz=riesz)
+
+    def _riesz_budget(self) -> int | None:
+        """The budget the block cache's threshold reads: ``max_memory_bytes``, or the memory
+        available now."""
+        from ..utils import memory
+
+        if self.max_memory_bytes is not None:
+            return int(self.max_memory_bytes)
+        if self._riesz_read is not None:
+            return self._riesz_read
+        return memory.available_memory()
 
     def _check_point_memory(
         self,
@@ -442,13 +467,14 @@ class RieszTMLE(TMLE):
         levels : int
             The intermediate levels whose results the fit keeps.
         """
-        from ..utils import memory
-
-        budget = self.max_memory_bytes
-        if budget is None:
-            budget = memory.available_memory()
+        # One reading of the memory available serves the threshold and the prediction.
+        budget = self._riesz_budget()
         self._riesz_cache_threshold = cache_threshold(budget)
-        super()._check_point_memory(data, estimands, draws, levels)
+        self._riesz_read = budget
+        try:
+            super()._check_point_memory(data, estimands, draws, levels)
+        finally:
+            self._riesz_read = None
 
     def _submodel(
         self,

@@ -845,7 +845,7 @@ class RieszLTMLE(LTMLE):
         return None
 
     def _riesz_memory_check(
-        self, prepared: LongitudinalData, planned: Sequence[StageDictionary]
+        self, prepared: LongitudinalData, planned: Sequence[StageDictionary], horizon: int
     ) -> _memory_guard.Prediction:
         """The guard's check with the direct representer's widest node fit (X141 part 2).
 
@@ -860,6 +860,9 @@ class RieszLTMLE(LTMLE):
             The prepared panel.
         planned : sequence of StageDictionary
             Every regimen's, node's and fold's dictionary.
+        horizon : int
+            The last node a regimen's representer is composed to: its node histories, all
+            built before its first node fit, are counted exactly.
 
         Returns
         -------
@@ -890,8 +893,13 @@ class RieszLTMLE(LTMLE):
             tuning=strategy.tuning,
             program=True,
             cache_threshold=self._riesz_cache_threshold,
+            # One regimen's node histories at a time: each node's covariate history and cell.
+            history=8.0
+            * prepared.n
+            * sum(len(prepared.history_names(t)) + 1 for t in range(1, horizon + 1)),
         )
-        riesz = base.counts.repeats * base.draw + riesz_memory.phase_bytes(stage)
+        # The kept draws and the learners' residents are live while a node's representer fits.
+        riesz = base.counts.repeats * base.draw + base.learner + riesz_memory.phase_bytes(stage)
         predicted = int(np.ceil(riesz_memory.MARGIN * riesz))
         prediction = base
         if predicted > base.predicted:
@@ -1064,6 +1072,9 @@ class RieszLTMLE(LTMLE):
             "Fit in sample"
             + _CROSS_FIT_NODE_REMEDY.split("Fit in sample", 1)[1].split("{alternative}", 1)[0]
         )
+        # A refusal after an earlier call's deferral can leave its counts behind; this call
+        # holds only its own.
+        self._deferred_memory = None
         try:
             state = super()._preflight(data, **declaration)
         except LongitudinalError as error:
@@ -1095,7 +1106,7 @@ class RieszLTMLE(LTMLE):
                 for dictionary in dictionaries
             ]
             if self._deferred_memory is not None:
-                state = state._replace(memory=self._riesz_memory_check(prepared, planned))
+                state = state._replace(memory=self._riesz_memory_check(prepared, planned, horizon))
         if self._deferred_memory is not None:
             # No dictionary to size: the shipped check alone.
             counts, self._deferred_memory = self._deferred_memory, None

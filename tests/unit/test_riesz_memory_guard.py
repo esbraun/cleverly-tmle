@@ -268,9 +268,54 @@ def test_the_prediction_counts_the_cache_where_the_threshold_keeps_it() -> None:
     assert counts.cached and kept - small == 16 * 2 * 27_000 * 344
 
 
-def test_a_fit_applies_the_threshold_its_budget_sets(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The outer fit's check sets the threshold from the budget, and the appendix route's
-    blocks read it: twice the prediction keeps every cache at this size."""
+def _wide_basis(p: int, d: int = 3) -> Any:
+    from cleverly.bases import UserBasis
+
+    weights = np.random.default_rng(1).normal(size=(d, p - 1))
+
+    def cosines(values: Any) -> np.ndarray:
+        x = np.column_stack([np.asarray(values[f"x{j}"], dtype=float) for j in range(d)])
+        return np.cos(x @ weights)
+
+    return UserBasis(
+        cosines,
+        terms=tuple(f"f{j}" for j in range(p - 1)),
+        columns=tuple(f"x{j}" for j in range(d)),
+        basis_kind="known",
+    )
+
+
+def test_a_budget_that_drops_the_cache_is_the_figure_the_preview_and_the_fit_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Implementation review 3, M1 and M3. A budget whose quarter is below the appendix
+    tuning's cache (``16 m n_train p`` bytes) admits the fit without it: the preview and the
+    fit read the one threshold, every block the fit builds (each outer fold, each inner set)
+    drops its cache, and the phase runs once, in the outer fit."""
+    counts: list[riesz_memory.StageCounts] = []
+    phase = riesz_memory.phase_bytes
+
+    def spy(stage: riesz_memory.StageCounts) -> float:
+        counts.append(stage)
+        return phase(stage)
+
+    monkeypatch.setattr(riesz_memory, "phase_bytes", spy)
+    effect = _point(20_000)
+    method = _point_method(representer=DirectRiesz(dictionary=_wide_basis(150), tuning="appendix"))
+    # With a one-byte budget nothing is cached: the figure without the cache.
+    _quiet(effect.planned_fits, method.with_overrides(max_memory_bytes=1))
+    uncached = counts[-1]
+    assert not uncached.cached
+    cache = 16 * uncached.members * uncached.n_train * uncached.p
+    figure = _predicted(
+        _memory_note(_quiet(effect.planned_fits, method.with_overrides(max_memory_bytes=1)))
+    )
+    assert figure < 4 * cache, "the fixture must drop the cache at its own figure"
+    note = _memory_note(_quiet(effect.planned_fits, method.with_overrides(max_memory_bytes=figure)))
+    assert _predicted(note) == figure
+    with pytest.raises(PointMemoryError) as refused:
+        _quiet(effect.estimate, method.with_overrides(max_memory_bytes=figure - 1))
+    assert refused.value.predicted == figure
     seen: list[bool] = []
     init = _moments.Blocks.__init__
 
@@ -279,9 +324,113 @@ def test_a_fit_applies_the_threshold_its_budget_sets(monkeypatch: pytest.MonkeyP
         seen.append(self.cached)
 
     monkeypatch.setattr(_moments.Blocks, "__init__", record)
-    effect = _point(2_000)
-    appendix = DirectRiesz(tuning="appendix")
-    note = _memory_note(_quiet(effect.planned_fits, _point_method(representer=appendix)))
-    budget = _predicted(note) * 2
-    _quiet(effect.estimate, _point_method(representer=appendix, max_memory_bytes=budget))
-    assert seen and all(seen)
+    counts.clear()
+    _quiet(effect.estimate, method.with_overrides(max_memory_bytes=figure))
+    assert seen and not any(seen)
+    assert len(counts) == 1
+
+
+def test_the_regimen_route_applies_its_threshold_to_every_node_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The regimen route's check sets the threshold and every node fit's blocks read it: a
+    threshold of 0 drops every cache, where the context's default would keep them all."""
+    from cleverly.riesz import longitudinal as riesz_longitudinal
+
+    monkeypatch.setattr(riesz_longitudinal, "cache_threshold", lambda budget: 0)
+    seen: list[bool] = []
+    init = _moments.Blocks.__init__
+
+    def record(self: Any, *args: Any, **kwargs: Any) -> None:
+        init(self, *args, **kwargs)
+        seen.append(self.cached)
+
+    monkeypatch.setattr(_moments.Blocks, "__init__", record)
+    effect = _regimen()
+    _quiet(effect.estimate, _regimen_method(representer=DirectRiesz(tuning="appendix")))
+    assert seen and not any(seen)
+
+
+# ------------------------------------------------------------------ the phase's terms
+
+
+def _stage(**changes: Any) -> riesz_memory.StageCounts:
+    base = {
+        "n": 20_000,
+        "p": 1_500,
+        "n_train": 10_000,
+        "members": 2,
+        "inner_folds": 5,
+        "tuning": "theorem",
+        "program": True,
+        "cache_threshold": 0,
+    }
+    return riesz_memory.StageCounts(**{**base, **changes})
+
+
+def test_the_accumulators_and_triangles_grow_with_the_arms_and_not_with_the_policies() -> None:
+    """Implementation review 3, B1: each arm sums its own Gram (an unpacked accumulator, its
+    packed copy, one packed triangle per inner fold); policies share one of each."""
+    p2 = 1_500.0**2
+    for members in (2, 6, 10):
+        arms = riesz_memory.terms(_stage(members=members))
+        assert arms["accumulators"] == 12 * p2 * members
+        assert arms["triangles"] == 4 * p2 * 5 * members
+        policies = riesz_memory.terms(_stage(members=members, shared=True))
+        assert policies["accumulators"] == 12 * p2
+        assert policies["triangles"] == 4 * p2 * 5
+    fixed = riesz_memory.terms(_stage(inner_folds=0))
+    assert fixed["triangles"] == 4 * p2 * 2
+
+
+def test_the_exact_terms_carry_a_coefficient_of_at_least_one() -> None:
+    assert set(riesz_memory.EXACT) <= set(riesz_memory.COEFFICIENTS)
+    assert all(riesz_memory.COEFFICIENTS[key] >= 1.0 for key in riesz_memory.EXACT)
+
+
+def test_the_history_is_counted_exactly_outside_the_fitted_terms() -> None:
+    plain = _stage()
+    held = _stage(history=123_456.0)
+    assert riesz_memory.terms(held) == riesz_memory.terms(plain)
+    assert riesz_memory.phase_bytes(held) - riesz_memory.phase_bytes(plain) == 123_456.0
+
+
+def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Implementation review 3, M4: two shift policies hold the observed history with the dose
+    and one state each, every one ``n x (d + 1)``, and one cell vector each; an arm fit holds
+    its cells only (its states are the covariates)."""
+    from cleverly import ModifiedTreatmentPolicy
+    from cleverly.interventions import Shift, Support
+
+    seen: list[riesz_memory.StageCounts] = []
+    phase = riesz_memory.phase_bytes
+
+    def spy(stage: riesz_memory.StageCounts) -> float:
+        seen.append(stage)
+        return phase(stage)
+
+    monkeypatch.setattr(riesz_memory, "phase_bytes", spy)
+    n = 1_000
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(n, 3))
+    dose = 2 + 0.4 * np.tanh(x[:, 0]) + rng.uniform(-1.4, 1.4, size=n)
+    y = rng.binomial(1, expit(0.3 * dose))
+    frame = pd.DataFrame(x, columns=["x0", "x1", "x2"]).assign(a=dose, y=y)
+    design = PointTreatment(
+        outcome="y",
+        treatment="a",
+        adjustment=["x0", "x1", "x2"],
+        treatment_kind="continuous",
+        treatment_support=Support(-1.0, 7.0),
+    )
+    effect = CausalStudy(frame, design=design).identify(
+        ModifiedTreatmentPolicy([Shift(0.5, cap=None), Shift(1.0, cap=None)])
+    )
+    _quiet(effect.planned_fits, _point_method())
+    (stage,) = seen
+    assert stage.shared and stage.members == 2
+    assert stage.history == 8 * n * 4 * (1 + 2) + 8 * n * 2
+    seen.clear()
+    _quiet(_point(n).planned_fits, _point_method())
+    (stage,) = seen
+    assert not stage.shared and stage.history == 8 * n * stage.members

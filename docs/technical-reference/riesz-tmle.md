@@ -187,18 +187,30 @@ element pushed back through the earlier stages, and no rate result for it was re
 
 ### Memory
 
-The solver reads the rows in blocks of about 64 MiB and keeps, per member and training set, the
-packed $p \times p$ moment triangles, so no $n \times p$ array is formed; each outer fold is
-fitted in turn. A point fit runs the point-treatment memory guard and a regimen fit the
-longitudinal one, each before any learner and after R-D4 has sized every fold's dictionary (so a
-dictionary over the limit gets the R-D4 refusal at any budget). The direct representer adds its
-phase: the live problems' unpacked Gram matrices and boundedness bases (one problem at a time
-under `tuning="theorem"`, every member's training sets at once under `tuning="appendix"`), the
-packed triangles, the eigendecomposition's or linear program's workspace, one block per member,
-and the per-row vectors, with coefficients fitted to resident-set measurements
-(`tests/diagnostics/x141_riesz_memory/`). `tuning="appendix"` keeps the evaluated blocks between
-its loading passes when they fit within a quarter of the budget, at most 2 GiB; the threshold is
-stored, not the decision, and the cache changes no value. `max_memory_bytes=` sets the budget.
+The solver reads the rows in blocks of about 64 MiB and keeps, per member and inner fold, the
+packed $p \times p$ moment triangles (policies read one observed state, so they share one set), so
+no $n \times p$ array is formed; each outer fold is fitted in turn. A point fit runs the
+point-treatment memory guard and a regimen fit the longitudinal one, each before any learner and
+after R-D4 has sized every fold's dictionary (so a dictionary over the limit gets the R-D4 refusal
+at any budget). The direct representer adds its phase:
+
+- the live problems' unpacked Gram matrices and boundedness bases (one problem at a time under
+  `tuning="theorem"`, every member's training sets at once under `tuning="appendix"`);
+- each member's accumulator (an unpacked Gram and its packed copy) and packed triangles, which
+  grow with the treatment's levels;
+- the eigendecomposition's or linear program's workspace, one block per member and the per-row
+  vectors;
+- the stage's history and member states, counted exactly: a policy fit holds the history with the
+  dose and one copy per policy, and a regimen fit every node's covariate history.
+
+The fitted coefficients come from resident-set measurements
+(`tests/diagnostics/x141_riesz_memory/`), with the terms the code allocates in full held at a
+coefficient of at least 1 and the margin set by leaving each calibration cell out of the fit.
+`tuning="appendix"` keeps the evaluated rows between its loading passes when they fit within a
+quarter of the budget, at most 2 GiB; the preview and the fit read the same threshold, and the
+cache changes no value. `max_memory_bytes=` sets the budget. An analytic representer runs the
+point or longitudinal model alone; it is now checked against the memory available when no budget
+is set.
 
 ## Remainder and the support condition
 
