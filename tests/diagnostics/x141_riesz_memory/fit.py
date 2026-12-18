@@ -170,6 +170,17 @@ def coefficients(rows: list[tuple[str, np.ndarray, float]]) -> np.ndarray:
     return np.ceil(result.x * 100 - 1e-9) / 100 + 0.0
 
 
+def upfront(a: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Each reading's prediction as the guard makes it before the first learner: no program
+    term, and the reserved part instead (:func:`cleverly.riesz._memory.program_allowance`, its
+    columns read from the ``32 p^2`` transient term)."""
+    guard = a.copy()
+    guard[:, TERMS.index("program")] = 0.0
+    columns = np.rint(np.sqrt(a[:, TERMS.index("transient")] / 32.0)).astype(int)
+    reserved = np.array([riesz_memory.program_allowance(int(p)) for p in columns], dtype=float)
+    return guard @ x + reserved
+
+
 def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, float]:
     """The coefficients, ``MARGIN`` (leave one cell out) and ``FACTOR``."""
     x = coefficients(rows)
@@ -189,9 +200,7 @@ def fit(rows: list[tuple[str, np.ndarray, float]]) -> tuple[np.ndarray, float, f
         raise RuntimeError(f"no reading reaches {SETTING:,} bytes, so FACTOR is not measured")
     # The factor is the check before the first learner's, which leaves the program out
     # (:func:`cleverly.riesz._memory.check_program` prices it when it runs).
-    guard = a.copy()
-    guard[:, TERMS.index("program")] = 0.0
-    factor = math.ceil(float(np.max(margin * (guard @ x)[setting] / b[setting])) * 4) / 4
+    factor = math.ceil(float(np.max(margin * upfront(a, x)[setting] / b[setting])) * 4) / 4
     return x, margin, factor
 
 

@@ -149,14 +149,8 @@ def test_the_regimen_route_refuses_below_its_prediction_before_any_learner() -> 
     assert _Linear.fits == 0
     assert refused.value.predicted == predicted
     assert "AnalyticRepresenter()" in str(refused.value)
-    # At the prediction the check before the first learner admits the fit. A node whose Gram
-    # is singular can still meet the linear program's own check when the program runs, past
-    # the prediction, which leaves the program out.
-    try:
-        _quiet(effect.estimate, _regimen_method(max_memory_bytes=predicted))
-    except LongitudinalMemoryError as late:
-        assert "linear program" in str(late)
-    _quiet(effect.estimate, _regimen_method(max_memory_bytes=2 * predicted))
+    # The fixture's nodes reach the linear program, within the 8 MiB the figure reserves.
+    _quiet(effect.estimate, _regimen_method(max_memory_bytes=predicted))
     assert _Linear.fits > 0
 
 
@@ -475,9 +469,7 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
     assert setting.sum() >= 10
     # Confirmation review M1: the factor the refusal states is the guard's own, which counts no
     # program before the first learner.
-    guard = terms.copy()
-    guard[:, riesz_fit.TERMS.index("program")] = 0.0
-    upfront = guard @ shipped
+    upfront = riesz_fit.upfront(terms, shipped)
     assert np.max(riesz_memory.MARGIN * upfront[setting] / peaks[setting]) <= riesz_memory.FACTOR
 
 
@@ -598,9 +590,9 @@ def test_the_program_is_checked_before_it_runs(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(min_distance, "linprog", counted)
     phase = 64.0 * 2**20
-    need = int(
-        np.ceil(riesz_memory.MARGIN * (phase - 32.0 * p * p + riesz_memory.program_bytes(p, k)))
-    )
+    held = 32.0 * p * p + riesz_memory.program_allowance(p)
+    assert riesz_memory.program_bytes(p, k) > held
+    need = int(np.ceil(riesz_memory.MARGIN * (phase + riesz_memory.program_bytes(p, k) - held)))
     for error in (PointMemoryError, LongitudinalMemoryError):
         test, penalties = _singular(p, k)
         short = riesz_memory.ProgramLimit(budget=need - 1, phase=phase, error=error)

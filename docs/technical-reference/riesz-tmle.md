@@ -216,16 +216,17 @@ the fit read the same threshold, and the cache changes no value. `max_memory_byt
 budget. An analytic representer runs the point or longitudinal model alone, checked against the
 memory available when no budget is set.
 
-The boundedness test's linear program is left out of that check. It runs only when a Gram is
-singular and the penalty falls between the test's two certificates, and its size depends on the
-Gram's rank $k$, which only the fit learns. Its constraints are a dense $2p \times (k + 1)$ block,
-and with the solver's conversion and copies it peaks at up to 26.95 times their $16 p (k + 1)$
-bytes (`program.jsonl`, 17 measurements of the program alone from 500 to 4,096 columns, at ranks
-from 0.3 p to 0.99 p up to 2,000 columns and to 0.9 p beyond). Just before `linprog` runs, the
-fit prices it at its exact $p$ and $k$ with the 1.35 margin: under `max_memory_bytes=` beside the
-admitted phase, in place of the eigendecomposition it follows, and otherwise against the memory
-available at that moment. A program that does not fit is refused there, during the fit, with
-the same alternatives.
+The boundedness test's linear program is left out of that check, beyond 8 MiB that the phase
+reserves for it. It runs only when a Gram is singular and the penalty falls between the test's
+two certificates, and its size depends on the Gram's rank $k$, which only the fit learns. Its
+constraints are a dense $2p \times (k + 1)$ block, and with the solver's conversion and copies it
+peaks at up to 26.95 times their $16 p (k + 1)$ bytes (`program.jsonl`, 17 measurements of the
+program alone from 500 to 4,096 columns, at ranks from 0.3 p to 0.99 p up to 2,000 columns and to
+0.9 p beyond). Just before `linprog` runs, the fit prices it at its exact $p$ and $k$ with the
+1.35 margin: under `max_memory_bytes=` beside the admitted phase, in place of the
+eigendecomposition it follows and the reserved 8 MiB, and otherwise against the memory available
+at that moment. A program that does not fit is refused there, during the fit, with the same
+alternatives; the preview and the refusals say so.
 
 ## Remainder and the support condition
 

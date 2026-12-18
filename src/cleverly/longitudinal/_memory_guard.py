@@ -2367,6 +2367,15 @@ def _bound_sentence(counts: FitCounts) -> str:
     )
 
 
+def _program_note(prediction: Prediction) -> str:
+    """On a direct Riesz fit, the sentence on the linear program checked when it runs."""
+    if not prediction.riesz:
+        return ""
+    from ..riesz._memory import PROGRAM_NOTE
+
+    return " " + PROGRAM_NOTE
+
+
 def _riesz_bound(prediction: Prediction) -> str:
     """The bound sentence where a direct Riesz node fit sets the prediction, else empty."""
     if not prediction.factor:
@@ -2403,7 +2412,7 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
         f"({predicted:,} bytes) at its peak, {_whole_call(prediction)}; the budget is "
         f"{_size(budget)} ({budget:,} bytes), {source}. {LEARNERS} "
         f"{_riesz_bound(prediction) or _bound_sentence(counts)}"
-        f"{_range_clause(counts)} No learner was fitted."
+        f"{_range_clause(counts)} No learner was fitted.{_program_note(prediction)}"
     )
     remedies = [
         f"Pass max_memory_bytes= a value above {predicted:,} (an argument of {name}, and a "
@@ -2449,6 +2458,7 @@ def preview_note(prediction: Prediction) -> str:
         f"{_whole_call(prediction)}, which the memory guard checks against max_memory_bytes "
         "or the memory available when the fit starts. The figure depends on the worker count "
         f"n_jobs resolves to. {LEARNERS}{_range_clause(prediction.counts)}"
+        f"{_program_note(prediction)}"
     )
 
 

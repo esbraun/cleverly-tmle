@@ -51,11 +51,14 @@ __all__ = [
     "FACTOR",
     "MARGIN",
     "PROGRAM",
+    "PROGRAM_ALLOWANCE",
+    "PROGRAM_NOTE",
     "ProgramLimit",
     "StageCounts",
     "check_program",
     "largest_phase",
     "phase_bytes",
+    "program_allowance",
     "program_bytes",
     "program_limit",
     "terms",
@@ -89,6 +92,17 @@ FACTOR = 2.75
 # The linear program's largest measured peak over ``16 p (k + 1)``, its dense constraints'
 # bytes, in ``tests/diagnostics/x141_riesz_memory/program.jsonl``, rounded up to a hundredth.
 PROGRAM = 26.95
+
+#: The bytes of linear program the phase reserves before the first learner, at most: a small
+#: program fits inside the admitted figure, and only the part past it is checked when it runs.
+#: Reserving 8 MiB keeps :data:`FACTOR` (``fit.py`` counts it).
+PROGRAM_ALLOWANCE = 8 * 2**20
+
+#: The sentence the guards' refusals and previews add on a direct fit.
+PROGRAM_NOTE = (
+    "A direct representer's boundedness test needs a linear program when a Gram is singular; "
+    "the figure reserves 8 MiB for it, and a larger program is checked when it runs."
+)
 
 #: The terms whose bytes the code allocates in full: their coefficients are at least 1.
 EXACT = ("problems", "accumulators", "triangles", "transient", "program", "block", "rows")
@@ -204,7 +218,8 @@ def phase_bytes(counts: StageCounts) -> float:
         Bytes.
     """
     fitted = math.fsum(COEFFICIENTS[key] * value for key, value in terms(counts).items())
-    return fitted + counts.history
+    reserved = 0.0 if counts.program else float(program_allowance(counts.p))
+    return fitted + reserved + counts.history
 
 
 def largest_phase(counts: StageCounts, dictionaries: Sequence[tuple[int, int]]) -> float:
@@ -233,11 +248,29 @@ def largest_phase(counts: StageCounts, dictionaries: Sequence[tuple[int, int]]) 
     return max(sizes)
 
 
+def program_allowance(p: int) -> int:
+    """The linear program the phase reserves at ``p`` columns: :data:`PROGRAM_ALLOWANCE`, or the
+    program at full rank where that is smaller.
+
+    Parameters
+    ----------
+    p : int
+        The dictionary's columns.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    return min(PROGRAM_ALLOWANCE, program_bytes(p, p))
+
+
 def program_bytes(p: int, k: int) -> int:
     """The boundedness test's linear program at ``p`` columns and a Gram of rank ``k``.
 
-    Its constraints are a dense ``2p x (k + 1)`` matrix; scipy's conversion of them and HiGHS's
-    copies bring its peak to at most :data:`PROGRAM` times their bytes.
+    Its constraints are a dense ``2p x (k + 1)`` matrix; with scipy's conversion of them and
+    HiGHS's copies its peak measured at most :data:`PROGRAM` times their bytes, from 500 to
+    4,096 columns at ranks from ``0.3 p``.
 
     Parameters
     ----------
@@ -304,9 +337,10 @@ def check_program(p: int, k: int) -> None:
     """Refuse a linear program the budget cannot hold, before it runs.
 
     With ``max_memory_bytes`` the need is :data:`MARGIN` times the admitted phase with the
-    program in place of its ``eigh`` term; without it, :data:`MARGIN` times the program alone
-    against the memory available now, which already excludes what the fit holds. Nothing is
-    checked outside :func:`program_limit`, or where the platform reports no memory.
+    program in place of its ``eigh`` term and its reserved part (:func:`program_allowance`);
+    without it, :data:`MARGIN` times the program alone against the memory available now, which
+    already excludes what the fit holds. Nothing is checked outside :func:`program_limit`, or
+    where the platform reports no memory.
 
     Parameters
     ----------
@@ -327,7 +361,9 @@ def check_program(p: int, k: int) -> None:
     program = program_bytes(p, k)
     if limit.budget is not None:
         budget = int(limit.budget)
-        need = math.ceil(MARGIN * (max(limit.phase - 32.0 * p * p, 0.0) + program))
+        # The admitted phase holds the eigh call the program follows and the reserved part.
+        held = 32.0 * p * p + program_allowance(p)
+        need = math.ceil(MARGIN * (limit.phase + max(program - held, 0.0)))
         source = "which max_memory_bytes sets, beside the arrays the fit holds"
     else:
         from ..utils.memory import available_memory

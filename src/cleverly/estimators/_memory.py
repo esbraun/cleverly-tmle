@@ -665,6 +665,15 @@ def _phase(prediction: PointPrediction) -> str:
     return "; its largest phase is " + ", with ".join(parts)
 
 
+def _program_note(prediction: PointPrediction) -> str:
+    """On a direct Riesz fit, the sentence on the linear program checked when it runs."""
+    if not prediction.riesz:
+        return ""
+    from ..riesz._memory import PROGRAM_NOTE
+
+    return " " + PROGRAM_NOTE
+
+
 def _riesz_floor(prediction: PointPrediction) -> str:
     """Where a direct Riesz phase sets the prediction, the size its factor holds from."""
     if not prediction.riesz_sets:
@@ -699,6 +708,7 @@ def refusal(prediction: PointPrediction, budget: int, *, explicit: bool) -> Poin
         f"peak by up to {prediction.factor:g} times{_riesz_floor(prediction)}"
         f"{_msm_factor(prediction)}, and the "
         "available memory is read once, before the first learner. No learner was fitted."
+        f"{_program_note(prediction)}"
     )
     remedies = [
         f"Pass max_memory_bytes= a value above {predicted:,} (an argument of "
@@ -746,7 +756,7 @@ def preview_note(prediction: PointPrediction) -> str:
         f"({prediction.predicted:,} bytes) above the prepared data at its peak "
         f"({_described(prediction.counts)}){_phase(prediction)}. The fit checks it against "
         "max_memory_bytes, or the memory available when the fit starts, before its first "
-        f"learner. {LEARNERS}{_msm_sentence(prediction)}"
+        f"learner. {LEARNERS}{_msm_sentence(prediction)}{_program_note(prediction)}"
     )
 
 
