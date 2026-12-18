@@ -1114,6 +1114,9 @@ long-horizon-sdr,root_n_and_efficiency,se ratio sanity,se_high
 long-horizon-sdr,root_n_rate,slope in root-n band,contract
 long-horizon-sdr,sequential_double_robustness,bias discriminated,pair_collapse
 long-horizon-sdr,sequential_double_robustness,bias equivalent,bias
+longitudinal-calibration,path_calibration,control: Wilson upper at most 0.20,rejection/0.5
+longitudinal-calibration,path_calibration,power: Wilson lower at least its floor,se_low
+longitudinal-calibration,path_calibration,size: Wilson upper at most 0.075,rejection/0.1
 longitudinal-incremental,interval_calibration,coverage in calibration band,bias
 longitudinal-incremental,interval_calibration,efficiency above band,pair_collapse
 longitudinal-incremental,interval_calibration,efficiency empirical in efficiency band,two_point/1.092/1

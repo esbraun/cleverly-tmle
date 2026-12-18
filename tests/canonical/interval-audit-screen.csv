@@ -132,6 +132,7 @@ learner-assessment-reassignment,neutral,12,11,1.0,,reassignment_rules/L1-1000-P-
 long-horizon-categorical-ltmle,neutral,83,82,0.019,,,1,
 long-horizon-ltmle,neutral,55,54,0.017,,double_robustness/respond_vs_ref__k5__both_correct,1,
 long-horizon-sdr,neutral,105,100,0.024167,,root_n_and_efficiency/respond_vs_ref__k4__n_48000,0,
+longitudinal-calibration,neutral,1,0,0.0,,,0,"path_calibration rows hold a p-value in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
 longitudinal-incremental,neutral,1,1,0.000333,,,1,
 longitudinal-incremental-dropout,neutral,18,9,0.002,,,1,
 longitudinal-msm,neutral,11,11,0.049,,double_robustness/(intercept)__both_correct;double_robustness/(intercept)__mechanism_correct;double_robustness/(intercept)__outcome_correct;double_robustness/duration__both_correct;root_n_and_efficiency/(intercept)__n_2000;root_n_and_efficiency/(intercept)__n_8000,0,

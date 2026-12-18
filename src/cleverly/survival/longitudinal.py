@@ -174,6 +174,67 @@ class TreatmentRows:
 
 
 @dataclass(frozen=True)
+class ClockPaths:
+    """One clock's paths at the largest visit cap: what the calibration readings read.
+
+    A path is a unit (the survival and censoring clocks) or one gap between visits (the visit
+    clock). Its products run over the grid times it was at risk at, with each segment's fitted
+    jumps read at the unit's observed window from the unit's held-out fold model
+    (X131 plan, Part C, section 2.5).
+
+    Parameters
+    ----------
+    before : ndarray
+        ``(r,)`` each path's product of :math:`1 - d\\hat\\Lambda` over its at-risk grid times
+        before its last one.
+    through : ndarray
+        ``(r,)`` the product through its last one.
+    fired : ndarray
+        ``(r,)`` bool, whether the path's process fired at its last time.
+    unit : ndarray
+        ``(r,)`` each path's unit.
+    step_visit : ndarray
+        ``(q,)`` the visit position (in the data's visit arrays) that starts each segment the
+        clock was at risk in.
+    step_residual : ndarray
+        ``(q,)`` each such segment's martingale residual,
+        :math:`\\sum (dN - d\\hat\\Lambda)` over its at-risk grid times.
+    """
+
+    before: FloatArray
+    through: FloatArray
+    fired: np.ndarray
+    unit: IntArray
+    step_visit: IntArray
+    step_residual: FloatArray
+
+
+@dataclass(frozen=True)
+class ClockRows:
+    """The calibration readings' paths of every clock, at the largest visit cap.
+
+    Parameters
+    ----------
+    cap : int
+        The largest visit cap :math:`K^*`.
+    coded : ndarray
+        ``(V,)`` each visit's treatment coded 0/1, for the per-step histories.
+    survival : ClockPaths
+        The all-cause death clock.
+    censoring : ClockPaths
+        The censoring clock.
+    visit : ClockPaths or None
+        The visit clock, ``None`` at ``cap = 0``.
+    """
+
+    cap: int
+    coded: IntArray
+    survival: ClockPaths
+    censoring: ClockPaths
+    visit: ClockPaths | None
+
+
+@dataclass(frozen=True)
 class ContinuousLongitudinalRecord:
     """What the continuous-time longitudinal fit chose and how its targeting ended.
 
@@ -245,6 +306,10 @@ class ContinuousLongitudinalRecord:
     treatment_rows : TreatmentRows or None
         The decision-visit rows of the treatment model at the largest cap, with each row's
         out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
+    clocks : ClockRows or None
+        The paths of the survival, censoring and visit clocks at the largest cap, with each
+        segment's out-of-fold jumps at the unit's observed window, for the calibration
+        readings (:func:`~cleverly.survival.diagnostics.censored_pit`); ``None`` when not kept.
     step_runs : tuple of StepRuns
         Per regime, each unit's decision and censoring steps, which the inverse-weight
         calibration's members read (:mod:`cleverly.survival._step_runs`).
@@ -276,6 +341,7 @@ class ContinuousLongitudinalRecord:
     dropped_visits: int
     step_runs: tuple[StepRuns, ...] = field(repr=False, compare=False)
     treatment_rows: TreatmentRows | None = None
+    clocks: ClockRows | None = None
     resolution: float | None = None
     treatment_changes: int = 0
 
@@ -2187,8 +2253,21 @@ class _Fit:
 
     def run(self) -> Any:
         est, data = self.est, self.data
+        fits = self._cap_fits()
+        # The continuation's selection folds, by unit, drawn after the nuisance fits so the
+        # draws before them follow the baseline engine's order.
+        self.continuation_folds = nuisance.unit_folds(
+            data.event, max(2, est.learner_folds), self.rng
+        )
+        return self._target(fits)
+
+    def _cap_fits(self) -> dict[int, _CapFits]:
+        """The grid, the memory check and each visit cap's cross-fitted nuisance fits.
+
+        Everything the calibration clocks read (:meth:`_clock_rows`) is fixed here; the regime
+        passes that follow draw nothing these fits use.
+        """
         self._preflight()
-        n = data.n
         # Before any learner: the grid and the memory check.
         self._layout()
         walk = self._walk_rows()
@@ -2204,12 +2283,12 @@ class _Fit:
             if self.resident is None
             else f"{self.resident} of each node's blocks kept between passes",
         )
-        fits = {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
-        # The continuation's selection folds, by unit, drawn after the nuisance fits so the
-        # draws before them follow the baseline engine's order.
-        self.continuation_folds = nuisance.unit_folds(
-            data.event, max(2, est.learner_folds), self.rng
-        )
+        return {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
+
+    def _target(self, fits: dict[int, _CapFits]) -> Any:
+        """Each regime's initial and targeted passes, and the result."""
+        est, data = self.est, self.data
+        n = data.n
         cutoff = default_cutoff(n) if est.tol is None else float(est.tol)
         everyone = np.ones(n, dtype=bool)
         psis, curves, initial_psi, node_scores, steps = [], [], [], [], []
@@ -2317,6 +2396,7 @@ class _Fit:
             resolution=data.resolution,
             treatment_changes=int(data.treatment_changes),
             treatment_rows=self._treatment_rows(fits[max(self.caps)]),
+            clocks=self._clock_rows(fits[max(self.caps)]),
             step_runs=tuple(runs),
         )
         _LOG.info(
@@ -2407,6 +2487,156 @@ class _Fit:
             fold=fold.astype(int),
             window=nuisance.treatment_design(data, self.coded, rows),
         )
+
+    def _clock_rows(self, fits: _CapFits) -> ClockRows:
+        """Every unit's clock paths at ``fits``' cap, from a pass at the observed design.
+
+        The node sources hold one regime's followers at its slot design, so this pass
+        predicts each fold model for its own held-out units at the observed window instead
+        (X131 plan, Part C, section 4). The at-risk times follow the fit's own tie shifts:
+        a death at a visit time is in the pre-visit segment and is unshifted; a visit at-risk
+        set stops before a death at its stop; a censoring at-risk set enters at the visit
+        (closed) and stops before a death or visit at its stop.
+        """
+        data, est, grid = self.data, self.est, self.grid
+        seg = fits.segments
+        last = float(est.horizons[-1])
+        rows = seg.unit.size
+        index = self._model_index(fits, seg.unit, None)
+        X = nuisance.design(data, self.coded, seg.visit)
+        deaths = [
+            stream.GridHazards([h[j] for h in fits.hazards], index, X, grid)
+            for j in range(len(self.codes))
+        ]
+        censoring = stream.GridHazards(fits.censoring, index, X, grid)
+        visit_rows = np.flatnonzero(seg.k < fits.cap)
+        has_visit = fits.cap > 0 and visit_rows.size > 0
+        visit = (
+            stream.GridHazards(
+                [fits.visit[m] for m in range(len(fits.visit))],
+                index[visit_rows],
+                X[visit_rows],
+                grid,
+            )
+            if has_visit
+            else None
+        )
+        end = np.minimum(seg.stop, last)
+        at_stop = (seg.stop <= last) & (
+            grid[np.minimum(np.searchsorted(grid, seg.stop), grid.size - 1)] == seg.stop
+        )
+        # Per row and clock: the log-product of the survived jumps and the firing jump.
+        logs = {name: np.zeros(rows) for name in ("survival", "censoring")}
+        fire = {name: np.ones(rows) for name in ("survival", "censoring")}
+        fired = {
+            "survival": at_stop & (seg.exit > 0),
+            # The censoring fit stops short of the last target time, so a censoring at it is
+            # no event of the clock either.
+            "censoring": at_stop & (seg.exit == 0) & (seg.stop < last),
+        }
+        resid = {name: fired[name].astype(float) for name in ("survival", "censoring")}
+        step = stream.reduce_rows(rows, grid.size)
+        for lo in range(0, rows, step):
+            hi = min(rows, lo + step)
+            entry, stop, code = seg.entry[lo:hi], end[lo:hi], seg.exit[lo:hi]
+            here = grid[None, :] == seg.stop[lo:hi, None]
+            # The death clock: (entry, end], every jump survived but a firing one.
+            # One cause's jumps at a time, summed in place, so a block holds few grid copies
+            # (``_memory.CLOCK_COPIES``).
+            dD = np.zeros((hi - lo, grid.size))
+            for h in deaths:
+                dD += stream.jumps(h.cumulative(lo, hi), grid, entry, closed=False)
+            np.clip(dD, 0.0, 1.0 - _chunked.JUMP_BOUND, out=dD)
+            risk = (grid[None, :] > entry[:, None]) & (grid[None, :] <= stop[:, None])
+            firing = risk & here & fired["survival"][lo:hi, None]
+            self._clock_block(
+                logs["survival"], fire["survival"], resid["survival"], lo, dD, risk, firing
+            )
+            del dD, risk, firing
+            # The censoring clock: [entry, end], less a death or visit at its stop.
+            dC = np.clip(
+                stream.jumps(censoring.cumulative(lo, hi), grid, entry, closed=True), 0.0, 1.0
+            )
+            risk = (grid[None, :] >= entry[:, None]) & (grid[None, :] <= stop[:, None])
+            risk &= grid[None, :] > 0.0
+            risk &= ~(here & (code != 0)[:, None])
+            firing = risk & here & fired["censoring"][lo:hi, None]
+            self._clock_block(
+                logs["censoring"], fire["censoring"], resid["censoring"], lo, dC, risk, firing
+            )
+        weight_unit = seg.unit
+        paths = {}
+        for name in ("survival", "censoring"):
+            total = np.zeros(data.n)
+            np.add.at(total, weight_unit, logs[name])
+            unit_fired = np.zeros(data.n, dtype=bool)
+            np.logical_or.at(unit_fired, weight_unit, fired[name])
+            fire_unit = np.ones(data.n)
+            np.multiply.at(fire_unit, weight_unit, fire[name])
+            before = np.exp(total)
+            paths[name] = ClockPaths(
+                before=before,
+                through=before * fire_unit,
+                fired=unit_fired,
+                unit=np.arange(data.n),
+                step_visit=np.asarray(seg.visit, dtype=int),
+                step_residual=resid[name],
+            )
+        gaps = None
+        if visit is not None:
+            v = visit_rows
+            logs_v = np.zeros(v.size)
+            fire_v = np.ones(v.size)
+            fired_v = (seg.exit[v] == -1) & (seg.stop[v] <= last)
+            resid_v = fired_v.astype(float)
+            step = stream.reduce_rows(v.size, grid.size)
+            for lo in range(0, v.size, step):
+                hi = min(v.size, lo + step)
+                rows_ = v[lo:hi]
+                entry, stop, code = seg.entry[rows_], end[rows_], seg.exit[rows_]
+                here = grid[None, :] == seg.stop[rows_, None]
+                dV = np.clip(
+                    stream.jumps(visit.cumulative(lo, hi), grid, entry, closed=False), 0.0, 1.0
+                )
+                risk = (grid[None, :] > entry[:, None]) & (grid[None, :] <= stop[:, None])
+                risk &= ~(here & (code > 0)[:, None])
+                firing = risk & here & fired_v[lo:hi, None]
+                self._clock_block(logs_v, fire_v, resid_v, lo, dV, risk, firing)
+            before = np.exp(logs_v)
+            gaps = ClockPaths(
+                before=before,
+                through=before * fire_v,
+                fired=fired_v,
+                unit=np.asarray(seg.unit[v], dtype=int),
+                step_visit=np.asarray(seg.visit[v], dtype=int),
+                step_residual=resid_v,
+            )
+        return ClockRows(
+            cap=int(fits.cap),
+            coded=np.asarray(self.coded, dtype=int),
+            survival=paths["survival"],
+            censoring=paths["censoring"],
+            visit=gaps,
+        )
+
+    @staticmethod
+    def _clock_block(
+        logs: FloatArray,
+        fire: FloatArray,
+        resid: FloatArray,
+        lo: int,
+        jump: FloatArray,
+        risk: np.ndarray,
+        firing: np.ndarray,
+    ) -> None:
+        """Add one block's survived log-factors, firing factor and residual in place."""
+        hi = lo + jump.shape[0]
+        survived = risk & ~firing
+        with np.errstate(divide="ignore"):
+            logs[lo:hi] += np.where(survived, np.log1p(-jump), 0.0).sum(axis=1)
+        has = firing.any(axis=1)
+        fire[lo:hi] = np.where(has, 1.0 - np.where(firing, jump, 0.0).sum(axis=1), 1.0)
+        resid[lo:hi] -= np.where(risk, jump, 0.0).sum(axis=1)
 
     def _followers_at_last(self) -> tuple[int, ...]:
         data, est = self.data, self.est

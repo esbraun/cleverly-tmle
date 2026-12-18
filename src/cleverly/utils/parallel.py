@@ -141,6 +141,7 @@ def map_parallel(
     prefer: str | None = None,
     require: str | None = None,
     hand_threads: bool = True,
+    memmap: bool = True,
 ) -> list[T]:
     """Apply ``func`` to each payload, in parallel when ``n_jobs != 1``.
 
@@ -150,7 +151,10 @@ def map_parallel(
     work to threads whatever that backend is, for a ``func`` that writes into shared arrays.
     In parallel, each task enters the caller's threads-per-fit setting
     (:func:`cleverly.learners.thread_limit`); ``hand_threads=False`` leaves that to a ``func``
-    that already runs in the caller's own context and thread settings.
+    that already runs in the caller's own context and thread settings. ``memmap=False``
+    sends every array to the workers by pickle, each to a private writable copy, where joblib
+    would put a large one in a memory map (its ``max_nbytes``); for a caller that budgets the
+    copies itself.
 
     Each task runs under its own warning recorder and returns its records with its
     value, because a worker's warnings never reach the parent. The parent merges them
@@ -175,14 +179,14 @@ def map_parallel(
         func = carry_mark(func)
     frame = handover()
     if frame is not None:
-        return _map_in_frame(frame, func, items, jobs, prefer, require)
+        return _map_in_frame(frame, func, items, jobs, prefer, require, memmap)
     if jobs == 1 or len(items) <= 1:
         outcomes = [
             run_recorded(func, *item) if isinstance(item, tuple) else run_recorded(func, item)
             for item in items
         ]
     else:
-        runner = Parallel(n_jobs=jobs, prefer=prefer, require=require)
+        runner = Parallel(n_jobs=jobs, prefer=prefer, require=require, **_memmap(memmap))
         outcomes = list(
             runner(
                 delayed(run_recorded)(func, *item)
@@ -197,6 +201,12 @@ def map_parallel(
         merge(records, foreign=foreign)
         values.append(value)
     return values
+
+
+def _memmap(memmap: bool) -> dict[str, Any]:
+    """joblib's own ``max_nbytes`` (or the one :func:`joblib.parallel_config` sets) by default,
+    and none with ``memmap=False``."""
+    return {} if memmap else {"max_nbytes": None}
 
 
 def thread_share(jobs: int) -> int:
@@ -249,6 +259,7 @@ def _map_in_frame(
     jobs: int,
     prefer: str | None,
     require: str | None,
+    memmap: bool = True,
 ) -> list[T]:
     """:func:`map_parallel` under a keeping frame, which each task receives as data.
 
@@ -264,7 +275,7 @@ def _map_in_frame(
             for item in items
         ]
     else:
-        runner = Parallel(n_jobs=jobs, prefer=prefer, require=require)
+        runner = Parallel(n_jobs=jobs, prefer=prefer, require=require, **_memmap(memmap))
         outcomes = list(
             runner(
                 delayed(run_in_frame)(frame, func, *item)
