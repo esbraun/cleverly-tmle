@@ -146,9 +146,10 @@ history is released).
 `n_jobs=` fits the folds of one regression in parallel worker processes, at most `n_jobs` at a
 time, and the regressions one after another. Each worker holds its fold's training rows and
 learner, so memory grows with `n_jobs`
-([use more cores](../user-guide/run-time-and-memory.md#use-more-cores)). With an integer
-`threads_per_fit`, the estimates, standard errors, redrawn splits and kept learners equal the
-serial fit's bit for bit (`tests/unit/test_structural_repeats.py`).
+([use more cores](../user-guide/run-time-and-memory.md#use-more-cores)). A learner failure that
+redraws a split restarts the workers. With a thread count set and no learner that sets its own,
+the estimates, standard errors, redrawn splits and kept learners equal the serial fit's bit for
+bit (`tests/unit/test_structural_repeats.py`, at `threads_per_fit=1` with GLM learners).
 
 The residuals are $\tilde Y_t = Y - q_t(H_t)$ and $\tilde Z_{j,t} = Z_j - m_{j,t}(H_t)$. The score
 of node $t$ is

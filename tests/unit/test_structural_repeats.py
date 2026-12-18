@@ -495,8 +495,10 @@ class _MarkedRows(GLM):
         return self
 
 
-#: The ``W1`` of the first three rows: a split fails when one fold holds out all three.
-MARKED = tuple(float(value) for value in FRAME["W1"].to_numpy()[:3])
+#: The ``W1`` of rows 1 to 4: a split fails when one fold holds out all four, which happens to
+#: exactly one of the 11 seed-0 splits.  Each failure in a worker restarts joblib's pool, so one
+#: is the cheapest witness.
+MARKED = tuple(float(value) for value in FRAME["W1"].to_numpy()[1:5])
 
 
 def _marked_fit(
@@ -524,6 +526,7 @@ def by_jobs(
     return {jobs: _marked_fit(log, jobs) for jobs in (1, 2)}
 
 
+@pytest.mark.xdist_group("structural_workers")
 def test_n_jobs_fits_the_folds_in_workers(
     by_jobs: dict[int, tuple[StructuralNestedMeanResult, set[int]]],
 ) -> None:
@@ -533,14 +536,15 @@ def test_n_jobs_fits_the_folds_in_workers(
     assert by_jobs[2][1] - {os.getpid()}
 
 
+@pytest.mark.xdist_group("structural_workers")
 def test_the_workers_give_the_serial_fit_bit_for_bit(
     by_jobs: dict[int, tuple[StructuralNestedMeanResult, set[int]]],
 ) -> None:
     """Estimates, standard errors, the redraws a learner failure in a worker causes, and the
     kept learners are those of the serial fit."""
     serial, parallel = by_jobs[1][0], by_jobs[2][0]
-    # The witness: some splits failed in a worker and were drawn again.
-    assert sum(repeat.learner_redraws for repeat in serial.repeats) > 0
+    # The witness: exactly one split failed in a worker and was drawn again.
+    assert sum(repeat.learner_redraws for repeat in serial.repeats) == 1
     assert [(r.seed, r.learner_redraws) for r in parallel.repeats] == [
         (r.seed, r.learner_redraws) for r in serial.repeats
     ]
@@ -559,6 +563,7 @@ def test_the_workers_give_the_serial_fit_bit_for_bit(
                 assert np.array_equal(getattr(first, "coef_", 0.0), getattr(second, "coef_", 0.0))
 
 
+@pytest.mark.xdist_group("structural_workers")
 def test_a_refit_in_workers_reproduces_the_fit(
     by_jobs: dict[int, tuple[StructuralNestedMeanResult, set[int]]],
 ) -> None:
@@ -567,9 +572,13 @@ def test_a_refit_in_workers_reproduces_the_fit(
     seeds = tuple(repeat.seed for repeat in serial.repeats)
     estimator = copy.copy(serial.estimator)
     estimator.n_jobs = 2
+    log = Path(estimator.outcome_learner.log)
+    log.write_text("", encoding="utf-8")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         again = estimator.refit(serial.data, frozen_folds=folds, frozen_seeds=seeds)
+    # The refit ran in workers too.
+    assert {int(pid) for pid in log.read_text(encoding="utf-8").split()} - {os.getpid()}
     for name in serial:
         assert again[name].psi == serial[name].psi
         assert again[name].std_error == serial[name].std_error
