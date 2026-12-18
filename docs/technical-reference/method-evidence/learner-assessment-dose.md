@@ -175,8 +175,11 @@ The readings with no verdict:
   $n = 1000$, 23 carried the warning; at $n = 4000$ the balance check flagged 0.875 of data sets,
   and 161 of those 175 flags carried it.
 - **Local tests and the PIT histogram** (the supplement). The local tests, Bonferroni over three
-  points and read at 0.05, rejected on 0.565 to 0.605 of Q-drop's data sets, on 0.01 to 0.025 of
-  Q-ok's at $n = 1000$, and on 0.21 to 0.24 at $n = 4000$. They never flag. Q-drop's pooled PIT
+  points and read at 0.05, rejected on 0.555 to 0.605 of Q-drop's data sets, on 0.005 to 0.025 of
+  Q-ok's at $n = 1000$, and on 0.225 to 0.23 at $n = 4000$. They never flag. The first point is
+  the end where the component's largest loading is low (its sign is fixed since X142 part G1;
+  before, the first and third points could trade ends between data sets). Q-ok's counts at
+  $n = 1000$, 1 to 5 of 200, are readings, not a measure of power. Q-drop's pooled PIT
   histogram held between 0.0895 and 0.1099 of the PITs in each tenth, close to flat as Zhao et
   al.'s Thm. 1 predicts for a density fitted on a reduction. That is why the PIT uniformity test
   (C1) flagged Q-drop on 0.0050 while the coverage test flagged it on all 200.
@@ -275,13 +278,13 @@ from the committed results and checked at the precision printed.
 | `supplement[Q-ratio-int/1000/tail_warning/rate]:count` | 0 | warnings on Q-ratio-int's 200 |
 | `supplement[Q-ratio-ok/1000/tail_index/median tail_index[+0.5]]:value` | 5.0793 | Q-ratio-ok's median tail index |
 | `supplement[Q-ratio-mis/1000/tail_index/median tail_index[+0.5]]:value` | 5.8319 | Q-ratio-mis's median tail index |
-| `supplement[Q-drop/1000/local/local_pvalue_1[A]]:value` | 0.5650 | Q-drop's local rejections at the 10th-percentile point |
+| `supplement[Q-drop/1000/local/local_pvalue_1[A]]:value` | 0.5550 | Q-drop's local rejections at the 10th-percentile point |
 | `supplement[Q-drop/1000/local/local_pvalue_2[A]]:value` | 0.6050 | at the median point |
-| `supplement[Q-drop/1000/local/local_pvalue_3[A]]:value` | 0.5750 | at the 90th-percentile point |
-| `supplement[Q-ok/1000/local/local_pvalue_1[A]]:value` | 0.0100 | Q-ok's local rejections, 10th-percentile point, n = 1,000 |
-| `supplement[Q-ok/1000/local/local_pvalue_2[A]]:value` | 0.0250 | median point |
-| `supplement[Q-ok/4000/local/local_pvalue_3[A]]:value` | 0.2100 | Q-ok's local rejections, 90th-percentile point, n = 4,000 |
-| `supplement[Q-ok/4000/local/local_pvalue_1[A]]:value` | 0.2400 | 10th-percentile point, n = 4,000 |
+| `supplement[Q-drop/1000/local/local_pvalue_3[A]]:value` | 0.5850 | at the 90th-percentile point |
+| `supplement[Q-ok/1000/local/local_pvalue_1[A]]:value` | 0.0250 | Q-ok's local rejections, 10th-percentile point, n = 1,000 |
+| `supplement[Q-ok/1000/local/local_pvalue_3[A]]:value` | 0.0050 | 90th-percentile point |
+| `supplement[Q-ok/4000/local/local_pvalue_2[A]]:value` | 0.2300 | Q-ok's local rejections, median point, n = 4,000 |
+| `supplement[Q-ok/4000/local/local_pvalue_1[A]]:value` | 0.2250 | 10th-percentile point, n = 4,000 |
 | `supplement[Q-drop/1000/pit/pit_bin_8[A]]:value` | 0.0895 | Q-drop's smallest pooled PIT share, ninth tenth |
 | `supplement[Q-drop/1000/pit/pit_bin_2[A]]:value` | 0.1099 | Q-drop's largest pooled PIT share, third tenth |
 | `properties[dose_status/Q-ok-C__n1000]:se_ratio` | 1.0741 | Q-ok-C's SE ratio |

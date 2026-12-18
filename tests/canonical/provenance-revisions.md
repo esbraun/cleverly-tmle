@@ -1339,20 +1339,6 @@ the run's input hashes do not list. The subject rows of `replicates.parquet` and
 files are unchanged; the subject rows of `performance-tests.csv` differ only in the last digit
 of float rounding.
 
-## The sidecar word in the `learner-assessment-dose` supplement (X130 Part B)
-
-After the declared supplement run at `33fac4910`, one module that
-`tests/canonical/learner_assessment_dose/supplement/manifest.json` records was edited. The edit
-reaches no seed, no fit, no replay and no row. `tests/unit/test_band_rerun.py` fails any study
-source whose text holds the band rerun module's identifier. The module named that identifier in
-its docstring and in one comment, and it reads no sidecar. The manifest keeps the hash of the
-bytes that ran, `69c0245f793401682172619e019809d88e8caecfdbed8aa17fcbb5cce63007d3`. The file now
-hashes to `0336ec62cbf1478c8cabc3a6bf64e09740f72608b5e4d7edc19e8cf60748674a`.
-
-| source | edit |
-| --- | --- |
-| `tests/studies/learner_assessment_dose_supplement.py` | comment-only: the module docstring and the comment on `REPLAY_TOLERANCE` describe the band study's targeted rerun in words instead of naming its module. Python ignores both. |
-
 ## The pending `lmtp` comparator of `mtp-pricing-censored` (X77)
 
 The record was registered with `lmtp` 1.5.4 as a pending comparator whose runner was a
