@@ -6812,15 +6812,23 @@ def _structural_rows() -> list[SupportRow]:
         "under-cover (measured).",
     )
     five_fold = (
-        "Every estimate was measured with one split of ten folds and of five folds, on the "
-        "same draws (structural-nested-mean-repeated).",
+        "Every estimate was measured with one split of ten folds and of five folds at "
+        "n = 2,000, on the same draws (structural-nested-mean-repeated).",
     )
-    repeated = (
-        *model,
-        "Measured at two folds with 11 splits on i.i.d. unweighted data with GLM nuisances on "
-        "laws where they are correct (structural-nested-mean-repeated): every estimate at "
-        "n = 2,000, and every estimate of laws S2, H and L at 500, 2,000 and 8,000. Other n, "
-        "n above 8,000 included, and odd split counts above 11 are a stated transfer by theory.",
+
+    def repeated(ladder: str) -> tuple[str, ...]:
+        """The limits of a repeated row whose size ladder covers the laws ``ladder`` names."""
+        return (
+            *model,
+            "Measured at two folds with 11 splits on i.i.d. unweighted data with GLM nuisances "
+            "on laws where they are correct (structural-nested-mean-repeated): every estimate "
+            f"at n = 2,000, and every estimate of {ladder} at 500, 2,000 and 8,000. Other n, "
+            "n above 8,000 included, and odd split counts above 11 are a stated transfer by "
+            "theory.",
+            *repeated_shared,
+        )
+
+    repeated_shared = (
         "An even number of splits, splits supplied as frozen folds, and repeated fits of three "
         "folds or more were not measured and read experimental.",
         "On these laws a single two-fold split also calibrates: the study's cells cannot tell "
@@ -6849,6 +6857,7 @@ def _structural_rows() -> list[SupportRow]:
         extra: tuple[str, ...] = (),
         evidence: tuple[str, ...] = study,
         is_repeated: bool = False,
+        ladder: str = "laws S2 and H",
     ) -> SupportRow:
         options: tuple[tuple[str, Any], ...] = (("covariate_features", covariate_features),)
         if is_repeated:
@@ -6880,7 +6889,7 @@ def _structural_rows() -> list[SupportRow]:
             evidence,
             tuple(cells),
             None,
-            (*(repeated if is_repeated else (*limits, *single)), *extra),
+            (*(repeated(ladder) if is_repeated else (*limits, *single)), *extra),
         )
 
     covariate_feature = (
@@ -6924,6 +6933,7 @@ def _structural_rows() -> list[SupportRow]:
             extra=covariate_feature,
             evidence=(_STRUCTURAL_REPEATED,),
             is_repeated=True,
+            ladder="law L",
         ),
     ]
 

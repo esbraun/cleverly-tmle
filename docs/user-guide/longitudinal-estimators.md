@@ -289,13 +289,14 @@ print(repeated.repeat_spread())
 ```
 
 A fit with two folds and an odd number of at least 11 splits, on at least 500 rows, reads
-`supported` when it has two binary treatment nodes and static regimens, or a blip feature that
-reads a time-varying covariate. The
-[repeated two-fold study](../technical-reference/method-evidence/structural-nested-mean-repeated.md)
-measured every estimate of those fits with `GLM` models, and the intervals covered within the
-study's tolerance of the nominal 95%. An earlier study measured two folds with 11 splits at n = 500 and 2,000 on discrete-node
-laws. There the intervals covered about as often as ten folds with a GLM, and more often with a
-spline learner, so the spline intervals are conservative
+`supported` when it has two binary treatment nodes and static regimens, or a blip feature that reads
+a time-varying covariate. The [repeated two-fold
+study](../technical-reference/method-evidence/structural-nested-mean-repeated.md) measured every
+estimate of those fits with `GLM` models, and the intervals covered within the study's tolerance of
+the nominal 95%. With two folds each model is trained on half the rows, so a flexible learner needs
+more data to be accurate enough than at ten folds. An earlier study measured two folds with 11
+splits at n = 500 and 2,000 on discrete-node laws. There the intervals covered about as often as ten
+folds with a GLM, and more often with a spline learner, so the spline intervals are conservative
 ([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)).
 
 Each split counts once. When two drawn splits put the same rows together, whatever the fold

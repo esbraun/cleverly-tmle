@@ -317,13 +317,13 @@ and no support row cites it.
 
 The [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) measured every
 estimate of laws `S2`, `H`, `P`, `M` and `L` at two folds with 11 splits: the calibration cells at
-n = 2,000 and a ladder of `S2`, `H` and `L` at 500, 2,000 and 8,000. Every cell passed. On these
-laws one two-fold split calibrates too, so the study cannot tell 11 splits from one; the need for
-11 splits rests on the few-fold study above and on theory. A drawn fit of two folds and an odd
-number of at least 11 splits at n >= 500 on the two-node or covariate-feature key reads
-`supported` ([support label](#support-label)). Three or four folds with repeats, an even count,
-frozen folds, and a dose, three-level, three-node, clustered or weighted fit were not measured,
-and read `experimental`.
+n = 2,000 and a ladder of `S2`, `H` and `L` at 500, 2,000 and 8,000. Every gated cell passed, and
+every `indep` witness failed the band as declared. On these laws one two-fold split calibrates too,
+so the study cannot tell 11 splits from one; the need for 11 splits rests on the few-fold study
+above and on theory. A drawn fit of two folds and an odd number of at least 11 splits at n >= 500 on
+the two-node or covariate-feature key reads `supported` ([support label](#support-label)). Three or
+four folds with repeats, an even count, frozen folds, and a dose, three-level, three-node, clustered
+or weighted fit were not measured, and read `experimental`.
 
 With `id=`, the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
@@ -355,12 +355,12 @@ A fit outside these rows reads `experimental`. Examples are an in-sample fit, es
 fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of
 more than one distinct split reads `("cross_fitted", "repeated")`.
 
-No row names a learner: the analyst brings the outcome, treatment and regression learners and
-checks them on their own data ([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on laws where they
-are correct, and its law `N` one early-stopped booster, which passed. The row's limits say so,
-and that the interval needs nuisance fits that meet the rate condition. An earlier draft of the
-study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ = 512,000, so
-a fit with such a learner can read `supported` and still miss.
+No row names a learner: the analyst brings the outcome, treatment and regression learners and checks
+them on their own data ([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on
+laws where they are correct, and its law `N` one early-stopped booster, which passed. The row's
+limits say so, and that the interval needs nuisance fits that meet the rate condition. An earlier
+draft of the study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ =
+512,000, so a fit with such a learner can read `supported` and still miss.
 
 The key of a repeated fit holds four more options, so that a row can cover the repeated fits
 its study measured and no others:
@@ -585,7 +585,8 @@ The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. T
 [structural nested mean study](method-evidence/structural-nested-mean.md) gives the
 repeated-sampling evidence, the
 [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) gives it for two
-folds with 11 splits, and the tests below give the exact-law evidence.
+folds with 11 splits (no comparator for repeated splits: `DynamicDML` has no repeat option), and
+the tests below give the exact-law evidence.
 
 | id | what it checks | test |
 | --- | --- | --- |

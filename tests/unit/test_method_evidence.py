@@ -1354,6 +1354,26 @@ class TestPublishedVerdicts:
                 f"endpoints: bias {endpoint}, SE ratio {row.se_ratio}"
             )
 
+        # The split-variance witness of a repeated-split study: an ``indep`` row is a control
+        # that passes when its own SE-ratio interval lies wholly below the calibration band, and
+        # the ``draw0`` and ``nospread`` rows report and state no verdict.
+        witness = published.loc[published["property"] == "split_variance_witness"]
+        band_low = study.margins.calibration_se_ratio[0]
+        for row in witness.itertuples():
+            if str(row.cell).endswith("indep"):
+                assert row.role == "control", f"{row.cell} is an indep witness, not a control"
+                assert bool(row.passed) is bool(row.se_ratio_ci_upper < band_low), (
+                    f"{row.cell} publishes passed={row.passed} against its own SE-ratio upper "
+                    f"end {row.se_ratio_ci_upper} and the band's lower limit {band_low}"
+                )
+            else:
+                assert row.role == property_verdicts.DIAGNOSTIC_ROLE, (
+                    f"{row.cell} is a descriptive witness and carries a gated role"
+                )
+                assert bool(row.passed) and bool(row.property_passed), (
+                    f"{row.cell} is a diagnostic row and publishes a verdict"
+                )
+
         refuter = published.loc[published["property"].isin({"refuter_size", "refuter_power"})]
         if not refuter.empty:
             declared = study.runner()
@@ -2975,6 +2995,7 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # ``structural-nested-mean-repeated``: an ``indep`` control (a collapsed split variance)
         # answers to its own SE-ratio interval lying wholly below the calibration band; the
         # ``draw0`` and ``nospread`` readings carry the diagnostic role and state no verdict.
+        # Checked row by row below.
         "split_variance_witness",
         # X33's binding witness: the iterated-mean cell answers to two share floors, and the
         # hazard cell carries the diagnostic role and states no verdict.  ``isotonic-binding``

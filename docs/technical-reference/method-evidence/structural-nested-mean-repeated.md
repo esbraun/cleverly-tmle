@@ -624,27 +624,30 @@ Calibration replicate $r$ of law `s2` here is replicate $r$ of the same law in
 `structural-nested-mean`, and so for every calibration law and the `s2` and `h` ladders.
 `paired-readings.csv` gives each paired cell's shift in SE ratio, coverage and standardized bias
 against the ten-fold row, with paired bootstrap intervals. It gates nothing. Against ten folds,
-two folds with 11 splits raise the SE ratio by 0.003 to 0.015 on the 29 calibration cells, and
-the coverage by 0 to 0.0045. One five-fold split moves the SE ratio by -0.004 to 0. The `l`
-ladder has no ten-fold partner and draws this study's own stream.
+two folds with 11 splits raise the SE ratio and the coverage of every calibration cell, by
+amounts that stay small (the `paired_readings` rows of the [measured values](#measured-values)).
+One five-fold split lowers the SE ratio slightly. The `l` ladder has no ten-fold partner and draws
+this study's own stream.
 
 ### What the thick cells cannot see
 
-On these laws the split noise almost vanishes at $n$ = 2,000. One two-fold split calibrates there:
-the `draw0` SE ratios of the calibration cells lie between 0.96 and 1.00, and the `nospread`
-ratios between 0.98 and 1.01. The study's cells therefore cannot tell 11 splits from one two-fold
-split. The need for 11 splits rests on the few-fold decision study (`snmm_few_folds`), where one
-two-fold split under-covered on thin cells and two folds with 11 splits did not, and on theory.
-That study is a decision study, so no support row cites it.
+On these laws the split noise almost vanishes at $n$ = 2,000. One two-fold split calibrates
+there: the `draw0` and `nospread` SE ratios of the calibration cells stay inside the calibration
+band (their `__draw0` and `__nospread` rows in the measured values). The study's cells therefore
+cannot tell 11 splits from one two-fold split. The need for 11 splits rests on the few-fold
+decision study (`snmm_few_folds`), where one two-fold split under-covered on thin cells and two
+folds with 11 splits did not, and on theory. That study is a decision study, so no support row
+cites it.
 
-At $n$ = 500 the `draw0` readings of the second-node blips sit lower, with SE ratios from 0.91
-and coverage from 0.921. They are read on 1,500 replications and state no verdict.
+The `draw0` readings of the blips sit lower at $n$ = 500, the second-node blips lowest (the
+`__n_500_draw0` rows). They are read on 1,500 replications and state no verdict.
 
 Two witnesses show that the instrument would see a failure of the variance rule. Every `indep`
-cell fails the band, with SE ratios from 0.29 to 0.31, so the calibration rule detects a
-collapsed split variance. `split-spread.csv` shows that the shipped SE exceeds the `nospread` SE
-in at least 99.8% of the fits of every repeated cell, so the spread term is present. The
-combination rule itself is pinned by the unit witnesses of `tests/unit/test_structural_repeats.py`.
+cell failed the band as declared, so the calibration rule detects a collapsed split variance
+(the `__indep` rows). `split-spread.csv` shows that the shipped SE exceeds the `nospread` SE in
+almost every fit of every repeated cell (the `split_spread` row), so the spread term is present.
+The combination rule itself is pinned by the unit witnesses of
+`tests/unit/test_structural_repeats.py`.
 
 ### Sizing
 
@@ -652,19 +655,20 @@ The calibration count is the output of the sizing rule of
 `tests/studies/structural_nested_mean_repeated_run.py`, committed in `pilot/sizing.json` before
 the run. The rule takes each cell's committed ten-fold SE ratio plus the paired pilot shift, and
 chooses the smallest count at which all 58 calibration cells of both arms pass together with a
-probability of at least 0.95. That count is 7,600, with probability 0.961 (0.949 at one grain
-less). All 57 ladder rungs clear the coverage floor together with probability 0.9997 at 1,500
-replications. The designed chance of a red row was 0.039.
+probability of at least 0.95. The `sizing` rows of the measured values give the count, that
+probability and the one at one grain less, the chance that all 57 ladder rungs clear the coverage
+floor at 1,500 replications, and the designed chance of a red row.
 
 ## Fitting failures
 
-Nine fits of law `m` raised a recordable error, each a singular `GLM` information matrix: two in
-the repeated calibration loop and seven in the five-fold loop. Each lost repeated fit writes the
-4 positive cells of `m`, their 8 controls and their 12 witnesses, and each lost five-fold fit
-writes 12 cells. The declared failure bound of 0.01 allows 76 for each cell.
-`property-failure-accounting.csv` holds every clause of these cells at its worst case, and every
-cell reads `within bound`. A split whose learner failed is redrawn: `split-redraws.csv` shows that
-7.5% of the repeated `m` fits redrew a split, and no other fit set above 0.6%.
+Fits of law `m` raised recordable errors, each a singular `GLM` information matrix, in the
+repeated calibration loop and in the five-fold loop (`property-failures.csv`). Each lost repeated
+fit writes the 4 positive cells of `m`, their 8 controls and their 12 witnesses, and each lost
+five-fold fit writes 12 cells. The `failed_replicates` rows of the measured values give the loss
+of each cell, against the declared failure bound of 0.01. `property-failure-accounting.csv` holds
+every clause of these cells at its worst case, and every cell reads `within bound`. A split whose
+learner failed is redrawn, and `split-redraws.csv` gives the share of fits of each fit set that
+redrew one (the `split_redraws` row for the repeated `m` fits).
 
 ## Measured values
 
@@ -686,7 +690,28 @@ the committed results and checked at the precision printed.
 | `max_se_ratio_ci_upper` | 1.0889 | highest bootstrap primary SE-ratio endpoint |
 | `properties[interval_calibration/m_ey0__correctly_specified]:failed_replicates` | 2 | replications that each repeated cell of law `m` lost to a recorded fitting failure |
 | `properties[interval_calibration/m_ey0_k5__correctly_specified]:failed_replicates` | 7 | replications that each five-fold cell of law `m` lost |
-| `properties[split_variance_witness/s2_ey0__indep]:se_ratio` | 0.2982 | the SE ratio of one `indep` witness |
+| `paired_readings[interval_calibration/*[!5]__correctly_specified]:se_ratio_shift__min` | 0.0028 | smallest paired SE-ratio shift of a 2 x 11 calibration cell against ten folds (the `_k5` cells excluded by the pattern) |
+| `paired_readings[interval_calibration/*[!5]__correctly_specified]:se_ratio_shift__max` | 0.0147 | largest such shift |
+| `paired_readings[interval_calibration/*[!5]__correctly_specified]:coverage_difference__min` | 0 | smallest paired coverage difference of a 2 x 11 calibration cell |
+| `paired_readings[interval_calibration/*[!5]__correctly_specified]:coverage_difference__max` | 0.0045 | largest such difference |
+| `paired_readings[interval_calibration/*_k5__correctly_specified]:se_ratio_shift__min` | -0.0036 | smallest paired SE-ratio shift of a five-fold calibration cell |
+| `paired_readings[interval_calibration/*_k5__correctly_specified]:se_ratio_shift__max` | -0.000377 | largest such shift |
+| `properties[split_variance_witness/*__draw0]:se_ratio__min` | 0.9635 | smallest SE ratio of the first split alone, calibration cells |
+| `properties[split_variance_witness/*__draw0]:se_ratio__max` | 1.0031 | largest such ratio |
+| `properties[split_variance_witness/*__nospread]:se_ratio__min` | 0.9787 | smallest SE ratio of the median without its spread term, calibration cells |
+| `properties[split_variance_witness/*__nospread]:se_ratio__max` | 1.0115 | largest such ratio |
+| `properties[split_variance_witness/*__n_500_draw0]:se_ratio__min` | 0.9077 | smallest SE ratio of the first split alone at the n = 500 rung |
+| `properties[split_variance_witness/*__n_500_draw0]:coverage__min` | 0.9207 | lowest coverage of the first split alone at the n = 500 rung |
+| `properties[split_variance_witness/*indep]:se_ratio__min` | 0.2877 | smallest SE ratio of an `indep` witness, every size |
+| `properties[split_variance_witness/*indep]:se_ratio__max` | 0.3125 | largest such ratio |
+| `properties[split_variance_witness/*indep]:se_ratio_ci_upper__max` | 0.3274 | largest 99% upper end of an `indep` SE ratio; the band starts at 0.93 |
+| `split_spread[*/*]:shipped_exceeds_nospread_share__min` | 0.9980 | smallest share of a repeated cell's fits whose shipped SE exceeds the `nospread` SE |
+| `split_redraws[calibration_m]:share_with_any_redraw` | 0.0753 | share of the repeated calibration fits of law `m` that redrew a split after a learner failure |
+| `sizing[replicates]:repeated` | 7600 | calibration replications of each arm that the sizing rule set |
+| `sizing[family_pass]:pooled` | 0.9611 | designed probability that all 58 calibration cells pass at that count |
+| `sizing[family_pass_one_grain_less]:pooled` | 0.9492 | the same probability one grain of 400 replications lower |
+| `sizing[]:ladder_pass` | 0.9997 | designed probability that all 57 ladder rungs clear the coverage floor |
+| `sizing[]:designed_red_chance` | 0.0392 | designed chance of a red row |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals, and the family level of the rule |
 | `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |
 | `margin:calibration_coverage_lower` | 0.9200 | calibration-cell coverage band, lower limit |
@@ -724,7 +749,7 @@ the committed results and checked at the precision printed.
 | `GLM` nuisances on finite laws | each nuisance is trained on half the sample, so the rate condition is harder to meet than at ten folds. No adaptive learner was fitted at two folds here |
 | two support keys | the laws match the keys of `G42.two_nodes` and `G42.covariate_feature`. Three nodes, three-level and dose treatments, weights and clusters were not fitted with repeated splits |
 | the `indep` witness sees a gross collapse only | it divides the split variance by 11. A smaller defect in the spread term rests on `split-spread.csv` and the unit witnesses, which state no verdict here |
-| nine lost replications on law `m` | two repeated and seven five-fold fits raised a singular `GLM` information matrix. The accounting holds every clause at its worst case |
+| lost replications on law `m` | repeated and five-fold fits of law `m` raised a singular `GLM` information matrix. The accounting holds every clause at its worst case, and the measured values give each cell's loss |
 
 The causal interpretation requires consistency, sequential exchangeability and longitudinal
 positivity. The [model](../structural-dynamic-effects.md#the-model) section states the model
