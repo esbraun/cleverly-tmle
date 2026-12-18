@@ -124,6 +124,7 @@ for _name, _changes, _n in (
     ("J6k5", {"jobs": 6, "folds": 5}, 100_000),
     ("J4g8r3", {"jobs": 4, "regimens": 8, "repeats": 3}, 100_000),
     ("J4T8", {"jobs": 4, "nodes": 8}, 100_000),
+    ("J4T8", {"jobs": 4, "nodes": 8}, 300_000),
 ):
     TREE[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, traced=False, **_changes)
 CELLS.update(TREE)

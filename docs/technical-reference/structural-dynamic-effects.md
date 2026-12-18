@@ -550,8 +550,8 @@ once. Every started process counts its idle resident set (240 MiB), beside loky'
 processes (64 MiB), and each busy worker 7.3 times the widest history design's $8 n w$ bytes:
 its fold's design, the learner's copies of it and its predictions. The share was measured on
 eleven fits with 2 to 6 workers from 20,000 to 300,000 units, including 8 nodes, 8 regimens
-with 3 repeats, and more workers than folds. A learner's own working memory beyond the design it is handed
-and its predictions is not counted, nor are the fold learners that `keep_learners=True` keeps.
+with 3 repeats, and more workers than folds. A learner's own working memory beyond the design
+it is handed and its predictions is not counted, nor are the fold learners that `keep_learners=True` keeps.
 With ten history columns the band sets the peak below about 100,000 units, and the draw above;
 `simultaneous=False` removes the band.
 
