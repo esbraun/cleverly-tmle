@@ -207,12 +207,32 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
 MOMENT_FLOOR_TABLE = "point-floors.csv"
 
 
-def moment_floor_keys(path: Path) -> list[str]:
+def package_floor(package_family: str, kind: str) -> int:
+    """The floor the package ships for one floor key: the family's ATE floor for the measured
+    point estimand, else its ``POINT_ESTIMAND_FLOORS`` entry."""
+    from cleverly import _inference_status as status
+
+    if kind == status.MEASURED_POINT_ESTIMAND:
+        return int(status.CLUSTER_INTERVAL_FLOORS[package_family])
+    return int(status.POINT_ESTIMAND_FLOORS[(package_family, kind)])
+
+
+def over_package(row: Any) -> bool:
+    """Whether a floor-table row's recorded floor exceeds the package's entry (the X151
+    over-width keys of ``few-cluster-point-estimands``, owned by ``X151-F5``)."""
+    return int(row.floor) > package_floor(str(row.package_family), str(row.kind))
+
+
+def moment_floor_keys(path: Path, *, raised: bool) -> list[str]:
     """The ledger keys of a moments record's floor table: one per ``family/kind`` key that
-    holds a red cell, every one of them owned by its route (``unowned`` is 0)."""
+    holds a red cell, every one of them owned by its route (``unowned`` is 0). ``raised``
+    selects the keys whose recorded floor exceeds the package's entry (:func:`over_package`),
+    or the others."""
     table = pd.read_csv(path)
     held = table.loc[(table["reds"] > 0) & (table["unowned"] == 0)]
-    return [f"key/{row.family}/{row.kind}" for row in held.itertuples()]
+    return [
+        f"key/{row.family}/{row.kind}" for row in held.itertuples() if over_package(row) == raised
+    ]
 
 
 def _keys(slug: str, kind: str, *keys: str) -> tuple[RedKey, ...]:
@@ -821,12 +841,14 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     )
     # The other point estimates' floor study (X54 (l) S-l1), a moments record: one ledger row
     # per floor key that holds a red cell, owned by its route (``moment_key_rows``;
-    # ``test_few_cluster_point_estimands_record`` recomputes the routes).
+    # ``test_few_cluster_point_estimands_record`` recomputes the routes). The keys whose
+    # recorded floor exceeds the package's entry are X151-F5's (over-width, below).
     + _keys(
         "few-cluster-point-estimands",
         "property",
         *moment_floor_keys(
-            ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE
+            ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE,
+            raised=False,
         ),
     )
     + _keys(
@@ -1526,6 +1548,21 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "cleverly/equal10__v5_j20/ey1",
         ),
         *_keys(
+            "few-cluster-point-estimands",
+            "truth",
+            "cleverly/point_estimands_unequal_share_j10/att",
+        ),
+        # The keys the X151 regeneration raises above the package's entry on the IID controls
+        # of over-wide positives alone (``test_every_raise_over_the_package_tables_is_over_width``).
+        *_keys(
+            "few-cluster-point-estimands",
+            "property",
+            *moment_floor_keys(
+                ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE,
+                raised=True,
+            ),
+        ),
+        *_keys(
             "learner-assessment-reassignment",
             "truth",
             "cleverly-learner-assessment-reassignment/L1/ate",
@@ -1987,16 +2024,24 @@ def moment_key_rows(record: StudyRecord) -> list[RedRow]:
     out = []
     for row in table.loc[table["reds"] > 0].itertuples():
         unowned = int(row.unowned)
+        if unowned:
+            reading = f"{unowned} of {int(row.reds)} red cells at or above the floor"
+        elif "package_family" in table.columns and over_package(row):
+            reading = (
+                f"{int(row.reds)} cells: below the shipped floor "
+                f"{package_floor(str(row.package_family), str(row.kind))}, controls unpowered "
+                "by law, or IID controls of over-wide positives"
+            )
+        else:
+            reading = (
+                f"{int(row.reds)} cells below the key's floor {int(row.floor)} or controls "
+                "unpowered by law"
+            )
         out.append(
             RedRow(
                 RedKey(record.slug, "property", f"key/{row.family}/{row.kind}"),
                 "key",
-                (
-                    f"{int(row.reds)} cells below the key's floor {int(row.floor)} or controls "
-                    "unpowered by law"
-                    if not unowned
-                    else f"{unowned} of {int(row.reds)} red cells at or above the floor"
-                ),
+                reading,
                 f"floor {int(row.floor)} ({row.route})",
             )
         )

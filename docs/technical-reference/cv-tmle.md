@@ -615,7 +615,7 @@ fold-evaluated, the counts from which
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
 stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
-wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. **Rerun pending** for the clustered interval floors and the point-estimand floors.
+wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. **Rerun pending** for the clustered interval floors.
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
@@ -630,7 +630,7 @@ with a data-adaptive learner below 40 clusters is not measured and reads experim
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-studies. **Rerun pending** for the point-estimand floors and adaptive learners with few clusters.
+studies. **Rerun pending** for adaptive learners with few clusters.
 
 ### Clusters of unequal mass
 

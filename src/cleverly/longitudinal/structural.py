@@ -540,7 +540,7 @@ def _regress(
                 task=task,  # type: ignore[arg-type]
                 predict_designs={"history": design},
                 groups=data.cluster,
-                n_jobs=1,
+                n_jobs=n_jobs,
                 constant_folds=constant if classification else None,
             )
         except DataError as error:
@@ -1373,7 +1373,11 @@ class StructuralNestedMean:
     run_id : str or None, default=None
         A label for the provenance record.
     n_jobs : int, default=1
-        Workers for the nuisance fits.
+        How many folds of one nuisance regression are fitted at the same time, in worker
+        processes; the regressions run one after another. Each worker holds its fold's training
+        rows and learner, so memory grows with ``n_jobs``. With a thread count set
+        (``threads_per_fit``, or :func:`cleverly.learners.set_thread_limit`), the result does
+        not depend on ``n_jobs`` unless a learner sets its own thread count.
     threads_per_fit : int or None, default=None
         Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
         this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:

@@ -39,7 +39,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-__all__ = ["Measurement", "canonical_directories", "case_keys", "main", "measure", "read_records"]
+__all__ = [
+    "Measurement",
+    "canonical_directories",
+    "case_keys",
+    "main",
+    "matches_a_case",
+    "measure",
+    "read_records",
+]
 
 #: The statuses whose interval the default of plan section 3.3 shows.
 DEFAULT_SHOWN = ("estimated_weight_plugin", "few_cluster_plugin")
@@ -120,6 +128,51 @@ def _summary(key: Mapping[str, Any]) -> str:
             continue
         parts.append(",".join(map(str, value)) if isinstance(value, list) else str(value))
     return " | ".join(parts)
+
+
+#: The options a row reads as a floor and a study key records at each draw's size: a study key
+#: matches a case whose value is at most its own (X165-F10b plan 2.2).
+FLOOR_OPTIONS = ("units",)
+
+
+def _floors(key: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The key text without its floor options, and those options' values."""
+    options = [list(pair) for pair in key.get("options", [])]
+    floors = {name: value for name, value in options if name in FLOOR_OPTIONS}
+    rest = {**key, "options": [pair for pair in options if pair[0] not in FLOOR_OPTIONS]}
+    return _key_text(rest), floors
+
+
+def matches_a_case(text: str, cases: Iterable[str]) -> bool:
+    """Whether a study key matches a case key: equal text, or equal but for a floor option.
+
+    A floor option, such as ``units``, is n-specific on every key, so a study's ladder records
+    ``units=8000`` where its case reads ``units=500``. The study key matches when the rest is
+    equal and each floor value is at least the case's.
+
+    >>> study = '{"options": [["repeats", 11], ["units", 2000]]}'
+    >>> matches_a_case(study, ['{"options": [["repeats", 11], ["units", 500]]}'])
+    True
+    >>> matches_a_case(study, ['{"options": [["repeats", 11], ["units", 4000]]}'])
+    False
+    >>> matches_a_case(study, ['{"options": [["repeats", 13], ["units", 500]]}'])
+    False
+    """
+    cases = tuple(cases)
+    if text in cases:
+        return True
+    rest, floors = _floors(json.loads(text))
+    if not floors:
+        return False
+    for case in cases:
+        other, minimum = _floors(json.loads(case))
+        if (
+            other == rest
+            and minimum.keys() == floors.keys()
+            and all(float(floors[name]) >= float(minimum[name]) for name in floors)
+        ):
+            return True
+    return False
 
 
 def case_keys() -> dict[str, set[str]]:
@@ -434,7 +487,7 @@ def measure(
             continue
         name = group.split("/", 1)[1].split("/", 1)[0]
         slug = directories.get(name, name)
-        matches = cases is None or text in cases.get(slug, set())
+        matches = cases is None or matches_a_case(text, cases.get(slug, set()))
         if label == "experimental" or not matches:
             result.studies.append(
                 {

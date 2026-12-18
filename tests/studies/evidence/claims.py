@@ -10,6 +10,7 @@ what is printed is what resolves, at the precision it was printed to.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import math
 import re
@@ -100,7 +101,27 @@ SUPPLEMENT_KEYS = ("pipeline", "n", "reading", "label")
 #: JSON value. Read when the file exists.
 PRINTED = "printed"
 PRINTED_FILE = "printed.csv"
+#: The descriptive readings a repeated-split study publishes beside its properties
+#: (``structural-nested-mean-repeated``, as ``property_artifacts``): the paired shift of each cell
+#: against its partner study on the same replicates, the share of fits whose shipped standard
+#: error exceeds the one without the split spread, and the redraw shares of each fit set.  A page
+#: quotes ``paired_readings[interval_calibration/<cell>]:se_ratio_shift``, or an extreme over a
+#: pattern of cells (:data:`AGGREGATE_SUFFIXES`).
+PAIRED_READINGS = "paired_readings"
+PAIRED_READINGS_FILE = "paired-readings.csv"
+SPLIT_SPREAD = "split_spread"
+SPLIT_SPREAD_FILE = "split-spread.csv"
+SPLIT_REDRAWS = "split_redraws"
+SPLIT_REDRAWS_FILE = "split-redraws.csv"
+#: The committed sizing record of a study whose replication count a declared rule set before the
+#: run.  A page quotes ``sizing[<key>/.../<key>]:<last key>``, the number at that path of the JSON
+#: object, so ``sizing[family_pass]:pooled`` or ``sizing[]:designed_red_chance``.
+SIZING = "sizing"
+SIZING_FILE = "pilot/sizing.json"
 OPTIONAL_ARTIFACTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    PAIRED_READINGS: (PAIRED_READINGS_FILE, ("property", "cell")),
+    SPLIT_SPREAD: (SPLIT_SPREAD_FILE, ("property", "cell")),
+    SPLIT_REDRAWS: (SPLIT_REDRAWS_FILE, ("fit_set",)),
     DESIGN_GAP: (DESIGN_GAP_FILE, ("scenario", "estimand")),
     CONTROLS: (CONTROLS_FILE, ("control", "scenario")),
     REPORTED: (REPORTED_FILE, ("scenario",)),
@@ -130,6 +151,16 @@ NO_COMPARISON = "no replicate compared"
 #: :func:`_mechanism_aggregates` rather than the score-audit counts.
 SCORE_AUDIT_COLUMN = "score_passed"
 MECHANISM_COLUMNS = ("rows_at_bound", "gn_max_abs_diff")
+
+#: A column suffix that reads an extreme or the mean of a column over every row a pattern of keys
+#: selects, so ``properties[split_variance_witness/*__indep]:se_ratio__max`` is the largest SE
+#: ratio of the ``indep`` cells.  A key is a :mod:`fnmatch` pattern only under such a suffix; a
+#: plain column still selects exactly one row.
+AGGREGATE_SUFFIXES: dict[str, Callable[[pd.Series], float]] = {
+    "__min": lambda column: float(column.min()),
+    "__max": lambda column: float(column.max()),
+    "__mean": lambda column: float(column.mean()),
+}
 
 #: A key may carry one balanced pair of brackets of its own, as the estimand
 #: ``ey_learned_rule[learned rule]`` does.  An unbalanced bracket does not match.
@@ -194,8 +225,12 @@ def load(record: StudyRecord) -> Artifacts:
     if harness_file is not None:
         frames[HARNESS] = pd.read_csv(record.artifact(harness_file))
     for name, (filename, _) in OPTIONAL_ARTIFACTS.items():
-        if filename in record.extra_artifacts:
+        if filename in record.extra_artifacts or filename in record.property_artifacts:
             frames[name] = pd.read_csv(record.artifact(filename))
+    if record.artifact(SIZING_FILE).exists():
+        frames[SIZING] = pd.DataFrame(
+            {"value": [record.artifact(SIZING_FILE).read_text(encoding="utf-8")]}
+        )
     for name, filename in ((FAILURES, failures.FAILURES), (ACCOUNTING, failures.ACCOUNTING)):
         path = record.artifact(filename)
         if path.exists():
@@ -221,6 +256,18 @@ def _printed_value(name: str, keys: list[str], column: str, frame: pd.DataFrame)
         found = found[key]
     if isinstance(found, bool) or not isinstance(found, int | float):
         raise KeyError(f"{name!r} names a printed value that is not a number: {found!r}")
+    return float(found)
+
+
+def _sizing_value(name: str, keys: list[str], column: str, frame: pd.DataFrame) -> float:
+    """The number at the path ``keys + [column]`` of a committed ``sizing.json``."""
+    found: Any = json.loads(str(frame.iloc[0]["value"]))
+    for key in [*keys, column]:
+        if not isinstance(found, dict) or key not in found:
+            raise KeyError(f"{name!r}: the sizing record has no key {key!r}")
+        found = found[key]
+    if isinstance(found, bool) or not isinstance(found, int | float):
+        raise KeyError(f"{name!r} names a sizing value that is not a number: {found!r}")
     return float(found)
 
 
@@ -1031,6 +1078,7 @@ def value(record: StudyRecord, name: str, data: Mapping[str, pd.DataFrame] | Non
         ACCOUNTING: (failures.ACCOUNTING, ACCOUNTING_KEYS),
         SUPPLEMENT: (SUPPLEMENT_FILE, SUPPLEMENT_KEYS),
         PRINTED: (PRINTED_FILE, ("column",)),
+        SIZING: (SIZING_FILE, ()),
     }
     if artifact not in known or artifact not in data:
         raise KeyError(
@@ -1040,18 +1088,40 @@ def value(record: StudyRecord, name: str, data: Mapping[str, pd.DataFrame] | Non
     keys = [part for part in match.group("keys").split("/") if part]
     if artifact == PRINTED:
         return _printed_value(name, keys, match.group("column"), data[artifact])
+    if artifact == SIZING:
+        return _sizing_value(name, keys, match.group("column"), data[artifact])
     _, key_columns = known[artifact]
     if len(keys) != len(key_columns):
         raise KeyError(f"{name!r} gives {len(keys)} keys but {artifact} is keyed by {key_columns}")
+    column = match.group("column")
+    reduce = next(
+        (
+            (suffix, how)
+            for suffix, how in AGGREGATE_SUFFIXES.items()
+            if column.endswith(suffix) and len(column) > len(suffix)
+        ),
+        None,
+    )
+    if reduce is not None:
+        column = column[: -len(reduce[0])]
     frame = data[artifact]
     selected = frame
-    for column, key in zip(key_columns, keys, strict=True):
-        selected = selected.loc[selected[column].astype(str) == key]
-    if len(selected) != 1:
-        raise KeyError(f"{name!r} selects {len(selected)} rows of {artifact}, expected exactly one")
-    column = match.group("column")
+    for key_column, key in zip(key_columns, keys, strict=True):
+        text = selected[key_column].astype(str)
+        if reduce is not None:
+            selected = selected.loc[
+                text.map(lambda found, key=key: fnmatch.fnmatchcase(found, key))
+            ]
+        else:
+            selected = selected.loc[text == key]
     if column not in selected.columns:
         raise KeyError(f"{artifact} has no column {column!r}")
+    if reduce is not None:
+        if selected.empty:
+            raise KeyError(f"{name!r} selects no row of {artifact}")
+        return reduce[1](selected[column])
+    if len(selected) != 1:
+        raise KeyError(f"{name!r} selects {len(selected)} rows of {artifact}, expected exactly one")
     return float(selected.iloc[0][column])
 
 

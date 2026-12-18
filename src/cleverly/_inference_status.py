@@ -276,8 +276,10 @@ FLOOR_FAMILY_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 #: TMLE, X54 part (j)) and ``few-cluster-point-estimands``' (X54 part (l)), which measured the ATE
 #: again on its unequal-share, unequal-arm and heavy-tailed laws: there the in-sample and stacked
 #: ATE first passes at 9 clusters (shipped at 6), and cross-fitted DR-TMLE with a declared
-#: mechanism at 9 (shipped at 8). A floor certifies the contrast alone; every other estimate of
-#: the fit reads its own kind's floor (:data:`POINT_ESTIMAND_FLOORS`,
+#: mechanism at 9 (shipped at 8). Those are the pre-X151 record's readings (``fda49c30``); its
+#: X151 regeneration reads higher floors from over-wide intervals alone, which X151-F5 owns, and
+#: these floors are kept until it re-declares them. A floor certifies the contrast alone; every
+#: other estimate of the fit reads its own kind's floor (:data:`POINT_ESTIMAND_FLOORS`,
 #: :data:`LONGITUDINAL_ESTIMAND_FLOORS`, :func:`estimand_interval_floor`). Stacked TMLE's floor
 #: holds for a declared mechanism, and for an estimated one truncated at ``g_bounds="auto"`` or
 #: at a fixed bound at least as wide as :data:`STACKED_MEASURED_G_BOUNDS`
@@ -514,7 +516,8 @@ MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxy
 #: where it measured lower, since an estimate of a fit never reads a floor below the fit's. A key
 #: the shipped studies had measured keeps the larger of the two: ``few-cluster-arm-means`` (X54
 #: part (k)) gave the ``arm_mean`` entries 10, 10, 8 and 15, and part (l) raised the in-sample and
-#: stacked ones to 15.
+#: stacked ones to 15. The entries are the pre-X151 record's (``fda49c30``), kept under X151-F5:
+#: the regenerated ``point-floors.csv`` reads 62 keys higher on over-width alone and 15 lower.
 POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
     {
         ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,

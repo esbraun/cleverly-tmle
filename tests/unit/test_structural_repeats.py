@@ -12,6 +12,8 @@ combines the splits by the median rule of Chernozhukov et al. (2018, equation 3.
 * a split whose training rows cannot identify a blip, or on which a nuisance learner raises a
   ``DataError``, is redrawn from one pool, up to three draws per requested split, and each split
   records how many draws of each kind it replaced; a check on the full data is never redrawn;
+* ``n_jobs`` fits each nuisance regression's folds in worker processes, and the estimates, the
+  redraws a learner failure in a worker causes, and the kept learners match the serial fit;
 * every caller that reads the splits supports the repeated fit or refuses it by name;
 * the splits a fit combines are distinct partitions (X165-F10b): a drawn split that holds out
   the same groups of rows as a kept one, whatever its fold labels, is redrawn from the same
@@ -21,8 +23,11 @@ combines the splits by the median rule of Chernozhukov et al. (2018, equation 3.
 
 from __future__ import annotations
 
+import copy
+import os
 import warnings
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -243,12 +248,14 @@ def test_the_spread_is_a_diagnostic_and_the_label_names_the_splits(
     assert "median of 11" in str(repeated.summary())
 
 
-def test_a_repeated_fit_is_experimental_on_its_splitting(
+def test_a_repeated_fit_below_the_rows_units_is_experimental(
     repeated: StructuralNestedMeanResult,
 ) -> None:
+    """The 300-row fit is nearest ``G42.repeated`` and falls below its floor of 500 units."""
     for name, estimate in repeated.estimates.items():
         assert estimate.support.label == "experimental", name
-        assert "splitting" in estimate.support.reason, name
+        assert "Nearest row: G42.repeated" in estimate.support.reason, name
+        assert "The fit has 300 units" in estimate.support.reason, name
 
 
 # ------------------------------------------------------------------- the redraw
@@ -461,6 +468,129 @@ def test_a_frozen_refit_is_never_redrawn(
     with pytest.raises(DataError):
         repeated.estimator.refit(repeated.data, frozen_folds=folds)
     assert len(calls) == 1
+
+
+# ------------------------------------------------------------------- the workers
+
+
+class _MarkedRows(GLM):
+    """A GLM that logs the process of each fit and refuses training rows without a marked row.
+
+    The marked rows are values of ``W1``, which no other column holds.  A fold whose training
+    rows hold none of them raises a learner ``DataError``, so the redraw runs in the worker
+    that fitted the fold.
+    """
+
+    def __init__(
+        self, family: Any = "binomial", log: str = "", marked: tuple[float, ...] = ()
+    ) -> None:
+        super().__init__(family=family)
+        self.log = log
+        self.marked = marked
+
+    def fit(self, x: Any, y: Any, sample_weight: Any = None) -> _MarkedRows:
+        with open(self.log, "a", encoding="utf-8") as handle:
+            handle.write(f"{os.getpid()}\n")
+        if self.marked and not np.isin(np.asarray(self.marked), np.asarray(x)).any():
+            raise DataError("the training rows hold none of the marked rows")
+        super().fit(x, y, sample_weight)
+        return self
+
+
+#: The ``W1`` of rows 1 to 4: a split fails when one fold holds out all four, which happens to
+#: exactly one of the 11 seed-0 splits.  Each failure in a worker restarts joblib's pool, so one
+#: is the cheapest witness.
+MARKED = tuple(float(value) for value in FRAME["W1"].to_numpy()[1:5])
+
+
+def _marked_fit(
+    log: Path, n_jobs: int, rows: tuple[float, ...] = MARKED, **settings: Any
+) -> tuple[StructuralNestedMeanResult, set[int]]:
+    learner = _MarkedRows(log=str(log), marked=rows)
+    log.write_text("", encoding="utf-8")
+    result = _fit(
+        outcome_learner=learner,
+        treatment_learner=learner,
+        n_jobs=n_jobs,
+        keep_learners=True,
+        threads_per_fit=1,
+        **settings,
+    )
+    pids = {int(line) for line in log.read_text(encoding="utf-8").split()}
+    return result, pids
+
+
+@pytest.fixture(scope="module")
+def by_jobs(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[int, tuple[StructuralNestedMeanResult, set[int]]]:
+    log = tmp_path_factory.mktemp("workers") / "fits.log"
+    return {jobs: _marked_fit(log, jobs) for jobs in (1, 2)}
+
+
+@pytest.mark.xdist_group("structural_workers")
+def test_n_jobs_fits_the_folds_in_workers(
+    by_jobs: dict[int, tuple[StructuralNestedMeanResult, set[int]]],
+) -> None:
+    """``n_jobs=2`` fits the nuisance folds in worker processes, and ``n_jobs=1`` in this one.
+    Before X165 the fit passed one worker to every cross-fit, whatever ``n_jobs`` said."""
+    assert by_jobs[1][1] == {os.getpid()}
+    assert by_jobs[2][1] - {os.getpid()}
+
+
+@pytest.mark.xdist_group("structural_workers")
+def test_the_workers_give_the_serial_fit_bit_for_bit(
+    by_jobs: dict[int, tuple[StructuralNestedMeanResult, set[int]]],
+) -> None:
+    """Estimates, standard errors, the redraws a learner failure in a worker causes, and the
+    kept learners are those of the serial fit."""
+    serial, parallel = by_jobs[1][0], by_jobs[2][0]
+    # The witness: exactly one split failed in a worker and was drawn again.
+    assert sum(repeat.learner_redraws for repeat in serial.repeats) == 1
+    assert [(r.seed, r.learner_redraws) for r in parallel.repeats] == [
+        (r.seed, r.learner_redraws) for r in serial.repeats
+    ]
+    for name in serial:
+        assert parallel[name].psi == serial[name].psi
+        assert parallel[name].std_error == serial[name].std_error
+    for one, two in zip(serial.repeats, parallel.repeats, strict=True):
+        kept_one, kept_two = one.fitted_learners, two.fitted_learners
+        assert kept_one is not None and kept_two is not None
+        assert list(kept_one) == list(kept_two)
+        for key in kept_one:
+            assert list(kept_one[key]) == list(kept_two[key])
+            for label in kept_one[key]:
+                first, second = kept_one[key][label], kept_two[key][label]
+                assert type(first) is type(second)
+                assert np.array_equal(getattr(first, "coef_", 0.0), getattr(second, "coef_", 0.0))
+
+
+@pytest.mark.xdist_group("structural_workers")
+def test_a_refit_in_workers_reproduces_the_fit(
+    by_jobs: dict[int, tuple[StructuralNestedMeanResult, set[int]]],
+) -> None:
+    serial = by_jobs[1][0]
+    folds = tuple(repeat.folds for repeat in serial.repeats)
+    seeds = tuple(repeat.seed for repeat in serial.repeats)
+    estimator = copy.copy(serial.estimator)
+    estimator.n_jobs = 2
+    log = Path(estimator.outcome_learner.log)
+    log.write_text("", encoding="utf-8")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        again = estimator.refit(serial.data, frozen_folds=folds, frozen_seeds=seeds)
+    # The refit ran in workers too.
+    assert {int(pid) for pid in log.read_text(encoding="utf-8").split()} - {os.getpid()}
+    for name in serial:
+        assert again[name].psi == serial[name].psi
+        assert again[name].std_error == serial[name].std_error
+
+
+def test_a_learner_failure_in_a_worker_reaches_a_one_split_fit(tmp_path: Path) -> None:
+    """With no replacement to draw, the worker's ``DataError`` stops the fit as itself."""
+    with pytest.raises(DataError, match="none of the marked rows") as raised:
+        _marked_fit(tmp_path / "fits.log", 2, rows=(1e300,), n_folds=5, repeats=1)
+    assert type(raised.value) is DataError
 
 
 # ------------------------------------------------------------------- distinct splits
