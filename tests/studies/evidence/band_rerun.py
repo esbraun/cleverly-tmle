@@ -236,6 +236,10 @@ REGENERATED = {
         "130aedd9c3362a7ba301019d29a818b250a8c37a",
         "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, from the runner's results commit 130aedd, whose code is the run commit 9029c60",
     ),
+    "ctmle-oat-per-arm-parametric-extensions": (
+        "08a5e5acfd881c0c0b6c08a80c859da3f2d8a831",
+        "X151 post-release Q1: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, from the runner's results commit ba893c5, whose code is the run commit 08a5e5a",
+    ),
     "composite-missing-drtmle": (
         "daf64b25564789555bce9b1fef1b4aead84dd2be",
         "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",

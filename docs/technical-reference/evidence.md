@@ -150,11 +150,11 @@ The per-arm design with `ParametricOutcome` and `ParametricMechanism` has a thir
 [per-arm C-TMLE with a parametric outcome](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md),
 which measures its interval in sample. The cross-fitted and repeated forms of that interval have a
 fourth record,
-[per-arm C-TMLE with a parametric outcome, cross-fitted](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md). **Rerun pending** for in-sample parametric C-TMLE and cross-fitted parametric C-TMLE.
+[per-arm C-TMLE with a parametric outcome, cross-fitted](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md).
 
 Three arms, known observation weights, the targets `ey_obs`, `par` and `paf`, and the simultaneous
 band of that fit have a fifth record,
-[per-arm C-TMLE with a parametric outcome, extensions](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-extensions.md). **Rerun pending** for parametric C-TMLE extensions.
+[per-arm C-TMLE with a parametric outcome, extensions](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-extensions.md).
 
 The C-TMLE0 strategy has its own record,
 [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md), with R `ctmle` type 3 as its
