@@ -673,46 +673,42 @@ class CoverageTest:
 POINT_TIE_TOLERANCE: Final = 1e-9
 
 
-def default_points(x: Any) -> np.ndarray:
-    """The rows nearest the 10th, 50th and 90th percentiles of the first principal component.
+def _principal_score(matrix: np.ndarray) -> np.ndarray | None:
+    """Each row's score on the first principal component of the standardized columns.
 
     The component is the leading eigenvector of the standardized columns' ``p x p`` Gram,
-    accumulated over row blocks of :data:`BLOCK_ROWS`, so no standardized copy of ``x`` is
-    held (X142 part G1).  Two rules make the points a function of ``x`` alone:
-
-    - Sign: the loading largest in absolute value is positive.  Loadings within
-      :data:`POINT_TIE_TOLERANCE` times the largest of it count as tied, and the earliest such
-      column decides.
-    - Point: for each percentile, the rows whose distance to it is within
-      :data:`POINT_TIE_TOLERANCE` times the largest absolute score of the smallest distance
-      are tied, and the lowest row index wins.
+    accumulated over row blocks of :data:`BLOCK_ROWS`, and the scores are computed block by
+    block, so no standardized copy of ``matrix`` is held (X142 part G1). The loading largest
+    in absolute value is positive; loadings within :data:`POINT_TIE_TOLERANCE` times the
+    largest absolute loading count as tied, and the earliest such column decides.
 
     Parameters
     ----------
-    x : array_like
-        ``(n, p)`` the regressor set.
+    matrix : ndarray
+        ``(n, p)`` finite floats, ``n >= 1``.
 
     Returns
     -------
-    ndarray
-        ``(3, p)`` rows of ``x``.
+    ndarray or None
+        ``(n,)`` scores, or ``None`` when every column is constant.
     """
-    matrix = np.asarray(x, dtype=float)
-    if matrix.ndim == 1:
-        matrix = matrix.reshape(-1, 1)
     n, p = matrix.shape
-    centre = matrix.mean(axis=0) if n else np.zeros(p)
+    centre = matrix.mean(axis=0)
     squares = np.zeros(p)
     bounds = [(start, min(start + BLOCK_ROWS, n)) for start in range(0, n, BLOCK_ROWS)]
     for start, stop in bounds:
-        squares += np.sum((matrix[start:stop] - centre) ** 2, axis=0)
-    sd = np.sqrt(squares / n) if n else squares
-    if not np.any(sd > 0):
-        return matrix[:3]
-    scale = np.where(sd > 0, sd, 1.0)
-    gram = np.zeros((p, p))
+        block = matrix[start:stop]
+        squares += np.sum((block - centre) ** 2, axis=0)
+    sd = np.sqrt(squares / n)
+    varies = sd > 0
+    if not np.any(varies):
+        return None
+    scale = np.where(varies, sd, 1.0)
+    keep = (lambda block: block) if np.all(varies) else (lambda block: block[:, varies])
+    centre, scale = centre[varies], scale[varies]
+    gram = np.zeros((centre.size, centre.size))
     for start, stop in bounds:
-        block = (matrix[start:stop] - centre) / scale
+        block = (keep(matrix[start:stop]) - centre) / scale
         gram += block.T @ block
     _, vectors = np.linalg.eigh(gram)
     loading = vectors[:, -1]
@@ -722,7 +718,45 @@ def default_points(x: Any) -> np.ndarray:
         loading = -loading
     score = np.empty(n)
     for start, stop in bounds:
-        score[start:stop] = ((matrix[start:stop] - centre) / scale) @ loading
+        score[start:stop] = ((keep(matrix[start:stop]) - centre) / scale) @ loading
+    return score
+
+
+def default_points(x: Any) -> np.ndarray:
+    """The rows nearest the 10th, 50th and 90th percentiles of the first principal component.
+
+    The scores come from :func:`_principal_score`, whose sign rule makes the loading largest in
+    absolute value positive, so the 10th-percentile point is the end where that column is low.
+    For each percentile, the rows whose distance to it is within :data:`POINT_TIE_TOLERANCE`
+    times the largest absolute score of the smallest distance are tied, and the lowest row
+    index wins. Constant columns are left out of the component.
+
+    Parameters
+    ----------
+    x : array_like
+        ``(n, p)`` the regressor set, finite.
+
+    Returns
+    -------
+    ndarray
+        ``(3, p)`` rows of ``x``, repeated when ``n < 3``; the first ``min(n, 3)`` rows
+        when ``n = 0`` or every column is constant.
+
+    Raises
+    ------
+    ValueError
+        If ``x`` holds a NaN or an infinite value.
+    """
+    matrix = np.asarray(x, dtype=float)
+    if matrix.ndim == 1:
+        matrix = matrix.reshape(-1, 1)
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError("default_points needs finite regressors; x holds a NaN or an infinity.")
+    if matrix.shape[0] == 0:
+        return matrix[:3]
+    score = _principal_score(matrix)
+    if score is None:
+        return matrix[:3]
     tolerance = POINT_TIE_TOLERANCE * float(np.abs(score).max())
     picks = []
     for q in (0.1, 0.5, 0.9):

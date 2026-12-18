@@ -19,8 +19,10 @@ TOL = dc.POINT_TIE_TOLERANCE
 
 
 def _standardized(x: np.ndarray) -> np.ndarray:
+    """The varying columns, standardized; constant columns are dropped."""
     sd = x.std(axis=0)
-    return (x - x.mean(axis=0)) / np.where(sd > 0, sd, 1.0)
+    varies = sd > 0
+    return ((x - x.mean(axis=0)) / np.where(varies, sd, 1.0))[:, varies]
 
 
 def _oracle(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -42,9 +44,9 @@ def _oracle(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _library_score(x: np.ndarray) -> np.ndarray:
-    standardized = _standardized(x)
-    gram = standardized.T @ standardized
-    return standardized @ np.linalg.eigh(gram)[1][:, -1]
+    score = dc._principal_score(np.asarray(x, dtype=float).reshape(len(x), -1))
+    assert score is not None
+    return score
 
 
 def _design(name: str) -> np.ndarray:
@@ -63,6 +65,10 @@ def _design(name: str) -> np.ndarray:
     if name == "duplicated":
         base = rng.normal(size=(400, 3)) @ np.diag([2.0, 1.0, 0.3])
         return np.column_stack([base, base[:, 0]])
+    if name == "negated":
+        # Tied loadings of opposite sign: the earliest column decides the sign.
+        base = rng.normal(size=(400, 3)) @ np.diag([2.0, 1.0, 0.3])
+        return np.column_stack([base, -base[:, 0]])
     if name == "constant":
         base = rng.normal(size=(400, 3)) @ np.diag([2.0, 1.0, 0.3])
         return np.column_stack([np.full(400, 7.0), base, np.zeros(400)])
@@ -71,7 +77,16 @@ def _design(name: str) -> np.ndarray:
     raise AssertionError(name)
 
 
-NAMES = ("gaussian", "blocks", "midpoint", "p1", "duplicated", "constant", "ties")
+NAMES = (
+    "gaussian",
+    "blocks",
+    "midpoint",
+    "p1",
+    "duplicated",
+    "negated",
+    "constant",
+    "ties",
+)
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -120,3 +135,26 @@ def test_constant_design_returns_first_rows() -> None:
 def test_one_dimensional_input_is_a_column() -> None:
     x = np.random.default_rng(3).normal(size=200)
     np.testing.assert_array_equal(dc.default_points(x), dc.default_points(x.reshape(-1, 1)))
+
+
+@pytest.mark.parametrize("name", ["duplicated", "negated"])
+def test_sign_rule_puts_the_dominant_column_low_at_point_one(name: str) -> None:
+    # Column 0 is duplicated, so it leads the component and decides its sign, whatever eigh's
+    # own sign.
+    x = _design(name)
+    points = dc.default_points(x)
+    assert points[0, 0] < points[1, 0] < points[2, 0]
+
+
+def test_short_designs_repeat_rows() -> None:
+    x = np.array([[1.0, 2.0], [3.0, 5.0]])
+    assert dc.default_points(x).shape == (3, 2)
+    assert dc.default_points(x[:0]).shape == (0, 2)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_non_finite_regressors_are_refused(bad: float) -> None:
+    x = np.random.default_rng(5).normal(size=(50, 3))
+    x[7, 1] = bad
+    with pytest.raises(ValueError, match="finite"):
+        dc.default_points(x)
