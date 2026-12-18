@@ -448,6 +448,11 @@ class _StageSource:
     def members(self) -> int:
         return len(self.levels)
 
+    @property
+    def shared_observed(self) -> bool:
+        """Whether every member reads one observed state: a policy's cell is ``seen``."""
+        return bool(self.history.policy)
+
     def columns(self, local: IntArray) -> list[tuple[FloatArray, FloatArray]]:
         rows = self.rows[local]
         evaluated: dict[int, FloatArray] = {}

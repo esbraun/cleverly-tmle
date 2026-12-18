@@ -312,10 +312,11 @@ class FoldMoments:
     ) -> list[FoldMoments]:
         """One pass over the blocks for every member of the source.
 
-        Each block is evaluated once for all members. A member's rows whose columns are all
-        zero at the observed state (rows off an arm's cell) add exactly zero to its Gram, so
-        its ``dsyrk`` reads only its other rows: the arms' Grams cost one Gram of the rows
-        between them.
+        Each block is evaluated once for all members. Members that declare one observed
+        state (``source.shared_observed``, the policies) share one Gram. A member's rows whose
+        columns are all zero at the observed state (rows off an arm's cell) add exactly zero
+        to its Gram, so its ``dsyrk`` reads only its other rows: the arms' Grams cost one
+        Gram of the rows between them.
 
         Parameters
         ----------
@@ -341,14 +342,17 @@ class FoldMoments:
         low_moment: list[list[FloatArray]] = [[] for _ in range(members)]
         low_work: list[FloatArray | None] = [None] * members
         low_sum: list[FloatArray | None] = [None] * members
-        work = np.zeros((p, p), order="F")
-        works = [work] + [np.zeros((p, p), order="F") for _ in range(members - 1)]
+        # Policies read one observed state, so their Grams are one Gram.
+        shared = bool(getattr(blocks.source, "shared_observed", False))
+        works = [np.zeros((p, p), order="F") for _ in range(1 if shared else members)]
         current = 0
 
         def close() -> None:
+            packed = [_pack(work) for work in works]
+            for work in works:
+                work[...] = 0.0
             for k in range(members):
-                grams[k].append(_pack(works[k]))
-                works[k][...] = 0.0
+                grams[k].append(packed[0 if shared else k])
                 if low:
                     held_gram, held_sum = low_work[k], low_sum[k]
                     low_gram[k].append(np.zeros((0, 0)) if held_gram is None else held_gram)
@@ -365,13 +369,6 @@ class FoldMoments:
             positive = bool(np.all(wb >= 0.0))
             starts = blocks.low_columns(index) if low else None
             for k, (b, bs) in enumerate(blocks.columns(index)):
-                held = np.flatnonzero(np.any(b != 0.0, axis=1))
-                part, part_w = (b, wb) if held.size == b.shape[0] else (b[held], wb[held])
-                if positive:
-                    a = (part * np.sqrt(part_w)[:, None]).T
-                    dsyrk(1.0, a, beta=1.0, c=works[k], overwrite_c=1)
-                else:
-                    works[k] += np.triu((part * part_w[:, None]).T @ part)
                 moment[k][fold] += wb @ bs
                 if starts is not None:
                     lo, los = starts[k]
@@ -379,6 +376,15 @@ class FoldMoments:
                     before, summed = low_work[k], low_sum[k]
                     low_work[k] = gram if before is None else before + gram
                     low_sum[k] = total if summed is None else summed + total
+                if shared and k > 0:
+                    continue
+                held = np.flatnonzero(np.any(b != 0.0, axis=1))
+                part, part_w = (b, wb) if held.size == b.shape[0] else (b[held], wb[held])
+                if positive:
+                    a = (part * np.sqrt(part_w)[:, None]).T
+                    dsyrk(1.0, a, beta=1.0, c=works[k], overwrite_c=1)
+                else:
+                    works[k] += np.triu((part * part_w[:, None]).T @ part)
         while current < folds:
             close()
             current += 1
