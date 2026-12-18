@@ -58,8 +58,8 @@ import numpy as np
 from .._typing import BoolArray, FloatArray, Learner
 from ..data.known_mechanism import divided_censoring_at, tilted_censoring_at
 from ..estimators._nuisance import cross_fit_predictions
-from ..fluctuation.iterative import Fluctuation, InitialFit, solve_fluctuation
-from ..fluctuation.submodel import Submodel
+from ..fluctuation._stacked import solve_stacked
+from ..fluctuation.iterative import Fluctuation
 from ..learners.crossfit import Folds
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import bound
@@ -80,9 +80,6 @@ __all__ = [
 #: The margin of the stage-B scale: the range is padded by ``10 * DELTA`` of its width on
 #: each side, and a scaled initial value is clipped into ``[DELTA, 1 - DELTA]``.
 DELTA = 1e-3
-
-#: The arm key of the stacked fluctuation, which has one arm: the observed one.
-_ARM = 0.0
 
 #: The value held at a row a node never reads.
 _FILLER = 0.5
@@ -615,22 +612,13 @@ def target_prefix(
             outcome = (carried - lower) / span
             loss = np.where(observed, weights / retention.through(node), 0.0)
             width = len(active)
-            stacked_outcome = np.concatenate(
-                [np.where(observed, outcome[:, j], 0.0) for j in active]
-            )
-            stacked_initial = np.concatenate([start[:, j] for j in active])
-            design = np.kron(np.eye(width), np.ones((data.n, 1))).astype(np.float64)
-            fluctuation = solve_fluctuation(
-                stacked_outcome,
-                InitialFit(stacked_initial, {_ARM: stacked_initial}),
-                Submodel(
-                    design,
-                    {_ARM: design},
-                    tuple(f"epsilon[{components[j]}, s={node}]" for j in active),
-                    "sequential",
-                ),
-                np.tile(loss, width),
-                np.tile(observed, width),
+            # One row per active component: the stack of the indicator design, without it.
+            fluctuation = solve_stacked(
+                np.where(observed, outcome[:, active].T, 0.0),
+                np.ascontiguousarray(start[:, active].T),
+                loss,
+                observed,
+                tuple(f"epsilon[{components[j]}, s={node}]" for j in active),
                 alpha=alpha,
                 max_iter=max_iter,
                 tol=tol,

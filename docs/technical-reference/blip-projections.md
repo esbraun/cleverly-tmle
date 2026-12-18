@@ -285,6 +285,59 @@ at or after the node are refused because they change the estimand or break its i
 A horizon before a declared node, and `horizons=` on an end-of-study outcome, are refused as
 declarations that name no blip.
 
+## Memory
+
+`BlipProjection(max_memory_bytes=)` sets the budget of one fit; `None` reads the memory available
+when the fit starts. After every refusal above and before any learner, the fit runs each declared
+node's stage-A checks, reads the counts of that node's working-model fit, predicts the peak of the
+whole call and raises `LongitudinalMemoryError` when the prediction exceeds the budget.
+`planned_fits` reports the same figure. The node fits run no memory check of their own.
+
+The nodes fit one after another, so the peak is the largest of these phases, each beside what is
+resident when it runs:
+
+- **the retention**, before node 1, when a unit is censored before a declared node;
+- **stage A of node $t$**: the node's working-model fit on its sub-panel, read from the
+  longitudinal guard's prediction of that fit
+  ([memory](longitudinal-tmle.md#memory)), its fold-first arrays and its working-model design;
+- **the pre-node stage of node $t$**: the slot values and the $(n, q_t)$ targets of the
+  pre-node regressions, with $q_t$ the blip coefficients and the upper triangle of $M_t$;
+- **the end**: the influence curves of the coefficients and the simultaneous band.
+
+Resident throughout are the prepared panel, each node's features and weights, the retention
+factors, and the record each earlier node keeps. Each term is a count the fit fixes before any
+learner times a constant fitted to 86 measured fits with `GLM` learners
+(`tests/diagnostics/x141_p3_memory/`, records in `blip.jsonl`). The prediction is 1.35 times the
+largest phase, plus, when `n_jobs=` starts fold workers, the fixed allowance of a worker
+process for each of the `n_jobs` processes loky starts, one allowance for their coordinator, and
+a tenth of that phase for each busy worker (at most one a fold). It exceeds the measured peaks by at most 2 times.
+
+The measured fits span 5,000 to
+300,000 units, 1 to 8 declared nodes with the last at node 2 to 8, 11 to 102 history columns,
+2 or 3 treatment levels, 2 to 8 features and 1 to 6 slots a node, 1 or 2 causes, 2 to 10 folds
+and 1 to 4 workers; outside that range the refusal says the prediction is an extrapolation. On
+49 of the 62 traced fits the pre-node stage of a censored node set the measured peak, the band
+on 11 and stage A on 2. A learner's own working memory beyond the design it is handed and its
+predictions is not counted.
+
+Measured times and peaks (resident set above the start of the fit), on a 4-core cloud machine with
+every library on one thread, `GLM` learners, three censored nodes, all declared, and ten folds:
+
+| units | features a node | time | peak |
+| --- | --- | --- | --- |
+| 30,000 | 4 | 16 s | 0.5 GB |
+| 30,000 | 8 | 35 s | 1.3 GB |
+| 100,000 | 4 | 58 s | 1.6 GB |
+| 100,000 | 8 | 149 s | 4.3 GB |
+| 300,000 | 8 | 579 s | 12.7 GB |
+| 1,000,000 (two folds) | 4 | 210 s | 8.0 GB |
+
+The pre-node stage solves each node's targeting fluctuation over its $q$ components without
+forming the stacked $(n q, q)$ design; that design alone would add about $3.75 \cdot 8 n q^2$
+bytes during each solve (about 5.5 GB at 100,000 units and 8 features a node).
+Without censoring there is no pre-node stage: on a panel of 100,000 units and 100 covariates, a
+fit with linear and logistic learners took about 87 s, with a peak resident set of 1.9 GB.
+
 ## Assessment
 
 | operation | status |

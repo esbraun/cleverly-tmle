@@ -444,8 +444,9 @@ class Fluctuation:
         Equation (10)'s fluctuation and the reduced regressions it was solved against,
         for a :class:`~cleverly.DRTMLE` fit.
     absolute_score_weights : ndarray or None
-        ``abs(w_i * h_ij)`` on the rows this outcome-score solve used. ``None`` only on a
-        fluctuation built by hand.
+        ``abs(w_i * h_ij)`` on the rows this outcome-score solve used. ``None`` on a
+        fluctuation built by hand and on the blip projection's pre-node solves, whose loads no
+        report reads.
     stopping : str
         The rule that judged ``converged``: ``"relative"`` (the shipped test against
         ``tol``), ``"scaled_var"`` or ``"sample_size"``.
@@ -519,8 +520,9 @@ class Fluctuation:
     #: Absolute per-row score weights, ``abs(w_i * h_ij)``, on exactly the rows used by
     #: this outcome-score solve.  Stored because stratified, fold-evaluated, fold-targeted,
     #: log-ratio contrast, and doubly-robust fits can use a covariate or scoring measure that
-    #: cannot be reconstructed from ``result.nuisance``.  ``None`` only on a fluctuation
-    #: built by hand.
+    #: cannot be reconstructed from ``result.nuisance``.  ``None`` on a fluctuation built by
+    #: hand and on the blip projection's pre-node solves
+    #: (:func:`~cleverly.fluctuation._stacked.solve_stacked`), whose loads no report reads.
     absolute_score_weights: FloatArray | None = None
     #: The stopping rule that judged ``converged``.  ``"relative"`` is the shipped test of
     #: the relative score norm against ``tol``.

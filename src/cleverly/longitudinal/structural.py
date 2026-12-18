@@ -138,6 +138,8 @@ from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearner, resolve_learner
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
+from ..utils.memory import check_max_memory_bytes
+from . import _memory_guard, _structural_memory
 from ._blip_features import (
     _coding,
     _encode,
@@ -1385,6 +1387,13 @@ class StructuralNestedMean:
         Keep each fold's fitted nuisance learner on the result, as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
         Keeping changes no reported number.
+    max_memory_bytes : int or None, default=None
+        The memory budget of one fit, in bytes.  Before any learner the fit predicts its peak
+        from the counts it fixes (units, nodes, history columns, blip coefficients, folds,
+        repeats, regimens and the band) and raises
+        :class:`~cleverly.longitudinal.LongitudinalMemoryError` when the prediction exceeds the
+        budget.  ``None`` reads the memory available when the fit starts.  The prediction does
+        not count a learner's own working memory beyond its design and predictions.
     msm : None
         Refused.  A working model over regimens is declared on ``LTMLE`` or ``SDR``.
     pseudo_learner : None
@@ -1480,6 +1489,7 @@ class StructuralNestedMean:
         n_jobs: int = 1,
         threads_per_fit: int | None = None,
         keep_learners: bool = False,
+        max_memory_bytes: int | None = None,
         msm: Any = None,
         pseudo_learner: Any = None,
         censoring_learner: Any = None,
@@ -1546,6 +1556,7 @@ class StructuralNestedMean:
         self.n_jobs = n_jobs
         self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.keep_learners = check_keep_learners(keep_learners)
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
 
     # ------------------------------------------------------------------ fit
 
@@ -1664,6 +1675,12 @@ class StructuralNestedMean:
             combined_splits=len(draws),
             split_source=self._split_source,
         )
+        # Before any learner, and after every refusal: the predicted peak of the whole call
+        # against the budget (X141 part 3).
+        _structural_memory.check_structural(
+            self.max_memory_bytes,
+            self._memory_counts(prepared, nodes, regimens, len(draws), draws[0][0].n_folds),
+        )
         parts: list[StructuralRepeat] = []
         statuses: list[InferenceStatus] = []
         kinds: dict[str, str] = {}
@@ -1762,6 +1779,26 @@ class StructuralNestedMean:
         template._exempt_fold_floor = False
         template._split_source = "drawn"
         return template
+
+    def _memory_counts(
+        self,
+        data: LongitudinalData,
+        nodes: Sequence[_Node],
+        regimens: Sequence[_StaticRegimen],
+        repeats: int,
+        folds: int,
+    ) -> _structural_memory.StructuralCounts:
+        """The counts the memory guard and the planned-fit preview read."""
+        return _structural_memory.structural_counts(
+            data,
+            nodes,
+            folds=folds,
+            repeats=repeats,
+            regimens=len(regimens),
+            simultaneous=self.simultaneous,
+            n_multiplier=self.n_multiplier,
+            jobs=_memory_guard.effective_jobs(self.n_jobs),
+        )
 
     def _fit_draw(
         self,
@@ -2542,6 +2579,13 @@ class StructuralNestedMean:
                             )
         if repeated:
             builder.multiply("repeats", count)
+        builder.note(
+            _structural_memory.structural_note(
+                _structural_memory.structural_prediction(
+                    self._memory_counts(prepared, nodes, regimens, count, splits[0][0].n_folds)
+                )
+            )
+        )
         builder.multiply("outer folds", splits[0][0].n_folds)
         builder.multiply("nodes", len(nodes))
         return builder.build(

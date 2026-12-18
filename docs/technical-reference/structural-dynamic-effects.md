@@ -519,6 +519,44 @@ regimen all run. A fit that no `G42` row covers reads `experimental`, and the
 
 `tests/unit/test_structural_nested_mean.py` (W7) pins the code of each refusal.
 
+## Memory
+
+`StructuralNestedMean(max_memory_bytes=)` sets the budget of one fit; `None` reads the memory
+available when the fit starts. After every refusal above and before any learner, the fit
+predicts its peak and raises `LongitudinalMemoryError` when the prediction exceeds the budget.
+`planned_fits` reports the same figure.
+
+The fit runs two phases one after the other, and its peak is the larger:
+
+- **a draw**: the out-of-fold nuisances of every node and their residuals (one vector per node
+  and per column of the treatment means over the pairs $t \le j$), the widest history design a
+  learner is handed, the per-fold state of a cross-fit, and the record each earlier draw keeps;
+- **the band**: the multiplier draws of the simultaneous band, and the influence curves it
+  covers (one per regimen mean, contrast and blip coefficient), beside the record of every draw.
+
+The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
+before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
+regimens) times a constant fitted to 65 measured fits with `GLM` learners
+(`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.35
+times the larger phase, plus the fold workers at `n_jobs > 1`, and exceeds the measured peaks by
+at most 1.75 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
+history columns, 3 to 90 blip coefficients, 1 to 10 folds, 1 to 3 repeats, up to 64 regimens,
+2 or 3 treatment levels and up to 6 workers; outside that range the refusal says the prediction
+is an extrapolation.
+
+With `n_jobs > 1` (a negative value counts back from the CPU count), each nuisance regression
+with two or more folds starts all `n_jobs` worker processes, and at most one a fold is busy at
+once. Every started process counts its idle resident set (240 MiB), beside loky's two helper
+processes (64 MiB), and each busy worker 7.3 times the widest history design's $8 n w$ bytes:
+its fold's design, the learner's copies of it and its predictions. The share was measured on
+eleven fits with 2 to 6 workers from 20,000 to 300,000 units, including 8 nodes, 8 regimens
+with 3 repeats, and more workers than folds. A learner's own working memory beyond the design
+it is handed and its predictions is not counted, nor are the fold learners that `keep_learners=True` keeps.
+With ten history columns the band sets the peak below about 100,000 units, and the draw above;
+`simultaneous=False` removes the band. On a panel of 100,000 units and 100 covariates without
+censoring, a fit with linear and logistic learners and `n_jobs=1` took about 61 s, with a peak
+resident set of 1.24 GB, on a 4-core cloud machine with every library on one thread.
+
 ## Assessment and refutation
 
 The result declares the `structural` assessment family. `result.diagnostics` returns one row per

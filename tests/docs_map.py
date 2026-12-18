@@ -597,6 +597,7 @@ AREAS: tuple[Area, ...] = (
         "structural nested mean model",
         (
             S + "longitudinal/structural.py",
+            S + "longitudinal/_structural_memory.py",
             S + "longitudinal/_structural_summary.py",
             S + "longitudinal/_blip_features.py",
             S + "validation/_structural_refute.py",
@@ -609,6 +610,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "longitudinal/blip.py",
             S + "longitudinal/_blip_summary.py",
+            S + "longitudinal/_blip_memory.py",
             S + "longitudinal/_prefix.py",
         ),
         (TR + "blip-projections.md", UG + "longitudinal-estimators.md"),

@@ -1555,7 +1555,8 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI, "
-        "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of the continuous-time TMLE, "
+        "SurvivalDRTMLE, SurvivalCTMLE and adaptive TMLE fits, of BlipProjection and "
+        "StructuralNestedMean, of the continuous-time TMLE, "
         "of the TMLE point-treatment fit of a binary or categorical treatment or of a "
         "continuous-dose MSM, of the Riesz-representer TMLE, and of the smoothed "
         "dose-response curve. "
