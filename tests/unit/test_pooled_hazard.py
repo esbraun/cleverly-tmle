@@ -423,10 +423,11 @@ def test_three_classes_fit_the_multinomial_logistic_regression() -> None:
     x = rng.normal(size=(400, 3))
     y = rng.integers(0, 3, 400).astype(float)
     s = rng.uniform(0.5, 2.0, 400)
-    model = PooledHazardLogistic(C=0.5, tol=1e-12).fit(x, y, sample_weight=s)
-    reference = _reference(0.5).fit(x, y, sample_weight=s)
-    np.testing.assert_allclose(model.predict_proba(x), reference.predict_proba(x), rtol=RTOL)
-    np.testing.assert_array_equal(model.predict(x), reference.predict(x))
+    for C in (0.5, np.inf):
+        model = PooledHazardLogistic(C=C, tol=1e-12).fit(x, y, sample_weight=s)
+        reference = _reference(C).fit(x, y, sample_weight=s)
+        np.testing.assert_allclose(model.predict_proba(x), reference.predict_proba(x), rtol=RTOL)
+        np.testing.assert_array_equal(model.predict(x), reference.predict(x))
 
 
 def test_the_hazard_matrix_reads_the_fitted_hazards() -> None:

@@ -264,8 +264,8 @@ the objective falling. With `C=numpy.inf` the bin index and the indicators are c
 fit then reads the bin effects through the indicators alone, and it warns when a bin has no event
 or only events, whose effect has no finite estimate.
 
-A bin no training unit reaches has no estimate
-and, without the index, no extrapolation: it takes the hazard of the last bin a unit reached, with a
+With `C=numpy.inf`, a bin no training unit reaches has no estimate and, without the index, no
+extrapolation: it takes the hazard of the last bin a unit reached, with a
 warning. Plain `fit` with three or more classes, as the categorical cells and declared atoms of a
 dose need, fits scikit-learn's multinomial `LogisticRegression` with the same settings, which
 holds no long table.
