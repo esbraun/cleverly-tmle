@@ -14,16 +14,11 @@ The checks:
   recorded fixtures and at the solver's edges (infinite losses, passes cut short, zero and
   negative weights, an all-zero column);
 - each member fitted with the others equals it fitted alone, bit for bit;
-- each mutation of a streamed part moves the answer far past that tolerance;
+- each mutation of a streamed part moves the answer far past that tolerance, and the loss read
+  from a fold's moments breaks the loss bound under cancellation;
 - the streamed diagnostics equal main's;
 - the memory of one fit grows with ``n`` only by per-row vectors, the dense one's by ``n x p``,
   and no evaluation in a whole fit reads more than one block.
-
-The plan's control "the held-out loss from the moments, ``rho' S rho - 2 m' rho``" is not here:
-the form equals the row-wise loss in exact arithmetic, and at the coefficients the L1 solver
-reaches the two differ by rounding alone (about 1e-12 on a near-collinear fixture, under the
-loss bound), so no fixture separates them. The loss is summed row-wise because the moment form
-would need each held-out fold's ``S``.
 """
 
 from __future__ import annotations
@@ -109,6 +104,12 @@ def test_the_dense_baseline_gives_main_s_records() -> None:
     assert set(golden.files) == set(dense)
     for key in golden.files:
         field = key.split("/")[1]
+        if field == "rho":
+            # The default dictionary repeats its cell column, so how ``rho`` splits between the
+            # two copies is arbitrary: one BLAS thread moves it by half its size while ``alpha``
+            # moves by 1e-14. The representer, recorded as ``alpha`` and ``alpha_star``, is
+            # what is compared.
+            continue
         if field in DISCRETE:
             np.testing.assert_array_equal(dense[key], golden[key], err_msg=key)
         else:
@@ -499,16 +500,35 @@ def test_the_edge_fixtures_reach_their_edges() -> None:
     """Each edge fixture exercises the branch it names, so the comparison above reads it."""
     assert any(np.isinf(_fit(EDGES["wide-theorem"]).losses))
     assert _fit(EDGES["appendix-max-iter-2"]).passes == 2
-    assert np.any(EDGES["negative-weights"].weights < 0.0)
-    zero = EDGES["zero-weights-zero-column"]
-    assert not np.any(zero.observed[:, 5]) and np.any(zero.weights == 0.0)
+    assert _fit(EDGES["appendix-max-iter-0"]).passes == 0
+    zero = _fit(EDGES["zero-weights-zero-column"])
+    assert zero.scales[5] == 1.0
+    # Negative weights take the full-product Gram update in place of dsyrk.
+    calls = {"dsyrk": 0}
+    dsyrk = _moments.dsyrk
+
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        calls["dsyrk"] += 1
+        return dsyrk(*args, **kwargs)
+
+    fixture = EDGES["negative-weights"]
+    folds = md.inner_assignment(fixture.units, 5, np.random.default_rng(0))
+    blocks = Blocks(ArraySource(fixture.observed, fixture.intervened, None), folds, 5, cache=False)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_moments, "dsyrk", counted)
+        FoldMoments.accumulate(blocks, fixture.weights, low=False)
+    assert calls["dsyrk"] < len(blocks.parts)
 
 
 # ------------------------------------------------------------------ members fitted together
 
 
 def _members_case(policy: bool) -> tuple[Any, Any, np.ndarray, np.ndarray, np.ndarray]:
-    """Three arms on a categorical history, or two policies that share one observed state."""
+    """Three arms on a categorical history, or two policies that share one observed state.
+
+    At ``n = 1,500`` the cross-validated paths stay bounded and solve in seconds; at a few
+    hundred rows their small penalties approach the unbounded region and take minutes.
+    """
     rng = np.random.default_rng(0)
     n = 1_500
     history = np.column_stack(
@@ -644,7 +664,8 @@ def _cell_weight(patch: pytest.MonkeyPatch) -> None:
 
     def by_cell(self: FoldMoments, held: int | None) -> Any:
         # Column 0 of the default dictionary is 1, so its diagonal entry is the cell's weight.
-        cell = tuple(float(_moments._unpack(g, self.p)[0, 0]) for g in self.gram)
+        # The packed upper triangle starts with entry (0, 0).
+        cell = tuple(float(g[0]) for g in self.gram)
         return training(replace(self, weight=cell), held)
 
     patch.setattr(FoldMoments, "training", by_cell)
@@ -697,6 +718,29 @@ def _row_bound(columns: np.ndarray, rho: np.ndarray) -> np.ndarray:
 
 
 @pytest.mark.parametrize("block", [1, 7, None], indirect=True)
+@pytest.mark.parametrize("policy", [False, True], ids=["arms", "policies"])
+def test_the_library_s_representer_is_within_each_row_s_bound(
+    block: int | None, policy: bool
+) -> None:
+    """``_evaluate``'s blockwise ``alpha`` and ``alpha*`` against the whole product, per row."""
+    case = _members_case(policy)
+    dictionary, point, *_ = case
+    fits = _members(*case, penalty="cv", tuning="theorem")
+    every = np.arange(point.observed.shape[0])
+    folds = np.zeros(every.size, dtype=np.int64)
+    by_level = {level: (fit,) for level, fit in zip(point.levels, fits, strict=True)}
+    requests = [(level, state) for level in point.levels for state in (None, level)]
+    streamed = direct_module._evaluate((dictionary,), by_level, folds, point, requests)
+    for level, fit in by_level.items():
+        (fit,) = fit
+        for state in (None, level):
+            columns = direct_module._columns(dictionary, point, level, state, every) / fit.scales
+            whole = columns @ fit.rho
+            gap = np.abs(streamed[(level, state)] - whole)
+            assert np.all(gap <= _row_bound(columns, fit.rho)), (level, state)
+
+
+@pytest.mark.parametrize("block", [1, 7, None], indirect=True)
 @pytest.mark.parametrize("name", ["arm-theorem", "policy-theorem", "categorical-appendix"])
 def test_the_held_out_losses_and_loadings_are_within_their_rounding_bounds(
     block: int | None, name: str
@@ -711,11 +755,6 @@ def test_the_held_out_losses_and_loadings_are_within_their_rounding_bounds(
     b, bs = fixture.observed / fit.scales, fixture.intervened / fit.scales
     alpha, star = b @ fit.rho, bs @ fit.rho
     d_alpha, d_star = _row_bound(b, fit.rho), _row_bound(bs, fit.rho)
-    # Per row: the streamed alpha and alpha* each lie within their product bound.
-    for index, (_fold, rows) in enumerate(blocks.parts):
-        ((ob, ib),) = blocks.columns(index)
-        assert np.all(np.abs((ob / fit.scales) @ fit.rho - alpha[rows]) <= d_alpha[rows])
-        assert np.all(np.abs((ib / fit.scales) @ fit.rho - star[rows]) <= d_star[rows])
     # Per held-out loss: the sum of w (2 |alpha| d_alpha + 2 d_alpha*) plus the summation's own.
     paths = [
         [{1.0: (SimpleNamespace(rho=fit.rho), 0, 0.0)} for _ in range(5)],
@@ -767,3 +806,54 @@ def test_no_library_evaluation_of_the_dictionary_exceeds_a_block(
         direct._fit(direct._arm_law(500, 1)[0], representer=representer)
     assert sizes
     assert max(sizes) <= 40
+
+
+def test_the_loss_from_moments_breaks_the_bound_under_cancellation() -> None:
+    """Control: the held-out loss must be summed row-wise, not read from the fold's moments.
+
+    At the coefficients the L1 solver reaches, ``rho' S rho - 2 m' rho`` equals the row-wise
+    sum within rounding. With a near-duplicate column and cancelling coefficients of 1e6, the
+    row-wise loss stays within its bound, and the moment form, which squares the cancellation
+    inside ``S``, breaks it.
+    """
+    fixture = FIXTURES["arm-theorem"]
+    w = fixture.weights
+    rng = np.random.default_rng(0)
+    noise = 1e-6 * rng.standard_normal(fixture.observed.shape[0])
+    observed = np.column_stack(
+        [fixture.observed, fixture.observed[:, 1] + noise * fixture.observed[:, 0]]
+    )
+    intervened = np.column_stack(
+        [
+            fixture.intervened,
+            fixture.intervened[:, 1] + 1e-6 * rng.standard_normal(observed.shape[0]),
+        ]
+    )
+    scales = column_scales(observed, w)
+    rho = np.zeros(observed.shape[1])
+    rho[: fixture.observed.shape[1]] = _fit(fixture).rho
+    rho[1] += 1e6
+    rho[-1] -= 1e6
+    folds = md.inner_assignment(fixture.units, 5, np.random.default_rng(0))
+    blocks = Blocks(ArraySource(observed, intervened, None), folds, 5, cache=False)
+    paths = [[{1.0: (SimpleNamespace(rho=rho), 0, 0.0)} for _ in range(5)]]
+    rows = md._held_out_losses(blocks, w, [[scales] * 5], paths, [1.0])[0]
+    sums = FoldMoments.accumulate(blocks, w, low=False)
+    b, bs = observed / scales, intervened / scales
+    alpha, star = b @ rho, bs @ rho
+    d_alpha, d_star = _row_bound(b, rho), _row_bound(bs, rho)
+    broken = 0
+    for fold in range(5):
+        held = folds == fold
+        reference = riesz_loss(b[held], bs[held], w[held], rho)
+        aw = np.abs(w[held])
+        bound = float(
+            np.sum(aw * (2 * np.abs(alpha[held]) * d_alpha[held] + 2 * d_star[held]))
+            + held.sum() * EPS * np.sum(aw * (alpha[held] ** 2 + 2 * np.abs(star[held])))
+        )
+        gram = _moments._unpack(sums.gram[fold], blocks.p) / np.outer(scales, scales)
+        moment = sums.moment[fold] / scales
+        from_moments = float(rho @ gram @ rho - 2 * moment @ rho)
+        assert abs(rows[fold][1.0] - reference) <= bound
+        broken += abs(from_moments - reference) > bound
+    assert broken == 5

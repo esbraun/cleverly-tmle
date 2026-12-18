@@ -164,10 +164,6 @@ def low_size(p: int) -> int:
     return max(1, math.ceil(p / 4)) if p <= 60 else math.ceil(p / 40)
 
 
-
-
-
-
 @dataclass(frozen=True)
 class Solve:
     """One coordinate-descent solve.
@@ -453,8 +449,6 @@ def _finish(
     if np.any(np.abs(gradient[rest]) > penalties[rest] + slack):
         return None
     return rho
-
-
 
 
 def inner_assignment(units: IntArray, folds: int, rng: np.random.Generator) -> IntArray:

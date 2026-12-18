@@ -3,9 +3,10 @@
 Each fixture is the training rows of one outer fold as :func:`cleverly.riesz.direct.fit_point`
 hands them to the solver: the default dictionary at the observed state (cell included) and at
 the intervention state, weights that are not uniform and do not average one on the fold,
-clusters larger than one, and under the appendix tuning the start columns. Every term the solver reads is nonzero somewhere:
-a missing outcome puts the observation indicator in the cell, the default dictionary repeats
-its cell column (so ``G`` is singular), and the appendix fixture holds a categorical column
+clusters larger than one, and under the appendix tuning the start columns. Every term the
+solver reads is nonzero somewhere: a missing outcome puts the observation indicator in the cell,
+the default dictionary repeats its cell column (so ``G`` is singular), and the appendix fixture
+holds a categorical column
 beside two continuous ones, so the start basis is no prefix of the main one.
 """
 
@@ -151,7 +152,8 @@ def edge_fixtures() -> dict[str, Fixture]:
     Returns
     -------
     dict of str to Fixture
-        A wide dictionary whose losses run to infinity under both tunings, an appendix run cut
+        A wide dictionary whose losses run to infinity under the theorem tuning (the appendix
+        tuning reaches an all-zero fit on it), an appendix run cut
         short by ``max_iter`` (2 and 0), zero weights beside an all-zero column, negative
         weights (the full-product Gram update), a categorical appendix with zero weights, and a
         tiny fixed penalty on a policy.
