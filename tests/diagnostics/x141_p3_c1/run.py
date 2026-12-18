@@ -5,7 +5,9 @@
 line per key to ``DIR/records-<pid>.jsonl``; it skips the keys of the same control already
 recorded in ``DIR``, so a rerun resumes. ``... summarize DIR [DIR ...] [--control NAME]
 [--replicates CAP] [--keys SCENE ...]`` reads every shard's records and prints the verdict,
-exiting 1 when it fails. ``... smoke --out DIR`` times one key of each scene.
+exiting 1 when it fails. ``... smoke --out DIR`` times one key of each scene. Every record
+carries the hashes of this harness, of the code under test, numpy's version and
+``OPENBLAS_NUM_THREADS``: run every shard of one run from one commit with one thread setting.
 
 The keys (``rows/X141/p3/plan.md`` section 5) are the first :data:`REPLICATES` replicates of
 the ``blip_projection`` scenes ``q_cf``, ``d_pi``, ``d_r`` and ``n_sl`` (their ``property``
@@ -17,50 +19,63 @@ Each key is fitted twice in one process:
 1. **kron**: ``_prefix.solve_stacked`` is replaced by ``tests/unit/_prefix_kron.solve_kron``,
    the indicator design through ``solve_fluctuation``, as main fitted it.
 2. **stacked**: the shipped path. Beside every solve the hook runs, on the same inputs, the
-   traced stacked solve (``traced.py``; it must equal the shipped result bit for bit in every
-   field, ``fidelity``), the traced kron solve, and the traced kron solve with the components
-   in reverse order (the kron path's own rounding). It returns the shipped result.
+   traced stacked solve (``traced.py``), the traced kron solve, the untraced kron solve, and the
+   traced kron solve on a fixed permutation of the units (:func:`permutation`), the
+   **calibration solve**: reordering the units moves each per-component sum's rounding, so its
+   gap to the kron solve is the kron path's own rounding. Each traced copy must equal the
+   untraced solve it stands for bit for bit in every field (``fidelity``). The hook returns the
+   shipped result.
 
 **Solve level.** Every numeric field of the fluctuation is compared: ``epsilon``, the targeted
 values, ``score``, ``score_initial``, ``score_scale``, ``trace``, ``loglik``,
 ``hessian_condition`` and ``epsilon_std_error``. The scores and the trace are read on the
 relative-score scale as absolute gaps, the rest as the largest entry gap over the largest
-entry. A field matches when its gap is at most ``4 * max(self, 1e-12)``, ``self`` being the kron
-path's gap against its reversed solve. A self gap that is not finite or exceeds
-:data:`CALIBRATION_LIMIT`, or a reversed solve whose ``n_iter``, ``converged`` or ``failure``
-differs from the kron one, leaves the solve uncalibrated, and it fails. ``n_iter``,
+entry. A field matches when its gap is at most ``4 * max(self, floor)``, ``self`` being the
+calibration solve's gap to the kron one and ``floor`` ``1e-12`` (``1e-15`` for the
+relative-score fields, whose honest self gaps are up to about ``3e-16``). A self gap that is not
+finite or exceeds :data:`CALIBRATION_LIMIT` (``1e-12``; :data:`ABSOLUTE_CALIBRATION_LIMIT`,
+``1e-14``, for the relative-score fields) leaves the solve uncalibrated, and it fails; so the
+relative fields' rule is in effect ``cross <= 4e-12`` with ``self <= 1e-12``. ``n_iter``,
 ``converged``, ``failure``, the names, ``method`` and ``absolute_score_weights is None`` must
 match exactly.
 
-**Decisions.** Both traced solves record every decision: the inner gradient, condition,
+**Decisions.** The traced solves record every decision: the inner gradient, condition,
 line-search and step tests, the outer relative score and step tests, and ``_classify``'s
-separation and pinned-share tests. At the first decision that differs, it is a **near tie**
-when the kron statistic lies within ``band = max(4 |k - k_rev|, 1e-12 scale)`` of the threshold
-and the stacked statistic within ``band`` of the kron one, ``k_rev`` being the reversed solve's
+separation and pinned-share tests (read only where ``_classify`` reads them). At the first
+decision that differs between the kron and stacked paths, it is a **near tie** when the kron
+statistic lies within ``band = max(4 |k - k_cal|, 1e-12 scale)`` of the threshold and the
+stacked statistic within ``band`` of the kron one, ``k_cal`` being the calibration solve's
 statistic at that decision and ``scale`` the threshold's size (``max(1, |loglik|)`` for a
 line-search margin). The band is the kron path's own rounding: a band from the gap between the
 two paths would call every differing decision a tie (design review 1, blocker 1). A solve with a
-differing decision passes only as a near tie, its gaps reported; with none, every field and
-decision is held to the rule.
+differing decision passes only as a near tie, its gaps reported. When the two paths agree but
+the calibration solve takes a different decision, that is a tie of the kron path itself
+(``self_tie``), reported and counted as a near tie. With neither, every field and decision is
+held to the rule.
 
 **Fit level.** The two fits' estimates, standard errors and interval ends are compared over
 every coefficient of every fit, as the largest gap over the largest entry, and match at
-``1e-12``. Past that, a third fit runs with every solve on the reversed kron path, and the
-bound becomes ``4 * max(self, 1e-12)`` from its gap to the kron fit, under the same calibration
-limit. The two fits must run the same number of solves, with each solve's initial fit, loss and
-mask (which the path cannot move) bit for bit equal; the fluctuated outcome, a later node's
-targeted value, must lie within ``4e-12``. A key with a near tie is not held to the fit rule. An
-error on either path fails the key.
+``1e-12``. Past that, a third fit runs with every solve on the permuted kron path; its gap to
+the kron fit must be at most ``1e-12``, and the bound stays ``4e-12``. The two fits must run the
+same number of solves, with each solve's initial fit, loss and mask (which the path cannot
+move) bit for bit equal; the fluctuated outcome, a later node's targeted value, must lie within
+``4e-12``. A key with a near tie is not held to the fit rule. An error on either path fails the
+key.
 
 **Controls.** ``--control score`` (the stacked score scaled by ``1e-6``, which leaves
-``epsilon`` and the targeted values alone) and ``--control weights`` (the loss weights laid
-out unit-major) install a defect in the stacked path; ``summarize --control`` passes only when
-every key of that control mismatches. Summation order alone (``_sequential_sums`` against a
-pairwise sum) moves results at rounding level, which the rule accepts by design.
+``epsilon`` and the targeted values alone), ``--control final-score`` (only the returned score
+moved by ``1e-12`` on the relative-score scale) and ``--control weights`` (the loss weights laid
+out unit-major) install a defect in the stacked path. ``summarize --control`` passes when the
+control's records are clean (every key recorded once under one harness version, no unparsed
+line, no error, every fidelity held) and the comparison itself catches every key: a field past
+its bound, a differing exact decision, or a differing traced decision that is not a near tie.
+A weights key whose loss is constant, or whose solves have one component, cannot show the
+defect and is reported as blind. Summation order alone (``_sequential_sums`` against a pairwise
+sum) moves results at rounding level, which the rule accepts by design.
 
-**Verdict.** The run passes when every key was recorded under one harness version, duplicates
-agree, no key errs or mismatches, every solve's fidelity holds, and at most 1% of keys carry a
-near tie.
+**Verdict.** The run passes when every key was recorded under one harness version, with no
+unparsed line and no disagreeing duplicate, no key errs or mismatches, every solve's fidelity
+holds, and at most 1% of keys carry a near tie.
 """
 
 from __future__ import annotations
@@ -83,7 +98,7 @@ HERE = Path(__file__).resolve()
 ROOT = HERE.parents[3]
 TOLERANCE = 1e-12
 #: The floor of the fields read as absolute gaps on the relative-score scale (the scores and
-#: the trace), where honest rounding is about ``1e-17``: ``1e-12`` would admit any error in a
+#: the trace), where honest self gaps are up to about ``3e-16``: ``1e-12`` would admit any error in a
 #: final score of ``1e-13`` (design review 2, blocker 1).
 ABSOLUTE_TOLERANCE = 1e-15
 FACTOR = 4.0
@@ -150,8 +165,13 @@ def bound(self_gap: float, floor: float = TOLERANCE) -> float:
 # ------------------------------------------------------------------------------- decisions
 
 #: Event tuples: ``(kind, outer, inner, trial, statistic, threshold, decision, scale)``.
+
 #: A self gap past this marks the kron path's own calibration unusable (review 1, major 4).
 CALIBRATION_LIMIT = 1e-12
+#: The same for the fields read on the relative-score scale, whose honest self gaps are at most
+#: about ``3e-16``: a self gap of ``1e-12`` there would lift the bound past the final-score
+#: control's defect (design review 3, minor 2).
+ABSOLUTE_CALIBRATION_LIMIT = 1e-14
 
 
 def _outer_events(fluctuation: Any, steps: list[tuple[float, bool]], tol: float) -> list[tuple]:
@@ -315,7 +335,7 @@ def _fields(fit: Any, r: int, n: int, inverse: np.ndarray | None = None) -> dict
     values back in the units' order.
 
     ``score``, ``score_initial`` and the ``trace`` are put on the relative-score scale (each
-    component's score over its ``score_scale``), where rounding is about ``1e-17``; a raw score
+    component's score over its ``score_scale``), where self gaps are up to about ``3e-16``; a raw score
     near zero at convergence would make every relative gap noise.
     """
     scale = np.maximum(np.asarray(fit.score_scale, dtype=float), 1e-300)
@@ -476,14 +496,19 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
     tol = float(options.get("tol", 1e-10))
     alpha = float(options.get("alpha", 0.9995))
     mask = np.tile(np.asarray(observed, dtype=bool), r)
+    # The calibration solve's targeted values are in the permuted units' order, and so is its
+    # mask (design review 3, major 1).
+    permuted_mask = np.tile(np.asarray(observed, dtype=bool)[order], r)
 
-    def sequence(fit: Any, events: list[tuple], steps: list[tuple[float, bool]]) -> list[tuple]:
-        every = events + _outer_events(fit, steps, tol) + _classify_events(fit, mask, alpha)
+    def sequence(
+        fit: Any, events: list[tuple], steps: list[tuple[float, bool]], seen: np.ndarray
+    ) -> list[tuple]:
+        every = events + _outer_events(fit, steps, tol) + _classify_events(fit, seen, alpha)
         return sorted(every, key=_order)
 
-    kron_seq = sequence(kron, kron_events, kron_steps)
-    stacked_seq = sequence(copy, stacked_events, stacked_steps)
-    rev_seq = sequence(rev, rev_events, rev_steps)
+    kron_seq = sequence(kron, kron_events, kron_steps, mask)
+    stacked_seq = sequence(copy, stacked_events, stacked_steps, mask)
+    rev_seq = sequence(rev, rev_events, rev_steps, permuted_mask)
 
     kron_fields = _fields(kron, r, n)
     shipped_fields = _fields(shipped, r, n)
@@ -494,7 +519,8 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
     for name in kron_fields:
         own = _field_gap(name, rev_fields[name], kron_fields[name])
         cross = _field_gap(name, shipped_fields[name], kron_fields[name])
-        usable = own is not None and np.isfinite(own) and own <= CALIBRATION_LIMIT
+        ceiling = ABSOLUTE_CALIBRATION_LIMIT if name in ABSOLUTE else CALIBRATION_LIMIT
+        usable = own is not None and np.isfinite(own) and own <= ceiling
         calibrated = calibrated and usable
         floor = ABSOLUTE_TOLERANCE if name in ABSOLUTE else TOLERANCE
         limit = bound(own, floor) if usable else None
@@ -509,11 +535,23 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
     )
     difference = first_difference(kron_seq, stacked_seq, rev_seq)
     near_tie = bool(difference and difference["near_tie"])
+    # The kron path flipping a decision under the permutation while the stacked path agrees
+    # with it is a tie of the kron path itself: reported and counted as a near tie, never a
+    # failure (design review 3, minor 1).
+    self_tie = bool(
+        difference is None
+        and decisions
+        and first_difference(kron_seq, rev_seq, rev_seq) is not None
+    )
+    near_tie = near_tie or self_tie
     # The traced copies must equal the untraced solves they stand for, on both paths.
     fidelity = _bitwise(copy, shipped) and _bitwise(kron, untraced)
     # With no differing decision every field is held to its rule; a differing decision passes
     # only as a near tie, its gaps reported.
-    match = bool(values and decisions and calibrated) if difference is None else near_tie
+    if difference is not None or self_tie:
+        match = near_tie
+    else:
+        match = bool(values and decisions and calibrated)
     w = np.asarray(loss, dtype=float)
     seen = np.asarray(observed, dtype=bool)
     record = {
@@ -531,12 +569,14 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
         "failure": [kron.failure, shipped.failure, rev.failure],
         "difference": difference,
         "near_tie": near_tie,
+        "self_tie": self_tie,
         "match": bool(match and fidelity and labels),
         "closest": _closest(kron_seq),
         # The witnesses the real inputs carry (review 1, minor 11).
         "observed_share": float(seen.mean()),
         "loss_observed": [float(w[seen].min()), float(w[seen].max())] if seen.any() else None,
         "loss_unobserved_nonzero": int(np.count_nonzero(w[~seen])),
+        "loss_constant": bool(np.ptp(w) == 0.0),
     }
     return shipped, record
 
@@ -953,10 +993,7 @@ def summarize(
             r
             for r in present
             if control == "weights"
-            and all(
-                s["loss_observed"] and s["loss_observed"][0] == s["loss_observed"][1]
-                for s in r["solves"]
-            )
+            and all(s.get("loss_constant") or s["r"] == 1 for s in r["solves"])
         ]
         seen = [r for r in present if r not in blind]
         found = [r for r in seen if any(_caught(s) for s in r["solves"])]

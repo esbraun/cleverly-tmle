@@ -259,3 +259,12 @@ def test_a_control_whose_defect_the_comparison_finds_is_caught():
     assert solve["fidelity"]
     assert run._caught(solve)
     assert not solve["fields"]["score"]["ok"]
+
+
+def test_the_calibration_solve_reads_its_own_mask():
+    # Design review 3, major 1: an unconverged permuted solve's pinned share must be read over
+    # its own units, so its endpoint statistics equal the kron solve's up to rounding.
+    _, solve = _compare(*_separated(), max_iter=3, tol=1e-300)
+    assert solve["difference"] is None
+    assert not solve["self_tie"]
+    assert solve["match"]
