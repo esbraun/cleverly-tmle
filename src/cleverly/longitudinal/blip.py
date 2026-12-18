@@ -1377,9 +1377,14 @@ class BlipProjection:
         inner, sub = self._node_estimator(
             data, node, references, phi, weight, folds, seed, q_bounds
         )
-        # The blip projection's own guard has checked the whole call (:meth:`_stage_a_counts`).
+        # The blip projection's own guard has checked the whole call (:meth:`_stage_a_counts`);
+        # the node fit's kept estimator guards its own later fits again.
         inner._check_memory = False
-        return _at_node(node, lambda: inner.fit(sub))
+        fit = _at_node(node, lambda: inner.fit(sub))
+        kept = getattr(fit, "estimator", None)
+        if kept is not None:
+            vars(kept).pop("_check_memory", None)
+        return fit
 
     def _stage_a_counts(
         self,
@@ -1404,6 +1409,11 @@ class BlipProjection:
         captured: dict[str, Any] = {}
         inner._memory_check = partial(_capture, captured)  # type: ignore[method-assign]
         _at_node(node, lambda: inner._preflight(sub, **_INNER_DEFAULTS))
+        if not captured:
+            raise RuntimeError(
+                f"node {node.time}'s stage-A checks read no memory counts; the blip projection's "
+                "memory guard needs them"
+            )
         return _node_counts(node, sub, inner, captured, prefixed)
 
     def _memory_counts(

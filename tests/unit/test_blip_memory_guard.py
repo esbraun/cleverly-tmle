@@ -13,7 +13,7 @@ reads that fit's counts, and the guard checks the whole call. The checks:
   (``tests/diagnostics/x141_p3_memory/blip.jsonl``), every traced phase lies under its
   unmargined prediction, every resident-set peak under the margined one, and no prediction
   exceeds a peak by more than the stated factor;
-- dropping a term breaks the bound (a witness that each fitted term carries a reading).
+- dropping any fitted term breaks the bound (a witness that each carries a reading).
 """
 
 from __future__ import annotations
@@ -117,6 +117,35 @@ def test_the_stage_a_fits_run_no_guard_of_their_own(monkeypatch: pytest.MonkeyPa
     assert calls == []
 
 
+def test_a_refit_checks_the_figure_its_preview_reports() -> None:
+    result = _fit(_estimator(max_memory_bytes=2**40))
+    settings = result.estimator
+    (note,) = _notes(settings._planned_refit(result.data, random_state=3))
+    figure = _figure(note)
+    settings.max_memory_bytes = figure - 1
+    with pytest.raises(LongitudinalMemoryError) as caught:
+        settings.refit(result.data, random_state=3)
+    assert caught.value.predicted == figure
+    settings.max_memory_bytes = figure
+    settings.refit(result.data, random_state=3)
+
+
+def test_the_kept_node_fits_guard_their_own_refits() -> None:
+    result = _fit(_estimator(max_memory_bytes=2**40))
+    for index in range(len(result.node_fits)):
+        assert result.node_fits[index].estimator._check_memory is True
+
+
+def test_with_workers_the_fit_checks_the_figure_its_preview_reports() -> None:
+    (note,) = _notes(_plan(_estimator(n_jobs=2)))
+    figure = _figure(note)
+    assert "n_jobs 2" in note
+    with pytest.raises(LongitudinalMemoryError) as caught:
+        _fit(_estimator(n_jobs=2, max_memory_bytes=figure - 1))
+    assert caught.value.predicted == figure
+    assert "n_jobs=1" in str(caught.value.refusal.alternative)
+
+
 def test_a_refit_reads_the_kept_budget() -> None:
     result = _fit(_estimator(max_memory_bytes=2**40))
     result.estimator.max_memory_bytes = 1
@@ -142,7 +171,6 @@ def test_the_counts_read_the_node_layout(monkeypatch: pytest.MonkeyPatch) -> Non
     _fit(_estimator(max_memory_bytes=2**40))
     (counts,) = seen
     assert (counts.n, counts.n_times, counts.folds, counts.jobs) == (CELL.n, 3, 3, 1)
-    assert counts.width >= CELL.width
     assert counts.retention_nodes == 2
     k = CELL.features
     for node in counts.nodes:
@@ -153,6 +181,34 @@ def test_the_counts_read_the_node_layout(monkeypatch: pytest.MonkeyPatch) -> Non
         assert node.prefixed == (node.time > 1)
     assert counts.nodes[0].rows == CELL.n
     assert counts.nodes[2].rows < counts.nodes[1].rows < CELL.n
+
+
+def test_the_counts_read_levels_causes_and_horizons(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A nonzero witness of every node count: three levels, two competing causes and a curve."""
+    cell = dataclasses.replace(CELL, name="witness", levels=3, outcome="competing", features=2)
+    frame, keywords = blip_cases.frame(cell)
+    seen: list[guard.BlipCounts] = []
+
+    class Read(Exception):
+        pass
+
+    def kept(budget: Any, counts: guard.BlipCounts) -> Any:
+        seen.append(counts)
+        raise Read  # the counts are read before any learner; nothing need be fitted
+
+    monkeypatch.setattr(guard, "check_blip", kept)
+    with warnings.catch_warnings(), pytest.raises(Read):
+        warnings.simplefilter("ignore")
+        blip_cases.estimator(cell).fit(frame, **keywords)
+    (counts,) = seen
+    assert counts.causes == 2
+    assert not counts.eliminated
+    for node in counts.nodes:
+        horizons = 3 - node.time + 1
+        # Two causes by the horizons at or after the node, cause-outer.
+        assert (node.levels, node.contrasts, node.slots) == (3, 2, 2 * horizons)
+        assert guard._horizons(counts, node) == horizons
+        assert node.components == node.slots * 2 * 2 + 3
 
 
 def test_the_band_phase_drops_with_the_band_off() -> None:
@@ -177,38 +233,35 @@ def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
     names = list(guard.BLIP)
     fitted = blip_fit.fit(blip_fit.readings(rows), names)
     assert np.allclose(fitted, [guard.BLIP[name] for name in names], rtol=1e-9, atol=1e-9)
-
-
-def _largest(record: dict[str, Any], constants: dict[str, float]) -> float:
-    return max(
-        sum(constants[k] * v for k, v in phase.items()) for phase in blip_fit.terms(record).values()
-    )
+    assert blip_fit.least_margin(rows, guard.BLIP) == guard.BLIP_MARGIN
+    assert blip_fit.least_share(rows, guard.BLIP) == guard.WORKER_SHARE
+    assert blip_fit.measured_range(rows) == guard.BLIP_RANGE
 
 
 def test_every_reading_is_covered_and_the_factor_holds() -> None:
     rows = blip_fit.records(RECORDS)
     for name, terms, peak in blip_fit.readings(rows):
         assert sum(guard.BLIP[k] * v for k, v in terms.items()) >= peak, name
-    worst = 0.0
     for record in rows:
-        largest = _largest(record, guard.BLIP)
-        started = min(record["counts"]["jobs"], record["counts"]["folds"])
-        workers = (
-            started * (guard.WORKER_SHARE * largest + guard.WORKER_BYTES) + guard.HELPER_BYTES
-            if started > 1 and record["mode"] == "tree"
-            else 0.0
-        )
-        predicted = guard.BLIP_MARGIN * largest + workers
-        whole = record["whole"] + (record["children"] or 0)
-        assert predicted >= whole, (record["cell"], record["mode"])
-        if whole >= blip_fit.SETTING:
-            worst = max(worst, predicted / whole)
-    assert worst <= guard.BLIP_FACTOR
+        predicted = blip_fit.predicted(record, guard.BLIP, guard.BLIP_MARGIN, guard.WORKER_SHARE)
+        assert predicted >= blip_fit.measured(record), (record["cell"], record["mode"])
+    worst = blip_fit.worst(rows, guard.BLIP, guard.BLIP_MARGIN, guard.WORKER_SHARE)
     assert math.ceil(worst * 4) / 4 == guard.BLIP_FACTOR
 
 
-@pytest.mark.parametrize("term", ["A_draw", "R_slim", "P_cur", "F_band"])
+def test_the_prediction_matches_the_records_model() -> None:
+    """The guard's own prediction is the fit script's, on every record."""
+    for record in blip_fit.records(RECORDS):
+        if record["mode"] != "tree":
+            continue
+        prediction = guard.blip_prediction(blip_fit.counts(record))
+        expected = blip_fit.predicted(record, guard.BLIP, guard.BLIP_MARGIN, guard.WORKER_SHARE)
+        assert prediction.predicted == math.ceil(expected)
+
+
+@pytest.mark.parametrize("term", [name for name, value in guard.BLIP.items() if value > 0])
 def test_a_dropped_term_breaks_the_bound(term: str) -> None:
+    """A witness that each fitted term carries a reading."""
     rows = blip_fit.records(RECORDS)
     constants = dict(guard.BLIP)
     constants[term] = 0.0

@@ -112,6 +112,9 @@ class BlipCounts:
         The band's multiplier draws.
     nodes : tuple of NodeCounts
         The declared nodes, in time order.
+    eliminated : bool
+        Whether the panel eliminates competing causes, which adds a competing factor to the
+        retention.
     """
 
     n: int
@@ -124,6 +127,7 @@ class BlipCounts:
     simultaneous: bool
     n_multiplier: int
     nodes: tuple[NodeCounts, ...] = field(default_factory=tuple)
+    eliminated: bool = False
 
     @property
     def retention_nodes(self) -> int:
@@ -174,6 +178,7 @@ def blip_counts(
         simultaneous=bool(simultaneous),
         n_multiplier=int(n_multiplier),
         nodes=tuple(nodes),
+        eliminated=bool(data.eliminated),
     )
 
 
@@ -189,12 +194,8 @@ def entry_terms(counts: BlipCounts) -> dict[str, float]:
         "fixed": 1.0,
         "panel": float(counts.panel),
         "rows": vector,
-        "E_phi": vector
-        * sum(
-            _share(counts, node) * (node.levels * node.slots * node.features + 1)
-            for node in counts.nodes
-        ),
-        "E_ret": vector * retained * (1 + counts.causes) if retained else 0.0,
+        "E_phi": vector * sum(_share(counts, node) * (node.features + 1) for node in counts.nodes),
+        "E_ret": vector * retained * (2 + counts.eliminated),
     }
 
 
@@ -229,8 +230,7 @@ def stage_terms(counts: BlipCounts, node: NodeCounts) -> dict[str, float]:
     """Stage A of ``node`` above what is resident, in bytes.
 
     ``A_msm`` is the working model's stacked design, one row per unit and cell (level and
-    horizon) and one column per level, feature and horizon, which the projection solve copies;
-    ``A_pp`` its square in the columns, which the solve's products reach.
+    horizon) and one column per level, feature and horizon, which the projection solve copies.
     """
     vector = 8.0 * counts.n
     share = _share(counts, node)
@@ -239,7 +239,6 @@ def stage_terms(counts: BlipCounts, node: NodeCounts) -> dict[str, float]:
         "A_draw": node.draw,
         "A_ff": vector * share * counts.folds * node.levels * horizons,
         "A_msm": vector * share * node.levels**2 * node.features * horizons**2,
-        "A_pp": vector * share * (node.levels * node.features * horizons) ** 2,
     }
 
 
@@ -270,7 +269,7 @@ def retention_terms(counts: BlipCounts) -> dict[str, float]:
         return {}
     vector = 8.0 * counts.n
     return {
-        "T_ret": vector * retained * counts.folds * counts.causes,
+        "T_ret": vector * retained * counts.folds * (1 + counts.eliminated),
         "T_w": vector * counts.width,
     }
 
@@ -326,7 +325,6 @@ BLIP: dict[str, float] = {
     "A_draw": 1.0,
     "A_ff": 1.0,
     "A_msm": 1.0,
-    "A_pp": 1.0,
     "P_cur": 1.0,
     "P_w": 1.0,
     "P_slot": 1.0,
@@ -397,6 +395,11 @@ class BlipPrediction:
         return f"{what} of node {name[1:]}"
 
 
+def started_workers(counts: BlipCounts) -> int:
+    """The fold workers ``n_jobs`` starts: at most one per fold."""
+    return min(counts.jobs, counts.folds)
+
+
 def _phase_bytes(terms: Mapping[str, float]) -> float:
     return math.fsum(BLIP[name] * value for name, value in terms.items())
 
@@ -417,7 +420,7 @@ def blip_prediction(counts: BlipCounts) -> BlipPrediction:
     sizes = {name: _phase_bytes(terms) for name, terms in phases(counts).items()}
     largest = max(sizes.values())
     workers = 0.0
-    started = min(counts.jobs, counts.folds)
+    started = started_workers(counts)
     if started > 1:
         workers = started * (WORKER_SHARE * largest + WORKER_BYTES) + HELPER_BYTES
     predicted = math.ceil(BLIP_MARGIN * largest + workers)
@@ -442,7 +445,7 @@ def outside_range(counts: BlipCounts) -> str | None:
         "nodes": len(counts.nodes),
         "width": counts.width,
         "folds": counts.folds,
-        "jobs": counts.jobs,
+        "jobs": started_workers(counts),
         "levels": max(node.levels for node in counts.nodes),
         "slots": max(node.slots for node in counts.nodes),
         "features": max(node.features for node in counts.nodes),

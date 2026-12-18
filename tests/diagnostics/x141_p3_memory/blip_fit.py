@@ -53,6 +53,8 @@ def counts(record: dict[str, Any]) -> guard.BlipCounts:
     """The counts the guard read for the record's fit."""
     values = dict(record["counts"])
     values["nodes"] = tuple(guard.NodeCounts(**node) for node in values["nodes"])
+    # The grid's first records predate the count; only the eliminate cells eliminate a cause.
+    values.setdefault("eliminated", record["settings"]["outcome"] == "eliminate")
     return guard.BlipCounts(**values)
 
 
@@ -77,6 +79,8 @@ def _phase(record: dict[str, Any], reading: dict[str, Any]) -> str | None:
         )
     if name in ("estimates", "bands"):
         return "final"
+    if name == "evaluate":
+        return "A1"
     return None
 
 
@@ -84,13 +88,22 @@ def _phase(record: dict[str, Any], reading: dict[str, Any]) -> str | None:
 #: longitudinal guard's draw of its fit, unmargined.
 LOWER = {"A_draw": 1.0}
 
-#: Readings that a larger phase's prediction covers but that set no ratio: the guard's pre-pass
-#: and the reading of a node without a pre-node stage, both under their node's stage A.
-COVERED = ("stage_a_counts",)
+#: Readings that a larger phase's prediction covers but that set no ratio: the features before
+#: any learner and the guard's pre-pass, under stage A of node 1 and of their node, and the
+#: reading of a node without a pre-node stage, under its stage A.
+COVERED = ("evaluate", "stage_a_counts")
+
+
+def started(record: dict[str, Any]) -> int:
+    """The fold workers the record's fit started."""
+    return min(record["counts"]["jobs"], record["counts"]["folds"])
 
 
 def _sets(record: dict[str, Any], reading: dict[str, Any]) -> bool:
     if reading["phase"] in COVERED:
+        return False
+    # With workers the fold fits run outside the traced process: covered, setting nothing.
+    if started(record) > 1:
         return False
     if reading["phase"] in ("read_node", "target_prefix"):
         return _phase(record, reading) != f"A{reading['node']}"
@@ -100,8 +113,9 @@ def _sets(record: dict[str, Any], reading: dict[str, Any]) -> bool:
 def readings(rows: list[dict[str, Any]]) -> list[tuple[str, dict[str, float], float]]:
     """Each traced reading: its name, the terms of its phase, and its bytes above entry.
 
-    A reading that sets no ratio (:data:`COVERED`, and a node's reading without a pre-node
-    stage) is named with a trailing ``~``; :func:`fit` keeps it covered."""
+    A reading that sets no ratio (:data:`COVERED`, a node's reading without a pre-node stage,
+    and every reading of a fit with workers) is named with a trailing ``~``; :func:`fit` keeps
+    it covered."""
     out = []
     for record in rows:
         if record["mode"] != "traced":
@@ -154,6 +168,83 @@ def fit(rows: list[tuple[str, dict[str, float], float]], names: list[str]) -> np
     return np.ceil(second.x * 100) / 100
 
 
+def largest(record: dict[str, Any], constants: dict[str, float]) -> float:
+    """The record's largest phase under ``constants``, before the margin."""
+    return max(sum(constants[k] * v for k, v in phase.items()) for phase in terms(record).values())
+
+
+def least_margin(rows: list[dict[str, Any]], constants: dict[str, float]) -> float:
+    """The least multiple of 0.05, at least :data:`FLOOR`, that lifts every resident-set peak of
+    this process (``--resident`` and ``--tree`` records' ``whole``) to the margined phase."""
+    return max(
+        [FLOOR]
+        + [
+            math.ceil(r["whole"] / largest(r, constants) * 20) / 20
+            for r in rows
+            if r["mode"] in ("resident", "tree")
+        ]
+    )
+
+
+def least_share(rows: list[dict[str, Any]], constants: dict[str, float]) -> float:
+    """The least multiple of 0.05 of the largest phase that, beside the shared baseline, covers
+    each ``--tree`` record's workers."""
+    share = 0.0
+    for record in rows:
+        if record["mode"] == "tree":
+            above = record["children"] - started(record) * WORKER_BYTES - HELPER_BYTES
+            share = max(share, above / (started(record) * largest(record, constants)))
+    return math.ceil(share * 20) / 20
+
+
+def measured(record: dict[str, Any]) -> float:
+    """The record's whole peak: this process, and its workers on a ``--tree`` record."""
+    return float(record["whole"] + (record["children"] or 0))
+
+
+def predicted(
+    record: dict[str, Any], constants: dict[str, float], margin: float, share: float
+) -> float:
+    """The margined prediction of what the record measured: the workers on a ``--tree``
+    record only, as a traced or resident record measures this process alone."""
+    phase = largest(record, constants)
+    workers = 0.0
+    if started(record) > 1 and record["mode"] == "tree":
+        workers = started(record) * (share * phase + WORKER_BYTES) + HELPER_BYTES
+    return margin * phase + workers
+
+
+def worst(
+    rows: list[dict[str, Any]], constants: dict[str, float], margin: float, share: float
+) -> float:
+    """The largest prediction over a whole peak of at least :data:`SETTING` bytes, among the
+    records that measure every process: a traced or resident record of a fit with workers
+    does not."""
+    return max(
+        predicted(r, constants, margin, share) / measured(r)
+        for r in rows
+        if measured(r) >= SETTING and (started(r) == 1 or r["mode"] == "tree")
+    )
+
+
+def measured_range(rows: list[dict[str, Any]]) -> dict[str, tuple[int, int]]:
+    """The bounds of each count of :data:`~cleverly.longitudinal._blip_memory.BLIP_RANGE`
+    over the records."""
+    values: dict[str, list[int]] = {name: [] for name in guard.BLIP_RANGE}
+    for record in rows:
+        c = counts(record)
+        values["n"].append(c.n)
+        values["nodes"].append(len(c.nodes))
+        values["width"].append(c.width)
+        values["folds"].append(c.folds)
+        values["jobs"].append(guard.started_workers(c))
+        values["levels"].append(max(node.levels for node in c.nodes))
+        values["slots"].append(max(node.slots for node in c.nodes))
+        values["features"].append(max(node.features for node in c.nodes))
+        values["causes"].append(c.causes)
+    return {name: (min(v), max(v)) for name, v in values.items()}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
@@ -162,44 +253,17 @@ def main() -> None:
     names = list(guard.BLIP)
     constants = dict(zip(names, fit(readings(rows), names).tolist(), strict=True))
     print("BLIP", constants)
-
-    def largest(record: dict[str, Any]) -> float:
-        return max(
-            sum(constants[k] * v for k, v in phase.items()) for phase in terms(record).values()
-        )
-
-    resident = [r for r in rows if r["mode"] == "resident"]
-    margin = max([FLOOR] + [math.ceil(r["whole"] / largest(r) * 20) / 20 for r in resident])
-    share = 0.0
+    margin = least_margin(rows, constants)
+    share = least_share(rows, constants)
     for record in rows:
-        if record["mode"] != "tree":
-            continue
-        started = min(record["counts"]["jobs"], record["counts"]["folds"])
-        above = record["children"] - started * WORKER_BYTES - HELPER_BYTES
-        share = max(share, above / (started * largest(record)))
-    share = math.ceil(share * 20) / 20
-    factor = 0.0
-    for record in rows:
-        started = min(record["counts"]["jobs"], record["counts"]["folds"])
-        workers = (
-            started * (share * largest(record) + WORKER_BYTES) + HELPER_BYTES
-            # A traced or resident record measures this process alone; a --tree record adds
-            # the workers' resident sets.
-            if started > 1 and record["mode"] == "tree"
-            else 0.0
-        )
-        predicted = margin * largest(record) + workers
-        whole = record["whole"] + (record["children"] or 0)
-        ratio = predicted / max(whole, 1)
-        if whole >= SETTING:
-            factor = max(factor, ratio)
+        ratio = predicted(record, constants, margin, share) / measured(record)
         print(
-            f"{record['cell']:18s} {record['mode']:8s} whole {whole / 2**20:8.1f} MiB"
-            f"  predicted {predicted / 2**20:8.1f}  ratio {ratio:5.2f}"
+            f"{record['cell']:18s} {record['mode']:8s} whole {measured(record) / 2**20:8.1f} MiB"
+            f"  ratio {ratio:5.2f}"
         )
-    print(
-        f"BLIP_MARGIN = {margin}\nWORKER_SHARE = {share}\nBLIP_FACTOR = {math.ceil(factor * 4) / 4}"
-    )
+    factor = math.ceil(worst(rows, constants, margin, share) * 4) / 4
+    print(f"BLIP_MARGIN = {margin}\nWORKER_SHARE = {share}\nBLIP_FACTOR = {factor}")
+    print("BLIP_RANGE =", measured_range(rows))
 
 
 if __name__ == "__main__":

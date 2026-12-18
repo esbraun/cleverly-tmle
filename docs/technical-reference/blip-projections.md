@@ -308,7 +308,8 @@ Resident throughout are the prepared panel, each node's features and weights, th
 factors, and the slim record each earlier node keeps. Each term is a count the fit fixes before
 any learner times a constant fitted to {RECORDS} measured fits with `GLM` learners, from 5,000
 to 300,000 units (`tests/diagnostics/x141_p3_memory/`, records in `blip.jsonl`). The prediction
-is {MARGIN} times the largest phase, plus {SHARE} of it for each worker `n_jobs=` starts, and
+is {MARGIN} times the largest phase, plus, for each fold worker `n_jobs=` starts (at most one a
+fold), {SHARE} of that phase and the fixed allowance of a worker process, and
 exceeds the measured peaks by at most {FACTOR} times. Outside the measured range ({RANGE}) the
 refusal says the prediction is an extrapolation. A learner's own working memory beyond the
 design it is handed and its predictions is not counted.
