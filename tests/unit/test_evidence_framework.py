@@ -1309,3 +1309,39 @@ def test_a_study_s_row_files_are_read_on_their_first_lookup(
     pd.testing.assert_frame_equal(rows, original(record.artifact("property-replicates.parquet")))
     with pytest.raises(KeyError):
         data["absent"]
+
+
+def test_a_pattern_of_keys_reads_an_extreme_only_under_an_aggregate_suffix() -> None:
+    """``__min``/``__max``/``__mean`` read a column over the rows a key pattern selects.
+
+    A plain column keeps its one-row rule, so a pattern without a suffix is refused rather than
+    reading whichever row the pattern happens to select first.
+    """
+    frame = pd.DataFrame(
+        {
+            "property": ["p", "p", "p", "q"],
+            "cell": ["a__indep", "b__indep", "a__draw0", "a__indep"],
+            "se_ratio": [0.3, 0.2, 0.95, 9.0],
+        }
+    )
+    record = SimpleNamespace(slug="toy")
+    data = {"properties": frame}
+    read = claims.value
+    assert read(record, "properties[p/*__indep]:se_ratio__max", data) == 0.3
+    assert read(record, "properties[p/*__indep]:se_ratio__min", data) == 0.2
+    assert read(record, "properties[p/*]:se_ratio__mean", data) == pytest.approx(1.45 / 3)
+    assert read(record, "properties[p/a__draw0]:se_ratio", data) == 0.95
+    with pytest.raises(KeyError, match="expected exactly one"):
+        read(record, "properties[p/*__indep]:se_ratio", data)
+    with pytest.raises(KeyError, match="selects no row"):
+        read(record, "properties[p/*__none]:se_ratio__max", data)
+
+
+def test_a_sizing_record_is_read_by_its_json_path() -> None:
+    sizing = pd.DataFrame({"value": ['{"family_pass": {"pooled": 0.96}, "ladder_pass": 0.99}']})
+    record = SimpleNamespace(slug="toy")
+    data = {claims.SIZING: sizing}
+    assert claims.value(record, "sizing[family_pass]:pooled", data) == 0.96
+    assert claims.value(record, "sizing[]:ladder_pass", data) == 0.99
+    with pytest.raises(KeyError, match="no key"):
+        claims.value(record, "sizing[family_pass]:repeated", data)

@@ -25,7 +25,6 @@ The `moved` column says which results the change moves. The `owner` column names
 
 | manifest | sha256 | section | moved | owner |
 | --- | --- | --- | --- | --- |
-| `few_cluster_floor_tmle` | `0e4673e785c1f081d132fd9f8a7a6169ce5fffaf4601ca49cea059af354de13b` | `few-cluster-floor-tmle.md#the-clustered-interval-floor-of-point-tmle-and-in-sample-ltmle` | clustered interval coverage and standard errors | fix 6 |
 | `learner_assessment_point` | `ea131d14f182e52659c1b09b99d08c37bb0c813e0a1cd943e2eaa7ab16c8ca90` | `learner-assessment-point.md#learner-assessment-readings` | learner assessment and interval calibration | fix 6 |
 | `two_phase_tmle` | `08766a88457cb9cf27ed2852f3dc633a2d87f44873e0c2baeb914665f710655b` | `two-phase-tmle.md#the-augmented-two-phase-tmle` | standard errors and interval coverage | fix 6 |
 | `ltmle_few_cluster` | `e98bea752ac6eb2a651ef5a7b328eaafdae147712cb017137033e2bb93f8ce50` | `clustered-few-cluster-tmle.md#clustered-tmle-intervals-on-a-t-reference-at-few-clusters` | clustered interval coverage and standard errors | fix 6 |

@@ -19,6 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from tests.studies import few_cluster_moments as fm
+from tests.studies.evidence.manifest import row_parts
 from tests.studies.evidence.registry import ROOT
 
 ARTIFACTS = ROOT / "tests" / "canonical" / "few_cluster_floor_tmle"
@@ -72,13 +73,17 @@ def _in(column: pa.ChunkedArray, values: list[str]) -> pa.ChunkedArray:
 
 
 def _read_cells(path: Path, names: list[str]) -> pd.DataFrame:
-    """The rows of the cells ``names``, one column at a time.
+    """The rows of the cells ``names``, one column at a time, part by part (``row_parts``).
 
-    The file holds 6.3 million rows in one row group. A filtered read decodes every string of
-    the key columns and raised a CI worker past the memory gate (``tests/memory_budget.py``).
-    Here the key columns stay dictionaries, the mask is matched on their dictionaries, and only
-    the columns the moments read are decoded, each filtered alone.
+    The file holds about 6 million rows in one row group per part. A filtered read decodes every
+    string of the key columns and raised a CI worker past the memory gate
+    (``tests/memory_budget.py``). Here the key columns stay dictionaries, the mask is matched on
+    their dictionaries, and only the columns the moments read are decoded, each filtered alone.
     """
+    return pd.concat([_read_part(part, names) for part in row_parts(path)], ignore_index=True)
+
+
+def _read_part(path: Path, names: list[str]) -> pd.DataFrame:
     keys = pq.read_table(
         path, columns=["property", "cell"], read_dictionary=["property", "cell"], memory_map=True
     )

@@ -25,6 +25,10 @@ stacked family keeps 10. The d5 IID control red at 10 clusters is a study defect
 exact-propensity bounds on a fitted mechanism); `X54-cluster-floor` holds it as `superseded (study
 defect)`, and `few-cluster-floor-stacked` re-measures the family. Every other red cell lies below
 its estimate's floor, and `X54-cluster-floor` holds it. The property differential reads the committed rows.
+The committed record is the X151 F1+F5 regeneration (run at `08a5e5ac`). Its widened intervals
+put the in-sample, fold-evaluated and `DRTMLE` floors at the anchor of 10 on IID controls of
+over-wide positives alone; those reds at or above the shipped floors are owned by `X151-F5`, the
+shipped floors stay as the earlier run read them, and the design test pins both.
 `regenerate.py` holds the declaration: the gates,
 the floor rule, the part (c) decision, the measured budget and the red-cell readings, owned by
 `X54-cluster-floor` in `docs/roadmap.md`.

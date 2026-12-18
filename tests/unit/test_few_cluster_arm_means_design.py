@@ -11,7 +11,9 @@ that drops it from the untreated arm.
 
 from __future__ import annotations
 
+import hashlib
 import math
+import types
 import warnings
 from typing import Any
 
@@ -148,13 +150,58 @@ def _committed(name: str):
 
 
 @pytest.fixture
-def pilot_floors(monkeypatch):
-    """The shipped contrast floors as the pilot read them (:data:`study.PILOT_STACKED_FLOOR`)."""
+def pilot_floors(monkeypatch, tmp_path):
+    """The shipped contrast floors as the pilot read them (:data:`study.PILOT_STACKED_FLOOR`),
+    and S-a's transfer counterparts as the pilot read them (:data:`PILOT_SOURCE_CELLS`)."""
     monkeypatch.setattr(
         properties,
         "CONTRAST_FLOORS",
         {**properties.CONTRAST_FLOORS, "tmle_stacked": study.PILOT_STACKED_FLOOR},
     )
+    (tmp_path / "properties.csv").write_bytes(PILOT_SOURCE_CELLS.read_bytes())
+    monkeypatch.setattr(properties, "source", _PilotSource(tmp_path))
+
+
+#: S-a's ``few_cluster_reference`` rows that S-k's transfer checks read, copied from its
+#: pre-X151 record (its ``properties.csv`` sha256 ``f424b7bc``, run at ``a28732b7``), which the
+#: pilot's declared forecast read. The X151 F1+F5 regeneration of ``few-cluster-floor-tmle``
+#: widened those cells, and four forecast reds then read as defect suspects against them.
+PILOT_SOURCE_CELLS = study.STUDY.artifact("pilot-source-cells.csv")
+#: The sha256 of :data:`PILOT_SOURCE_CELLS`: the copy is a declaration input, not a result.
+PILOT_SOURCE_SHA256 = "82f868bd90d655afe624f36c8a589c2688c5abe04e3ae0e287de36cb9e5bf8cc"
+
+
+class _PilotSource:
+    """``few_cluster_floor_tmle`` with its ``properties.csv`` read from ``directory``."""
+
+    def __init__(self, directory):
+        self.STUDY = types.SimpleNamespace(
+            slug=source.STUDY.slug, artifact=lambda name: directory / name
+        )
+
+
+def test_the_pilot_source_copy_holds_exactly_the_cells_the_forecast_reads():
+    """:data:`PILOT_SOURCE_CELLS` is the pinned copy, and its cells are exactly the
+    ``few-cluster-floor-tmle`` transfer counterparts and their positives that
+    :func:`properties.transfer_counterparts` reads, so no forecast cell falls back to the
+    regenerated record and the copy carries nothing else."""
+    assert hashlib.sha256(PILOT_SOURCE_CELLS.read_bytes()).hexdigest() == PILOT_SOURCE_SHA256
+    read = set()
+    for name in study.PUBLISHED_CELLS:
+        fit, estimand, law, clusters, arm = study.parse(name)
+        if arm not in (floor.REFERENCE_ARM, "iid_t_control"):
+            continue
+        if not study.transfer_check(fit, law, estimand):
+            continue
+        record, committed = properties.committed_name(name)
+        if record is not source.STUDY:
+            continue
+        positive = study.cell_name(fit, estimand, law, clusters, floor.REFERENCE_ARM)
+        read |= {committed, properties.committed_name(positive)[1]}
+    cells = pd.read_csv(PILOT_SOURCE_CELLS)
+    assert set(cells["property"]) == {properties.FAMILY}
+    assert cells["cell"].is_unique
+    assert set(cells["cell"]) == read
 
 
 @pytest.mark.usefixtures("pilot_floors")
@@ -239,11 +286,14 @@ def test_the_primary_rule():
 
 def test_the_known_hard_cell_is_hard_at_the_primary_size():
     """Review F3: S-a's primary read 0.914 there, which G1 passes with probability 0.117 at
-    1,000 draws and 0.666 at 4,000."""
+    1,000 draws and 0.666 at 4,000. That is S-a's pre-X151 record, which sized S-k. The X151
+    F1+F5 regeneration widened the primary's intervals, and it reads 0.932 there, which G1
+    passes with probability 0.83 at 1,000 draws."""
     committed = properties.source_hard_cell()
-    assert (committed.hits, committed.draws) == (914, 1000)
+    assert (committed.hits, committed.draws) == (932, 1000)
     assert floor.g1_pass_probability(0.914, 1_000) == pytest.approx(0.117, abs=0.002)
     assert floor.g1_pass_probability(0.914, 4_000) == pytest.approx(0.666, abs=0.002)
+    assert floor.g1_pass_probability(0.932, 1_000) == pytest.approx(0.828, abs=0.002)
 
 
 # ------------------------------------------------------------------ constructed summaries
@@ -550,7 +600,12 @@ def test_the_transfer_counterparts_are_the_committed_cells():
         "stacked_d5_estimated__unequal_informative__j10__t_reference",
     )
     found = properties.transfer_counterparts(require_stacked=False)
-    assert found[name].cell.ratio == pytest.approx(0.7894, abs=1e-4)
+    table = pd.read_csv(source.STUDY.artifact("properties.csv")).set_index("cell")
+    assert found[name].cell.ratio == table.loc[committed, "paired_se_ratio"]
+    # The pre-X151 cell the pilot read (PILOT_SOURCE_CELLS); the regeneration reads 0.5301.
+    pilot_cells = pd.read_csv(PILOT_SOURCE_CELLS).set_index("cell")
+    assert pilot_cells.loc[committed, "paired_se_ratio"] == pytest.approx(0.7894, abs=1e-4)
+    assert found[name].cell.ratio == pytest.approx(0.5301, abs=1e-4)
     assert {counterpart.cell.slug for counterpart in found.values()} <= {
         source.STUDY.slug,
         study_j.STUDY.slug,
