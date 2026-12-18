@@ -101,7 +101,7 @@ PROGRAM_ALLOWANCE = 8 * 2**20
 #: The sentence the guards' refusals and previews add on a direct fit.
 PROGRAM_NOTE = (
     "A direct representer's boundedness test needs a linear program when a Gram is singular; "
-    "the figure reserves 8 MiB for it, and a larger program is checked when it runs."
+    "the figure reserves up to 8 MiB for it, and a larger program is checked when it runs."
 )
 
 #: The terms whose bytes the code allocates in full: their coefficients are at least 1.
