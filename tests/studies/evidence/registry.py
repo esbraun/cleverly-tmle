@@ -926,6 +926,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
+    from tests.studies.structural_nested_mean_repeated import (
+        STUDY as STRUCTURAL_NESTED_MEAN_REPEATED,
+    )
     from tests.studies.survival_calibration_continuous import (
         STUDY as SURVIVAL_CALIBRATION_CONTINUOUS,
     )
@@ -1161,4 +1164,5 @@ def registered() -> tuple[StudyRecord, ...]:
         TWO_PHASE_TMLE_SMALL,
         CASE_CONTROL_KNOWN_PREVALENCE,
         CASE_CONTROL_KNOWN_PREVALENCE_SMALL,
+        STRUCTURAL_NESTED_MEAN_REPEATED,
     )

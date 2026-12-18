@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pytest
 from joblib import Parallel, delayed, parallel_config
+from joblib.externals.loky import get_reusable_executor
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -257,6 +258,9 @@ def _pool_pids(jobs: int) -> list[int]:
         time.sleep(0.5)
         return os.getpid()
 
+    # A pool an earlier test in this process left running carries that test's heap into the
+    # measured peaks, so start from fresh workers.
+    get_reusable_executor().shutdown(wait=True)
     # The fit's maps send arrays by pickle (max_nbytes=None); loky reuses a pool only for
     # the same setting, so the pool is started with it.
     with parallel_config(backend="loky"):

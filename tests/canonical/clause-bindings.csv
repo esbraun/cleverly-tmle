@@ -2066,6 +2066,16 @@ structural-nested-mean,root_n_and_efficiency,coverage floor,affine
 structural-nested-mean,root_n_and_efficiency,se ratio sanity,se_high
 structural-nested-mean,root_n_rate,slope in root-n band,contract
 structural-nested-mean,warning_rate,false warnings under the ceiling,se_low
+structural-nested-mean-repeated,interval_calibration,bias equivalent,bias
+structural-nested-mean-repeated,interval_calibration,coverage in calibration band,coverage/0.5
+structural-nested-mean-repeated,interval_calibration,noise se ratio below band,se_high
+structural-nested-mean-repeated,interval_calibration,se ratio below band,se_high
+structural-nested-mean-repeated,interval_calibration,se ratio in calibration band,affine
+structural-nested-mean-repeated,root_n_and_efficiency,bias equivalent,bias
+structural-nested-mean-repeated,root_n_and_efficiency,coverage floor,coverage/0.5
+structural-nested-mean-repeated,root_n_and_efficiency,se ratio sanity,se_high
+structural-nested-mean-repeated,root_n_rate,slope in root-n band,contract
+structural-nested-mean-repeated,split_variance_witness,se ratio below band,se/20
 vector-mtp,double_robustness,bias discriminated,pair_collapse
 vector-mtp,double_robustness,bias equivalent,bias
 vector-mtp,double_robustness,se ratio in union band,se/0.05
