@@ -11,9 +11,9 @@ minimizes the largest ratio of a prediction to its reading over the readings of 
 :data:`SETTING` bytes; at that ratio, a second program minimizes the sum of ratios. ``MARGIN``
 is then the least multiple of 0.05, at least :data:`FLOOR`, that lifts every resident-set
 reading (``--resident`` and ``--tree`` records' ``whole``) to the margined prediction;
-``WORKER_SHARE`` the least multiple of 0.05 of the larger phase that, beside the shared baseline
-(``WORKER_BYTES`` a started worker, ``HELPER_BYTES``), covers each ``--tree`` record's workers
-(``children``); and ``FACTOR`` the largest margined prediction, workers included on a ``--tree``
+``WORKER_SHARE`` the least multiple of 0.05 of the widest history design (``8 n w``) a busy
+worker holds that, beside the idle baseline (``WORKER_BYTES`` a started process,
+``HELPER_BYTES``), covers each ``--tree`` record's workers (``children``); and ``FACTOR`` the largest margined prediction, workers included on a ``--tree``
 record, over a whole peak of at least :data:`SETTING` bytes, rounded up to a quarter.
 """
 
@@ -136,17 +136,16 @@ def started(record: dict[str, Any]) -> int:
     return guard.started_workers(counts(record))
 
 
-def least_share(
-    rows: list[dict[str, Any]], draw: dict[str, float], band: dict[str, float]
-) -> float:
-    """The least multiple of 0.05 of the larger phase that, beside the shared baseline, covers
-    each ``--tree`` record's workers."""
+def least_share(rows: list[dict[str, Any]]) -> float:
+    """The least multiple of 0.05 of the widest history design that, beside the idle baseline,
+    covers each ``--tree`` record's busy workers."""
     share = 0.0
     for record in rows:
         if record["mode"] == "tree" and started(record) > 1:
+            c = counts(record)
             above = record["children"] - started(record) * WORKER_BYTES - HELPER_BYTES
-            share = max(share, above / (started(record) * unmargined(record, draw, band)))
-    return math.ceil(share * 20) / 20
+            share = max(share, above / (guard.busy_workers(c) * 8.0 * c.n * c.width))
+    return math.ceil(share * 20 - 1e-9) / 20
 
 
 def measured(record: dict[str, Any]) -> float:
@@ -166,7 +165,12 @@ def predicted(
     phase = unmargined(record, draw, band)
     workers = 0.0
     if record["mode"] == "tree" and started(record) > 1:
-        workers = started(record) * (share * phase + WORKER_BYTES) + HELPER_BYTES
+        c = counts(record)
+        workers = (
+            started(record) * WORKER_BYTES
+            + HELPER_BYTES
+            + guard.busy_workers(c) * share * 8.0 * c.n * c.width
+        )
     return margin * phase + workers
 
 
@@ -208,7 +212,7 @@ def main() -> None:
         print(phase, constants[phase])
     draw, band = constants["draw"], constants["band"]
     margin = least_margin(rows, draw, band)
-    share = least_share(rows, draw, band)
+    share = least_share(rows)
     for record in rows:
         value = predicted(record, draw, band, margin, share)
         print(

@@ -397,8 +397,15 @@ class BlipPrediction:
 
 
 def started_workers(counts: BlipCounts) -> int:
-    """The fold workers ``n_jobs`` starts: at most one per fold."""
-    return min(counts.jobs, counts.folds)
+    """The worker processes ``n_jobs`` starts: all of them once a cross-fit has two or more
+    folds (loky starts its whole pool), and none otherwise."""
+    return counts.jobs if counts.jobs > 1 and counts.folds > 1 else 1
+
+
+def busy_workers(counts: BlipCounts) -> int:
+    """The workers that hold a fold at once: at most one per fold; 0 without workers."""
+    started = started_workers(counts)
+    return min(started, counts.folds) if started > 1 else 0
 
 
 def _phase_bytes(terms: Mapping[str, float]) -> float:
@@ -423,7 +430,9 @@ def blip_prediction(counts: BlipCounts) -> BlipPrediction:
     workers = 0.0
     started = started_workers(counts)
     if started > 1:
-        workers = started * (WORKER_SHARE * largest + WORKER_BYTES) + HELPER_BYTES
+        workers = (
+            started * WORKER_BYTES + HELPER_BYTES + busy_workers(counts) * WORKER_SHARE * largest
+        )
     predicted = math.ceil(BLIP_MARGIN * largest + workers)
     return BlipPrediction(counts=counts, phases=sizes, workers=workers, predicted=int(predicted))
 

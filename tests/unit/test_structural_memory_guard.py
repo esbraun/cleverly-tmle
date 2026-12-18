@@ -159,7 +159,7 @@ def test_the_shipped_constants_are_the_linear_program_of_the_records() -> None:
         fitted = structural_fit.fit_phase(structural_fit.readings(rows, phase), list(shipped))
         assert np.allclose(fitted, list(shipped.values()), rtol=1e-9, atol=1e-9), phase
     assert structural_fit.least_margin(rows, guard.DRAW, guard.BAND) == guard.STRUCTURAL_MARGIN
-    assert structural_fit.least_share(rows, guard.DRAW, guard.BAND) == guard.WORKER_SHARE
+    assert structural_fit.least_share(rows) == guard.WORKER_SHARE
     assert structural_fit.measured_range(rows) == guard.STRUCTURAL_RANGE
 
 
@@ -172,23 +172,43 @@ def test_the_nuisance_regressions_hand_their_folds_n_jobs() -> None:
     assert "n_jobs=n_jobs," in regress
 
 
-def test_the_workers_add_one_share_each_and_the_refusal_offers_one_job() -> None:
+def test_the_workers_count_every_process_and_a_share_of_each_busy_fold() -> None:
     from cleverly.estimators._memory import HELPER_BYTES, WORKER_BYTES
 
     base = structural_fit.counts(structural_fit.records(RECORDS)[0])
     alone = guard.structural_prediction(dataclasses.replace(base, jobs=1))
     assert alone.workers == 0.0
     four = guard.structural_prediction(dataclasses.replace(base, jobs=4, folds=10))
-    largest = max(four.draw, four.band)
-    assert four.workers == 4 * (guard.WORKER_SHARE * largest + WORKER_BYTES) + HELPER_BYTES
-    assert four.predicted == math.ceil(guard.STRUCTURAL_MARGIN * largest + four.workers)
-    # At most one worker per fold; one fold runs in this process.
-    capped = guard.structural_prediction(dataclasses.replace(base, jobs=8, folds=3))
-    assert guard.started_workers(capped.counts) == 3
-    assert guard.started_workers(dataclasses.replace(base, jobs=4, folds=1)) == 1
-    error = guard.structural_refusal(four, 1, explicit=True)
-    assert "n_jobs=1" in str(error)
+    design = 8.0 * base.n * base.width
+    assert four.workers == 4 * WORKER_BYTES + HELPER_BYTES + 4 * guard.WORKER_SHARE * design
+    assert four.predicted == math.ceil(
+        guard.STRUCTURAL_MARGIN * max(four.draw, four.band) + four.workers
+    )
+    # loky starts all n_jobs processes however few folds there are; at most one a fold is busy.
+    eight = dataclasses.replace(base, jobs=8, folds=5)
+    assert guard.started_workers(eight) == 8 and guard.busy_workers(eight) == 5
+    # One fold runs in this process.
+    single = dataclasses.replace(base, jobs=4, folds=1)
+    assert guard.started_workers(single) == 1 and guard.worker_bytes(single) == 0.0
+    error = str(guard.structural_refusal(four, 1, explicit=True))
+    assert "n_jobs=1" in error
     assert "n_jobs=1" not in str(guard.structural_refusal(alone, 1, explicit=True))
+
+
+def test_the_estimator_resolves_a_negative_n_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``n_jobs=-1`` starts one process a CPU; the counts carry the resolved number."""
+    from joblib import effective_n_jobs
+
+    seen: list[Any] = []
+    predict = guard.structural_prediction
+
+    def spy(counts: Any) -> Any:
+        seen.append(counts)
+        return predict(counts)
+
+    monkeypatch.setattr(guard, "structural_prediction", spy)
+    _estimator(n_jobs=-1)._planned_fits(_frame(), **COLUMNS)
+    assert seen and seen[0].jobs == max(1, effective_n_jobs(-1))
 
 
 def test_every_reading_is_covered_and_the_factor_holds() -> None:
@@ -203,7 +223,7 @@ def test_every_reading_is_covered_and_the_factor_holds() -> None:
             record, guard.DRAW, guard.BAND, guard.STRUCTURAL_MARGIN, share
         )
         assert predicted >= structural_fit.measured(record), record["cell"]
-    assert sum(record["mode"] == "tree" for record in rows) >= 5
+    assert sum(record["mode"] == "tree" for record in rows) >= 10
     worst = structural_fit.worst(rows, guard.DRAW, guard.BAND, guard.STRUCTURAL_MARGIN, share)
     assert math.ceil(worst * 4) / 4 == guard.STRUCTURAL_FACTOR
 

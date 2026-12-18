@@ -95,8 +95,13 @@ COVERED = ("evaluate", "stage_a_counts")
 
 
 def started(record: dict[str, Any]) -> int:
-    """The fold workers the record's fit started."""
-    return min(record["counts"]["jobs"], record["counts"]["folds"])
+    """The worker processes the record's fit started."""
+    return guard.started_workers(counts(record))
+
+
+def busy(record: dict[str, Any]) -> int:
+    """The workers of the record's fit that held a fold at once."""
+    return guard.busy_workers(counts(record))
 
 
 def _sets(record: dict[str, Any], reading: dict[str, Any]) -> bool:
@@ -193,7 +198,7 @@ def least_share(rows: list[dict[str, Any]], constants: dict[str, float]) -> floa
     for record in rows:
         if record["mode"] == "tree":
             above = record["children"] - started(record) * WORKER_BYTES - HELPER_BYTES
-            share = max(share, above / (started(record) * largest(record, constants)))
+            share = max(share, above / (busy(record) * largest(record, constants)))
     return math.ceil(share * 20) / 20
 
 
@@ -210,7 +215,7 @@ def predicted(
     phase = largest(record, constants)
     workers = 0.0
     if started(record) > 1 and record["mode"] == "tree":
-        workers = started(record) * (share * phase + WORKER_BYTES) + HELPER_BYTES
+        workers = started(record) * WORKER_BYTES + HELPER_BYTES + busy(record) * share * phase
     return margin * phase + workers
 
 

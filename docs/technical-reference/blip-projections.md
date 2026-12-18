@@ -308,9 +308,9 @@ Resident throughout are the prepared panel, each node's features and weights, th
 factors, and the record each earlier node keeps. Each term is a count the fit fixes before any
 learner times a constant fitted to 86 measured fits with `GLM` learners
 (`tests/diagnostics/x141_p3_memory/`, records in `blip.jsonl`). The prediction is 1.35 times the
-largest phase, plus, when `n_jobs=` starts fold workers (at most one a fold), a tenth of that
-phase and the fixed allowance of a worker process for each, and one allowance for their
-coordinator. It exceeds the measured peaks by at most 2 times. The measured fits span 5,000 to
+largest phase, plus, when `n_jobs=` starts fold workers, the fixed allowance of a worker
+process for each of the `n_jobs` processes loky starts, one allowance for their coordinator, and
+a tenth of that phase for each busy worker (at most one a fold). It exceeds the measured peaks by at most 2 times. The measured fits span 5,000 to
 300,000 units, 1 to 8 declared nodes with the last at node 2 to 8, 11 to 102 history columns,
 2 or 3 treatment levels, 2 to 8 features and 1 to 6 slots a node, 1 or 2 causes, 2 to 10 folds
 and 1 to 4 workers; outside that range the refusal says the prediction is an extrapolation. On

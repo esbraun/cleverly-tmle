@@ -119,6 +119,11 @@ for _name, _changes, _n in (
     ("J4w100", {"jobs": 4, "width": 100}, 100_000),
     ("J4k5", {"jobs": 4, "folds": 5}, 100_000),
     ("J4", {"jobs": 4}, 300_000),
+    # Review of the worker term: more processes than folds, and regimens, repeats and nodes,
+    # which the parent holds and no worker does.
+    ("J6k5", {"jobs": 6, "folds": 5}, 100_000),
+    ("J4g8r3", {"jobs": 4, "regimens": 8, "repeats": 3}, 100_000),
+    ("J4T8", {"jobs": 4, "nodes": 8}, 100_000),
 ):
     TREE[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, traced=False, **_changes)
 CELLS.update(TREE)

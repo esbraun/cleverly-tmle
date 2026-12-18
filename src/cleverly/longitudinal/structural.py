@@ -139,7 +139,7 @@ from ..learners.super_learner import SuperLearner, resolve_learner
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
 from ..utils.memory import check_max_memory_bytes
-from . import _structural_memory
+from . import _memory_guard, _structural_memory
 from ._blip_features import (
     _coding,
     _encode,
@@ -1797,7 +1797,7 @@ class StructuralNestedMean:
             regimens=len(regimens),
             simultaneous=self.simultaneous,
             n_multiplier=self.n_multiplier,
-            jobs=self.n_jobs,
+            jobs=_memory_guard.effective_jobs(self.n_jobs),
         )
 
     def _fit_draw(
