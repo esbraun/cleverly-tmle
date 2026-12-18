@@ -80,7 +80,7 @@ def _phase(record: dict[str, Any], reading: dict[str, Any]) -> str | None:
     if name in ("estimates", "bands"):
         return "final"
     if name == "evaluate":
-        return "A1"
+        return f"A{min(n['time'] for n in record['counts']['nodes'])}"
     return None
 
 
@@ -89,8 +89,8 @@ def _phase(record: dict[str, Any], reading: dict[str, Any]) -> str | None:
 LOWER = {"A_draw": 1.0}
 
 #: Readings that a larger phase's prediction covers but that set no ratio: the features before
-#: any learner and the guard's pre-pass, under stage A of node 1 and of their node, and the
-#: reading of a node without a pre-node stage, under its stage A.
+#: any learner and the guard's pre-pass, under stage A of the first declared node and of their
+#: node, and the reading of a node without a pre-node stage, under its stage A.
 COVERED = ("evaluate", "stage_a_counts")
 
 
