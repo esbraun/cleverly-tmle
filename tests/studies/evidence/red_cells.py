@@ -1526,6 +1526,11 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "cleverly/equal10__v5_j20/ey1",
         ),
         *_keys(
+            "few-cluster-point-estimands",
+            "truth",
+            "cleverly/point_estimands_unequal_share_j10/att",
+        ),
+        *_keys(
             "learner-assessment-reassignment",
             "truth",
             "cleverly-learner-assessment-reassignment/L1/ate",

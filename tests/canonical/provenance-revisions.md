@@ -1238,6 +1238,19 @@ unchanged (`test_few_cluster_point_estimands_record.py`, `test_few_cluster_floor
 | `tests/studies/few_cluster_point_estimands_pilot.py` | the same, for the pilot's Jeffreys end |
 | `tests/studies/few_cluster_point_estimands.py` | `draw_and_fit` declares its `replication.PhaseResult` return type |
 
+## The X151 property run of `few-cluster-point-estimands` at `9029c60e` (X151 post-release Q3)
+
+The X151 F1 and F5 regeneration ran the property stream at `9029c60e` (12 runners, plans branches
+`claude/x151-regen-property-P0` to `-P11`, the 96 declared shards). The combine and the declared
+primary then ran at `08a5e5ac`, so the manifest records the module hashes of `08a5e5ac`. Before
+the combine, every one of the 736 property keys was replayed at `08a5e5ac` over its whole audit
+block (replicates 0 to 99, about 2.27 million rows): the audit rows, the draw replacements and the
+lost counts are bytewise equal, with no tolerance (`step0-replay.csv`, one row per key; the
+replay script, its design review and the per-key outputs are in the plans repository,
+`rows/X151/fixes/regen/step0/`). The rows the property record keeps were therefore written by
+code that writes the same bytes at the primary's commit. The replay is evidence for the sampled
+replicates of every key, not a proof for the unsampled ones.
+
 ## The registration of the incremental mediation studies (X5)
 
 Registering `mediation-incremental` and `mediation-incremental-slow-g` changed three Python

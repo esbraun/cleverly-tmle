@@ -17,13 +17,25 @@ failure accounting and the per-key floors ``point-floors.csv``. These tests read
   witnesses of checks 2 and 5 are ``test_few_cluster_moments``'s.
 
 **The exceptions to check 2.** The declared check measured at most 0.002 on part (k). On S-l1's
-21,056 light-tailed cells the gap exceeds 0.005 in 146 positive SE-ratio ends, all ratio-scale
+light-tailed cells the gap exceeds 0.005 in 148 positive SE-ratio ends. 146 are ratio-scale
 working-model and projection slopes (``msm_log``, ``msm_logit``, ``log_crr_projection``) at 6 to
 10 clusters: their errors are heavy-tailed (error kurtosis 9 to 145) though their SEs are not, so
-the delta method's fourth-moment term is itself noisy. One paired end misses too (0.011, a
-``DRTMLE`` arm mean at 10 clusters on the cluster-randomized law). Every exception lies below its
-key's floor and reads the same clause verdict both ways. The test holds
-each exception to those conditions and pins their count, so a new one fails.
+the delta method's fourth-moment term is itself noisy. The other two are the in-sample attributable
+fraction at 8 clusters on ``equal10`` (:data:`PAF_EXCEPTIONS`, gaps 0.0058 and 0.0051), which the
+X151 F1 and F5 regeneration added: its SE-ratio end sits near 1.18, where the leverage widening
+puts it. One paired end misses too (0.011, a ``DRTMLE`` arm mean at 10 clusters on the
+cluster-randomized law). Every exception lies below its key's floor and reads the same clause
+verdict both ways. The test holds each exception to those conditions and pins their count, so a
+new one fails.
+
+**Over-width (X151-F5).** The X151 F1 and F5 regeneration (property shards at ``9029c60e``, the
+combine and primary at ``08a5e5ac``) widens many positive intervals past the clause-2 sanity
+ceiling of 1.2 on the SE ratio. Under the registered rule those IID controls read red, and the
+floor table raises 62 keys above the package tables, up to 30 to 40 clusters. No positive reads
+red at or above its package entry. Few-cluster over-width is owned by X151-F5 and re-declared with
+the 0.2.12 few-cluster F5 study (Eric 12-13 15:53Z), so the package keeps its tables:
+``test_the_package_tables_are_the_floor_table`` is a strict xfail, and
+``test_every_raise_over_the_package_tables_is_over_width`` pins the reason.
 """
 
 from __future__ import annotations
@@ -57,7 +69,16 @@ CLAUSE_TWO = 1.20
 CLAUSE_ONE = 0.80
 #: The kinds whose light-SE cells may miss the agreement (module docstring), and the count.
 RATIO_SLOPE_KINDS = frozenset({"msm_log", "msm_logit", "log_crr_projection"})
-SE_EXCEPTIONS = 146
+SE_EXCEPTIONS = 148
+#: The two light-tailed SE-ratio exceptions that are not ratio-scale slopes (module docstring).
+PAF_EXCEPTIONS = frozenset(
+    {
+        "tmle_in_sample_estimated-plain-paf__equal10__j8",
+        "tmle_in_sample_known-plain-paf__equal10__j8",
+    }
+)
+#: The keys whose recomputed floor exceeds the package entry (over-width, module docstring).
+OVER_WIDTH_RAISES = 62
 PAIRED_EXCEPTIONS = 1
 #: The moment columns that depend on the per-cell shift, compared at plan 5.7's tolerance.
 SHIFTED = frozenset({"shift", "pd1", "pd2", "pd3", "pd4"})
@@ -122,6 +143,15 @@ def test_the_floor_table_recomputes_and_every_red_is_owned(summary: pd.DataFrame
         assert None not in route.owners.values()
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "X151-F5: the F1/F5 regeneration widens positives past the clause-2 SE-ratio ceiling of "
+        "1.2, so the floor table raises 62 keys (up to 30-40 clusters) on IID-control reds alone; "
+        "few-cluster over-width owned by X151-F5, re-declared with the 0.2.12 few-cluster F5 "
+        "study (Eric 12-13 15:53Z). test_every_raise_over_the_package_tables_is_over_width pins it"
+    ),
+)
 def test_the_package_tables_are_the_floor_table() -> None:
     """Test 15: each point kind's entry is its measured floor raised to its family's ATE floor;
     each family's ATE floor is the larger of the earlier studies' and S-l1's; every point entry
@@ -140,6 +170,51 @@ def test_the_package_tables_are_the_floor_table() -> None:
     data = pd.read_csv(ARTIFACTS / pilot.DATA)
     assert dict(status.MEASURED_SHIFT_BOUNDS) == pilot.shift_bounds(data)
     assert _estimand_kinds.MEASURED_SHIFT_BOUNDS is status.MEASURED_SHIFT_BOUNDS
+
+
+def _package_floor(family: str, kind: str) -> int:
+    if kind == status.MEASURED_POINT_ESTIMAND:
+        return status.CLUSTER_INTERVAL_FLOORS[family]
+    return status.POINT_ESTIMAND_FLOORS[(family, kind)]
+
+
+def test_every_raise_over_the_package_tables_is_over_width(summary: pd.DataFrame) -> None:
+    """The pin of the strict xfail above (X151-F5). Every key whose recomputed floor exceeds its
+    package entry is raised by IID-control reds alone: at every count from the package entry up,
+    each red is a control whose positive passes, and that control is shown, holds clause 1 and
+    fails only clause 2 (the positive's SE-ratio end above the 1.2 ceiling: over-width), or fails
+    clause 1 on a law outside its key's clause-1 licensing (held unpowered, as before the
+    regeneration). Mutation: a positive red, or a control failing clause 1 on a licensing law, at
+    or above a package entry fails here. The raised-key count is pinned, so the over-width cannot
+    spread silently."""
+    rows = summary.set_index("cell")
+    routes = properties.routes(summary, floor.accounting_failures(ARTIFACTS))
+    licensing = pilot.clause_one_licensing(
+        pd.read_csv(ARTIFACTS / pilot.CLAUSE_ONE, keep_default_na=False, na_values=[""])
+    )
+    raised = 0
+    for (family, kind), route in routes.items():
+        package = study.PACKAGE_FAMILIES[family]
+        entry = _package_floor(package, kind)
+        if route.floor <= entry:
+            continue
+        raised += 1
+        for red in route.owners:
+            name = red.split("/", 1)[1]
+            stem, arm = name.rsplit("__", 1)
+            if int(stem.rsplit("__j", 1)[1]) < entry:
+                continue
+            assert arm == properties.CONTROL_ARM, (family, kind, name)
+            assert bool(rows.loc[f"{stem}__{floor.REFERENCE_ARM}", "passed"]), name
+            shown, one, two = floor.control_clauses({"cell": name, **rows.loc[name].to_dict()})
+            assert shown, name
+            head, law = stem.split("__")[:2]
+            gates = set(licensing.get((family, kind), ()))
+            if one:
+                assert not two, name
+            else:
+                assert law not in gates and (law, head.rsplit("-", 1)[1]) not in gates, name
+    assert raised == OVER_WIDTH_RAISES
 
 
 # ------------------------------------------------------------------------------------ test 17
@@ -207,7 +282,7 @@ def test_the_delta_ends_agree_with_the_committed_bootstrap(cells: pd.DataFrame) 
             exceptions[which] += 1
             family, kind = row["package_family"], row["kind"]
             if which == "se":
-                assert kind in RATIO_SLOPE_KINDS, (name, which)
+                assert kind in RATIO_SLOPE_KINDS or name in PAF_EXCEPTIONS, (name, which)
             assert row["clusters"] < status.POINT_ESTIMAND_FLOORS[(family, kind)], (name, which)
             assert (delta <= threshold) == (committed <= threshold), (name, which)
     assert exceptions == {"se": SE_EXCEPTIONS, "paired": PAIRED_EXCEPTIONS}
