@@ -235,3 +235,27 @@ def test_an_unusable_self_gap_fails_the_solve(monkeypatch):
     _, solve = _compare(*_inputs())
     assert not solve["calibrated"]
     assert not solve["match"]
+
+
+def test_the_calibration_solve_moves_the_rounding():
+    # Design review 2, major 1: reordering the components left every self gap at exactly 0;
+    # permuting the units moves each per-component sum's rounding.
+    _, solve = _compare(*_inputs(n=2000))
+    gaps = [field["self"] for field in solve["fields"].values()]
+    assert any(value > 0.0 for value in gaps)
+    assert all(value <= run.CALIBRATION_LIMIT for value in gaps)
+
+
+def test_the_score_fields_have_their_own_floor():
+    _, solve = _compare(*_inputs())
+    assert solve["fields"]["score"]["bound"] <= run.FACTOR * max(
+        solve["fields"]["score"]["self"], run.ABSOLUTE_TOLERANCE
+    )
+    assert solve["fields"]["epsilon"]["bound"] >= run.FACTOR * run.TOLERANCE
+
+
+def test_a_control_whose_defect_the_comparison_finds_is_caught():
+    _, solve = _compare(*_inputs(), control="final-score")
+    assert solve["fidelity"]
+    assert run._caught(solve)
+    assert not solve["fields"]["score"]["ok"]

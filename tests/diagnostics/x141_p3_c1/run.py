@@ -82,6 +82,10 @@ import numpy as np
 HERE = Path(__file__).resolve()
 ROOT = HERE.parents[3]
 TOLERANCE = 1e-12
+#: The floor of the fields read as absolute gaps on the relative-score scale (the scores and
+#: the trace), where honest rounding is about ``1e-17``: ``1e-12`` would admit any error in a
+#: final score of ``1e-13`` (design review 2, blocker 1).
+ABSOLUTE_TOLERANCE = 1e-15
 FACTOR = 4.0
 TIE_SHARE = 0.01
 #: ``(study, scene)``: the main study's property scenes and the ladder's primary.
@@ -95,12 +99,30 @@ SCENES = (
 WRITE_ATTEMPTS = 10
 
 
+#: The code under test, hashed beside the harness (design review 2, minor 1).
+TESTED = (
+    "src/cleverly/fluctuation/_stacked.py",
+    "src/cleverly/fluctuation/iterative.py",
+    "src/cleverly/fluctuation/_score.py",
+    "src/cleverly/longitudinal/_prefix.py",
+)
+
+
 def module_hashes() -> dict[str, str]:
-    """The sha256 of this harness, its traced copies and the kron reference."""
-    paths = (HERE, HERE.with_name("traced.py"), ROOT / "tests" / "unit" / "_prefix_kron.py")
-    return {
+    """The sha256 of this harness, its traced copies, the kron reference and the code under
+    test, with numpy's version and the BLAS thread setting."""
+    paths = (
+        HERE,
+        HERE.with_name("traced.py"),
+        ROOT / "tests" / "unit" / "_prefix_kron.py",
+        *(ROOT / path for path in TESTED),
+    )
+    found = {
         p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths
     }
+    found["numpy"] = np.__version__
+    found["OPENBLAS_NUM_THREADS"] = str(os.environ.get("OPENBLAS_NUM_THREADS"))
+    return found
 
 
 # ------------------------------------------------------------------------------------ gaps
@@ -121,15 +143,15 @@ def gap(left: Any, right: Any) -> float | None:
     return float(np.max(np.abs(left - right))) / (scale if scale > 0.0 else 1.0)
 
 
-def bound(self_gap: float) -> float:
-    return FACTOR * max(self_gap, TOLERANCE)
+def bound(self_gap: float, floor: float = TOLERANCE) -> float:
+    return FACTOR * max(self_gap, floor)
 
 
 # ------------------------------------------------------------------------------- decisions
 
 #: Event tuples: ``(kind, outer, inner, trial, statistic, threshold, decision, scale)``.
 #: A self gap past this marks the kron path's own calibration unusable (review 1, major 4).
-CALIBRATION_LIMIT = 1e-9
+CALIBRATION_LIMIT = 1e-12
 
 
 def _outer_events(fluctuation: Any, steps: list[tuple[float, bool]], tol: float) -> list[tuple]:
@@ -148,7 +170,12 @@ def _classify_events(fluctuation: Any, mask: np.ndarray, alpha: float) -> list[t
     """``_classify``'s endpoint tests, on a solve that did not converge."""
     from cleverly.fluctuation import iterative
 
-    if fluctuation.converged:
+    if fluctuation.converged or fluctuation.failure in (
+        "singular_hessian",
+        "nonfinite_step",
+        "line_search_exhausted",
+    ):
+        # ``_classify`` returns the inner solver's verdict first and reads no endpoint test.
         return []
     epsilon = np.asarray(fluctuation.epsilon, dtype=float)
     largest = float(np.max(np.abs(epsilon))) if epsilon.size else 0.0
@@ -180,8 +207,8 @@ def first_difference(
 ) -> dict[str, Any] | None:
     """The first decision that differs between the kron and stacked paths, read as a near tie.
 
-    ``reverse`` is the kron path with the components in reverse order: its statistic at the
-    same decision is the kron path's own rounding. A differing decision is a **near tie** when
+    ``reverse`` is the calibration solve, the kron path on a permutation of the units: its
+    statistic at the same decision is the kron path's own rounding. A differing decision is a **near tie** when
     the kron statistic ``k`` lies within ``band = max(4 |k - k_rev|, 1e-12 scale)`` of the
     threshold, and the stacked statistic lies within ``band`` of ``k``: both paths' readings
     are as close to the threshold, and to each other, as reordering moves the kron path. The
@@ -283,28 +310,39 @@ def _optional(value: Any) -> np.ndarray | None:
     return None if value is None else np.asarray(value, dtype=float)
 
 
-def _fields(fit: Any, r: int, n: int, reverse: bool = False) -> dict[str, Any]:
-    """Every numeric output of a fluctuation, in the original component order.
+def _fields(fit: Any, r: int, n: int, inverse: np.ndarray | None = None) -> dict[str, Any]:
+    """Every numeric output of a fluctuation; ``inverse`` puts a unit-permuted solve's targeted
+    values back in the units' order.
 
     ``score``, ``score_initial`` and the ``trace`` are put on the relative-score scale (each
-    component's score over its ``score_scale``), where rounding is about ``1e-16``; a raw score
+    component's score over its ``score_scale``), where rounding is about ``1e-17``; a raw score
     near zero at convergence would make every relative gap noise.
     """
-    order = slice(None, None, -1) if reverse else slice(None)
-    scale = np.maximum(np.asarray(fit.score_scale, dtype=float)[order], 1e-300)
-    error = _optional(fit.epsilon_std_error)
+    scale = np.maximum(np.asarray(fit.score_scale, dtype=float), 1e-300)
+    targeted = np.asarray(fit.targeted.observed, dtype=float).reshape(r, n)
+    if inverse is not None:
+        targeted = targeted[:, inverse]
     return {
-        "epsilon": np.asarray(fit.epsilon, dtype=float)[order],
-        "targeted": np.asarray(fit.targeted.observed, dtype=float).reshape(r, n)[order].reshape(-1),
-        "score": np.asarray(fit.score, dtype=float).reshape(r, -1)[order].reshape(-1)
-        / np.repeat(scale, np.size(fit.score) // r),
-        "score_initial": np.asarray(fit.score_initial, dtype=float)[order] / scale,
+        "epsilon": np.asarray(fit.epsilon, dtype=float),
+        "targeted": targeted.reshape(-1),
+        "score": np.asarray(fit.score, dtype=float) / scale,
+        "score_initial": np.asarray(fit.score_initial, dtype=float) / scale,
         "score_scale": scale,
         "trace": np.asarray(fit.trace, dtype=float),
         "loglik": np.asarray([fit.loglik], dtype=float),
         "hessian_condition": np.asarray([fit.hessian_condition], dtype=float),
-        "epsilon_std_error": None if error is None else error[order],
+        "epsilon_std_error": _optional(fit.epsilon_std_error),
     }
+
+
+def permutation(n: int) -> tuple[np.ndarray, np.ndarray]:
+    """A fixed permutation of ``n`` units and its inverse: the calibration solve's order.
+
+    Reordering the units moves every per-component sum's rounding, which reordering the
+    components does not (design review 2, major 1).
+    """
+    order = np.random.default_rng(20261218 + n).permutation(n)
+    return order, np.argsort(order)
 
 
 #: Fields compared as an absolute gap: already on the relative-score scale.
@@ -364,22 +402,25 @@ def kron_solve(outcome, initial, loss, observed, names, **options):
     return solve_kron(outcome, initial, loss, observed, names, **options)
 
 
-def reversed_solve(outcome, initial, loss, observed, names, **options):
-    """The third fit's ``solve_stacked``: the reversed-order kron solve, in the original order."""
+def permuted_solve(outcome, initial, loss, observed, names, **options):
+    """The third fit's ``solve_stacked``: the kron solve on permuted units, in their order."""
     import dataclasses
 
     from cleverly.fluctuation.iterative import InitialFit
     from tests.unit._prefix_kron import solve_kron
 
     r, n = np.shape(outcome)
-    fit = solve_kron(outcome[::-1], initial[::-1], loss, observed, tuple(names)[::-1], **options)
-    targeted = np.asarray(fit.targeted.observed, dtype=float).reshape(r, n)[::-1].reshape(-1)
-    return dataclasses.replace(
-        fit,
-        epsilon=np.asarray(fit.epsilon, dtype=float)[::-1],
-        targeted=InitialFit(targeted, {0.0: targeted}),
-        names=tuple(names),
+    order, inverse = permutation(n)
+    fit = solve_kron(
+        np.asarray(outcome)[:, order],
+        np.asarray(initial)[:, order],
+        np.asarray(loss)[order],
+        np.asarray(observed)[order],
+        names,
+        **options,
     )
+    targeted = np.asarray(fit.targeted.observed, dtype=float).reshape(r, n)[:, inverse].reshape(-1)
+    return dataclasses.replace(fit, targeted=InitialFit(targeted, {0.0: targeted}))
 
 
 def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[Any, dict[str, Any]]:
@@ -418,16 +459,18 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
         names,
         **quiet,
     )
+    untraced = solve_kron(outcome, initial, loss, observed, names, **quiet)
+    order, inverse = permutation(n)
     rev, rev_events, rev_steps = _traced(
         solve_kron,
         iterative,
         "_newton_logistic",
         traced.traced_newton_logistic,
-        outcome[::-1],
-        initial[::-1],
-        loss,
-        observed,
-        tuple(names)[::-1],
+        outcome[:, order],
+        initial[:, order],
+        np.asarray(loss)[order],
+        np.asarray(observed)[order],
+        names,
         **quiet,
     )
     tol = float(options.get("tol", 1e-10))
@@ -444,7 +487,7 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
 
     kron_fields = _fields(kron, r, n)
     shipped_fields = _fields(shipped, r, n)
-    rev_fields = _fields(rev, r, n, reverse=True)
+    rev_fields = _fields(rev, r, n, inverse)
     fields: dict[str, Any] = {}
     calibrated = _decisions(rev) == _decisions(kron)
     values = True
@@ -453,7 +496,8 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
         cross = _field_gap(name, shipped_fields[name], kron_fields[name])
         usable = own is not None and np.isfinite(own) and own <= CALIBRATION_LIMIT
         calibrated = calibrated and usable
-        limit = bound(own) if usable else None
+        floor = ABSOLUTE_TOLERANCE if name in ABSOLUTE else TOLERANCE
+        limit = bound(own, floor) if usable else None
         ok = bool(usable and cross is not None and cross <= limit)
         values = values and ok
         fields[name] = {"gap": cross, "self": own, "bound": limit, "ok": ok}
@@ -465,7 +509,8 @@ def compare_solve(outcome, initial, loss, observed, names, **options) -> tuple[A
     )
     difference = first_difference(kron_seq, stacked_seq, rev_seq)
     near_tie = bool(difference and difference["near_tie"])
-    fidelity = _bitwise(copy, shipped)
+    # The traced copies must equal the untraced solves they stand for, on both paths.
+    fidelity = _bitwise(copy, shipped) and _bitwise(kron, untraced)
     # With no differing decision every field is held to its rule; a differing decision passes
     # only as a near tie, its gaps reported.
     match = bool(values and decisions and calibrated) if difference is None else near_tie
@@ -543,11 +588,26 @@ class _RepeatingNumpy:
         return getattr(np, name)
 
 
+def _final_score(solve: Any):
+    """``solve_stacked`` whose returned score is off by ``1e-12`` on the relative-score scale,
+    a hundredth of ``tol``: a defect in a term that vanishes at the truth."""
+    import dataclasses
+
+    def wrong(*args: Any, **kwargs: Any) -> Any:
+        fit = solve(*args, **kwargs)
+        shift = 1e-12 * np.asarray(fit.score_scale, dtype=float)
+        return dataclasses.replace(fit, score=np.asarray(fit.score, dtype=float) + shift)
+
+    return wrong
+
+
 #: The deliberate defects ``fit --control NAME`` installs in the stacked path; each must turn
-#: every key into a mismatch. ``score`` shrinks the reported score a millionfold (design
-#: review 1, major 2: it leaves epsilon and the targeted values alone); ``weights`` lays the
-#: loss weights out unit-major (``np.repeat``) where the components need them tiled.
-CONTROLS = ("score", "weights")
+#: every key into a mismatch that the comparison itself finds. ``score`` shrinks the score a
+#: millionfold (design review 1, major 2: it leaves epsilon and the targeted values alone);
+#: ``final-score`` moves only the returned score by ``1e-12`` relative (design review 2,
+#: blocker 1); ``weights`` lays the loss weights out unit-major (``np.repeat``) where the
+#: components need them tiled, which no key with a constant observed loss can show.
+CONTROLS = ("score", "final-score", "weights")
 
 
 @contextlib.contextmanager
@@ -559,6 +619,9 @@ def _control() -> Iterator[None]:
         yield
     elif name == "score":
         with _patched(_stacked, "_score", _scaled_score(1e-6)):
+            yield
+    elif name == "final-score":
+        with _patched(_stacked, "solve_stacked", _final_score(_stacked.solve_stacked)):
             yield
     elif name == "weights":
         with _patched(_stacked, "np", _RepeatingNumpy()):
@@ -671,9 +734,13 @@ def run_key(study: str, scene: str, replicate: int) -> dict[str, Any]:
         fit_bound: float | None = TOLERANCE
         if fit_gap is None or fit_gap > TOLERANCE:
             _STATE["digests"] = []
-            with _patched(_prefix, "solve_stacked", reversed_solve):
-                reversed_fit = _fit(study, scene, replicate)
-            own = _fit_gap(reversed_fit, fits["kron"])
+            try:
+                with _patched(_prefix, "solve_stacked", permuted_solve):
+                    permuted_fit = _fit(study, scene, replicate)
+                own = _fit_gap(permuted_fit, fits["kron"])
+            except Exception as error:
+                record["third_fit_error"] = f"{type(error).__name__}: {error}"[:500]
+                own = None
             record["fit_self_gap"] = own
             usable = own is not None and np.isfinite(own) and own <= CALIBRATION_LIMIT
             fit_bound = bound(own) if usable else None
@@ -869,11 +936,36 @@ def summarize(
         "third_fits": sum("fit_self_gap" in r for r in present),
         "seconds": {path: sum(r["seconds"][path] for r in present) for path in ("kron", "stacked")},
     }
+    clean = bool(
+        not missing
+        and not bad
+        and not disagreeing
+        and not errors
+        and summary["harness_versions"] == 1
+        and summary["fidelity_failures"] == 0
+    )
     if control is not None:
-        summary["match"] = bool(not missing and len(summary["mismatched"]) == len(present))
+        # A control passes only when the comparison itself finds every defect: no error, no
+        # broken fidelity, one harness version, and in every key a field or decision that
+        # failed its rule (design review 2, major 2). A weights key whose observed loss is
+        # constant cannot show the defect and is reported, not counted.
+        blind = [
+            r
+            for r in present
+            if control == "weights"
+            and all(
+                s["loss_observed"] and s["loss_observed"][0] == s["loss_observed"][1]
+                for s in r["solves"]
+            )
+        ]
+        seen = [r for r in present if r not in blind]
+        found = [r for r in seen if any(_caught(s) for s in r["solves"])]
+        summary["blind_keys"] = [(r["scene"], r["replicate"]) for r in blind]
+        summary["caught_keys"] = len(found)
+        summary["match"] = bool(clean and seen and len(found) == len(seen))
         return summary
     summary["match"] = bool(
-        not missing
+        clean
         and not summary["mismatched"]
         and not disagreeing
         and summary["harness_versions"] == 1
@@ -881,6 +973,17 @@ def summarize(
         and summary["near_tie_share"] <= TIE_SHARE
     )
     return summary
+
+
+def _caught(solve: dict[str, Any]) -> bool:
+    """Whether a solve's comparison failed a rule: a field past its bound, a differing exact
+    decision, or a differing traced decision that is not a near tie."""
+    difference = solve["difference"]
+    return bool(
+        any(not field["ok"] for field in solve["fields"].values())
+        or not solve["decisions"]
+        or (difference is not None and not difference["near_tie"])
+    )
 
 
 def smoke(args: argparse.Namespace) -> None:
