@@ -1,0 +1,390 @@
+"""The calibrated variance propensity of a point-treatment TMLE (X151-F18, plan step 3, U1-U11).
+
+The unit tests of :mod:`cleverly.estimators._propensity_calibration` and of how a fit reads it.
+Each property has a witness the uncalibrated or mutated construction fails, so a check cannot
+pass because the term it reads vanished.
+"""
+
+from __future__ import annotations
+
+import itertools
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+from cleverly._inference_status import PROPENSITY_CALIBRATION_MIN_TREATED
+from cleverly.estimators import TMLE
+from cleverly.estimators._propensity_calibration import (
+    _BELOW_ONE,
+    EQUAL_TOLERANCE,
+    calibrate,
+    level_rescaled,
+    pair_odds,
+    variance_mechanism,
+)
+
+
+def _balance(values: np.ndarray, indicator: np.ndarray, w: np.ndarray, ids: np.ndarray) -> float:
+    """The largest |sum_L w (1(A = a) / value - 1)| over the level sets, relative to sum_L w."""
+    worst = 0.0
+    for level in np.unique(ids):
+        rows = ids == level
+        weight = np.where(indicator[rows] == 1.0, 1.0 / values[rows], 0.0)
+        total = float(np.sum(w[rows]))
+        worst = max(worst, abs(float(np.sum(w[rows] * weight)) - total) / total)
+    return worst
+
+
+def _draw(n: int, seed: int, *, weighted: bool = False):
+    rng = np.random.default_rng(seed)
+    g = np.round(rng.uniform(0.02, 0.98, n), 2)
+    y = (rng.uniform(size=n) < g).astype(float)
+    w = rng.exponential(size=n) if weighted else np.ones(n)
+    return g, y, w
+
+
+# ---------------------------------------------------------------------------------------------
+# U1, U2, U4, U5, U6: the constrained calibration
+
+
+def test_u1_balance_on_every_level_set_with_a_witness() -> None:
+    g, y, w = _draw(600, 1)
+    values, ids = calibrate(g, y, w, 5)
+    assert _balance(values, y, w, ids) < 1e-10
+    # Witness: the raw fit, raised 1.3 times on its lowest third, does not balance there.
+    raised = np.where(g < np.quantile(g, 1 / 3), np.minimum(g * 1.3, 0.99), g)
+    assert _balance(raised, y, w, ids) > 0.05
+
+
+def test_u2_an_already_balanced_fit_is_a_fixed_point() -> None:
+    rng = np.random.default_rng(2)
+    v = rng.uniform(size=2000) < 0.4
+    a = (rng.uniform(size=2000) < np.where(v, 0.3, 0.7)).astype(float)
+    mle = np.where(v, a[v].mean(), a[~v].mean())
+    values, _ = calibrate(mle, a, np.ones(2000), PROPENSITY_CALIBRATION_MIN_TREATED)
+    assert np.max(np.abs(values - mle)) < 1e-12
+
+
+def test_u4_mutations_fail() -> None:
+    # A two-block law: a sparse low block and a common high block.
+    rng = np.random.default_rng(4)
+    n = 4000
+    low = np.arange(n) < n // 2
+    g = np.where(low, rng.uniform(0.02, 0.04, n), rng.uniform(0.4, 0.6, n))
+    a = (rng.uniform(size=n) < np.where(low, 0.01, 0.5)).astype(float)
+    w = np.ones(n)
+    values, ids = calibrate(g, a, w, 5)
+    assert _balance(values, a, w, ids) < 1e-10
+    # M1, identity calibration: the raw fit does not balance.
+    assert _balance(g, a, w, ids) > 0.1
+    # M2, shuffled ranks: the low block's weight moves by more than 20%.
+    shuffled, _ = calibrate(rng.permutation(g), a, w, 5)
+    treated_low = low & (a == 1.0)
+    assert abs(np.sum(1 / shuffled[treated_low]) / np.sum(1 / values[treated_low]) - 1) > 0.2
+    # M3, calibration against 1(A != a): its arm-a weights do not balance.
+    other, _ = calibrate(g, 1.0 - a, w, 5)
+    assert _balance(1.0 - other, a, w, ids) > 0.05
+
+
+def test_u5_weights_value_and_count() -> None:
+    g, y, w = _draw(800, 5, weighted=True)
+    values, ids = calibrate(g, y, w, 3)
+    assert _balance(values, y, w, ids) < 1e-10
+    # A lone treated row of weight 0.3 satisfies k_min = 1; of weight 0 it does not.
+    score = np.array([0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
+    treated = np.array([0.0, 1.0, 0.0, 0.0, 1.0, 1.0])
+    _, kept = calibrate(score, treated, np.array([1, 0.3, 1, 1, 1, 1.0]), 1)
+    _, merged = calibrate(score, treated, np.array([1, 0.0, 1, 1, 1, 1.0]), 1)
+    assert np.unique(kept).size > np.unique(merged).size
+
+
+def test_u6a_every_treated_row_reads_the_region_frequency() -> None:
+    n, treated = 2000, 20
+    score = np.linspace(0.001, 0.009, n)
+    a = np.zeros(n)
+    a[-treated:] = 1.0  # the fit ranks every treated row above every control
+    w = np.ones(n)
+    free, _ = calibrate(score, a, w, 0)
+    assert np.allclose(1.0 / free[a == 1.0], 1.0)
+    held, _ = calibrate(score, a, w, 1)
+    assert np.allclose(1.0 / held[a == 1.0], n / treated)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_u6b_randomized_invariants(seed: int) -> None:
+    rng = np.random.default_rng([6, seed])
+    n = int(rng.integers(5, 300))
+    g = np.round(rng.uniform(0, 1, n), int(rng.integers(1, 4)))
+    y = (rng.uniform(size=n) < g).astype(float)
+    w = rng.exponential(size=n) if seed % 2 else np.ones(n)
+    k = int(rng.integers(0, 5))
+    values, ids = calibrate(g, y, w, k)
+    order = np.argsort(g, kind="mergesort")
+    assert np.all(np.diff(values[order]) >= -1e-12)  # monotone
+    counted = (y == 1.0) & (w > 0.0)
+    blocks = np.unique(ids)
+    if k and counted.sum() >= k:
+        assert all(counted[ids == b].sum() >= k for b in blocks)
+    means = {b: np.sum(w[ids == b] * y[ids == b]) / np.sum(w[ids == b]) for b in blocks}
+    assert all(np.allclose(values[ids == b], means[b]) for b in blocks)
+    for left, right in itertools.pairwise(blocks):
+        lw, rw = np.sum(w[ids == left]), np.sum(w[ids == right])
+        cross = means[left] * lw * rw - means[right] * rw * lw
+        assert abs(cross) > EQUAL_TOLERANCE * lw * rw  # no two adjacent blocks are equal
+    if k == 0:
+        expected = IsotonicRegression().fit(g, y, sample_weight=w).predict(g)
+        assert np.allclose(values, expected, atol=1e-9)
+    # (c) The same output under reversed input order.
+    reversed_values, _ = calibrate(g[::-1], y[::-1], w[::-1], k)
+    assert np.allclose(reversed_values[::-1], values, atol=1e-12)
+
+
+def test_u6d_an_arm_below_k_min_is_one_level_set() -> None:
+    g = np.linspace(0.1, 0.9, 50)
+    y = np.zeros(50)
+    y[[10, 40]] = 1.0
+    values, ids = calibrate(g, y, np.ones(50), 3)
+    assert np.unique(ids).size == 1
+    assert np.allclose(values, 2 / 50)
+
+
+def test_clusters_are_counted_once() -> None:
+    g = np.linspace(0.1, 0.9, 40)
+    y = np.zeros(40)
+    y[[5, 6, 7, 30, 31, 32]] = 1.0
+    cluster = np.repeat(np.arange(10), 4)  # rows 5-7 share two clusters, rows 30-32 two more
+    _, by_row = calibrate(g, y, np.ones(40), 3)
+    _, by_cluster = calibrate(g, y, np.ones(40), 3, cluster=cluster)
+    assert np.unique(by_cluster).size < np.unique(by_row).size
+
+
+# ---------------------------------------------------------------------------------------------
+# U7: the bound order (D7)
+
+
+def _one_level_set():
+    n = 8000
+    auto = 5 / (np.sqrt(n) * np.log(n))
+    rng = np.random.default_rng(7)
+    low = np.arange(n) < 4000
+    raw = np.where(low, 0.001, 0.5)
+    a = np.zeros(n)
+    a[np.flatnonzero(low)[:10]] = 1.0
+    a[np.flatnonzero(~low)[rng.permutation(4000)[:2000]]] = 1.0
+    return n, auto, low, raw, a
+
+
+def test_u7_auto_does_not_clip_and_a_numeric_bound_truncates() -> None:
+    n, auto, low, raw, a = _one_level_set()
+    matrix = np.column_stack([1 - raw, raw])
+    shape = np.clip(matrix, auto, 1 - auto)
+    columns = a.astype(int)
+    treated_low = low & (a == 1.0)
+    auto_fit = variance_mechanism(matrix, shape, shape, columns, np.ones(n), 0, 5, auto_bound=auto)
+    assert np.allclose(1 / auto_fit.mean[treated_low, 1], 400.0)
+    assert auto_fit.max_weight_ratio == pytest.approx(400.0 * auto)
+    bounded = variance_mechanism(
+        matrix,
+        np.clip(matrix, 0.01, 0.99),
+        shape,
+        columns,
+        np.ones(n),
+        0,
+        5,
+        auto_bound=auto,
+        mean_bounds=(0.01, 0.99),
+    )
+    assert np.allclose(1 / bounded.mean[treated_low, 1], 100.0)
+    # Mutation: the auto bound applied after calibration reads 1 / auto.
+    assert 1 / auto == pytest.approx(160.8, abs=0.1)
+    assert not np.allclose(1 / np.maximum(auto_fit.mean[treated_low, 1], auto), 400.0)
+
+
+def test_u7_raw_values_below_the_bound_are_not_tied() -> None:
+    rng = np.random.default_rng(71)
+    n = 3000
+    raw = rng.uniform(0.0005, 0.05, n)
+    a = (rng.uniform(size=n) < raw * 4).astype(float)
+    values, _ = calibrate(raw, a, np.ones(n), 2)
+    # A strictly monotone transform of the raw values leaves the calibration unchanged.
+    moved, _ = calibrate(np.sqrt(raw), a, np.ones(n), 2)
+    assert np.allclose(values, moved)
+    # Mutation (D7 option 3): clipping first ties the rows below the bound and moves it.
+    clipped, _ = calibrate(np.maximum(raw, 0.006), a, np.ones(n), 2)
+    assert not np.allclose(values, clipped)
+
+
+# ---------------------------------------------------------------------------------------------
+# U3, U10, U11: ATT/ATC, storage, and the shape
+
+
+def test_u3_binary_att_is_the_reference_arms_calibration() -> None:
+    rng = np.random.default_rng(3)
+    n = 1500
+    g1 = rng.uniform(0.05, 0.95, n)
+    a = (rng.uniform(size=n) < g1).astype(float)
+    matrix = np.column_stack([1 - g1, g1])
+    shape = np.clip(matrix, 0.025, 0.975)
+    columns = a.astype(int)
+    odds = pair_odds(matrix, shape, 0, 1, columns, np.ones(n), 5)
+    _, ids = calibrate(1 - g1, 1 - a, np.ones(n), 5)
+    g0 = level_rescaled(shape[:, 0], 1 - a, np.ones(n), ids)
+    control = a == 0.0
+    assert np.allclose(odds[control], 1 / np.minimum(g0[control], _BELOW_ONE) - 1)
+    # ATT balance: the control odds sum to the treated mass on every level set whose shared
+    # rescaling stays below one (above it a row's weight is held at one).
+    checked = 0
+    for level in np.unique(ids):
+        rows = ids == level
+        if np.max(g0[rows]) >= 1.0:
+            continue
+        checked += 1
+        assert np.sum(odds[rows & control]) == pytest.approx(np.sum(rows & ~control), rel=1e-9)
+    assert checked >= 3
+
+
+def test_u3_three_arm_att_balances_pairwise_where_the_binary_identity_does_not() -> None:
+    rng = np.random.default_rng(31)
+    n = 3000
+    raw = rng.dirichlet([2.0, 1.0, 1.0], size=n)
+    arm = np.array([rng.choice(3, p=p) for p in raw])
+    shape = raw
+    odds = pair_odds(raw, shape, 0, 1, arm, np.ones(n), 5)  # ATT of arm 1 against reference 0
+    pair = (arm == 0) | (arm == 1)
+    share = raw[pair, 0] / (raw[pair, 0] + raw[pair, 1])
+    _, ids = calibrate(share, (arm[pair] == 0).astype(float), np.ones(pair.sum()), 5)
+    pair_rows = np.flatnonzero(pair)
+    rescaled = level_rescaled(share, (arm[pair] == 0).astype(float), np.ones(pair.sum()), ids)
+    checked = 0
+    for level in np.unique(ids):
+        if np.max(rescaled[ids == level]) >= 1.0:
+            continue
+        checked += 1
+        rows = pair_rows[ids == level]
+        assert np.sum(odds[rows][arm[rows] == 0]) == pytest.approx(np.sum(arm[rows] == 1))
+    assert checked >= 3
+    # The binary identity, the reference arm's own calibration over all rows, does not balance.
+    _, own_ids = calibrate(raw[:, 0], (arm == 0).astype(float), np.ones(n), 5)
+    binary = 1 / level_rescaled(raw[:, 0], (arm == 0).astype(float), np.ones(n), own_ids) - 1
+    worst = 0.0
+    for level in np.unique(ids):
+        rows = pair_rows[ids == level]
+        treated = np.sum(arm[rows] == 1)
+        if treated == 0:
+            continue
+        worst = max(worst, abs(np.sum(binary[rows][arm[rows] == 0]) - treated) / treated)
+    assert worst > 0.1
+
+
+def test_u3_a_numeric_bound_truncates_the_share() -> None:
+    rng = np.random.default_rng(32)
+    n = 2000
+    g1 = rng.uniform(0.01, 0.99, n)
+    a = (rng.uniform(size=n) < g1).astype(float)
+    matrix = np.column_stack([1 - g1, g1])
+    free = pair_odds(matrix, matrix, 0, 1, a.astype(int), np.ones(n), 1)
+    held = pair_odds(matrix, matrix, 0, 1, a.astype(int), np.ones(n), 1, bounds=(0.1, 0.9))
+    assert free.max() > 9.0
+    assert held.max() <= 9.0 + 1e-9
+
+
+def test_u10_each_arm_reads_its_own_calibration() -> None:
+    g, y, w = _draw(1200, 10)
+    matrix = np.column_stack([1 - g, g])
+    mechanism = variance_mechanism(matrix, matrix, matrix, y.astype(int), w, 0, 5, auto_bound=0.01)
+    for j, indicator in ((0, 1 - y), (1, y)):
+        _, ids = calibrate(matrix[:, j], indicator, w, 5)
+        expected = np.minimum(level_rescaled(matrix[:, j], indicator, w, ids), _BELOW_ONE)
+        assert np.allclose(mechanism.mean[:, j], expected)
+    # Off the simplex: the two arms' calibrations need not sum to one.
+    assert np.max(np.abs(mechanism.mean.sum(axis=1) - 1.0)) > 1e-3
+
+
+def test_u11_shape_kept_inside_a_level_set() -> None:
+    rng = np.random.default_rng(11)
+    n = 3000
+    g = rng.uniform(0.05, 0.3, n)
+    a = (rng.uniform(size=n) < 0.15).astype(float)  # the fit ranks nothing: one level set
+    w = np.ones(n)
+    values, ids = calibrate(g, a, w, 5)
+    shaped = level_rescaled(g, a, w, ids)
+    treated = np.flatnonzero(a == 1.0)
+    for level in np.unique(ids[treated]):
+        rows = treated[ids[treated] == level]
+        if rows.size < 2:
+            continue
+        assert np.allclose(shaped[rows] / shaped[rows[0]], g[rows] / g[rows[0]], rtol=1e-12)
+    assert _balance(shaped, a, w, ids) < 1e-10
+    # Mutation: the flat isotonic weight drops the shape.
+    rows = treated[ids[treated] == ids[treated][0]]
+    assert not np.allclose(values[rows] / values[rows[0]], g[rows] / g[rows[0]])
+    # Mutation: the raw 1 / g, unscaled, keeps the shape but does not balance.
+    assert _balance(g, a, w, ids) > 0.05
+
+
+# ---------------------------------------------------------------------------------------------
+# U8, U9 and the report: a fit
+
+
+def _frame(n: int = 1500, seed: int = 9) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=(n, 2))
+    v = (rng.uniform(size=n) < 0.6).astype(float)
+    g = np.where(v == 0, 0.03, 0.5)
+    a = (rng.uniform(size=n) < g).astype(float)
+    y = w[:, 0] + a + rng.normal(size=n)
+    frame = pd.DataFrame({"w0": w[:, 0], "w1": w[:, 1], "v": v, "A": a, "Y": y})
+    frame["g1"], frame["g0"] = g, 1 - g
+    return frame
+
+
+def _result(frame: pd.DataFrame, *, known: bool = False, **options):
+    est = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(C=0.05),
+        cross_fit=False,
+        estimands=("ate", "att", "ey1"),
+        q_bounds=(-10.0, 10.0),
+        **options,
+    )
+    extra = {"treatment_probabilities": {1: "g1", 0: "g0"}} if known else {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return est.fit(
+            frame, outcome="Y", treatment="A", covariates=["w0", "w1", "v"], **extra
+        ).single()
+
+
+def test_u9_the_estimate_does_not_move_and_the_curve_does() -> None:
+    frame = _frame()
+    on = _result(frame)
+    off = _result(frame, calibrate_propensity=False)
+    for name in ("ate", "att", "ey1"):
+        assert on.estimates[name].psi == pytest.approx(off.estimates[name].psi, abs=1e-12)
+    assert on.estimates["ey1"].std_error > off.estimates["ey1"].std_error * 1.05
+    columns = on.to_frame().columns
+    assert "propensity_calibration_shift" in columns
+    assert "propensity_calibration_shift" not in off.to_frame().columns
+    shift = on.estimates["ey1"].propensity_calibration
+    assert shift is not None and shift.shift > 1.0
+
+
+def test_u8_a_declared_mechanism_is_read_unchanged() -> None:
+    frame = _frame()
+    on = _result(frame, known=True)
+    off = _result(frame, known=True, calibrate_propensity=False)
+    for name in ("ate", "att", "ey1"):
+        assert on.estimates[name].propensity_calibration is None
+        assert on.estimates[name].std_error == pytest.approx(off.estimates[name].std_error)
+
+
+def test_the_arm_counts_read_the_calibrated_weights() -> None:
+    frame = _frame()
+    on = _result(frame).to_frame().set_index("estimand")
+    off = _result(frame, calibrate_propensity=False).to_frame().set_index("estimand")
+    # The sparse region's few treated rows carry most of the calibrated weight.
+    assert on.loc["ey1", "arm_count"] < off.loc["ey1", "arm_count"]
