@@ -325,9 +325,18 @@ control uses, and the registered summary is kept beside the amended one.
 Fits just above a floor still cover under the bar in some law families, and those readings are
 reported as limits, not claimed. The ATT (and so the ATC) in the steep-tail and mixture families
 read under the bar at 24 (X151-F15, X151-F16), and the ATE and treated mean on the steepest tails read 0.906 to 0.915
-(X151-F16). The cells at the floor itself are reported only (X151-F17). At n = 8,000 on a law
-with 120 sparse covariate strata, supported ATE and treated-mean intervals with counts well
-above 20 covered 0.913 to 0.919 with an SE ratio near 0.87 (X151-F18, under diagnosis).
+(X151-F16). The cells at the floor itself are reported only (X151-F17).
+
+At n = 8,000 on a law with 120 sparse covariate strata, supported ATE and treated-mean intervals
+with counts well above 20 covered 0.913 to 0.919, with an SE ratio near 0.87 (X151-F18). The
+shortfall comes from the propensity fit where a small, fixed number of treated rows (about 36
+here) sits in a large low-propensity region. A penalized propensity model (here scikit-learn's
+default L2 penalty) overstates the propensity there, and out-of-fold noise in the fitted
+propensity can add to the shortfall. The influence-curve variance inherits both errors.
+
+With the true propensity, the same fits covered 0.940 to 0.948. The count behind the support
+label is computed from the same fitted propensity and cannot detect this. So a supported interval
+can be short when few treated rows inform a large low-propensity region.
 
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
