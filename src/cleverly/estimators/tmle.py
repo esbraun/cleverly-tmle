@@ -8687,6 +8687,15 @@ class TMLE:
         # the raw, bounded fit, so no point estimate moves. Built before the composite route
         # replaces the data, which it skips: that route's mechanism carries the observation
         # probability, which is not calibrated (D3).
+        # The fit passes its resolved bounds, so "auto" is read as the auto rule's own pair on
+        # an auto fit; a sweep at any other bound truncates (D7).
+        variance_auto = (
+            self.g_bounds == "auto"
+            and tuple(mean_bounds) == resolve_g_bounds("auto", self._bounds_n(data), for_att=False),
+            self.g_bounds == "auto"
+            and tuple(conditional_bounds)
+            == resolve_g_bounds("auto", self._bounds_n(data), for_att=True),
+        )
         variance = (
             None
             if missing_data_route(self, data) == "composite"
@@ -8696,14 +8705,8 @@ class TMLE:
                 mean_bounds,
                 conditional_bounds,
                 reference,
-                # The fit passes its resolved bounds, so "auto" is read as the auto rule's own
-                # pair on an auto fit; a sweep at any other bound truncates (D7).
-                auto_mean=self.g_bounds == "auto"
-                and tuple(mean_bounds)
-                == resolve_g_bounds("auto", self._bounds_n(data), for_att=False),
-                auto_conditional=self.g_bounds == "auto"
-                and tuple(conditional_bounds)
-                == resolve_g_bounds("auto", self._bounds_n(data), for_att=True),
+                auto_mean=variance_auto[0],
+                auto_conditional=variance_auto[1],
                 intermediate_value=intermediate_value,
             )
         )
@@ -8820,6 +8823,49 @@ class TMLE:
                 submodel, fluctuation, targeting_submodel = self._solve_reduction(
                     data, nuisance, group, bounds, nuisance_bound, stop=stop
                 )
+                if variance is not None and group in _CALIBRATED_GROUPS:
+                    # The curve's clever covariate reads the mechanism the alternation
+                    # targeted, so that is what is calibrated; the corrections keep it raw.
+                    reduced_variance = self._reduced_variance(
+                        data,
+                        nuisance,
+                        fluctuation,
+                        mean_bounds,
+                        conditional_bounds,
+                        reference,
+                        auto_mean=variance_auto[0],
+                        auto_conditional=variance_auto[1],
+                    )
+                    if reduced_variance is not None:
+                        raw_submodel = submodel
+                        submodel = self._variance_submodels(
+                            data,
+                            nuisance,
+                            group,
+                            reduced_variance,
+                            intermediate_value,
+                            missingness,
+                            nuisance_bound,
+                            reference,
+                        )[0]
+                        blocks = stratum_blocks(data, nuisance)
+                        targeting_submodel = (
+                            submodel if blocks is None else blocks.submodel(submodel)
+                        )
+                        calibration.update(
+                            self._calibration_shifts(
+                                data,
+                                targeted,
+                                group,
+                                raw_submodel,
+                                submodel,
+                                fluctuation,
+                                requested,
+                                level,
+                                reference,
+                                reduced_variance,
+                            )
+                        )
             elif needs_projection(nuisance, group):
                 # A log-ratio conditional contrast has a clever covariate that reads its
                 # own coefficients, so the covariate and the projection are solved for
@@ -9383,6 +9429,7 @@ class TMLE:
         auto_mean: bool,
         auto_conditional: bool,
         intermediate_value: float | None = None,
+        mechanism: FloatArray | None = None,
     ) -> VarianceMechanism | None:
         """The calibrated variance propensity of one draw, or ``None`` where none applies.
 
@@ -9392,7 +9439,9 @@ class TMLE:
         representer, regimes, policies, incremental effects, an MSM, effect modification, an
         intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
         ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
-        not clip the calibrated propensity (D7); a numeric bound truncates it.
+        not clip the calibrated propensity (D7); a numeric bound truncates it. ``mechanism``,
+        the ``(n, K)`` mechanism a DR-TMLE alternation targeted, is calibrated in place of the
+        fitted one when given, on a fit whose fitted one qualifies.
         """
         if not (self.calibrate_propensity and self._calibrates_variance):
             return None
@@ -9422,6 +9471,8 @@ class TMLE:
             return None
         if any(arm not in prop.arms for arm in data.arm_codes):
             return None
+        if mechanism is not None:
+            prop = Propensity(mechanism, prop.arms, simplex=False)
         return variance_mechanism(
             np.asarray(prop.values, dtype=float),
             prop.bounded(mean_bounds),
@@ -9434,6 +9485,43 @@ class TMLE:
             cluster=None if data.cluster is None else np.asarray(data.cluster),
             mean_bounds=None if auto_mean else mean_bounds,
             conditional_bounds=None if auto_conditional else conditional_bounds,
+        )
+
+    def _reduced_variance(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        fluctuation: Fluctuation,
+        mean_bounds: tuple[float, float],
+        conditional_bounds: tuple[float, float],
+        reference: float,
+        *,
+        auto_mean: bool,
+        auto_conditional: bool,
+    ) -> VarianceMechanism | None:
+        """The variance propensity of a DR-TMLE curve: the targeted mechanism, calibrated.
+
+        ``None`` on a missing-outcome alternation, whose clever covariate also reads the
+        observation mechanism the alternation targets, which is not calibrated (D3).
+        """
+        from .reduced import MissingOutcomeReducedSet
+
+        if isinstance(nuisance.reduced, MissingOutcomeReducedSet):
+            return None
+        arms = nuisance.propensity.arms
+        targeted = np.asarray(reported_mechanism(nuisance, fluctuation, arms), dtype=float)
+        if targeted.ndim == 1:
+            columns = {arms[1]: targeted, arms[0]: 1.0 - targeted}
+            targeted = np.column_stack([columns[arm] for arm in arms])
+        return self._variance_mechanism(
+            data,
+            nuisance,
+            mean_bounds,
+            conditional_bounds,
+            reference,
+            auto_mean=auto_mean,
+            auto_conditional=auto_conditional,
+            mechanism=targeted,
         )
 
     def _count_mechanism(
