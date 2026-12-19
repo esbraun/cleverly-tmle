@@ -581,12 +581,21 @@ def test_a_longitudinal_mtp_fit_matches_the_table_fit() -> None:
     table = fit(_reference(1.0), "density")
     for key, estimate in table.estimates.items():
         assert free.estimates[key].psi == pytest.approx(estimate.psi, rel=RTOL)
-    # Until the table-free families are calibrated, the guard counts the table and says so.
-    with pytest.raises(
-        LongitudinalMemoryError, match="table-free PooledHazardLogistic"
-    ) as free_refusal:
-        fit(PooledHazardLogistic(), None, max_memory_bytes=1)
-    assert "with another treatment learner" in str(free_refusal.value)
+    # The table-free families count the fit (X142 part I-b): the refusal names another
+    # treatment learner for the classifier route and no longer says it counts a table.
+    for design in (None, "index"):
+        with pytest.raises(LongitudinalMemoryError) as free_refusal:
+            fit(PooledHazardLogistic(bin_design=design), None, max_memory_bytes=1)
+        message = str(free_refusal.value)
+        assert 'ratio="classifier" with another treatment learner' in message
+        assert "does not build" not in message
+    # Behind a screen it keeps a table-backed family, which over-counts it, and the refusal
+    # says so.
+    from cleverly.learners.screeners import ScreenedLearner
+
+    with pytest.raises(LongitudinalMemoryError) as wrapped_refusal:
+        fit(ScreenedLearner(PooledHazardLogistic(), None), None, max_memory_bytes=1)
+    assert "does not build" in str(wrapped_refusal.value)
     with pytest.raises(LongitudinalMemoryError) as table_refusal:
         fit(_reference(1.0), "density", max_memory_bytes=1)
     assert "PooledHazardLogistic" not in str(table_refusal.value)

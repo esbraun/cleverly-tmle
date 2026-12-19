@@ -288,9 +288,10 @@ is checked unless you pass it.
 The estimate counts the arrays the package holds with simple regression learners. When the
 default learners, or the package's `GLM`, model a continuous treatment, it also counts their own
 memory. Passing no learner is the usual case. A fit with other heavy learners can still pass the check and run out of memory.
-With `PooledHazardLogistic` as the treatment learner the density builds no table, but the
-estimate still counts one, so it can refuse a fit that would fit; the error says so, and
-`max_memory_bytes=` lets the fit run. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
+
+With `PooledHazardLogistic` as the treatment learner the density builds no table, and the
+estimate counts the smaller fit. Wrapped in a training share or a screen it still counts a table,
+so it can refuse a fit that would fit; the error says so, and `max_memory_bytes=` lets the fit run. [Memory](../technical-reference/longitudinal-tmle.md#memory) gives the details.
 
 ## Repeated outcomes
 

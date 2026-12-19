@@ -1,0 +1,110 @@
+family / n: fitted cells, min, median, max of MARGIN x draw / traced peak
+ltmle_continuous_tablefree     2000  126   1.75   2.45   3.50
+ltmle_continuous_tablefree     5000  148   1.35   1.62   2.62
+ltmle_continuous_tablefree    20000  103   1.35   1.63   3.50
+ltmle_continuous_tablefree   100000    6   1.74   2.20   2.47
+ltmle_continuous_tablefree   300000    5   2.06   2.30   2.37
+ltmle_continuous_tablefree  1000000    1   2.34   2.34   2.34
+sdr_continuous_tablefree       2000  128   1.59   2.15   3.50
+sdr_continuous_tablefree       5000  152   1.35   1.64   2.50
+sdr_continuous_tablefree      20000  103   1.35   1.53   3.18
+sdr_continuous_tablefree     100000    6   1.51   1.61   1.73
+sdr_continuous_tablefree     200000    1   1.61   1.61   1.61
+sdr_continuous_tablefree     300000    1   1.69   1.69   1.69
+sdr_continuous_tablefree     500000    1   1.69   1.69   1.69
+
+checked cells: predicted_bytes / traced peak
+r-n5000-008-sdr_mtp                                  sdr_continuous_tablefree       5000   1.35  T=2 R=2 F=1 bins=104 width=5 x106=band
+r-n5000-009-sdr_mtp                                  sdr_continuous_tablefree       5000   1.35  T=2 R=4 F=1 bins=104 width=5 x106=band
+r-n5000-005-mtp                                      ltmle_continuous_tablefree     5000   1.36  T=2 R=4 F=1 bins=104 width=5 x106=band
+r-n5000-004-mtp                                      ltmle_continuous_tablefree     5000   1.36  T=2 R=2 F=1 bins=104 width=5 x106=band
+r-n20000-001-mtp                                     ltmle_continuous_tablefree    20000   1.37  T=2 R=4 F=1 bins=41 width=5 x106=band
+r-n20000-000-mtp                                     ltmle_continuous_tablefree    20000   1.37  T=2 R=2 F=1 bins=41 width=5 x106=band
+r-n20000-003-mtp                                     ltmle_continuous_tablefree    20000   1.43  T=4 R=4 F=1 bins=41 width=9 x106=band
+r-n5000-007-mtp                                      ltmle_continuous_tablefree     5000   1.46  T=4 R=4 F=1 bins=105 width=9 x106=band
+r-n20000-002-mtp                                     ltmle_continuous_tablefree    20000   1.46  T=4 R=2 F=1 bins=41 width=9 x106=band
+r-n5000-006-mtp                                      ltmle_continuous_tablefree     5000   1.47  T=4 R=2 F=1 bins=105 width=9 x106=band
+r-n5000-010-sdr_mtp                                  sdr_continuous_tablefree       5000   1.47  T=4 R=2 F=1 bins=105 width=9 x106=band
+r-n5000-011-sdr_mtp                                  sdr_continuous_tablefree       5000   1.47  T=4 R=4 F=1 bins=105 width=9 x106=band
+r-n5000-093-sdr_mtp                                  sdr_continuous_tablefree       5000   1.52  T=2 R=4 F=3 bins=35 width=5 x106=bins_check
+r-n5000-003-mtp                                      ltmle_continuous_tablefree     5000   1.59  T=4 R=4 F=1 bins=36 width=9 x106=band
+r-n5000-092-mtp                                      ltmle_continuous_tablefree     5000   1.60  T=2 R=4 F=3 bins=35 width=5 x106=bins_check
+r-n5000-001-mtp                                      ltmle_continuous_tablefree     5000   1.62  T=2 R=4 F=1 bins=35 width=5 x106=band
+r-n5000-002-mtp                                      ltmle_continuous_tablefree     5000   1.62  T=4 R=2 F=1 bins=36 width=9 x106=band
+r-n5000-000-mtp                                      ltmle_continuous_tablefree     5000   1.62  T=2 R=2 F=1 bins=35 width=5 x106=band
+r-n5000-203-sdr_mtp                                  sdr_continuous_tablefree       5000   1.66  T=4 R=2 F=5 bins=160 width=9 x106=dens_check
+r-n5000-202-mtp                                      ltmle_continuous_tablefree     5000   1.77  T=4 R=2 F=5 bins=160 width=9 x106=dens_check
+r-n20000-009-sdr_mtp                                 sdr_continuous_tablefree      20000   1.92  T=2 R=4 F=1 bins=129 width=5 x106=band
+r-n20000-008-sdr_mtp                                 sdr_continuous_tablefree      20000   1.93  T=2 R=2 F=1 bins=129 width=5 x106=band
+r-n20000-007-mtp                                     ltmle_continuous_tablefree    20000   1.94  T=4 R=4 F=1 bins=129 width=9 x106=band
+r-n20000-011-sdr_mtp                                 sdr_continuous_tablefree      20000   1.95  T=4 R=4 F=1 bins=129 width=9 x106=band
+r-n20000-010-sdr_mtp                                 sdr_continuous_tablefree      20000   1.96  T=4 R=2 F=1 bins=129 width=9 x106=band
+r-n20000-006-mtp                                     ltmle_continuous_tablefree    20000   1.96  T=4 R=2 F=1 bins=129 width=9 x106=band
+r-n20000-005-mtp                                     ltmle_continuous_tablefree    20000   1.97  T=2 R=4 F=1 bins=129 width=5 x106=band
+r-n20000-004-mtp                                     ltmle_continuous_tablefree    20000   1.97  T=2 R=2 F=1 bins=129 width=5 x106=band
+r-n2000-015-sdr_mtp                                  sdr_continuous_tablefree       2000   2.11  T=2 R=4 F=10 bins=320 width=5 x106=bins_check
+r-n2000-007-mtp                                      ltmle_continuous_tablefree     2000   2.24  T=4 R=4 F=1 bins=80 width=9 x106=band
+r-n2000-006-mtp                                      ltmle_continuous_tablefree     2000   2.26  T=4 R=2 F=1 bins=80 width=9 x106=band
+r-n2000-011-sdr_mtp                                  sdr_continuous_tablefree       2000   2.27  T=4 R=4 F=1 bins=80 width=9 x106=band
+r-n2000-010-sdr_mtp                                  sdr_continuous_tablefree       2000   2.28  T=4 R=2 F=1 bins=80 width=9 x106=band
+r-n2000-009-sdr_mtp                                  sdr_continuous_tablefree       2000   2.34  T=2 R=4 F=1 bins=80 width=5 x106=band
+r-n2000-005-mtp                                      ltmle_continuous_tablefree     2000   2.34  T=2 R=4 F=1 bins=80 width=5 x106=band
+r-n2000-008-sdr_mtp                                  sdr_continuous_tablefree       2000   2.34  T=2 R=2 F=1 bins=80 width=5 x106=band
+r-n2000-004-mtp                                      ltmle_continuous_tablefree     2000   2.35  T=2 R=2 F=1 bins=80 width=5 x106=band
+r-n2000-003-mtp                                      ltmle_continuous_tablefree     2000   2.45  T=4 R=4 F=1 bins=33 width=9 x106=band
+r-n2000-014-sdr_mtp                                  sdr_continuous_tablefree       2000   2.48  T=8 R=1 F=1 bins=320 width=17 x106=bins_check
+r-n2000-012-mtp                                      ltmle_continuous_tablefree     2000   2.50  T=8 R=1 F=1 bins=320 width=17 x106=bins_check
+r-n2000-002-mtp                                      ltmle_continuous_tablefree     2000   2.51  T=4 R=2 F=1 bins=33 width=9 x106=band
+r-n2000-001-mtp                                      ltmle_continuous_tablefree     2000   2.72  T=2 R=4 F=1 bins=31 width=5 x106=band
+r-n2000-000-mtp                                      ltmle_continuous_tablefree     2000   2.76  T=2 R=2 F=1 bins=31 width=5 x106=band
+r-n2000-013-mtp                                      ltmle_continuous_tablefree     2000   2.89  T=2 R=4 F=10 bins=320 width=5 x106=bins_check
+
+rss cells: predicted_bytes / resident rise
+m-sdr_mtp-tablefree-w100-B40-n20000-rss              sdr_continuous_tablefree      20000   1.33  T=2 R=2 F=3 bins=75 width=100 x106=None
+m-sdr_mtp-tablefree-w100-B40-n20000-rss-threads      sdr_continuous_tablefree      20000   1.36  T=2 R=2 F=3 bins=75 width=100 x106=None
+m-sdr_mtp-tablefree-w17-B40-n20000-rss               sdr_continuous_tablefree      20000   1.36  T=2 R=2 F=3 bins=75 width=17 x106=None
+m-sdr_mtp-tablefree-w100-B40-n100000-rss             sdr_continuous_tablefree     100000   1.40  T=2 R=2 F=3 bins=83 width=100 x106=None
+m-mtp-tablefree-w100-B40-n100000-rss                 ltmle_continuous_tablefree   100000   1.42  T=2 R=2 F=3 bins=83 width=100 x106=None
+m-mtp-tablefree-w100-B40-n20000-rss-threads          ltmle_continuous_tablefree    20000   1.43  T=2 R=2 F=3 bins=75 width=100 x106=None
+m-mtp-tablefree-w100-B40-n20000-rss                  ltmle_continuous_tablefree    20000   1.43  T=2 R=2 F=3 bins=75 width=100 x106=None
+m-mtp-tablefree-w17-B40-n20000-rss                   ltmle_continuous_tablefree    20000   1.43  T=2 R=2 F=3 bins=75 width=17 x106=None
+m-sdr_mtp-tablefree-w17-B40-n100000-rss              sdr_continuous_tablefree     100000   1.62  T=2 R=2 F=3 bins=83 width=17 x106=None
+m-sdr_mtp-tablefree-w17-B40-n500000-rss              sdr_continuous_tablefree     500000   1.65  T=2 R=2 F=3 bins=92 width=17 x106=None
+m-mtp-tablefree-w17-B40-n100000-rss                  ltmle_continuous_tablefree   100000   2.14  T=2 R=2 F=3 bins=83 width=17 x106=None
+m-mtp-tablefree-w17-B40-n1000000-rss                 ltmle_continuous_tablefree  1000000   2.31  T=2 R=2 F=3 bins=95 width=17 x106=None
+m-mtp-tablefree_index-T8-R1-F10-B320-rss             ltmle_continuous_tablefree    20000   2.36  T=8 R=1 F=10 bins=394 width=17 x106=None
+m-mtp-tablefree-T8-R1-F10-B320-rss                   ltmle_continuous_tablefree    20000   2.39  T=8 R=1 F=10 bins=394 width=17 x106=None
+
+final cells: predicted_bytes / traced peak
+c-sdr_mtp-tablefree-T6-R3-F5-B240-n30000             sdr_continuous_tablefree      30000   1.76  T=6 R=3 F=5 bins=335 width=13 x106=None
+s-mtp-tablefree_index-T4-F3-w60-B40-n300000          ltmle_continuous_tablefree   300000   1.95  T=4 R=2 F=3 bins=90 width=60 x106=None
+
+fitted cells above 3.5:
+r-n2000-052-sdr_mtp                                  sdr_continuous_tablefree       2000   3.50 peak        6 MiB  T=2 R=1 F=1 bins=12 width=5 x106=bins_low
+
+fitted: 781 cells, 1.35 to 3.50
+checked: 44 cells, 1.35 to 2.89
+rss: 14 cells, 1.33 to 2.39
+final: 2 cells, 1.76 to 1.95
+jobs records (worker share, read later): 24
+
+constants: {
+ "ltmle_continuous_tablefree": {
+  "BB": 0.019829884796076728,
+  "B_n": 79361.5570198539,
+  "RHJ": 8.59601720057343,
+  "Rp": 0.49311655988536074,
+  "TB": 4.520557853298234,
+  "one": 426.642859842861,
+  "p": 1.0149473407555922
+ },
+ "sdr_continuous_tablefree": {
+  "BB": 0.014018915131169115,
+  "B_n": 79555.52623917913,
+  "FRT": 1.8148184460723271,
+  "FTB": 4.661283596672381,
+  "RSJ": 3.0220140407831,
+  "Rp": 0.98604425636923,
+  "one": 424.4010188029355
+ }
+}

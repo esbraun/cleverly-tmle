@@ -377,7 +377,10 @@ class FitCounts:
     table_free_density : bool
         Whether a binned density's treatment learner is a table-free hazard learner
         (:class:`~cleverly.learners.PooledHazardLogistic`), which builds none of the pooled
-        hazard table the binned families count; a refusal says so.
+        hazard table.  A bare one is counted by the ``_tablefree`` families (X142 part I-b);
+        one behind a training share or a screen keeps a table-backed family, which over-counts
+        it, and a refusal says so.  Either way the refusal's classifier remedy names another
+        treatment learner.
     """
 
     estimator: str
@@ -437,6 +440,9 @@ TERMS: dict[str, Callable[[FitCounts], float]] = {
     "RTB": lambda c: c.plans * c.n_times * c.bins,
     "FTB": lambda c: c.folds * c.n_times * c.bins,
     "pB": lambda c: c.width * c.bins,
+    # A part that does not grow with the units, ``8 B`` bytes per constant: the table-free
+    # density's per-bin arrays of a fixed row count (X142 part I-b).
+    "B_n": lambda c: c.bins / c.n if c.n else 0.0,
     "BB": lambda c: c.bins * c.bins,
     "TBB": lambda c: c.n_times * c.bins * c.bins,
     "RS_msm": lambda c: c.plans * c.steps if c.msm else 0,
@@ -621,6 +627,24 @@ CONSTANTS: dict[str, dict[str, float]] = {
         "one": 1760.05243432088,
         "pB": 0.26524763038442023,
     },
+    "ltmle_continuous_tablefree": {
+        "BB": 0.019829884796076728,
+        "B_n": 79361.5570198539,
+        "RHJ": 8.59601720057343,
+        "Rp": 0.49311655988536074,
+        "TB": 4.520557853298234,
+        "one": 426.642859842861,
+        "p": 1.0149473407555922,
+    },
+    "sdr_continuous_tablefree": {
+        "BB": 0.014018915131169115,
+        "B_n": 79555.52623917913,
+        "FRT": 1.8148184460723271,
+        "FTB": 4.661283596672381,
+        "RSJ": 3.0220140407831,
+        "Rp": 0.98604425636923,
+        "one": 424.4010188029355,
+    },
 }
 WORKER_SHARE: dict[str, tuple[tuple[int, float, float, float], ...]] = {
     "hazard_backward": ((10, 0.12, 1.2, 0.0),),
@@ -637,6 +661,7 @@ WORKER_SHARE: dict[str, tuple[tuple[int, float, float, float], ...]] = {
     "ltmle_continuous": ((10, 0.8, 1.0, 0.0),),
     "ltmle_continuous_classifier": ((10, 0.01, 1.15, 0.0),),
     "ltmle_continuous_index": ((10, 0.49, 1.0, 0.0),),
+    "ltmle_continuous_tablefree": ((3, 0.0, 1.0, 0.0), (10, 0.063, 1.0, 0.0)),
     "sdr": (
         (3, 0.186, 1.715, 0.0),
         (5, 0.172, 2.42, 0.0),
@@ -646,6 +671,7 @@ WORKER_SHARE: dict[str, tuple[tuple[int, float, float, float], ...]] = {
     "sdr_continuous": ((10, 0.68, 1.61, 0.0),),
     "sdr_continuous_classifier": ((10, 0.75, 3.11, 0.0),),
     "sdr_continuous_index": ((10, 0.16, 1.15, 0.0),),
+    "sdr_continuous_tablefree": ((3, 0.0, 1.0, 63963136.0), (10, 0.0, 1.0, 0.0)),
 }
 FITTED: dict[str, dict[str, tuple[int, int]]] = {
     "hazard_backward": {
@@ -848,6 +874,38 @@ FITTED: dict[str, dict[str, tuple[int, int]]] = {
         "folds": (1, 10),
         "width": (5, 100),
         "bins": (31, 394),
+        "paths": (0, 0),
+        "horizons": (1, 1),
+        "repeats": (1, 1),
+        "bootstrap": (0, 0),
+        "levels": (2, 2),
+        "censored": (0, 0),
+        "msm": (0, 0),
+    },
+    "ltmle_continuous_tablefree": {
+        "n": (2000, 100000),
+        "T": (2, 8),
+        "plans": (1, 4),
+        "causes": (1, 1),
+        "folds": (1, 10),
+        "width": (4, 100),
+        "bins": (12, 394),
+        "paths": (0, 0),
+        "horizons": (1, 1),
+        "repeats": (1, 1),
+        "bootstrap": (0, 0),
+        "levels": (2, 2),
+        "censored": (0, 0),
+        "msm": (0, 0),
+    },
+    "sdr_continuous_tablefree": {
+        "n": (2000, 100000),
+        "T": (2, 8),
+        "plans": (1, 4),
+        "causes": (1, 1),
+        "folds": (1, 10),
+        "width": (4, 100),
+        "bins": (12, 394),
         "paths": (0, 0),
         "horizons": (1, 1),
         "repeats": (1, 1),
@@ -1296,6 +1354,48 @@ EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {
                 "paths": 0,
                 "horizons": 4,
                 "repeats": 2,
+                "bootstrap": 0,
+                "levels": 2,
+                "censored": 0,
+                "msm": 0,
+            },
+        ),
+    ),
+    "ltmle_continuous_tablefree": (
+        (
+            ("n",),
+            {
+                "n": 1000000,
+                "T": 4,
+                "plans": 2,
+                "causes": 1,
+                "folds": 10,
+                "width": 60,
+                "bins": 290,
+                "paths": 0,
+                "horizons": 1,
+                "repeats": 1,
+                "bootstrap": 0,
+                "levels": 2,
+                "censored": 0,
+                "msm": 0,
+            },
+        ),
+    ),
+    "sdr_continuous_tablefree": (
+        (
+            ("n",),
+            {
+                "n": 500000,
+                "T": 4,
+                "plans": 2,
+                "causes": 1,
+                "folds": 3,
+                "width": 17,
+                "bins": 92,
+                "paths": 0,
+                "horizons": 1,
+                "repeats": 1,
                 "bootstrap": 0,
                 "levels": 2,
                 "censored": 0,
@@ -2447,7 +2547,12 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
         remedies.append("n_jobs=1")
     if counts.bins:
         remedies.append("fewer density_bins=")
-    if counts.family in ("ltmle_continuous", "sdr_continuous"):
+    if counts.family in (
+        "ltmle_continuous",
+        "sdr_continuous",
+        "ltmle_continuous_tablefree",
+        "sdr_continuous_tablefree",
+    ):
         # A table-free treatment learner refuses the classifier route (it is a density
         # declaration), so the remedy names another learner.
         remedies.append(
@@ -2458,8 +2563,9 @@ def refusal(prediction: Prediction, budget: int, *, explicit: bool) -> Longitudi
     # A learned regimen is fitted alone at its one horizon, so neither count can shrink.
     fewer = "" if counts.learned_nodes else "; or fit fewer regimens or horizons per call"
     alternative = ", or ".join(remedies) + f"{fewer}."
-    if counts.table_free_density:
-        # The binned families were measured with the table this learner does not build.
+    if counts.table_free_density and not counts.family.endswith("_tablefree"):
+        # A wrapped table-free learner keeps a table-backed family, measured with the table
+        # this learner does not build.
         condition += (
             " The prediction counts the binned density's pooled hazard table, which the "
             "table-free PooledHazardLogistic treatment learner does not build, so it can exceed "
@@ -2538,12 +2644,17 @@ def effective_jobs(n_jobs: int | None) -> int:
 def density_route(estimator: Any) -> str:
     """The suffix of a continuous family that names the fit's density route.
 
-    ``ratio="classifier"`` builds no binned density (``"_classifier"``).  A treatment learner
-    that sets ``bin_design = "index"`` drops the bin-indicator block from the pooled hazard
-    design, so its memory is linear in the bins (``"_index"``).  Every other fit builds the
-    binned density with its indicator block (``""``).  The density step reads ``bin_design`` from
-    the treatment learner it is given, which is the template or its seeded clone, so the index
-    route is read only when both carry it; otherwise the binned family over-counts the fit.
+    ``ratio="classifier"`` builds no binned density (``"_classifier"``).  A bare
+    :class:`~cleverly.learners.PooledHazardLogistic` treatment learner fits the binned density
+    without the pooled hazard table, with or without the bin indicators (``"_tablefree"``,
+    X142 part I-b).  Behind a training share or a screen it adds covariate copies and a screen's
+    fit that the calibration did not measure, so it keeps a table-backed route, which
+    over-counts it.  A treatment learner that sets ``bin_design = "index"`` drops the
+    bin-indicator block from the pooled hazard design, so its memory is linear in the bins
+    (``"_index"``).  Every other fit builds the binned density with its indicator block
+    (``""``).  The density step reads the learner it is given, which is the template or its
+    seeded clone, so a route is read only when both carry it; otherwise the binned family
+    over-counts the fit.
 
     Parameters
     ----------
@@ -2553,20 +2664,26 @@ def density_route(estimator: Any) -> str:
     Returns
     -------
     str
-        ``"_classifier"``, ``"_index"`` or ``""``.
+        ``"_classifier"``, ``"_tablefree"``, ``"_index"`` or ``""``.
     """
     from ..learners._fitting import clone_learner
     from ..learners.density import _index_only
+    from ..learners.pooled_hazard import PooledHazardLogistic
 
     if getattr(estimator, "ratio", "density") == "classifier":
         return "_classifier"
     learner = getattr(estimator, "treatment_learner", None)
-    if learner is None or not _index_only(learner):
+    if learner is None:
+        return ""
+    bare = type(learner) is PooledHazardLogistic
+    if not bare and not _index_only(learner):
         return ""
     try:
         clone = clone_learner(learner)
     except MethodConfigurationError:
         return ""
+    if bare:
+        return "_tablefree" if type(clone) is PooledHazardLogistic else ""
     return "_index" if _index_only(clone) else ""
 
 
@@ -2787,8 +2904,11 @@ def fit_counts(
             and tuple(getattr(estimator, "guard", ())) == ("Q", "g")
             else 0
         ),
-        table_free_density=family.endswith(("_continuous", "_continuous_index"))
-        and is_table_free(getattr(estimator, "treatment_learner", None)),
+        table_free_density=family.endswith("_tablefree")
+        or (
+            family.endswith(("_continuous", "_continuous_index"))
+            and is_table_free(getattr(estimator, "treatment_learner", None))
+        ),
         joint=(
             joint_counts(
                 estimator.joint_learner,

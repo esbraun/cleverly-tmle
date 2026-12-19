@@ -285,8 +285,10 @@ the table through `fit`. It then fits the same model on the table and saves no m
 learner counts as a density declaration, so a policy on a continuous dose resolves to the binned
 density and `ratio="classifier"` beside it is refused.
 
-The longitudinal memory guard has no family for this learner yet. It counts the table this
-learner does not build, so it over-counts the fit, and a refusal says so and names
+The longitudinal memory guard counts the bare learner, with either bin design, with its own
+families, calibrated on the table-free fits
+([memory](longitudinal-tmle.md#memory)). Behind a training share or a screen it is counted under
+the table-backed family, which over-counts it, and a refusal says so and names
 `max_memory_bytes=`. The density's own check counts the table-free fit.
 
 ## Neural-network learners

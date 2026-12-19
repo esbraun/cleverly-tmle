@@ -283,7 +283,9 @@ learner library's included, is not counted, so a fit that passes can still run o
 continuous dose the default learner library's inner folds copy the density's table, or the
 classifier's stacked data, once more, which the check does not count. The binned density also keeps a check of its own, which reads the
 free memory and not `max_memory_bytes=`. With `PooledHazardLogistic` as the treatment learner the
-density builds no table, and both checks count its smaller fit. A targeting curve's refit of the effect runs under the curve's own limit, not
+density builds no table, and both checks count its smaller fit when it is passed bare; behind a
+training share or a screen the longitudinal check counts the table, which over-counts the fit, and
+a refusal says so. A targeting curve's refit of the effect runs under the curve's own limit, not
 the single-treatment check.
 
 A fit with `keep_learners=True` holds every fold's fitted model, so its result grows with the

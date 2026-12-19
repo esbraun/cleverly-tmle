@@ -22,6 +22,7 @@ worker runs are its evidence (``docs/technical-reference/longitudinal-tmle.md``,
 
 from __future__ import annotations
 
+import collections
 import importlib.util
 import json
 import math
@@ -212,6 +213,7 @@ def test_mutation_without_the_width_bins_term_the_width_cells_read_under_the_mar
 def test_the_predicate_reads_extbox_out_with_one_documented_correction() -> None:
     # Every fitted bound but the time-to-event families' censoring is the record's own.
     text = (Path(generate.__file__).parent / "extbox.out").read_text()
+    text += (generate.TABLEFREE_DIR / "extbox.out").read_text()
     for family, bounds in _memory_guard.FITTED.items():
         line = next(row for row in text.splitlines() if row.startswith(f"{family} {{"))
         for field, (low, high) in bounds.items():
@@ -607,7 +609,13 @@ def test_the_refit_shares_are_the_last_line_of_its_output() -> None:
         assert _memory_guard.WORKER_SHARE[family] == tuple(
             (f, w, m, float(c)) for f, w, m, c in last[family]
         )
-    others = set(_memory_guard.WORKER_SHARE) - {"ipsi", "sdr"}
+    # The table-free families' points are the last line of ``tablefree/share.out`` (X142 I-b).
+    tablefree = json.loads((generate.TABLEFREE_DIR / "share.out").read_text().splitlines()[-1])
+    for family, points in tablefree.items():
+        assert _memory_guard.WORKER_SHARE[family] == tuple(
+            (f, w, m, float(c)) for f, w, m, c in points
+        )
+    others = set(_memory_guard.WORKER_SHARE) - {"ipsi", "sdr"} - set(tablefree)
     assert all(point[3] == 0.0 for family in others for point in _memory_guard.WORKER_SHARE[family])
 
 
@@ -2252,3 +2260,141 @@ def test_the_message_omits_counts_at_one_and_names_bins() -> None:
     assert "density_bins" not in str(other.refusal.alternative)
     assert "ratio=" not in str(other.refusal.alternative)
     assert re.search(r"the budget is 1\.0 GiB \(1,073,741,824 bytes\)", text)
+
+
+# ------------------------------------------------------------------ table-free families (X142 I-b)
+
+_TABLEFREE = generate.tablefree_cells()
+_TABLEFREE_FAMILIES = ("ltmle_continuous_tablefree", "sdr_continuous_tablefree")
+
+
+def _tablefree_reading(cell: dict[str, Any]) -> float:
+    if cell["kind"] == "fitted":
+        return _memory_guard.MARGIN * _memory_guard.draw_bytes(cell["counts"]) / cell["value"]
+    counts = cell["counts"] if cell["kind"] == "jobs" else replace(cell["counts"], jobs=1)
+    return _memory_guard.predicted_bytes(counts) / cell["value"]
+
+
+def test_every_family_has_a_worker_share() -> None:
+    # ``share()`` reads WORKER_SHARE[family] for any parallel fit, so a family without points
+    # would raise KeyError rather than predict (X142 I-b design review 1, finding 1).
+    assert set(_memory_guard.WORKER_SHARE) >= set(_memory_guard.CONSTANTS)
+
+
+def test_the_tablefree_records_hold_every_declared_kind() -> None:
+    kinds = collections.Counter(c["kind"] for c in _TABLEFREE)
+    assert kinds == {"fitted": 781, "checked": 44, "rss": 14, "jobs": 24, "final": 2}
+    assert {c["counts"].family for c in _TABLEFREE} == set(_TABLEFREE_FAMILIES)
+    finals = sorted(c["id"] for c in _TABLEFREE if c["kind"] == "final")
+    assert finals == [
+        "c-sdr_mtp-tablefree-T6-R3-F5-B240-n30000",
+        "s-mtp-tablefree_index-T4-F3-w60-B40-n300000",
+    ]
+    # One grid code commit, and both bin designs among the fitted cells.
+    assert {c["commit"] for c in _TABLEFREE} == {"872c295fa995ad2122e9c646efb4fb702733307f"}
+    designs = {c["case"]["density"] for c in _TABLEFREE if c["kind"] == "fitted"}
+    assert designs == {"tablefree", "tablefree_index"}
+
+
+def test_the_shipped_tablefree_constants_are_the_linear_program() -> None:
+    # The shipped constants are feasible (the floor and ceiling test below) and reach the
+    # program's optimum. A degenerate program can land on another vertex with another solver
+    # version, so the objective is compared, not the constants.
+    fitted = generate.tablefree_fit()
+    for family in _TABLEFREE_FAMILIES:
+        cells = [c for c in _TABLEFREE if c["kind"] == "fitted" and c["counts"].family == family]
+
+        def objective(constants: dict[str, float], cells: list[dict[str, Any]] = cells) -> float:
+            total = 0.0
+            for cell in cells:
+                counts = cell["counts"]
+                draw = constants.get("c0", 0.0) + sum(
+                    8.0 * counts.n * value * _memory_guard.TERMS[name](counts)
+                    for name, value in constants.items()
+                    if name != "c0"
+                )
+                total += draw / cell["value"]
+            return total
+
+        shipped = _memory_guard.CONSTANTS[family]
+        assert objective(shipped) == pytest.approx(objective(fitted[family]), rel=1e-6)
+
+
+@pytest.mark.parametrize("kind", ["fitted", "checked", "final", "rss", "jobs"])
+def test_every_tablefree_cell_reads_its_floor(kind: str) -> None:
+    margin, resident = _memory_guard.MARGIN, _memory_guard.LEARNER_RESIDENT_FLOOR
+    # 1.29 is X157-F7's parallel floor, the floor its program binds at.
+    floor = {"fitted": margin, "checked": margin, "final": margin, "rss": resident, "jobs": 1.29}
+    floor = floor[kind]
+    for cell in (c for c in _TABLEFREE if c["kind"] == kind):
+        reading = _tablefree_reading(cell)
+        assert reading >= floor * (1 - 1e-9), cell["id"]
+        if kind == "fitted":
+            assert reading <= _memory_guard.FACTOR * (1 + 1e-9), cell["id"]
+
+
+def test_the_reference_quotes_the_tablefree_readings() -> None:
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.tablefree_phrases() if phrase not in text]
+    assert not missing
+
+
+@pytest.mark.parametrize("family", _TABLEFREE_FAMILIES)
+def test_mutation_each_tablefree_constant_has_a_witness(
+    family: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Zeroing any one constant of the family drops some fitted cell below the margin, so no
+    # shipped term is idle (X142 I-b design review 1, finding 9).
+    fitted = [c for c in _TABLEFREE if c["kind"] == "fitted" and c["counts"].family == family]
+    for name in _memory_guard.CONSTANTS[family]:
+        mutated = dict(_memory_guard.CONSTANTS[family], **{name: 0.0})
+        monkeypatch.setitem(_memory_guard.CONSTANTS, family, mutated)
+        assert min(_tablefree_reading(c) for c in fitted) < 1.35, name
+        monkeypatch.undo()
+
+
+def test_mutation_the_table_backed_family_over_counts_the_large_fits() -> None:
+    # Counted by the table-backed family, every table-free fit at 100,000 units and more reads
+    # higher than under its own, and the largest past the 3.5 the refusal states: the routing
+    # is what keeps the prediction honest.
+    large = [c for c in _TABLEFREE if c["kind"] == "fitted" and c["counts"].n >= 100_000]
+    assert large
+    backed = []
+    for cell in large:
+        table = replace(cell["counts"], family=cell["counts"].family.replace("_tablefree", ""))
+        backed.append(_memory_guard.MARGIN * _memory_guard.draw_bytes(table) / cell["value"])
+        assert backed[-1] > _tablefree_reading(cell), cell["id"]
+    assert max(backed) > 3.5
+
+
+def test_the_tablefree_bounds_stop_at_100000_units_with_one_box_above() -> None:
+    for family in _TABLEFREE_FAMILIES:
+        assert _memory_guard.FITTED[family]["n"][1] == 100_000
+        ((over, _top),) = _memory_guard.EXTENSIONS[family]
+        assert over == ("n",)
+    assert _memory_guard.EXTENSIONS["ltmle_continuous_tablefree"][0][1]["n"] == 1_000_000
+    assert _memory_guard.EXTENSIONS["sdr_continuous_tablefree"][0][1]["n"] == 500_000
+
+
+def test_only_a_bare_table_free_learner_takes_the_tablefree_route() -> None:
+    from types import SimpleNamespace
+
+    from cleverly.learners import PooledHazardLogistic
+    from cleverly.learners._training_share import _TrainingShare
+    from cleverly.learners.screeners import ScreenedLearner
+
+    def route(learner: Any, ratio: str = "density") -> str:
+        return _memory_guard.density_route(SimpleNamespace(treatment_learner=learner, ratio=ratio))
+
+    assert route(PooledHazardLogistic()) == "_tablefree"
+    assert route(PooledHazardLogistic(bin_design="index")) == "_tablefree"
+    assert route(PooledHazardLogistic(), ratio="classifier") == "_classifier"
+    # Behind a screen or a training share it keeps a table-backed route, which over-counts it.
+    assert route(ScreenedLearner(PooledHazardLogistic(), None)) == ""
+    assert route(_TrainingShare(PooledHazardLogistic(), share=0.5)) == ""
+
+    class Subclass(PooledHazardLogistic):
+        pass
+
+    # A subclass may hold more than the calibrated learner, so it is not counted as one.
+    assert route(Subclass()) == ""

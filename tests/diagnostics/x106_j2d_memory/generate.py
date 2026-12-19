@@ -117,6 +117,7 @@ TERM_COUNTS = {
     "RTB": "$R T B$",
     "FTB": "$F T B$",
     "pB": "$p B$",
+    "B_n": "$B / n$",
     "BB": "$B^2$",
     "TBB": "$T B^2$",
     "RS_msm": "$R S$ (working model)",
@@ -145,6 +146,8 @@ ROUTE_FAMILIES = (
     "sdr_continuous_index",
     "ltmle_continuous_classifier",
     "sdr_continuous_classifier",
+    "ltmle_continuous_tablefree",
+    "sdr_continuous_tablefree",
 )
 
 #: Every family, in the order the reference's range tables list them.
@@ -153,10 +156,12 @@ FAMILIES = (
     "ltmle_continuous",
     "ltmle_continuous_index",
     "ltmle_continuous_classifier",
+    "ltmle_continuous_tablefree",
     "sdr",
     "sdr_continuous",
     "sdr_continuous_index",
     "sdr_continuous_classifier",
+    "sdr_continuous_tablefree",
     "ipsi",
     "hazard_one_node",
     "hazard_backward",
@@ -168,10 +173,12 @@ FAMILIES = (
 def constants() -> dict[str, dict[str, float]]:
     """The per-family draw constants: ``constants.json``, with the retraced families of
     ``separable/constants.json`` (:data:`SEPARABLE_DIR`) and ``part_h/constants.json``
-    (:data:`PART_H_DIR`) in place of theirs."""
+    (:data:`PART_H_DIR`) in place of theirs, and the table-free families of
+    ``tablefree/constants.json`` (:data:`TABLEFREE_DIR`)."""
     table = dict(json.loads((HERE / "constants.json").read_text()))
     table.update(separable_constants())
     table.update(part_h_constants())
+    table.update(tablefree_constants())
     return table
 
 
@@ -322,6 +329,167 @@ def part_h_phrases() -> tuple[str, ...]:
         f"the {r['width_cells']} width cells read {_two(r['width_shipped'][0])} to {_two(r['width_shipped'][1])} against the part D constants and {_two(r['width_refit'][0])} to {_two(r['width_refit'][1])} against the refit",
         f"read {_two(a_shipped)} and {_two(b_shipped)} against the part D constants and {_two(a_refit)} and {_two(b_refit)} against the refit",
         f"at four nodes was {_two(r['trule'][1])} to {_two(r['trule'][2])} times the rise at two nodes",
+    )
+
+
+#: The table-free records (X142 part I-b), from the plans repository's
+#: ``rows/X142/remaining/I/b/`` (grid ``out/`` on cleverly-tmle 872c295fa9, folded by ``fold/``):
+#: ``cells.jsonl`` (865 records, traced and resident, each with the guard's counts),
+#: ``fit.out`` and ``constants.json`` (``fold/ib_fit.py``), ``share.out`` (``fold/ib_share.py``,
+#: X157-F7's program on the parallel records) and ``extbox.out`` (``fold/ib_box.py``: fitted
+#: bounds to 100,000 units, one box per family above).
+TABLEFREE_DIR = HERE / "tablefree"
+
+
+def tablefree_constants() -> dict[str, dict[str, float]]:
+    """The ``ltmle_continuous_tablefree`` and ``sdr_continuous_tablefree`` constants."""
+    table = json.loads((TABLEFREE_DIR / "constants.json").read_text())
+    assert set(table) == {"ltmle_continuous_tablefree", "sdr_continuous_tablefree"}
+    return table
+
+
+#: The X106 labels of the rerun records part D fitted; the others (``band``, ``bins_check``,
+#: ``dens_check``) are checked (``fold/ib_fit.py``).
+TABLEFREE_FITTED_X106 = ("mtp", "bins", "bins_low", "dens", "big", "f10")
+
+
+def tablefree_cells() -> list[dict[str, Any]]:
+    """``tablefree/cells.jsonl`` with each record's :class:`FitCounts` (``counts``, relabelled
+    to its ``_tablefree`` family), the measured bytes (``value``) and its kind: ``fitted``,
+    ``checked``, ``rss`` (one worker, resident), ``jobs`` (parallel, resident) or ``final``."""
+    from dataclasses import fields
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    names = {f.name for f in fields(guard.FitCounts)}
+    out = []
+    for row in _jsonl(TABLEFREE_DIR / "cells.jsonl"):
+        raw = {key: value for key, value in dict(row["counts"]).items() if key in names}
+        raw["horizons"] = tuple(raw["horizons"])
+        raw["pooled"] = tuple(tuple(phase) for phase in raw.get("pooled") or ())
+        base = "ltmle_continuous" if raw["estimator"] == "LTMLE" else "sdr_continuous"
+        raw["family"] = base + "_tablefree"
+        case = dict(row["case"])
+        plain = (
+            case.get("repeats", 1) == 1
+            and not case.get("boot")
+            and not case.get("censor")
+            and case.get("n_jobs", 1) == 1
+        )
+        if row["set"] == "final":
+            kind = "final"
+        elif row["mode"] == "rss":
+            kind = "rss" if row["jobs"] == 1 else "jobs"
+        elif plain and (
+            row["origin"] in ("width", "scale")
+            or (row.get("x106") in TABLEFREE_FITTED_X106 and not case.get("sim"))
+        ):
+            kind = "fitted"
+        else:
+            kind = "checked"
+        value = float(row["peak"] if row["mode"] == "traced" else row["rise"])
+        out.append(dict(row, counts=guard.FitCounts(**raw), kind=kind, value=value))
+    return out
+
+
+def tablefree_readings() -> dict[str, Any]:
+    """The table-free families' readings against the installed constants, computed live.
+
+    ``fitted``: ``MARGIN`` times the draw over the traced peak; ``checked``, ``final``: the
+    one-worker prediction over the traced peak; ``rss``: the one-worker prediction over the
+    resident rise; ``jobs``: the prediction over the resident rise at the record's workers.
+    Each is ``(cells, lowest, highest)``; ``final`` is the two sealed readings by id.
+    """
+    from dataclasses import replace
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    cells = tablefree_cells()
+    out: dict[str, Any] = {}
+    for kind in ("fitted", "checked", "rss", "jobs"):
+        ratios = []
+        for c in cells:
+            if c["kind"] != kind:
+                continue
+            counts = c["counts"] if kind == "jobs" else replace(c["counts"], jobs=1)
+            if kind == "fitted":
+                ratios.append(guard.MARGIN * guard.draw_bytes(counts) / c["value"])
+            else:
+                ratios.append(guard.predicted_bytes(counts) / c["value"])
+        out[kind] = (len(ratios), min(ratios), max(ratios))
+    out["final"] = {
+        c["id"]: guard.predicted_bytes(replace(c["counts"], jobs=1)) / c["value"]
+        for c in cells
+        if c["kind"] == "final"
+    }
+    out["cells"] = len(cells)
+    return out
+
+
+def tablefree_fit() -> dict[str, dict[str, float]]:
+    """Rerun ``fold/ib_fit.py``'s program on the fitted records: per family, minimise the sum of
+    draw / peak subject to draw >= peak and ``MARGIN`` x draw <= 3.5 x peak, constants >= 0."""
+    import numpy as np
+    from scipy.optimize import linprog
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    names = ["c0", *guard.TERMS]
+    out = {}
+    for family in ("ltmle_continuous_tablefree", "sdr_continuous_tablefree"):
+        cells = [
+            c for c in tablefree_cells() if c["kind"] == "fitted" and c["counts"].family == family
+        ]
+        x = np.array(
+            [
+                [1.0] + [8.0 * c["counts"].n * term(c["counts"]) for term in guard.TERMS.values()]
+                for c in cells
+            ]
+        )
+        y = np.array([c["value"] for c in cells])
+        used = x.any(axis=0)
+        scale = x[:, used].max(axis=0)
+        a = np.vstack([-(x[:, used] / scale), guard.MARGIN * x[:, used] / scale])
+        b = np.concatenate([-y, 3.5 * y])
+        res = linprog(
+            ((x[:, used] / scale) / y[:, None]).sum(axis=0),
+            A_ub=a,
+            b_ub=b,
+            bounds=[(0, None)] * int(used.sum()),
+            method="highs",
+        )
+        assert res.success, res.message
+        coef = np.zeros(len(names))
+        coef[used] = res.x / scale
+        out[family] = {name: float(v) for name, v in zip(names, coef, strict=True) if v > 0}
+    return out
+
+
+TABLEFREE_KINDS = {
+    "fitted": "fitted cells",
+    "checked": "checked cells",
+    "rss": "one-worker resident cells",
+    "jobs": "parallel resident cells",
+}
+
+
+def tablefree_phrases() -> tuple[str, ...]:
+    """The sentences of the reference that quote :func:`tablefree_readings`."""
+    r = tablefree_readings()
+    final = r["final"]
+
+    def span(key: str) -> str:
+        count, low, high = r[key]
+        return f"the {count} {TABLEFREE_KINDS[key]} read {_two(low)} to {_two(high)}"
+
+    return (
+        f"Of the {r['cells']} records",
+        span("fitted"),
+        span("checked"),
+        span("rss"),
+        span("jobs"),
+        f"read {_two(final['c-sdr_mtp-tablefree-T6-R3-F5-B240-n30000'])} and "
+        f"{_two(final['s-mtp-tablefree_index-T4-F3-w60-B40-n300000'])}",
     )
 
 
@@ -817,11 +985,14 @@ def joint_phrases() -> tuple[str, ...]:
 
 
 def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float, float], ...]]]:
-    """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m, c)`` points."""
+    """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m, c)`` points, the
+    table-free families' from the last line of ``tablefree/share.out``."""
     record = json.loads((HERE / "worker-share.json").read_text())
+    points_of = dict(record["share"])
+    points_of.update(json.loads((TABLEFREE_DIR / "share.out").read_text().splitlines()[-1]))
     share = {
         family: tuple((int(f), float(w), float(m), float(c)) for f, w, m, c in points)
-        for family, points in record["share"].items()
+        for family, points in sorted(points_of.items())
     }
     return int(record["worker_bytes"]), int(record["helper_bytes"]), share
 
@@ -842,7 +1013,9 @@ def predicate() -> tuple[
     fitted: dict[str, dict[str, tuple[int, int]]] = {}
     boxes: dict[str, list[tuple[tuple[str, ...], dict[str, int]]]] = {}
     section = None
-    for line in (HERE / "extbox.out").read_text().splitlines():
+    lines = (HERE / "extbox.out").read_text().splitlines()
+    lines += (TABLEFREE_DIR / "extbox.out").read_text().splitlines()
+    for line in lines:
         if line.startswith("== fitted"):
             section = "fitted"
         elif line.startswith("== checked"):
@@ -905,19 +1078,24 @@ def _number(value: float) -> str:
 #: The families whose worker share was measured at several fold counts, with a fixed term.
 SHARE_FAMILIES = ("sdr", "ipsi")
 
+#: The families whose worker-share rows the reference prints point by point: the X157-F7 refit's
+#: and the table-free families' (X142 part I-b, ``tablefree/share.out``).
+SHARE_ROW_FAMILIES = (*SHARE_FAMILIES, "ltmle_continuous_tablefree", "sdr_continuous_tablefree")
+
 
 def share_rows() -> tuple[str, ...]:
-    """The reference's worker-share rows of :data:`SHARE_FAMILIES`, ``c`` in MiB.
+    """The reference's worker-share rows of :data:`SHARE_ROW_FAMILIES`, ``c`` in MiB.
 
-    The points are the last output line of ``x157/fit/fit.out``, which ``worker-share.json``
-    must carry (``tests/unit/test_longitudinal_memory_guard.py`` checks both).
+    The points are the last output lines of ``x157/fit/fit.out`` and ``tablefree/share.out``,
+    which ``worker-share.json`` must carry (``tests/unit/test_longitudinal_memory_guard.py``
+    checks both).
     """
     _, _, share = workers()
     return tuple(
         f"| `{family}` | "
         + ", ".join(f"({f}, {w:.3f}, {m:.3f}, {c / 2**20:.0f})" for f, w, m, c in share[family])
         + " |"
-        for family in SHARE_FAMILIES
+        for family in SHARE_ROW_FAMILIES
     )
 
 
