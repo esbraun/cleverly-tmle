@@ -61,6 +61,7 @@ from ..inference.influence import (
     unscale,
     with_components,
 )
+from ..targets.base import aligned
 from ..utils.bounds import expit, g_bounds_for, logit
 
 #: Predictions are kept this far inside ``(0, 1)`` while the fluctuation moves them, the
@@ -538,6 +539,20 @@ class TiltInputs:
             )
         return self._propensities[group]
 
+    def variance_propensity(self, group: str) -> FloatArray | None:
+        """The calibrated propensity ``group``'s curve reads (X151-F18), ``(n, K)``, or ``None``.
+
+        The fit's own curve reads it in place of :meth:`propensity`, and the update never
+        does, so the tilt reads it for the curve only and its estimate at ``gamma = 0`` is the
+        fit's. ``None`` when the fit's curve read the fitted mechanism.
+        """
+        fluctuation = self.repeat.fluctuations.get(group)
+        variance = None if fluctuation is None else fluctuation.variance_mechanism
+        if variance is None:
+            return None
+        conditional = group in ("att", "atc")
+        return np.asarray(variance.conditional if conditional else variance.mean, dtype=float)
+
     def columns(self, key: Any, build: Callable[[], FloatArray]) -> FloatArray:
         """The arm weights stored under ``key``, built by ``build()`` on first use."""
         if key not in self._columns:
@@ -629,6 +644,7 @@ def targeted_tilt_estimates(
 
     regression = inputs.regression
     propensity = inputs.propensity
+    variance_propensity = inputs.variance_propensity
 
     # The fold-evaluated report is assembled from fold estimates, so it needs them whole.
     points = point_only and folds is None
@@ -661,7 +677,15 @@ def targeted_tilt_estimates(
                 g = propensity(group)
                 columns = inputs.columns(("arm", group), lambda: arm_columns(received, g))
                 out = solve(("arm", group), columns, regression(group))
-                means[group] = arm_mean_curves(cut(out), y, d, a, w, g[at], tilt)
+                psi, curves = arm_mean_curves(cut(out), y, d, a, w, g[at], tilt)
+                calibrated = variance_propensity(group)
+                if calibrated is not None:
+                    # As the fit reads it: the curve at the calibrated propensity, shifted to
+                    # the mean of the curve at the fitted one (cleverly.targets.base.aligned).
+                    curves = aligned(
+                        arm_mean_curves(cut(out), y, d, a, w, calibrated[at], tilt)[1], curves, w
+                    )
+                means[group] = (psi, curves)
             return means[group]
 
         observed_mean: list[tuple[float, FloatArray]] = []
@@ -789,6 +813,13 @@ def targeted_tilt_estimates(
                 columns = inputs.columns(key, build)
                 fitted = solve(key, columns, regression(parameter.group))
                 psi_c, curve_c = contrast_curves(cut(fitted), y, d, a, w, g[at], tilt, pair)
+                calibrated = variance_propensity(parameter.group)
+                if calibrated is not None:
+                    curve_c = aligned(
+                        contrast_curves(cut(fitted), y, d, a, w, calibrated[at], tilt, pair)[1],
+                        curve_c,
+                        w,
+                    )
                 out[target.name] = finish(target, float(psi_c[0]), curve_c[:, 0], "difference")
             elif kind == "natural_course":
                 psi_o, curve_o = natural_course()

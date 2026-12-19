@@ -1088,10 +1088,20 @@ def _apart(curve: np.ndarray, result: Any, floor: float = 0.02) -> None:
     assert _relative(influence_variance(curve, result.data.cluster), rep) > floor
 
 
+@pytest.fixture(scope="module")
+def brr_point_raw() -> Any:
+    """``brr_point`` at the fitted mechanism: its 320 rows leave the calibrated arm count (X151-F18)
+    under the floor, where the marginal bound refuses an interval."""
+    frame, design = _brr_frame(L=16, per=10)
+    return _fit(_tmle(calibrate_propensity=False), _data(frame, replicates=design))
+
+
 def test_t11b_the_marginal_bound_se_is_the_replicate_variance_of_its_curve(
-    brr_point: Any, monkeypatch: pytest.MonkeyPatch
+    brr_point_raw: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from cleverly.sensitivity import marginal
+
+    brr_point = brr_point_raw
 
     spy = _Spy()
     monkeypatch.setattr(marginal, "variance_operator", spy)

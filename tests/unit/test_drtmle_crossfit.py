@@ -385,7 +385,10 @@ class TestTheCanonicalSourceCVContract:
         ordinary = float(np.var(estimate.influence_curve, ddof=1) / source_cv_fit.n)
         fold_evaluated = cross_validated_variance(estimate.influence_curve, indices, None)
 
-        assert abs(ordinary - fold_evaluated) > 1e-5, "the variance mutation vanished"
+        # The equality below holds to 1e-12, so a gap of 1e-4 of the variance is a witness many
+        # orders above it. The calibrated curve (X151-F18) leaves a gap of about 2.6e-4 here.
+        gap = abs(ordinary - fold_evaluated) / ordinary
+        assert gap > 1e-4, "the variance mutation vanished"
         # The reported variance carries the arm leverage correction (X151-F5).
         assert estimate.leverage is not None
         assert estimate.variance == pytest.approx(

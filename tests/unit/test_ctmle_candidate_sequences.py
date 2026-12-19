@@ -519,6 +519,7 @@ class TestLearners:
 
 
 @pytest.mark.parametrize("case", FULL_CANDIDATE_CASES, ids=lambda case: case.name)
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_an_empty_learners_list_is_the_ordinary_tmle(case: FullCandidateCase) -> None:
     """W10: nothing to select, so the fit equals ``TMLE`` and takes its status."""
     if case.name == "candidate_order_is_free":

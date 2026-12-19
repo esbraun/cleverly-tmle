@@ -8912,6 +8912,7 @@ class TMLE:
                     )
                     if reduced_variance is not None:
                         raw = (submodel, targeting_submodel)
+                        fluctuation = replace(fluctuation, variance_mechanism=reduced_variance)
                         submodel = self._variance_submodels(
                             data,
                             nuisance,
@@ -9009,6 +9010,7 @@ class TMLE:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
                     raw = (submodel, targeting_submodel)
+                    fluctuation = replace(fluctuation, variance_mechanism=variance)
                     submodel, targeting_submodel = self._variance_submodels(
                         data,
                         nuisance,

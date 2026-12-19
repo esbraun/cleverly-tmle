@@ -369,9 +369,11 @@ smallest count over its draws. The other estimates of a report follow from the c
 - A truncation sweep, and the risk-ratio sweep derived from it, applies the correction at the
   counts of each bound it reads, so the sweep at the fit's own bound reproduces the estimate.
 - The marginal sensitivity bounds and the targeted missingness tilt take the bounded
-  estimate's factor and its capped degrees of freedom at the fit's counts, so each reproduces the
-  reported interval at its null value ($\Gamma = 1$, $\gamma = 0$). The tilt moves the response
-  probabilities those counts read, and the counts are not recomputed off zero.
+  estimate's factor and its capped degrees of freedom at the fit's counts. The tilt also reads
+  the fit's [calibrated variance propensity](#calibrated-variance-propensity), so at $\gamma = 0$
+  it reproduces the reported interval. The tilt moves the response probabilities those counts
+  read, and the counts are not recomputed off zero. The marginal bounds at $\Gamma = 1$ give the
+  interval of the AIPW estimate, which reads the fitted propensity.
 - The omitted-variable bounds read the uncorrected standard error and the reported estimate's
   interval rule, the Student $t$ at its capped degrees of freedom.
 - The summary prints a capped degrees of freedom to one decimal.
@@ -414,7 +416,8 @@ $\hat g_a$.
 The ATT and ATC calibrate the pair share $\rho = \hat g_a / (\hat g_a + \hat g_r)$ on the rows of
 the two arms against $1(A = a)$, with the minimum counted on the conditioning arm's rows, and read
 the odds weight $1/\rho^v - 1$. No score was solved along the calibrated covariate, so its curve
-is shifted to the sample mean of the curve at the fitted mechanism, which targeting solved. On a
+is shifted, by a constant times each row's weight, to the sample mean of the curve at the fitted
+mechanism, which targeting solved. On a
 fold-targeted fit the shift is made within each targeting fold, so the curve keeps the fold means
 the canonical cross-validated curve carries.
 A `DRTMLE` fit calibrates the mechanism its alternation targeted, and its two correction terms
@@ -425,8 +428,10 @@ the variance at the fitted one, and `propensity_calibration_max_weight`, the lar
 inverse weight on a row of its own arm times the `"auto"` bound, which is above one when the
 weight passes the ceiling the auto bound allowed the fitted mechanism. A declared mechanism (`treatment_probabilities=`), a regime,
 policy, shift, incremental, working-model, effect-modification, learned-rule or intermediate
-estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `AdaptiveIPTW` and
-`RieszTMLE` read the fitted mechanism. The minimum row count is provisional until its development
+estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `AdaptiveIPTW`,
+`RieszTMLE` and the marginal sensitivity bounds, an AIPW estimator, read the fitted mechanism.
+The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
+the reported interval at the fit's own setting. The minimum row count is provisional until its development
 selection (D-F18-2) and the registered `sparse-arm-support` revision measure it.
 
 ## Covariance rules

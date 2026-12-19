@@ -84,8 +84,12 @@ __all__ = [
 READS_SINK: ContextVar[dict[str, frozenset[float]] | None] = ContextVar("READS_SINK", default=None)
 
 
-def aligned(curve: FloatArray, raw: FloatArray) -> FloatArray:
-    """``curve`` shifted so that its sample mean is ``raw``'s, column by column.
+def aligned(curve: FloatArray, raw: FloatArray, weights: FloatArray) -> FloatArray:
+    """``curve`` less ``weights`` times a constant, so that its sample mean is ``raw``'s.
+
+    Column by column. The constant multiplies the weights because every curve here is the
+    weight times an unweighted term, so a row of weight zero (a row off phase two, say) keeps
+    its zero, and the shift is the one a fit on the positive-weight rows alone would make.
 
     The calibrated variance covariate (X151-F18) was not solved along, so its curve carries
     a sample mean by construction, ``P_n[w h (Y - Qbar*)]``, which is no part of the
@@ -96,7 +100,13 @@ def aligned(curve: FloatArray, raw: FloatArray) -> FloatArray:
     """
     values = np.asarray(curve, dtype=float)
     target = np.asarray(raw, dtype=float)
-    return np.asarray(values - values.mean(axis=0) + target.mean(axis=0), dtype=float)
+    w = np.asarray(weights, dtype=float)
+    mass = float(w.mean()) if w.size else 0.0
+    if mass <= 0.0:
+        return values
+    shift = (values.mean(axis=0) - target.mean(axis=0)) / mass
+    column = w if values.ndim == 1 else w[:, None]
+    return np.asarray(values - column * shift, dtype=float)
 
 
 def parameter_name(stem: str, *, arm: Any = None, versus: Any = None) -> str:
@@ -698,12 +708,13 @@ class TargetContext:
 
     def aligned(self, curve: FloatArray, raw: FloatArray) -> FloatArray:
         """``curve`` shifted to ``raw``'s mean (:func:`aligned`) in each of :attr:`align_groups`."""
+        weights = np.asarray(self.weights, dtype=float)
         if self.align_groups is None:
-            return aligned(curve, raw)
+            return aligned(curve, raw, weights)
         values = np.array(curve, dtype=float)
         target = np.asarray(raw, dtype=float)
         for rows in self.align_groups:
-            values[rows] = aligned(values[rows], target[rows])
+            values[rows] = aligned(values[rows], target[rows], weights[rows])
         return values
 
     @property

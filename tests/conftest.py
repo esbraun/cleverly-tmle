@@ -1231,6 +1231,21 @@ def without_arm_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture
+def without_propensity_calibration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fit without the calibrated variance propensity (X151-F18).
+
+    For a test that pins the curve at the fitted mechanism: a hand rebuild of the curve, a
+    parity with an engine that reads its own mechanism (``CTMLE``, ``RieszTMLE``, a regime or
+    the composite route), or numbers recorded before X151-F18. Unlike
+    ``calibrate_propensity=False`` it adds no support qualifier, so a supported fit stays
+    supported. ``tests/unit/test_propensity_calibration.py`` tests the calibration.
+    """
+    from cleverly.estimators.tmle import TMLE
+
+    monkeypatch.setattr(TMLE, "_calibrates_variance", False)
+
+
 @pytest.fixture(scope="module")
 def module_without_arm_leverage() -> Iterator[None]:
     """:func:`without_arm_leverage` for a whole module, its module-scoped fits included."""

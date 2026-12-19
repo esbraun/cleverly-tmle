@@ -2381,6 +2381,7 @@ default="greedy"
         natural_course: Any = None,
         cell_rows: IntArray | None = None,
         raw_submodel: Submodel | None = None,
+        align_folds: Sequence[IntArray] | None = None,
     ) -> dict[str, Any]:
         """Every estimand, with the stack-failure status on an estimate that reads a failed arm.
 
@@ -2408,6 +2409,7 @@ default="greedy"
                 index=index,
                 drop_undefined=drop_undefined,
                 raw_submodel=raw_submodel,
+                align_folds=align_folds,
                 natural_course=natural_course,
                 cell_rows=cell_rows,
             )

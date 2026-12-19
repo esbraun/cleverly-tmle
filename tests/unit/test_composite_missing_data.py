@@ -699,6 +699,7 @@ def _force_composite(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(module, "missing_data_route", lambda estimator, data: "composite")
 
 
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_e13_the_composite_reduces_to_the_complete_data_fit_at_three_arms(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -779,6 +780,7 @@ def test_e14_the_initial_composite_covariate_is_the_missing_outcome_covariate() 
         np.testing.assert_array_equal(built.arms[arm], shipped.arms[arm])
 
 
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_e14_the_forced_composite_tmle_is_the_missing_outcome_tmle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1209,6 +1211,7 @@ def _pinned(engine: type, **settings: Any) -> Any:
         ("randomized", lambda: _pinned(DRTMLE, randomized=True), "randomized_missing_outcome"),
     ],
 )
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_the_shipped_missing_outcome_routes_did_not_move(
     label: str, build: Any, route: str
 ) -> None:

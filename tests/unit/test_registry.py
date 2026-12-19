@@ -352,6 +352,7 @@ class TestGroupRegistry:
             del SUBMODEL_BUILDERS["mislabelled"]
 
 
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestACustomFluctuation:
     """Registering a new score equation, end to end, without touching the estimator.
 

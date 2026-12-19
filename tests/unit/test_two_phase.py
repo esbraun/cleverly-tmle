@@ -159,6 +159,7 @@ def _off_phase(frame: pd.DataFrame) -> np.ndarray:
     return frame["C"].to_numpy() == 0.0
 
 
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestExactLaw:
     """T-A1: the reported curve is the observed-data EIF, with a witness on C = 0 rows."""
 

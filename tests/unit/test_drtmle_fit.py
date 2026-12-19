@@ -1154,14 +1154,31 @@ def _plain_curve(fit, data, fluctuation):
         bounds=fluctuation.reduction.bounds,
         nuisance_bound=DEFAULT_NUISANCE_BOUND,
     )
+    scaled = fit.nuisance.scaler.scale(data.outcome)
     means = counterfactual_means(
-        fit.nuisance.scaler.scale(data.outcome),
+        scaled, fluctuation.targeted, submodel, data.weights, data.observed
+    )
+    curve = np.asarray(means[1.0].influence_curve)
+    variance = fluctuation.variance_mechanism
+    if variance is None:
+        return curve
+    # The reported curve reads the calibrated targeted mechanism the fit stored (X151-F18),
+    # shifted to the mean of the curve at the targeted mechanism itself.
+    calibrated = replace(
+        fit.nuisance, propensity=Propensity(variance.mean, fit.nuisance.arms, simplex=False)
+    )
+    at_calibrated = counterfactual_means(
+        scaled,
         fluctuation.targeted,
-        submodel,
+        build_submodel(
+            data, calibrated, "mean", bounds=(0.0, 1.0), nuisance_bound=DEFAULT_NUISANCE_BOUND
+        ),
         data.weights,
         data.observed,
     )
-    return np.asarray(means[1.0].influence_curve)
+    shifted = np.asarray(at_calibrated[1.0].influence_curve)
+    weights = np.asarray(data.weights, dtype=float)
+    return shifted - weights * (shifted.mean() - curve.mean()) / weights.mean()
 
 
 class TestEachDrawSolvesItsOwnEquations:
