@@ -899,6 +899,7 @@ _RATE: dict[str, float] = {}
 #: period of a CPU quota (CFS, 100 ms) and runs unthrottled, while a history test of seconds is
 #: throttled to the quota: a rate timed on such a burst overstated the throughput the call got on
 #: a quota-limited CI runner, and the bound fell 10 to 30% short of the call.
+#: The four rates cost about a second, once per process, on the first history check.
 RATE_WINDOW_SECONDS: Final = 0.25
 
 
