@@ -516,6 +516,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
+        "raw_propensity_variance": (
+            "a standard error read at the fitted treatment probabilities, not the calibrated ones"
+        ),
         "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
         "adaptive_nuisance": "a flexible learner below 40 clusters",
         "known_regimes": "the fixed rules reported beside the learned rule",

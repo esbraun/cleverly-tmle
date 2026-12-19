@@ -593,6 +593,32 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
 _CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
 
 
+def _targeting_folds(fluctuation: Fluctuation) -> tuple[IntArray, ...] | None:
+    """The rows of each targeting fold of a fold-targeted fluctuation, else ``None``."""
+    return tuple(record.index for record in fluctuation.folds) or None
+
+
+def _align_groups(
+    folds: Sequence[IntArray] | None, index: IntArray | None, n: int
+) -> tuple[IntArray, ...] | None:
+    """``folds`` as positions among the ``n`` rows ``index`` selects (all rows when ``None``)."""
+    if folds is None:
+        return None
+    if index is None:
+        return tuple(np.asarray(fold, dtype=np.int64) for fold in folds)
+    position = np.full(int(np.max(index)) + 1, -1, dtype=np.int64)
+    position[index] = np.arange(n, dtype=np.int64)
+    groups = []
+    for fold in folds:
+        fold = np.asarray(fold, dtype=np.int64)
+        fold = fold[fold < position.size]
+        rows = position[fold]
+        rows = np.sort(rows[rows >= 0])
+        if rows.size:
+            groups.append(rows)
+    return tuple(groups)
+
+
 def _stratum_block(
     marginal: Submodel,
     targeting: Submodel,
@@ -9044,6 +9070,7 @@ class TMLE:
                     reference,
                     natural_course=natural_course if group == "mean" else None,
                     raw_submodel=None if raw is None else raw[0],
+                    align_folds=_targeting_folds(fluctuation),
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -9068,6 +9095,7 @@ class TMLE:
                     reference,
                     natural_course=natural_course_strata if group == "mean" else None,
                     raw=raw,
+                    align_folds=_targeting_folds(fluctuation),
                 )
                 stratum_of.update(codes)
                 _claim_names(stratified, pooled_report, group)
@@ -9687,6 +9715,7 @@ class TMLE:
                 reference,
                 natural_course=natural_course if group == "mean" else None,
                 raw_submodel=aligned_to,
+                align_folds=_targeting_folds(fluctuation),
             )
             for submodel, aligned_to in ((raw, None), (calibrated, raw))
         )
@@ -10392,6 +10421,7 @@ class TMLE:
         natural_course: ArmMean | None = None,
         cell_rows: IntArray | None = None,
         raw_submodel: Submodel | None = None,
+        align_folds: Sequence[IntArray] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
@@ -10416,7 +10446,9 @@ class TMLE:
 
         ``raw_submodel`` is the fitted mechanism's submodel when ``submodel`` is the
         calibrated variance propensity's (X151-F18); each curve is then shifted to the mean
-        of the same curve on it (:attr:`~cleverly.targets.base.TargetContext.raw_submodel`).
+        of the same curve on it (:attr:`~cleverly.targets.base.TargetContext.raw_submodel`),
+        within each of ``align_folds`` (the targeting folds of a fold-targeted fit, as
+        whole-sample rows) when given.
         """
         scaler = nuisance.scaler
         scaled = scaler.scale(data.outcome)
@@ -10527,6 +10559,7 @@ class TMLE:
             natural_course=natural_course,
             known_score=known_score,
             raw_submodel=raw_submodel,
+            align_groups=_align_groups(align_folds, index, n),
             learned_natural_course=(
                 None
                 if (natural := natural_course_of(self)) is None or regimes is None
@@ -10712,6 +10745,7 @@ class TMLE:
         reference: float,
         natural_course: Mapping[int, ArmMean] | None = None,
         raw: tuple[Submodel, Submodel | None] | None = None,
+        align_folds: Sequence[IntArray] | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
@@ -10757,6 +10791,7 @@ class TMLE:
                 natural_course=None if not natural_course else natural_course[code],
                 cell_rows=index,
                 raw_submodel=_raw_block(raw, group, block, probability),
+                align_folds=align_folds,
             )
             label = data.stratum_label(code)
 

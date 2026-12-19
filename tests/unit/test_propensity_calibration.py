@@ -344,12 +344,14 @@ def _frame(n: int = 1500, seed: int = 9) -> pd.DataFrame:
 
 def _result(frame: pd.DataFrame, *, known: bool = False, **options):
     est = TMLE(
-        outcome_learner=LinearRegression(),
-        treatment_learner=LogisticRegression(C=0.05),
-        cross_fit=False,
-        estimands=("ate", "att", "ey1"),
-        q_bounds=(-10.0, 10.0),
-        **options,
+        **{
+            "outcome_learner": LinearRegression(),
+            "treatment_learner": LogisticRegression(C=0.05),
+            "cross_fit": False,
+            "estimands": ("ate", "att", "ey1"),
+            "q_bounds": (-10.0, 10.0),
+            **options,
+        }
     )
     extra = {"treatment_probabilities": {1: "g1", 0: "g0"}} if known else {}
     with warnings.catch_warnings():
@@ -388,3 +390,39 @@ def test_the_arm_counts_read_the_calibrated_weights() -> None:
     off = _result(frame, calibrate_propensity=False).to_frame().set_index("estimand")
     # The sparse region's few treated rows carry most of the calibrated weight.
     assert on.loc["ey1", "arm_count"] < off.loc["ey1", "arm_count"]
+
+
+def test_u9_a_bootstrap_interval_does_not_move() -> None:
+    frame = _frame(n=600)
+    on = _result(frame, n_bootstrap=20, random_state=3)
+    off = _result(frame, n_bootstrap=20, random_state=3, calibrate_propensity=False)
+    for name in ("ate", "ey1"):
+        boot_on, boot_off = on.estimates[name].bootstrap, off.estimates[name].bootstrap
+        assert boot_on is not None and boot_off is not None
+        assert boot_on.ci == pytest.approx(boot_off.ci, abs=1e-12)
+        assert boot_on.std_error == pytest.approx(boot_off.std_error, abs=1e-12)
+
+
+def test_the_calibrated_curve_keeps_the_fitted_curves_mean() -> None:
+    """Fold targeting leaves each fold's curve mean on the curve; calibration keeps it."""
+    frame = _frame()
+    options = {"cross_fit": True, "n_folds": 3, "targeting_scheme": "fold", "random_state": 1}
+    on, off = _result(frame, **options), _result(frame, calibrate_propensity=False, **options)
+    folds = [record.index for record in off.fluctuations["mean"].folds]
+    assert len(folds) == 3
+    for name in ("ate", "ey1"):
+        curve_on = np.asarray(on.estimates[name].influence_curve)
+        curve_off = np.asarray(off.estimates[name].influence_curve)
+        means_off = [curve_off[index].mean() for index in folds]
+        for index, mean in zip(folds, means_off, strict=True):
+            assert curve_on[index].mean() == pytest.approx(mean, abs=1e-12)
+        # Witness: the fixture's fold means are not zero, so centring would fail here.
+        assert max(abs(mean) for mean in means_off) > 1e-6
+        assert not np.allclose(curve_on, curve_off)
+
+
+def test_the_raw_variance_is_outside_the_rows() -> None:
+    frame = _frame()
+    assert "raw_propensity_variance" not in _result(frame).config.support_key.qualifiers
+    off = _result(frame, calibrate_propensity=False)
+    assert "raw_propensity_variance" in off.config.support_key.qualifiers

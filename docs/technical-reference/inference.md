@@ -413,8 +413,10 @@ $\hat g_a$.
 
 The ATT and ATC calibrate the pair share $\rho = \hat g_a / (\hat g_a + \hat g_r)$ on the rows of
 the two arms against $1(A = a)$, with the minimum counted on the conditioning arm's rows, and read
-the odds weight $1/\rho^v - 1$. The variance's curve is shifted to the sample mean of the curve at
-the fitted mechanism, which targeting solved, so the cross-validated variance keeps its fold means.
+the odds weight $1/\rho^v - 1$. No score was solved along the calibrated covariate, so its curve
+is shifted to the sample mean of the curve at the fitted mechanism, which targeting solved. On a
+fold-targeted fit the shift is made within each targeting fold, so the curve keeps the fold means
+the canonical cross-validated curve carries.
 A `DRTMLE` fit calibrates the mechanism its alternation targeted, and its two correction terms
 keep their own fits.
 

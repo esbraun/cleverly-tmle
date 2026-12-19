@@ -432,7 +432,8 @@ class SupportKey:
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
         learned-rule fit with clusters of unequal
-        sizes, ``unequal_clusters``. A
+        sizes, ``unequal_clusters``. A ``TMLE`` or ``DRTMLE`` fit with
+        ``calibrate_propensity=False`` adds ``raw_propensity_variance`` (X151-F18). A
         learned-rule fit with a rule learner adds
         ``rule_learner_blip``, ``rule_learner_weighted_classification`` or
         ``rule_learner_ep``, and one with a comparator beside the rule (a known regime of
@@ -2200,6 +2201,13 @@ def point_key(
             qualifiers.add("known_stochastic_regimes")
         if natural_course is not None:
             qualifiers.add("natural_course")
+    if getattr(estimator, "_calibrates_variance", False) and not getattr(
+        estimator, "calibrate_propensity", True
+    ):
+        # The rows of TMLE and DRTMLE measure the interval at the calibrated variance
+        # propensity (X151-F18). The curve at the fitted mechanism runs short where few treated
+        # rows sit in a large low-propensity region, so only a row that declares it covers it.
+        qualifiers.add("raw_propensity_variance")
     loss = getattr(getattr(estimator, "learned_rule", None), "loss", "plug_in")
     if loss != "plug_in":
         # A learned-rule row of the plug-in rule never covers a fit whose rule a blip, a

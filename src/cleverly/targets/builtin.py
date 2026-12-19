@@ -26,7 +26,6 @@ from .base import (
     Interpretation,
     Target,
     TargetContext,
-    aligned,
     parameter_name,
 )
 
@@ -1057,7 +1056,7 @@ def _conditional(ctx: TargetContext, stem: str) -> list[ParameterEstimate]:
             effect.psi,
             effect.influence_curve
             if raw is None
-            else aligned(effect.influence_curve, raw[arm].influence_curve),
+            else ctx.aligned(effect.influence_curve, raw[arm].influence_curve),
             "difference",
         )
         for arm, effect in sorted(effects.items())

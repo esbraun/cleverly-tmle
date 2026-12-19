@@ -556,6 +556,11 @@ class TargetContext:
     #: the ATT and ATC then shift each curve they read the covariate in to the sample mean
     #: of the same curve built on this one (:func:`aligned`).
     raw_submodel: Submodel | None = None
+    #: The rows of each targeting fold of a fold-targeted fit, as positions in this context,
+    #: when :attr:`raw_submodel` is set; ``None`` aligns over all rows. Fold targeting leaves
+    #: each fold's score unsolved by itself, so the fitted curve's fold means are part of the
+    #: canonical curve, and the calibrated curve is shifted to them fold by fold.
+    align_groups: tuple[IntArray, ...] | None = None
 
     @cached_property
     def observed_mean(self) -> ArmMean:
@@ -686,10 +691,20 @@ class TargetContext:
         )
         return {
             code: mean._replace(
-                influence_curve=aligned(mean.influence_curve, raw[code].influence_curve)
+                influence_curve=self.aligned(mean.influence_curve, raw[code].influence_curve)
             )
             for code, mean in means.items()
         }
+
+    def aligned(self, curve: FloatArray, raw: FloatArray) -> FloatArray:
+        """``curve`` shifted to ``raw``'s mean (:func:`aligned`) in each of :attr:`align_groups`."""
+        if self.align_groups is None:
+            return aligned(curve, raw)
+        values = np.array(curve, dtype=float)
+        target = np.asarray(raw, dtype=float)
+        for rows in self.align_groups:
+            values[rows] = aligned(values[rows], target[rows])
+        return values
 
     @property
     def is_binary(self) -> bool:
