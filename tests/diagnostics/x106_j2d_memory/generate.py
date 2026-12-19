@@ -240,14 +240,40 @@ def part_h_constants() -> dict[str, dict[str, float]]:
     return dict(raw)
 
 
+#: The ``cells.jsonl`` kinds of the width grid and the T pair, which ``readings.out`` reads.
+PART_H_WIDTH = ("h_width", "h_tpair")
+
 _READING = re.compile(
     r"^(?P<id>[\w-]+)\s+(?P<family>\w+)\s+(?P<n>\d+)\s+(?P<width>\d+)\s+(?P<bins>\d+)"
     r"\s+(?P<shipped>[\d.]+)\s+(?P<refit>[\d.]+)(?P<final>\s+FINAL)?$"
 )
 
 
+def _part_h_counts(row: dict[str, Any]) -> Any:
+    """The guard's :class:`FitCounts` of a ``part_h`` record, at one worker as it ran."""
+    from dataclasses import fields
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    names = {f.name for f in fields(guard.FitCounts)}
+    raw = {key: value for key, value in row["counts"].items() if key in names}
+    raw["horizons"] = tuple(raw["horizons"])
+    raw["pooled"] = tuple(tuple(phase) for phase in raw.get("pooled") or ())
+    return guard.FitCounts(**raw)
+
+
 def part_h_readings() -> dict[str, Any]:
-    """The fitted and checked ranges of ``part_h/fit.out``, and the width cells' readings."""
+    """The part H readings the reference quotes.
+
+    ``fitted``, ``checked`` and ``cells`` come from ``part_h/fit.out``.  The width cells' and the
+    sealed finals' readings against the shipped constants are computed live from
+    ``part_h/cells.jsonl`` and ``part_h/final.jsonl``; their readings against the part D constants,
+    which the guard no longer carries, come from ``part_h/readings.out``.  ``trule`` is the range of
+    per-bin ratios of ``part_h/trule.out`` (the T rule, fixed before the run: the ``TpB`` term only
+    above 1.5).
+    """
+    from cleverly.longitudinal import _memory_guard as guard
+
     families, cells = _fit_summary(PART_H_DIR / "fit.out")
     fitted = [float(row[key]) for row in families for key in ("low", "high")]
     checked = [float(cast(float, c["ratio"])) for c in cells]
@@ -256,19 +282,32 @@ def part_h_readings() -> dict[str, Any]:
         for line in (PART_H_DIR / "readings.out").read_text().splitlines()
         if (m := _READING.match(line))
     ]
-    fit = [w for w in width if not w["final"]]
-    final = [w for w in width if w["final"]]
+    shipped = {w["id"]: float(w["shipped"]) for w in width}
+
+    def reading(row: dict[str, Any]) -> float:
+        return guard.predicted_bytes(_part_h_counts(row)) / float(row["peak"])
+
+    width_rows = [
+        row for row in _jsonl(PART_H_DIR / "cells.jsonl") if row["family"] in PART_H_WIDTH
+    ]
+    final_rows = _jsonl(PART_H_DIR / "final.jsonl")
+    assert {str(row["id"]) for row in width_rows + final_rows} == set(shipped)
+    refit = [reading(row) for row in width_rows]
+    fit_shipped = [shipped[str(row["id"])] for row in width_rows]
+    trule = [
+        float(m[1])
+        for m in re.finditer(r"per-bin ratio ([\d.]+)", (PART_H_DIR / "trule.out").read_text())
+    ]
     return {
         "fitted": (min(fitted), max(fitted)),
         "checked": (min(checked), max(checked)),
+        "checked_cells": cells,
         "cells": (sum(int(row["cells"]) for row in families), len(checked)),
-        "width_cells": len(fit),
-        "width_shipped": (
-            min(float(w["shipped"]) for w in fit),
-            max(float(w["shipped"]) for w in fit),
-        ),
-        "width_refit": (min(float(w["refit"]) for w in fit), max(float(w["refit"]) for w in fit)),
-        "final": tuple((float(w["shipped"]), float(w["refit"])) for w in final),
+        "width_cells": len(width_rows),
+        "width_shipped": (min(fit_shipped), max(fit_shipped)),
+        "width_refit": (min(refit), max(refit)),
+        "final": tuple((shipped[str(row["id"])], reading(row)) for row in final_rows),
+        "trule": (len(trule), min(trule), max(trule)),
     }
 
 
@@ -282,6 +321,7 @@ def part_h_phrases() -> tuple[str, ...]:
         f"the prediction reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times the traced peak on the fitted cells and {_two(r['checked'][0])} to {_two(r['checked'][1])} on the checked ones",
         f"the {r['width_cells']} width cells read {_two(r['width_shipped'][0])} to {_two(r['width_shipped'][1])} against the part D constants and {_two(r['width_refit'][0])} to {_two(r['width_refit'][1])} against the refit",
         f"read {_two(a_shipped)} and {_two(b_shipped)} against the part D constants and {_two(a_refit)} and {_two(b_refit)} against the refit",
+        f"at four nodes was {_two(r['trule'][1])} to {_two(r['trule'][2])} times the rise at two nodes",
     )
 
 
@@ -1311,6 +1351,7 @@ def accuracy_readings() -> dict[str, object]:
     # The four continuous families read against their part H refit (``part_h/fit.out``).
     part_h = part_h_readings()
     fitted += list(part_h["fitted"])
+    cells += part_h["checked_cells"]
     in_range = [c for c in cells if c["kind"] != GAP and not _excluded_extension(c)]
     low = min(in_range, key=lambda c: c["ratio"])
     high = max(in_range, key=lambda c: c["ratio"])

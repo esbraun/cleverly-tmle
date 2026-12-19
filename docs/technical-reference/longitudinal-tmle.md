@@ -4589,7 +4589,8 @@ and no other one-worker cell had a child.
 Against the refitted constants the 6 traced and 6 resident cells of the sealed final set read 2.12
 to 3.15 and 1.27 to 1.93. X106's ten cells cover 1,500 to 8,000 units, two or three nodes, two,
 three, five and ten folds, up to 33 design columns and up to two repeats. Part H's two cells are at
-60 and 100 design columns.
+60 and 100 design columns. X106's ten stay sealed: the refit did not use them, and they still read
+above both floors.
 
 A default-library fit can exceed its traced peak by up to 3.75 times
 at one worker (`LEARNER_FACTOR`; a repeated fit counts the bare draw per repeat beside the
@@ -4611,7 +4612,8 @@ constants come from the same linear program on 123 base and check cells (`glm/al
 the width cells of `glm/allowance-h.jsonl`: 2,000 to 20,000 units, two to four nodes, two or four
 regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). They
 include X166-F8's four sealed final cells, which were read once against the constants they were
-sealed for.
+sealed for. Left out of the refit, one of them (`SDR`, 15,000 units, two design columns) read 1.32
+traced, under the margin, so all four entered the fit and part H's two cells became the sealed set.
 
 On them the prediction reads 1.35 to 1.74 times the traced peak at one worker and
 1.10 to 2.11 times the resident rise. The resident cells with two or four workers read 1.89 to
@@ -4660,7 +4662,9 @@ refit.
 Two 100-column cells were sealed out of the fit: `LTMLE` on the index route at four regimens, and
 `SDR` on the binned route at 5,000 units and 93 bins. They read 1.12 and 1.13 against the part D
 constants and 1.85 and 1.70 against the refit. The fitted bounds now reach 100 design columns
-(`extbox.out`). The band, parallel and fixture readings of these four families were taken before
+(`extbox.out`). Fits that wide were measured only at 5,000 and 20,000 units and up to 93 declared
+bins; the default-library width cells ran at 500 and 2,000 units, and the `GLM` ones at 5,000 and
+20,000. The band, parallel and fixture readings of these four families were taken before
 the refit.
 
 A treatment learner that is scikit-learn's `LogisticRegression` with `solver="liblinear"` fits the

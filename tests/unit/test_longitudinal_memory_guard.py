@@ -122,6 +122,7 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
     # The in-range filter is by record kind; a new kind or row must be placed by hand.
     in_range = generate.accuracy_readings()["in_range_cells"]
     assert {c["kind"] for c in in_range} == {
+        "bins_check",
         "dens_check",
         "ext",
         "extra",
@@ -129,9 +130,9 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
         "twin",
         "variants",
     }
-    # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead,
-    # and the eight checked cells of the four continuous families, which ``part_h/`` reads.
-    assert len(in_range) == 86
+    # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead;
+    # the four continuous families' eight checked cells are ``part_h/fit.out``'s rerun of them.
+    assert len(in_range) == 94
     assert "plans repository" not in text
 
 
@@ -1017,6 +1018,30 @@ def test_the_allowance_records_hold_every_declared_set() -> None:
     assert all(cell["counts"].adaptive_density for cell in _CELLS)
 
 
+def test_one_forked_child_is_read_at_its_parents_rise() -> None:
+    # X142 part H: one one-worker resident cell sampled a child forked before its exec, whose
+    # resident set is the parent's.  It is counted at the parent's own rise; the measured rise is
+    # kept as ``rise_measured``, and no other one-worker resident cell had a child.
+    rows = [
+        json.loads(line)
+        for line in (generate.HERE / "part_d" / "allowance-h.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+    forked = [row for row in rows if "rise_measured" in row]
+    assert [row["id"] for row in forked] == ["a-lib-mtp-w100-B40-n500-rss"]
+    (row,) = forked
+    assert (row["mode"], row["jobs"]) == ("rss", 1)
+    assert row["rss_children"] == row["rss_parent"]
+    assert row["rise"] == row["rss_parent"] - row["rss_before"]
+    assert row["rise_measured"] == row["rss_children"] + row["rss_parent"] - row["rss_before"]
+    others = [r for r in rows if r["mode"] == "rss" and r["jobs"] == 1 and r is not row]
+    assert others and all(r["rss_children"] == 0 for r in others)
+    text = " ".join(REFERENCE.read_text().split())
+    assert f"It read {row['rise_measured'] / 2**20:.0f} MiB" in text
+    assert f"the parent's own rise, {row['rise'] / 2**20:.0f} MiB" in text
+    assert f"refitted them with {len(rows)} cells at 60 and 100 design columns" in text
+
+
 def test_the_shipped_constants_are_the_rounded_up_linear_program() -> None:
     # A refit of the records that moved a constant fails here; the final set does not enter.
     fitted = generate.allowance_fit()
@@ -1290,11 +1315,6 @@ def test_the_glm_range_is_the_box_of_its_fitted_cells() -> None:
     fitted = [c["counts"] for c in _GLM_CELLS if c["set"] != "final"]
     for name, (low, high) in _memory_guard.GLM_RANGE.items():
         values = [_memory_guard.RANGE_FIELDS[name](counts) for counts in fitted]
-        if name == "width":
-            # The 50-column check cell lies outside the family's own fitted width.
-            values = [
-                v for v in values if v <= _memory_guard.FITTED["ltmle_continuous"]["width"][1]
-            ]
         assert (low, high) == (min(values), max(values)), name
     assert max(c.jobs for c in fitted) == _memory_guard.GLM_MAX_JOBS
 
@@ -1421,7 +1441,16 @@ def test_the_reference_quotes_the_glm_readings() -> None:
         for c in _GLM_CELLS
         if c["counts"].jobs == 1
     ]
+    workers = [
+        r
+        for r, _, c in readings
+        if c["set"] != "final" and c["kind"] == "rss" and c["counts"].jobs > 1
+    ]
+    base_check = sum(c["set"] != "final" for c in _GLM_CELLS)
     for phrase in (
+        f"same linear program on {base_check} base and check cells",
+        f"with a fixed part of {_memory_guard.GLM_FIXED['LTMLE'] / 1e6:.2f} MB for `LTMLE` and none",
+        f"The resident cells with two or four workers read {span(workers)}.",
         f"reads {span(traced)} times the traced peak at one worker",
         f"{span(resident)} times the resident rise",
         f"final cells read {one(final)} traced and {one(final_rss)} resident",
