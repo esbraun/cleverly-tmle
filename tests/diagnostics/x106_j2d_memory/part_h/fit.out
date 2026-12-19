@@ -1,0 +1,67 @@
+family / fitted / n: cells, min, median, max of MARGIN x draw / peak (fitted cells)
+ltmle_continuous        2000   76   1.35   1.44   1.76
+ltmle_continuous        5000   80   1.35   1.43   1.85
+ltmle_continuous       20000   54   1.35   1.67   2.01
+ltmle_continuous      100000    1   1.84   1.84   1.84
+ltmle_continuous_index    2000   54   1.35   1.53   3.48
+ltmle_continuous_index    5000   57   1.35   1.88   2.91
+ltmle_continuous_index   20000   32   1.35   2.32   3.50
+ltmle_continuous_index  100000    1   2.60   2.60   2.60
+sdr_continuous          2000   76   1.35   1.50   2.05
+sdr_continuous          5000   79   1.35   1.51   1.88
+sdr_continuous         20000   54   1.35   1.56   1.88
+sdr_continuous        100000    1   1.50   1.50   1.50
+sdr_continuous_index    2000   54   1.35   1.72   3.01
+sdr_continuous_index    5000   57   1.35   1.81   2.66
+sdr_continuous_index   20000   31   1.35   2.07   3.50
+sdr_continuous_index  100000    1   1.87   1.87   1.87
+
+checked cells (not fitted): predicted_bytes / peak
+bins_check sdr_continuous        2000   1.35  est=sdr_mtp T=8 R=1 folds=1 H=1 J=1 P=2 B=320 k=0 levels=2 censor=False repeats=1 boot=0
+bins_check sdr_continuous        5000   1.35  est=sdr_mtp T=2 R=4 folds=3 H=1 J=1 P=2 B=20 k=0 levels=2 censor=False repeats=1 boot=0
+bins_check ltmle_continuous      5000   1.38  est=mtp T=2 R=4 folds=3 H=1 J=1 P=2 B=20 k=0 levels=2 censor=False repeats=1 boot=0
+bins_check sdr_continuous        2000   1.41  est=sdr_mtp T=2 R=4 folds=10 H=1 J=1 P=2 B=320 k=0 levels=2 censor=False repeats=1 boot=0
+dens_check ltmle_continuous_index    5000   1.46  est=mtp T=4 R=2 folds=5 H=1 J=1 P=2 B=160 k=0 levels=2 censor=False repeats=1 boot=0
+bins_check ltmle_continuous      2000   1.48  est=mtp T=8 R=1 folds=1 H=1 J=1 P=2 B=320 k=0 levels=2 censor=False repeats=1 boot=0
+bins_check ltmle_continuous      2000   1.50  est=mtp T=2 R=4 folds=10 H=1 J=1 P=2 B=320 k=0 levels=2 censor=False repeats=1 boot=0
+dens_check sdr_continuous_index    5000   1.62  est=sdr_mtp T=4 R=2 folds=5 H=1 J=1 P=2 B=160 k=0 levels=2 censor=False repeats=1 boot=0
+
+over every fitted and checked cell (default-library cells apart): min 1.35, max 3.50
+
+constants: {
+ "ltmle_continuous": {
+  "BB": 0.49060238591232513,
+  "FRT": 0.1784175347222225,
+  "RSJ": 5.771785590277777,
+  "TB": 1.8641956982632524,
+  "TBB": 0.012519823750553515,
+  "Tp": 1.6521631835928832,
+  "one": 276.48708065994816,
+  "pB": 0.45205751865752414
+ },
+ "ltmle_continuous_index": {
+  "BB": 0.04012283460561598,
+  "RHJ": 4.766792982681757,
+  "RTB": 0.03033761386531199,
+  "TB": 2.6699315038117675,
+  "c0": 3012439.0000352636,
+  "one": 2036.5103093586388,
+  "pB": 0.26189431170504374
+ },
+ "sdr_continuous": {
+  "BB": 0.5029587889239125,
+  "FRT": 0.5636001873579287,
+  "FT": 26.57482342044369,
+  "FTB": 3.0275384956843343,
+  "RSJ": 7.871649437926236,
+  "one": 261.0200215436589,
+  "pB": 0.4760104994752877
+ },
+ "sdr_continuous_index": {
+  "BB": 0.03198464632485729,
+  "FTB": 4.6452477509020795,
+  "RHJ": 19.115891666666663,
+  "one": 1760.05243432088,
+  "pB": 0.26524763038442023
+ }
+}

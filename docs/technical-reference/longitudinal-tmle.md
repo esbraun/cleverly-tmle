@@ -4087,7 +4087,7 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 | count | `ltmle` | `ltmle_continuous` | `sdr` | `sdr_continuous` | `ipsi` | `hazard_one_node` | `hazard_backward` | `hazard_paths` | `hazard_separable` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | fixed, MiB | 0.329 |  | 1.02 |  | 0.364 | 0.161 | 0.847 | 0.206 | 0.512 |
-| $R S J$ | 2.05 | 10 | 18 | 11.4 | 17.4 | 0.00311 | 2.61 |  | 7.69 |
+| $R S J$ | 2.05 | 5.77 | 18 | 7.87 | 17.4 | 0.00311 | 2.61 |  | 7.69 |
 | $R T$ | 3.79 |  |  |  |  |  |  | 13.6 |  |
 | $R T J$ |  |  |  |  |  | 5.8 | 9.53 | 25.3 |  |
 | $T$ |  |  |  |  |  | 28.8 |  |  | 44.9 |
@@ -4095,14 +4095,15 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 | $R H J$ | 16 |  | 0.0886 |  | 1.98 | 1.01 |  | 1.01 | 0.787 |
 | $p$ | 4.61 |  | 4.7 |  | 7.33 | 1.98 | 3.37 | 3.89 | 0.00216 |
 | $R p$ | 0.76 |  | 0.502 |  |  | 0.728 | 0.181 | 1.06 |  |
-| $T p$ |  | 1.22 |  |  |  | 0.613 | 1.63 | 0.168 |  |
-| $1$ |  | 287 |  | 219 | 13.4 |  | 20.3 | 18.8 |  |
-| $F R T$ | 0.506 | 0.145 | 2.67 | 3.9 | 3.45 | 0.00134 | 2.27 | 0.00131 |  |
-| $F T$ |  | 0.136 | 0.955 | 14.4 | 1.15 | 0.0043 |  |  | 0.00776 |
-| $T B$ |  | 2.49 |  |  |  |  |  |  |  |
-| $F T B$ |  |  |  | 3.86 |  |  |  |  |  |
-| $B^2$ |  | 0.485 |  | 0.508 |  |  |  |  |  |
-| $T B^2$ |  | 0.0185 |  |  |  |  |  |  |  |
+| $T p$ |  | 1.65 |  |  |  | 0.613 | 1.63 | 0.168 |  |
+| $1$ |  | 276 |  | 261 | 13.4 |  | 20.3 | 18.8 |  |
+| $F R T$ | 0.506 | 0.178 | 2.67 | 0.564 | 3.45 | 0.00134 | 2.27 | 0.00131 |  |
+| $F T$ |  |  | 0.955 | 26.6 | 1.15 | 0.0043 |  |  | 0.00776 |
+| $T B$ |  | 1.86 |  |  |  |  |  |  |  |
+| $F T B$ |  |  |  | 3.03 |  |  |  |  |  |
+| $p B$ |  | 0.452 |  | 0.476 |  |  |  |  |  |
+| $B^2$ |  | 0.491 |  | 0.503 |  |  |  |  |  |
+| $T B^2$ |  | 0.0125 |  |  |  |  |  |  |  |
 | $R S$ (working model) | 2.11 |  |  |  |  |  |  |  |  |
 | $T U$ |  |  |  |  |  |  |  | 8.04 |  |
 | $T U J$ |  |  |  |  |  |  |  | 16.6 |  |
@@ -4484,18 +4485,19 @@ The route families' constants, fitted on the `dens` grid with the same program:
 
 | count | `ltmle_continuous_index` | `sdr_continuous_index` | `ltmle_continuous_classifier` | `sdr_continuous_classifier` |
 | --- | ---: | ---: | ---: | ---: |
-| fixed, MiB | 2.15 |  | 0.124 | 0.182 |
+| fixed, MiB | 2.87 |  | 0.124 | 0.182 |
 | $R S J$ |  |  | 22.9 | 29.5 |
 | $T$ |  |  | 0.897 | 0.314 |
-| $R H J$ | 5.61 | 33.2 | 1.64 |  |
+| $R H J$ | 4.77 | 19.1 | 1.64 |  |
 | $T p$ |  |  | 0.224 | 0.0293 |
-| $1$ | 2,063 | 1,857 | 32.1 | 18.3 |
+| $1$ | 2,037 | 1,760 | 32.1 | 18.3 |
 | $F R T$ |  |  | 0.166 | 3.12 |
 | $F T$ |  |  | 0.244 | 1.41 |
-| $T B$ | 3.25 |  |  |  |
-| $R T B$ | 0.0359 |  |  |  |
+| $T B$ | 2.67 |  |  |  |
+| $R T B$ | 0.0303 |  |  |  |
 | $F T B$ |  | 4.65 |  |  |
-| $B^2$ | 0.0408 | 0.035 |  |  |
+| $p B$ | 0.262 | 0.265 |  |  |
+| $B^2$ | 0.0401 | 0.032 |  |  |
 
 ### Accuracy
 
@@ -4648,12 +4650,12 @@ bootstrap and no censoring, except the time-to-event panels of `hazard_one_node`
 | family | units | nodes | regimens | causes | folds | design columns | density bins | treatment paths | horizons |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ltmle` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
-| `ltmle_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 17 | 12 to 320 | 0 | 1 |
-| `ltmle_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 31 to 394 | 0 | 1 |
+| `ltmle_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 320 | 0 | 1 |
+| `ltmle_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 100 | 31 to 394 | 0 | 1 |
 | `ltmle_continuous_classifier` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 0 | 0 | 1 |
 | `sdr` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
-| `sdr_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 17 | 12 to 320 | 0 | 1 |
-| `sdr_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 31 to 394 | 0 | 1 |
+| `sdr_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 320 | 0 | 1 |
+| `sdr_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 100 | 31 to 394 | 0 | 1 |
 | `sdr_continuous_classifier` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 0 | 0 | 1 |
 | `ipsi` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
 | `hazard_one_node` | 5,000 to 100,000 | 2 to 8 | 1 to 2 | 1 to 2 | 1 to 10 | 3 to 129 | 0 | 0 | 1 to 8 |

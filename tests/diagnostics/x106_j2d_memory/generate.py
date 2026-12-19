@@ -110,6 +110,7 @@ TERM_COUNTS = {
     "TB": "$T B$",
     "RTB": "$R T B$",
     "FTB": "$F T B$",
+    "pB": "$p B$",
     "BB": "$B^2$",
     "TBB": "$T B^2$",
     "RS_msm": "$R S$ (working model)",
@@ -160,9 +161,11 @@ FAMILIES = (
 
 def constants() -> dict[str, dict[str, float]]:
     """The per-family draw constants: ``constants.json``, with the retraced families of
-    ``separable/constants.json`` in place of theirs (:data:`SEPARABLE_DIR`)."""
+    ``separable/constants.json`` (:data:`SEPARABLE_DIR`) and ``part_h/constants.json``
+    (:data:`PART_H_DIR`) in place of theirs."""
     table = dict(json.loads((HERE / "constants.json").read_text()))
     table.update(separable_constants())
+    table.update(part_h_constants())
     return table
 
 
@@ -173,15 +176,21 @@ def constants() -> dict[str, dict[str, float]]:
 #: part D ones, so the fitted bounds of ``extbox.out`` still hold.
 SEPARABLE_DIR = HERE / "separable"
 
-#: The families whose constants ``separable/`` refits, whose rows of ``part_d/fit.out`` read the
-#: constants before the refit and so leave :func:`accuracy_readings`.
-RETRACED = ("hazard_separable",)
+#: The families whose constants ``separable/`` or ``part_h/`` refits, whose rows of
+#: ``part_d/fit.out`` read the constants before the refit and so leave :func:`accuracy_readings`.
+RETRACED = (
+    "hazard_separable",
+    "ltmle_continuous",
+    "sdr_continuous",
+    "ltmle_continuous_index",
+    "sdr_continuous_index",
+)
 
 
 def separable_constants() -> dict[str, dict[str, float]]:
-    """The refitted constants of the :data:`RETRACED` families (``separable/constants.json``)."""
+    """The refitted ``hazard_separable`` constants (``separable/constants.json``)."""
     raw = json.loads((SEPARABLE_DIR / "constants.json").read_text())
-    assert set(raw) == set(RETRACED), sorted(raw)
+    assert set(raw) == {"hazard_separable"}, sorted(raw)
     return dict(raw)
 
 
@@ -204,6 +213,69 @@ def separable_phrases() -> tuple[str, ...]:
     return (
         f"refitted on the same {fitted:.0f} fitted and {checked:.0f} checked cells traced again on the row-blocked walk",
         f"the prediction reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times the traced peak on the fitted cells and {_two(r['checked'][0])} to {_two(r['checked'][1])} on the checked ones",
+    )
+
+
+#: The width records (X142 part H): the X106 part D grid of the four continuous families
+#: (:data:`REFITTED`) rerun on current code, with width cells at 30, 60 and 100 design columns
+#: and 20, 40 and 93 declared bins, T-pairing cells at four nodes, and off-shape width-100 cells
+#: (one and ten folds, one and four regimens, eight nodes, 5,000 units), from plans
+#: ``rows/X142/remaining/H/`` (``run/`` the grid, ``fold/`` the fit).  ``cells.jsonl`` is the
+#: fit input (one row per cell, part D's family labels), ``fit.out`` and ``constants.json`` are
+#: ``fit.py``'s output with the ``pB`` term, and ``readings.out`` reads the width cells and the
+#: two sealed width cells against the part D constants and the refit.
+PART_H_DIR = HERE / "part_h"
+
+
+def part_h_constants() -> dict[str, dict[str, float]]:
+    """The refitted constants of the four continuous families (``part_h/constants.json``)."""
+    raw = json.loads((PART_H_DIR / "constants.json").read_text())
+    assert set(raw) == set(REFITTED), sorted(raw)
+    return dict(raw)
+
+
+_READING = re.compile(
+    r"^(?P<id>[\w-]+)\s+(?P<family>\w+)\s+(?P<n>\d+)\s+(?P<width>\d+)\s+(?P<bins>\d+)"
+    r"\s+(?P<shipped>[\d.]+)\s+(?P<refit>[\d.]+)(?P<final>\s+FINAL)?$"
+)
+
+
+def part_h_readings() -> dict[str, Any]:
+    """The fitted and checked ranges of ``part_h/fit.out``, and the width cells' readings."""
+    families, cells = _fit_summary(PART_H_DIR / "fit.out")
+    fitted = [float(row[key]) for row in families for key in ("low", "high")]
+    checked = [float(cast(float, c["ratio"])) for c in cells]
+    width = [
+        m.groupdict()
+        for line in (PART_H_DIR / "readings.out").read_text().splitlines()
+        if (m := _READING.match(line))
+    ]
+    fit = [w for w in width if not w["final"]]
+    final = [w for w in width if w["final"]]
+    return {
+        "fitted": (min(fitted), max(fitted)),
+        "checked": (min(checked), max(checked)),
+        "cells": (sum(int(row["cells"]) for row in families), len(checked)),
+        "width_cells": len(fit),
+        "width_shipped": (
+            min(float(w["shipped"]) for w in fit),
+            max(float(w["shipped"]) for w in fit),
+        ),
+        "width_refit": (min(float(w["refit"]) for w in fit), max(float(w["refit"]) for w in fit)),
+        "final": tuple((float(w["shipped"]), float(w["refit"])) for w in final),
+    }
+
+
+def part_h_phrases() -> tuple[str, ...]:
+    """The sentences of the reference that quote :func:`part_h_readings`."""
+    r = part_h_readings()
+    fitted, checked = r["cells"]
+    (a_shipped, a_refit), (b_shipped, b_refit) = r["final"]
+    return (
+        f"refitted on {fitted} fitted and {checked} checked cells",
+        f"the prediction reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times the traced peak on the fitted cells and {_two(r['checked'][0])} to {_two(r['checked'][1])} on the checked ones",
+        f"the {r['width_cells']} width cells read {_two(r['width_shipped'][0])} to {_two(r['width_shipped'][1])} against the part D constants and {_two(r['width_refit'][0])} to {_two(r['width_refit'][1])} against the refit",
+        f"read {_two(a_shipped)} and {_two(b_shipped)} against the part D constants and {_two(a_refit)} and {_two(b_refit)} against the refit",
     )
 
 
@@ -1067,7 +1139,12 @@ def allowance_cells() -> list[dict[str, Any]]:
 #: grid (68 base, 11 check, 4 sealed final; traced and resident), measured with
 #: ``treatment_learner=GLM()`` on the binned density route of the X106 D law by plans
 #: ``rows/X166/fixes/F8/run/`` (cleverly-tmle ``85c8b395``).  None records ``glm_density``.
-GLM_ALLOWANCE_FILES = ("allowance.jsonl",)
+GLM_ALLOWANCE_FILES = ("allowance.jsonl", "allowance-h.jsonl")
+
+#: The ``GLM`` record files whose sealed final cells were read once against the constants they
+#: were sealed for (X166-F8's four), and so enter the X142 part H refit as check cells.  The part
+#: H records' two sealed cells are the final set now.
+GLM_SPENT_FILES = ("allowance.jsonl",)
 
 
 def glm_allowance_cells() -> list[dict[str, Any]]:
@@ -1075,11 +1152,16 @@ def glm_allowance_cells() -> list[dict[str, Any]]:
 
     ``counts`` carries ``glm_density``.  Every row names its set.
     """
-    return _learner_cells(HERE / "glm", GLM_ALLOWANCE_FILES, "glm_density")
+    return _learner_cells(HERE / "glm", GLM_ALLOWANCE_FILES, "glm_density", GLM_SPENT_FILES)
 
 
-def _learner_cells(directory: Path, files: tuple[str, ...], flag: str) -> list[dict[str, Any]]:
-    """The cells of one learner allowance's records, with ``flag`` set on their counts."""
+def _learner_cells(
+    directory: Path, files: tuple[str, ...], flag: str, spent: tuple[str, ...] = ()
+) -> list[dict[str, Any]]:
+    """The cells of one learner allowance's records, with ``flag`` set on their counts.
+
+    A ``final`` row of a file in ``spent`` counts as ``check``: it was read once against the
+    constants it was sealed for, and a later refit fits it."""
     from dataclasses import astuple, replace
 
     from cleverly.longitudinal._memory_guard import FitCounts
@@ -1099,6 +1181,8 @@ def _learner_cells(directory: Path, files: tuple[str, ...], flag: str) -> list[d
                 label = "base" if str(row["id"]).startswith("b") else "check"
             if not label:
                 label = "base" if _base_shape(counts) else "check"
+            if label == "final" and name in spent:
+                label = "check"
             key = (kind, astuple(counts))
             if key not in cells or value > cells[key]["value"]:
                 source = str(row.get("id") or name)
@@ -1207,20 +1291,15 @@ def accuracy_readings() -> dict[str, object]:
     families = [row for row in families if row["family"] not in RETRACED]
     cells = [c for c in cells if c["family"] not in RETRACED]
     fitted = [float(row[key]) for row in families for key in ("low", "high")]
-    refitted = [
-        float(row[key]) for row in families if row["family"] in REFITTED for key in ("low", "high")
-    ]
+    # The four continuous families read against their part H refit (``part_h/fit.out``).
+    part_h = part_h_readings()
+    fitted += list(part_h["fitted"])
     in_range = [c for c in cells if c["kind"] != GAP and not _excluded_extension(c)]
     low = min(in_range, key=lambda c: c["ratio"])
     high = max(in_range, key=lambda c: c["ratio"])
     # The binned families' gap cells take the learner allowance, read from ``part_d/gap.jsonl``.
     gap = [c["ratio"] for c in cells if c["kind"] == GAP and c["family"] not in BINNED]
     allowance = _allowance_readings()
-    held_out = [
-        c["ratio"]
-        for c in cells
-        if c["kind"] in ("bins_check", "dens_check") and c["family"] in REFITTED
-    ]
     probes = [c["ratio"] for c in cells if c["kind"] == "rev10"]
     paths = {c["ratio"] for c in cells if _excluded_extension(c)}
 
@@ -1293,7 +1372,7 @@ def accuracy_readings() -> dict[str, object]:
     route = {"n": 2000, "T": 2, "R": 4, "folds": 1}
     return {
         "fitted": (min(fitted), max(fitted)),
-        "refitted": (min(refitted), max(refitted)),
+        "refitted": part_h["fitted"],
         "in_range_cells": in_range,
         "checked": (low, high),
         "paths": paths,
@@ -1306,7 +1385,7 @@ def accuracy_readings() -> dict[str, object]:
         "parallel": (len(parallel), min(parallel), max(parallel)),
         "gap": (len(gap), min(gap), max(gap)),
         "allowance": allowance,
-        "held_out": (min(held_out), max(held_out)),
+        "held_out": part_h["checked"],
         "part_d_band": (
             float(part_d_off[1]) if part_d_off else None,
             float(part_d_on[1]) if part_d_on else None,
