@@ -141,8 +141,10 @@ MAX_JOBS = 4
 #: :data:`MARGIN` times its traced peak and :data:`LEARNER_RESIDENT_FLOOR` times its largest
 #: resident rise; the two estimators' constants also absorb their bare models' different resident
 #: error at large ``n``.  ``tests/unit/test_longitudinal_memory_guard.py`` refits and pins them.
-LEARNER_FIXED: dict[str, float] = {"LTMLE": 4_170_000.0, "SDR": 7_160_000.0}
-LEARNER_ALLOWANCE: dict[str, float] = {"LTMLE": 23.85, "SDR": 23.20}
+#: X142 part H refitted them with the width cells of ``part_d/allowance-h.jsonl`` (60 and 100
+#: design columns) over the part H bare constants.
+LEARNER_FIXED: dict[str, float] = {"LTMLE": 12_860_000.0, "SDR": 7_050_000.0}
+LEARNER_ALLOWANCE: dict[str, float] = {"LTMLE": 19.63, "SDR": 23.52}
 
 #: The least margined prediction over the resident rise of a default-library cell.
 LEARNER_RESIDENT_FLOOR = 1.10
@@ -160,7 +162,7 @@ LEARNER_RANGE: dict[str, tuple[int, int]] = {
     "T": (2, 4),
     "plans": (2, 4),
     "folds": (1, 10),
-    "width": (5, 43),
+    "width": (5, 100),
     "bins": (28, 160),
     "repeats": (1, 5),
     "bootstrap": (0, 4),

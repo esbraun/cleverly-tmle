@@ -1011,7 +1011,8 @@ def _readings(cells: list[dict[str, Any]]) -> list[tuple[float, float, dict[str,
 def test_the_allowance_records_hold_every_declared_set() -> None:
     sets = {(cell["set"], cell["kind"]) for cell in _CELLS}
     assert sets == {(s, k) for s in ("base", "check", "final") for k in ("traced", "rss")}
-    assert sum(cell["set"] == "final" for cell in _CELLS) == 10
+    # X106's ten sealed cells and X142 part H's two (``part_d/allowance-h.jsonl``).
+    assert sum(cell["set"] == "final" for cell in _CELLS) == 12
     assert {cell["counts"].estimator for cell in _CELLS} == {"LTMLE", "SDR"}
     assert all(cell["counts"].adaptive_density for cell in _CELLS)
 
@@ -1085,8 +1086,9 @@ def test_mutation_an_over_count_breaks_the_stated_bound(
     monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
     # Units in place of training rows, a node factor, or the allowance counted per repeat each
-    # read a one-worker traced cell above LEARNER_FACTOR; the measured cells hold one node's
-    # design of the training rows at a time.
+    # read a one-worker traced cell above LEARNER_FACTOR, which fails the stated-bound test; the
+    # measured cells hold one node's design of the training rows at a time.  After X142 part H's
+    # refit moved part of LTMLE's allowance into its fixed part, the node factor reads 4.00.
     def bytes_of(counts: FitCounts) -> float:
         fixed, slope = _constants(counts)
         design = _design(counts)
@@ -1103,7 +1105,7 @@ def test_mutation_an_over_count_breaks_the_stated_bound(
         for reading, _, cell in readings
         if cell["kind"] == "traced" and cell["counts"].jobs == 1
     )
-    assert largest > _memory_guard.LEARNER_FACTOR + 0.25
+    assert largest > _memory_guard.LEARNER_FACTOR + 0.2
 
 
 def test_the_allowance_counts_training_rows_and_design_columns() -> None:

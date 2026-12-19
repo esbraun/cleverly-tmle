@@ -41,6 +41,12 @@ them:
     which replace that family's entry of ``constants.json`` (:func:`constants`), and the
     readings :func:`separable_phrases` quotes.
 
+``part_h/`` (X142 part H, from the plans repository's ``rows/X142/remaining/H/``)
+    ``cells.jsonl``, ``fit.out``, ``constants.json`` and ``readings.out``: the four binned and
+    index continuous families refitted with the ``pB`` term on the part D cells rerun on current
+    code and width cells to 100 design columns (:func:`part_h_constants`,
+    :func:`part_h_phrases`); ``extbox.out`` above is that run's.
+
 ``x157/`` (X157-F7, from the plans repository's ``rows/X157/guard/``)
     ``fit/fitshare.py``, its output ``fit/fit.out`` and its inputs: run 2's
     ``records/records.jsonl`` and run 3's ``records-run3/current.jsonl`` (cold parallel ``IPSI``
@@ -1103,8 +1109,17 @@ def _two(value: float) -> str:
 #: ``gap.jsonl`` (the eight traced cells of 11-25), ``gap-heldout.jsonl`` (six traced cells of
 #: 11-27), ``gap-rss.jsonl`` (fifteen resident cells of 11-27) and ``allowance.jsonl`` (the 63
 #: rows of the 11-28 base, check, second-pass and sealed final sets, plans
-#: ``rows/X106/D/evidence/2026-11-28-allowance/out/``).  None records ``adaptive_density``.
-ALLOWANCE_FILES = ("gap.jsonl", "gap-heldout.jsonl", "gap-rss.jsonl", "allowance.jsonl")
+#: ``rows/X106/D/evidence/2026-11-28-allowance/out/``), and ``allowance-h.jsonl`` (X142 part H's
+#: 24 width cells, plans ``rows/X142/remaining/H/fold/allow.py`` over ``run/out/``; one resident
+#: cell's forked child is read at the parent's rise, its measured rise kept as
+#: ``rise_measured``).  None records ``adaptive_density``.
+ALLOWANCE_FILES = (
+    "gap.jsonl",
+    "gap-heldout.jsonl",
+    "gap-rss.jsonl",
+    "allowance.jsonl",
+    "allowance-h.jsonl",
+)
 
 
 def _base_shape(counts: Any) -> bool:
@@ -1138,7 +1153,9 @@ def allowance_cells() -> list[dict[str, Any]]:
 #: The ``GLM`` density records of X166-F8, ``glm/allowance.jsonl``: the 83 rows of the 2026-12-15
 #: grid (68 base, 11 check, 4 sealed final; traced and resident), measured with
 #: ``treatment_learner=GLM()`` on the binned density route of the X106 D law by plans
-#: ``rows/X166/fixes/F8/run/`` (cleverly-tmle ``85c8b395``).  None records ``glm_density``.
+#: ``rows/X166/fixes/F8/run/`` (cleverly-tmle ``85c8b395``), and ``allowance-h.jsonl``, X142 part
+#: H's 32 width cells (plans ``rows/X142/remaining/H/fold/allow.py``).  None records
+#: ``glm_density``.
 GLM_ALLOWANCE_FILES = ("allowance.jsonl", "allowance-h.jsonl")
 
 #: The ``GLM`` record files whose sealed final cells were read once against the constants they

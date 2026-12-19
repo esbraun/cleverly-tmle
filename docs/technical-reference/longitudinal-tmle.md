@@ -4572,13 +4572,24 @@ of a default-library fit ran 1.3 to 2.5 times its traced peak, past what `MARGIN
 The constants were fitted by linear program, per estimator, so that every base and check cell reads
 at least 1.35 times its traced peak and 1.10 times its largest resident rise
 (`LEARNER_RESIDENT_FLOOR`); the two estimators' constants also absorb their bare models'
-different resident error at large $n$. Over the 27 traced and 30 resident default-library cells the constants were fitted to (500 to 10,000 units, two to four
-nodes, one to ten folds, 28 to 160 bins, 5 to 43 design columns, two to four regimens, up to five
-repeats, up to four bootstrap replicates and up to four workers; `part_d/allowance.jsonl`,
-`part_d/gap*.jsonl`), the prediction reads 2.17 to 3.52 times the traced peak and 1.10 to 2.13 times the resident rise, and
-at one worker, without the allowance, the resident readings are 0.23 to 1.18. Read once against the frozen constants,
-the 5 traced and 5 resident cells of the sealed final set read 2.16 to 3.14 and 1.27 to 1.92 (1,500 to 8,000 units, two or three nodes, two, three, five and ten
-folds, up to 33 design columns, up to two repeats).
+different resident error at large $n$. X142 part H refitted them with 24 cells at 60 and 100 design
+columns, 500 and 2,000 units and 40 and 93 bins (`part_d/allowance-h.jsonl`). Over the 34 traced and
+45 resident default-library cells the constants were fitted to (500 to 10,000 units, two to four
+nodes, one to ten folds, 28 to 160 bins, 5 to 100 design columns, two to four regimens, up to five
+repeats, up to four bootstrap replicates and up to four workers; `part_d/allowance*.jsonl`,
+`part_d/gap*.jsonl`), the prediction reads 2.16 to 3.67 times the traced peak and 1.10 to 2.06
+times the resident rise, and at one worker, without the allowance, the resident readings are 0.23
+to 1.18.
+
+One resident width cell (`LTMLE`, 500 units, 100 columns, 40 bins) sampled a forked child whose
+resident set equalled the parent's, a process forked before its exec whose pages are the parent's.
+It read 329 MiB and is counted at the parent's own rise, 49 MiB. A one-worker fit starts no worker,
+and no other one-worker cell had a child.
+
+Against the refitted constants the 6 traced and 6 resident cells of the sealed final set read 2.12
+to 3.15 and 1.27 to 1.93. X106's ten cells cover 1,500 to 8,000 units, two or three nodes, two,
+three, five and ten folds, up to 33 design columns and up to two repeats. Part H's two cells are at
+60 and 100 design columns.
 
 A default-library fit can exceed its traced peak by up to 3.75 times
 at one worker (`LEARNER_FACTOR`; a repeated fit counts the bare draw per repeat beside the
@@ -4600,7 +4611,9 @@ constants come from the same linear program on 123 base and check cells (`glm/al
 the width cells of `glm/allowance-h.jsonl`: 2,000 to 20,000 units, two to four nodes, two or four
 regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). They
 include X166-F8's four sealed final cells, which were read once against the constants they were
-sealed for. On them the prediction reads 1.35 to 1.74 times the traced peak at one worker and
+sealed for.
+
+On them the prediction reads 1.35 to 1.74 times the traced peak at one worker and
 1.10 to 2.11 times the resident rise. The resident cells with two or four workers read 1.89 to
 2.11. Part H's two sealed final cells read 1.45 traced and 1.37 resident, both at 60 design
 columns.
@@ -4636,7 +4649,9 @@ and 93 declared bins at 20,000 units, the same width pair at four nodes, and 100
 and ten folds, one and four regimens, eight nodes and 5,000 units
 (`tests/diagnostics/x106_j2d_memory/part_h/`). A rule fixed before the run chose between $p B$ and
 $T p B$. On every route the rise in peak from 17 to 60 columns at four nodes was 0.96 to 0.98 times
-the rise at two nodes, so the term is $p B$. With the same program, objective, margin and ceiling,
+the rise at two nodes, so the term is $p B$.
+
+With the same program, objective, margin and ceiling,
 the constants were refitted on 708 fitted and 8 checked cells: the prediction reads 1.35 to 3.50
 times the traced peak on the fitted cells and 1.35 to 1.62 on the checked ones. On current code
 the 78 width cells read 0.70 to 3.06 against the part D constants and 1.35 to 3.38 against the
