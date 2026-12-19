@@ -4549,7 +4549,8 @@ one row per cluster and refuses below 100 clusters. `plan_only=True` builds no d
 prints each node's $n_t$, the basis's column count $c$ (an upper bound of $\dim B$, which drops
 collinear columns) and $M$, and a bound on the whole call: the basis, its QR and the merge of its
 blocks, $n_t c M$ multiply-adds of projections per level and the redrawn labels, priced at rates
-measured once per session, with a margin of a quarter for machine load. A callable
+measured once per session, each over a quarter second so a CPU quota throttles it as it throttles
+the call, with a margin of a quarter for machine load. A callable
 `history_basis` is called on each node's rows to read its width, so a full call builds it twice.
 `learners()` warns once, before the first node, when the bound is above ten minutes.
 
