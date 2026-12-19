@@ -777,9 +777,10 @@ class Probe:
         self.count_calls: list[tuple[Any, ...]] = []
         self.calls: list[tuple[dict[str, Any], list[Any], dict[str, Any]]] = []
 
-    def _counts(self, nuisance: Any, data: Any, config: Any, reference: float) -> Any:
-        self.count_calls.append((nuisance, data, config, reference))
-        return self.arm_counts(nuisance, data, config, reference)
+    def _counts(self, nuisance: Any, data: Any, config: Any, reference: float, **kw: Any) -> Any:
+        # ``kw`` holds the calibrated variance propensity the counts read (X151-F18).
+        self.count_calls.append((nuisance, data, config, reference, kw))
+        return self.arm_counts(nuisance, data, config, reference, **kw)
 
     def _leverage(self, estimates: Any, counts: Any, **kw: Any) -> Any:
         self.calls.append((dict(estimates), list(counts), dict(kw)))
@@ -831,9 +832,9 @@ class Probe:
         if att_weight:
             self.al._estimand_blocks = blocks
         try:
-            for nuisance, data, config, reference in self.count_calls:
+            for nuisance, data, config, reference, kw in self.count_calls:
                 given = _Unweighted(data) if unweighted else data
-                out.append(self.arm_counts(nuisance, given, config, reference))
+                out.append(self.arm_counts(nuisance, given, config, reference, **kw))
         finally:
             self.al._estimand_blocks = prev
         return out
