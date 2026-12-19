@@ -4477,27 +4477,56 @@ In the J2d runs, before the part
 D change to the binned density, the three routes at 2,000 units, two nodes, four regimens, one
 fold and 320 bins traced about 1,600 MiB (`rev9/bins.jsonl`), 43 MiB and 3.5 to 3.9 MiB
 (`rev9/dens.jsonl`). A table-free treatment learner, `PooledHazardLogistic`, builds no pooled
-design, and no family measures it yet. The guard counts it under the binned or index-only family,
-which over-counts the fit, and a refusal says so and names `max_memory_bytes=`
-([the table-free hazard learner](nuisance-learners.md#the-table-free-hazard-learner)).
+design ([the table-free hazard learner](nuisance-learners.md#the-table-free-hazard-learner)).
+Bare, with either bin design, it has its own families, `ltmle_continuous_tablefree` and
+`sdr_continuous_tablefree` (X142 part I-b, `tests/diagnostics/x106_j2d_memory/tablefree/`). Behind
+a training share or a screen it makes covariate copies and a screen's fit the calibration did not
+measure, so the guard counts it under the binned or index-only family, which over-counts the fit,
+and a refusal says so and names `max_memory_bytes=`.
 
-The route families' constants, fitted on the `dens` grid with the same program:
+The table-free families were fitted on the X106 part D `mtp` and `sdr_mtp` cells rerun with the
+learner (binned cases with bin indicators, index-only cases without), part H's width cells, a
+corner at eight nodes, ten folds and 320 bins, and cells from 100,000 to 1,000,000 units.
+With the guard's terms alone the program could not keep every fitted cell under the 3.5 ceiling:
+cells at 20,000 units and about 390 counted bins read up to 10.4. The density holds a part that
+does not grow with the units, about 0.6 MB per counted bin, so these families take one more term,
+$B / n$, which counts $8 B$ bytes per unit of its constant.
 
-| count | `ltmle_continuous_index` | `sdr_continuous_index` | `ltmle_continuous_classifier` | `sdr_continuous_classifier` |
-| --- | ---: | ---: | ---: | ---: |
-| fixed, MiB | 2.87 |  | 0.124 | 0.182 |
-| $R S J$ |  |  | 22.9 | 29.5 |
-| $T$ |  |  | 0.897 | 0.314 |
-| $R H J$ | 4.77 | 19.1 | 1.64 |  |
-| $T p$ |  |  | 0.224 | 0.0293 |
-| $1$ | 2,037 | 1,760 | 32.1 | 18.3 |
-| $F R T$ |  |  | 0.166 | 3.12 |
-| $F T$ |  |  | 0.244 | 1.41 |
-| $T B$ | 2.67 |  |  |  |
-| $R T B$ | 0.0303 |  |  |  |
-| $F T B$ |  | 4.65 |  |  |
-| $p B$ | 0.262 | 0.265 |  |  |
-| $B^2$ | 0.0401 | 0.032 |  |  |
+Of the 865 records, the 781 fitted cells read 1.35 to 3.50 times the traced peak (margined draw),
+the 44 checked cells read 1.35 to 2.89 (the band on, and the bin and density checks), the 14
+one-worker resident cells read 1.33 to 2.39 times the resident rise, and the 24 parallel resident
+cells read 1.29 to 2.72 against the worker share fitted on them by X157-F7's program
+(`tablefree/share.out`). Two sealed cells off the fitted lattice (`SDR` at six nodes, three
+regimens, five folds, 240 bins and 30,000 units; `LTMLE` index-only at four nodes, 60 design
+columns and 300,000 units) read 1.76 and 1.95.
+
+The fitted bounds stop at 100,000 units. Above, each family has one extension box of the shapes
+measured there (the extensions table below), so a larger fit at another shape takes the
+extrapolation clause. Six `SDR` cells at eight nodes, ten folds, 320 bins and 20,000 units ran
+out of memory on a 15 GiB machine; the same shape traced 3.5 GiB at 5,000 units, and the guard
+predicts 30.4 GiB at 20,000.
+
+The route families' constants, fitted on the `dens` grid with the same program, and the table-free
+families' on the part I-b grid:
+
+| count | `ltmle_continuous_index` | `sdr_continuous_index` | `ltmle_continuous_classifier` | `sdr_continuous_classifier` | `ltmle_continuous_tablefree` | `sdr_continuous_tablefree` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| fixed, MiB | 2.87 |  | 0.124 | 0.182 |  |  |
+| $R S J$ |  |  | 22.9 | 29.5 |  | 3.02 |
+| $T$ |  |  | 0.897 | 0.314 |  |  |
+| $R H J$ | 4.77 | 19.1 | 1.64 |  | 8.6 |  |
+| $p$ |  |  |  |  | 1.01 |  |
+| $R p$ |  |  |  |  | 0.493 | 0.986 |
+| $T p$ |  |  | 0.224 | 0.0293 |  |  |
+| $1$ | 2,037 | 1,760 | 32.1 | 18.3 | 427 | 424 |
+| $F R T$ |  |  | 0.166 | 3.12 |  | 1.81 |
+| $F T$ |  |  | 0.244 | 1.41 |  |  |
+| $T B$ | 2.67 |  |  |  | 4.52 |  |
+| $R T B$ | 0.0303 |  |  |  |  |  |
+| $F T B$ |  | 4.65 |  |  |  | 4.66 |
+| $p B$ | 0.262 | 0.265 |  |  |  |  |
+| $B / n$ |  |  |  |  | 79,362 | 79,556 |
+| $B^2$ | 0.0401 | 0.032 |  |  | 0.0198 | 0.014 |
 
 ### Accuracy
 
@@ -4695,10 +4724,12 @@ bootstrap and no censoring, except the time-to-event panels of `hazard_one_node`
 | `ltmle_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 320 | 0 | 1 |
 | `ltmle_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 100 | 31 to 394 | 0 | 1 |
 | `ltmle_continuous_classifier` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 0 | 0 | 1 |
+| `ltmle_continuous_tablefree` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 394 | 0 | 1 |
 | `sdr` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
 | `sdr_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 320 | 0 | 1 |
 | `sdr_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 100 | 31 to 394 | 0 | 1 |
 | `sdr_continuous_classifier` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 0 | 0 | 1 |
+| `sdr_continuous_tablefree` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 394 | 0 | 1 |
 | `ipsi` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
 | `hazard_one_node` | 5,000 to 100,000 | 2 to 8 | 1 to 2 | 1 to 2 | 1 to 10 | 3 to 129 | 0 | 0 | 1 to 8 |
 | `hazard_backward` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 135 | 0 | 0 | 1 to 8 |
@@ -4722,6 +4753,7 @@ read 1.17 at 5,000 units and 10 columns.
 | `ltmle` | treatment levels 6 | units at most 20,000, nodes at most 4, regimens at most 2, causes at most 1, folds at most 3, design columns at most 25, horizons at most 4, no working model |
 | `ltmle` | regimens 8 | units at most 20,000, nodes at most 4, causes at most 1, folds at most 3, design columns at most 9, horizons at most 4, no working model |
 | `ltmle` | repeats 2 | units at most 20,000, nodes at most 4, regimens at most 2, causes at most 1, folds at most 3, design columns at most 9, horizons at most 4, no working model |
+| `ltmle_continuous_tablefree` | units 1,000,000 | nodes at most 4, regimens at most 2, design columns at most 60, density bins at most 290 |
 | `sdr` | nodes 12 | units at most 20,000, regimens at most 2, causes at most 1, folds at most 3, design columns at most 25, horizons at most 1 |
 | `sdr` | nodes 12, horizons 12 | units at most 20,000, regimens at most 2, causes at most 1, folds at most 3, design columns at most 25 |
 | `sdr` | bootstrap replicates 3 | units at most 20,000, nodes at most 4, regimens at most 2, causes at most 1, folds at most 3, design columns at most 9, horizons at most 4 |
@@ -4730,6 +4762,7 @@ read 1.17 at 5,000 units and 10 columns.
 | `sdr` | treatment levels 6 | units at most 20,000, nodes at most 4, regimens at most 2, causes at most 1, folds at most 3, design columns at most 25, horizons at most 1 |
 | `sdr` | regimens 8 | units at most 20,000, nodes at most 4, causes at most 1, folds at most 3, design columns at most 9, horizons at most 1 |
 | `sdr` | repeats 2 | units at most 20,000, nodes at most 4, regimens at most 2, causes at most 1, folds at most 3, design columns at most 9, horizons at most 4 |
+| `sdr_continuous_tablefree` | units 500,000 | nodes at most 4, regimens at most 2, folds at most 3, design columns at most 17, density bins at most 92 |
 | `ipsi` | nodes 12 | units at most 20,000, regimens at most 2, causes at most 1, folds at most 3, design columns at most 25, horizons at most 1 |
 | `ipsi` | nodes 12, horizons 12 | units at most 20,000, causes at most 1, design columns at most 25 |
 | `ipsi` | bootstrap replicates 3 | units at most 20,000, nodes at most 4, regimens at most 2, causes at most 1, folds at most 3, design columns at most 9, horizons at most 4 |
