@@ -268,11 +268,39 @@ def _pool_pids(jobs: int) -> list[int]:
         return sorted(set(runner(delayed(pid)() for _ in range(2 * jobs))))
 
 
-def _peak_of(pid: int | str) -> int:
+def _status(pid: int | str, key: str) -> int:
     for line in pathlib.Path(f"/proc/{pid}/status").read_text().splitlines():
-        if line.startswith("VmHWM:"):
+        if line.startswith(key):
             return int(line.split()[1]) * 1024
     return 0
+
+
+def _peak_of(pid: int | str) -> int:
+    return _status(pid, "VmHWM:")
+
+
+def _selection_end(monkeypatch: pytest.MonkeyPatch, pool: list[int]) -> list[tuple[int, int]]:
+    """The parent's peak and the workers' summed resident sets as each selection map returns.
+
+    The selection route's prediction is for the fit's memory, parent and workers together,
+    while the workers hold memory. The parent's peak over the whole fit plus each worker's
+    peak adds highs from different phases: the least-squares refit, the targeting and the
+    inference run in the parent alone after the selections (about 190 MiB above its start at
+    60,000 rows, against about 90 MiB at their end), while the idle workers keep only what they
+    did not return. So each phase is bounded on its own: to the end of the selections, by the
+    parent's peak then plus each worker's peak; after them, by the parent's peak over the fit
+    plus what the workers hold when the selections end.
+    """
+    ends: list[tuple[int, int]] = []
+    shipped = atmle._in_order
+
+    def recorded(func: Any, payloads: Any, jobs: int) -> Any:
+        out = shipped(func, payloads, jobs)
+        ends.append((_peak_of("self"), sum(_status(pid, "VmRSS:") for pid in pool)))
+        return out
+
+    monkeypatch.setattr(atmle, "_in_order", recorded)
+    return ends
 
 
 @pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
@@ -323,9 +351,10 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
 
 
 @pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
-def test_the_selection_term_covers_a_two_worker_fit() -> None:
+def test_the_selection_term_covers_a_two_worker_fit(monkeypatch: pytest.MonkeyPatch) -> None:
     """The selection route's prediction for two workers (:func:`atmle._route_peak`) is not
-    below a two-worker CV fit's parent peak above its start plus each worker's peak."""
+    below a two-worker CV fit's memory, parent above its start and workers, in each phase
+    (:func:`_selection_end`)."""
     data = _draw(11, 3_000, p=6)
     with parallel_config(backend="loky"):
         pool = _pool_pids(2)
@@ -344,6 +373,7 @@ def test_the_selection_term_covers_a_two_worker_fit() -> None:
                         peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
                 time.sleep(0.05)
 
+        ends = _selection_end(monkeypatch, pool)
         watcher = threading.Thread(target=sample)
         watcher.start()
         try:
@@ -356,7 +386,9 @@ def test_the_selection_term_covers_a_two_worker_fit() -> None:
     assert sorted(peaks) == pool
     assert all(_peak_of(pid) >= resting[pid] for pid in pool)
     assert any(peaks[pid] > resting[pid] for pid in pool)
-    measured = _peak_of("self") - start + sum(peaks.values())
+    assert len(ends) == 1
+    (parent, held) = ends[0]
+    measured = max(parent - start + sum(peaks.values()), _peak_of("self") - start + held)
     split = fit.folds
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(
@@ -476,9 +508,12 @@ def test_a_refusing_cv_fit_fails_and_warns_as_the_serial_one(
 
 
 @pytest.mark.skipif(not pathlib.Path("/proc/self/clear_refs").exists(), reason="reads /proc")
-def test_the_selection_term_covers_a_two_worker_fit_on_many_rows() -> None:
+def test_the_selection_term_covers_a_two_worker_fit_on_many_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Where the rows dominate (a narrow additive basis on 60,000 rows), the selection route's
-    prediction for two workers covers the parent's growth and the workers' peaks."""
+    prediction for two workers covers the parent's growth and the workers' memory in each phase
+    (:func:`_selection_end`)."""
     from cleverly import WorkingBasis
 
     data = _draw(17, 60_000, p=4)
@@ -500,6 +535,7 @@ def test_the_selection_term_covers_a_two_worker_fit_on_many_rows() -> None:
                         peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
                 time.sleep(0.05)
 
+        ends = _selection_end(monkeypatch, pool)
         watcher = threading.Thread(target=sample)
         watcher.start()
         try:
@@ -512,7 +548,9 @@ def test_the_selection_term_covers_a_two_worker_fit_on_many_rows() -> None:
     assert sorted(peaks) == pool
     assert all(_peak_of(pid) >= resting[pid] for pid in pool)
     assert any(peaks[pid] > resting[pid] for pid in pool)
-    measured = _peak_of("self") - start + sum(peaks.values())
+    assert len(ends) == 1
+    (parent, held) = ends[0]
+    measured = max(parent - start + sum(peaks.values()), _peak_of("self") - start + held)
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(
         data["covariates"], fit.folds, "cv", basis, 0, bool(controls_only), 5
