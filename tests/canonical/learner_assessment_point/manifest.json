@@ -5,8 +5,8 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-learner-assessment",
-      "cleverly_version": "0.2.9",
-      "cleverly_commit": "27b00fcb70f404ebaa9f8fe61d81350bd2034947",
+      "cleverly_version": "0.2.11",
+      "cleverly_commit": "08a5e5acfd881c0c0b6c08a80c859da3f2d8a831",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
       "numpy": "2.5.5",
@@ -14,7 +14,7 @@
       "pandas": "3.1.2",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
-      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -92,23 +92,23 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/learner_assessment_point.py": "2653d989d8a51e207f3e0ca6e158ab8f31ce040c34aa08ca0fb685c9ca753fd0",
-    "tests/studies/learner_assessment_point_properties.py": "c5f598692ace4c0cd5cc7486154815d2520ed142cfe5f56569f95c0f2e58d318",
-    "tests/studies/_learner_assessment_cells.py": "44cca57c1edc0f5050c9416b56254387a1e41c632601ef9fb601d7645ab14637",
-    "tests/studies/_learner_assessment_laws.py": "b2d97a870295e5b8a3bfaa4bbec1f61f58dc1caa4c2783ada40e383bd491d9b8",
-    "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8",
-    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
-    "tests/studies/evidence/property_verdicts.py": "63b518d7ce679a9c11159b428eef036c277e6733ac341f1590ec76ba5cf2b376",
+    "tests/studies/learner_assessment_point.py": "9c8739aaf5530af5518271f6d2b9e458c8b40a82638be4383e6dc5e404366a3f",
+    "tests/studies/learner_assessment_point_properties.py": "5df96a778865411f3805807cbd5e0a52ac1a22d8924a8ac46d7d31ec7618a8ff",
+    "tests/studies/_learner_assessment_cells.py": "ab95aa10b25a8680d12fdfd5f3e111ee20cd5325433353679dc7eedcad485427",
+    "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
+    "tests/studies/_learner_assessment_rules.py": "f6c57c0267dbd468dafd0e7439c8106236f091d9a4a773d9c81ca97318910522",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "5d42b75c3790343e8481fe0cc4daa670540b63b5e4633e3e8fc9b83e9fe1ccf4",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "be4a1362c6065054d2ee433e88fc87c8b732044c773bf194a9a4a370ce559fd6",
-    "summary.csv": "4b0995a1e29eafbde55753fe72a7753cc5f3551ffe75f8ab684f7b0fa6df5972",
+    "replicates.parquet": "b1acf7a613c9835788bd276b7eef35a5edc0359c5b7ec3425b2a866ed8ed1d8e",
+    "summary.csv": "65fba9f1747512b0f0860d57fefd27857d10b9008f09fb9c1d0c893343e7e019",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "3a3db73d8c4adfdd81a503c693a04c3ab39c895b6e2f0b485f1d2f01fa7418fd",
-    "property-replicates.parquet": "5e1b69bb46401c431b3e432e256918f2900f539523900a90af17079dcdf6285d",
-    "properties.csv": "69d0d8ba0ac73d428e18d923be5e4215d5e8380322b751977d473833fa47f40b"
+    "performance-tests.csv": "1a40335517a819b92a711f6d28e73d7f29faa7e30b1535ec3c3fff38feeb77ac",
+    "property-replicates.parquet": "5e2267081fd892e7a1b774aba1e308e757c8c781d2c33ee82f416fa1b8458b15",
+    "properties.csv": "ee1ff6798270aff6aa2fa160f1518deb88cc0d9d9f6f7ac913b3e569df01754c"
   }
 }
