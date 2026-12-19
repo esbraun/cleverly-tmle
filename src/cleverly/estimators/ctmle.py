@@ -846,6 +846,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     ),
     "sampling_bounds": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
     "keep_learners": (_anything, "any value; keeping fitted learners changes no reported number"),
+    "calibrate_propensity": (
+        _anything,
+        "any value; CTMLE reads the curve at the mechanism it selects, not a calibrated one",
+    ),
     "repeats": (
         lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1,
         "a positive integer repeats; each draw is a V-fold stack, and the fit reports their median",

@@ -339,6 +339,7 @@ AREAS: tuple[Area, ...] = (
             S + "_inference_status.py",
             S + "inference/*",
             S + "estimators/_arm_leverage.py",
+            S + "estimators/_propensity_calibration.py",
             S + "estimators/_estimand_kinds.py",
             S + "longitudinal/_estimand_kinds.py",
         ),

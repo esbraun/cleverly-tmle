@@ -337,6 +337,8 @@ propensity can add to the shortfall. The influence-curve variance inherits both 
 With the true propensity, the same fits covered 0.940 to 0.948. The count behind the support
 label is computed from the same fitted propensity and cannot detect this. So a supported interval
 can be short when few treated rows inform a large low-propensity region.
+[Calibrated variance propensity](#calibrated-variance-propensity) is the remedy that
+`TMLE` and `DRTMLE` apply by default.
 
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
@@ -387,6 +389,43 @@ projection is not the per-arm fluctuation the factor is derived for. Part (e) of
 [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) owns the counts
 these estimands would need. Under `sparse_arm_plugin` on one arm, `result.inference_status`
 keeps the fit's status, as for any parameter status.
+
+## Calibrated variance propensity
+
+A point `TMLE` or `DRTMLE` fit with `calibrate_propensity=True`, the default, reads its
+influence curve and its arm counts at a calibrated propensity, and its point estimate does not
+change (X151-F18). For each arm $a$ the routine sorts the rows by the fitted $\hat g_a$ and fits a
+weighted isotonic regression of $1(A = a)$ on that order. Adjacent blocks are pooled until each
+holds at least `PROPENSITY_CALIBRATION_MIN_TREATED` rows with $A = a$ and positive weight (distinct
+clusters on a clustered fit). On each level set $L$ the variance uses
+$g^v_a = \tilde g_a \sum_{i \in L, A_i = a} (w_i/\tilde g_{a,i}) / \sum_{i \in L} w_i$, where
+$\tilde g_a$ is the bounded fit that targeting reads. So $\sum_{i \in L} w_i 1(A_i = a)/g^v_{a,i}$
+equals $\sum_{i \in L} w_i$: the inverse weights balance on every level set, and inside a level set
+they keep the shape of $1/\tilde g_a$.
+
+The reason is the shortfall above. In a large low-propensity region with few treated rows the
+targeted estimate reweights those rows among themselves, so it reads the shape of $\hat g_a$ there
+and not its level. The plug-in curve at $\hat g_a$ reads the level, which a penalized fit or the
+`"auto"` bound pushes up, and the standard error falls short. The calibrated level is the one the
+treated share in the level set supports. Under `g_bounds="auto"` the calibrated values are not
+clipped, apart from a cap just below one; a numeric bound clips them at its bounds as it clips
+$\hat g_a$.
+
+The ATT and ATC calibrate the pair share $\rho = \hat g_a / (\hat g_a + \hat g_r)$ on the rows of
+the two arms against $1(A = a)$, with the minimum counted on the conditioning arm's rows, and read
+the odds weight $1/\rho^v - 1$. The variance's curve is shifted to the sample mean of the curve at
+the fitted mechanism, which targeting solved, so the cross-validated variance keeps its fold means.
+A `DRTMLE` fit calibrates the mechanism its alternation targeted, and its two correction terms
+keep their own fits.
+
+`to_frame()` carries `propensity_calibration_shift`, the variance at the calibrated propensity over
+the variance at the fitted one, and `propensity_calibration_max_weight`, the largest calibrated
+inverse weight on a row of its own arm times the `"auto"` bound, which is above one when the
+weight passes the ceiling the auto bound allowed the fitted mechanism. A declared mechanism (`treatment_probabilities=`), a regime,
+policy, shift, incremental, working-model, effect-modification, learned-rule or intermediate
+estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `AdaptiveIPTW` and
+`RieszTMLE` read the fitted mechanism. The minimum row count is provisional until its development
+selection (D-F18-2) and the registered `sparse-arm-support` revision measure it.
 
 ## Covariance rules
 

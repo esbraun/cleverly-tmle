@@ -1055,6 +1055,11 @@ class Inference:
         once per column (:mod:`cleverly.inference.replicate`); a point-treatment ``TMLE`` takes
         it in sample with GLM nuisances at or above the design-df floor, and every other
         engine refuses it. A fit without ``replicates=`` reads the default.
+    calibrate_propensity : bool, default=True
+        Read the influence curve and the arm counts of a point TMLE or DR-TMLE fit at a
+        calibrated propensity, with the point estimate unchanged (X151-F18); see
+        :class:`~cleverly.TMLE`. Every other engine reads its own mechanism and ignores it,
+        and a longitudinal fit refuses ``False``.
 
     See Also
     --------
@@ -1096,8 +1101,14 @@ class Inference:
     variance: Literal["influence_curve", "policy_weighted", "switched"] | None = None
     cluster_variance: ClusterVariance = "influence_curve"
     replicate_variance: ReplicateRoute = "linearized"
+    calibrate_propensity: bool = True
 
     def __post_init__(self) -> None:
+        if not isinstance(self.calibrate_propensity, bool):
+            raise MethodConfigurationError(
+                f"calibrate_propensity must be True or False; got {self.calibrate_propensity!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         if isinstance(self.alpha, bool) or not (
             isinstance(self.alpha, Real) and 0.0 < self.alpha < 1.0
         ):
@@ -1374,6 +1385,7 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "variance": "variance",
         "cluster_variance": "cluster_variance",
         "replicate_variance": "replicate_variance",
+        "calibrate_propensity": "calibrate_propensity",
     },
     "runtime": {
         "random_state": "random_state",
@@ -1408,6 +1420,7 @@ _LONGITUDINAL_POINT_ONLY: tuple[tuple[str, str, str], ...] = (
     ("targeting", "target_weights", "target_weights"),
     ("targeting", "conditional_form", "conditional_form"),
     ("targeting", "sampling_bounds", "sampling_bounds"),
+    ("inference", "calibrate_propensity", "calibrate_propensity"),
 )
 
 
@@ -2048,6 +2061,7 @@ class TMLEMethod:
                 "bootstrap_resampling": inference.bootstrap_resampling,
                 "cluster_variance": inference.cluster_variance,
                 "replicate_variance": inference.replicate_variance,
+                "calibrate_propensity": inference.calibrate_propensity,
             }
         )
         if inference.simultaneous is None and cross.repeats > 1:
@@ -4046,7 +4060,7 @@ _RIESZ_UNREAD: Mapping[str, tuple[str, ...]] = MappingProxyType(
             "hazard_library",
             "censoring_library",
         ),
-        "inference": ("variance", "cluster_variance"),
+        "inference": ("variance", "cluster_variance", "calibrate_propensity"),
     }
 )
 

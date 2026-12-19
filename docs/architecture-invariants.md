@@ -993,6 +993,17 @@ Choose mechanism bounds from the clever covariate's algebra. Conditional-effect 
 propensity odds and need their corresponding bound regardless of arm count. A binary-only method
 must declare and validate that restriction rather than indexing two arms by accident.
 
+One calibrated variance propensity feeds both the influence curve and the arm counts of a point
+`TMLE` or `DRTMLE` fit (`calibrate_propensity=True`, X151-F18), while targeting, and so the point
+estimate, keep the raw bounded propensity. Never feed the calibrated values to targeting, and
+never read the curve and the counts at different propensities. Under `g_bounds="auto"` the
+calibrated values are clipped neither before nor after calibration (only capped below one); a
+numeric bound clips both the raw fit, as before, and the calibrated values. The calibrated curve is
+shifted to the sample mean of the curve at the raw propensity, never centred to zero, because a
+fold-targeted fit's curve keeps its fold means. `tests/unit/test_propensity_calibration.py` holds
+these (U7, U9). The default moves recorded intervals on purpose, so its studies are regenerated in
+the change that ships it.
+
 Sensitivity analyses operate on one named parameter or contrast. Resolve its arms from structured
 parameter metadata, not string splitting, and preserve the distinction between assumptions shared
 across arms and explicitly arm-specific assumptions.
