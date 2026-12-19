@@ -84,6 +84,12 @@ __all__ = [
 READS_SINK: ContextVar[dict[str, frozenset[float]] | None] = ContextVar("READS_SINK", default=None)
 
 
+def _centred(curve: FloatArray) -> FloatArray:
+    """``curve`` less its sample mean over the rows, column by column."""
+    values = np.asarray(curve, dtype=float)
+    return np.asarray(values - values.mean(axis=0), dtype=float)
+
+
 def parameter_name(stem: str, *, arm: Any = None, versus: Any = None) -> str:
     """The reported name of one parameter, given the arms it refers to.
 
@@ -536,6 +542,11 @@ class TargetContext:
     #: own code. An estimate whose
     #: target records nothing is absent, and a reader takes it to read every code.
     reads: dict[str, frozenset[float]] = field(default_factory=dict)
+    #: Whether :attr:`submodel` is a variance-only covariate (X151-F18): the calibrated
+    #: variance propensity's, along which no score equation was solved. Its curves then carry
+    #: a sample mean by construction, ``P_n[w h (Y - Qbar*)]``, which is no part of the
+    #: estimate's variance, so :attr:`means` and :meth:`finish` take it off every curve.
+    centre: bool = False
 
     @cached_property
     def observed_mean(self) -> ArmMean:
@@ -646,7 +657,7 @@ class TargetContext:
                 self.weights,
                 self.observed,
             )
-        return counterfactual_means(
+        means = counterfactual_means(
             self.scaled,
             self.targeted,
             self.submodel,
@@ -654,6 +665,12 @@ class TargetContext:
             self.observed,
             self.corrections,
         )
+        if not self.centre:
+            return means
+        return {
+            code: mean._replace(influence_curve=_centred(mean.influence_curve))
+            for code, mean in means.items()
+        }
 
     @property
     def is_binary(self) -> bool:
@@ -712,6 +729,8 @@ class TargetContext:
         question does not arise.  The ratios do the latter.
         """
         self._record_reads(name, reads)
+        if self.centre:
+            ic = _centred(ic)
         if log_psi is None:
             value, curve = unscale(psi, ic, self.scaler, scale)
         else:

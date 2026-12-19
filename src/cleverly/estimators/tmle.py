@@ -8807,6 +8807,9 @@ class TMLE:
             # from; `nuisance` stays the initial fit and is what the result reports.
             targeted = nuisance
             targeting_submodel: Submodel | None = None
+            # Whether the curves below read the calibrated variance propensity (X151-F18),
+            # whose covariate no score equation was solved along, so the curves are centred.
+            centred = False
             # A tilt of a declared known mechanism is a known stochastic regime: there is no
             # mechanism equation to solve, so it takes the ordinary branch below.
             known_tilt = nuisance.incremental is not None and nuisance.incremental.mechanism_known
@@ -8837,6 +8840,7 @@ class TMLE:
                         auto_conditional=variance_auto[1],
                     )
                     if reduced_variance is not None:
+                        centred = True
                         raw_submodel = submodel
                         submodel = self._variance_submodels(
                             data,
@@ -8864,6 +8868,7 @@ class TMLE:
                                 level,
                                 reference,
                                 reduced_variance,
+                                natural_course,
                             )
                         )
             elif needs_projection(nuisance, group):
@@ -8933,6 +8938,7 @@ class TMLE:
                 if variance is not None and group in _CALIBRATED_GROUPS:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
+                    centred = True
                     raw_submodel = submodel
                     submodel, targeting_submodel = self._variance_submodels(
                         data,
@@ -8956,6 +8962,7 @@ class TMLE:
                             level,
                             reference,
                             variance,
+                            natural_course,
                         )
                     )
             fluctuations[group] = fluctuation
@@ -8993,6 +9000,7 @@ class TMLE:
                     level,
                     reference,
                     natural_course=natural_course if group == "mean" else None,
+                    centre=centred,
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -9016,6 +9024,7 @@ class TMLE:
                     level,
                     reference,
                     natural_course=natural_course_strata if group == "mean" else None,
+                    centre=centred,
                 )
                 stratum_of.update(codes)
                 _claim_names(stratified, pooled_report, group)
@@ -9056,6 +9065,7 @@ class TMLE:
                     reference,
                     indices,
                     marginal_names,
+                    centre=centred,
                 )
                 fold_evaluated = _carry_cell_status(fold_evaluated, pooled)
                 fold_evaluated_report.update(fold_evaluated)
@@ -9064,7 +9074,15 @@ class TMLE:
                 continue
             per_fold = [
                 self._fold_estimates(
-                    data, targeted, group, submodel, fluctuation, requested, level, index
+                    data,
+                    targeted,
+                    group,
+                    submodel,
+                    fluctuation,
+                    requested,
+                    level,
+                    index,
+                    centre=centred,
                 )
                 for index in indices
             ]  # regimes ride along on `nuisance`, and are sliced per fold below
@@ -9270,6 +9288,7 @@ class TMLE:
         supported: Sequence[str],
         alpha_sig: float,
         index: IntArray,
+        centre: bool = False,
     ) -> dict[str, ParameterEstimate]:
         """Every estimand this group supports, computed inside one validation fold.
 
@@ -9295,6 +9314,7 @@ class TMLE:
             self._reference_arm(data, nuisance.regimes, nuisance.policies),
             index=index,
             drop_undefined=True,
+            centre=centre,
         )
 
     @staticmethod
@@ -9609,13 +9629,23 @@ class TMLE:
         level: float,
         reference: float,
         variance: VarianceMechanism,
+        natural_course: ArmMean | None = None,
     ) -> dict[str, PropensityCalibration]:
         """Each estimate's plug-in variance at the variance propensity over the one at raw ``g``."""
-        before = self._estimates_for(
-            data, targeted, group, raw, fluctuation, requested, level, reference
-        )
-        after = self._estimates_for(
-            data, targeted, group, calibrated, fluctuation, requested, level, reference
+        before, after = (
+            self._estimates_for(
+                data,
+                targeted,
+                group,
+                submodel,
+                fluctuation,
+                requested,
+                level,
+                reference,
+                natural_course=natural_course if group == "mean" else None,
+                centre=centre,
+            )
+            for submodel, centre in ((raw, False), (calibrated, True))
         )
         out: dict[str, PropensityCalibration] = {}
         for name, estimate in after.items():
@@ -10318,6 +10348,7 @@ class TMLE:
         drop_undefined: bool = False,
         natural_course: ArmMean | None = None,
         cell_rows: IntArray | None = None,
+        centre: bool = False,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
@@ -10447,6 +10478,7 @@ class TMLE:
             ),
             natural_course=natural_course,
             known_score=known_score,
+            centre=centre,
             learned_natural_course=(
                 None
                 if (natural := natural_course_of(self)) is None or regimes is None
@@ -10631,6 +10663,7 @@ class TMLE:
         alpha_sig: float,
         reference: float,
         natural_course: Mapping[int, ArmMean] | None = None,
+        centre: bool = False,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
@@ -10683,6 +10716,7 @@ class TMLE:
                 index=index,
                 natural_course=None if not natural_course else natural_course[code],
                 cell_rows=index,
+                centre=centre,
             )
             label = data.stratum_label(code)
 
@@ -10736,6 +10770,7 @@ class TMLE:
         reference: float,
         indices: Sequence[IntArray],
         marginal_names: Sequence[str],
+        centre: bool = False,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, tuple[float, ...]]]:
         r"""The fold-evaluated report of a stratified fit (X28), and its fold values.
 
@@ -10799,6 +10834,7 @@ class TMLE:
                     alpha_sig,
                     reference,
                     index=rows,
+                    centre=centre,
                 )
                 for estimate in estimates.values():
                     name = stratum_alias(estimate.name, label)

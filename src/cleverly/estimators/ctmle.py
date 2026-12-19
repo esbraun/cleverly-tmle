@@ -2223,6 +2223,10 @@ default="greedy"
     a covariate the screen rejected never reaches the search that might have wanted it.
     """
 
+    #: The collaborative mechanism is selected, and no derivation calibrates it after the
+    #: fact (X151-F18 D5): the curve keeps it raw.
+    _calibrates_variance = False
+
     _assessment_method = "collaborative_tmle"
     #: ``ratio=None`` resolves to the density route on this estimator, which has no
     #: classifier route of its own.
@@ -2372,6 +2376,7 @@ default="greedy"
         drop_undefined: bool = False,
         natural_course: Any = None,
         cell_rows: IntArray | None = None,
+        centre: bool = False,
     ) -> dict[str, Any]:
         """Every estimand, with the stack-failure status on an estimate that reads a failed arm.
 
@@ -2398,6 +2403,7 @@ default="greedy"
                 reference,
                 index=index,
                 drop_undefined=drop_undefined,
+                centre=centre,
                 natural_course=natural_course,
                 cell_rows=cell_rows,
             )
