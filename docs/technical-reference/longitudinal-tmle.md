@@ -4087,7 +4087,7 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 | count | `ltmle` | `ltmle_continuous` | `sdr` | `sdr_continuous` | `ipsi` | `hazard_one_node` | `hazard_backward` | `hazard_paths` | `hazard_separable` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | fixed, MiB | 0.329 |  | 1.02 |  | 0.364 | 0.161 | 0.847 | 0.206 | 0.512 |
-| $R S J$ | 2.05 | 10 | 18 | 11.4 | 17.4 | 0.00311 | 2.61 |  | 7.69 |
+| $R S J$ | 2.05 | 5.77 | 18 | 7.87 | 17.4 | 0.00311 | 2.61 |  | 7.69 |
 | $R T$ | 3.79 |  |  |  |  |  |  | 13.6 |  |
 | $R T J$ |  |  |  |  |  | 5.8 | 9.53 | 25.3 |  |
 | $T$ |  |  |  |  |  | 28.8 |  |  | 44.9 |
@@ -4095,14 +4095,15 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 | $R H J$ | 16 |  | 0.0886 |  | 1.98 | 1.01 |  | 1.01 | 0.787 |
 | $p$ | 4.61 |  | 4.7 |  | 7.33 | 1.98 | 3.37 | 3.89 | 0.00216 |
 | $R p$ | 0.76 |  | 0.502 |  |  | 0.728 | 0.181 | 1.06 |  |
-| $T p$ |  | 1.22 |  |  |  | 0.613 | 1.63 | 0.168 |  |
-| $1$ |  | 287 |  | 219 | 13.4 |  | 20.3 | 18.8 |  |
-| $F R T$ | 0.506 | 0.145 | 2.67 | 3.9 | 3.45 | 0.00134 | 2.27 | 0.00131 |  |
-| $F T$ |  | 0.136 | 0.955 | 14.4 | 1.15 | 0.0043 |  |  | 0.00776 |
-| $T B$ |  | 2.49 |  |  |  |  |  |  |  |
-| $F T B$ |  |  |  | 3.86 |  |  |  |  |  |
-| $B^2$ |  | 0.485 |  | 0.508 |  |  |  |  |  |
-| $T B^2$ |  | 0.0185 |  |  |  |  |  |  |  |
+| $T p$ |  | 1.65 |  |  |  | 0.613 | 1.63 | 0.168 |  |
+| $1$ |  | 276 |  | 261 | 13.4 |  | 20.3 | 18.8 |  |
+| $F R T$ | 0.506 | 0.178 | 2.67 | 0.564 | 3.45 | 0.00134 | 2.27 | 0.00131 |  |
+| $F T$ |  |  | 0.955 | 26.6 | 1.15 | 0.0043 |  |  | 0.00776 |
+| $T B$ |  | 1.86 |  |  |  |  |  |  |  |
+| $F T B$ |  |  |  | 3.03 |  |  |  |  |  |
+| $p B$ |  | 0.452 |  | 0.476 |  |  |  |  |  |
+| $B^2$ |  | 0.491 |  | 0.503 |  |  |  |  |  |
+| $T B^2$ |  | 0.0125 |  |  |  |  |  |  |  |
 | $R S$ (working model) | 2.11 |  |  |  |  |  |  |  |  |
 | $T U$ |  |  |  |  |  |  |  | 8.04 |  |
 | $T U J$ |  |  |  |  |  |  |  | 16.6 |  |
@@ -4484,31 +4485,33 @@ The route families' constants, fitted on the `dens` grid with the same program:
 
 | count | `ltmle_continuous_index` | `sdr_continuous_index` | `ltmle_continuous_classifier` | `sdr_continuous_classifier` |
 | --- | ---: | ---: | ---: | ---: |
-| fixed, MiB | 2.15 |  | 0.124 | 0.182 |
+| fixed, MiB | 2.87 |  | 0.124 | 0.182 |
 | $R S J$ |  |  | 22.9 | 29.5 |
 | $T$ |  |  | 0.897 | 0.314 |
-| $R H J$ | 5.61 | 33.2 | 1.64 |  |
+| $R H J$ | 4.77 | 19.1 | 1.64 |  |
 | $T p$ |  |  | 0.224 | 0.0293 |
-| $1$ | 2,063 | 1,857 | 32.1 | 18.3 |
+| $1$ | 2,037 | 1,760 | 32.1 | 18.3 |
 | $F R T$ |  |  | 0.166 | 3.12 |
 | $F T$ |  |  | 0.244 | 1.41 |
-| $T B$ | 3.25 |  |  |  |
-| $R T B$ | 0.0359 |  |  |  |
+| $T B$ | 2.67 |  |  |  |
+| $R T B$ | 0.0303 |  |  |  |
 | $F T B$ |  | 4.65 |  |  |
-| $B^2$ | 0.0408 | 0.035 |  |  |
+| $p B$ | 0.262 | 0.265 |  |  |
+| $B^2$ | 0.0401 | 0.032 |  |  |
 
 ### Accuracy
 
 The outputs this section quotes are copied byte for byte into
 `tests/diagnostics/x106_j2d_memory/`: `rev9/` holds the J2d calibration's runs and `part_d/` the
 refit of the four continuous families described below, whose `fit.out` reads every family's
-cells against the shipped constants, except `hazard_separable`, refitted since on `separable/`. `generate.py` there reads each quoted range from them, and
+cells against the shipped constants, except `hazard_separable`, refitted since on `separable/`,
+and the four continuous families, refitted since on `part_h/`. `generate.py` there reads each quoted range from them, and
 `tests/unit/test_longitudinal_memory_guard.py` checks this text against it.
 
 Over every fitted cell the margined draw reads 1.35 to 3.50 times the traced peak (3.50 on
 index-route cells at 20,000 units, where the refit caps it), and over every checked cell in the calibrated range 1.33 (a censored `SDR` fit at 20,000 units) to 3.31
-(a learned regimen, whose four branch plans are counted against one fitted rule), both in
-`part_d/fit.out`. The margin of 1.35 covers the largest resident set over the traced peak that any
+(a learned regimen, whose four branch plans are counted against one fitted rule), in
+`part_d/fit.out` and `part_h/fit.out`. The margin of 1.35 covers the largest resident set over the traced peak that any
 calibration run measured, 1.32 (`rev9/packet10.out`). That cover is shown on the measured cells
 only, and it is not guaranteed between grid points.
 
@@ -4569,13 +4572,25 @@ of a default-library fit ran 1.3 to 2.5 times its traced peak, past what `MARGIN
 The constants were fitted by linear program, per estimator, so that every base and check cell reads
 at least 1.35 times its traced peak and 1.10 times its largest resident rise
 (`LEARNER_RESIDENT_FLOOR`); the two estimators' constants also absorb their bare models'
-different resident error at large $n$. Over the 27 traced and 30 resident default-library cells the constants were fitted to (500 to 10,000 units, two to four
-nodes, one to ten folds, 28 to 160 bins, 5 to 43 design columns, two to four regimens, up to five
-repeats, up to four bootstrap replicates and up to four workers; `part_d/allowance.jsonl`,
-`part_d/gap*.jsonl`), the prediction reads 2.17 to 3.52 times the traced peak and 1.10 to 2.13 times the resident rise, and
-at one worker, without the allowance, the resident readings are 0.23 to 1.18. Read once against the frozen constants,
-the 5 traced and 5 resident cells of the sealed final set read 2.16 to 3.14 and 1.27 to 1.92 (1,500 to 8,000 units, two or three nodes, two, three, five and ten
-folds, up to 33 design columns, up to two repeats).
+different resident error at large $n$. X142 part H refitted them with 24 cells at 60 and 100 design
+columns, 500 and 2,000 units and 40 and 93 bins (`part_d/allowance-h.jsonl`). Over the 34 traced and
+45 resident default-library cells the constants were fitted to (500 to 10,000 units, two to four
+nodes, one to ten folds, 28 to 160 bins, 5 to 100 design columns, two to four regimens, up to five
+repeats, up to four bootstrap replicates and up to four workers; `part_d/allowance*.jsonl`,
+`part_d/gap*.jsonl`), the prediction reads 2.16 to 3.67 times the traced peak and 1.10 to 2.06
+times the resident rise, and at one worker, without the allowance, the resident readings are 0.23
+to 1.18.
+
+One resident width cell (`LTMLE`, 500 units, 100 columns, 40 bins) sampled a forked child whose
+resident set equalled the parent's, a process forked before its exec whose pages are the parent's.
+It read 329 MiB and is counted at the parent's own rise, 49 MiB. A one-worker fit starts no worker,
+and no other one-worker cell had a child.
+
+Against the refitted constants the 6 traced and 6 resident cells of the sealed final set read 2.12
+to 3.15 and 1.27 to 1.93. X106's ten cells cover 1,500 to 8,000 units, two or three nodes, two,
+three, five and ten folds, up to 33 design columns and up to two repeats. Part H's two cells are at
+60 and 100 design columns. X106's ten stay sealed: the refit did not use them, and they still read
+above both floors.
 
 A default-library fit can exceed its traced peak by up to 3.75 times
 at one worker (`LEARNER_FACTOR`; a repeated fit counts the bare draw per repeat beside the
@@ -4586,19 +4601,25 @@ its measured range gets the extrapolation clause; the counts were not measured j
 every corner.
 
 A main-terms `GLM` as treatment learner on the binned density route takes a term of the same form
-(X166-F8), `GLM_FIXED` plus `GLM_ALLOWANCE` per training row, bin and pooled-design column: 16.71
-bytes for `LTMLE` and 16.13 for `SDR`, with no fixed part. `GLM.fit` holds several copies of the
+(X166-F8, refitted in X142 part H), `GLM_FIXED` plus `GLM_ALLOWANCE` per training row, bin and
+pooled-design column: 15.55 bytes for `LTMLE` and 15.69 for `SDR`, with a fixed part of 0.19 MB
+for `LTMLE` and none for `SDR`. `GLM.fit` holds several copies of the
 pooled design it is given: the full design, the active-column copy, the weighted copies inside the
 information, and the alias relation's least squares (the bin indicators always alias one column).
 
-Without the term, the prediction read 0.22 to 0.87 times the peak of one-worker cells. The
-constants come from the same linear program on 89 base and check cells (`glm/allowance.jsonl`:
-2,000 to 20,000 units, two to four nodes, two or four regimens, one or three folds, 31 to 140 bins,
-5 to 17 design columns and one check cell at 53, outside the box, up to four workers). On them the
-prediction reads 1.35 to 1.80 times the traced peak at one worker and 1.14 to 2.16 times the
-resident rise. The resident cells with two or four workers read 1.92 to 2.16. The four sealed final cells read 1.38
-to 1.58 traced and 1.30 resident. The largest reading sets `GLM_FACTOR` at 2.0, under the 3.5 the
-refusal states.
+Without the term, the prediction read 0.30 to 0.86 times the peak of one-worker cells. The
+constants come from the same linear program on 123 base and check cells (`glm/allowance.jsonl` and
+the width cells of `glm/allowance-h.jsonl`: 2,000 to 20,000 units, two to four nodes, two or four
+regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). They
+include X166-F8's four sealed final cells, which were read once against the constants they were
+sealed for. Left out of the refit, one of them (`SDR`, 15,000 units, two design columns) read 1.32
+traced, under the margin, so all four entered the fit and part H's two cells became the sealed set.
+
+On them the prediction reads 1.35 to 1.74 times the traced peak at one worker and
+1.10 to 2.11 times the resident rise. The resident cells with two or four workers read 1.89 to
+2.11. Part H's two sealed final cells read 1.45 traced and 1.37 resident, both at 60 design
+columns.
+The largest reading sets `GLM_FACTOR` at 1.75, under the 3.5 the refusal states.
 
 A `GLM` fit outside that box gets the extrapolation clause "with a GLM density
 learner". A `GLM` that was not measured puts the fit outside the calibrated range: one with
@@ -4612,16 +4633,39 @@ one-node hazard fit, and two regimens; `part_d/fit.out`), so a fit with heavier 
 the check and still run out of memory.
 
 The four continuous families of the binned and index routes were refitted in X106 part D, after the
-binned density began to build its pooled hazard design once rather than twice. The refit's fitted
+binned density began to build its pooled hazard design once rather than twice. Their fitted
 bounds, in the ranges table below, start at 12 binned and 31 index bins (`extbox.out`).
 
-The refit reran every J2d cell of the four families on current code, 2,000 to 100,000 units,
-with the same program, objective and margin, and one added constraint: the margined draw is at most
-3.5 times the traced peak on every fitted cell. Without it the index families read up to 3.57 and
-3.69 at 20,000 units. Fitted cells now read 1.35 to 3.50, the held-out cells 1.35 to 1.59, and
-their band cells 1.36 to 3.30 (`part_d/fit.out`, `part_d/band_check.out`). Two 20,000-unit `SDR` index cells at
-eight nodes, ten folds and 320 bins have no current record (one ran out of memory on a 16 GB
-machine, the other was refused for memory) and were left out.
+The part D refit reran every J2d cell of the four families on the code of the time, 2,000 to 100,000
+units, with the same program, objective and margin, and one added constraint: the margined draw is
+at most 3.5 times the traced peak on every fitted cell. Without it the index families read up to 3.57
+and 3.69 at 20,000 units. Their band cells read 1.36 to 3.30 against the part D constants
+(`part_d/band_check.out`). Two 20,000-unit `SDR` index cells at eight nodes, ten folds and 320 bins
+have no record (one ran out of memory on a 16 GB machine, the other was refused for memory) and
+were left out.
+
+X142 part H refitted the four families again, with a term in design columns times bins, $p B$.
+The part D cells had 4 to 17 design columns, and wider fits were under-predicted. Part H reran the
+part D cells on current code and added width cells at 30, 60 and 100 design columns with 20, 40
+and 93 declared bins at 20,000 units, the same width pair at four nodes, and 100-column cells at one
+and ten folds, one and four regimens, eight nodes and 5,000 units
+(`tests/diagnostics/x106_j2d_memory/part_h/`). A rule fixed before the run chose between $p B$ and
+$T p B$. On every route the rise in peak from 17 to 60 columns at four nodes was 0.96 to 0.98 times
+the rise at two nodes, so the term is $p B$.
+
+With the same program, objective, margin and ceiling,
+the constants were refitted on 708 fitted and 8 checked cells: the prediction reads 1.35 to 3.50
+times the traced peak on the fitted cells and 1.35 to 1.62 on the checked ones. On current code
+the 78 width cells read 0.70 to 3.06 against the part D constants and 1.35 to 3.38 against the
+refit.
+
+Two 100-column cells were sealed out of the fit: `LTMLE` on the index route at four regimens, and
+`SDR` on the binned route at 5,000 units and 93 bins. They read 1.12 and 1.13 against the part D
+constants and 1.85 and 1.70 against the refit. The fitted bounds now reach 100 design columns
+(`extbox.out`). Fits that wide were measured only at 5,000 and 20,000 units and up to 93 declared
+bins; the default-library width cells ran at 500 and 2,000 units, and the `GLM` ones at 5,000 and
+20,000. The band, parallel and fixture readings of these four families were taken before
+the refit.
 
 A treatment learner that is scikit-learn's `LogisticRegression` with `solver="liblinear"` fits the
 binned design from a sparse copy holding each record's covariates, bin index and one bin indicator.
@@ -4648,12 +4692,12 @@ bootstrap and no censoring, except the time-to-event panels of `hazard_one_node`
 | family | units | nodes | regimens | causes | folds | design columns | density bins | treatment paths | horizons |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ltmle` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
-| `ltmle_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 17 | 12 to 320 | 0 | 1 |
-| `ltmle_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 31 to 394 | 0 | 1 |
+| `ltmle_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 320 | 0 | 1 |
+| `ltmle_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 100 | 31 to 394 | 0 | 1 |
 | `ltmle_continuous_classifier` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 0 | 0 | 1 |
 | `sdr` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
-| `sdr_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 17 | 12 to 320 | 0 | 1 |
-| `sdr_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 31 to 394 | 0 | 1 |
+| `sdr_continuous` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 4 to 100 | 12 to 320 | 0 | 1 |
+| `sdr_continuous_index` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 100 | 31 to 394 | 0 | 1 |
 | `sdr_continuous_classifier` | 2,000 to 100,000 | 2 to 8 | 1 to 4 | 1 | 1 to 10 | 5 to 17 | 0 | 0 | 1 |
 | `ipsi` | 5,000 to 100,000 | 2 to 8 | 1 to 4 | 1 to 2 | 1 to 10 | 5 to 143 | 0 | 0 | 1 to 8 |
 | `hazard_one_node` | 5,000 to 100,000 | 2 to 8 | 1 to 2 | 1 to 2 | 1 to 10 | 3 to 129 | 0 | 0 | 1 to 8 |
