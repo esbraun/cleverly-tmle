@@ -895,6 +895,26 @@ def node_models(result: Any, basis: Any = None) -> list[NodeModel]:
 
 _RATE: dict[str, float] = {}
 
+#: The least wall time each rate is measured over.  A burst of a few milliseconds fits inside one
+#: period of a CPU quota (CFS, 100 ms) and runs unthrottled, while a history test of seconds is
+#: throttled to the quota: a rate timed on such a burst overstated the throughput the call got on
+#: a quota-limited CI runner, and the bound fell 10 to 30% short of the call.
+#: The four rates cost about a second, once per process, on the first history check.
+RATE_WINDOW_SECONDS: Final = 0.25
+
+
+def _sustained(step: Callable[[], object], work: float, least: int) -> float:
+    """Units of ``work`` per second of ``step``, run at least ``least`` times and for at least
+    :data:`RATE_WINDOW_SECONDS` of wall time."""
+    runs = 0
+    start = _time.perf_counter()
+    while True:
+        step()
+        runs += 1
+        elapsed = _time.perf_counter() - start
+        if runs >= least and elapsed >= RATE_WINDOW_SECONDS:
+            return runs * work / max(elapsed, 1e-6)
+
 
 def redraw_rate() -> float:
     """Multiply-adds per second of a projection block, measured once per session."""
@@ -902,11 +922,7 @@ def redraw_rate() -> float:
         rng = np.random.default_rng(0)
         q = rng.normal(size=(2000, 12))
         block = rng.normal(size=(2000, 256))
-        start = _time.perf_counter()
-        for _ in range(5):
-            q.T @ block
-        elapsed = max(_time.perf_counter() - start, 1e-6)
-        _RATE["rate"] = 5 * 2000 * 12 * 256 / elapsed
+        _RATE["rate"] = _sustained(lambda: q.T @ block, 2000 * 12 * 256, 5)
     return _RATE["rate"]
 
 
@@ -917,12 +933,12 @@ def basis_rate() -> float:
         from ._density_checks import BLOCK_ROWS, coverage_basis
 
         x = np.random.default_rng(0).normal(size=(BLOCK_ROWS, 8))
-        start = _time.perf_counter()
-        for _ in range(3):
-            built = coverage_basis(x, [False] * 8)
-            built.transform(x)
-        elapsed = max(_time.perf_counter() - start, 1e-6)
-        _RATE["basis"] = 3 * BLOCK_ROWS * built.columns / elapsed
+        columns = coverage_basis(x, [False] * 8).columns
+
+        def step() -> None:
+            coverage_basis(x, [False] * 8).transform(x)
+
+        _RATE["basis"] = _sustained(step, BLOCK_ROWS * columns, 3)
     return _RATE["basis"]
 
 
@@ -938,12 +954,12 @@ def draw_rate() -> float:
         rng = np.random.default_rng(0)
         cumulative = np.cumsum(np.full((BLOCK_ROWS, 2), 0.5), axis=1)
         probability = np.full((BLOCK_ROWS, 1), 0.5)
-        start = _time.perf_counter()
-        for _ in range(3):
+
+        def step() -> None:
             codes = _redraw_labels(cumulative, rng, 256)
             (codes == 1).astype(float) - probability
-        elapsed = max(_time.perf_counter() - start, 1e-6)
-        _RATE["draw"] = 3 * BLOCK_ROWS * 256 / elapsed
+
+        _RATE["draw"] = _sustained(step, BLOCK_ROWS * 256, 3)
     return _RATE["draw"]
 
 
@@ -953,11 +969,7 @@ def qr_rate() -> float:
         from ._density_checks import BLOCK_ROWS
 
         block = np.random.default_rng(0).normal(size=(BLOCK_ROWS, 64))
-        start = _time.perf_counter()
-        for _ in range(3):
-            np.linalg.qr(block)
-        elapsed = max(_time.perf_counter() - start, 1e-6)
-        _RATE["qr"] = 3 * 2 * BLOCK_ROWS * 64 * 64 / elapsed
+        _RATE["qr"] = _sustained(lambda: np.linalg.qr(block), 2 * BLOCK_ROWS * 64 * 64, 3)
     return _RATE["qr"]
 
 
