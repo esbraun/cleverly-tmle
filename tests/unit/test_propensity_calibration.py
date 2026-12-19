@@ -543,3 +543,61 @@ def test_a_three_arm_att_reads_the_pair_odds_of_the_fit() -> None:
         # Witness: calibration moved the odds off the fit's own.
         fitted = shape[on_reference, j] / shape[on_reference, reference]
         assert np.max(np.abs(att[on_reference] / fitted - 1.0)) > 1e-2
+
+
+def test_a_stratified_fit_stores_a_mechanism_balanced_in_each_stratum() -> None:
+    """End to end: a fit with ``strata=`` calibrates each stratum on its own rows.
+
+    The propensity learner reads ``w0`` and ``w1`` only, so its ranks ignore ``v`` and the strata
+    interleave; the pooled calibration of the same draw is the witness that misses balance
+    inside a stratum.
+    """
+    from sklearn.compose import ColumnTransformer
+    from sklearn.pipeline import Pipeline
+
+    frame = _frame(n=2000, seed=13)
+    without_v = Pipeline(
+        [
+            ("w", ColumnTransformer([("w", "passthrough", [0, 1])], remainder="drop")),
+            ("m", LogisticRegression()),
+        ]
+    )
+    est = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=without_v,
+        cross_fit=False,
+        estimands=("ate", "ey1"),
+        q_bounds=(-10.0, 10.0),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = est.fit(
+            frame, outcome="Y", treatment="A", covariates=["w0", "w1", "v"], strata=["v"]
+        ).single()
+    stored = result.fluctuations["mean"].variance_mechanism
+    assert stored is not None
+    prop = result.repeats[0].nuisance.propensity
+    columns = prop.columns_for(result.data.treatment)
+    raw = np.asarray(prop.values, dtype=float)
+    shape = prop.bounded(result.config.g_bounds)
+    strata = np.asarray(result.data.strata)
+    a = (columns == prop.column_for(1.0)).astype(float)
+    pooled = variance_mechanism(
+        raw,
+        shape,
+        prop.bounded(result.config.g_bounds_conditional),
+        columns,
+        np.ones(len(frame)),
+        prop.column_for(0.0),
+        PROPENSITY_CALIBRATION_MIN_TREATED,
+        auto_bound=0.01,
+    )
+    j = prop.column_for(1.0)
+
+    def gap(g: np.ndarray, code: int) -> float:
+        rows = strata == code
+        return abs(float(np.sum(a[rows] / g[rows, j])) - rows.sum()) / rows.sum()
+
+    for code in np.unique(strata):
+        assert gap(stored.mean, code) < 1e-9
+    assert max(gap(pooled.mean, code) for code in np.unique(strata)) > 0.05

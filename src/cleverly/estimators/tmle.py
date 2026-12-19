@@ -632,6 +632,26 @@ def _targeting_folds(fluctuation: Fluctuation) -> tuple[IntArray, ...] | None:
     return tuple(record.index for record in fluctuation.folds) or None
 
 
+def _alignment_groups(fluctuation: Fluctuation, data: CausalData) -> tuple[IntArray, ...] | None:
+    """The row groups within which a calibrated curve is shifted to the fitted curve's mean.
+
+    Each targeting fold of a fold-targeted fit, and on a stratified fit each stratum (within
+    each fold): the strata calibrate on their own rows, so aligning the marginal curve within
+    each stratum keeps it the mixture of the stratum curves, as the fitted curve is.
+    """
+    folds = _targeting_folds(fluctuation)
+    if data.strata is None:
+        return folds
+    strata = np.asarray(data.strata)
+    base = folds if folds is not None else (np.arange(data.n, dtype=np.int64),)
+    groups = []
+    for fold in base:
+        fold = np.asarray(fold, dtype=np.int64)
+        for code in np.unique(strata[fold]):
+            groups.append(fold[strata[fold] == code])
+    return tuple(groups)
+
+
 def _align_groups(
     folds: Sequence[IntArray] | None, index: IntArray | None, n: int
 ) -> tuple[IntArray, ...] | None:
@@ -9127,7 +9147,7 @@ class TMLE:
                     reference,
                     natural_course=natural_course if group == "mean" else None,
                     raw_submodel=None if raw is None else raw[0],
-                    align_folds=_targeting_folds(fluctuation),
+                    align_folds=_alignment_groups(fluctuation, data),
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -9152,7 +9172,7 @@ class TMLE:
                     reference,
                     natural_course=natural_course_strata if group == "mean" else None,
                     raw=raw,
-                    align_folds=_targeting_folds(fluctuation),
+                    align_folds=_alignment_groups(fluctuation, data),
                 )
                 stratum_of.update(codes)
                 _claim_names(stratified, pooled_report, group)
@@ -9778,7 +9798,7 @@ class TMLE:
                 reference,
                 natural_course=natural_course if group == "mean" else None,
                 raw_submodel=aligned_to,
-                align_folds=_targeting_folds(fluctuation),
+                align_folds=_alignment_groups(fluctuation, data),
             )
             for submodel, aligned_to in ((raw, None), (calibrated, raw))
         )
