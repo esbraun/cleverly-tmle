@@ -122,7 +122,6 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
     # The in-range filter is by record kind; a new kind or row must be placed by hand.
     in_range = generate.accuracy_readings()["in_range_cells"]
     assert {c["kind"] for c in in_range} == {
-        "bins_check",
         "dens_check",
         "ext",
         "extra",
@@ -130,8 +129,9 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
         "twin",
         "variants",
     }
-    # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead.
-    assert len(in_range) == 94
+    # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead,
+    # and the eight checked cells of the four continuous families, which ``part_h/`` reads.
+    assert len(in_range) == 86
     assert "plans repository" not in text
 
 
@@ -141,12 +141,71 @@ def test_the_reference_quotes_the_separable_refit() -> None:
     text = " ".join(REFERENCE.read_text().split())
     missing = [phrase for phrase in generate.separable_phrases() if phrase not in text]
     assert not missing, missing
-    assert set(generate.separable_constants()) == set(generate.RETRACED)
+    assert set(generate.separable_constants()) == {"hazard_separable"}
     assert generate.separable_readings()["cells"] == (98, 3)
     low, high = generate.separable_readings()["fitted"]
     assert low >= 1.35 and high <= 3.5
     low, high = generate.separable_readings()["checked"]
     assert low >= 1.0 and high <= 3.5
+
+
+def test_the_reference_quotes_the_width_refit() -> None:
+    # X142 part H: the four continuous families' constants come from ``part_h/``, refitted with
+    # the width x bins term over the part D cells rerun on current code and the width cells.
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.part_h_phrases() if phrase not in text]
+    assert not missing, missing
+    assert set(generate.part_h_constants()) == set(generate.REFITTED)
+    assert all("pB" in generate.part_h_constants()[family] for family in generate.REFITTED)
+    readings = generate.part_h_readings()
+    assert readings["cells"] == (708, 8)
+    low, high = readings["fitted"]
+    assert low >= 1.35 and high <= 3.5
+    low, high = readings["checked"]
+    assert low >= 1.32 and high <= 3.5
+    # The witness: the part D constants under-predict the width cells; the refit covers them,
+    # and the two sealed width cells, held out of the fit, read above the margin.
+    assert readings["width_shipped"][0] < 1.0
+    assert readings["width_refit"][0] >= 1.35
+    assert all(refit >= 1.35 for _, refit in readings["final"])
+    for family in generate.REFITTED:
+        assert _memory_guard.FITTED[family]["width"][1] == 100
+
+
+def test_width_101_on_a_continuous_family_is_outside_the_range() -> None:
+    for family in generate.REFITTED:
+        estimator = "SDR" if family.startswith("sdr") else "LTMLE"
+        counts = _continuous(
+            family.replace("_index", ""), 20_000, 2, 2, 3, width=100, bins=75, panel_bytes=0
+        )
+        counts = replace(counts, family=family, estimator=estimator)
+        assert _memory_guard.in_range(counts), family
+        assert _memory_guard.outside_range(replace(counts, width=101)) == "101 design columns"
+
+
+def test_mutation_without_the_width_bins_term_the_width_cells_read_under_the_margin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cells = [
+        json.loads(line)
+        for line in (generate.PART_H_DIR / "cells.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+    wide = [row for row in cells if row["counts"]["width"] == 100 and row["family"] == "h_width"]
+    assert len(wide) >= 30
+
+    def reading() -> float:
+        out = []
+        for row in wide:
+            raw = dict(row["counts"], horizons=tuple(row["counts"]["horizons"]), pooled=())
+            if row.get("density") == "index" and not raw["family"].endswith("_index"):
+                raw["family"] += "_index"
+            out.append(_memory_guard.predicted_bytes(FitCounts(**raw)) / row["peak"])
+        return min(out)
+
+    assert reading() >= 1.35
+    monkeypatch.setitem(_memory_guard.TERMS, "pB", lambda c: 0)
+    assert reading() < 1.35
 
 
 def test_the_predicate_reads_extbox_out_with_one_documented_correction() -> None:
@@ -806,38 +865,39 @@ def _continuous(
 
 
 #: The held-out continuous cells (the ``bins_check`` rows, checked and not fitted, of the X106 part D
-#: refit, ``rows/X106/D/evidence/2026-11-25-j2d-recal/grid-*.jsonl`` in the plans repository): each
-#: row's guard counts and its traced peak.
+#: refit, rerun on current code by X142 part H, ``part_h/cells.jsonl``): each row's guard counts and
+#: its traced peak.
 HELD_OUT: dict[str, tuple[FitCounts, int]] = {
     "mtp T 8, B 320": (
         _continuous("ltmle_continuous", 2_000, 8, 1, 1, width=17, bins=320, panel_bytes=320_000),
-        1_000_158_283,
+        999_653_629,
     ),
     "mtp F 10, B 320": (
         _continuous("ltmle_continuous", 2_000, 2, 4, 10, width=5, bins=320, panel_bytes=116_000),
-        794_556_292,
+        794_169_902,
     ),
     "mtp n 5,000, B 20": (
         _continuous("ltmle_continuous", 5_000, 2, 4, 3, width=5, bins=35, panel_bytes=290_000),
-        46_532_843,
+        46_262_170,
     ),
     "sdr_mtp T 8, B 320": (
         _continuous("sdr_continuous", 2_000, 8, 1, 1, width=17, bins=320, panel_bytes=320_000),
-        1_000_160_483,
+        999_660_395,
     ),
     "sdr_mtp F 10, B 320": (
         _continuous("sdr_continuous", 2_000, 2, 4, 10, width=5, bins=320, panel_bytes=116_000),
-        1_111_518_731,
+        1_108_723_311,
     ),
     "sdr_mtp n 5,000, B 20": (
         _continuous("sdr_continuous", 5_000, 2, 4, 3, width=5, bins=35, panel_bytes=290_000),
-        75_347_076,
+        73_283_322,
     ),
 }
 
 
 #: The held-out cells of the two density routes: n 5,000, T 4, R 2, F 5, with 160 bins on the index
-#: route.  The index rows are the part D refit's ``dens_check`` rows; the classifier rows are J2d's
+#: route.  The index rows are the part D refit's ``dens_check`` rows, as part H reran them
+#: (``part_h/cells.jsonl``); the classifier rows are J2d's
 #: ``dens-check.jsonl`` (``rows/X106/J2/evidence/2026-11-19-j2d/rev9/``), whose family was not
 #: refitted.
 HELD_OUT.update(
@@ -859,9 +919,9 @@ HELD_OUT.update(
             peak,
         )
         for family, peak in (
-            ("ltmle_continuous_index", 195_805_546),
+            ("ltmle_continuous_index", 195_371_420),
             ("ltmle_continuous_classifier", 9_629_809),
-            ("sdr_continuous_index", 599_921_986),
+            ("sdr_continuous_index", 596_509_306),
             ("sdr_continuous_classifier", 16_309_789),
         )
     }
@@ -1174,8 +1234,12 @@ def _glm_one_worker_traced(readings: list[tuple[float, float, dict[str, Any]]]) 
 def test_the_glm_records_hold_every_declared_set() -> None:
     sets = {(cell["set"], cell["kind"]) for cell in _GLM_CELLS}
     assert sets == {(s, k) for s in ("base", "check", "final") for k in ("traced", "rss")}
-    assert len(_GLM_CELLS) == 93
-    assert sum(cell["set"] == "final" for cell in _GLM_CELLS) == 4
+    # X166-F8's 93 cells and X142 part H's 32 width cells.  X166-F8's four sealed final cells
+    # were read against the constants they were sealed for and now enter the fit; part H's two
+    # sealed cells are the final set.
+    assert len(_GLM_CELLS) == 125
+    final = [cell["source"] for cell in _GLM_CELLS if cell["set"] == "final"]
+    assert sorted(final) == ["a-glm-mtp-w60-B40-n5000-rss", "a-glm-sdr_mtp-w60-B40-n5000-traced"]
     assert {cell["counts"].estimator for cell in _GLM_CELLS} == {"LTMLE", "SDR"}
     assert all(cell["counts"].glm_density for cell in _GLM_CELLS)
     assert not any(cell["counts"].adaptive_density for cell in _GLM_CELLS)
@@ -1245,7 +1309,7 @@ def test_mutation_a_dropped_glm_term_part_fails_a_floor(
     monkeypatch: pytest.MonkeyPatch, drop: str
 ) -> None:
     # Without the slope, or without the design width (the P 12 and P 14 cells), a cell reads
-    # below its floor.  The program puts nothing on the fixed part, so there is none to drop.
+    # below its floor.  The fixed part (0.19 MB, ``LTMLE`` only) is too small to show alone.
     def bytes_of(counts: FitCounts) -> float:
         fixed, slope = _glm_constants(counts)
         if drop == "allowance":
@@ -1341,10 +1405,15 @@ def test_the_reference_quotes_the_glm_readings() -> None:
     def span(values: list[float]) -> str:
         return f"{min(values):.2f} to {max(values):.2f}"
 
+    def one(values: list[float]) -> str:
+        (value,) = values
+        return f"{value:.2f}"
+
     fitted = [(r, c) for r, _, c in readings if c["set"] != "final" and c["counts"].jobs == 1]
     traced = [r for r, c in fitted if c["kind"] == "traced"]
     resident = [r for r, _, c in readings if c["set"] != "final" and c["kind"] == "rss"]
     final = [r for r, _, c in readings if c["set"] == "final" and c["kind"] == "traced"]
+    final_rss = [r for r, _, c in readings if c["set"] == "final" and c["kind"] == "rss"]
     bare = [
         _memory_guard.predicted_bytes(replace(c["counts"], glm_density=False)) / c["value"]
         for c in _GLM_CELLS
@@ -1353,7 +1422,7 @@ def test_the_reference_quotes_the_glm_readings() -> None:
     for phrase in (
         f"reads {span(traced)} times the traced peak at one worker",
         f"{span(resident)} times the resident rise",
-        f"final cells read {span(final)} traced",
+        f"final cells read {one(final)} traced and {one(final_rss)} resident",
         f"prediction read {span(bare)} times the peak",
         f"{_memory_guard.GLM_ALLOWANCE['LTMLE']} bytes for `LTMLE` and "
         f"{_memory_guard.GLM_ALLOWANCE['SDR']} for `SDR`",

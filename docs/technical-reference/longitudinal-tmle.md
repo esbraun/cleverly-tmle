@@ -4504,13 +4504,14 @@ The route families' constants, fitted on the `dens` grid with the same program:
 The outputs this section quotes are copied byte for byte into
 `tests/diagnostics/x106_j2d_memory/`: `rev9/` holds the J2d calibration's runs and `part_d/` the
 refit of the four continuous families described below, whose `fit.out` reads every family's
-cells against the shipped constants, except `hazard_separable`, refitted since on `separable/`. `generate.py` there reads each quoted range from them, and
+cells against the shipped constants, except `hazard_separable`, refitted since on `separable/`,
+and the four continuous families, refitted since on `part_h/`. `generate.py` there reads each quoted range from them, and
 `tests/unit/test_longitudinal_memory_guard.py` checks this text against it.
 
 Over every fitted cell the margined draw reads 1.35 to 3.50 times the traced peak (3.50 on
 index-route cells at 20,000 units, where the refit caps it), and over every checked cell in the calibrated range 1.33 (a censored `SDR` fit at 20,000 units) to 3.31
-(a learned regimen, whose four branch plans are counted against one fitted rule), both in
-`part_d/fit.out`. The margin of 1.35 covers the largest resident set over the traced peak that any
+(a learned regimen, whose four branch plans are counted against one fitted rule), in
+`part_d/fit.out` and `part_h/fit.out`. The margin of 1.35 covers the largest resident set over the traced peak that any
 calibration run measured, 1.32 (`rev9/packet10.out`). That cover is shown on the measured cells
 only, and it is not guaranteed between grid points.
 
@@ -4588,19 +4589,22 @@ its measured range gets the extrapolation clause; the counts were not measured j
 every corner.
 
 A main-terms `GLM` as treatment learner on the binned density route takes a term of the same form
-(X166-F8), `GLM_FIXED` plus `GLM_ALLOWANCE` per training row, bin and pooled-design column: 16.71
-bytes for `LTMLE` and 16.13 for `SDR`, with no fixed part. `GLM.fit` holds several copies of the
+(X166-F8, refitted in X142 part H), `GLM_FIXED` plus `GLM_ALLOWANCE` per training row, bin and
+pooled-design column: 15.55 bytes for `LTMLE` and 15.69 for `SDR`, with a fixed part of 0.19 MB
+for `LTMLE` and none for `SDR`. `GLM.fit` holds several copies of the
 pooled design it is given: the full design, the active-column copy, the weighted copies inside the
 information, and the alias relation's least squares (the bin indicators always alias one column).
 
-Without the term, the prediction read 0.22 to 0.87 times the peak of one-worker cells. The
-constants come from the same linear program on 89 base and check cells (`glm/allowance.jsonl`:
-2,000 to 20,000 units, two to four nodes, two or four regimens, one or three folds, 31 to 140 bins,
-5 to 17 design columns and one check cell at 53, outside the box, up to four workers). On them the
-prediction reads 1.35 to 1.80 times the traced peak at one worker and 1.14 to 2.16 times the
-resident rise. The resident cells with two or four workers read 1.92 to 2.16. The four sealed final cells read 1.38
-to 1.58 traced and 1.30 resident. The largest reading sets `GLM_FACTOR` at 2.0, under the 3.5 the
-refusal states.
+Without the term, the prediction read 0.30 to 0.86 times the peak of one-worker cells. The
+constants come from the same linear program on 123 base and check cells (`glm/allowance.jsonl` and
+the width cells of `glm/allowance-h.jsonl`: 2,000 to 20,000 units, two to four nodes, two or four
+regimens, one or three folds, 31 to 140 bins, 5 to 100 design columns, up to four workers). They
+include X166-F8's four sealed final cells, which were read once against the constants they were
+sealed for. On them the prediction reads 1.35 to 1.74 times the traced peak at one worker and
+1.10 to 2.11 times the resident rise. The resident cells with two or four workers read 1.89 to
+2.11. Part H's two sealed final cells read 1.45 traced and 1.37 resident, both at 60 design
+columns.
+The largest reading sets `GLM_FACTOR` at 1.75, under the 3.5 the refusal states.
 
 A `GLM` fit outside that box gets the extrapolation clause "with a GLM density
 learner". A `GLM` that was not measured puts the fit outside the calibrated range: one with
@@ -4614,16 +4618,35 @@ one-node hazard fit, and two regimens; `part_d/fit.out`), so a fit with heavier 
 the check and still run out of memory.
 
 The four continuous families of the binned and index routes were refitted in X106 part D, after the
-binned density began to build its pooled hazard design once rather than twice. The refit's fitted
+binned density began to build its pooled hazard design once rather than twice. Their fitted
 bounds, in the ranges table below, start at 12 binned and 31 index bins (`extbox.out`).
 
-The refit reran every J2d cell of the four families on current code, 2,000 to 100,000 units,
-with the same program, objective and margin, and one added constraint: the margined draw is at most
-3.5 times the traced peak on every fitted cell. Without it the index families read up to 3.57 and
-3.69 at 20,000 units. Fitted cells now read 1.35 to 3.50, the held-out cells 1.35 to 1.59, and
-their band cells 1.36 to 3.30 (`part_d/fit.out`, `part_d/band_check.out`). Two 20,000-unit `SDR` index cells at
-eight nodes, ten folds and 320 bins have no current record (one ran out of memory on a 16 GB
-machine, the other was refused for memory) and were left out.
+The part D refit reran every J2d cell of the four families on the code of the time, 2,000 to 100,000
+units, with the same program, objective and margin, and one added constraint: the margined draw is
+at most 3.5 times the traced peak on every fitted cell. Without it the index families read up to 3.57
+and 3.69 at 20,000 units. Their band cells read 1.36 to 3.30 against the part D constants
+(`part_d/band_check.out`). Two 20,000-unit `SDR` index cells at eight nodes, ten folds and 320 bins
+have no record (one ran out of memory on a 16 GB machine, the other was refused for memory) and
+were left out.
+
+X142 part H refitted the four families again, with a term in design columns times bins, $p B$.
+The part D cells had 4 to 17 design columns, and wider fits were under-predicted. Part H reran the
+part D cells on current code and added width cells at 30, 60 and 100 design columns with 20, 40
+and 93 declared bins at 20,000 units, the same width pair at four nodes, and 100-column cells at one
+and ten folds, one and four regimens, eight nodes and 5,000 units
+(`tests/diagnostics/x106_j2d_memory/part_h/`). A rule fixed before the run chose between $p B$ and
+$T p B$. On every route the rise in peak from 17 to 60 columns at four nodes was 0.96 to 0.98 times
+the rise at two nodes, so the term is $p B$. With the same program, objective, margin and ceiling,
+the constants were refitted on 708 fitted and 8 checked cells: the prediction reads 1.35 to 3.50
+times the traced peak on the fitted cells and 1.35 to 1.62 on the checked ones. On current code
+the 78 width cells read 0.70 to 3.06 against the part D constants and 1.35 to 3.38 against the
+refit.
+
+Two 100-column cells were sealed out of the fit: `LTMLE` on the index route at four regimens, and
+`SDR` on the binned route at 5,000 units and 93 bins. They read 1.12 and 1.13 against the part D
+constants and 1.85 and 1.70 against the refit. The fitted bounds now reach 100 design columns
+(`extbox.out`). The band, parallel and fixture readings of these four families were taken before
+the refit.
 
 A treatment learner that is scikit-learn's `LogisticRegression` with `solver="liblinear"` fits the
 binned design from a sparse copy holding each record's covariates, bin index and one bin indicator.

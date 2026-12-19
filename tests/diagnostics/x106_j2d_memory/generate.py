@@ -1372,7 +1372,6 @@ def accuracy_readings() -> dict[str, object]:
     route = {"n": 2000, "T": 2, "R": 4, "folds": 1}
     return {
         "fitted": (min(fitted), max(fitted)),
-        "refitted": part_h["fitted"],
         "in_range_cells": in_range,
         "checked": (low, high),
         "paths": paths,
@@ -1385,7 +1384,6 @@ def accuracy_readings() -> dict[str, object]:
         "parallel": (len(parallel), min(parallel), max(parallel)),
         "gap": (len(gap), min(gap), max(gap)),
         "allowance": allowance,
-        "held_out": part_h["checked"],
         "part_d_band": (
             float(part_d_off[1]) if part_d_off else None,
             float(part_d_on[1]) if part_d_on else None,
@@ -1434,7 +1432,7 @@ def accuracy_phrases() -> tuple[str, ...]:
         f"at one worker, without the allowance, the resident readings are {_two(a['bare_rss'][1])} to {_two(a['bare_rss'][2])}",
         f"the {a['final_traced'][0]} traced and {a['final_rss'][0]} resident cells of the sealed final set read {_two(a['final_traced'][1])} to {_two(a['final_traced'][2])} and {_two(a['final_rss'][1])} to {_two(a['final_rss'][2])}",
         f"Without it the index families read up to {_two(r['no_ceiling']['ltmle_continuous_index'])} and {_two(r['no_ceiling']['sdr_continuous_index'])} at 20,000 units",
-        f"Fitted cells now read {_two(r['refitted'][0])} to {_two(r['refitted'][1])}, the held-out cells {_two(r['held_out'][0])} to {_two(r['held_out'][1])}, and their band cells {_two(r['part_d_band'][0])} to {_two(r['part_d_band'][1])}",
+        f"Their band cells read {_two(r['part_d_band'][0])} to {_two(r['part_d_band'][1])} against the part D constants",
         f"read {summed_high:.2f} on a fitted `{summed_family}` cell at {summed_n:,} units",
         f"`LTMLE` read {lib[('ltmle_continuous', 60, 'liblinear')]:.2f}, {lib[('ltmle_continuous', 200, 'liblinear')]:.2f} and {lib[('ltmle_continuous', 320, 'liblinear')]:.2f} times the traced peak at 60, 200 and 320 bins with liblinear ({lib[('ltmle_continuous', 60, 'lbfgs')]:.2f}, {lib[('ltmle_continuous', 200, 'lbfgs')]:.2f} and {lib[('ltmle_continuous', 320, 'lbfgs')]:.2f} with the default solver), and `SDR` read {lib[('sdr_continuous', 60, 'liblinear')]:.2f}, {lib[('sdr_continuous', 200, 'liblinear')]:.2f} and {lib[('sdr_continuous', 320, 'liblinear')]:.2f}",
         f"the `rev10` rows of `part_d/fit.out`, which read {_two(r['probes'][0])} to {_two(r['probes'][1])}",
