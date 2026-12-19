@@ -4152,15 +4152,18 @@ draw, no bootstrap, no censoring and one worker. Cells the unpenalized GLM refus
 refitted with a least-squares outcome regression on the same counts.
 
 The worker share $w$ and the parent multiple $m$ are multiples of the draw; $c$ is a fixed term
-that does not grow with the draw, in MiB here and zero for every family but `sdr` and `ipsi`. The
-other families' points were measured in a fresh process per case on cold workers at 20,000 units
+that does not grow with the draw, in MiB here and zero for every family but `sdr`, `ipsi` and
+`sdr_continuous_tablefree`. The other families' points were measured in a fresh process per case on cold workers at 20,000 units
 and on warm workers at 100,000, with the larger figure taken. The `sdr` and `ipsi` points were
-refitted by X157-F7 (below):
+refitted by X157-F7 (below), and the table-free families' were fitted by its program on their
+parallel cells (X142 part I-b, `tablefree/share.out`):
 
 | family | $(F, w, m, c)$ |
 | --- | --- |
 | `sdr` | (3, 0.186, 1.715, 0), (5, 0.172, 2.420, 0), (10, 0.603, 1.000, 359), (20, 0.254, 5.303, 0) |
 | `ipsi` | (3, 0.388, 1.497, 0), (5, 0.557, 1.000, 102), (10, 0.700, 1.000, 453), (20, 1.083, 1.000, 727) |
+| `ltmle_continuous_tablefree` | (3, 0.000, 1.000, 0), (10, 0.063, 1.000, 0) |
+| `sdr_continuous_tablefree` | (3, 0.000, 1.000, 61), (10, 0.000, 1.000, 0) |
 | `ltmle` | 0.39, 1.54 at every $F$ |
 | `ltmle_continuous` | 0.80, 1.00 at every $F$ |
 | `sdr_continuous` | 0.68, 1.61 at every $F$ (measured at 10) |
@@ -4174,7 +4177,8 @@ refitted by X157-F7 (below):
 | `hazard_separable` | 0.02, 1.09 at every $F$ (measured at 10) |
 
 Between measured fold counts $w$, $m$ and $c$ are linear, and below the first they are flat. Above
-20 folds `sdr` and `ipsi` follow their last segment's slope, never below the largest measured
+their last measured fold count (20 for `sdr` and `ipsi`, 10 for the table-free families) the
+families with several points follow their last segment's slope, never below the largest measured
 value. The $w$ and $m$ form, and the two process constants, were chosen after the worker runs were
 seen.
 
@@ -4458,7 +4462,7 @@ preview before any learner, and holds a traced fit within the factor.
 
 ### The density route
 
-At a continuous node the density step takes one of three routes, and each has its own pair of
+At a continuous node the density step takes one of four routes, and each has its own pair of
 families.
 
 | route | when | what the density step holds | families |
@@ -4466,8 +4470,10 @@ families.
 | binned | the default | the pooled hazard design with its bin-indicator block, about $8 n B^2$ bytes | `ltmle_continuous`, `sdr_continuous` |
 | index-only | the treatment learner sets `bin_design = "index"` | the pooled design without the indicator block, linear in $B$ | `ltmle_continuous_index`, `sdr_continuous_index` |
 | classifier | `ratio="classifier"` | a density-ratio classifier and no binned density, so $B$ counts as 0 | `ltmle_continuous_classifier`, `sdr_continuous_classifier` |
+| table-free | the treatment learner is a bare `PooledHazardLogistic`, with either bin design | no pooled design, and a per-bin part that does not grow with $n$ | `ltmle_continuous_tablefree`, `sdr_continuous_tablefree` |
 
-`ratio="classifier"` decides first. The density step reads `bin_design` from the treatment learner
+`ratio="classifier"` decides first, then a bare `PooledHazardLogistic`, then `bin_design`. The
+density step reads `bin_design` from the treatment learner
 it is given, which is `treatment_learner` or its seeded clone, so the guard reads the index route
 only when both carry it. A `bin_design` set on an instance and dropped by cloning counts as binned,
 which over-counts the fit. A `SuperLearner` carries no `bin_design`, so the density step builds the
@@ -4502,7 +4508,9 @@ columns and 300,000 units) read 1.76 and 1.95.
 
 The fitted bounds stop at 100,000 units. Above, each family has one extension box of the shapes
 measured there (the extensions table below), so a larger fit at another shape takes the
-extrapolation clause. Six `SDR` cells at eight nodes, ten folds, 320 bins and 20,000 units ran
+extrapolation clause. The box cells are fitted cells, not held-out ones, and a box's corner
+combines the largest count of each kind across its cells, so it admits shapes no single cell ran
+at its top size. Six `SDR` cells at eight nodes, ten folds, 320 bins and 20,000 units ran
 out of memory on a 15 GiB machine; the same shape traced 3.5 GiB at 5,000 units, and the guard
 predicts 30.4 GiB at 20,000.
 

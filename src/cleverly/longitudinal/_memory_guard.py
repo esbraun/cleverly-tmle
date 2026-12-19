@@ -442,7 +442,7 @@ TERMS: dict[str, Callable[[FitCounts], float]] = {
     "pB": lambda c: c.width * c.bins,
     # A part that does not grow with the units, ``8 B`` bytes per constant: the table-free
     # density's per-bin arrays of a fixed row count (X142 part I-b).
-    "B_n": lambda c: c.bins / c.n,
+    "B_n": lambda c: c.bins / c.n if c.n else 0.0,
     "BB": lambda c: c.bins * c.bins,
     "TBB": lambda c: c.n_times * c.bins * c.bins,
     "RS_msm": lambda c: c.plans * c.steps if c.msm else 0,
@@ -2675,7 +2675,7 @@ def density_route(estimator: Any) -> str:
     learner = getattr(estimator, "treatment_learner", None)
     if learner is None:
         return ""
-    bare = isinstance(learner, PooledHazardLogistic)
+    bare = type(learner) is PooledHazardLogistic
     if not bare and not _index_only(learner):
         return ""
     try:
@@ -2683,7 +2683,7 @@ def density_route(estimator: Any) -> str:
     except MethodConfigurationError:
         return ""
     if bare:
-        return "_tablefree" if isinstance(clone, PooledHazardLogistic) else ""
+        return "_tablefree" if type(clone) is PooledHazardLogistic else ""
     return "_index" if _index_only(clone) else ""
 
 

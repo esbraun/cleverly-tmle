@@ -2297,22 +2297,40 @@ def test_the_tablefree_records_hold_every_declared_kind() -> None:
 
 
 def test_the_shipped_tablefree_constants_are_the_linear_program() -> None:
+    # The shipped constants are feasible (the floor and ceiling test below) and reach the
+    # program's optimum. A degenerate program can land on another vertex with another solver
+    # version, so the objective is compared, not the constants.
     fitted = generate.tablefree_fit()
     for family in _TABLEFREE_FAMILIES:
+        cells = [c for c in _TABLEFREE if c["kind"] == "fitted" and c["counts"].family == family]
+
+        def objective(constants: dict[str, float], cells: list[dict[str, Any]] = cells) -> float:
+            total = 0.0
+            for cell in cells:
+                counts = cell["counts"]
+                draw = constants.get("c0", 0.0) + sum(
+                    8.0 * counts.n * value * _memory_guard.TERMS[name](counts)
+                    for name, value in constants.items()
+                    if name != "c0"
+                )
+                total += draw / cell["value"]
+            return total
+
         shipped = _memory_guard.CONSTANTS[family]
-        assert set(shipped) == set(fitted[family])
-        for name, value in fitted[family].items():
-            assert shipped[name] == pytest.approx(value, rel=1e-6)
+        assert objective(shipped) == pytest.approx(objective(fitted[family]), rel=1e-6)
 
 
 @pytest.mark.parametrize("kind", ["fitted", "checked", "final", "rss", "jobs"])
 def test_every_tablefree_cell_reads_its_floor(kind: str) -> None:
-    floor = {"fitted": 1.35, "checked": 1.35, "final": 1.35, "rss": 1.10, "jobs": 1.29}[kind]
+    margin, resident = _memory_guard.MARGIN, _memory_guard.LEARNER_RESIDENT_FLOOR
+    # 1.29 is X157-F7's parallel floor, the floor its program binds at.
+    floor = {"fitted": margin, "checked": margin, "final": margin, "rss": resident, "jobs": 1.29}
+    floor = floor[kind]
     for cell in (c for c in _TABLEFREE if c["kind"] == kind):
         reading = _tablefree_reading(cell)
         assert reading >= floor * (1 - 1e-9), cell["id"]
         if kind == "fitted":
-            assert reading <= 3.5 * (1 + 1e-9), cell["id"]
+            assert reading <= _memory_guard.FACTOR * (1 + 1e-9), cell["id"]
 
 
 def test_the_reference_quotes_the_tablefree_readings() -> None:
@@ -2362,6 +2380,7 @@ def test_only_a_bare_table_free_learner_takes_the_tablefree_route() -> None:
     from types import SimpleNamespace
 
     from cleverly.learners import PooledHazardLogistic
+    from cleverly.learners._training_share import _TrainingShare
     from cleverly.learners.screeners import ScreenedLearner
 
     def route(learner: Any, ratio: str = "density") -> str:
@@ -2370,5 +2389,12 @@ def test_only_a_bare_table_free_learner_takes_the_tablefree_route() -> None:
     assert route(PooledHazardLogistic()) == "_tablefree"
     assert route(PooledHazardLogistic(bin_design="index")) == "_tablefree"
     assert route(PooledHazardLogistic(), ratio="classifier") == "_classifier"
-    # Behind a screen it keeps a table-backed route, which over-counts it.
+    # Behind a screen or a training share it keeps a table-backed route, which over-counts it.
     assert route(ScreenedLearner(PooledHazardLogistic(), None)) == ""
+    assert route(_TrainingShare(PooledHazardLogistic(), share=0.5)) == ""
+
+    class Subclass(PooledHazardLogistic):
+        pass
+
+    # A subclass may hold more than the calibrated learner, so it is not counted as one.
+    assert route(Subclass()) == ""

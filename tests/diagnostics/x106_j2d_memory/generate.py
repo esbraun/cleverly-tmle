@@ -1078,19 +1078,24 @@ def _number(value: float) -> str:
 #: The families whose worker share was measured at several fold counts, with a fixed term.
 SHARE_FAMILIES = ("sdr", "ipsi")
 
+#: The families whose worker-share rows the reference prints point by point: the X157-F7 refit's
+#: and the table-free families' (X142 part I-b, ``tablefree/share.out``).
+SHARE_ROW_FAMILIES = (*SHARE_FAMILIES, "ltmle_continuous_tablefree", "sdr_continuous_tablefree")
+
 
 def share_rows() -> tuple[str, ...]:
-    """The reference's worker-share rows of :data:`SHARE_FAMILIES`, ``c`` in MiB.
+    """The reference's worker-share rows of :data:`SHARE_ROW_FAMILIES`, ``c`` in MiB.
 
-    The points are the last output line of ``x157/fit/fit.out``, which ``worker-share.json``
-    must carry (``tests/unit/test_longitudinal_memory_guard.py`` checks both).
+    The points are the last output lines of ``x157/fit/fit.out`` and ``tablefree/share.out``,
+    which ``worker-share.json`` must carry (``tests/unit/test_longitudinal_memory_guard.py``
+    checks both).
     """
     _, _, share = workers()
     return tuple(
         f"| `{family}` | "
         + ", ".join(f"({f}, {w:.3f}, {m:.3f}, {c / 2**20:.0f})" for f, w, m, c in share[family])
         + " |"
-        for family in SHARE_FAMILIES
+        for family in SHARE_ROW_FAMILIES
     )
 
 
