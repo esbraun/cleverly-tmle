@@ -242,12 +242,18 @@ def test_complete_data_dr_tmle_with_a_known_mechanism_recovers_the_truth(
 
 
 def _pair(make: Any, frame: pd.DataFrame, arms: int = 2, **roles: Any) -> tuple[Any, Any]:
-    """A fit on the declaration and a fit whose treatment learner returns it."""
+    """A fit on the declaration and a fit whose treatment learner returns it.
+
+    The learner's fit reads its mechanism raw (``calibrate_propensity=False``): a declared
+    mechanism is never calibrated (X151-F18), and the identity is between the two routes.
+    """
     roles = {**ROLES, **roles}
     declared = make(treatment_learner=NeverFit()).fit(
         frame, **roles, treatment_probabilities=_columns(arms)
     )
-    fitted = make(treatment_learner=law.FixedMechanism(arms)).fit(frame, **roles)
+    fitted = make(treatment_learner=law.FixedMechanism(arms), calibrate_propensity=False).fit(
+        frame, **roles
+    )
     return declared.single(), fitted.single()
 
 

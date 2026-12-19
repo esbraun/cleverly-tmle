@@ -16,8 +16,9 @@ import numpy as np
 
 from .._typing import FloatArray
 from ..exceptions import DataError
+from ..fluctuation.submodel import Submodel
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence
-from ..inference.influence import ParameterEstimate, atc_estimate, att_estimate
+from ..inference.influence import ArmMean, ParameterEstimate, atc_estimate, att_estimate
 from .base import (
     OUTCOME_REGRESSION,
     TREATMENT_MECHANISM,
@@ -25,6 +26,7 @@ from .base import (
     Interpretation,
     Target,
     TargetContext,
+    aligned,
     parameter_name,
 )
 
@@ -1034,21 +1036,28 @@ def _conditional(ctx: TargetContext, stem: str) -> list[ParameterEstimate]:
     there is one contrast and the historical short names are unambiguous.
     """
     estimate = att_estimate if stem == "att" else atc_estimate
-    effects = estimate(
-        ctx.scaled,
-        ctx.targeted,
-        ctx.submodel,
-        ctx.treatment,
-        ctx.weights,
-        ctx.observed,
-        reference=ctx.reference,
-        known_score=ctx.known_score,
-    )
+
+    def effects_on(submodel: Submodel) -> dict[float, ArmMean]:
+        return estimate(
+            ctx.scaled,
+            ctx.targeted,
+            submodel,
+            ctx.treatment,
+            ctx.weights,
+            ctx.observed,
+            reference=ctx.reference,
+            known_score=ctx.known_score,
+        )
+
+    effects = effects_on(ctx.submodel)
+    raw = None if ctx.raw_submodel is None else effects_on(ctx.raw_submodel)
     return [
         ctx.finish(
             ctx.name_for(stem, arm, versus=ctx.reference),
             effect.psi,
-            effect.influence_curve,
+            effect.influence_curve
+            if raw is None
+            else aligned(effect.influence_curve, raw[arm].influence_curve),
             "difference",
         )
         for arm, effect in sorted(effects.items())

@@ -593,6 +593,49 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
 _CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
 
 
+def _stratum_block(
+    marginal: Submodel,
+    targeting: Submodel,
+    group: TargetGroup,
+    block: slice,
+    probability: float,
+) -> Submodel:
+    """Stratum ``block`` of a stratified ``targeting`` submodel, as ``marginal``'s columns.
+
+    Undoes ``I_s / p_s`` so that the ordinary target builder reads the stratum's rows as a
+    whole sample.
+    """
+    return Submodel(
+        unscale_block(targeting.observed[:, block], probability),
+        # A continuous MSM's node covariates: the block stays a pending operation, which no
+        # reader forms (msm_coefficients reads the observed block).
+        cast("Any", targeting.arms).columns(block, probability)
+        if is_lazy(targeting.arms)
+        else {
+            arm: unscale_block(values[:, block], probability)
+            for arm, values in targeting.arms.items()
+        },
+        marginal.names,
+        group,
+        dict(marginal.arm_columns),
+        dict(marginal.contrast_columns),
+    )
+
+
+def _raw_block(
+    raw: tuple[Submodel, Submodel | None] | None,
+    group: TargetGroup,
+    block: slice,
+    probability: float,
+) -> Submodel | None:
+    """The fitted mechanism's stratum block that a calibrated stratum curve is shifted to."""
+    if raw is None:
+        return None
+    marginal, targeting = raw
+    assert targeting is not None
+    return _stratum_block(marginal, targeting, group, block, probability)
+
+
 def _with_calibration(
     estimates: Mapping[str, ParameterEstimate], records: Mapping[str, PropensityCalibration]
 ) -> dict[str, ParameterEstimate]:
@@ -8807,9 +8850,11 @@ class TMLE:
             # from; `nuisance` stays the initial fit and is what the result reports.
             targeted = nuisance
             targeting_submodel: Submodel | None = None
-            # Whether the curves below read the calibrated variance propensity (X151-F18),
-            # whose covariate no score equation was solved along, so the curves are centred.
-            centred = False
+            # The fitted mechanism's submodel and its targeting submodel when the curves
+            # below read the calibrated variance propensity (X151-F18), whose covariate no
+            # score equation was solved along: each curve is shifted to the mean of the same
+            # curve built on these.
+            raw: tuple[Submodel, Submodel | None] | None = None
             # A tilt of a declared known mechanism is a known stochastic regime: there is no
             # mechanism equation to solve, so it takes the ordinary branch below.
             known_tilt = nuisance.incremental is not None and nuisance.incremental.mechanism_known
@@ -8840,8 +8885,7 @@ class TMLE:
                         auto_conditional=variance_auto[1],
                     )
                     if reduced_variance is not None:
-                        centred = True
-                        raw_submodel = submodel
+                        raw = (submodel, targeting_submodel)
                         submodel = self._variance_submodels(
                             data,
                             nuisance,
@@ -8861,7 +8905,7 @@ class TMLE:
                                 data,
                                 targeted,
                                 group,
-                                raw_submodel,
+                                raw[0],
                                 submodel,
                                 fluctuation,
                                 requested,
@@ -8938,8 +8982,7 @@ class TMLE:
                 if variance is not None and group in _CALIBRATED_GROUPS:
                     # Every reader below takes the curve from these and the point from the
                     # targeted fit, so swapping them after the solve moves the interval only.
-                    centred = True
-                    raw_submodel = submodel
+                    raw = (submodel, targeting_submodel)
                     submodel, targeting_submodel = self._variance_submodels(
                         data,
                         nuisance,
@@ -8955,7 +8998,7 @@ class TMLE:
                             data,
                             targeted,
                             group,
-                            raw_submodel,
+                            raw[0],
                             submodel,
                             fluctuation,
                             requested,
@@ -9000,7 +9043,7 @@ class TMLE:
                     level,
                     reference,
                     natural_course=natural_course if group == "mean" else None,
-                    centre=centred,
+                    raw_submodel=None if raw is None else raw[0],
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -9024,7 +9067,7 @@ class TMLE:
                     level,
                     reference,
                     natural_course=natural_course_strata if group == "mean" else None,
-                    centre=centred,
+                    raw=raw,
                 )
                 stratum_of.update(codes)
                 _claim_names(stratified, pooled_report, group)
@@ -9065,7 +9108,7 @@ class TMLE:
                     reference,
                     indices,
                     marginal_names,
-                    centre=centred,
+                    raw=raw,
                 )
                 fold_evaluated = _carry_cell_status(fold_evaluated, pooled)
                 fold_evaluated_report.update(fold_evaluated)
@@ -9082,7 +9125,7 @@ class TMLE:
                     requested,
                     level,
                     index,
-                    centre=centred,
+                    raw_submodel=None if raw is None else raw[0],
                 )
                 for index in indices
             ]  # regimes ride along on `nuisance`, and are sliced per fold below
@@ -9288,7 +9331,7 @@ class TMLE:
         supported: Sequence[str],
         alpha_sig: float,
         index: IntArray,
-        centre: bool = False,
+        raw_submodel: Submodel | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Every estimand this group supports, computed inside one validation fold.
 
@@ -9314,7 +9357,7 @@ class TMLE:
             self._reference_arm(data, nuisance.regimes, nuisance.policies),
             index=index,
             drop_undefined=True,
-            centre=centre,
+            raw_submodel=raw_submodel,
         )
 
     @staticmethod
@@ -9643,9 +9686,9 @@ class TMLE:
                 level,
                 reference,
                 natural_course=natural_course if group == "mean" else None,
-                centre=centre,
+                raw_submodel=aligned_to,
             )
-            for submodel, centre in ((raw, False), (calibrated, True))
+            for submodel, aligned_to in ((raw, None), (calibrated, raw))
         )
         out: dict[str, PropensityCalibration] = {}
         for name, estimate in after.items():
@@ -10348,7 +10391,7 @@ class TMLE:
         drop_undefined: bool = False,
         natural_course: ArmMean | None = None,
         cell_rows: IntArray | None = None,
-        centre: bool = False,
+        raw_submodel: Submodel | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
@@ -10370,6 +10413,10 @@ class TMLE:
         ``natural_course`` is the joint route's natural-course mean on the rows ``index``
         selects, solved by its own fluctuation.  The joint route admits no fold evaluation,
         so ``index`` selects a baseline stratum there, and the mean is that stratum's.
+
+        ``raw_submodel`` is the fitted mechanism's submodel when ``submodel`` is the
+        calibrated variance propensity's (X151-F18); each curve is then shifted to the mean
+        of the same curve on it (:attr:`~cleverly.targets.base.TargetContext.raw_submodel`).
         """
         scaler = nuisance.scaler
         scaled = scaler.scale(data.outcome)
@@ -10404,6 +10451,7 @@ class TMLE:
             scaled = scaled[index]
             targeted = _slice_fit(targeted, index)
             submodel = restrict(submodel, index)
+            raw_submodel = None if raw_submodel is None else restrict(raw_submodel, index)
             weights = weights[index]
             weights = weights / weights.mean()
             observed = observed[index]
@@ -10478,7 +10526,7 @@ class TMLE:
             ),
             natural_course=natural_course,
             known_score=known_score,
-            centre=centre,
+            raw_submodel=raw_submodel,
             learned_natural_course=(
                 None
                 if (natural := natural_course_of(self)) is None or regimes is None
@@ -10663,12 +10711,16 @@ class TMLE:
         alpha_sig: float,
         reference: float,
         natural_course: Mapping[int, ArmMean] | None = None,
-        centre: bool = False,
+        raw: tuple[Submodel, Submodel | None] | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
         ``natural_course`` holds the joint route's natural-course mean of each stratum,
         keyed by stratum code (:meth:`_stratum_natural_course`).
+
+        ``raw`` holds the fitted mechanism's marginal and targeting submodels when the two
+        submodels given are the calibrated variance propensity's (X151-F18); each stratum's
+        curves are then shifted to the means of the same curves on the raw block.
 
         The second mapping gives the stratum code of each estimate, which is the row set
         it reads. :meth:`_retarget_detailed` passes it to the stamp, which sets the Student
@@ -10689,20 +10741,8 @@ class TMLE:
             # Undo I_s / p_s before the ordinary target builder renormalises weights in
             # the subset.  Its resulting curve is on the n_s-row empirical scale; the
             # n/n_s embedding below restores I_s D_s / P_n(S=s), the full-law gradient.
-            conditional_submodel = Submodel(
-                unscale_block(targeting_submodel.observed[:, block], probability),
-                # A continuous MSM's node covariates: the block stays a pending operation,
-                # which no reader forms (msm_coefficients reads the observed block).
-                cast("Any", targeting_submodel.arms).columns(block, probability)
-                if is_lazy(targeting_submodel.arms)
-                else {
-                    arm: unscale_block(values[:, block], probability)
-                    for arm, values in targeting_submodel.arms.items()
-                },
-                marginal_submodel.names,
-                group,
-                dict(marginal_submodel.arm_columns),
-                dict(marginal_submodel.contrast_columns),
+            conditional_submodel = _stratum_block(
+                marginal_submodel, targeting_submodel, group, block, probability
             )
             estimates = self._estimates_for(
                 data,
@@ -10716,7 +10756,7 @@ class TMLE:
                 index=index,
                 natural_course=None if not natural_course else natural_course[code],
                 cell_rows=index,
-                centre=centre,
+                raw_submodel=_raw_block(raw, group, block, probability),
             )
             label = data.stratum_label(code)
 
@@ -10770,7 +10810,7 @@ class TMLE:
         reference: float,
         indices: Sequence[IntArray],
         marginal_names: Sequence[str],
-        centre: bool = False,
+        raw: tuple[Submodel, Submodel | None] | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, tuple[float, ...]]]:
         r"""The fold-evaluated report of a stratified fit (X28), and its fold values.
 
@@ -10809,17 +10849,10 @@ class TMLE:
         names: dict[str, tuple[str, int]] = {}
         for code, probability in enumerate(stratum_probabilities(data)):
             block = slice(code * width, (code + 1) * width)
-            conditional_submodel = Submodel(
-                unscale_block(targeting_submodel.observed[:, block], probability),
-                {
-                    arm: unscale_block(values[:, block], probability)
-                    for arm, values in targeting_submodel.arms.items()
-                },
-                marginal_submodel.names,
-                group,
-                dict(marginal_submodel.arm_columns),
-                dict(marginal_submodel.contrast_columns),
+            conditional_submodel = _stratum_block(
+                marginal_submodel, targeting_submodel, group, block, probability
             )
+            raw_block = _raw_block(raw, group, block, probability)
             label = data.stratum_label(code)
             for fold, index in enumerate(indices):
                 inside = strata[index] == code
@@ -10834,7 +10867,7 @@ class TMLE:
                     alpha_sig,
                     reference,
                     index=rows,
-                    centre=centre,
+                    raw_submodel=raw_block,
                 )
                 for estimate in estimates.values():
                     name = stratum_alias(estimate.name, label)

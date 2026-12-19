@@ -2376,7 +2376,7 @@ default="greedy"
         drop_undefined: bool = False,
         natural_course: Any = None,
         cell_rows: IntArray | None = None,
-        centre: bool = False,
+        raw_submodel: Submodel | None = None,
     ) -> dict[str, Any]:
         """Every estimand, with the stack-failure status on an estimate that reads a failed arm.
 
@@ -2403,7 +2403,7 @@ default="greedy"
                 reference,
                 index=index,
                 drop_undefined=drop_undefined,
-                centre=centre,
+                raw_submodel=raw_submodel,
                 natural_course=natural_course,
                 cell_rows=cell_rows,
             )

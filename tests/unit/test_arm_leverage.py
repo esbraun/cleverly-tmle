@@ -1110,6 +1110,9 @@ def _scope_fit(kind: str) -> Any:
             phase_one_learner=LinearRegression(),
             cross_fit=False,
             random_state=0,
+            # The count below is rebuilt from the fitted mechanism; the calibrated variance
+            # propensity's count has its own tests (test_propensity_calibration.py).
+            calibrate_propensity=False,
         )
         return estimator.fit(
             law.cohort(3000, 3),
