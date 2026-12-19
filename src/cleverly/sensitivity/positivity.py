@@ -1762,21 +1762,20 @@ def truncation_curve(
         # a reported estimate that came from R -- and the difference between the two curves
         # would read as sensitivity to the bound. Costs R times the sweep, which is still a
         # fraction of one refit.
-        estimates = median_estimates(
-            [
-                estimator.retarget(
-                    result.data,
-                    repeat.nuisance,
-                    estimands=names,
-                    intermediate_value=result.intermediate_value,
-                    g_bounds=None if mechanism else pair,
-                    g_bounds_conditional=None if mechanism else pair,
-                    nuisance_bound=lower if mechanism else None,
-                    conditions=result.config.support_conditions,
-                )[0]
-                for repeat in result.repeats
-            ],
-        )
+        retargeted = [
+            estimator.retarget(
+                result.data,
+                repeat.nuisance,
+                estimands=names,
+                intermediate_value=result.intermediate_value,
+                g_bounds=None if mechanism else pair,
+                g_bounds_conditional=None if mechanism else pair,
+                nuisance_bound=lower if mechanism else None,
+                conditions=result.config.support_conditions,
+            )
+            for repeat in result.repeats
+        ]
+        estimates = median_estimates([draw[0] for draw in retargeted])
         # The fit's arm leverage correction, at the counts this bound gives (X151-F5), so the
         # row at the fitted bound reports the fit's interval.
         estimates = estimator._retarget_leverage(
@@ -1785,6 +1784,7 @@ def truncation_curve(
             g_bounds=None if mechanism else pair,
             g_bounds_conditional=None if mechanism else pair,
             nuisance_bound=lower if mechanism else None,
+            fluctuations=[draw[1] for draw in retargeted],
         )
         # A retarget of `ey` answers every arm, and a fit narrowed to one arm asked for
         # one row. Dropping the extra names is the ordinary case; missing a requested one

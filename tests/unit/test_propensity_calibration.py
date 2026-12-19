@@ -426,3 +426,120 @@ def test_the_raw_variance_is_outside_the_rows() -> None:
     assert "raw_propensity_variance" not in _result(frame).config.support_key.qualifiers
     off = _result(frame, calibrate_propensity=False)
     assert "raw_propensity_variance" in off.config.support_key.qualifiers
+
+
+def test_the_shift_follows_the_weights_and_spares_zero_weight_rows() -> None:
+    """A weighted fit with zero-weight rows: the shift is ``w`` times a constant.
+
+    A constant shift would keep the curve's mean too, but would put a value on the rows a
+    design gives no weight; the witness is that the calibrated curve moved at all.
+    """
+    frame = _frame(n=1200, seed=4)
+    rng = np.random.default_rng(5)
+    frame["wt"] = rng.choice([0.0, 0.5, 2.0], size=len(frame), p=[0.2, 0.4, 0.4])
+
+    def fit(**options):
+        est = TMLE(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(C=0.05),
+            cross_fit=False,
+            estimands=("ate", "ey1"),
+            q_bounds=(-10.0, 10.0),
+            **options,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return est.fit(
+                frame, outcome="Y", treatment="A", covariates=["w0", "w1", "v"], weights="wt"
+            ).single()
+
+    on, off = fit(), fit(calibrate_propensity=False)
+    zero = frame["wt"].to_numpy() == 0.0
+    for name in ("ate", "ey1"):
+        curve_on = np.asarray(on.estimates[name].influence_curve)
+        curve_off = np.asarray(off.estimates[name].influence_curve)
+        assert curve_on.shape == curve_off.shape == (len(frame),)
+        assert curve_off[zero] == pytest.approx(0.0, abs=1e-12)
+        assert curve_on[zero] == pytest.approx(0.0, abs=1e-12)
+        assert curve_on.mean() == pytest.approx(curve_off.mean(), abs=1e-12)
+        assert np.max(np.abs(curve_on - curve_off)) > 1e-3
+
+
+def test_a_stratified_fit_balances_inside_every_stratum() -> None:
+    """Each stratum is calibrated on its own rows, so its level sets balance inside it.
+
+    The witness is the pooled calibration of the same draw, whose level sets cross strata: one
+    stratum's arm rows then miss balance by far more than rounding.
+    """
+    rng = np.random.default_rng(11)
+    n = 4000
+    stratum = (rng.uniform(size=n) < 0.5).astype(int)
+    true = np.where(stratum == 1, 0.30, 0.05) * rng.uniform(0.6, 1.4, size=n)
+    a = (rng.uniform(size=n) < true).astype(int)
+    # A fit that ignores the stratum: one shrunk level for both, so the strata interleave.
+    fitted = np.clip(0.17 + 0.02 * rng.normal(size=n), 0.01, 0.99)
+    raw = np.column_stack([1 - fitted, fitted])
+    w = np.ones(n)
+
+    def mechanism(strata):
+        return variance_mechanism(raw, raw, raw, a, w, 0, 5, auto_bound=0.01, strata=strata).mean[
+            :, 1
+        ]
+
+    def gap(g, code):
+        rows = stratum == code
+        return abs(np.sum(a[rows] / g[rows]) - rows.sum()) / rows.sum()
+
+    within = mechanism(stratum)
+    pooled = mechanism(None)
+    for code in (0, 1):
+        assert gap(within, code) < 1e-9
+    assert max(gap(pooled, code) for code in (0, 1)) > 0.2
+
+
+def test_a_three_arm_att_reads_the_pair_odds_of_the_fit() -> None:
+    """End to end: the stored ATT mechanism's ratios are :func:`pair_odds` of the fit.
+
+    Rebuilt by hand from the draw's fitted mechanism at the fit's bounds, for both arms against
+    the reference, on the reference rows (ATT) and on each arm's rows (ATC).
+    """
+    rng = np.random.default_rng(21)
+    n = 2400
+    x = rng.normal(size=(n, 2))
+    logits = np.column_stack([np.zeros(n), 0.8 * x[:, 0] - 1.5, -0.8 * x[:, 1] - 2.0])
+    p = np.exp(logits) / np.exp(logits).sum(axis=1, keepdims=True)
+    a = np.array([rng.choice(3, p=row) for row in p])
+    y = x[:, 0] + 0.5 * a + rng.normal(size=n)
+    frame = pd.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "A": a.astype(float), "Y": y})
+    est = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(C=0.05, max_iter=500),
+        cross_fit=False,
+        estimands=("att", "atc"),
+        q_bounds=(-10.0, 10.0),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = est.fit(frame, outcome="Y", treatment="A", covariates=["x0", "x1"]).single()
+    stored = result.fluctuations["att"].variance_mechanism
+    assert stored is not None
+    prop = result.repeats[0].nuisance.propensity
+    shape = prop.bounded(result.config.g_bounds_conditional)
+    columns = prop.columns_for(result.data.treatment)
+    reference = prop.column_for(0.0)
+    weights = np.asarray(result.data.weights, dtype=float)
+    raw = np.asarray(prop.values, dtype=float)
+    k_min = PROPENSITY_CALIBRATION_MIN_TREATED
+    on_reference = columns == reference
+    for arm in (1.0, 2.0):
+        j = prop.column_for(arm)
+        att = pair_odds(raw, shape, reference, j, columns, weights, k_min)
+        ratio = stored.conditional[on_reference, j] / stored.conditional[on_reference, reference]
+        assert ratio == pytest.approx(att[on_reference], rel=1e-10)
+        atc = pair_odds(raw, shape, j, reference, columns, weights, k_min)
+        on_arm = columns == j
+        ratio = stored.conditional[on_arm, reference] / stored.conditional[on_arm, j]
+        assert ratio == pytest.approx(atc[on_arm], rel=1e-10)
+        # Witness: calibration moved the odds off the fit's own.
+        fitted = shape[on_reference, j] / shape[on_reference, reference]
+        assert np.max(np.abs(att[on_reference] / fitted - 1.0)) > 1e-2

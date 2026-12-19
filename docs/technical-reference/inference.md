@@ -411,17 +411,28 @@ and not its level. The plug-in curve at $\hat g_a$ reads the level, which a pena
 `"auto"` bound pushes up, and the standard error falls short. The calibrated level is the one the
 treated share in the level set supports. Under `g_bounds="auto"` the calibrated values are not
 clipped, apart from a cap just below one; a numeric bound clips them at its bounds as it clips
-$\hat g_a$.
+$\hat g_a$. The rescaling can lift a row whose fit is high in its level set to one or above, in a
+level set whose rows are all in the arm and in a mixed one whose arm rows sit near one. The cap
+gives such a row a smaller inverse weight than balance asks, so that level set's weights sum to
+more than its weight mass and the curve is wider there, never narrower. A stratified fit
+calibrates each stratum on its own rows, so the level sets balance inside every stratum whose
+estimate the fit reports, and their union balances the whole sample.
 
-The ATT and ATC calibrate the pair share $\rho = \hat g_a / (\hat g_a + \hat g_r)$ on the rows of
-the two arms against $1(A = a)$, with the minimum counted on the conditioning arm's rows, and read
-the odds weight $1/\rho^v - 1$. No score was solved along the calibrated covariate, so its curve
+The ATT and ATC calibrate a share of the pair on the rows of its two arms, $a$ and the reference
+$r$. The share is that of the arm whose rows carry the weight: for the ATT of $a$ against $r$ it is
+$\rho = \hat g_r / (\hat g_a + \hat g_r)$ against $1(A = r)$, with the minimum counted on the
+reference rows, and for the ATC it is $\hat g_a / (\hat g_a + \hat g_r)$ against $1(A = a)$, with
+the minimum counted on the rows of $a$. The carrying rows read the odds weight $1/\rho^v - 1$, which
+sums over them, on every level set, to the other arm's weight mass. No score was solved along the calibrated covariate, so its curve
 is shifted, by a constant times each row's weight, to the sample mean of the curve at the fitted
 mechanism, which targeting solved. On a
 fold-targeted fit the shift is made within each targeting fold, so the curve keeps the fold means
 the canonical cross-validated curve carries.
-A `DRTMLE` fit calibrates the mechanism its alternation targeted, and its two correction terms
-keep their own fits.
+A `DRTMLE` fit calibrates the mechanism its alternation targeted, ordered by the fitted
+$\hat g_a$, and its two correction terms keep their own fits. A target registered in the `mean`,
+`att` or `atc` group that builds its own curve from the context's submodel reads the calibrated
+covariate before this shift; the built-in targets apply it, and a custom one applies it through
+`TargetContext.aligned`.
 
 `to_frame()` carries `propensity_calibration_shift`, the variance at the calibrated propensity over
 the variance at the fitted one, and `propensity_calibration_max_weight`, the largest calibrated
@@ -429,7 +440,9 @@ inverse weight on a row of its own arm times the `"auto"` bound, which is above 
 weight passes the ceiling the auto bound allowed the fitted mechanism. A declared mechanism (`treatment_probabilities=`), a regime,
 policy, shift, incremental, working-model, effect-modification, learned-rule or intermediate
 estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `AdaptiveIPTW`,
-`RieszTMLE` and the marginal sensitivity bounds, an AIPW estimator, read the fitted mechanism.
+`RieszTMLE` and the marginal sensitivity bounds, an AIPW estimator, read the fitted mechanism. The
+marginal bounds still take the leverage factor and reference df of the reported estimate, which
+read the calibrated counts.
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
 the reported interval at the fit's own setting. The minimum row count is provisional until its development
 selection (D-F18-2) and the registered `sparse-arm-support` revision measure it.

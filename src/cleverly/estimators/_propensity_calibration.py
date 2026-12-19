@@ -277,8 +277,11 @@ _BELOW_ONE = float(np.nextafter(1.0, 0.0))
 def _truncated(values: FloatArray, bounds: tuple[float, float] | None) -> FloatArray:
     """``values`` inside ``bounds`` under a numeric bound, and below one under ``"auto"``.
 
-    A value at or above one arises only where every row of a level set is in the arm and the
-    shape varies inside it; a weight of one is what such a row has.
+    A value at or above one arises where the rescaling lifts a row whose shape is high in its
+    level set: in a level set whose rows are all in the arm, and in a mixed one whose arm rows
+    sit near one, which is common for the share an ATT or ATC calibrates. The cap gives such a
+    row a weight of one, below what balance asks, so the level set's arm weights then sum to
+    more than its weight mass: the curve is wider there, never narrower.
     """
     if bounds is None:
         return np.minimum(values, _BELOW_ONE)
@@ -293,9 +296,30 @@ def _calibrated_arm(
     k_min: int,
     cluster: np.ndarray | None,
     bounds: tuple[float, float] | None,
+    strata: np.ndarray | None = None,
 ) -> FloatArray:
-    _, level_set = calibrate(raw, indicator, weights, k_min, cluster=cluster)
-    return _truncated(level_rescaled(shape, indicator, weights, level_set), bounds)
+    """One arm's variance propensity, calibrated within each stratum when ``strata`` is given.
+
+    A stratified fit reports each stratum's estimate from that stratum's rows, so each stratum
+    is calibrated on its own rows: its level sets then balance inside the stratum, and their
+    union balances the whole sample too.
+    """
+    if strata is None:
+        _, level_set = calibrate(raw, indicator, weights, k_min, cluster=cluster)
+        return _truncated(level_rescaled(shape, indicator, weights, level_set), bounds)
+    out = np.empty(len(raw))
+    for code in np.unique(strata):
+        rows = np.flatnonzero(strata == code)
+        out[rows] = _calibrated_arm(
+            raw[rows],
+            shape[rows],
+            indicator[rows],
+            weights[rows],
+            k_min,
+            None if cluster is None else cluster[rows],
+            bounds,
+        )
+    return out
 
 
 def pair_odds(
@@ -309,6 +333,7 @@ def pair_odds(
     *,
     cluster: np.ndarray | None = None,
     bounds: tuple[float, float] | None = None,
+    strata: np.ndarray | None = None,
 ) -> FloatArray:
     """The calibrated odds ``g_other / g_carrier`` on the rows of the carrying arm.
 
@@ -337,6 +362,8 @@ def pair_odds(
         The cluster of each row.
     bounds : tuple of float or None
         A numeric bound, or ``None`` for ``"auto"``.
+    strata : ndarray or None
+        The estimation stratum of each row; each stratum is calibrated on its own rows.
 
     Returns
     -------
@@ -357,6 +384,7 @@ def pair_odds(
         k_min,
         None if cluster is None else np.asarray(cluster, dtype=object)[pair],
         bounds,
+        None if strata is None else np.asarray(strata)[pair],
     )
     odds = np.zeros(raw.shape[0])
     rows = np.flatnonzero(pair)[indicator == 1.0]
@@ -378,7 +406,10 @@ class VarianceMechanism:
         a reference row, column ``a`` over the reference column is the pair's calibrated odds
         ``g_a / g_r`` (:func:`pair_odds`) for every arm ``a``; on a row of arm ``a``, the
         reference column over column ``a`` is the calibrated odds ``g_r / g_a``. Those are the
-        ratios the ATT and ATC builders and the arm counts take, and no other entry is read.
+        ratios the ATT and ATC builders and the arm counts take, and no other entry is read:
+        the rest hold placeholders inside ``(0, 1)`` that the builders admit. So the
+        counterfactual columns of a submodel built from it (``Submodel.arms``) carry no
+        meaning outside those ratios, and no reader takes them.
     max_weight_ratio : float
         The largest inverse weight of :attr:`mean` on a row of its own arm times the mean
         family's auto bound: the ratio of the largest weight to the ceiling the auto bound
@@ -403,6 +434,7 @@ def variance_mechanism(
     cluster: np.ndarray | None = None,
     mean_bounds: tuple[float, float] | None = None,
     conditional_bounds: tuple[float, float] | None = None,
+    strata: np.ndarray | None = None,
 ) -> VarianceMechanism:
     """Both variance propensities of one draw.
 
@@ -427,6 +459,9 @@ def variance_mechanism(
         The cluster of each row.
     mean_bounds, conditional_bounds : tuple of float or None
         Numeric bounds, or ``None`` under ``"auto"``.
+    strata : ndarray or None
+        The estimation stratum of each row on a stratified fit; each stratum is calibrated on
+        its own rows (:func:`_calibrated_arm`).
 
     Returns
     -------
@@ -441,7 +476,7 @@ def variance_mechanism(
     for j in range(k):
         indicator = (columns == j).astype(float)
         mean[:, j] = _calibrated_arm(
-            raw[:, j], mean_shape[:, j], indicator, w, k_min, cluster, mean_bounds
+            raw[:, j], mean_shape[:, j], indicator, w, k_min, cluster, mean_bounds, strata
         )
         own = (indicator == 1.0) & (mean[:, j] > 0.0)
         if own.any():
@@ -463,6 +498,7 @@ def variance_mechanism(
             k_min,
             cluster=cluster,
             bounds=conditional_bounds,
+            strata=strata,
         )
         atc = pair_odds(
             raw,
@@ -474,6 +510,7 @@ def variance_mechanism(
             k_min,
             cluster=cluster,
             bounds=conditional_bounds,
+            strata=strata,
         )
         on_arm = columns == j
         atc_odds[on_arm] = atc[on_arm]

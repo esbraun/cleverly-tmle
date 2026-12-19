@@ -1055,9 +1055,14 @@ estimate. The bound before the fit is read is
 $\texttt{rule\_bound\_se} = c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}$. Here $g$ holds
 the column weights of the estimand. The term $\mathrm{se}_j = \mathrm{sd}_j / \sqrt{n_u}$ is the
 standard error of the threshold's own column. It equals the package variance for the same curve
-(`inference/cluster.py`).
+(`inference/cluster.py`). The threshold reads the curve at the fitted mechanism, which targeting
+solved, and `se` is the reported one, which reads the calibrated variance propensity
+([inference](inference.md#calibrated-variance-propensity)). So the table's values hold with
+`calibrate_propensity=False`; on a default fit each row is its value times
+$\mathrm{se}_{\text{fitted}}/\mathrm{se}$, the inverse square root of
+`propensity_calibration_shift`.
 
-| estimand row | `rule_bound_se` |
+| estimand row | `rule_bound_se`, with `calibrate_propensity=False` |
 | --- | --- |
 | arm mean, unit weights | $c$, to $10^{-12}$ |
 | `att`, `atc` | about $c$ |

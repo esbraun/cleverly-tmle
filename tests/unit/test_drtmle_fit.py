@@ -475,6 +475,36 @@ class TestTheCurveReadsWhatTheAlternationLeft:
             assert abs(float(np.mean(fit.estimates[name].influence_curve))) < 1e-7
 
 
+def test_the_arm_counts_read_the_mechanism_the_curve_read(fit) -> None:
+    """The counts take the calibrated targeted mechanism each group's curve read (X151-F18).
+
+    Rebuilt from the stored mechanisms; the witness is that the targeted mechanism's
+    calibration is not the fitted one's, so a count of the fitted one could differ.
+    """
+    from cleverly.estimators._arm_leverage import arm_counts
+    from cleverly.estimators.tmle import _stored_variance
+
+    draw = fit.repeats[0]
+    stored = draw.fluctuations["mean"].variance_mechanism
+    assert stored is not None
+    reference = fit.estimator._reference_arm(fit.data)
+    counts = arm_counts(
+        draw.nuisance,
+        fit.data,
+        fit.config,
+        reference,
+        variance=_stored_variance(fit.data, draw.fluctuations, reference),
+    )
+    assert counts is not None
+    for name in ("ey1", "ey0"):
+        leverage = fit.estimates[name].leverage
+        assert leverage is not None
+        assert leverage.label_count == pytest.approx(counts[name].label_count, rel=1e-12)
+    fitted = fit.estimator._count_mechanism(fit.data, draw.nuisance, fit.config, reference)
+    assert fitted is not None
+    assert np.max(np.abs(fitted.mean - stored.mean)) > 1e-6
+
+
 class TestTheCorrectionsAreTheOnesTheFitSolvedFor:
     r"""The correction identity on a fit that has nothing wrong with it.
 

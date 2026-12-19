@@ -593,6 +593,40 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
 _CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
 
 
+def _stored_variance(
+    data: CausalData, fluctuations: Mapping[str, Fluctuation], reference: float
+) -> VarianceMechanism | None:
+    """The variance propensity one draw's curves read, as its arm counts take it (X151-F18).
+
+    Each target group's fluctuation stores the mechanism its curve read
+    (``Fluctuation.variance_mechanism``). A plain TMLE stores the same one for every group; a
+    DR-TMLE alternation stores the calibrated mechanism each group targeted. The counts take
+    the arm means' from the ``mean`` group, the ATT's odds (on the reference rows) from the
+    ``att`` group and the ATC's (on the other rows) from the ``atc`` group, each falling back
+    to another group's where its own was not fitted. ``None`` where no curve read a calibrated
+    one.
+    """
+    stored: dict[str, VarianceMechanism] = {}
+    for group, fluctuation in fluctuations.items():
+        mechanism = getattr(fluctuation, "variance_mechanism", None)
+        if isinstance(mechanism, VarianceMechanism):
+            stored[group] = mechanism
+    if not stored:
+        return None
+    first = next(iter(stored.values()))
+    mean = stored.get("mean", first)
+    att = stored.get("att", stored.get("atc", first))
+    atc = stored.get("atc", att)
+    if att is atc:
+        conditional = att.conditional
+    else:
+        on_reference = np.asarray(data.treatment, dtype=float) == reference
+        conditional = np.where(on_reference[:, None], att.conditional, atc.conditional)
+    return VarianceMechanism(
+        mean.mean, conditional, max(item.max_weight_ratio for item in stored.values())
+    )
+
+
 def _targeting_folds(fluctuation: Fluctuation) -> tuple[IntArray, ...] | None:
     """The rows of each targeting fold of a fold-targeted fluctuation, else ``None``."""
     return tuple(record.index for record in fluctuation.folds) or None
@@ -5006,6 +5040,11 @@ class TMLE:
             nuisances,
             classification,
             intermediate_value,
+            fluctuations=(
+                [repeat.fluctuations for repeat in result.repeats]
+                if len(result.repeats) == len(nuisances)
+                else None
+            ),
         )
         return replace(result, estimates=estimates)
 
@@ -5017,10 +5056,15 @@ class TMLE:
         nuisances: Sequence[NuisanceEstimates],
         classification: Classification | None,
         intermediate_value: float | None,
+        fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """``estimates`` under the correction at the bounds of ``config``.
 
-        See :meth:`_with_leverage`.
+        See :meth:`_with_leverage`. ``fluctuations`` holds each draw's fluctuations, one per
+        target group; the counts then read the variance propensity the curves read
+        (:func:`_stored_variance`), so a DR-TMLE count reads the calibrated targeted mechanism
+        and a fit whose curve reads the raw one counts the raw one. Without them the counts
+        calibrate the fitted mechanism at ``config``'s bounds.
         """
         first = nuisances[0]
         if (
@@ -5047,9 +5091,17 @@ class TMLE:
                 data,
                 config,
                 reference,
-                variance=self._count_mechanism(data, nuisance, config, reference),
+                variance=(
+                    self._count_mechanism(data, nuisance, config, reference)
+                    if draw is None
+                    else _stored_variance(data, draw, reference)
+                ),
             )
-            for nuisance in nuisances
+            for nuisance, draw in zip(
+                nuisances,
+                [None] * len(nuisances) if fluctuations is None else fluctuations,
+                strict=True,
+            )
         ]
         return with_arm_leverage(
             estimates,
@@ -5066,6 +5118,7 @@ class TMLE:
         g_bounds: tuple[float, float] | None = None,
         g_bounds_conditional: tuple[float, float] | None = None,
         nuisance_bound: float | None = None,
+        fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
 
@@ -5073,7 +5126,8 @@ class TMLE:
         as the fit does. This applies the correction and the sparse-arm label the fit applies
         (X151-F5) to the combined estimates, at the counts of every draw read at the bounds of
         the sweep, so a retarget at the fit's own bounds reproduces the reported estimate. An
-        unset bound is the fit's.
+        unset bound is the fit's. ``fluctuations``, each draw's retargeted fluctuations, give
+        the counts the variance propensity the retargeted curves read (:meth:`_leveraged`).
         """
         config = replace(
             result.config,
@@ -5104,6 +5158,7 @@ class TMLE:
             nuisances,
             classification,
             result.intermediate_value,
+            fluctuations=fluctuations,
         )
 
     def _msm_quadrature_check(
@@ -9534,7 +9589,9 @@ class TMLE:
         ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
         not clip the calibrated propensity (D7); a numeric bound truncates it. ``mechanism``,
         the ``(n, K)`` mechanism a DR-TMLE alternation targeted, is calibrated in place of the
-        fitted one when given, on a fit whose fitted one qualifies.
+        fitted one when given, on a fit whose fitted one qualifies: the fitted one still orders
+        the rows, and the targeted one gives the shape. A stratified fit calibrates each
+        stratum on its own rows.
         """
         if not (self.calibrate_propensity and self._calibrates_variance):
             return None
@@ -9564,10 +9621,13 @@ class TMLE:
             return None
         if any(arm not in prop.arms for arm in data.arm_codes):
             return None
+        # The fitted mechanism, untruncated, orders the rows; a targeted one gives the shape
+        # only, since its order below the bound is the alternation's tilt, not the fit's.
+        ranking = np.asarray(prop.values, dtype=float)
         if mechanism is not None:
             prop = Propensity(mechanism, prop.arms, simplex=False)
         return variance_mechanism(
-            np.asarray(prop.values, dtype=float),
+            ranking,
             prop.bounded(mean_bounds),
             prop.bounded(conditional_bounds),
             prop.columns_for(data.treatment),
@@ -9578,6 +9638,7 @@ class TMLE:
             cluster=None if data.cluster is None else np.asarray(data.cluster),
             mean_bounds=None if auto_mean else mean_bounds,
             conditional_bounds=None if auto_conditional else conditional_bounds,
+            strata=None if data.strata is None else np.asarray(data.strata),
         )
 
     def _reduced_variance(
