@@ -100,6 +100,7 @@ from .._inference_status import (
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
     OUT_OF_RANGE_STATUS,
+    PROPENSITY_CALIBRATION_MIN_TREATED,
     REPLICATE_DF_FLOOR,
     InferenceStatus,
     cluster_interval_floor,
@@ -245,6 +246,7 @@ from ..inference.influence import (
     CorrectionParts,
     OutcomeFamily,
     ParameterEstimate,
+    PropensityCalibration,
     bounded_status,
     constant_outcome_cells,
     has_t_reference,
@@ -420,6 +422,7 @@ from ._nuisance import (
     DrawInference,
     KnownPropensity,
     NuisanceEstimates,
+    Propensity,
     RepeatFit,
     _refuse_by_arm_dose,
     classifier_branches,
@@ -428,6 +431,7 @@ from ._nuisance import (
     screened_learner,
 )
 from ._option_support import point_option_conditions
+from ._propensity_calibration import VarianceMechanism, variance_mechanism
 from ._strata import (
     absent_arm_error,
     absent_intermediate_cell,
@@ -582,6 +586,23 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
         and data.case_control is None
         and not data.has_strata
     )
+
+
+#: The targeting groups whose influence curve reads the calibrated variance propensity (X151-F18):
+#: the arm means with their contrasts and attributable measures, and the ATT and ATC.
+_CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
+
+
+def _with_calibration(
+    estimates: Mapping[str, ParameterEstimate], records: Mapping[str, PropensityCalibration]
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with each named estimate's :class:`PropensityCalibration` attached."""
+    return {
+        name: (
+            replace(estimate, propensity_calibration=records[name]) if name in records else estimate
+        )
+        for name, estimate in estimates.items()
+    }
 
 
 def _claim_names(
@@ -1444,7 +1465,25 @@ class TMLE:
         pinned ``tmle`` 2.1.1 uses the sample-size rule for the ATT/ATC as well, so the
         ATT/ATC value is this package's choice.  A fit on data that declares a known
         treatment mechanism refuses a bound pair that would move a known value, before any
-        learner.
+        learner. With ``calibrate_propensity=True`` the bound governs targeting and the point
+        estimate; under ``"auto"`` it does not clip the calibrated propensity the influence
+        curve reads, and a numeric bound truncates both.
+    calibrate_propensity:
+        Read the influence curve and the arm counts at a calibrated propensity (X151-F18): on
+        each level set of a constrained isotonic calibration of the fitted propensity, which
+        holds at least
+        :data:`~cleverly._inference_status.PROPENSITY_CALIBRATION_MIN_TREATED` rows of the arm,
+        the bounded fit rescaled so its inverse weights balance there. The point estimate is
+        unchanged: it reads the shape of the fitted propensity where treated rows are few but
+        not its level, and the plug-in curve at the raw fit reads the level, which a penalty or
+        the auto bound's clip pushes up, so its standard error falls short. Applies to an
+        estimated mechanism of a binary or multi-arm treatment, for the arm means, their
+        contrasts, the attributable measures and the ATT and ATC. A declared mechanism
+        (``treatment_probabilities=``), regimes, policies, incremental effects, MSMs,
+        effect modification, an intermediate and the composite missing-data route read the raw
+        fit. :class:`~cleverly.CTMLE`, :class:`~cleverly.AdaptiveIPTW` and
+        :class:`~cleverly.RieszTMLE` do not calibrate. ``to_frame()`` reports the variance shift
+        as ``propensity_calibration_shift``.
     q_bounds:
         Assumed support of a continuous outcome (R's ``Qbounds``).  ``None`` widens the
         observed range by 10%, which reads the held-out rows, so a cross-fitted fit of a
@@ -1782,6 +1821,10 @@ class TMLE:
     #: (:mod:`cleverly.estimators.two_phase`), so the pass runs the ordinary fit and does
     #: not dispatch to the design again.
     _design_pass: bool = False
+    #: Whether this engine reads its influence curve at the calibrated variance propensity
+    #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
+    #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18 D5).
+    _calibrates_variance: bool = True
 
     def __init__(
         self,
@@ -1802,6 +1845,7 @@ class TMLE:
         stratify_folds: FoldStrata = "none",
         split_plan: SplitPlan | None = None,
         g_bounds: GBounds = "auto",
+        calibrate_propensity: bool = True,
         q_bounds: tuple[float, float] | None = None,
         alpha: float = 0.9995,
         nuisance_bound: float = DEFAULT_NUISANCE_BOUND,
@@ -1894,6 +1938,7 @@ class TMLE:
         self.stratify_folds = stratify_folds
         self.split_plan = split_plan
         self.g_bounds = g_bounds
+        self.calibrate_propensity = calibrate_propensity
         self.q_bounds = q_bounds
         self.alpha = alpha
         self.nuisance_bound = nuisance_bound
@@ -4927,7 +4972,16 @@ class TMLE:
         ):
             return dict(estimates)
         reference = self._reference_arm(data)
-        counts = [arm_counts(nuisance, data, config, reference) for nuisance in nuisances]
+        counts = [
+            arm_counts(
+                nuisance,
+                data,
+                config,
+                reference,
+                variance=self._count_mechanism(data, nuisance, config, reference),
+            )
+            for nuisance in nuisances
+        ]
         return with_arm_leverage(
             estimates,
             counts,
@@ -8629,6 +8683,31 @@ class TMLE:
         conditional_bounds = g_bounds_conditional or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=True
         )
+        # The propensity the influence curve and the arm counts read (X151-F18). Targeting keeps
+        # the raw, bounded fit, so no point estimate moves. Built before the composite route
+        # replaces the data, which it skips: that route's mechanism carries the observation
+        # probability, which is not calibrated (D3).
+        variance = (
+            None
+            if missing_data_route(self, data) == "composite"
+            else self._variance_mechanism(
+                data,
+                nuisance,
+                mean_bounds,
+                conditional_bounds,
+                reference,
+                # The fit passes its resolved bounds, so "auto" is read as the auto rule's own
+                # pair on an auto fit; a sweep at any other bound truncates (D7).
+                auto_mean=self.g_bounds == "auto"
+                and tuple(mean_bounds)
+                == resolve_g_bounds("auto", self._bounds_n(data), for_att=False),
+                auto_conditional=self.g_bounds == "auto"
+                and tuple(conditional_bounds)
+                == resolve_g_bounds("auto", self._bounds_n(data), for_att=True),
+                intermediate_value=intermediate_value,
+            )
+        )
+        calibration: dict[str, PropensityCalibration] = {}
         # The inference status reads the prepared data, which the composite route replaces.
         prepared = data
         if missing_data_route(self, data) == "composite":
@@ -8805,6 +8884,34 @@ class TMLE:
                     else submodel
                 )
                 _, fluctuation = self._solve(data, nuisance, targeting_submodel, stop=stop)
+                if variance is not None and group in _CALIBRATED_GROUPS:
+                    # Every reader below takes the curve from these and the point from the
+                    # targeted fit, so swapping them after the solve moves the interval only.
+                    raw_submodel = submodel
+                    submodel, targeting_submodel = self._variance_submodels(
+                        data,
+                        nuisance,
+                        group,
+                        variance,
+                        intermediate_value,
+                        missingness,
+                        nuisance_bound,
+                        reference,
+                    )
+                    calibration.update(
+                        self._calibration_shifts(
+                            data,
+                            targeted,
+                            group,
+                            raw_submodel,
+                            submodel,
+                            fluctuation,
+                            requested,
+                            level,
+                            reference,
+                            variance,
+                        )
+                    )
             fluctuations[group] = fluctuation
 
             if joint and group == "natural_course":
@@ -9024,6 +9131,10 @@ class TMLE:
                 below=below,
             )
 
+        if calibration:
+            estimates = _with_calibration(estimates, calibration)
+            pooled_report = _with_calibration(pooled_report, calibration)
+            fold_evaluated_report = _with_calibration(fold_evaluated_report, calibration)
         statuses = {name: estimand_status(name) for name in reported}
         ordered = _with_floors(
             stamp_inference(
@@ -9260,6 +9371,172 @@ class TMLE:
             repeats=self.repeats,
             aggregate="median" if self.learned_rule is None else "mean",
         )
+
+    def _variance_mechanism(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        mean_bounds: tuple[float, float],
+        conditional_bounds: tuple[float, float],
+        reference: float,
+        *,
+        auto_mean: bool,
+        auto_conditional: bool,
+        intermediate_value: float | None = None,
+    ) -> VarianceMechanism | None:
+        """The calibrated variance propensity of one draw, or ``None`` where none applies.
+
+        ``None`` with ``calibrate_propensity=False``, on an engine that does not calibrate
+        (:attr:`_calibrates_variance`), and on a fit whose curve reads anything but an estimated
+        mechanism of a discrete treatment at its arms: a declared mechanism, a Riesz
+        representer, regimes, policies, incremental effects, an MSM, effect modification, an
+        intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
+        ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
+        not clip the calibrated propensity (D7); a numeric bound truncates it.
+        """
+        if not (self.calibrate_propensity and self._calibrates_variance):
+            return None
+        prop = nuisance.propensity
+        if (
+            data.treatment_kind != "discrete"
+            or data.is_continuous_treatment
+            or self.learned_rule is not None
+            or intermediate_value is not None
+            or data.has_intermediate
+            or nuisance.riesz is not None
+            # A plain fitted mechanism only: a declared (`KnownPropensity`), weight-tilted
+            # (`TiltedPropensity`) or unfitted one reads as it is.
+            or type(prop) is not Propensity
+            or any(
+                part is not None
+                for part in (
+                    nuisance.regimes,
+                    nuisance.policies,
+                    nuisance.incremental,
+                    nuisance.msm,
+                    nuisance.effect_modification,
+                    nuisance.treatment_observation,
+                )
+            )
+        ):
+            return None
+        if any(arm not in prop.arms for arm in data.arm_codes):
+            return None
+        return variance_mechanism(
+            np.asarray(prop.values, dtype=float),
+            prop.bounded(mean_bounds),
+            prop.bounded(conditional_bounds),
+            prop.columns_for(data.treatment),
+            np.asarray(data.weights, dtype=float),
+            prop.column_for(reference),
+            PROPENSITY_CALIBRATION_MIN_TREATED,
+            auto_bound=resolve_g_bounds("auto", self._bounds_n(data), for_att=False)[0],
+            cluster=None if data.cluster is None else np.asarray(data.cluster),
+            mean_bounds=None if auto_mean else mean_bounds,
+            conditional_bounds=None if auto_conditional else conditional_bounds,
+        )
+
+    def _count_mechanism(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        config: TMLEConfig,
+        reference: float,
+    ) -> VarianceMechanism | None:
+        """The variance propensity the arm counts read at ``config``'s bounds, as the curve does."""
+        if missing_data_route(self, data) == "composite":
+            return None
+        n = self._bounds_n(data)
+        return self._variance_mechanism(
+            data,
+            nuisance,
+            config.g_bounds,
+            config.g_bounds_conditional,
+            reference,
+            auto_mean=self.g_bounds == "auto"
+            and tuple(config.g_bounds) == resolve_g_bounds("auto", n, for_att=False),
+            auto_conditional=self.g_bounds == "auto"
+            and tuple(config.g_bounds_conditional) == resolve_g_bounds("auto", n, for_att=True),
+        )
+
+    def _variance_submodels(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        group: TargetGroup,
+        variance: VarianceMechanism,
+        intermediate_value: float | None,
+        missingness_override: FloatArray | None,
+        nuisance_bound: float | None,
+        reference: float,
+    ) -> tuple[Submodel, Submodel]:
+        """The marginal and the targeting submodel of ``group`` at the variance propensity.
+
+        Built as :meth:`_submodel` and :meth:`_stratified_submodel` build them, from the
+        nuisances with the propensity swapped for the variance one, which is already truncated
+        as the fit's bounds say (:func:`variance_mechanism`); so the builders get the unit
+        interval and clip nothing more.
+        """
+        values = variance.conditional if group in ("att", "atc") else variance.mean
+        swapped = replace(
+            nuisance,
+            propensity=Propensity(values, nuisance.propensity.arms, simplex=False),
+        )
+        unclipped = (0.0, 1.0)
+        submodel = self._submodel(
+            data,
+            swapped,
+            group,
+            unclipped,
+            intermediate_value,
+            missingness_override,
+            nuisance_bound,
+            reference,
+        )
+        targeting_submodel = (
+            self._stratified_submodel(
+                data,
+                swapped,
+                group,
+                unclipped,
+                intermediate_value,
+                missingness_override,
+                nuisance_bound,
+                reference,
+            )
+            if data.has_strata
+            else submodel
+        )
+        return submodel, targeting_submodel
+
+    def _calibration_shifts(
+        self,
+        data: CausalData,
+        targeted: NuisanceEstimates,
+        group: TargetGroup,
+        raw: Submodel,
+        calibrated: Submodel,
+        fluctuation: Fluctuation,
+        requested: Sequence[str],
+        level: float,
+        reference: float,
+        variance: VarianceMechanism,
+    ) -> dict[str, PropensityCalibration]:
+        """Each estimate's plug-in variance at the variance propensity over the one at raw ``g``."""
+        before = self._estimates_for(
+            data, targeted, group, raw, fluctuation, requested, level, reference
+        )
+        after = self._estimates_for(
+            data, targeted, group, calibrated, fluctuation, requested, level, reference
+        )
+        out: dict[str, PropensityCalibration] = {}
+        for name, estimate in after.items():
+            if name not in before:
+                continue
+            old = float(before[name].variance)
+            shift = float(estimate.variance) / old if old > 0.0 else float("nan")
+            out[name] = PropensityCalibration(shift, variance.max_weight_ratio)
+        return out
 
     def _submodel(
         self,

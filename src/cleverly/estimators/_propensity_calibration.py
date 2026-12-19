@@ -269,14 +269,19 @@ def level_rescaled(
     return np.where(scale > 0.0, shape * scale, shape)
 
 
-def _truncated(values: FloatArray, bounds: tuple[float, float] | None) -> FloatArray:
-    """``values`` inside ``bounds`` under a numeric bound, and at most one under ``"auto"``.
+#: The largest value a calibrated propensity takes under ``"auto"``: the double below one, which
+#: the clever-covariate builders admit (they require ``g`` strictly inside ``(0, 1)``).
+_BELOW_ONE = float(np.nextafter(1.0, 0.0))
 
-    A value above one arises only where every row of a level set is in the arm and the shape
-    varies inside it; one is the weight such a row has.
+
+def _truncated(values: FloatArray, bounds: tuple[float, float] | None) -> FloatArray:
+    """``values`` inside ``bounds`` under a numeric bound, and below one under ``"auto"``.
+
+    A value at or above one arises only where every row of a level set is in the arm and the
+    shape varies inside it; a weight of one is what such a row has.
     """
     if bounds is None:
-        return np.minimum(values, 1.0)
+        return np.minimum(values, _BELOW_ONE)
     return np.clip(values, float(bounds[0]), float(bounds[1]))
 
 
@@ -369,10 +374,11 @@ class VarianceMechanism:
         ``(n, K)``: column ``j`` is arm ``j``'s variance propensity (:func:`level_rescaled`),
         which the arm means, their contrasts and the population attributable measures read.
     conditional : ndarray
-        ``(n, K)``, for the ATT and the ATC: on a reference row, column ``a`` holds the
-        calibrated odds ``g_a / g_r`` of the pair and the reference column holds one; on a row of
-        arm ``a``, the reference column holds the calibrated odds ``g_r / g_a`` and column ``a``
-        holds one. The ratio each builder takes is then the calibrated weight.
+        ``(n, K)`` inside ``(0, 1)``, for the ATT and the ATC. Only its ratios mean anything: on
+        a reference row, column ``a`` over the reference column is the pair's calibrated odds
+        ``g_a / g_r`` (:func:`pair_odds`) for every arm ``a``; on a row of arm ``a``, the
+        reference column over column ``a`` is the calibrated odds ``g_r / g_a``. Those are the
+        ratios the ATT and ATC builders and the arm counts take, and no other entry is read.
     max_weight_ratio : float
         The largest inverse weight of :attr:`mean` on a row of its own arm times the mean
         family's auto bound: the ratio of the largest weight to the ceiling the auto bound
@@ -440,11 +446,14 @@ def variance_mechanism(
         own = (indicator == 1.0) & (mean[:, j] > 0.0)
         if own.any():
             largest = max(largest, float(np.max(1.0 / mean[own, j])))
-    conditional = np.ones((n, k))
+    # Each row holds its odds as ratios to one base column, scaled so every entry lies inside
+    # (0, 1): the base is 1 / (2 (1 + largest odds)) on the row.
+    att_odds = np.zeros((n, k))
+    atc_odds = np.zeros(n)
     for j in range(k):
         if j == reference:
             continue
-        att = pair_odds(
+        att_odds[:, j] = pair_odds(
             raw,
             conditional_shape,
             reference,
@@ -466,8 +475,16 @@ def variance_mechanism(
             cluster=cluster,
             bounds=conditional_bounds,
         )
-        on_reference = columns == reference
-        conditional[on_reference, j] = att[on_reference]
         on_arm = columns == j
-        conditional[on_arm, reference] = atc[on_arm]
+        atc_odds[on_arm] = atc[on_arm]
+    conditional = np.full((n, k), 0.5)
+    on_reference = columns == reference
+    base = 0.5 / (1.0 + att_odds[on_reference].max(axis=1))
+    conditional[on_reference] = att_odds[on_reference] * base[:, None]
+    conditional[on_reference, reference] = base
+    elsewhere = ~on_reference
+    base = 0.5 / (1.0 + atc_odds[elsewhere])
+    rows = np.flatnonzero(elsewhere)
+    conditional[rows, columns[elsewhere]] = base
+    conditional[rows, reference] = atc_odds[elsewhere] * base
     return VarianceMechanism(mean, conditional, largest * float(auto_bound))

@@ -136,6 +136,7 @@ __all__ = [
     "IntervalReference",
     "OutcomeFamily",
     "ParameterEstimate",
+    "PropensityCalibration",
     "Scale",
     "WaldTest",
     "atc_estimate",
@@ -1414,6 +1415,35 @@ def _range_logit_limits(
     return (float(scale.inverse(low)), float(scale.inverse(high)))
 
 
+@dataclass(frozen=True)
+class PropensityCalibration:
+    """How far the calibrated variance propensity moved an estimate's variance (X151-F18).
+
+    A point-treatment TMLE or DRTMLE reads its influence curve at a calibrated propensity
+    (:mod:`cleverly.estimators._propensity_calibration`); its point estimate keeps the raw fit.
+    This records the comparison on the estimate. It is a diagnostic, not a label rule.
+
+    Parameters
+    ----------
+    shift : float
+        The plug-in variance at the calibrated propensity over the one at the raw, bounded fit.
+        Above one where the fitted propensity sat too high where the estimate reads it.
+    max_weight_ratio : float
+        The largest inverse weight of the calibrated propensity on a row of its own arm times
+        the mean family's auto bound: how far the largest weight passes the ceiling the auto
+        bound set on the raw fit.
+
+    Examples
+    --------
+    >>> from cleverly.inference.influence import PropensityCalibration
+    >>> PropensityCalibration(shift=1.21, max_weight_ratio=2.4).shift
+    1.21
+    """
+
+    shift: float
+    max_weight_ratio: float
+
+
 LEVERAGE_FACTOR_COUNT_MIN: float = 1.01
 """The smallest factor count the leverage multiplier divides by."""
 
@@ -1654,6 +1684,9 @@ class ParameterEstimate:
         difference's multiplier. A clustered estimate reads the t at
         ``min(reference_df, df)``, or at ``df`` without a :attr:`reference_df`, and
         :attr:`reference_df` itself keeps the cluster reference.
+    propensity_calibration : PropensityCalibration or None
+        On an estimate whose curve reads the calibrated variance propensity, how far that moved
+        its plug-in variance (:class:`PropensityCalibration`); ``None`` otherwise.
     partition : FoldPartition or None
         The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
         under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
@@ -1782,6 +1815,7 @@ class ParameterEstimate:
     floor_reason: str | None = None
     curve_t_reference: bool = False
     leverage: LeverageCorrection | None = None
+    propensity_calibration: PropensityCalibration | None = None
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
     score_offset: float = 0.0
@@ -2689,7 +2723,11 @@ class ParameterEstimate:
         and its bootstrap columns take the diagnostic names. An estimate under the leverage
         correction (:attr:`leverage`) adds ``leverage_multiplier`` (1 on a refit route, which
         keeps its variance), ``leverage_df``, the cap on its degrees of freedom, and
-        ``arm_count``, the count of rows its sparsest arm's weight sits on. An estimate under a
+        ``arm_count``, the count of rows its sparsest arm's weight sits on. An estimate whose curve
+        reads the calibrated variance propensity (:attr:`propensity_calibration`) adds
+        ``propensity_calibration_shift``, its plug-in variance over the one at the raw fit, and
+        ``propensity_calibration_max_weight``, its largest weight over the auto bound's ceiling.
+        An estimate under a
         declared stopping rule adds ``rule_widened`` (``True``) and ``residual_margin``, so a
         consumer can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate
         under the ``"switched"`` rule adds ``variance_source``, both standard errors
@@ -2737,6 +2775,9 @@ class ParameterEstimate:
             )
             row["leverage_df"] = self.leverage.df
             row["arm_count"] = self.leverage.label_count
+        if self.propensity_calibration is not None:
+            row["propensity_calibration_shift"] = self.propensity_calibration.shift
+            row["propensity_calibration_max_weight"] = self.propensity_calibration.max_weight_ratio
         if self.policy is not None:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(

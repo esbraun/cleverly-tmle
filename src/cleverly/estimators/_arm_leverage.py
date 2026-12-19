@@ -48,6 +48,7 @@ from ..inference.influence import LeverageCorrection, ParameterEstimate, apply_l
 from ..inference.influence import arm_variance_share as _share
 from ..targets.base import arm_alias, parameter_name, stratum_alias
 from ._nuisance import NuisanceEstimates, UnfittedPropensity
+from ._propensity_calibration import VarianceMechanism
 
 __all__ = [
     "NO_ARM_COUNT_REASON",
@@ -261,6 +262,8 @@ def arm_counts(
     data: CausalData,
     config: Any,
     reference: float,
+    *,
+    variance: VarianceMechanism | None = None,
 ) -> dict[str, ArmCount] | None:
     """The factor and label counts of every built-in arm estimand of one draw.
 
@@ -274,6 +277,9 @@ def arm_counts(
         The fit's configuration, which holds the bounds the targeting step applied.
     reference : float
         The reference arm's code.
+    variance : VarianceMechanism or None
+        The calibrated variance propensity the fit's influence curve reads (X151-F18), whose
+        weights the counts then read in place of the bounded fit's; ``None`` reads the fit.
 
     Returns
     -------
@@ -292,8 +298,13 @@ def arm_counts(
     if len(arms) != data.n_arms:
         return None
     column = {arm: prop.column_for(arm) for arm in arms}
-    propensity = np.asarray(nuisance.bounded_propensity(config.g_bounds), dtype=float)
-    conditional = np.asarray(nuisance.bounded_propensity(config.g_bounds_conditional), dtype=float)
+    if variance is None:
+        propensity = np.asarray(nuisance.bounded_propensity(config.g_bounds), dtype=float)
+        conditional = np.asarray(
+            nuisance.bounded_propensity(config.g_bounds_conditional), dtype=float
+        )
+    else:
+        propensity, conditional = variance.mean, variance.conditional
     missing = nuisance.bounded_missingness(config.missingness_bound)
     missingness = None if missing is None else np.asarray(missing, dtype=float)
     cluster = None if data.cluster is None else np.asarray(data.cluster)

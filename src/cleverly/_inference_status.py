@@ -71,6 +71,7 @@ __all__ = [
     "PARAMETER_STATUSES",
     "POINT_ESTIMAND_FLOORS",
     "POINT_ESTIMAND_KINDS",
+    "PROPENSITY_CALIBRATION_MIN_TREATED",
     "REPLICATE_DF_FLOOR",
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
@@ -237,6 +238,14 @@ ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 160.0
 #: larger of this and its fit's floor (:func:`sparse_arm_floor`), so an in-sample fit keeps
 #: :data:`ARM_SUPPORT_FLOOR_IN_SAMPLE`.
 ATT_ARM_FLOOR: Final[float] = 24.0
+
+#: The fewest treated rows (distinct treated clusters on a clustered fit) each level set of the
+#: calibrated variance propensity holds (X151-F18,
+#: :mod:`cleverly.estimators._propensity_calibration`). Provisional: plan step 4's development
+#: selection D-F18-2 (plans ``rows/X151/fixes/F18/plan.md``) chooses it from 1, 5, 10 and 20,
+#: and the registered ``sparse-arm-support`` run, revision F18, pins it. P04c read 5 as
+#: conservative on its six arms (SE/SD 1.02-1.07).
+PROPENSITY_CALIBRATION_MIN_TREATED: Final[int] = 5
 
 #: The fewest clusters with positive weight mass for which a Student t reference has a positive
 #: degree of freedom, ``J - 2 >= 1``. A fit that reads fewer takes ``"no_cluster_variance_plugin"``
