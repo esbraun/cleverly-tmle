@@ -241,42 +241,68 @@ The ATT and the ATC fit one fluctuation on one
 contrast column, which carries the flat weight $w_i$ on the arm they do not reweight, so their
 label and degrees of freedom read the count of $h$ pooled over both arms. Unweighted, with
 $S = \sum h_i^2$ and $Q = \sum h_i^4$ over the reweighted arm and $n$ rows on the other, that count
-is $(n + S)^2/(n + Q)$. Their factor reads the reweighted arm alone, the count on which the
-development pilot measured the factor. The variance takes the factor
+is $(n + S)^2/(n + Q)$. The variance takes a factor derived from the fluctuation itself. For an
+arm with clever covariate $h_i$ (such as $1/\hat g_a(W_i)$) and observation weights $w_i$, write
+$S = \sum w_i h_i^2$, $T = \sum w_i^2 h_i^2$, the leverage mass $\ell_i = w_i h_i^2/S$ and the
+variance share $q_i = w_i^2 h_i^2/T$, and set $A = \sum \ell_i q_i$, $B = \sum \ell_i^2$ and
+$c_S = 1/\sum q_i^2$. Under homoskedastic residuals the plug-in variance has expectation
+$(1 - 2A + B)$ times the variance of the fluctuation, exactly, so the factor is
 
 $$
-m = 1 + \frac{2 + b}{\max(c,1.01)},
+m = \frac{1 + (1 + b)\,B}{1 - 2A + B}.
 $$
 
-a first-order HC3 correction with a denominator floor of 1.01. The allowance $b$ accounts for
-what the derivation leaves out, such as learner shrinkage of the propensity in the sparse
-stratum. The unclustered allowance (`ARM_LEVERAGE_ALLOWANCE`) is 0.
+At $b = -1$ it is the unbiased level; at $b = 0$, the shipped allowance
+(`ARM_LEVERAGE_ALLOWANCE`), it is the delete-one jackknife (HC3) to first order and covers the
+negative correlation of the variance estimate with the error. At unit weights $A = B = 1/c$, the
+count $c$ above, and $m = (c + 1 + b)/(c - 1)$. On a clustered fit each sum runs over the
+clusters' totals of $\ell$ and $q$. `tests/unit/test_arm_leverage_derived.py` checks the factor
+against exact trace expectations of HC3, the refit jackknife and the unbiased level.
+
+A contrast combines its arms by their residual shares: $m = 1 + \sum_a s_a (m_a - 1)$ with
+$s_a = \gamma_a^2 R_a/\sum_{a'} \gamma_{a'}^2 R_{a'}$, where $R_a = \sum w_i^2 h_i^2 \hat e_i^2$
+over the arm's rows (summed within clusters first) is the arm's leverage-shrunk part of the
+variance and $\gamma_a$ the gradient on the interval scale: $\pm 1$ for a difference,
+$\pm 1/\mu_a$ for a log risk ratio, $\pm 1/(\mu_a(1 - \mu_a))$ for a log odds ratio. The ATT and
+the ATC are contrasts of the flat arm and the reweighted one. The plug-in outcome term and the
+ATT's share term are not leverage-shrunk and stay out of $R_a$; the factor still applies to the
+whole variance, a conservative bound by that term's share.
+
+Where $1 - 2A + B < 1/2$ ($c < 2$ at unit weights) more than half an arm's leverage sits in one
+row or cluster and its variance has under one degree of freedom. The estimate then takes the
+`sparse_arm_plugin` label, with its factor held at $3 + b$ and its degrees of freedom at 1.
 
 The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
-on an unclustered estimate. The interval keeps its scale: the range-logit interval, MOVER and the
+on an unclustered estimate. On a fit with observation weights that are not all equal the
+degrees of freedom are also capped at $c_S - 1$, the Satterthwaite count of the weighted plug-in
+variance (the smallest over a contrast's arms); weights that are all equal read as unweighted. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
 difference take the difference's factor, unless a component already carries its own correction,
 as the corrected means of a user contrast do. As $c$ grows, $m$ tends to 1 and the $t$ to the normal,
 so the plain influence-curve interval is the limit.
 
-For a symmetric 95% interval with the same count $c$ for variance and reference, no other
-degrees-of-freedom constraint and $b=0$, the half-width relative to the uncorrected normal
-interval is $\sqrt{m}\,t_{c-1,0.975}/z_{0.975}$ for $c\ge 6$. It increases by about
-1.1% at $c=200$, 4.6% at 50 and 9.4% at 25. `to_frame()` carries `leverage_multiplier`,
+For a symmetric 95% interval at unit weights with the same count $c$ for variance and
+reference, no other degrees-of-freedom constraint and $b=0$, the half-width relative to the
+uncorrected normal interval is $\sqrt{(c + 1)/(c - 1)}\,t_{c-1,0.975}/z_{0.975}$ for $c\ge 6$.
+`to_frame()` carries `leverage_multiplier`,
 `leverage_df` and `arm_count`, and the point estimate does not change.
 
 On a clustered fit the factor reads the cluster-level count
 $\left(\sum_i h_i^2\right)^2/\sum_g\left(\sum_{i\in g} h_i^2\right)^2$, which is smaller when the
 arm's weight sits in few clusters. The degrees of freedom and the label read the row count $c$,
 and the reference is the smaller of the cluster rule's degrees of freedom
-([Clusters](#clusters)) and $c - 1$. Where the treatment varies within a cluster, the allowance
-gains $\kappa = (z^2 + 1)/2 \approx 2.42$ at $z = 1.96$ (`CLUSTER_ARM_ALLOWANCE`), the first-order
-Student $t$ term of a reference read on the cluster count rather than the row count. Without it the
-fits whose cluster count is below the floor covered about 0.94 pooled in the development selection;
-with it they met the per-cell and pooled bars, and a fit whose treatment is constant within clusters
-does not take it. The selection also measured labelling those fits instead, which it rejected
-because the label removed supported fits of a well-covered clustered control.
+([Clusters](#clusters)) and $c - 1$. Where the treatment varies within a cluster, each arm's
+factor adds a clustered term over its cluster count $c_S$, in the shape `CLUSTER_ARM_SHAPE`: the
+shipped bracket adds $\kappa = (z^2 + 1)/2 \approx 2.42$ at $z = 1.96$ (`CLUSTER_ARM_ALLOWANCE`),
+the first-order Student $t$ term of a reference read on the cluster count rather than the row
+count. The transfer adds $\kappa(1 - c_S/c)$, and the reference-aware shape adds
+$\kappa(1 - c_S/(d + 1))$, the part of the term the shipped reference $t(d)$ does not carry. On a
+weighted fit, where the degrees of freedom are capped at $c_S - 1$, the term is the reference-aware
+one, which is then 0, so the $t$ penalty is priced once. Without a term the fits whose cluster
+count is below the floor covered about 0.94 pooled in the D6 development selection; with the
+bracket they met the per-cell and pooled bars, and a fit whose treatment is constant within
+clusters does not take it.
 
 A fit whose treatment is assigned by cluster already covers
 under the cluster rule, and the factor widens it: by a median of 11% to 26% on the ATT over the
@@ -343,14 +369,18 @@ can be short when few treated rows inform a large low-propensity region.
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
 
-The registered studies regenerated for this release measured the correction as conservative in
-two places. At few clusters the factor and the $t$ reference at $K_{\mathrm{eff}} - 2$ degrees of
-freedom both price the same term, so a clustered arm interval is too wide: its standard error
-exceeded the spread of the estimates by a factor of about 1.3 at 8 clusters and 1.09 at 30, and
-coverage read 0.96 to 0.98. A few unclustered cells read the same kind of excess, an SE ratio up
-to 1.2 on the case-control design and in the learner-assessment study. These cells stay published
-red under the `X151-F5` owner of the [red-cell ledger](method-evidence/red-cells.md), and a
-study of the factor at few clusters is planned for release 0.2.12. Read an interval there as valid but wider than it needs to be.
+The registered studies regenerated for release 0.2.11 measured the first-order correction as
+conservative in two places. At few clusters the factor and the $t$ reference at
+$K_{\mathrm{eff}} - 2$ degrees of freedom both price the same term, so a clustered arm interval is
+too wide: its standard error exceeded the spread of the estimates by a factor of about 1.3 at 8
+clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells read the same kind
+of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
+These cells stay published red under the `X151-F5` owner of the
+[red-cell ledger](method-evidence/red-cells.md). The derived factor, its residual shares and the
+weighted count replace the two conservative bounds that caused part of that excess. The clustered
+shape, $\kappa$, the degrees-of-freedom cap's scope and the floors are re-selected for release
+0.2.12 on the calibrated variance propensity, and the regenerated studies re-read these cells.
+Until then read an interval there as valid but wider than it needs to be.
 
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
@@ -360,12 +390,14 @@ smallest count over its draws. The other estimates of a report follow from the c
 
 - A contrast, ratio or transform built after the fit (`result.contrast()`, `result.ratio()`, a
   derived estimand) takes the factor and the degrees of freedom of the smallest counts among the
-  estimates it reads, and the sparser label.
+  estimates it reads, at unit weights, and the sparser label: the residual shares of a contrast
+  built after the fit are not read.
 - `result.covariance()` scales the row and column of each estimate by the square root of its own
   factor, so its diagonal is each reported variance. A linear combination of the matrix is not
   then exactly the variance of the contrast, which reads the shared factor.
 - A simultaneous band standardizes each curve by its uncorrected standard error, so its critical
-  value is the uncorrected fit's, and each half-width takes the factor once.
+  value is the uncorrected fit's, and each half-width takes the factor once. A band over repeated
+  fold draws reads each draw's curves the same way.
 - A truncation sweep, and the risk-ratio sweep derived from it, applies the correction at the
   counts of each bound it reads, so the sweep at the fit's own bound reproduces the estimate.
 - The marginal sensitivity bounds and the targeted missingness tilt take the bounded
@@ -379,18 +411,26 @@ smallest count over its draws. The other estimates of a report follow from the c
 - The summary prints a capped degrees of freedom to one decimal.
 
 A `TMLE` method without an arm propensity, such as a Riesz representer, takes the
-`sparse_arm_plugin` label with the reason that the arm count is not available for this
-estimator, and keeps its variance. Fits that the correction does not read are unchanged: a
-regime, policy, incremental, working-model, effect-modification, learned-rule, intermediate or
-composite estimand; a custom registered target; the repeated fold draws one by one; and the
-cross-validated targeting detail. An estimate whose status withholds its interval, such as a
+`sparse_arm_plugin` label with the reason that the correction is not derived for its estimand,
+and keeps its variance. A deterministic regime's clever covariate is an arm indicator over a
+propensity, so a regime mean takes the correction on the rows that follow the regime, and a
+contrast of regimes that no row follows both of takes the contrast factor. A contrast of regimes
+that share rows has no derived cross-term, and a learned rule, a stochastic regime or policy, an
+incremental effect, a working model, an effect modifier, a missing treatment and an intermediate
+level are not arm indicators over a propensity. Those estimates keep their variance and take the
+`sparse_arm_plugin` label, with that reason, where the smallest row count among the arms their
+clever covariate divides by is under `ARM_SUPPORT_FLOOR`. `LTMLE` and SDR fits are labelled the
+same way where the rows that follow a treatment history through every time, weighted by
+$w/\prod g$ (the regimen's effective sample size), are under the floor; the correction is not
+derived for a sequential fluctuation. A continuous treatment has no arm and no row count, so a
+density-ratio estimand is outside the correction's scope and is neither corrected nor labelled.
+A custom registered target, the repeated fold draws one by one and the cross-validated
+targeting detail are unchanged. An estimate whose status withholds its interval, such as a
 `CTMLE` fit that selects its mechanism or an `AdaptiveIPTW` fit on an estimated mechanism, has no
 interval to correct and keeps that status. `AdaptiveTMLE` is outside the correction: its
 estimates are already experimental under `working_model_projection`, and its working-model
-projection is not the per-arm fluctuation the factor is derived for. Part (e) of
-[F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) owns the counts
-these estimands would need. Under `sparse_arm_plugin` on one arm, `result.inference_status`
-keeps the fit's status, as for any parameter status.
+projection is not the per-arm fluctuation the factor is derived for. Under `sparse_arm_plugin` on
+one arm, `result.inference_status` keeps the fit's status, as for any parameter status.
 
 ## Calibrated variance propensity
 

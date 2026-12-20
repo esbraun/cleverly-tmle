@@ -452,6 +452,32 @@ def test_the_log_risk_ratio_reads_gamma_one_over_mu(
     assert ate.arms[0].gradient == 1.0 and ate.arms[1].gradient == -1.0
 
 
+def test_a_contrast_built_after_the_fit_reads_the_fitted_arms(
+    weighted_att: tuple[Any, dict[str, Any]],
+) -> None:
+    """``ey1 - ey0`` and ``ey1 / ey0`` built after a weighted fit take the fitted ATE's and log
+    risk ratio's derived factor, from the inputs' arms at the contrast's gradient. The mutation,
+    a record read at unit weights of the smallest count, misses both."""
+    result, _ = weighted_att
+    difference = result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
+    ate = result.estimates["ate"]
+    assert difference.leverage is not None and ate.leverage is not None
+    assert difference.leverage.multiplier == pytest.approx(ate.leverage.multiplier, rel=1e-9)
+    assert difference.variance == pytest.approx(ate.variance, rel=1e-8)
+    ratio = result.contrast(lambda p: p[0] / p[1], ["ey1", "ey0"], scale="ratio")
+    rr = result.estimates["rr"]
+    assert ratio.leverage is not None and rr.leverage is not None
+    assert ratio.leverage.multiplier == pytest.approx(rr.leverage.multiplier, rel=1e-6)
+    np.testing.assert_allclose(ratio.ci, rr.ci, rtol=1e-6)
+    inputs = [result.estimates["ey1"], result.estimates["ey0"]]
+    unit = influence.shared_leverage(inputs)
+    assert unit is not None and not unit.arms
+    assert not math.isclose(unit.multiplier, ate.leverage.multiplier, rel_tol=1e-4)
+    # An arm two inputs share is read once, at the sum of its gradients.
+    shared = influence.shared_leverage([result.estimates["ey1"]] * 2, [1.0, 1.0])
+    assert shared is not None and len(shared.arms) == 1 and shared.arms[0].gradient == 2.0
+
+
 # ---------------------------------------------------------------------------- K1
 
 

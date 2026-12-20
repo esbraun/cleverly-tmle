@@ -5126,7 +5126,9 @@ class TMLE:
             # the correction's scope (X151-F5 0.2.12 plan, section 2.1).
             return dict(estimates)
         reference = self._reference_arm(data)
-        draws = [None] * len(nuisances) if fluctuations is None else list(fluctuations)
+        draws: list[Mapping[str, Fluctuation] | None] = (
+            [None] * len(nuisances) if fluctuations is None else list(fluctuations)
+        )
         variances = [
             self._count_mechanism(data, nuisance, config, reference)
             if draw is None

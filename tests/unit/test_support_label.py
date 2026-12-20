@@ -814,6 +814,9 @@ class TestAContinuousDoseMSMLicensesTheInterval:
                 "The interval is calibrated at n = 8,000" in limit for limit in support.limits
             )
 
+    # The in-sample binary fit's arms sit under the in-sample floor, so the MSM composition's
+    # sparse-arm label (X151-F5 0.2.12, I10) would mask the row this test reads.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_binary_arm_twin_still_reads_supported(self) -> None:
         result = self._fit("identity", dose=False)
         for name in result:

@@ -1369,6 +1369,10 @@ def test_each_composite_kind_supplies_an_influence_curve_interval(kind: str) -> 
 @pytest.mark.parametrize(
     ("guard", "status"), [(("Q", "g"), "estimated_weight_plugin"), ((), "influence_curve")]
 )
+# The unguarded fit's in-sample arm count, about 26 rows of w / (g P(Delta_A = 1)), is under the
+# in-sample floor, so the composition's sparse-arm label (X151-F5 0.2.12, I10) would mask the
+# status this test reads.
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_estimated_weights_on_a_guarded_composite_fit_withhold_the_interval(
     guard: tuple[str, ...], status: str
 ) -> None:

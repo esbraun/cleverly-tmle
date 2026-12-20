@@ -89,7 +89,6 @@ from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
-    ARM_SUPPORT_FLOOR,
     BOUNDARY_NODE_OUT_OF_REACH,
     CONSTANT_NODE_STATUS,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -164,6 +163,7 @@ from ..data.known_mechanism import (
     tilted_treatment_at,
     unweighted_tilt_refusal,
 )
+from ..estimators import _arm_leverage
 from ..estimators._arm_leverage import label_sparse_arms
 from ..exceptions import (
     CapabilityError,
@@ -5175,7 +5175,8 @@ def sparse_history_labels(
             out,
             (name,),
             min(counts),
-            ARM_SUPPORT_FLOOR,
+            # Read at call time, as the cross-sectional floor is, so a test can lift it.
+            _arm_leverage.ARM_SUPPORT_FLOOR,
             classification,
             what="rows that follow a treatment history it reads, weighted by w / prod g",
         )

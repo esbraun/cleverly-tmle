@@ -3255,20 +3255,29 @@ _SECOND_MOMENT_CLUSTER_REFUSAL = (
 )
 
 
-def shared_leverage(estimates: Sequence[ParameterEstimate]) -> LeverageCorrection | None:
+def shared_leverage(
+    estimates: Sequence[ParameterEstimate], gradient: Sequence[float] | None = None
+) -> LeverageCorrection | None:
     """The leverage correction of an estimate derived from ``estimates``, or ``None``.
 
     The smallest factor and label counts of the inputs that carry a correction, at their
     allowance, as a fitted contrast reads the smallest count over the arms it involves. When
     every input's record is derived (:attr:`LeverageCorrection.exact`) the result is derived
-    too, at unit weights of the smallest count with the largest clustered term and the
-    smallest cap: the inputs' residual shares are not read for a contrast built after the fit.
+    too, with the largest clustered term and the smallest cap. Given the derived estimate's
+    ``gradient`` in each input on that input's inference scale, and arm pieces on every input,
+    it reads the inputs' arms, each arm's gradient multiplied by its input's, and an arm two
+    inputs share once at the sum of its gradients: the residual-share combination of a fitted
+    contrast (X151-F5 0.2.12 plan, section 4.3, C3), so ``ey1 - ey0`` built after the fit
+    takes the fitted ATE's factor. Without them it reads unit weights of the smallest count.
     ``None`` when no input carries one.
 
     Parameters
     ----------
     estimates : sequence of ParameterEstimate
         The inputs of the derived estimate.
+    gradient : sequence of float or None, default=None
+        The derived estimate's gradient in each input, on the input's inference scale, in
+        the order of ``estimates``.
 
     Returns
     -------
@@ -3285,6 +3294,7 @@ def shared_leverage(estimates: Sequence[ParameterEstimate]) -> LeverageCorrectio
         label_count=min(record.label_count for record in records),
         allowance=max(record.allowance for record in records),
         exact=exact,
+        arms=_contrast_arms(estimates, gradient) if exact else (),
         cluster_term=max(
             max([record.cluster_term, *(arm.cluster_term for arm in record.arms)])
             for record in records
@@ -3293,6 +3303,36 @@ def shared_leverage(estimates: Sequence[ParameterEstimate]) -> LeverageCorrectio
         else 0.0,
         cap_count=min(caps) if exact and caps else None,
     )
+
+
+def _contrast_arms(
+    estimates: Sequence[ParameterEstimate], gradient: Sequence[float] | None
+) -> tuple[ArmLeverage, ...]:
+    """The arms a derived contrast reads, or ``()`` where they are not all known.
+
+    Each input's arms at its gradient times the contrast's, an arm two inputs share once at
+    the sum. An arm the contrast's gradient leaves at 0 is dropped unless every one is.
+    """
+    if gradient is None or len(gradient) != len(estimates):
+        return ()
+    merged: dict[tuple[float, ...], ArmLeverage] = {}
+    for estimate, slope in zip(estimates, gradient, strict=True):
+        record = estimate.leverage
+        if record is None or not record.arms or not math.isfinite(slope):
+            return ()
+        for arm in record.arms:
+            key = (
+                arm.leverage,
+                arm.leverage_square,
+                arm.count,
+                arm.cluster_term,
+                *(-math.inf if math.isnan(value) else value for value in (arm.residual, arm.rows)),
+            )
+            known = merged.get(key)
+            weight = slope * arm.gradient + (0.0 if known is None else known.gradient)
+            merged[key] = replace(arm, gradient=weight)
+    arms = tuple(arm for arm in merged.values() if arm.gradient != 0.0)
+    return arms or tuple(merged.values())
 
 
 def with_leverage(

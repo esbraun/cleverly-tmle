@@ -24,12 +24,12 @@ from scipy import stats
 from sklearn.linear_model import LogisticRegression
 
 from cleverly._inference_status import (
+    ARM_DF_CAP_SCOPE,
     ARM_LEVERAGE_ALLOWANCE,
+    ARM_LEVERAGE_EXACT,
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
     ATT_ARM_FLOOR,
-    ARM_DF_CAP_SCOPE,
-    ARM_LEVERAGE_EXACT,
     CLUSTER_ARM_ALLOWANCE,
     CLUSTER_ARM_SHAPE,
     SPARSE_ARM_STATUS,
