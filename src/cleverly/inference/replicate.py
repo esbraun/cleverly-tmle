@@ -724,8 +724,18 @@ class ReplicateVariance:
 
 
 def _plugin_variance(estimate: Any) -> float:
-    """The curve's own variance, before any supplement, as the diagnostic record keeps it."""
-    return float(estimate.variance if estimate.node is None else estimate.node.influence_variance)
+    """The curve's own variance, before any supplement, as the diagnostic record keeps it.
+
+    An estimate under the arm leverage correction carries the multiplier in its variance; the
+    curve's own is that variance over the multiplier (X151-F5 0.2.12, I12).
+    """
+    if estimate.node is not None:
+        return float(estimate.node.influence_variance)
+    variance = float(estimate.variance)
+    leverage = getattr(estimate, "leverage", None)
+    if leverage is not None and leverage.scales_variance:
+        variance /= float(leverage.multiplier)
+    return variance
 
 
 def _own_status(estimate: Any) -> str:

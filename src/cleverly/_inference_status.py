@@ -28,15 +28,19 @@ from ._refusal import NO_ALTERNATIVE, RefusalReason
 
 __all__ = [
     "ADAPTIVE_BASELINE_STATUS",
+    "ARM_DF_CAP_SCOPE",
+    "ARM_DF_CAP_SCOPES",
     "ARM_LEVERAGE_ALLOWANCE",
+    "ARM_LEVERAGE_COUNT_FLOOR",
+    "ARM_LEVERAGE_EXACT",
     "ARM_SUPPORT_FLOOR",
     "ARM_SUPPORT_FLOOR_IN_SAMPLE",
     "ATT_ARM_FLOOR",
     "BOUNDARY_NODE_BAND_NOTE",
     "BOUNDARY_NODE_OUT_OF_REACH",
     "CLUSTER_ARM_ALLOWANCE",
-    "CLUSTER_ARM_LABEL",
-    "CLUSTER_ARM_TRANSFER",
+    "CLUSTER_ARM_SHAPE",
+    "CLUSTER_ARM_SHAPES",
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
@@ -176,44 +180,81 @@ MINIMUM_FOLD_TRAINING_CLUSTERS: Final[Mapping[str, int]] = MappingProxyType(
 #: A convention: the upper edge of the calibration band.
 DOMINANCE_INFLATION: Final[float] = 1.07
 
-#: The allowance ``b`` of the arm leverage correction: an inverse-propensity arm estimate's
-#: variance takes the factor ``1 + (2 + b)/c`` and its reference the degrees of freedom
-#: ``c - 1``, where ``c`` is the variance-share count of the arm's weights
-#: (:func:`cleverly.inference.influence.arm_variance_share`,
-#: :class:`cleverly.inference.influence.LeverageCorrection`). The ``2`` is the HC3 leverage
-#: term; ``b`` covers what the first-order derivation leaves out, such as learner shrinkage of the
-#: propensity in the sparse stratum (X151-F5, plan section 6b.2). The D5 selection
-#: (rows/X151/fixes/F5/d5, plans commit 83106aa1, ``result/select-output.txt``) chose ``b = 0``:
-#: the smallest allowance whose grid point passes its rules, and its calibration (6b.6) raised no
-#: flag. The registered ``sparse-arm-support`` declaration pins it.
+#: The allowance ``b`` of the arm leverage correction, in units of the summed squared leverage
+#: ``B`` of the arm's fluctuation. Under :data:`ARM_LEVERAGE_EXACT` an inverse-propensity arm's
+#: variance takes the factor ``(1 + (1 + b) B) / (1 - 2A + B)``
+#: (:meth:`cleverly.inference.influence.ArmLeverage.factor`): ``b = -1`` is the unbiased level
+#: of the plug-in variance, exact in expectation at any weights, and ``b = 0`` the delete-one
+#: jackknife (HC3) to first order. At unit weights ``A = B = 1/c`` and the factor is
+#: ``(c + 1 + b) / (c - 1)``, where ``c`` is the variance-share count of the arm's weights
+#: (:func:`cleverly.inference.influence.arm_variance_share`). Without
+#: :data:`ARM_LEVERAGE_EXACT` the factor is the first-order ``1 + (2 + b)/c``. The D5 selection
+#: (rows/X151/fixes/F5/d5, plans commit 83106aa1, ``result/select-output.txt``) chose
+#: ``b = 0`` on the first-order factor; the 0.2.12 selection (rows/X151/fixes/F5/v0212, card
+#: O-5) fixes it at 0, the jackknife level, on the calibrated variance propensity. The
+#: registered ``sparse-arm-support`` declaration pins it.
 ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 
+#: Whether the arm leverage correction reads the derived factor of each arm's weighted
+#: fluctuation and the share-weighted factor of a contrast (``True``), or the first-order
+#: factor ``1 + (2 + b)/c`` at the smallest count over the arms (``False``). The derived form
+#: (X151-F5 0.2.12 plan, section 4.3) is the factor ``(1 + (1 + b) B) / (1 - 2A + B)`` with
+#: ``A`` and ``B`` read off the observation weights and the clever covariate, a contrast's factor
+#: ``1 + sum_a s_a (m_a - 1)`` over the residual shares ``s_a`` of the arms it reads, the count
+#: floor :data:`ARM_LEVERAGE_COUNT_FLOOR`, and the degrees-of-freedom cap at the Satterthwaite
+#: count ``c_S`` inside :data:`ARM_DF_CAP_SCOPE`. It replaces the two conservative bounds the
+#: first-order form stood for. The switch exists for the 0.2.12 selection, which reads both;
+#: the selection deletes it.
+ARM_LEVERAGE_EXACT: Final[bool] = True
+
+#: The count below which an arm's leverage is concentrated: where ``1 - 2A + B`` is under
+#: ``1 / ARM_LEVERAGE_COUNT_FLOOR`` (``c < 2`` at unit weights) more than half the leverage sits
+#: in one row or one cluster and the residual variance has under one degree of freedom. The
+#: estimate then takes :data:`SPARSE_ARM_STATUS`, and its factor and degrees of freedom are
+#: held at their values at the floor (``3 + b`` and 1). Derived, not selected: the exact factor
+#: grows without bound as the count falls to 1.
+ARM_LEVERAGE_COUNT_FLOOR: Final[float] = 2.0
+
 #: The coefficient ``kappa`` of the clustered arm term: on a clustered fit whose treatment varies
-#: within a cluster, the allowance of the arm leverage correction adds
-#: :func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`. With
-#: :data:`CLUSTER_ARM_TRANSFER` the term is ``kappa (1 - c / r)``, so the factor gains
-#: ``kappa (1/c - 1/r)``, where ``c`` is the cluster-level factor count and ``r`` the row-level
-#: count of the same weights: the Student t term ``kappa / count`` of the interval moved from the
-#: row count, on which the reference stays, to the cluster count, the Satterthwaite degrees of
-#: freedom of the cluster-summed variance. ``kappa = (z^2 + 1) / 2`` at the interval's level is
-#: that term to first order. Without :data:`CLUSTER_ARM_TRANSFER` the term is ``kappa`` itself.
-#: 0 turns the term off.
+#: within a cluster, the factor of the arm leverage correction adds ``term / c``
+#: (:func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`), where ``c`` is the
+#: cluster-level Satterthwaite count of the arm's weights and the term's shape is
+#: :data:`CLUSTER_ARM_SHAPE`. ``kappa = (z^2 + 1) / 2`` at the interval's level is the Student t
+#: term of a variance with ``c`` degrees of freedom, to first order. 0 turns the term off.
 #: The D6 selection (X151-F5, plans commit 71d1882a) chose ``kappa = (z^2 + 1) / 2`` at
-#: ``z = 1.959964`` without the transfer (arm A2): with the term off (the D5 rule) and with the
+#: ``z = 1.959964`` with the bracket shape (arm A2): with the term off (the D5 rule) and with the
 #: transfer, the clustered sparse stratum (cluster count under the floor) covers about 0.94 pooled
-#: and fails the coverage rules; A2 passes them with the controls unchanged.
+#: and fails the coverage rules; A2 passes them with the controls unchanged. The 0.2.12
+#: selection re-reads it on the calibrated variance propensity.
 CLUSTER_ARM_ALLOWANCE: Final[float] = 2.4207294103470627
 
-#: Whether the clustered arm term is the transfer ``kappa (1 - c / r)`` (``True``) or the constant
-#: ``kappa`` (``False``); :data:`CLUSTER_ARM_ALLOWANCE` gives ``kappa``. The D6 selection chose
-#: the constant.
-CLUSTER_ARM_TRANSFER: Final[bool] = False
+#: The shapes of the clustered arm term, keyed by name: ``"bracket"`` adds ``kappa`` whatever the
+#: reference (K0); ``"transfer"`` adds ``kappa (1 - c / c_lab)``, the t term moved from the row
+#: count the reference was taken to read (T); ``"reference"`` adds
+#: ``kappa (1 - c / (df_ref + 1))``, the t term the shipped reference ``t(df_ref)`` does not
+#: carry, with ``df_ref`` the smaller of the few-cluster reference and ``c_lab - 1`` (K1, the
+#: derived form). Each is floored at 0.
+CLUSTER_ARM_SHAPES: Final[tuple[str, ...]] = ("bracket", "transfer", "reference")
 
-#: Whether a clustered estimate whose treatment varies within a cluster takes
-#: :data:`SPARSE_ARM_STATUS` when its cluster-level factor count is below the floor, with its row
-#: count at or above it: the label alternative to the clustered arm term. The D6 selection
-#: measured it (arm T) and kept the term: the label drops a clustered control's supported fits.
-CLUSTER_ARM_LABEL: Final[bool] = False
+#: The shape of the clustered arm term, one of :data:`CLUSTER_ARM_SHAPES`. The D6 selection
+#: chose the bracket. The 0.2.12 selection (rows/X151/fixes/F5/v0212, section 5.6) re-reads the
+#: three shapes on the calibrated variance propensity. Inside :data:`ARM_DF_CAP_SCOPE` the term
+#: is the ``"reference"`` shape whatever this says, so the t penalty is priced once.
+CLUSTER_ARM_SHAPE: Final[str] = "bracket"
+
+#: The scopes of the degrees-of-freedom cap at the Satterthwaite count ``c_S`` of the arm's
+#: weighted residual variance: ``"weighted"`` caps a fit with non-constant observation weights
+#: only, ``"every"`` caps every fit.
+ARM_DF_CAP_SCOPES: Final[tuple[str, ...]] = ("weighted", "every")
+
+#: Where the arm leverage correction caps the degrees of freedom at ``c_S - 1``, one of
+#: :data:`ARM_DF_CAP_SCOPES`. ``c_S`` is the Satterthwaite count of the weighted plug-in
+#: variance (X151-F5 0.2.12 plan, section 4.3); at unit weights it is the factor count, so under
+#: ``"every"`` an unweighted fit reads ``t(min(c_lab, c) - 1)``. Weights that are all equal read
+#: as unweighted. Without :data:`ARM_LEVERAGE_EXACT` no cap applies. The 0.2.12 selection
+#: chooses the scope after the shape, and ``"weighted"`` unless ``"every"`` passes a condition
+#: it fails.
+ARM_DF_CAP_SCOPE: Final[str] = "weighted"
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
 #: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its

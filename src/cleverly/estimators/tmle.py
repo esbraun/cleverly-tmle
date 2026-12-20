@@ -627,6 +627,15 @@ def _stored_variance(
     )
 
 
+def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> InitialFit | None:
+    """The targeted outcome regression the arm counts read residuals from (X151-F5 0.2.12).
+
+    The ``mean`` group's, else the first group's; ``None`` for a draw with no fluctuation.
+    """
+    fluctuation = fluctuations.get("mean") or next(iter(fluctuations.values()), None)
+    return None if fluctuation is None else fluctuation.targeted
+
+
 def _targeting_folds(fluctuation: Fluctuation) -> tuple[IntArray, ...] | None:
     """The rows of each targeting fold of a fold-targeted fluctuation, else ``None``."""
     return tuple(record.index for record in fluctuation.folds) or None
@@ -5116,6 +5125,7 @@ class TMLE:
                     if draw is None
                     else _stored_variance(data, draw, reference)
                 ),
+                targeted=None if draw is None else _targeted_outcome(draw),
             )
             for nuisance, draw in zip(
                 nuisances,
