@@ -429,11 +429,13 @@ that share rows has no derived cross-term, and a learned rule, a stochastic regi
 incremental effect, a working model, an effect modifier, a missing treatment and an intermediate
 level are not arm indicators over a propensity. Those estimates keep their variance and take the
 `sparse_arm_plugin` label, with that reason, where the smallest row count among the arms their
-clever covariate divides by is under `ARM_SUPPORT_FLOOR`. A composition whose count cannot be
-read, such as a Riesz representer, is labelled too. `LTMLE`, SDR and longitudinal `IPSI` fits are
+clever covariate divides by is under `ARM_SUPPORT_FLOOR`.
+
+`LTMLE`, SDR and longitudinal `IPSI` fits are
 labelled the same way where the rows that follow a treatment history through every time,
 weighted by $w/\prod g$ and, for `IPSI`, by the incremental shift (the regimen's effective sample
 size), are under the floor; the correction is not derived for a sequential recursion.
+
 `ContinuousLongitudinalTMLE` is exempt: its clever covariate weights each unit at each grid time
 by $1/\max(\prod \pi \cdot S_c(u-), \delta)$, which moves with the censoring survival inside a
 node, so no single count of a regime's rows is defined. Its support rule already reads
