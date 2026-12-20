@@ -17,7 +17,10 @@ clusters of ``M`` rows (100 of 20 unless the law says otherwise):
   the mirror :math:`\mathrm{logit}(1 - g_{min}) - b\Phi(W_0)`. No ``v``.
 - ``weighted``: ``mix`` with sampling weights :math:`e^{\sigma z}` times ``fac`` in the low
   clusters, :math:`z \sim N(0, 1)`, normalised to mean 1. The weights are independent of
-  :math:`(W, Y^a)`, so the truths are ``mix``'s.
+  :math:`(W, Y^a)`, so the truths are ``mix``'s. With ``wclust`` true, :math:`z` is drawn once
+  per cluster, so the weights are constant in a cluster: a clustered fit's cluster count
+  :math:`c_S` then reads the clusters' weights while the row count :math:`c_{lab}` reads about
+  ``M`` times as many rows (the 0.2.12 plan's ``W_heavy_cl``).
 - ``arm3``: arm 2 at ``p_high`` in the ``k`` high clusters and ``p_low`` elsewhere, arms 0 and 1
   split the rest; the outcome reads :math:`\min(A, 1)` and adds ``shift`` on arm 2.
 - ``d2``: D2's ``iid_equal100`` or ``ct_equal100``, drawn by
@@ -99,7 +102,8 @@ def draw(law: dict[str, Any], rng: np.random.Generator) -> tuple[pd.DataFrame, l
     d["Y"] = rng.binomial(1, expit(lq)).astype(float)
     d["cl"] = cl
     if t == "weighted":
-        w = np.exp(law["sig"] * rng.normal(size=n)) * np.where(hv, 1.0, law["fac"])
+        z = rng.normal(size=n_clusters)[cl] if law.get("wclust") else rng.normal(size=n)
+        w = np.exp(law["sig"] * z) * np.where(hv, 1.0, law["fac"])
         d["w"] = w / w.mean()
     else:
         d["w"] = 1.0

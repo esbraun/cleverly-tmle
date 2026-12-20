@@ -153,6 +153,29 @@ def test_truths_match_the_recorded_inputs() -> None:
     assert sas.truth_error() < 1e-12
 
 
+def test_cluster_constant_weights_keep_the_other_laws_draws() -> None:
+    """``wclust`` (X151-F5 0.2.12 review 1, the clustered heavy cell) draws one weight a cluster;
+    without it a weighted law draws exactly as before, so the registered cells are unchanged."""
+    from tests.studies import sparse_arm_support_laws as laws
+
+    law = {
+        "type": "weighted",
+        "k": 6,
+        "hi": 0.9,
+        "lo": 0.2,
+        "sig": 0.4,
+        "fac": 1.0,
+        "J": 20,
+        "M": 5,
+    }
+    plain, _ = laws.draw(law, np.random.default_rng(7))
+    clustered, _ = laws.draw({**law, "wclust": True}, np.random.default_rng(7))
+    assert plain.groupby("cl")["w"].nunique().max() > 1
+    assert clustered.groupby("cl")["w"].nunique().max() == 1
+    assert np.array_equal(plain["A"], clustered["A"])
+    assert np.array_equal(plain["Y"], clustered["Y"])
+
+
 def test_seed_streams_are_distinct_and_private() -> None:
     roots = [sas.seed_root(cell.name) for cell in sas.CELLS]
     assert len(set(roots)) == len(roots)
