@@ -241,11 +241,11 @@ ATT_ARM_FLOOR: Final[float] = 24.0
 
 #: The fewest treated rows (distinct treated clusters on a clustered fit) each level set of the
 #: calibrated variance propensity holds (X151-F18,
-#: :mod:`cleverly.estimators._propensity_calibration`). Provisional: plan step 4's development
-#: selection D-F18-2 (plans ``rows/X151/fixes/F18/plan.md``) chooses it from 1, 5, 10 and 20,
-#: and the registered ``sparse-arm-support`` run, revision F18, pins it. P04c read 5 as
-#: conservative on its six arms (SE/SD 1.02-1.07).
-PROPENSITY_CALIBRATION_MIN_TREATED: Final[int] = 5
+#: :mod:`cleverly.estimators._propensity_calibration`). Chosen by the development selection
+#: D-F18-2 (plans ``rows/X151/fixes/F18/d1/results.md``) from 1, 5, 10 and 20: every candidate
+#: met the rule's bars, and 20 gave the narrowest valid interval. Provisional until F5's 0.2.12
+#: multiplier re-reads it and the registered ``sparse-arm-support`` run, revision F18, pins it.
+PROPENSITY_CALIBRATION_MIN_TREATED: Final[int] = 20
 
 #: The fewest clusters with positive weight mass for which a Student t reference has a positive
 #: degree of freedom, ``J - 2 >= 1``. A fit that reads fewer takes ``"no_cluster_variance_plugin"``

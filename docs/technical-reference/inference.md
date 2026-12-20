@@ -444,8 +444,10 @@ estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `Ad
 marginal bounds still take the leverage factor and reference df of the reported estimate, which
 read the calibrated counts.
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
-the reported interval at the fit's own setting. The minimum row count is provisional until its development
-selection (D-F18-2) and the registered `sparse-arm-support` revision measure it.
+the reported interval at the fit's own setting. The minimum row count is 20. A development
+selection (D-F18-2) chose it from 1, 5, 10 and 20: every candidate met its coverage and SE/SD
+bars, and 20 gave the narrowest interval. It is provisional until the registered
+`sparse-arm-support` revision measures it.
 
 ## Covariance rules
 
