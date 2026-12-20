@@ -416,7 +416,15 @@ from ..utils.frames import as_frame, is_dataframe
 from ..utils.memory import check_max_memory_bytes
 from ..utils.parallel import map_parallel, resolve_n_jobs
 from . import _memory as point_memory
-from ._arm_leverage import arm_counts, with_arm_leverage
+from ._arm_leverage import (
+    ArmCount,
+    arm_counts,
+    composition_count,
+    label_sparse_arms,
+    regime_counts,
+    sparse_arm_floor,
+    with_arm_leverage,
+)
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
@@ -634,6 +642,20 @@ def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> InitialFit | N
     """
     fluctuation = fluctuations.get("mean") or next(iter(fluctuations.values()), None)
     return None if fluctuation is None else fluctuation.targeted
+
+
+def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | None:
+    """The rows that follow some regime of a regime fit (a learned rule's included), else ``None``.
+
+    A regime's clever covariate is nonzero on the rows whose treatment the regime assigns with
+    positive density, so the composition count of a regime fit reads those rows.
+    """
+    regimes = nuisance.regimes
+    if regimes is None:
+        return None
+    values = np.asarray(regimes.values, dtype=float)
+    arm = np.nan_to_num(np.asarray(data.treatment, dtype=float), nan=0.0).astype(int)
+    return np.asarray(np.any(values[np.arange(data.n), arm, :] > 0.0, axis=1), dtype=bool)
 
 
 def _targeting_folds(fluctuation: Fluctuation) -> tuple[IntArray, ...] | None:
@@ -5056,11 +5078,14 @@ class TMLE:
         """``result`` with the arm leverage correction and the sparse-arm label (X151-F5).
 
         Each built-in arm estimand (an arm mean, a difference, ratio or odds ratio of arm means,
-        an ATT, an ATC, a population attributable risk or fraction) takes the correction at the
-        smallest count over its arms and the draws (:mod:`cleverly.estimators._arm_leverage`). A
-        fit over regimes, shifts, tilts, a working model, an effect modifier, a learned rule,
-        an intermediate level or a missing treatment is left unchanged: its estimands are not
-        arm means of one treatment mechanism, and no count is defined for them yet.
+        an ATT, an ATC, a population attributable risk or fraction) takes the correction at its
+        arms' counts over the draws (:mod:`cleverly.estimators._arm_leverage`). A deterministic
+        regime's mean, and a contrast of regimes that share no row, take it on the rows that
+        follow each regime. A contrast of regimes that share rows, a learned rule, a policy, an
+        incremental tilt, a working model, an effect modifier, a missing treatment and an
+        intermediate level take the sparse-arm label below the floor without a correction: the
+        correction is not derived for them (X151-F5 0.2.12 plan, section 2.1). A continuous
+        treatment has no arm and is left unchanged.
         """
         estimates = self._leveraged(
             result.estimates,
@@ -5096,14 +5121,24 @@ class TMLE:
         calibrate the fitted mechanism at ``config``'s bounds.
         """
         first = nuisances[0]
-        if (
-            data.treatment_kind != "discrete"
-            or self.learned_rule is not None
+        if data.treatment_kind != "discrete":
+            # A density ratio has no arm and so no row count: exempt, and documented as out of
+            # the correction's scope (X151-F5 0.2.12 plan, section 2.1).
+            return dict(estimates)
+        reference = self._reference_arm(data)
+        draws = [None] * len(nuisances) if fluctuations is None else list(fluctuations)
+        variances = [
+            self._count_mechanism(data, nuisance, config, reference)
+            if draw is None
+            else _stored_variance(data, draw, reference)
+            for nuisance, draw in zip(nuisances, draws, strict=True)
+        ]
+        composed = (
+            self.learned_rule is not None
             or intermediate_value is not None
             or any(
                 part is not None
                 for part in (
-                    first.regimes,
                     first.policies,
                     first.incremental,
                     first.msm,
@@ -5111,33 +5146,136 @@ class TMLE:
                     first.treatment_observation,
                 )
             )
-        ):
-            return dict(estimates)
-        reference = self._reference_arm(data)
+        )
+        if first.regimes is not None and not composed:
+            regime = [
+                regime_counts(
+                    nuisance,
+                    data,
+                    config,
+                    variance=variance,
+                    targeted=None if draw is None else _targeted_outcome(draw),
+                )
+                for nuisance, variance, draw in zip(nuisances, variances, draws, strict=True)
+            ]
+            if all(item is not None for item in regime):
+                return self._regime_leveraged(estimates, regime, config, classification)
+        if composed or first.regimes is not None:
+            return self._composition_labelled(
+                estimates, data, config, nuisances, variances, classification, intermediate_value
+            )
         counts = [
             arm_counts(
                 nuisance,
                 data,
                 config,
                 reference,
-                variance=(
-                    self._count_mechanism(data, nuisance, config, reference)
-                    if draw is None
-                    else _stored_variance(data, draw, reference)
-                ),
+                variance=variance,
                 targeted=None if draw is None else _targeted_outcome(draw),
             )
-            for nuisance, draw in zip(
-                nuisances,
-                [None] * len(nuisances) if fluctuations is None else fluctuations,
-                strict=True,
-            )
+            for nuisance, variance, draw in zip(nuisances, variances, draws, strict=True)
         ]
         return with_arm_leverage(
             estimates,
             counts,
             cross_fit=config.cross_fit,
             classification=classification,
+        )
+
+    @staticmethod
+    def _regime_leveraged(
+        estimates: Mapping[str, ParameterEstimate],
+        regime: Sequence[tuple[dict[str, ArmCount], dict[str, float]] | None],
+        config: TMLEConfig,
+        classification: Classification | None,
+    ) -> dict[str, ParameterEstimate]:
+        """A deterministic regime fit's estimates, corrected or labelled (X151-F5 0.2.12).
+
+        A regime mean, and a contrast of regimes no row follows both of, take the correction on
+        the rows that follow each regime (:func:`regime_counts`). A contrast of regimes that
+        share rows, and any other estimate of the fit, takes the sparse-arm label below the
+        floor without a correction, at the smallest count of the regimes.
+        """
+        corrected = [item[0] for item in regime if item is not None]
+        labelled = [item[1] for item in regime if item is not None]
+        out = with_arm_leverage(
+            estimates,
+            corrected,
+            cross_fit=config.cross_fit,
+            classification=classification,
+        )
+        floor = sparse_arm_floor(config.cross_fit)
+        smallest = min(count.label_count for draw in corrected for count in draw.values())
+        for name in estimates:
+            if all(name in draw for draw in corrected):
+                continue
+            shared = [draw[name] for draw in labelled if name in draw]
+            out = label_sparse_arms(
+                out,
+                (name,),
+                min(shared) if shared else smallest,
+                floor,
+                classification,
+                what="rows that follow a regime it reads, weighted by w / g",
+            )
+        return out
+
+    def _composition_labelled(
+        self,
+        estimates: Mapping[str, ParameterEstimate],
+        data: CausalData,
+        config: TMLEConfig,
+        nuisances: Sequence[NuisanceEstimates],
+        variances: Sequence[VarianceMechanism | None],
+        classification: Classification | None,
+        intermediate_value: float | None,
+    ) -> dict[str, ParameterEstimate]:
+        """A composition's estimates under the sparse-arm label, without a correction.
+
+        Its clever covariate is not an arm indicator over a propensity (a learned rule, a
+        policy, an incremental tilt, a working model, an effect modifier, a missing treatment,
+        an intermediate level, a stochastic regime), so the arm-mean derivation does not apply.
+        Every estimate takes :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
+        smallest row count among the arms its clever covariate divides by is under the floor
+        (:func:`composition_count`; X151-F5 0.2.12 plan, section 2.1).
+        """
+        first = nuisances[0]
+        rows: BoolArray | None = None
+        extra: FloatArray | None = None
+        what = "an arm its clever covariate divides by, weighted by w / g"
+        if first.treatment_observation is not None:
+            extra = np.asarray(first.treatment_observation, dtype=float)
+            rows = data.treatment_recorded
+            what = "rows with a recorded treatment in an arm, weighted by w / (g P(Delta_A = 1))"
+        if intermediate_value is not None and first.intermediate is not None:
+            density = first.intermediate_density(intermediate_value, config.missingness_bound)
+            if density is not None and data.intermediate is not None:
+                extra = density if extra is None else extra[:, None] * density
+                level = np.asarray(data.intermediate, dtype=float) == float(intermediate_value)
+                rows = level if rows is None else rows & level
+                what = "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))"
+        counts = []
+        for nuisance, variance in zip(nuisances, variances, strict=True):
+            followed = _regime_rows(nuisance, data)
+            counts.append(
+                composition_count(
+                    nuisance,
+                    data,
+                    config,
+                    variance=variance,
+                    divisor=extra,
+                    rows=rows
+                    if followed is None
+                    else (followed if rows is None else rows & followed),
+                )
+            )
+        return label_sparse_arms(
+            estimates,
+            tuple(estimates),
+            min(counts),
+            sparse_arm_floor(config.cross_fit),
+            classification,
+            what=what,
         )
 
     def _retarget_leverage(

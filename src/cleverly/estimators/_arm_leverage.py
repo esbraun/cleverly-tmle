@@ -68,9 +68,11 @@ __all__ = [
     "ArmCount",
     "arm_counts",
     "cluster_arm_allowance",
+    "composition_count",
     "estimand_floor",
     "is_weighted",
     "label_sparse_arms",
+    "regime_counts",
     "sparse_arm_floor",
     "with_arm_leverage",
 ]
@@ -509,6 +511,190 @@ def _arm_mean(prediction: FloatArray | None, weights: FloatArray, rows: BoolArra
     w = weights[rows]
     total = float(np.sum(w))
     return float(np.sum(w * prediction[rows]) / total) if total > 0.0 else math.nan
+
+
+def _base_mechanism(
+    nuisance: NuisanceEstimates,
+    config: Any,
+    variance: VarianceMechanism | None,
+) -> FloatArray:
+    """The ``(n, K)`` propensity an arm weight divides by: the variance one, or the bounded fit."""
+    if variance is not None:
+        return np.asarray(variance.mean, dtype=float)
+    return np.asarray(nuisance.bounded_propensity(config.g_bounds), dtype=float)
+
+
+def composition_count(
+    nuisance: NuisanceEstimates,
+    data: CausalData,
+    config: Any,
+    *,
+    variance: VarianceMechanism | None = None,
+    divisor: FloatArray | None = None,
+    rows: BoolArray | None = None,
+    arms: Sequence[float] | None = None,
+) -> float:
+    """The smallest arm row count of a composition whose clever covariate divides by the arms.
+
+    Each arm's count is :func:`~cleverly.inference.influence.arm_variance_share` of
+    ``w / (g_a pi_a d_a)`` on the rows of arm ``a`` with an observed outcome (and in ``rows``),
+    where ``pi_a`` is the bounded observation probability on a fit with missing outcomes and
+    ``d_a`` the column ``a`` of ``divisor`` (such as ``P(Delta_A = 1 | W)`` or
+    ``P(Z = z | A = a, W)``). The count of a policy, an incremental tilt, a working model and an
+    effect modifier reads every arm (X151-F5 0.2.12 plan, section 2.1).
+
+    Parameters
+    ----------
+    nuisance : NuisanceEstimates
+        The draw's nuisance fits.
+    data : CausalData
+        The fitted data.
+    config : EstimatorConfig
+        The fit's configuration, which holds the bounds the targeting step applied.
+    variance : VarianceMechanism or None, default=None
+        The calibrated variance propensity the curves read; ``None`` reads the bounded fit.
+    divisor : ndarray or None, default=None
+        ``(n,)`` or ``(n, K)`` further probabilities the weight divides by.
+    rows : ndarray or None, default=None
+        ``(n,)`` mask of the rows the composition's clever covariate is nonzero on.
+    arms : sequence of float or None, default=None
+        The arm codes to read; ``None`` reads every arm.
+
+    Returns
+    -------
+    float
+        The smallest count, ``inf`` when no arm is read or the draw exposes no mechanism.
+    """
+    if nuisance.riesz is not None or isinstance(nuisance.propensity, UnfittedPropensity):
+        return math.inf
+    prop = nuisance.propensity
+    codes = [arm for arm in data.arm_codes if arm in prop.arms]
+    if arms is not None:
+        codes = [arm for arm in codes if arm in set(arms)]
+    mechanism = _base_mechanism(nuisance, config, variance)
+    missing = nuisance.bounded_missingness(config.missingness_bound)
+    treatment = np.asarray(data.treatment, dtype=float)
+    weights = np.asarray(data.weights, dtype=float)
+    observed = np.ones(data.n, dtype=bool) if missing is None else np.asarray(data.observed, bool)
+    scope = observed if rows is None else observed & np.asarray(rows, dtype=bool)
+    extra = None if divisor is None else np.asarray(divisor, dtype=float)
+    smallest = math.inf
+    for arm in codes:
+        j = prop.column_for(arm)
+        mask = scope & (treatment == arm)
+        if not mask.any():
+            continue
+        denominator = mechanism[mask, j]
+        if missing is not None:
+            denominator = denominator * np.asarray(missing, dtype=float)[mask, j]
+        if extra is not None:
+            denominator = denominator * (extra[mask] if extra.ndim == 1 else extra[mask, j])
+        smallest = min(smallest, _share(weights[mask] / denominator))
+    return smallest
+
+
+def regime_counts(
+    nuisance: NuisanceEstimates,
+    data: CausalData,
+    config: Any,
+    *,
+    variance: VarianceMechanism | None = None,
+    targeted: InitialFit | None = None,
+) -> tuple[dict[str, ArmCount], dict[str, float]] | None:
+    """The counts of every regime mean and regime contrast of a deterministic regime fit.
+
+    A deterministic regime's clever covariate is ``1{A = d(W)} / g(d(W) | W)``, an arm indicator
+    over a propensity, so the arm-mean derivation applies on the rows that follow the regime
+    (X151-F5 0.2.12 plan, section 2.1). ``ey_regime[r]`` reads one arm, the followers of ``r``,
+    and ``ate_regime[r vs s]`` the two with gradients 1 and -1 when no row follows both. A
+    contrast of regimes that share rows has no cross-term for its covarying residual parts, so
+    it takes no count here and is returned in the second mapping, with its smallest row count,
+    for the label.
+
+    Parameters
+    ----------
+    nuisance : NuisanceEstimates
+        The draw's nuisance fits, with :attr:`~NuisanceEstimates.regimes`.
+    data : CausalData
+        The fitted data.
+    config : EstimatorConfig
+        The fit's configuration, which holds the bounds the targeting step applied.
+    variance : VarianceMechanism or None, default=None
+        The calibrated variance propensity the curves read; ``None`` reads the bounded fit.
+    targeted : InitialFit or None, default=None
+        The draw's targeted outcome regression, from which the residual parts are read.
+
+    Returns
+    -------
+    tuple of (dict of str to ArmCount, dict of str to float), or None
+        The corrected names' counts and the labelled names' smallest row counts; ``None`` when
+        a regime is not deterministic or the draw exposes no mechanism.
+    """
+    regimes = nuisance.regimes
+    if regimes is None or nuisance.riesz is not None:
+        return None
+    if isinstance(nuisance.propensity, UnfittedPropensity):
+        return None
+    values = np.asarray(regimes.values, dtype=float)
+    if not np.all((values == 0.0) | (values == 1.0)):
+        return None
+    prop = nuisance.propensity
+    mechanism = _base_mechanism(nuisance, config, variance)
+    missing = nuisance.bounded_missingness(config.missingness_bound)
+    treatment = np.asarray(data.treatment, dtype=float)
+    weights = np.asarray(data.weights, dtype=float)
+    observed = np.ones(data.n, dtype=bool) if missing is None else np.asarray(data.observed, bool)
+    cluster = None if data.cluster is None else np.asarray(data.cluster)
+    varies = cluster is not None and _varies_within_clusters(treatment, cluster)
+    weighted = is_weighted(weights)
+    residual, _ = _residuals(nuisance, data, targeted)
+    index = np.arange(data.n)
+    arm = treatment.astype(int)
+    columns = np.array([prop.column_for(float(code)) for code in data.arm_codes])
+    g_observed = mechanism[index, columns[arm]]
+    if missing is not None:
+        g_observed = g_observed * np.asarray(missing, dtype=float)[index, columns[arm]]
+    blocks: dict[float, tuple[BoolArray, FloatArray]] = {}
+    for code in regimes.codes:
+        follows = observed & (values[index, arm, int(code)] == 1.0)
+        blocks[code] = (follows, weights[follows] / g_observed[follows])
+
+    def counts_of(codes: Sequence[float], signs: Sequence[float]) -> ArmCount:
+        label = min(_share(blocks[code][1]) for code in codes)
+        factor = (
+            label
+            if cluster is None
+            else min(_share(blocks[code][1], cluster[blocks[code][0]]) for code in codes)
+        )
+        pieces = tuple(
+            replace(
+                _piece(
+                    blocks[code][1],
+                    weights[blocks[code][0]],
+                    None if cluster is None else cluster[blocks[code][0]],
+                    None if residual is None else residual[blocks[code][0]],
+                ),
+                gradient=sign,
+            )
+            for code, sign in zip(codes, signs, strict=True)
+        )
+        return ArmCount(factor, label, label, varies, pieces, weighted)
+
+    corrected: dict[str, ArmCount] = {}
+    labelled: dict[str, float] = {}
+    labels = regimes.labels
+    for code in regimes.codes:
+        corrected[f"ey_regime[{labels[code]}]"] = counts_of((code,), (1.0,))
+    for code in regimes.codes:
+        for other in regimes.codes:
+            if code == other:
+                continue
+            name = f"ate_regime[{labels[code]} vs {labels[other]}]"
+            if np.any(blocks[code][0] & blocks[other][0]):
+                labelled[name] = min(_share(blocks[c][1]) for c in (code, other))
+            else:
+                corrected[name] = counts_of((code, other), (1.0, -1.0))
+    return corrected, labelled
 
 
 def _sparse_support(

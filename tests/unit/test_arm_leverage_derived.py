@@ -546,3 +546,84 @@ def test_the_first_order_switch_reproduces_todays_record(monkeypatch: pytest.Mon
     assert out.leverage.arms == (arm,)
     corrected = apply_leverage(_estimate(), LeverageCorrection(9.0, 40.0, ARM_LEVERAGE_ALLOWANCE))
     assert out.ci == corrected.ci
+
+
+# ---------------------------------------------------------------------------- I11 and I12
+
+
+def _band_members() -> dict[str, ParameterEstimate]:
+    """Three members: m = 1.2 (critical 2.32 to 2.12, above the z floor), m = 1.5, and a
+    ``variance="switched"`` member whose reported variance exceeds its curve's."""
+    from dataclasses import replace
+
+    from cleverly.inference.switched import SwitchedVariance
+
+    n = 60
+    t = np.arange(n, dtype=float)
+    curves = [np.sin(0.7 * t + k) + 0.4 * np.cos(1.9 * t * (k + 1)) for k in range(3)]
+    curves = [curve - curve.mean() for curve in curves]
+    first = apply_leverage(
+        make_estimate("ey1", 0.4, curves[0], n=n, rule_widened=False),
+        LeverageCorrection(20.0, 20.0, 2.0),
+    )
+    second = apply_leverage(
+        make_estimate("ey0", 0.5, curves[1], n=n, rule_widened=False),
+        LeverageCorrection(10.0, 10.0, 3.0),
+    )
+    third = make_estimate("ate", 0.1, curves[2], n=n, rule_widened=False)
+    record = SwitchedVariance(
+        influence_variance=float(third.variance),
+        predictable_variance=2.0 * float(third.variance),
+        relative_sd=0.9,
+        threshold=0.1,
+    )
+    third = replace(third, variance=record.variance, switched=record)
+    assert first.leverage is not None and first.leverage.multiplier == pytest.approx(1.2)
+    assert second.leverage is not None and second.leverage.multiplier == pytest.approx(1.5)
+    assert record.variance > float(record.influence_variance)
+    return {"ey1": first, "ey0": second, "ate": third}
+
+
+def test_median_bands_read_each_curves_own_standard_error() -> None:
+    """``median_bands`` over two identical draws equals ``simultaneous_bands`` on one (I11). The
+    body that standardized the per-draw curves by the corrected standard error gave a critical
+    value about 1/sqrt(m) of the right one."""
+    from cleverly.inference.multiplier import median_bands, simultaneous_bands
+
+    members = _band_members()
+    options: dict[str, Any] = {"random_state": 4, "band_scale": "identity", "n_replicates": 4000}
+    single = simultaneous_bands(members, **options)
+    repeated = median_bands([members, members], members, **options)
+    assert repeated.critical_value == pytest.approx(single.critical_value, rel=1e-12)
+    for name in members:
+        np.testing.assert_allclose(repeated.bands[name], single.bands[name], rtol=1e-12)
+    # The mutation: every member standardized by its corrected standard error.
+    from cleverly.inference import multiplier as multiplier_module
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(multiplier_module, "_critical_std_error", multiplier_module._band_std_error)
+        mutated = median_bands([members, members], members, **options)
+    assert not math.isclose(mutated.critical_value, single.critical_value, rel_tol=1e-4)
+
+
+def test_the_replicate_diagnostic_reads_the_curves_own_standard_error() -> None:
+    """``influence_curve_std_err`` of a linearized replicate restamp of a corrected estimate is
+    the uncorrected curve's (I12); the body that kept the multiplier gave sqrt(m) times it."""
+    from cleverly.data.replicates import ReplicateDesign, resolve_replicates
+    from cleverly.inference.replicate import with_linearized
+
+    estimate = _estimate("ate", n=30)
+    n = estimate.n
+    columns = np.full((n, n), n / (n - 1.0))
+    np.fill_diagonal(columns, 0.0)
+    design = ReplicateDesign(columns=tuple(f"jk{j}" for j in range(n)), type="JK1", combined=False)
+    rw = resolve_replicates(columns, np.ones(n), design, None)
+    record = LeverageCorrection(20.0, 20.0, 2.0)
+    restamped = with_linearized(apply_leverage(estimate, record), rw)
+    assert restamped.replicate is not None
+    assert restamped.replicate.influence_variance == pytest.approx(estimate.variance, rel=1e-14)
+    row = restamped.to_frame().iloc[0]
+    assert row["influence_curve_std_err"] == pytest.approx(math.sqrt(estimate.variance), rel=1e-12)
+    assert not math.isclose(
+        row["influence_curve_std_err"], math.sqrt(estimate.variance * 1.2), rel_tol=1e-6
+    )

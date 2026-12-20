@@ -89,6 +89,7 @@ from .._assessment_cache import AssessmentCache, result_cache_token
 from .._cost_check import cost_checked, fit_threads, in_fit, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
+    ARM_SUPPORT_FLOOR,
     BOUNDARY_NODE_OUT_OF_REACH,
     CONSTANT_NODE_STATUS,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -163,6 +164,7 @@ from ..data.known_mechanism import (
     tilted_treatment_at,
     unweighted_tilt_refusal,
 )
+from ..estimators._arm_leverage import label_sparse_arms
 from ..exceptions import (
     CapabilityError,
     CleverlyError,
@@ -5124,6 +5126,62 @@ def _unreported_readers(
     return {name: tuple(values) for name, values in readers.items()}
 
 
+#: The engines whose estimate divides by the cumulative treatment mechanism through a sequential
+#: fluctuation, and so take the sparse-history label (:func:`sparse_history_labels`).
+_SPARSE_HISTORY_ENGINES = frozenset({"tmle", "sdr"})
+
+
+def sparse_history_labels(
+    estimates: Mapping[str, ParameterEstimate],
+    contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]],
+    classification: Classification | None,
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with the sparse-arm label where a history they read is followed by few rows.
+
+    The count of a regimen is the Kish count of its final node's weighted clever covariate
+    (:attr:`~cleverly.longitudinal.sequential.RegimenFit.effective_n`): the rows that follow the
+    arm or regime history through every time, weighted by ``w / prod g``. An estimate reads the
+    smallest count over the regimens behind it and every draw. Below
+    :data:`~cleverly._inference_status.ARM_SUPPORT_FLOOR` it takes
+    :data:`~cleverly._inference_status.SPARSE_ARM_STATUS`, without a correction: the arm leverage
+    correction is not derived for a sequential fluctuation (X151-F5 0.2.12 plan, section 2.1,
+    card O-6). A well-supported fit is unchanged.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+    contributors : sequence of mapping
+        Each draw's fits behind each reported name.
+    classification : Classification or None
+        The fit's classification, which the support of a labelled estimate reads.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        The report, labelled where the count is under the floor.
+    """
+    out = dict(estimates)
+    for name in estimates:
+        counts = [
+            float(fit.effective_n)
+            for draw in contributors
+            for fit in draw.get(name, ())
+            if fit.effective_n > 0.0
+        ]
+        if not counts:
+            continue
+        out = label_sparse_arms(
+            out,
+            (name,),
+            min(counts),
+            ARM_SUPPORT_FLOOR,
+            classification,
+            what="rows that follow a treatment history it reads, weighted by w / prod g",
+        )
+    return out
+
+
 @dataclass(frozen=True)
 class _Reported:
     """What one recursion reports: the names, their index, and the fits behind each.
@@ -8085,6 +8143,14 @@ class _SequentialEstimator:
         _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
+        if self._estimator in _SPARSE_HISTORY_ENGINES:
+            # The arm leverage correction is not derived for a sequential fluctuation, so a
+            # sparse history is labelled, not corrected (X151-F5 0.2.12, card O-6).
+            estimates = sparse_history_labels(
+                estimates,
+                [outcome.reported.contributors for outcome in outcomes],
+                classification,
+            )
         if self._estimator in _RANGE_CAUSE and parameter_index is not None:
             # Without a working model every draw files each name under the same
             # (regimen, cause, horizon) index, so draw 0's index gives each level's horizon.
