@@ -1551,8 +1551,10 @@ class ArmLeverage:
         The arm's row count, :func:`arm_variance_share` of its weight on its rows.
     key : str, default=""
         The arm's identity within a fit, such as ``"arm:1"`` for arm 1's inverse-propensity
-        block or ``"flat:1"`` for its flat block in an ATT: a contrast built after the fit merges
-        two inputs' arms only when they share it. Empty for an arm built without one.
+        block, ``"flat:1"`` for its flat block in an ATT, ``"arm:1@s=0"`` for arm 1's block in
+        stratum ``s=0`` and ``"regime:always"`` for the followers of a regime: a contrast built
+        after the fit merges two inputs' arms only when they share it. Empty for an arm built
+        without one.
 
     Attributes
     ----------

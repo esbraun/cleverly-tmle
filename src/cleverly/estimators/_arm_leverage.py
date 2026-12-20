@@ -485,7 +485,9 @@ def arm_counts(
                         None if own is None else own[mask],
                     ),
                     gradient=_gradient(stem, sign, means[arm]),
-                    key=f"{kind}:{arm:g}",
+                    # The stratum scopes the identity: a post-fit contrast of one arm across
+                    # two strata reads two row blocks (review 2, NM1).
+                    key=f"{kind}:{arm:g}" if stratum is None else f"{kind}:{arm:g}@{stratum}",
                 )
                 for (mask, h), arm, sign, kind in signed
             )
@@ -694,6 +696,8 @@ def regime_counts(
         follows = observed & (values[index, arm, int(code)] == 1.0)
         blocks[code] = (follows, weights[follows] / g_observed[follows])
 
+    labels = regimes.labels
+
     def counts_of(codes: Sequence[float], signs: Sequence[float]) -> ArmCount:
         label = min(_share(blocks[code][1]) for code in codes)
         factor = (
@@ -710,7 +714,7 @@ def regime_counts(
                     None if residual is None else residual[blocks[code][0]],
                 ),
                 gradient=sign,
-                key=f"regime:{code:g}",
+                key=f"regime:{labels[code]}",
             )
             for code, sign in zip(codes, signs, strict=True)
         )
@@ -718,7 +722,6 @@ def regime_counts(
 
     corrected: dict[str, ArmCount] = {}
     labelled: dict[str, float] = {}
-    labels = regimes.labels
     for code in regimes.codes:
         corrected[f"ey_regime[{labels[code]}]"] = counts_of((code,), (1.0,))
     for code in regimes.codes:

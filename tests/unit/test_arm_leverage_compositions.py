@@ -320,6 +320,36 @@ def test_a_composition_without_a_count_is_labelled() -> None:
     assert unread["ey1"].inference == report["ey1"].inference
 
 
+@pytest.mark.parametrize("draws", [(500.0, float("nan")), (float("nan"), 500.0)])
+def test_a_draw_without_a_count_labels_the_report(
+    monkeypatch: pytest.MonkeyPatch, draws: tuple[float, float]
+) -> None:
+    """Of two draws, one with a count well above the floor and one without a count, the report
+    is labelled whichever comes first (review 2, m-new-1). ``min()`` keeps a ``nan`` only when
+    it comes first, so the mutation that drops the guard leaves the finite-first order
+    unlabelled."""
+    from types import SimpleNamespace
+
+    module = sys.modules[TMLE.__module__]
+    counts = iter(draws)
+    monkeypatch.setattr(module, "composition_count", lambda *args, **kwargs: next(counts))
+    monkeypatch.setattr(module, "_regime_rows", lambda nuisance, data: None)
+    draw = SimpleNamespace(treatment_observation=None, intermediate=None)
+    report = {"ey1": _plain_estimate()}
+    labelled = TMLE._composition_labelled(
+        TMLE(**FAST_KWARGS),
+        report,
+        SimpleNamespace(),  # type: ignore[arg-type]
+        SimpleNamespace(cross_fit=True),  # type: ignore[arg-type]
+        [draw, draw],  # type: ignore[list-item]
+        [None, None],
+        None,
+        None,
+    )
+    assert labelled["ey1"].inference == SPARSE_ARM_STATUS
+    assert report["ey1"].inference != SPARSE_ARM_STATUS
+
+
 @pytest.mark.parametrize("effective_n", [0.0, -1.0, float("nan")])
 def test_a_history_no_row_follows_is_labelled(effective_n: float) -> None:
     """A regimen whose final-node count is 0 (no row follows it) is below the floor, and an

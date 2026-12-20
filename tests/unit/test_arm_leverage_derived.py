@@ -574,6 +574,62 @@ def test_two_arms_with_equal_pieces_stay_two_arms(weighted_att: tuple[Any, dict[
     assert [a.gradient for a in contrast.arms] == [1.0, -1.0]
 
 
+def test_one_arm_in_two_strata_stays_two_arms() -> None:
+    """A contrast built after the fit across strata reads two row blocks (review 2, NM1):
+    ``ey1[s=1] - ey1[s=0]``, sparse against dense, keeps arm 1 of each stratum at gradients 1
+    and -1 and is widened past the dense stratum's factor. The mutation, an arm identity without
+    its stratum, merges the two arms at gradient 0 and reads the dense factor alone."""
+    rng = np.random.default_rng(3)
+    n = 600
+    s = rng.binomial(1, 0.5, n)
+    x = rng.normal(size=n)
+    # Stratum 1 treats about one row in ten; stratum 0 about half.
+    p1 = np.clip(
+        np.where(s == 1, 1.0 / (1.0 + np.exp(2.6 - x)), 1.0 / (1.0 + np.exp(-0.2 * x))),
+        0.02,
+        0.98,
+    )
+    a = rng.binomial(1, p1)
+    frame = pd.DataFrame(
+        {"x": x, "s": s, "a": a, "y": rng.binomial(1, 0.3 + 0.2 * a), "p1": p1, "p0": 1.0 - p1}
+    )
+    result = (
+        TMLE(**{**FAST_KWARGS, "estimands": ("ey1", "ey0", "ate"), "g_bounds": (0.01, 0.99)})
+        .fit(
+            frame,
+            outcome="y",
+            treatment="a",
+            covariates=["x", "s"],
+            strata=["s"],
+            mechanism_law="target",
+            treatment_probabilities={1: "p1", 0: "p0"},
+        )
+        .single()
+    )
+    sparse, dense = result.estimates["ey1[s=1]"], result.estimates["ey1[s=0]"]
+    assert sparse.leverage is not None and dense.leverage is not None
+    assert [a.key for a in sparse.leverage.arms] == ["arm:1@s=1"]
+    assert [a.key for a in dense.leverage.arms] == ["arm:1@s=0"]
+    assert sparse.leverage.multiplier > dense.leverage.multiplier + 0.1
+    contrast = result.contrast(lambda q: q[0] - q[1], ["ey1[s=1]", "ey1[s=0]"])
+    assert contrast.leverage is not None
+    assert [a.key for a in contrast.leverage.arms] == ["arm:1@s=1", "arm:1@s=0"]
+    assert [a.gradient for a in contrast.leverage.arms] == pytest.approx([1.0, -1.0], abs=1e-6)
+    assert contrast.leverage.multiplier > dense.leverage.multiplier + 0.1
+    # The mutation: the same arms keyed without their stratum merge, and the dense one wins.
+    from dataclasses import replace
+
+    def unscoped(estimate: ParameterEstimate) -> ParameterEstimate:
+        record = estimate.leverage
+        assert record is not None
+        arms = tuple(replace(arm, key=arm.key.split("@")[0]) for arm in record.arms)
+        return replace(estimate, leverage=replace(record, arms=arms))
+
+    merged = influence.shared_leverage([unscoped(sparse), unscoped(dense)], [1.0, -1.0])
+    assert merged is not None and len(merged.arms) == 1
+    assert merged.multiplier == pytest.approx(dense.leverage.multiplier, rel=1e-9)
+
+
 # ---------------------------------------------------------------------------- K1
 
 
