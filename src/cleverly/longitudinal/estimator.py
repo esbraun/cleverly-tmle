@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import math
 import numbers
 import warnings
 from abc import ABCMeta, abstractmethod
@@ -5127,8 +5128,9 @@ def _unreported_readers(
 
 
 #: The engines whose estimate divides by the cumulative treatment mechanism through a sequential
-#: fluctuation, and so take the sparse-history label (:func:`sparse_history_labels`).
-_SPARSE_HISTORY_ENGINES = frozenset({"tmle", "sdr"})
+#: recursion (a fluctuation for LTMLE, a transform for SDR, the incremental weights for IPSI), and
+#: so take the sparse-history label (:func:`sparse_history_labels`, review 1 M5).
+_SPARSE_HISTORY_ENGINES = frozenset({"tmle", "sdr", "ipsi"})
 
 
 def sparse_history_labels(
@@ -5144,7 +5146,7 @@ def sparse_history_labels(
     smallest count over the regimens behind it and every draw. Below
     :data:`~cleverly._inference_status.ARM_SUPPORT_FLOOR` it takes
     :data:`~cleverly._inference_status.SPARSE_ARM_STATUS`, without a correction: the arm leverage
-    correction is not derived for a sequential fluctuation (X151-F5 0.2.12 plan, section 2.1,
+    correction is not derived for a sequential recursion (X151-F5 0.2.12 plan, section 2.1,
     card O-6). A well-supported fit is unchanged.
 
     Parameters
@@ -5163,18 +5165,17 @@ def sparse_history_labels(
     """
     out = dict(estimates)
     for name in estimates:
+        # A history no row follows reads 0, below the floor; an undefined count (nan) reads as
+        # no count, which is labelled too (review 1, S1).
         counts = [
-            float(fit.effective_n)
-            for draw in contributors
-            for fit in draw.get(name, ())
-            if fit.effective_n > 0.0
+            max(float(fit.effective_n), 0.0) for draw in contributors for fit in draw.get(name, ())
         ]
         if not counts:
             continue
         out = label_sparse_arms(
             out,
             (name,),
-            min(counts),
+            math.nan if any(math.isnan(c) for c in counts) else min(counts),
             # Read at call time, as the cross-sectional floor is, so a test can lift it.
             _arm_leverage.ARM_SUPPORT_FLOOR,
             classification,

@@ -593,10 +593,12 @@ def composition_count(
     Returns
     -------
     float
-        The smallest count, ``inf`` when no arm is read or the draw exposes no mechanism.
+        The smallest count; ``inf`` when no arm is in scope, ``nan`` when the draw exposes no
+        fitted arm mechanism (a Riesz representer, an unfitted propensity), which the label
+        reads as "no count" and labels (review 1, S1).
     """
     if nuisance.riesz is not None or isinstance(nuisance.propensity, UnfittedPropensity):
-        return math.inf
+        return math.nan
     prop = nuisance.propensity
     codes = [arm for arm in data.arm_codes if arm in prop.arms]
     if arms is not None:
@@ -925,7 +927,10 @@ def label_sparse_arms(
     names : iterable of str
         The estimates the count covers.
     count : float
-        The smallest count, ``nan`` or ``inf`` when none is read.
+        The smallest count. ``nan`` when the composition exposes no count (no fitted arm
+        mechanism, or a history whose count is undefined), which is labelled: the correction's
+        support cannot be read (review 1, S1). ``inf`` when no arm is in the composition's
+        scope, which is not.
     floor : float
         The floor it is read against.
     classification : Classification or None
@@ -939,12 +944,15 @@ def label_sparse_arms(
         The report, labelled where the count is under the floor.
     """
     out = dict(estimates)
-    if not (math.isfinite(count) and count < floor):
+    if math.isnan(count):
+        note = f"{UNCORRECTED_ARM_REASON} No count of {what} can be read."
+    elif count < floor:
+        note = (
+            f"{UNCORRECTED_ARM_REASON} The smallest count of {what} is about {count:.0f} "
+            f"(floor {floor:.0f})."
+        )
+    else:
         return out
-    note = (
-        f"{UNCORRECTED_ARM_REASON} The smallest count of {what} is about {count:.0f} "
-        f"(floor {floor:.0f})."
-    )
     for name in names:
         if name in out and supplies_inference(out[name].inference):
             out[name] = _labelled(out[name], classification, note)

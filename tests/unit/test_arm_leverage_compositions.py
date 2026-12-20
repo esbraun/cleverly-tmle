@@ -129,6 +129,246 @@ def test_an_incremental_tilt_is_labelled_below_the_floor_only() -> None:
     assert SPARSE_ARM_STATUS not in {e.inference for e in skipped.estimates.values()}
 
 
+# ------------------------------------------------- the labelled compositions (review 1, M4)
+
+
+def _composition_frame(n: int, intercept: float, seed: int = 1) -> pd.DataFrame:
+    """A binary treatment with ``P(A = 1)`` set by ``intercept``, a binary modifier ``v``, a
+    binary intermediate ``Z`` and a treatment-recording flag ``DeltaA`` (85% recorded)."""
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=n)
+    v = rng.binomial(1, 0.5, n).astype(float)
+    a = rng.binomial(1, 1.0 / (1.0 + np.exp(-(intercept + x))))
+    z = rng.binomial(1, 0.5, n).astype(float)
+    y = rng.binomial(1, 0.3 + 0.2 * a + 0.1 * z)
+    return pd.DataFrame(
+        {"x": x, "v": v, "a": a, "y": y, "Z": z, "DeltaA": rng.binomial(1, 0.85, n)}
+    )
+
+
+def _composition_fit(kind: str, frame: pd.DataFrame) -> Any:
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.effect_modification import EffectModification
+    from cleverly.interventions import LearnedRule, RiskRatioTilt
+    from cleverly.msm import MSM
+
+    options: dict[str, Any] = dict(FAST_KWARGS)
+    keywords: dict[str, Any] = {"outcome": "y", "treatment": "a", "covariates": ["x", "v"]}
+    if kind == "learned_rule":
+        modifiers = Modifiers(["v"], levels={"v": (0.0, 1.0)})
+        options["learned_rule"] = LearnedRule(loss="ep", modifiers=modifiers)
+    elif kind == "policies":
+        options["policies"] = [RiskRatioTilt(2.0, name="tilt")]
+    elif kind == "msm":
+        options["msm"] = MSM.linear()
+    elif kind == "effect_modification":
+        options["effect_modification"] = EffectModification(
+            Linear(["v"]), Modifiers(["v"]), "difference"
+        )
+    elif kind == "treatment_observation":
+        frame = frame.assign(a=frame["a"].where(frame["DeltaA"] == 1))
+        options.update(
+            missingness_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            estimands=("ey1", "ey0", "ate"),
+        )
+        keywords["treatment_delta"] = "DeltaA"
+    elif kind == "intermediate":
+        keywords["intermediate"] = "Z"
+    keep = {keywords.get("intermediate"), keywords.get("treatment_delta")}
+    frame = frame.drop(columns=[c for c in ("Z", "DeltaA") if c not in keep])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fitted = TMLE(**options).fit(frame, **keywords)
+    if kind == "intermediate":
+        fitted = fitted[0.0]
+    return fitted.single() if hasattr(fitted, "single") else fitted
+
+
+#: Each labelled composition and the size of its balanced frame: the treatment-observation fit
+#: is in sample (floor ``ARM_SUPPORT_FLOOR_IN_SAMPLE``, 160) with 15% of treatments unrecorded,
+#: and its smallest arm count reads about 155 at n = 1,600 and 420 at n = 4,000.
+LABELLED = {
+    "learned_rule": 500,
+    "policies": 500,
+    "msm": 500,
+    "effect_modification": 500,
+    "treatment_observation": 4000,
+    "intermediate": 500,
+}
+
+
+@pytest.mark.parametrize("kind", list(LABELLED))
+def test_a_labelled_composition_is_labelled_below_the_floor_only(kind: str) -> None:
+    """A sparse treated arm (P(A = 1) about 0.08) labels every estimate of the composition with
+    the reason that the correction is not derived for it; a balanced fit labels none. The
+    mutation that returns the report unchanged for the composition (its old early return in
+    ``_leveraged``) leaves the sparse fit unlabelled and fails."""
+    sparse = _composition_fit(kind, _composition_frame(300, -2.9))
+    assert {e.inference for e in sparse.estimates.values()} == {SPARSE_ARM_STATUS}, kind
+    assert all(e.leverage is None for e in sparse.estimates.values())
+    balanced = _composition_fit(kind, _composition_frame(LABELLED[kind], 0.0))
+    assert SPARSE_ARM_STATUS not in {e.inference for e in balanced.estimates.values()}, kind
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            TMLE, "_composition_labelled", lambda self, estimates, *a, **k: dict(estimates)
+        )
+        skipped = _composition_fit(kind, _composition_frame(300, -2.9))
+    assert SPARSE_ARM_STATUS not in {e.inference for e in skipped.estimates.values()}, kind
+
+
+def _hand_count(
+    a: np.ndarray, w: np.ndarray, prop: Any, mechanism: Any, scope: np.ndarray, extra: Any
+) -> float:
+    """The smallest arm share of ``w / (g d)`` over each arm's rows in ``scope``, by hand."""
+    from cleverly.inference.influence import arm_variance_share
+
+    out = np.inf
+    for arm in (0.0, 1.0):
+        mask = scope & (a == arm)
+        j = prop.column_for(arm)
+        d: Any = 1.0 if extra is None else (extra[mask] if extra.ndim == 1 else extra[mask, j])
+        out = min(out, arm_variance_share(w[mask] / (mechanism[mask, j] * d)))
+    return float(out)
+
+
+@pytest.mark.parametrize("kind", ["treatment_observation", "intermediate"])
+def test_a_divided_composition_counts_its_own_rows_and_divisor(kind: str) -> None:
+    """The two compositions with a divisor read it and their rows (review 1, M4): the count is
+    the smallest arm share of w / (g d) over the arm's rows in scope, with d = P(Delta_A = 1 | W)
+    on the rows with a recorded treatment, or d = P(Z = z | A, W) on the rows at Z = z. The count
+    without the divisor, or over every row of the arm, differs."""
+    from cleverly.estimators import _arm_leverage
+
+    calls: list[dict[str, Any]] = []
+    mechanisms: list[Any] = []
+    original_count, original_base = _arm_leverage.composition_count, _arm_leverage._base_mechanism
+
+    def base(*args: Any, **kwargs: Any) -> Any:
+        mechanisms.append(original_base(*args, **kwargs))
+        return mechanisms[-1]
+
+    def count(nuisance: Any, data: Any, config: Any, **kwargs: Any) -> float:
+        value = original_count(nuisance, data, config, **kwargs)
+        calls.append({**kwargs, "nuisance": nuisance, "data": data, "value": value})
+        calls[-1]["mechanism"] = mechanisms[-1]
+        return value
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TMLE_MODULE, "composition_count", count)
+        patch.setattr(_arm_leverage, "_base_mechanism", base)
+        _composition_fit(kind, _composition_frame(600, -1.0))
+    assert calls
+    levels = set()
+    for call in calls:
+        data, nuisance = call["data"], call["nuisance"]
+        divisor = np.asarray(call["divisor"], dtype=float)
+        rows = np.asarray(call["rows"], dtype=bool)
+        a = np.nan_to_num(np.asarray(data.treatment, dtype=float), nan=-1.0)
+        if kind == "treatment_observation":
+            assert np.array_equal(rows, np.asarray(data.treatment_recorded, bool))
+            np.testing.assert_allclose(divisor, np.asarray(nuisance.treatment_observation, float))
+        else:
+            # One fit per level z of Z: its rows are the rows at Z = z.
+            z = np.asarray(data.intermediate, dtype=float)
+            (level,) = {float(v) for v in z[rows]}
+            assert np.array_equal(rows, z == level)
+            levels.add(level)
+        w = np.asarray(data.weights, dtype=float)
+        prop, mechanism = nuisance.propensity, call["mechanism"]
+
+        assert call["value"] == pytest.approx(
+            _hand_count(a, w, prop, mechanism, rows, divisor), rel=1e-10
+        )
+        assert not np.isclose(
+            call["value"], _hand_count(a, w, prop, mechanism, rows, None), rtol=1e-6
+        )
+        if kind == "intermediate":
+            # Every row of the arm, at either level of Z, is not the composition's scope.
+            assert not np.isclose(
+                call["value"], _hand_count(a, w, prop, mechanism, a >= 0.0, divisor), rtol=1e-6
+            )
+    if kind == "intermediate":
+        assert levels == {0.0, 1.0}
+
+
+def _plain_estimate(name: str = "ey1", n: int = 40) -> Any:
+    from cleverly.inference import make_estimate
+
+    t = np.arange(n, dtype=float)
+    curve = np.sin(1.3 * t) + 0.2 * np.cos(0.7 * t)
+    return make_estimate(name, 0.4, curve - curve.mean(), n=n, rule_widened=False)
+
+
+def test_a_composition_without_a_count_is_labelled() -> None:
+    """A composition whose draw exposes no fitted arm mechanism (a Riesz representer, an unfitted
+    propensity) has no count: it reads ``nan`` and is labelled with the uncorrected reason, where
+    it used to read ``inf`` and pass unlabelled (review 1, S1). ``inf``, no arm in scope, is
+    unchanged."""
+    from types import SimpleNamespace
+
+    from cleverly.estimators._arm_leverage import composition_count, label_sparse_arms
+
+    riesz = SimpleNamespace(riesz=object(), propensity=None)
+    assert np.isnan(composition_count(riesz, None, None))  # type: ignore[arg-type]
+    report = {"ey1": _plain_estimate()}
+    labelled = label_sparse_arms(report, ("ey1",), float("nan"), 20.0, None, what="rows")
+    assert labelled["ey1"].inference == SPARSE_ARM_STATUS
+    unread = label_sparse_arms(report, ("ey1",), float("inf"), 20.0, None, what="rows")
+    assert unread["ey1"].inference == report["ey1"].inference
+
+
+@pytest.mark.parametrize("effective_n", [0.0, -1.0, float("nan")])
+def test_a_history_no_row_follows_is_labelled(effective_n: float) -> None:
+    """A regimen whose final-node count is 0 (no row follows it) is below the floor, and an
+    undefined count is "no count"; both are labelled (review 1, S1). They used to be skipped."""
+    from types import SimpleNamespace
+
+    from cleverly.longitudinal.estimator import sparse_history_labels
+
+    report = {"ey_regimen[never]": _plain_estimate("ey_regimen[never]")}
+    followed = SimpleNamespace(effective_n=500.0)
+    empty = SimpleNamespace(effective_n=effective_n)
+    out = sparse_history_labels(report, [{"ey_regimen[never]": (followed, empty)}], None)
+    assert out["ey_regimen[never]"].inference == SPARSE_ARM_STATUS
+    kept = sparse_history_labels(report, [{"ey_regimen[never]": (followed,)}], None)
+    assert kept["ey_regimen[never]"].inference == report["ey_regimen[never]"].inference
+
+
+def test_a_policy_reads_only_the_arms_it_assigns() -> None:
+    """A categorical policy's count reads the rows its clever covariate is nonzero on: an arm it
+    never assigns (ratio 0 on that arm's rows) is out of scope (review 1, S2). A risk-ratio tilt
+    of a binary treatment assigns both arms, so it reads every row."""
+    from types import SimpleNamespace
+
+    ratio = np.array([[0.0], [1.4], [0.8], [0.0], [2.0]])
+    policy = SimpleNamespace(policies=SimpleNamespace(is_discrete=True, ratio=ratio), regimes=None)
+    rows = TMLE_MODULE._regime_rows(policy, None)
+    assert rows.tolist() == [False, True, True, False, True]
+    from cleverly.interventions import RiskRatioTilt
+
+    seen: list[Any] = []
+    original = TMLE_MODULE._regime_rows
+
+    def recording(nuisance: Any, data: Any) -> Any:
+        seen.append(original(nuisance, data))
+        return seen[-1]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TMLE_MODULE, "_regime_rows", recording)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            TMLE(**FAST_KWARGS, policies=[RiskRatioTilt(2.0, name="tilt")]).fit(
+                _composition_frame(300, -1.0).drop(columns=["Z", "DeltaA"]),
+                outcome="y",
+                treatment="a",
+                covariates=["x", "v"],
+            )
+    assert seen and all(r is not None and r.all() for r in seen)
+
+
 # ---------------------------------------------------------------------------- longitudinal
 
 
@@ -184,6 +424,95 @@ def test_a_sparse_ltmle_history_is_labelled_and_a_balanced_one_is_not() -> None:
         patch.setattr(estimator_module, "_SPARSE_HISTORY_ENGINES", frozenset())
         skipped = _ltmle_fit(_longitudinal(0.8))
     assert skipped.estimates["ey_regimen[never]"].inference != SPARSE_ARM_STATUS
+
+
+def _ipsi_fit() -> Any:
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly.datasets import make_longitudinal
+    from cleverly.longitudinal import IPSI
+
+    frame = make_longitudinal(n=500, seed=0)[0]
+    estimator = IPSI(
+        [Incremental(1.0), Incremental(20.0)],
+        n_folds=1,
+        random_state=3,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        censoring_learner=LogisticRegression(max_iter=1000),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        )
+
+
+def test_an_ipsi_history_is_labelled_below_the_floor_only() -> None:
+    """Review 1, M5: the longitudinal IPSI divides by the cumulative mechanism through its
+    incremental weights, so it reads the LTMLE count (the Kish count of ``w / prod g`` times the
+    shift) and takes the label below the floor. The floor is read at call time, so lifting it
+    between the two regimens' counts is the nonzero witness; dropping ``"ipsi"`` from the
+    engines unlabels it."""
+    import cleverly.longitudinal.estimator as estimator_module
+    from cleverly.estimators import _arm_leverage
+
+    fit = _ipsi_fit()
+    counts = {name: f.effective_n for name, f in fit.fits.items()}
+    assert counts["odds x20"] < 200.0 < counts["natural course"]
+    assert min(counts.values()) > ARM_SUPPORT_FLOOR
+    assert SPARSE_ARM_STATUS not in {e.inference for e in fit.estimates.values()}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 200.0)
+        lifted = _ipsi_fit()
+        patch.setattr(estimator_module, "_SPARSE_HISTORY_ENGINES", frozenset({"tmle", "sdr"}))
+        skipped = _ipsi_fit()
+    assert lifted.estimates["ey_regimen[odds x20]"].inference == SPARSE_ARM_STATUS
+    assert (
+        lifted.estimates["ate_regimen[odds x20 vs natural course]"].inference == SPARSE_ARM_STATUS
+    )
+    assert lifted.estimates["ey_regimen[natural course]"].inference != SPARSE_ARM_STATUS
+    assert SPARSE_ARM_STATUS not in {e.inference for e in skipped.estimates.values()}
+
+
+def test_the_continuous_time_engine_is_exempt_and_reads_its_follower_floor() -> None:
+    """Review 1, M5: ``ContinuousLongitudinalTMLE``'s clever covariate is a weight on each
+    (unit, grid time) cell, ``1 / max(prod pi * S_c(u-), floor)``, which moves with the censoring
+    survival inside a node, so no one per-regime count of ``w / prod g`` is defined. The engine
+    is exempt from the label, the reference says so, and a regime with few followers already
+    reads experimental through the support rule."""
+    from pathlib import Path
+
+    import cleverly.survival.longitudinal as engine
+    from cleverly.survival import longitudinal_result as labels
+
+    assert not hasattr(engine, "label_sparse_arms")
+    assert not hasattr(engine, "sparse_history_labels")
+    page = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "inference.md"
+    text = " ".join(page.read_text(encoding="utf-8").split())
+    assert "`ContinuousLongitudinalTMLE` is exempt" in text
+    reason = labels.few_followers_reason("never", labels.LONGITUDINAL_FOLLOWERS - 1, 5.0)
+    support = labels.continuous_longitudinal_support(
+        scale="level",
+        n=labels.LONGITUDINAL_N,
+        causes=2,
+        cross_fitted=True,
+        settings=dict(labels.LONGITUDINAL_DEFAULTS),
+        event_share=0.3,
+        variance_rel_sd=0.0,
+        followers={"never": labels.LONGITUDINAL_FOLLOWERS - 1},
+        past_cap={"never": (3, 0.0)},
+        last=5.0,
+        bounded_share=0.0,
+        jump_bounded=False,
+        visit_bounded=False,
+    )
+    assert reason in (support.reason or "")
 
 
 def test_the_scope_sentence_names_the_continuous_treatment_exemption() -> None:

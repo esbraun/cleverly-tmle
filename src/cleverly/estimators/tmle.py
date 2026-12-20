@@ -85,6 +85,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
@@ -651,11 +652,20 @@ def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, Init
 
 
 def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | None:
-    """The rows that follow some regime of a regime fit (a learned rule's included), else ``None``.
+    """The rows that follow some regime of a regime fit (a learned rule's included), or carry a
+    categorical policy's mass, else ``None``.
 
     A regime's clever covariate is nonzero on the rows whose treatment the regime assigns with
-    positive density, so the composition count of a regime fit reads those rows.
+    positive density, so the composition count of a regime fit reads those rows. A learned
+    rule's values are its out-of-fold rule at each row (``learned_rule_treat``), so its rows are
+    the rows that follow the rule in their evaluation fold. A policy's clever covariate at the
+    observed treatment (``PolicySet.ratio``) is nonzero on the rows whose arm the policy assigns
+    with positive mass, so an arm the policy never assigns is not read (review 1, S2).
     """
+    policies = nuisance.policies
+    if policies is not None and policies.is_discrete:
+        ratio = np.asarray(policies.ratio, dtype=float)
+        return np.asarray(np.any(ratio > 0.0, axis=1), dtype=bool)
     regimes = nuisance.regimes
     if regimes is None:
         return None
@@ -5277,10 +5287,12 @@ class TMLE:
                     else (followed if rows is None else rows & followed),
                 )
             )
+        # A draw without a count (nan) makes the report's count unreadable; min() would drop it.
+        smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
         return label_sparse_arms(
             estimates,
             tuple(estimates),
-            min(counts),
+            smallest,
             sparse_arm_floor(config.cross_fit),
             classification,
             what=what,
