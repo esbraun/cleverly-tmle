@@ -184,3 +184,16 @@ def test_a_sparse_ltmle_history_is_labelled_and_a_balanced_one_is_not() -> None:
         patch.setattr(estimator_module, "_SPARSE_HISTORY_ENGINES", frozenset())
         skipped = _ltmle_fit(_longitudinal(0.8))
     assert skipped.estimates["ey_regimen[never]"].inference != SPARSE_ARM_STATUS
+
+
+def test_the_scope_sentence_names_the_continuous_treatment_exemption() -> None:
+    """The non-discrete treatment is exempt (plan 2.1): no arm, so no row count for the label or
+    the factor. The reference names it, so the exemption is a stated scope and not a silent skip."""
+    from pathlib import Path
+
+    page = Path(__file__).resolve().parents[2] / "docs" / "technical-reference" / "inference.md"
+    text = " ".join(page.read_text(encoding="utf-8").split())
+    assert (
+        "A continuous treatment has no arm and no row count, so a density-ratio estimand is "
+        "outside the correction's scope and is neither corrected nor labelled." in text
+    )

@@ -375,6 +375,7 @@ $K_{\mathrm{eff}} - 2$ degrees of freedom both price the same term, so a cluster
 too wide: its standard error exceeded the spread of the estimates by a factor of about 1.3 at 8
 clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells read the same kind
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
+
 These cells stay published red under the `X151-F5` owner of the
 [red-cell ledger](method-evidence/red-cells.md). The derived factor, its residual shares and the
 weighted count replace the two conservative bounds that caused part of that excess. The clustered
@@ -389,9 +390,11 @@ bounded observation probability on the observed rows. A fit of repeated fold dra
 smallest count over its draws. The other estimates of a report follow from the corrected ones:
 
 - A contrast, ratio or transform built after the fit (`result.contrast()`, `result.ratio()`, a
-  derived estimand) takes the factor and the degrees of freedom of the smallest counts among the
-  estimates it reads, at unit weights, and the sparser label: the residual shares of a contrast
-  built after the fit are not read.
+  derived estimand) reads the arms of the estimates it combines, each at its delta-method gradient
+  in that estimate, and combines them by their residual shares as a fitted contrast does, with the
+  smallest label count, the smallest cap and the sparser label. So `ey1 - ey0` built after the fit
+  takes the fitted ATE's factor. An input without arm pieces, such as a first-order record, gives
+  the factor at unit weights of the smallest count.
 - `result.covariance()` scales the row and column of each estimate by the square root of its own
   factor, so its diagonal is each reported variance. A linear combination of the matrix is not
   then exactly the variance of the contrast, which reads the shared factor.
@@ -424,6 +427,7 @@ same way where the rows that follow a treatment history through every time, weig
 $w/\prod g$ (the regimen's effective sample size), are under the floor; the correction is not
 derived for a sequential fluctuation. A continuous treatment has no arm and no row count, so a
 density-ratio estimand is outside the correction's scope and is neither corrected nor labelled.
+
 A custom registered target, the repeated fold draws one by one and the cross-validated
 targeting detail are unchanged. An estimate whose status withholds its interval, such as a
 `CTMLE` fit that selects its mechanism or an `AdaptiveIPTW` fit on an estimated mechanism, has no
