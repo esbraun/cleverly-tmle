@@ -1,0 +1,548 @@
+"""The derived arm leverage factor, its count floor and its degrees-of-freedom cap (X151-F5 0.2.12).
+
+The plans repository's ``rows/X151/fixes/F5/v0212/plan.md``, sections 4.2, 4.3 and 5.2, states
+each check. For an arm with clever covariate ``h`` and observation weights ``w`` the fluctuation
+gives row ``i`` the leverage mass ``l_i = w_i h_i^2 / S`` and the variance share
+``q_i = w_i^2 h_i^2 / T``; ``A = sum l q``, ``B = sum l^2`` and ``c_S = 1 / sum q^2``. The factor
+is ``(1 + (1 + b) B) / (1 - 2A + B)``: ``b = -1`` is the unbiased level of the plug-in variance,
+exact in expectation, and ``b = 0`` the delete-one jackknife to first order. Each term below can
+vanish at a convenient value (unit weights, one arm, an unbinding cap, no cluster), so each check
+reads a design where it does not, beside the wrong reading it must differ from.
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+import warnings
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+
+from cleverly._inference_status import ARM_LEVERAGE_ALLOWANCE, SPARSE_ARM_STATUS
+from cleverly.estimators import TMLE, _arm_leverage
+from cleverly.estimators._arm_leverage import (
+    ArmCount,
+    cluster_arm_allowance,
+    is_weighted,
+    with_arm_leverage,
+)
+from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
+from cleverly.fluctuation.submodel import mean_submodel
+from cleverly.inference import cluster as cluster_module
+from cleverly.inference import influence, make_estimate
+from cleverly.inference.influence import (
+    ArmLeverage,
+    LeverageCorrection,
+    ParameterEstimate,
+    apply_leverage,
+    arm_leverage,
+)
+from tests.conftest import FAST_KWARGS
+
+TMLE_MODULE = sys.modules[TMLE.__module__]
+KAPPA = (stats.norm.ppf(0.975) ** 2 + 1.0) / 2.0
+
+
+def _design(seed: int, n: int, log_sd: float) -> tuple[np.ndarray, np.ndarray]:
+    """Review 2's ``m2b.py`` designs: ``h = 1 / g`` with ``g`` beta(0.8, 5) clipped at 0.02, and
+    log-normal weights independent of ``h``, normalised to mean 1."""
+    rng = np.random.default_rng(seed)
+    g = np.clip(rng.beta(0.8, 5.0, n), 0.02, 1.0)
+    w = np.exp(log_sd * rng.normal(size=n))
+    return 1.0 / g, w / w.mean()
+
+
+#: The moderate design (A 0.0282, B 0.0175) and the heavy one (A 0.347, B 0.216). The heavy
+#: design sits above the count floor (``1 - 2A + B = 0.52``): a design with ``A`` near 0.36 and
+#: ``1 - 2A + B < 1/2`` is labelled and held, so it cannot witness the unbiased level.
+MODERATE = _design(3, 400, 1.2)
+HEAVY = _design(28, 120, 1.8)
+
+
+def _traces(h: np.ndarray, w: np.ndarray) -> dict[str, float]:
+    """Exact homoskedastic expectations of the weighted one-parameter fluctuation, by traces.
+
+    ``eps = sum w h e / S``; the residuals are ``P e``. ``E[HC0]``, ``E[HC3]``, the delete-one
+    refit jackknife ``E[JK]`` and ``Var(eps)`` carry no sampling error (review 2, ``m2b.py``).
+    """
+    n = h.size
+    s, t = np.sum(w * h**2), np.sum(w**2 * h**2)
+    a = w * h / s
+    p = np.eye(n) - np.outer(h, a)
+    c0 = w**2 * h**2 / s**2
+    ell = w * h**2 / s
+    hc0 = float(np.sum(c0 * np.sum(p**2, axis=1)))
+    hc3 = float(np.sum(c0 / (1.0 - ell) ** 2 * np.sum(p**2, axis=1)))
+    refit = np.outer(1.0 / (s - w * h**2), w * h)
+    np.fill_diagonal(refit, 0.0)
+    jk = float((n - 1) / n * np.sum((refit - refit.mean(axis=0)) ** 2))
+    return {
+        "A": float(np.sum(w**3 * h**4) / (s * t)),
+        "B": float(np.sum(w**2 * h**4) / s**2),
+        "hc3": hc3 / hc0,
+        "jk": jk / hc0,
+        "truth": float(np.sum(a**2)) / hc0,
+    }
+
+
+# ---------------------------------------------------------------------------- C2, exact
+
+
+def test_the_pieces_are_the_traces_a_and_b_and_the_kish_count_of_w_h() -> None:
+    h, w = MODERATE
+    arm = arm_leverage(h, w)
+    exact = _traces(h, w)
+    assert arm.leverage == pytest.approx(exact["A"], rel=1e-12)
+    assert arm.leverage_square == pytest.approx(exact["B"], rel=1e-12)
+    assert arm.leverage == pytest.approx(0.0282, abs=5e-5)
+    assert arm.leverage_square == pytest.approx(0.0175, abs=5e-5)
+    # c_S is the Kish count of w h, the count today's factor reads on a weighted fit.
+    assert arm.count == pytest.approx(influence.arm_variance_share(w * h), rel=1e-12)
+    # Unit weights: A = B = 1 / c_S.
+    unit = arm_leverage(h)
+    assert unit.leverage == pytest.approx(1.0 / unit.count, rel=1e-12)
+    assert unit.leverage_square == pytest.approx(1.0 / unit.count, rel=1e-12)
+
+
+def test_the_jackknife_level_matches_hc3_and_the_refit_jackknife_in_expectation() -> None:
+    """b = 0 within 0.005 of E[HC3]/E[HC0] (gap 0.0001) and E[JK]/E[HC0] (gap 0.0027); the two
+    first-order mutations (``1 + 2/vs(h)``, ``1 + 2(2A - B)``) miss by at least 0.019."""
+    h, w = MODERATE
+    exact = _traces(h, w)
+    factor = arm_leverage(h, w).factor(0.0)
+    assert abs(factor - exact["hc3"]) < 0.005
+    assert abs(factor - exact["jk"]) < 0.005
+    assert abs(factor - exact["hc3"]) < 2e-4
+    big_a, big_b = exact["A"], exact["B"]
+    mutations = {
+        "1 + 2/vs(h), w ignored": 1.0 + 2.0 / influence.arm_variance_share(h),
+        "1 + 2(2A - B)": 1.0 + 2.0 * (2.0 * big_a - big_b),
+        "1 + 2/c_S, today's weighted count": 1.0 + 2.0 / arm_leverage(h, w).count,
+    }
+    for reading, value in mutations.items():
+        assert abs(value - exact["hc3"]) >= 0.019, reading
+        assert abs(value - exact["jk"]) >= 0.019, reading
+
+
+@pytest.mark.parametrize("design", [MODERATE, HEAVY], ids=["moderate", "heavy"])
+def test_the_unbiased_level_is_exact_at_any_weights(design: tuple[np.ndarray, np.ndarray]) -> None:
+    """b = -1 equals Var(eps)/E[HC0] to 1e-10; at heavy weights a first-order 1 + 2A - B misses
+    by about 0.44."""
+    h, w = design
+    exact = _traces(h, w)
+    arm = arm_leverage(h, w)
+    assert arm.factor(-1.0) == pytest.approx(exact["truth"], abs=1e-10)
+    if design is HEAVY:
+        assert 0.33 < arm.leverage < 0.40
+        assert not arm.concentrated
+        first_order = 1.0 + 2.0 * arm.leverage - arm.leverage_square
+        assert exact["truth"] - first_order > 0.4
+
+
+def test_the_librarys_weighted_fluctuation_refits_give_the_jackknife_ratio() -> None:
+    """The library's linear fluctuation, refitted with each row deleted, on the moderate design.
+
+    The delete-one refits of the library's weighted least-squares fluctuation equal the closed
+    form ``sum_{j != i} w h e / sum_{j != i} w h^2`` on every row of three draws (a fluctuation
+    that ignored the weights, or was not refitted on deletion, fails here). The ratio of means
+    of that jackknife to HC0 over 2,000 noise draws then reads E[JK]/E[HC0] = 1.0560 within
+    0.001, five Monte Carlo SEs, and the library's b = 0 factor within 0.005 of it (an
+    unweighted A or B fails that).
+    """
+    h, w = MODERATE
+    n = h.size
+    treatment = np.ones(n)
+    g = 1.0 / h
+    submodel = mean_submodel(treatment, np.column_stack([1.0 - g, g]), arms=(0.0, 1.0))
+    initial = InitialFit(np.full(n, 0.5), {0.0: np.full(n, 0.5), 1.0: np.full(n, 0.5)})
+    rng = np.random.default_rng(11)
+    s_full = np.sum(w * h**2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for _ in range(3):
+            y = 0.5 + 0.01 * rng.normal(size=n)
+            e = y - 0.5
+            library = np.empty(n)
+            for i in range(n):
+                keep = np.ones(n, dtype=bool)
+                keep[i] = False
+                fit = solve_fluctuation(y, initial, submodel, w, keep, kind="linear", warn=False)
+                library[i] = fit.epsilon[1]
+            closed = (np.sum(w * h * e) - w * h * e) / (s_full - w * h**2)
+            np.testing.assert_allclose(library, closed, rtol=1e-9, atol=1e-15)
+            full = solve_fluctuation(y, initial, submodel, w, kind="linear", warn=False)
+            assert full.epsilon[1] == pytest.approx(np.sum(w * h * e) / s_full, rel=1e-9)
+    noise = rng.normal(size=(2000, n))
+    totals = noise @ (w * h)
+    refits = (totals[:, None] - noise * (w * h)) / (s_full - w * h**2)
+    jk = (n - 1) / n * np.sum((refits - refits.mean(axis=1, keepdims=True)) ** 2, axis=1)
+    residual = noise - np.outer(totals / s_full, h)
+    hc0 = np.sum((w * h / s_full) ** 2 * residual**2, axis=1)
+    ratio = float(jk.mean() / hc0.mean())
+    assert ratio == pytest.approx(_traces(h, w)["jk"], abs=0.001)
+    assert ratio == pytest.approx(1.0560, abs=0.001)
+    assert abs(arm_leverage(h, w).factor(0.0) - ratio) < 0.005
+    unweighted_a = 1.0 / influence.arm_variance_share(h)
+    mutated = (1.0 + unweighted_a) / (1.0 - 2.0 * unweighted_a + unweighted_a)
+    assert abs(mutated - ratio) > 0.01
+
+
+# ---------------------------------------------------------------------------- the count floor
+
+
+def _estimate(name: str = "ey1", n: int = 40) -> ParameterEstimate:
+    t = np.arange(n, dtype=float)
+    curve = np.sin(1.3 * t) + 0.2 * np.cos(0.7 * t)
+    return make_estimate(name, 0.4, curve - curve.mean(), n=n, rule_widened=False)
+
+
+def _count(*arms: ArmLeverage, label: float = 60.0, **fields: Any) -> ArmCount:
+    factor = min(arm.count for arm in arms)
+    return ArmCount(factor, label, factor, False, tuple(arms), **fields)
+
+
+def _run(
+    name: str, count: ArmCount, estimate: ParameterEstimate | None = None
+) -> ParameterEstimate:
+    return with_arm_leverage(
+        {name: estimate or _estimate(name)}, [{name: count}], cross_fit=True, classification=None
+    )[name]
+
+
+def test_the_count_floor_labels_a_concentrated_arm_and_holds_its_factor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """c = 2.5 takes (c + 1)/(c - 1); c = 1.5 is labelled at m = 3 + b and df = 1, where a factor
+    without the floor reads (1.5 + 1)/0.5 = 5."""
+    b = ARM_LEVERAGE_ALLOWANCE
+    above = _run("ey1", _count(ArmLeverage.unit(2.5)))
+    assert above.leverage is not None and not above.leverage.concentrated
+    assert above.leverage.multiplier == pytest.approx((2.5 + 1.0 + b) / 1.5, rel=1e-12)
+    below = _run("ey1", _count(ArmLeverage.unit(1.5)))
+    assert below.leverage is not None and below.leverage.concentrated
+    assert below.inference == SPARSE_ARM_STATUS
+    assert below.leverage.multiplier == pytest.approx(3.0 + b, rel=1e-12)
+    assert below.leverage.df == 1.0
+    assert below.variance == pytest.approx(_estimate().variance * (3.0 + b), rel=1e-12)
+    held = below.variance
+    monkeypatch.setattr(influence, "ARM_LEVERAGE_COUNT_FLOOR", math.inf)
+    dropped = _run("ey1", _count(ArmLeverage.unit(1.5)))
+    assert dropped.leverage is not None
+    assert dropped.leverage.multiplier == pytest.approx(5.0 + b, rel=1e-12)
+    assert not math.isclose(dropped.variance, held)
+
+
+# ---------------------------------------------------------------------------- the df cap
+
+
+def test_the_df_cap_reads_the_satterthwaite_count_in_its_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A weighted fit with c_S about 10 and c_lab 60 reads t(c_S - 1); a mutation reading
+    c_lab - 1 differs. Under ``"weighted"`` an unweighted fit keeps t(c_lab - 1); under
+    ``"every"`` a clustered unweighted fit reads t(min(c_lab, c_S) - 1)."""
+    arm = replace_count(ArmLeverage.unit(10.2), rows=60.0)
+    weighted = _run("ey1", _count(arm, label=60.0, weighted=True))
+    assert weighted.leverage is not None
+    assert weighted.leverage.cap_count == pytest.approx(10.2)
+    assert weighted.effective_df == pytest.approx(9.2)
+    assert weighted.effective_df != max(60.0 - 1.0, 5.0)
+    unweighted = _run("ey1", _count(arm, label=60.0, weighted=False))
+    assert unweighted.leverage is not None and unweighted.leverage.cap_count is None
+    assert unweighted.effective_df == pytest.approx(59.0)
+    monkeypatch.setattr(_arm_leverage, "ARM_DF_CAP_SCOPE", "every")
+    every = _run("ey1", _count(arm, label=60.0, weighted=False))
+    assert every.effective_df == pytest.approx(9.2)
+    monkeypatch.setattr(_arm_leverage, "ARM_DF_CAP_SCOPE", "rows")
+    with pytest.raises(ValueError, match="scope"):
+        _run("ey1", _count(arm, label=60.0))
+
+
+def replace_count(arm: ArmLeverage, **fields: Any) -> ArmLeverage:
+    from dataclasses import replace
+
+    return replace(arm, **fields)
+
+
+def test_one_t_penalty_inside_the_cap_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a weighted clustered fit with the df capped at c_S - 1, the clustered term is K1, which
+    is 0 there, under each shape; a mutation adding K0's kappa / c_S fails."""
+    arm = replace_count(ArmLeverage.unit(8.0), rows=60.0)
+    count = ArmCount(8.0, 60.0, 60.0, True, (arm,), True)
+    expected = (8.0 + 1.0 + ARM_LEVERAGE_ALLOWANCE) / 7.0
+    for shape in ("bracket", "transfer", "reference"):
+        monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", shape)
+        out = _run("ey1", count)
+        assert out.leverage is not None
+        assert out.leverage.arms[0].cluster_term == 0.0, shape
+        assert out.leverage.multiplier == pytest.approx(expected, rel=1e-12), shape
+        assert out.leverage.multiplier != pytest.approx(expected + KAPPA / 8.0, rel=1e-6)
+    # Outside the scope (unweighted) the bracket keeps kappa / c_S.
+    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", "bracket")
+    out = _run("ey1", count._replace(weighted=False))
+    assert out.leverage is not None
+    assert out.leverage.multiplier == pytest.approx(expected + KAPPA / 8.0, rel=1e-12)
+
+
+def _weights_fit(weights: Any) -> Any:
+    rng = np.random.default_rng(5)
+    n = 300
+    x = rng.normal(size=n)
+    p1 = np.clip(1.0 / (1.0 + np.exp(-(-1.8 + 1.5 * x))), 0.05, 0.95)
+    a = rng.binomial(1, p1)
+    frame = pd.DataFrame({"x": x, "a": a, "y": rng.binomial(1, 0.3 + 0.3 * a), "p1": p1})
+    frame["p0"] = 1.0 - frame["p1"]
+    options: dict[str, Any] = {}
+    if weights is not None:
+        frame["w"] = weights
+        options.update(weights="w", mechanism_law="target")
+    estimator = TMLE(
+        **{**FAST_KWARGS, "estimands": ("ey1", "ey0", "ate", "att"), "g_bounds": (0.01, 0.99)}
+    )
+    return estimator.fit(
+        frame,
+        outcome="y",
+        treatment="a",
+        covariates=["x"],
+        treatment_probabilities={1: "p1", 0: "p0"},
+        **options,
+    ).single()
+
+
+@pytest.mark.parametrize("scope", ["weighted", "every"])
+def test_constant_weights_read_as_unweighted(monkeypatch: pytest.MonkeyPatch, scope: str) -> None:
+    monkeypatch.setattr(_arm_leverage, "ARM_DF_CAP_SCOPE", scope)
+    plain = _weights_fit(None)
+    for value in (1.0, 3.0):
+        fitted = _weights_fit(np.full(300, value))
+        for name, estimate in plain.estimates.items():
+            other = fitted.estimates[name]
+            np.testing.assert_allclose(other.ci, estimate.ci, rtol=1e-12, atol=1e-12)
+            assert other.inference == estimate.inference, name
+    assert not is_weighted(np.full(5, 3.0))
+    assert is_weighted(np.array([1.0, 1.0 + 1e-9]))
+
+
+# ---------------------------------------------------------------------------- C3
+
+
+def test_a_contrast_combines_its_arms_by_their_residual_shares() -> None:
+    sparse = ArmLeverage(0.1, 0.08, 9.0, 4.0, gradient=1.0)
+    dense = ArmLeverage(0.01, 0.009, 100.0, 1.0, gradient=-1.0)
+    b = ARM_LEVERAGE_ALLOWANCE
+    one = LeverageCorrection(9.0, 9.0, b, exact=True, arms=(sparse,))
+    assert one.shares == (1.0,)
+    assert one.multiplier == pytest.approx(sparse.factor(b), rel=1e-14)
+    both = LeverageCorrection(9.0, 9.0, b, exact=True, arms=(sparse, dense))
+    assert both.shares == pytest.approx((0.8, 0.2))
+    assert dense.factor(b) < both.multiplier < sparse.factor(b)
+    assert both.multiplier == pytest.approx(
+        1.0 + 0.8 * (sparse.factor(b) - 1.0) + 0.2 * (dense.factor(b) - 1.0), rel=1e-14
+    )
+    swapped = LeverageCorrection(
+        9.0,
+        9.0,
+        b,
+        exact=True,
+        arms=(replace_count(sparse, residual=1.0), replace_count(dense, residual=4.0)),
+    )
+    assert not math.isclose(swapped.multiplier, both.multiplier, rel_tol=1e-6)
+    # A log risk ratio weighs each arm by gamma_a = 1 / mu_a.
+    rr = LeverageCorrection(
+        9.0,
+        9.0,
+        b,
+        exact=True,
+        arms=(replace_count(sparse, gradient=1 / 0.1), replace_count(dense, gradient=-1 / 0.5)),
+    )
+    assert rr.shares[0] == pytest.approx(100 * 4.0 / (100 * 4.0 + 4 * 1.0))
+
+
+@pytest.fixture(scope="module")
+def weighted_att() -> tuple[Any, dict[str, Any]]:
+    seen: dict[str, Any] = {}
+    original = TMLE_MODULE.arm_counts
+
+    def recording(nuisance: Any, data: Any, config: Any, reference: Any, **options: Any) -> Any:
+        seen.update(nuisance=nuisance, data=data, targeted=options.get("targeted"))
+        return original(nuisance, data, config, reference, **options)
+
+    rng = np.random.default_rng(9)
+    n = 400
+    x = rng.normal(size=n)
+    p1 = np.clip(1.0 / (1.0 + np.exp(-(1.6 + 1.2 * x))), 0.05, 0.97)
+    a = rng.binomial(1, p1)
+    frame = pd.DataFrame(
+        {"x": x, "a": a, "y": rng.binomial(1, 0.3 + 0.2 * a), "p1": p1, "w": rng.uniform(0.3, 3, n)}
+    )
+    frame["p0"] = 1.0 - frame["p1"]
+    seen["p1"] = p1
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TMLE_MODULE, "arm_counts", recording)
+        result = (
+            TMLE(
+                **{
+                    **FAST_KWARGS,
+                    "estimands": ("ey1", "ey0", "ate", "att", "rr"),
+                    "g_bounds": (0.01, 0.99),
+                }
+            )
+            .fit(
+                frame,
+                outcome="y",
+                treatment="a",
+                covariates=["x"],
+                weights="w",
+                mechanism_law="target",
+                treatment_probabilities={1: "p1", 0: "p0"},
+            )
+            .single()
+        )
+    return result, seen
+
+
+def test_the_att_residual_part_leaves_out_the_q_and_share_terms(
+    weighted_att: tuple[Any, dict[str, Any]],
+) -> None:
+    """On a weighted design with a sparse control arm, the ATT's control arm reads
+    R = sum w^2 h^2 e^2 over its rows, from h = g/(1 - g) and the targeted residuals; the sum of
+    squares of the ATT's curve on those rows (which carries the P(A = 1) term) differs."""
+    result, seen = weighted_att
+    record = result.estimates["att"].leverage
+    assert record is not None and record.exact and len(record.arms) == 2
+    data = seen["data"]
+    a = np.asarray(data.treatment, dtype=float)
+    w = np.asarray(data.weights, dtype=float)
+    targeted = seen["targeted"]
+    scaler = seen["nuisance"].scaler
+    e = np.asarray(scaler.scale(np.asarray(data.outcome, dtype=float))) - targeted.observed
+    control = a == 0
+    g1 = np.asarray(result.config.g_bounds_conditional)
+    p1 = np.clip(seen["p1"], *g1)
+    h = p1[control] / (1.0 - p1[control])
+    expected = float(np.sum(w[control] ** 2 * h**2 * e[control] ** 2))
+    assert record.arms[1].residual == pytest.approx(expected, rel=1e-8)
+    curve = result.estimates["att"].influence_curve
+    assert not math.isclose(
+        record.arms[1].residual, float(np.sum(curve[control] ** 2)), rel_tol=1e-3
+    )
+    # The treated arm is flat: h = 1, its residual part sum w^2 e^2.
+    treated = ~control
+    assert record.arms[0].residual == pytest.approx(
+        float(np.sum(w[treated] ** 2 * e[treated] ** 2)), rel=1e-8
+    )
+    assert record.arms[1].gradient == -1.0 and record.arms[0].gradient == 1.0
+
+
+def test_the_log_risk_ratio_reads_gamma_one_over_mu(
+    weighted_att: tuple[Any, dict[str, Any]],
+) -> None:
+    result, _ = weighted_att
+    record = result.estimates["rr"].leverage
+    assert record is not None
+    mu1, mu0 = result.estimates["ey1"].psi, result.estimates["ey0"].psi
+    assert record.arms[0].gradient == pytest.approx(1.0 / mu1, rel=1e-6)
+    assert record.arms[1].gradient == pytest.approx(-1.0 / mu0, rel=1e-6)
+    ate = result.estimates["ate"].leverage
+    assert ate is not None
+    assert ate.arms[0].gradient == 1.0 and ate.arms[1].gradient == -1.0
+
+
+# ---------------------------------------------------------------------------- K1
+
+
+def test_the_reference_shape_prices_only_the_t_term_the_reference_lacks() -> None:
+    count = ArmCount(12.0, 30.0, 30.0, True)
+    # Zero where df_ref <= c_fac - 1: the reference already carries the whole term.
+    assert cluster_arm_allowance(count, KAPPA, "reference", reference_df=11.0) == 0.0
+    assert cluster_arm_allowance(count, KAPPA, "reference", reference_df=8.0) == 0.0
+    # Equal to the transfer where F1 sets no reference, or does not bind.
+    transfer = cluster_arm_allowance(count, KAPPA, "transfer")
+    assert cluster_arm_allowance(count, KAPPA, "reference") == pytest.approx(transfer)
+    assert cluster_arm_allowance(count, KAPPA, "reference", reference_df=35.0) == pytest.approx(
+        transfer
+    )
+    # Where F1 binds (df 20 < c_lab - 1), the term reads it; a mutation reading c_lab - 1 fails.
+    binding = cluster_arm_allowance(count, KAPPA, "reference", reference_df=20.0)
+    assert binding == pytest.approx(KAPPA * (1.0 - 12.0 / 21.0))
+    assert not math.isclose(binding, transfer, rel_tol=1e-6)
+    # A per-arm count overrides the estimand's.
+    assert cluster_arm_allowance(
+        count, KAPPA, "reference", factor_count=6.0, reference_df=20.0
+    ) == pytest.approx(KAPPA * (1.0 - 6.0 / 21.0))
+
+
+def _forty_clusters(seed: int = 1) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    clusters, size = 40, 20
+    g = np.repeat(np.arange(clusters), size)
+    n = clusters * size
+    u = 0.3 * rng.normal(size=clusters)[g]
+    x = rng.normal(size=n)
+    p1 = np.clip(1.0 / (1.0 + np.exp(-(-1.0 + u + 0.5 * x))), 0.05, 0.95)
+    a = rng.binomial(1, p1)
+    return pd.DataFrame(
+        {"x": x, "a": a, "y": rng.binomial(1, 0.3 + 0.3 * a), "p1": p1, "p0": 1 - p1, "g": g}
+    )
+
+
+def _half_width(
+    monkeypatch: pytest.MonkeyPatch, frame: pd.DataFrame, threshold: int, shape: str
+) -> tuple[float, ParameterEstimate]:
+    monkeypatch.setattr(cluster_module, "FEW_CLUSTER_THRESHOLD", threshold)
+    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", shape)
+    estimator = TMLE(**{**FAST_KWARGS, "estimands": ("ey1",), "g_bounds": (0.01, 0.99)})
+    fitted = estimator.fit(
+        frame,
+        outcome="y",
+        treatment="a",
+        covariates=["x"],
+        id="g",
+        treatment_probabilities={1: "p1", 0: "p0"},
+    ).single()
+    estimate = fitted.estimates["ey1"]
+    return (estimate.ci[1] - estimate.ci[0]) / 2.0, estimate
+
+
+def test_the_reference_shape_is_continuous_at_forty_clusters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One 40-cluster draw (c_fac about 27, the K1 term positive on both sides), with the
+    few-cluster reference toggled on (threshold 41) and off (40): K1's half-widths agree within
+    0.5%; the bracket K0 jumps by about 2% and fails the same tolerance."""
+    frame = _forty_clusters()
+    with_reference, estimate = _half_width(monkeypatch, frame, 41, "reference")
+    assert estimate.reference_df == 38
+    assert estimate.leverage is not None
+    count = estimate.leverage.arms[0].count
+    assert 20.0 < count < 39.0
+    assert estimate.leverage.arms[0].cluster_term > 0.0
+    without, estimate = _half_width(monkeypatch, frame, 40, "reference")
+    assert estimate.reference_df is None
+    assert estimate.leverage is not None and estimate.leverage.arms[0].cluster_term > 0.0
+    assert abs(with_reference / without - 1.0) < 0.005
+    bracket_on, _ = _half_width(monkeypatch, frame, 41, "bracket")
+    bracket_off, _ = _half_width(monkeypatch, frame, 40, "bracket")
+    assert abs(bracket_on / bracket_off - 1.0) > 0.01
+
+
+# ---------------------------------------------------------------------------- the switch
+
+
+def test_the_first_order_switch_reproduces_todays_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the derived factor off the record is today's: ``1 + (2 + b + term)/c_fac`` at the
+    smallest count and ``df = c_lab - 1``, whatever the arms' pieces say."""
+    arm = replace_count(ArmLeverage.unit(9.0), rows=40.0)
+    count = ArmCount(9.0, 40.0, 40.0, False, (arm,), True)
+    monkeypatch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", False)
+    out = _run("ey1", count)
+    assert out.leverage is not None and not out.leverage.exact
+    assert out.leverage.multiplier == pytest.approx(1.0 + (2.0 + ARM_LEVERAGE_ALLOWANCE) / 9.0)
+    assert out.leverage.df == 39.0
+    assert out.leverage.arms == (arm,)
+    corrected = apply_leverage(_estimate(), LeverageCorrection(9.0, 40.0, ARM_LEVERAGE_ALLOWANCE))
+    assert out.ci == corrected.ci
