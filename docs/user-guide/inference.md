@@ -232,7 +232,10 @@ patients and with navigator teams as the units.
 When the model of who receives each treatment (the propensity model) puts a treatment group's weight on a few rows, a TMLE interval for that
 group's mean, or for an effect that reads it, is widened for the leverage of those rows and read
 from a t distribution. Below a floor of effective rows the estimate is labelled `experimental`
-(`sparse_arm_plugin`), and the note under the table says so. The widening and its floors are
+(`sparse_arm_plugin`), and the note under the table says so. An estimate whose weight is not
+one treatment group's, such as a learned rule, a stochastic policy, a marginal structural model,
+or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes the same label below
+the floor. The widening and its floors are
 provisional: they were chosen on development simulations, and no registered study has validated
 them yet, so read an interval close to the floor with care. With few clusters the widening is
 conservative: the registered studies measured such intervals about 10% to 30% wider than needed.
