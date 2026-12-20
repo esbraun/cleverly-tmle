@@ -241,7 +241,13 @@ The ATT and the ATC fit one fluctuation on one
 contrast column, which carries the flat weight $w_i$ on the arm they do not reweight, so their
 label and degrees of freedom read the count of $h$ pooled over both arms. Unweighted, with
 $S = \sum h_i^2$ and $Q = \sum h_i^4$ over the reweighted arm and $n$ rows on the other, that count
-is $(n + S)^2/(n + Q)$. The variance takes a factor derived from the fluctuation itself. For an
+is $(n + S)^2/(n + Q)$.
+
+The shipped variance factor is the first-order $m = 1 + (2 + b)/c$ at the smaller count over the
+estimate's arms, with no further degrees-of-freedom cap. Release 0.2.12 replaces it with a factor
+derived from the fluctuation itself, behind the switch `ARM_LEVERAGE_EXACT`, which stays off until
+that release's selection writes its constants with the regenerated studies. The derived factor,
+the count floor, the residual shares and the cap below are what the switch turns on. For an
 arm with clever covariate $h_i$ (such as $1/\hat g_a(W_i)$) and observation weights $w_i$, write
 $S = \sum w_i h_i^2$, $T = \sum w_i^2 h_i^2$, the leverage mass $\ell_i = w_i h_i^2/S$ and the
 variance share $q_i = w_i^2 h_i^2/T$, and set $A = \sum \ell_i q_i$, $B = \sum \ell_i^2$ and
@@ -270,12 +276,13 @@ whole variance, a conservative bound by that term's share.
 
 Where $1 - 2A + B < 1/2$ ($c < 2$ at unit weights) more than half an arm's leverage sits in one
 row or cluster and its variance has under one degree of freedom. The estimate then takes the
-`sparse_arm_plugin` label, with its factor held at $3 + b$ and its degrees of freedom at 1.
+`sparse_arm_plugin` label, with its factor held at $3 + b$ plus the clustered term at $c = 2$,
+and its degrees of freedom at 1 on a clustered fit; the unclustered floor of 5 still applies.
 
 The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
-on an unclustered estimate. On a fit with observation weights that are not all equal the
-degrees of freedom are also capped at $c_S - 1$, the Satterthwaite count of the weighted plug-in
+on an unclustered estimate. Under the derived factor, on a fit with observation weights that are
+not all equal the degrees of freedom are also capped at $c_S - 1$, the Satterthwaite count of the weighted plug-in
 variance (the smallest over a contrast's arms); weights that are all equal read as unweighted. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
 difference take the difference's factor, unless a component already carries its own correction,

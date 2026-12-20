@@ -101,7 +101,9 @@ _Block = tuple[BoolArray, FloatArray]
 
 #: The blocks an estimand's factor count reads, the blocks its label count reads, and the blocks
 #: of its derived factor, each with the arm code its gradient reads and the gradient's sign.
-_Members = tuple[list[_Block], list[_Block], list[tuple[_Block, float, float]]]
+#: ``(factor members, label members, [(block, arm code, sign, block kind)])``; the kind (``arm``,
+#: ``flat``, ``att``, ``atc``) and the code name the block across estimates (review 1, m3).
+_Members = tuple[list[_Block], list[_Block], list[tuple[_Block, float, float, str]]]
 
 
 class ArmCount(NamedTuple):
@@ -310,7 +312,7 @@ def _estimand_blocks(
     out: dict[str, tuple[_Members, str]] = {}
 
     def one(arm: float) -> _Members:
-        return [arm_block[arm]], [arm_block[arm]], [(arm_block[arm], arm, 1.0)]
+        return [arm_block[arm]], [arm_block[arm]], [(arm_block[arm], arm, 1.0, "arm")]
 
     for arm in column:
         out[parameter_name("ey", arm=label(arm))] = (one(arm), "ey")
@@ -325,7 +327,10 @@ def _estimand_blocks(
         if arm == reference:
             continue
         pair = [arm_block[arm], arm_block[reference]]
-        signed = [(arm_block[arm], arm, 1.0), (arm_block[reference], reference, -1.0)]
+        signed = [
+            (arm_block[arm], arm, 1.0, "arm"),
+            (arm_block[reference], reference, -1.0, "arm"),
+        ]
         for stem in _DIFFERENCE_STEMS:
             for name in _names(stem, label(arm), label(reference)):
                 out[name] = ((pair, pair, signed), stem)
@@ -339,12 +344,23 @@ def _estimand_blocks(
         atc_label = pooled(flat(reference), atc)
         for name in _names("att", label(arm), label(reference)):
             out[name] = (
-                ([att], [att_label], [(flat(arm), arm, 1.0), (att, reference, -1.0)]),
+                (
+                    [att],
+                    [att_label],
+                    [(flat(arm), arm, 1.0, "flat"), (att, reference, -1.0, f"att:{arm:g}")],
+                ),
                 "att",
             )
         for name in _names("atc", label(arm), label(reference)):
             out[name] = (
-                ([atc], [atc_label], [(atc, arm, 1.0), (flat(reference), reference, -1.0)]),
+                (
+                    [atc],
+                    [atc_label],
+                    [
+                        (atc, arm, 1.0, f"atc:{reference:g}"),
+                        (flat(reference), reference, -1.0, "flat"),
+                    ],
+                ),
                 "atc",
             )
     return out
@@ -374,7 +390,7 @@ def arm_counts(
     reference: float,
     *,
     variance: VarianceMechanism | None = None,
-    targeted: InitialFit | None = None,
+    targeted: InitialFit | Mapping[str, InitialFit] | None = None,
 ) -> dict[str, ArmCount] | None:
     """The factor and label counts, and the arms' leverage pieces, of every arm estimand of a draw.
 
@@ -391,10 +407,13 @@ def arm_counts(
     variance : VarianceMechanism or None
         The calibrated variance propensity the fit's influence curve reads (X151-F18), whose
         weights the counts then read in place of the bounded fit's; ``None`` reads the fit.
-    targeted : InitialFit or None, default=None
+    targeted : InitialFit, mapping of str to InitialFit, or None, default=None
         The draw's targeted outcome regression, on the ``[0, 1]`` scale of ``nuisance.scaler``,
         from which each arm's residual part and mean are read (the residual shares and the
-        gradients of the derived contrast factor); ``None`` reads the initial regression.
+        gradients of the derived contrast factor); ``None`` reads the initial regression. A
+        mapping holds each targeting group's fit: an ATT reads the ``att`` group's residuals, an
+        ATC the ``atc`` group's and every other estimand the ``mean`` group's, each falling back
+        to the ``mean`` group's where its own is absent. The arm means read the ``mean`` group.
 
     Returns
     -------
@@ -428,7 +447,16 @@ def arm_counts(
     )
     weights = np.asarray(data.weights, dtype=float)
     weighted = is_weighted(weights)
-    residual, predictions = _residuals(nuisance, data, targeted)
+    fits: Mapping[str, InitialFit | None] = (
+        dict(targeted) if isinstance(targeted, Mapping) else {"mean": targeted}
+    )
+    mean_fit = fits.get("mean")
+    residual, predictions = _residuals(nuisance, data, mean_fit)
+    group_residual = {
+        group: _residuals(nuisance, data, fit)[0]
+        for group, fit in fits.items()
+        if group in ("att", "atc") and fit is not None
+    }
     scopes: list[tuple[str | None, BoolArray]] = [(None, np.ones(data.n, dtype=bool))]
     if data.strata is not None:
         strata = np.asarray(data.strata)
@@ -447,17 +475,19 @@ def arm_counts(
                 if cluster is None
                 else min(_share(h, cluster[mask]) for mask, h in factor_members)
             )
+            own = group_residual.get(stem, residual) if stem in ("att", "atc") else residual
             exact = tuple(
                 replace(
                     _piece(
                         h,
                         weights[mask],
                         None if cluster is None else cluster[mask],
-                        None if residual is None else residual[mask],
+                        None if own is None else own[mask],
                     ),
                     gradient=_gradient(stem, sign, means[arm]),
+                    key=f"{kind}:{arm:g}",
                 )
-                for (mask, h), arm, sign in signed
+                for (mask, h), arm, sign, kind in signed
             )
             key = name if stratum is None else stratum_alias(name, stratum)
             out[key] = ArmCount(
@@ -599,7 +629,7 @@ def regime_counts(
     config: Any,
     *,
     variance: VarianceMechanism | None = None,
-    targeted: InitialFit | None = None,
+    targeted: InitialFit | Mapping[str, InitialFit] | None = None,
 ) -> tuple[dict[str, ArmCount], dict[str, float]] | None:
     """The counts of every regime mean and regime contrast of a deterministic regime fit.
 
@@ -621,8 +651,9 @@ def regime_counts(
         The fit's configuration, which holds the bounds the targeting step applied.
     variance : VarianceMechanism or None, default=None
         The calibrated variance propensity the curves read; ``None`` reads the bounded fit.
-    targeted : InitialFit or None, default=None
-        The draw's targeted outcome regression, from which the residual parts are read.
+    targeted : InitialFit, mapping of str to InitialFit, or None, default=None
+        The draw's targeted outcome regression, from which the residual parts are read; of a
+        mapping, its ``mean`` entry (the regime fit's first group).
 
     Returns
     -------
@@ -647,6 +678,8 @@ def regime_counts(
     cluster = None if data.cluster is None else np.asarray(data.cluster)
     varies = cluster is not None and _varies_within_clusters(treatment, cluster)
     weighted = is_weighted(weights)
+    if isinstance(targeted, Mapping):
+        targeted = targeted.get("mean")
     residual, _ = _residuals(nuisance, data, targeted)
     index = np.arange(data.n)
     arm = treatment.astype(int)
@@ -675,6 +708,7 @@ def regime_counts(
                     None if residual is None else residual[blocks[code][0]],
                 ),
                 gradient=sign,
+                key=f"regime:{code:g}",
             )
             for code, sign in zip(codes, signs, strict=True)
         )

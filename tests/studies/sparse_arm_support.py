@@ -15,9 +15,10 @@ in sample (``ARM_SUPPORT_FLOOR``, ``ARM_SUPPORT_FLOOR_IN_SAMPLE``); the ATT and 
 an in-sample one keeps ``F_is`` (:meth:`Cell.floor`, as ``estimand_floor`` reads it); the
 clustered allowance
 ``(z^2 + 1) / 2 = 2.4207...`` at ``z = 1.96`` (``CLUSTER_ARM_ALLOWANCE``), added only where the
-treatment varies within a cluster, in the bracket shape (``CLUSTER_ARM_SHAPE``); the derived
-factor of X151-F5 0.2.12 (``ARM_LEVERAGE_EXACT``) with the degrees-of-freedom cap on weighted
-fits (``ARM_DF_CAP_SCOPE``). Labels and bands read the label
+treatment varies within a cluster, with no transfer and no cluster label (``CLUSTER_ARM_SHAPE``
+is the bracket; the library no longer has a cluster label). The record ran on the first-order
+factor: :data:`SWITCHES` pins X151-F5 0.2.12's switches at that reading (``ARM_LEVERAGE_EXACT``
+off, so no degrees-of-freedom cap) until step 5e regenerates the record. Labels and bands read the label
 count ``c_lab``, which on an ATT pools the control block with the flat block of the treated arm;
 the correction reads the factor count ``c_fac``, the cluster-level count on a clustered fit.
 
@@ -267,15 +268,23 @@ MIN_POWER: Final[float] = 0.90
 MIN_SUPPORTED: Final[int] = 1000
 
 #: The library constants the study registers.
-PINS: Final[dict[str, float | bool | str]] = {
+PINS: Final[dict[str, float | bool]] = {
     "ARM_LEVERAGE_ALLOWANCE": 0.0,
     "ARM_SUPPORT_FLOOR": 20.0,
     "ARM_SUPPORT_FLOOR_IN_SAMPLE": 160.0,
     "ATT_ARM_FLOOR": 24.0,
     "CLUSTER_ARM_ALLOWANCE": 2.4207294103470627,
+    "CLUSTER_ARM_TRANSFER": False,
+    "CLUSTER_ARM_LABEL": False,
+}
+
+#: X151-F5 0.2.12's switches at the reading the record ran under: the first-order factor, the
+#: bracket shape (no transfer). The record's own ``pins`` predate them, so they are checked beside
+#: :data:`PINS` rather than inside it.
+SWITCHES: Final[dict[str, bool | str]] = {
+    "ARM_LEVERAGE_EXACT": False,
     "CLUSTER_ARM_SHAPE": "bracket",
     "ARM_DF_CAP_SCOPE": "weighted",
-    "ARM_LEVERAGE_EXACT": True,
 }
 
 #: CPU seconds per replicate by kind, probe included: the mean of the smoke's replicates, one
@@ -688,28 +697,44 @@ def dev_reading(cell: str, est: str) -> dict[str, Any]:
     return dict(found)
 
 
-def library_pins() -> dict[str, float | bool | str]:
-    """The library's values of :data:`PINS`, read where the rule reads them."""
+def library_pins() -> dict[str, float | bool]:
+    """The library's values of :data:`PINS`, read where the rule reads them.
+
+    The transfer is the ``"transfer"`` clustered shape; the library has no cluster label.
+    """
     from cleverly.estimators import _arm_leverage as al
 
-    pins: dict[str, float | bool | str] = {
+    pins: dict[str, float | bool] = {
         "ARM_LEVERAGE_ALLOWANCE": float(al.ARM_LEVERAGE_ALLOWANCE),
         "ARM_SUPPORT_FLOOR": float(al.sparse_arm_floor(True)),
         "ARM_SUPPORT_FLOOR_IN_SAMPLE": float(al.sparse_arm_floor(False)),
         "ATT_ARM_FLOOR": float(al.ATT_ARM_FLOOR),  # the name estimand_floor reads
         "CLUSTER_ARM_ALLOWANCE": float(al.CLUSTER_ARM_ALLOWANCE),
-        "CLUSTER_ARM_SHAPE": str(al.CLUSTER_ARM_SHAPE),
-        "ARM_DF_CAP_SCOPE": str(al.ARM_DF_CAP_SCOPE),
-        "ARM_LEVERAGE_EXACT": bool(al.ARM_LEVERAGE_EXACT),
+        "CLUSTER_ARM_TRANSFER": al.CLUSTER_ARM_SHAPE == "transfer",
+        "CLUSTER_ARM_LABEL": False,
     }
     return pins
 
 
+def library_switches() -> dict[str, bool | str]:
+    """The library's values of :data:`SWITCHES`."""
+    from cleverly.estimators import _arm_leverage as al
+
+    return {
+        "ARM_LEVERAGE_EXACT": bool(al.ARM_LEVERAGE_EXACT),
+        "CLUSTER_ARM_SHAPE": str(al.CLUSTER_ARM_SHAPE),
+        "ARM_DF_CAP_SCOPE": str(al.ARM_DF_CAP_SCOPE),
+    }
+
+
 def check_pins() -> None:
-    """Refuse a library whose constants are not :data:`PINS`."""
+    """Refuse a library whose constants are not :data:`PINS` and :data:`SWITCHES`."""
     got = library_pins()
     if got != PINS:
         raise DataError(f"the library's sparse-arm constants {got} are not the pins {PINS}")
+    switches = library_switches()
+    if switches != SWITCHES:
+        raise DataError(f"the library's 0.2.12 switches {switches} are not {SWITCHES}")
 
 
 def seed_root(cell: str) -> int:

@@ -69,9 +69,15 @@ def test_pins_are_the_library_constants() -> None:
     assert sas.library_pins() == sas.PINS
     assert sas.PINS["CLUSTER_ARM_ALLOWANCE"] == pytest.approx((1.959963984540054**2 + 1) / 2)
     assert sas.PINS["ARM_LEVERAGE_ALLOWANCE"] == 0.0
-    assert sas.PINS["CLUSTER_ARM_SHAPE"] == "bracket"
-    assert sas.PINS["ARM_DF_CAP_SCOPE"] == "weighted"
-    assert sas.PINS["ARM_LEVERAGE_EXACT"] is True
+    assert not sas.PINS["CLUSTER_ARM_TRANSFER"]
+    assert not sas.PINS["CLUSTER_ARM_LABEL"]
+    # The 0.2.12 switches stay at the record's first-order reading until step 5e.
+    assert sas.library_switches() == sas.SWITCHES
+    assert sas.SWITCHES == {
+        "ARM_LEVERAGE_EXACT": False,
+        "CLUSTER_ARM_SHAPE": "bracket",
+        "ARM_DF_CAP_SCOPE": "weighted",
+    }
     assert sas.PINS["ATT_ARM_FLOOR"] == 24.0
     from cleverly.estimators import _arm_leverage as al
 
@@ -289,7 +295,7 @@ def test_smoke_cells_run_and_checkpoints_load(tmp_path: Path) -> None:
     for change, message in (
         ({"head": "0" * 40}, "more than one HEAD"),
         ({"seed_prefix": "other"}, "seed prefix"),
-        ({"pins": sas.PINS | {"CLUSTER_ARM_SHAPE": "reference"}}, "pins"),
+        ({"pins": sas.PINS | {"CLUSTER_ARM_LABEL": True}}, "pins"),
     ):
         z["meta"] = np.array(json.dumps(meta | change))
         np.savez_compressed(doctored, **z)

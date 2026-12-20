@@ -1549,6 +1549,10 @@ class ArmLeverage:
         (:func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`).
     rows : float, default=nan
         The arm's row count, :func:`arm_variance_share` of its weight on its rows.
+    key : str, default=""
+        The arm's identity within a fit, such as ``"arm:1"`` for arm 1's inverse-propensity
+        block or ``"flat:1"`` for its flat block in an ATT: a contrast built after the fit merges
+        two inputs' arms only when they share it. Empty for an arm built without one.
 
     Attributes
     ----------
@@ -1562,6 +1566,7 @@ class ArmLeverage:
     gradient: float = 1.0
     cluster_term: float = 0.0
     rows: float = math.nan
+    key: str = ""
 
     @classmethod
     def unit(cls, count: float, cluster_term: float = 0.0) -> ArmLeverage:
@@ -1585,8 +1590,10 @@ class ArmLeverage:
         leverage, square = self.leverage, self.leverage_square
         count = max(self.count, LEVERAGE_FACTOR_COUNT_MIN)
         if self.concentrated:
+            # The whole arm is held at c = 2, its clustered term included: a weighted arm can be
+            # concentrated at a Satterthwaite count above 2.
             leverage = square = 1.0 / ARM_LEVERAGE_COUNT_FLOOR
-            count = max(count, ARM_LEVERAGE_COUNT_FLOOR)
+            count = ARM_LEVERAGE_COUNT_FLOOR
         base = (1.0 + (1.0 + allowance) * square) / (1.0 - 2.0 * leverage + square)
         return base + self.cluster_term / count
 
@@ -1675,12 +1682,22 @@ class LeverageCorrection:
         the arm with the largest factor takes it, which is the larger multiplier.
         """
         arms = self._arms()
-        parts = np.array([arm.gradient**2 * arm.residual for arm in arms], dtype=float)
-        total = float(np.sum(parts))
-        if len(arms) > 1 and np.all(np.isfinite(parts)) and total > 0.0:
-            return tuple(float(part / total) for part in parts)
+        if len(arms) > 1 and self.shares_read:
+            parts = np.array([arm.gradient**2 * arm.residual for arm in arms], dtype=float)
+            return tuple(float(part / np.sum(parts)) for part in parts)
         largest = int(np.argmax([arm.factor(self.allowance) for arm in arms]))
         return tuple(1.0 if index == largest else 0.0 for index in range(len(arms)))
+
+    @property
+    def shares_read(self) -> bool:
+        """Whether :attr:`shares` read the arms' residual parts: ``True`` on one arm, and on a
+        contrast whose parts are all read and sum above 0. ``False`` where the shares fell back
+        to the largest-factor arm (review 1, m9)."""
+        arms = self._arms()
+        if len(arms) <= 1:
+            return True
+        parts = np.array([arm.gradient**2 * arm.residual for arm in arms], dtype=float)
+        return bool(np.all(np.isfinite(parts)) and float(np.sum(parts)) > 0.0)
 
     @property
     def concentrated(self) -> bool:
@@ -3315,19 +3332,15 @@ def _contrast_arms(
     """
     if gradient is None or len(gradient) != len(estimates):
         return ()
-    merged: dict[tuple[float, ...], ArmLeverage] = {}
-    for estimate, slope in zip(estimates, gradient, strict=True):
+    merged: dict[tuple[Any, ...], ArmLeverage] = {}
+    for index, (estimate, slope) in enumerate(zip(estimates, gradient, strict=True)):
         record = estimate.leverage
         if record is None or not record.arms or not math.isfinite(slope):
             return ()
-        for arm in record.arms:
-            key = (
-                arm.leverage,
-                arm.leverage_square,
-                arm.count,
-                arm.cluster_term,
-                *(-math.inf if math.isnan(value) else value for value in (arm.residual, arm.rows)),
-            )
+        for position, arm in enumerate(record.arms):
+            # An arm merges with another input's only on the same identity (review 1, m3); an
+            # arm without one is its own.
+            key = (arm.key,) if arm.key else ("", index, position)
             known = merged.get(key)
             weight = slope * arm.gradient + (0.0 if known is None else known.gradient)
             merged[key] = replace(arm, gradient=weight)

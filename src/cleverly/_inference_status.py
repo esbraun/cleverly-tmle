@@ -203,9 +203,11 @@ ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 #: ``1 + sum_a s_a (m_a - 1)`` over the residual shares ``s_a`` of the arms it reads, the count
 #: floor :data:`ARM_LEVERAGE_COUNT_FLOOR`, and the degrees-of-freedom cap at the Satterthwaite
 #: count ``c_S`` inside :data:`ARM_DF_CAP_SCOPE`. It replaces the two conservative bounds the
-#: first-order form stood for. The switch exists for the 0.2.12 selection, which reads both;
-#: the selection deletes it.
-ARM_LEVERAGE_EXACT: Final[bool] = True
+#: first-order form stood for. The switch exists for the 0.2.12 selection, which reads both and
+#: sets it explicitly. Today's default stays the first-order factor until step 5e of that plan
+#: writes the selected constants, with the regenerated ``sparse-arm-support`` record, in one
+#: change (plan sections 5.2 and 7).
+ARM_LEVERAGE_EXACT: Final[bool] = False
 
 #: The count below which an arm's leverage is concentrated: where ``1 - 2A + B`` is under
 #: ``1 / ARM_LEVERAGE_COUNT_FLOOR`` (``c < 2`` at unit weights) more than half the leverage sits

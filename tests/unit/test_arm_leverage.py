@@ -130,11 +130,11 @@ def test_the_constants_are_the_d5_selection() -> None:
     assert sparse_arm_floor(True) == ARM_SUPPORT_FLOOR
     assert sparse_arm_floor(False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
     assert pytest.approx((1.959963984540054**2 + 1) / 2, rel=1e-15) == CLUSTER_ARM_ALLOWANCE
-    # Today's shape and scope until the 0.2.12 selection; the derived factor is fixed now
-    # (X151-F5 0.2.12 plan, section 5.2).
+    # Today's shape, scope and first-order factor until step 5e of the 0.2.12 selection
+    # (X151-F5 0.2.12 plan, sections 5.2 and 7).
     assert CLUSTER_ARM_SHAPE == "bracket"
     assert ARM_DF_CAP_SCOPE == "weighted"
-    assert ARM_LEVERAGE_EXACT is True
+    assert ARM_LEVERAGE_EXACT is False
 
 
 def test_the_att_floor_is_the_d7_selection() -> None:
@@ -698,18 +698,21 @@ def test_a_fit_corrects_each_arm_estimate_at_its_weights_count(
     assert not math.isclose(expected["ey1"], expected["ey0"], rel_tol=1e-6)
     row = result.to_frame().set_index("estimand").loc["ey1"]
     assert row["arm_count"] == pytest.approx(expected["ey1"], rel=1e-10)
-    # The derived factor of the weighted fluctuation (X151-F5 0.2.12 plan, section 4.3), written
-    # out from w and h = 1 / g; the first-order 1 + 2 / c_fac reads w h as the weight and misses.
+    # Today's first-order factor (the derived one ships at step 5e of the 0.2.12 selection).
+    first_order = 1.0 + (2.0 + ARM_LEVERAGE_ALLOWANCE) / expected["ey1"]
+    assert row["leverage_multiplier"] == pytest.approx(first_order, rel=1e-10)
+    assert result.estimates["ey1"].leverage.cap_count is None
+    # The record still carries the arm's derived pieces, written out from w and h = 1 / g
+    # (X151-F5 0.2.12 plan, section 4.3); they differ from the first-order factor.
     h, ww = 1.0 / g1[one], w[one]
     s_, t_ = np.sum(ww * h**2), np.sum(ww**2 * h**2)
     ell, q = ww * h**2 / s_, ww**2 * h**2 / t_
     big_a, big_b = float(np.sum(ell * q)), float(np.sum(ell**2))
     derived = (1.0 + (1.0 + ARM_LEVERAGE_ALLOWANCE) * big_b) / (1.0 - 2.0 * big_a + big_b)
-    assert row["leverage_multiplier"] == pytest.approx(derived, rel=1e-10)
-    first_order = 1.0 + (2.0 + ARM_LEVERAGE_ALLOWANCE) / expected["ey1"]
+    (arm,) = result.estimates["ey1"].leverage.arms
+    assert arm.factor(ARM_LEVERAGE_ALLOWANCE) == pytest.approx(derived, rel=1e-10)
+    assert arm.count == pytest.approx(expected["ey1"], rel=1e-10)
     assert not math.isclose(derived, first_order, rel_tol=1e-3)
-    # The weighted fit's df is capped at c_S - 1, c_S the Kish count of w h.
-    assert result.estimates["ey1"].leverage.cap_count == pytest.approx(expected["ey1"], rel=1e-10)
 
 
 def test_the_corrected_variance_is_the_uncorrected_times_the_multiplier(
@@ -826,11 +829,15 @@ def _assert_fit_reproduces_the_emulation(result: Any, seen: dict[str, Any]) -> N
         if record is None:
             continue
         before = seen["estimates"][name]
-        # The derived factor and its cap (X151-F5 0.2.12); the interval built from them is the
-        # selection's emulation.
-        multiplier, df = record.multiplier, record.df
-        assert record.exact
-        assert df == max(min(record.label_count, record.cap_count or math.inf) - 1.0, 1.0)
+        if record.exact:
+            # The derived factor and its cap (X151-F5 0.2.12); the interval built from them is
+            # the selection's emulation.
+            multiplier, df = record.multiplier, record.df
+            assert df == max(min(record.label_count, record.cap_count or math.inf) - 1.0, 1.0)
+        else:
+            multiplier = 1.0 + (2.0 + record.allowance) / max(record.factor_count, 1.01)
+            df = max(record.label_count - 1.0, 1.0)
+            assert record.multiplier == pytest.approx(multiplier, rel=1e-12)
         emulated = _emulate(before, multiplier, df)
         assert after.interval_scale == before.interval_scale, name
         assert after.ci == pytest.approx(emulated, rel=1e-9, abs=1e-12), name
@@ -849,7 +856,8 @@ def test_a_weighted_fit_reproduces_the_selection_emulation(
     _assert_fit_reproduces_the_emulation(result, seen)
 
 
-def test_a_clustered_fit_reproduces_the_selection_emulation() -> None:
+@pytest.mark.parametrize("exact", [False, True], ids=["first_order", "derived"])
+def test_a_clustered_fit_reproduces_the_selection_emulation(exact: bool) -> None:
     seen: dict[str, Any] = {}
     original = TMLE_MODULE.with_arm_leverage
 
@@ -859,6 +867,7 @@ def test_a_clustered_fit_reproduces_the_selection_emulation() -> None:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(TMLE_MODULE, "with_arm_leverage", recording)
+        patch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", exact)
         result = (
             _estimator()
             .fit(

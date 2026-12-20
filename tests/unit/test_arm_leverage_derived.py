@@ -47,6 +47,13 @@ TMLE_MODULE = sys.modules[TMLE.__module__]
 KAPPA = (stats.norm.ppf(0.975) ** 2 + 1.0) / 2.0
 
 
+@pytest.fixture(autouse=True)
+def _derived_factor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every check here reads the derived factor, which ships off until step 5e of the 0.2.12
+    selection: switch it on explicitly (a test that reads the first-order form switches it off)."""
+    monkeypatch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", True)
+
+
 def _design(seed: int, n: int, log_sd: float) -> tuple[np.ndarray, np.ndarray]:
     """Review 2's ``m2b.py`` designs: ``h = 1 / g`` with ``g`` beta(0.8, 5) clipped at 0.02, and
     log-normal weights independent of ``h``, normalised to mean 1."""
@@ -236,6 +243,17 @@ def test_the_count_floor_labels_a_concentrated_arm_and_holds_its_factor(
     assert not math.isclose(dropped.variance, held)
 
 
+def test_a_concentrated_weighted_arm_holds_its_clustered_term_at_two() -> None:
+    """A weighted arm can be concentrated (1 - 2A + B < 1/2) at a Satterthwaite count above 2:
+    the whole factor, clustered term included, is held at c = 2 (review 1, m1). Reading the term
+    over c_S = 6 instead gives 3 + b + term/6 and fails."""
+    b, term = ARM_LEVERAGE_ALLOWANCE, KAPPA
+    arm = ArmLeverage(0.5, 0.3, 6.0, math.nan, cluster_term=term)
+    assert arm.concentrated
+    assert arm.factor(b) == pytest.approx(3.0 + b + term / 2.0, rel=1e-12)
+    assert not math.isclose(arm.factor(b), 3.0 + b + term / 6.0, rel_tol=1e-6)
+
+
 # ---------------------------------------------------------------------------- the df cap
 
 
@@ -383,11 +401,13 @@ def weighted_att() -> tuple[Any, dict[str, Any]]:
     seen["p1"] = p1
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(TMLE_MODULE, "arm_counts", recording)
+        # A module fixture fits before the autouse switch: set it here too.
+        patch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", True)
         result = (
             TMLE(
                 **{
                     **FAST_KWARGS,
-                    "estimands": ("ey1", "ey0", "ate", "att", "rr"),
+                    "estimands": ("ey1", "ey0", "ate", "att", "rr", "or"),
                     "g_bounds": (0.01, 0.99),
                 }
             )
@@ -417,9 +437,14 @@ def test_the_att_residual_part_leaves_out_the_q_and_share_terms(
     data = seen["data"]
     a = np.asarray(data.treatment, dtype=float)
     w = np.asarray(data.weights, dtype=float)
-    targeted = seen["targeted"]
+    # The ATT's own targeting group's fit (review 1, S3), not the mean group's.
+    targeted = result.fluctuations["att"].targeted
+    assert seen["targeted"]["att"] is targeted
     scaler = seen["nuisance"].scaler
-    e = np.asarray(scaler.scale(np.asarray(data.outcome, dtype=float))) - targeted.observed
+    y = np.asarray(scaler.scale(np.asarray(data.outcome, dtype=float)))
+    e = y - targeted.observed
+    mean_e = y - result.fluctuations["mean"].targeted.observed
+    assert not np.allclose(e, mean_e, rtol=1e-6)
     control = a == 0
     g1 = np.asarray(result.config.g_bounds_conditional)
     p1 = np.clip(seen["p1"], *g1)
@@ -436,6 +461,8 @@ def test_the_att_residual_part_leaves_out_the_q_and_share_terms(
         float(np.sum(w[treated] ** 2 * e[treated] ** 2)), rel=1e-8
     )
     assert record.arms[1].gradient == -1.0 and record.arms[0].gradient == 1.0
+    wrong = float(np.sum(w[control] ** 2 * h**2 * mean_e[control] ** 2))
+    assert not math.isclose(record.arms[1].residual, wrong, rel_tol=1e-6)
 
 
 def test_the_log_risk_ratio_reads_gamma_one_over_mu(
@@ -450,6 +477,32 @@ def test_the_log_risk_ratio_reads_gamma_one_over_mu(
     ate = result.estimates["ate"].leverage
     assert ate is not None
     assert ate.arms[0].gradient == 1.0 and ate.arms[1].gradient == -1.0
+
+
+def test_the_log_odds_ratio_reads_the_logit_gradient(
+    weighted_att: tuple[Any, dict[str, Any]],
+) -> None:
+    """The log odds ratio's arms read gamma = 1/(mu (1 - mu)), signed (review 1, S4), in the fit and
+    in an odds ratio built after it, which then takes the fitted OR's factor. A gradient of 1
+    (the mutation that survived the suite) gives the ATE's shares and misses."""
+    from cleverly.inference.results import ratio_contrast
+
+    result, _ = weighted_att
+    record = result.estimates["or"].leverage
+    assert record is not None
+    mu1, mu0 = result.estimates["ey1"].psi, result.estimates["ey0"].psi
+    assert record.arms[0].gradient == pytest.approx(1.0 / (mu1 * (1.0 - mu1)), rel=1e-6)
+    assert record.arms[1].gradient == pytest.approx(-1.0 / (mu0 * (1.0 - mu0)), rel=1e-6)
+    assert not math.isclose(abs(record.arms[0].gradient), 1.0, rel_tol=1e-3)
+    post = ratio_contrast(result.estimates, "ey1", "ey0", kind="or", n=result.n, name="or_post")
+    assert post.leverage is not None
+    assert post.leverage.multiplier == pytest.approx(record.multiplier, rel=1e-6)
+    assert [a.gradient for a in post.leverage.arms] == pytest.approx(
+        [a.gradient for a in record.arms], rel=1e-6
+    )
+    ate = result.estimates["ate"].leverage
+    assert ate is not None
+    assert not math.isclose(record.multiplier, ate.multiplier, rel_tol=1e-6)
 
 
 def test_a_contrast_built_after_the_fit_reads_the_fitted_arms(
@@ -476,6 +529,49 @@ def test_a_contrast_built_after_the_fit_reads_the_fitted_arms(
     # An arm two inputs share is read once, at the sum of its gradients.
     shared = influence.shared_leverage([result.estimates["ey1"]] * 2, [1.0, 1.0])
     assert shared is not None and len(shared.arms) == 1 and shared.arms[0].gradient == 2.0
+    assert [a.key for a in result.estimates["ate"].leverage.arms] == ["arm:1", "arm:0"]
+    assert [a.key for a in result.estimates["att"].leverage.arms] == ["flat:1", "att:1:0"]
+
+
+def test_unread_residual_parts_fall_back_and_say_so() -> None:
+    """A contrast whose residual parts are not all read gives the larger arm the whole share, and
+    the record says so (review 1, m9)."""
+    read = LeverageCorrection(
+        10.0,
+        10.0,
+        0.0,
+        exact=True,
+        arms=(ArmLeverage(0.1, 0.1, 10.0, 1.0), ArmLeverage(0.2, 0.2, 5.0, 1.0, gradient=-1.0)),
+    )
+    assert read.shares_read and read.shares == pytest.approx((0.5, 0.5))
+    unread = LeverageCorrection(
+        10.0,
+        10.0,
+        0.0,
+        exact=True,
+        arms=(
+            ArmLeverage(0.1, 0.1, 10.0, 1.0),
+            ArmLeverage(0.2, 0.2, 5.0, math.nan, gradient=-1.0),
+        ),
+    )
+    assert not unread.shares_read and unread.shares == (0.0, 1.0)
+    assert LeverageCorrection(10.0, 10.0, 0.0, exact=True).shares_read
+
+
+def test_two_arms_with_equal_pieces_stay_two_arms(weighted_att: tuple[Any, dict[str, Any]]) -> None:
+    """Arms merge on their identity, not on equal floats (review 1, m3): arm 0 given arm 1's exact
+    pieces stays a second arm of ``ey1 - ey0``. Merging on the values would sum the gradients
+    1 and -1 to 0 and drop both arms."""
+    from dataclasses import replace
+
+    result, _ = weighted_att
+    one = result.estimates["ey1"]
+    assert one.leverage is not None
+    (arm,) = one.leverage.arms
+    twin = replace(one, leverage=replace(one.leverage, arms=(replace(arm, key="arm:0"),)))
+    contrast = influence.shared_leverage([one, twin], [1.0, -1.0])
+    assert contrast is not None
+    assert [a.gradient for a in contrast.arms] == [1.0, -1.0]
 
 
 # ---------------------------------------------------------------------------- K1

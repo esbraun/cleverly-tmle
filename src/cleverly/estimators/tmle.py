@@ -635,13 +635,19 @@ def _stored_variance(
     )
 
 
-def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> InitialFit | None:
-    """The targeted outcome regression the arm counts read residuals from (X151-F5 0.2.12).
+def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, InitialFit] | None:
+    """The targeted outcome regression of each group, which the arm counts read residuals from
+    (X151-F5 0.2.12): an ATT's residual part reads the ``att`` group's fit (review 1, S3).
 
-    The ``mean`` group's, else the first group's; ``None`` for a draw with no fluctuation.
+    The ``mean`` key holds the ``mean`` group's fit, else the first group's; ``None`` for a draw
+    with no fluctuation.
     """
-    fluctuation = fluctuations.get("mean") or next(iter(fluctuations.values()), None)
-    return None if fluctuation is None else fluctuation.targeted
+    first = fluctuations.get("mean") or next(iter(fluctuations.values()), None)
+    if first is None:
+        return None
+    out = {"mean": first.targeted}
+    out.update({g: f.targeted for g, f in fluctuations.items() if g in ("att", "atc")})
+    return out
 
 
 def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | None:
