@@ -494,7 +494,10 @@ class TestTheArgmaxRule:
         assert float(np.max(np.abs(learned.fluctuations["regime"].epsilon))) > 1e-2
         a, b = learned.estimates[NAME], regime.estimates["ey_regime[w1]"]
         assert a.psi == pytest.approx(b.psi, rel=1e-12, abs=1e-15)
-        assert a.variance == pytest.approx(b.variance, rel=1e-12)
+        # A deterministic regime fit takes the arm leverage correction and a learned-rule fit
+        # only the sparse-arm label (X151-F5 0.2.12): the variances differ by its multiplier.
+        assert a.leverage is None and b.leverage is not None
+        assert a.variance * b.leverage.multiplier == pytest.approx(b.variance, rel=1e-12)
         np.testing.assert_allclose(a.influence_curve, b.influence_curve, rtol=0, atol=1e-13)
 
     @pytest.mark.parametrize("cv_evaluation", [True, False], ids=["fold_evaluated", "stacked"])
@@ -512,7 +515,10 @@ class TestTheArgmaxRule:
         for name, other in pairs.items():
             a, b = learned.estimates[name], regime.estimates[other]
             assert a.psi == pytest.approx(b.psi, rel=1e-12, abs=1e-15), name
-            assert a.variance == pytest.approx(b.variance, rel=1e-12), name
+            # The regime fit's arm leverage multiplier is the only difference (X151-F5 0.2.12).
+            assert a.leverage is None, name
+            multiplier = 1.0 if b.leverage is None else b.leverage.multiplier
+            assert a.variance * multiplier == pytest.approx(b.variance, rel=1e-12), name
             np.testing.assert_allclose(a.influence_curve, b.influence_curve, rtol=0, atol=1e-13)
         contrast = learned.estimates["ate_learned_rule[learned rule vs always 2]"]
         assert abs(contrast.psi) > 0.05
@@ -869,9 +875,10 @@ class TestTheLabel:
         # T37.clustered's cells drew 200 equal clusters, and the row covers no fewer
         # (X182-F14): the clustered configuration fits 200 clusters of 5.
         clustered = configuration == "clusters"
-        frame = _with_design_columns(
-            support.law_frame(1000 if clustered else 240, 2), 200 if clustered else 40
-        )
+        # An in-sample fit's arm counts must clear the in-sample floor of 160 to keep T43; at 240
+        # rows they take the sparse-arm label (X151-F5 0.2.12).
+        n = 1000 if clustered else 1200 if configuration == "in_sample_parametric" else 240
+        frame = _with_design_columns(support.law_frame(n, 2), 200 if clustered else 40)
         with warnings.catch_warnings():
             # The adaptive in-sample configuration warns, and its label is what is read here.
             warnings.simplefilter("ignore", InSampleLearnerWarning)
