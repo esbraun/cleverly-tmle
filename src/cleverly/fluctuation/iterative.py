@@ -464,6 +464,10 @@ class Fluctuation:
         Under ``iterate="best"``, the index of the iterate the fit reports (``0`` is the
         initial fit, taken only when the walk took no step).  ``n_iter`` and ``trace`` describe
         the whole walk.  ``None`` under ``iterate="last"``.
+    variance_mechanism : object or None
+        The calibrated variance propensity this group's curve and arm counts read
+        (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`), or ``None``
+        when they read the fitted mechanism.  Targeting never reads it.
 
     Attributes
     ----------
