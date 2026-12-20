@@ -2846,15 +2846,18 @@ correction recovered about a third of their gap. This item has five parts.
   the clustered ATT only where the treatment is assigned by cluster, where it already covered. A
   registered clustered ATT study, with the treatment varying within clusters, would decide
   whether its interval leaves the experimental label.
-- (e) The estimands without a count. A `TMLE` fit over regimes, shifts, incremental or
-  stochastic policies, a marginal structural model, an effect modifier, a learned rule, an
-  intermediate level or a missing treatment, and a custom target, also divides by a propensity
-  that can sit on a few rows. The correction and the label read neither: the count is defined
-  for the arm means of one treatment mechanism, and the pilot measured only those. `AdaptiveTMLE`
-  is outside the correction too. Its estimates are already experimental
-  (`working_model_projection`), and its working-model projection is not the per-arm
-  fluctuation the correction is derived for. Each needs the count of the weight its curve reads
-  and a measurement at small counts.
+- (e) The estimands without a derived count. A deterministic regime's mean is corrected on the
+  rows that follow it, and a contrast of regimes no row follows both of takes the contrast
+  factor. A learned rule, a stochastic regime or policy, an incremental effect, a marginal
+  structural model, an effect modifier, a missing treatment and an intermediate level, a
+  contrast of regimes that share rows, and `LTMLE`, SDR and longitudinal `IPSI` fits are
+  labelled `sparse_arm_plugin` below the floor, without a correction; a Riesz representer, whose
+  count cannot be read, is always labelled. A continuous treatment and
+  `ContinuousLongitudinalTMLE` are exempt, because neither has one count of an arm's rows.
+  `AdaptiveTMLE` is outside the correction: its estimates are already experimental
+  (`working_model_projection`), and its working-model projection is not the per-arm fluctuation
+  the correction is derived for. What stays open is a derived count of the weight each labelled
+  curve reads, and a measurement of its coverage at small counts.
 
 Acceptance: a registered study that measures coverage below the floor for the construction of
 part (a) or (b); for part (d), a registered clustered ATT study; and, for part (e), a derived

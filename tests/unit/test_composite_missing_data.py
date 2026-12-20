@@ -1373,10 +1373,28 @@ def test_each_composite_kind_supplies_an_influence_curve_interval(kind: str) -> 
 # in-sample floor, so the composition's sparse-arm label (X151-F5 0.2.12, I10) would mask the
 # status this test reads.
 @pytest.mark.usefixtures("without_sparse_arm_label")
-def test_estimated_weights_on_a_guarded_composite_fit_withhold_the_interval(
+def test_estimated_weights_on_a_guarded_composite_fit_withhold_the_interval_with_the_floors_lifted(
     guard: tuple[str, ...], status: str
 ) -> None:
     """As on the complete-data DR-TMLE: the reductions of an estimated weight are not derived."""
+    result = _estimated_weight_fit(guard)
+    assert result.single().inference_status == status
+
+
+def test_the_shipped_unguarded_composite_fit_takes_the_sparse_arm_label() -> None:
+    """The shipped twin of the unguarded case above: its in-sample arm count is under the floor,
+    so the composite composition reads ``sparse_arm_plugin`` with the uncorrected-arm reason."""
+    from cleverly._inference_status import SPARSE_ARM_STATUS
+    from cleverly.estimators._arm_leverage import UNCORRECTED_ARM_REASON
+
+    result = _estimated_weight_fit(()).single()
+    assert result.inference_status == SPARSE_ARM_STATUS
+    estimate = result.estimates["ate"]
+    assert estimate.inference == SPARSE_ARM_STATUS
+    assert UNCORRECTED_ARM_REASON in estimate.support.reason
+
+
+def _estimated_weight_fit(guard: tuple[str, ...]) -> Any:
     law = dl.TWO
     frame = _live_frame(law, 600, 8)
     data = CausalData.from_frame(
@@ -1389,8 +1407,7 @@ def test_estimated_weights_on_a_guarded_composite_fit_withhold_the_interval(
         weights="weight",
         weights_estimated=True,
     )
-    result = _engine(guard, **_settings(**_fitted_learners(), estimands=("ate",))).fit(data)
-    assert result.single().inference_status == status
+    return _engine(guard, **_settings(**_fitted_learners(), estimands=("ate",))).fit(data)
 
 
 @pytest.mark.parametrize("key", LAWS)
