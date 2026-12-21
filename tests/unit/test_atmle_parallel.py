@@ -3,10 +3,9 @@ processes, bit for bit the serial fit (X141 F2 stage C)."""
 
 from __future__ import annotations
 
-import contextlib
 import os
 import pathlib
-import threading
+import tempfile
 import time
 from typing import Any
 
@@ -251,29 +250,56 @@ def test_the_worker_base_is_at_least_a_fresh_worker() -> None:
 
 
 def _pool_pids(jobs: int) -> list[int]:
-    """Start loky's pool of ``jobs`` workers and return their process ids; the fit's maps
-    reuse this pool."""
+    """Give loky a first task that imports the package on every fresh worker.
 
-    def pid() -> int:
-        time.sleep(0.5)
-        return os.getpid()
+    Loky measures RSS growth from each worker's first completed task. With a PID-only
+    task, importing the package during the fit can trigger its leak detector and retire a
+    measured worker. The bound still charges the full worker peaks, including imports.
+    """
 
-    # A pool an earlier test in this process left running carries that test's heap into the
-    # measured peaks, so start from fresh workers.
+    def ready(directory: str) -> int:
+        import cleverly.estimators.atmle  # noqa: F401
+
+        # Hold each task until every worker has one, even with uneven startup times.
+        pid = os.getpid()
+        markers = pathlib.Path(directory)
+        (markers / str(pid)).touch()
+        deadline = time.monotonic() + 60
+        while len(list(markers.iterdir())) < jobs:
+            if time.monotonic() >= deadline:
+                raise AssertionError("loky workers did not all start")
+            time.sleep(0.01)
+        return pid
+
     get_reusable_executor().shutdown(wait=True)
-    # The fit's maps send arrays by pickle (max_nbytes=None); loky reuses a pool only for
-    # the same setting, so the pool is started with it.
-    with parallel_config(backend="loky"):
-        runner = Parallel(n_jobs=jobs, max_nbytes=None)
-        return sorted(set(runner(delayed(pid)() for _ in range(2 * jobs))))
+    # Match the fit's pickle setting so its maps reuse these workers.
+    with tempfile.TemporaryDirectory() as directory:
+        runner = Parallel(n_jobs=jobs, max_nbytes=None, batch_size=1)
+        pool = sorted(set(runner(delayed(ready)(directory) for _ in range(jobs))))
+    assert len(pool) == jobs
+    return pool
+
+
+def _start_measurement(pool: list[int]) -> tuple[int, dict[int, int]]:
+    for pid in [*pool, "self"]:
+        pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
+    return _resident(), {pid: _peak_of(pid) for pid in pool}
+
+
+def _worker_peaks(resting: dict[int, int]) -> dict[int, int]:
+    # VmHWM retains even short-lived peaks. Require a final reading from every original PID.
+    peaks = {pid: _peak_of(pid) for pid in resting}
+    assert all(peaks[pid] >= resting[pid] for pid in resting)
+    assert any(peaks[pid] > resting[pid] for pid in resting)
+    return peaks
 
 
 def _status(pid: int | str, key: str) -> int:
-    """A ``/proc/<pid>/status`` field in bytes (0 where it is absent)."""
+    """A ``/proc/<pid>/status`` field in bytes."""
     for line in pathlib.Path(f"/proc/{pid}/status").read_text().splitlines():
         if line.startswith(key):
             return int(line.split()[1]) * 1024
-    return 0
+    raise AssertionError(f"missing {key} for process {pid}")
 
 
 def _peak_of(pid: int | str) -> int:
@@ -324,33 +350,10 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
     inner = np.arange(n) % 5
     with parallel_config(backend="loky"):
         pool = _pool_pids(2)
-        for pid in [*pool, "self"]:
-            with contextlib.suppress(OSError):
-                pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
-        resting = {pid: _peak_of(pid) for pid in pool}
-        start = _resident()
-        peaks: dict[int, int] = {}
-        done = threading.Event()
-
-        def sample() -> None:
-            while not done.is_set():
-                for pid in pool:
-                    with contextlib.suppress(OSError):
-                        peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
-                time.sleep(0.05)
-
-        watcher = threading.Thread(target=sample)
-        watcher.start()
-        try:
-            with thread_limit(1):
-                atmle.select_working_model(columns, multiplier, response, 1, inner, workers=2)
-        finally:
-            done.set()
-            watcher.join()
-    # The sampled pool is the one that ran the work: still alive, and grown past its start.
-    assert sorted(peaks) == pool
-    assert all(_peak_of(pid) >= resting[pid] for pid in pool)
-    assert any(peaks[pid] > resting[pid] for pid in pool)
+        start, resting = _start_measurement(pool)
+        with thread_limit(1):
+            atmle.select_working_model(columns, multiplier, response, 1, inner, workers=2)
+        peaks = _worker_peaks(resting)
     measured = _peak_of("self") - start + sum(peaks.values())
     budget = SelectionBudget((np.arange(n),), (None,), ((q, q),), 0)
     predicted = atmle._route_peak(budget, ("fold paths", 2), np.zeros((1, 0)), 5)
@@ -367,34 +370,11 @@ def test_the_selection_term_covers_a_two_worker_fit(monkeypatch: pytest.MonkeyPa
     data = _draw(11, 3_000, p=6)
     with parallel_config(backend="loky"):
         pool = _pool_pids(2)
-        for pid in [*pool, "self"]:
-            with contextlib.suppress(OSError):
-                pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
-        resting = {pid: _peak_of(pid) for pid in pool}
-        start = _resident()
-        peaks: dict[int, int] = {}
-        done = threading.Event()
-
-        def sample() -> None:
-            while not done.is_set():
-                for pid in pool:
-                    with contextlib.suppress(OSError):
-                        peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
-                time.sleep(0.05)
-
+        start, resting = _start_measurement(pool)
         ends = _selection_end(monkeypatch, pool)
-        watcher = threading.Thread(target=sample)
-        watcher.start()
-        try:
-            fit, _ = _fit(data, 2)
-        finally:
-            done.set()
-            watcher.join()
+        fit, _ = _fit(data, 2)
+        peaks = _worker_peaks(resting)
     assert fit.parallel == ("selections", 2)
-    # The sampled pool is the one that ran the work: still alive, and grown past its start.
-    assert sorted(peaks) == pool
-    assert all(_peak_of(pid) >= resting[pid] for pid in pool)
-    assert any(peaks[pid] > resting[pid] for pid in pool)
     measured = _measured(ends, start, peaks)
     split = fit.folds
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
@@ -527,34 +507,11 @@ def test_the_selection_term_covers_a_two_worker_fit_on_many_rows(
     basis = WorkingBasis(interactions=False)
     with parallel_config(backend="loky"):
         pool = _pool_pids(2)
-        for pid in [*pool, "self"]:
-            with contextlib.suppress(OSError):
-                pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
-        resting = {pid: _peak_of(pid) for pid in pool}
-        start = _resident()
-        peaks: dict[int, int] = {}
-        done = threading.Event()
-
-        def sample() -> None:
-            while not done.is_set():
-                for pid in pool:
-                    with contextlib.suppress(OSError):
-                        peaks[pid] = max(peaks.get(pid, 0), _peak_of(pid))
-                time.sleep(0.05)
-
+        start, resting = _start_measurement(pool)
         ends = _selection_end(monkeypatch, pool)
-        watcher = threading.Thread(target=sample)
-        watcher.start()
-        try:
-            fit, _ = _fit(data, 2, basis=basis)
-        finally:
-            done.set()
-            watcher.join()
+        fit, _ = _fit(data, 2, basis=basis)
+        peaks = _worker_peaks(resting)
     assert fit.parallel == ("selections", 2)
-    # The sampled pool is the one that ran the work: still alive, and grown past its start.
-    assert sorted(peaks) == pool
-    assert all(_peak_of(pid) >= resting[pid] for pid in pool)
-    assert any(peaks[pid] > resting[pid] for pid in pool)
     measured = _measured(ends, start, peaks)
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(
