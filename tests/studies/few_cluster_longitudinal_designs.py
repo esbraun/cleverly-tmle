@@ -813,6 +813,7 @@ def key_rows(
     requested: int | None = None,
     checkpoint: Any = None,
     spec: Spec | None = None,
+    latent: str = "scaled",
 ) -> Any:
     """Every arm row of draws ``first`` to ``replicates - 1`` of one key, each draw fitted by
     every configuration in ``fits`` (default: every configuration that fits the key), with each
@@ -874,9 +875,8 @@ def key_rows(
     for replicate in range(start, replicates):
         if replicate > start and (replicate - first) % ROW_CHUNK == 0:
             flush(replicate - ROW_CHUNK)
-        frame = law.draw(
-            design, clusters, sizes, draw_seed(name, sizes, clusters, replicate, stream, spec.seed)
-        )
+        seed = draw_seed(name, sizes, clusters, replicate, stream, spec.seed)
+        frame = law.draw(design, clusters, sizes, seed, latent=latent)
         follow += [
             {"replicate": replicate, "regimen": regimen, "follow_share": value}
             for regimen, value in draw_follow(design, frame).items()
@@ -1045,6 +1045,7 @@ def run_shard(
     scratch: Any,
     costs: dict[tuple[str, str, int], float] | None = None,
     spec: Spec | None = None,
+    latent: str = "scaled",
 ) -> list[str]:
     """Fit and summarize every key of one shard at a fixed ``replicates`` (the pilot, plan 5.0;
     the property run reads the looks of 5.8).
@@ -1090,6 +1091,7 @@ def run_shard(
                 replicates=replicates,
                 checkpoint=scratch_root / f"{label}.chunks",
                 spec=spec,
+                latent=latent,
             )
             lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
             extra = {"follow": rows.attrs["follow"], "cpu": rows.attrs["cpu"]}
@@ -1306,9 +1308,16 @@ def main() -> None:
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, default=None)
+    parser.add_argument(
+        "--latent",
+        default="scaled",
+        choices=sorted(law.LATENT_LOWER),
+        help="the clause-1 step pilot passes 'step' (plan 5.0, 5.2), on its own --stream",
+    )
     args = parser.parse_args()
     scratch = args.scratch or args.output.parent / f"{args.output.name}-scratch"
     labels = run_shard(
+        latent=args.latent,
         stream=args.stream,
         replicates=args.replicates,
         shard=args.shard,

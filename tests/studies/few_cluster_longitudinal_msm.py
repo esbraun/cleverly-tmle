@@ -343,6 +343,7 @@ def main() -> None:
     parser.add_argument("--shards", type=int, default=1)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, default=None)
+    parser.add_argument("--latent", default="scaled", choices=sorted(law.LATENT_LOWER))
     args = parser.parse_args()
     scratch = args.scratch or args.output.parent / f"{args.output.name}-scratch"
     labels = designs.run_shard(
@@ -353,6 +354,7 @@ def main() -> None:
         output=args.output,
         scratch=scratch,
         spec=S_L3,
+        latent=args.latent,
     )
     print(f"shard {args.shard} of {args.shards}: {len(labels)} keys done")
 
