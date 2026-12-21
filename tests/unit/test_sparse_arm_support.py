@@ -61,15 +61,18 @@ F18_REPORTED = {
 
 def test_each_gated_cell_registers_at_its_predictive_size() -> None:
     # Step 7's sizing (X151-F5 0.2.12 review 1, M-3): every gated reading of a cell passes with
-    # predictive probability at least 0.95 at its R. A cell whose R waits on the pilots keeps a
-    # placeholder, and the run guard refuses a registered run until none does.
+    # predictive probability at least 0.95 at its R, or registers at N_max with every plug-in at
+    # least 0.90 (B-1). A cell whose R waits on the pilots keeps a placeholder, and the run guard
+    # refuses a registered run until none does.
     for cell in sas.CELLS:
         if not cell.gated or cell.name in sas.PILOT_PENDING:
             continue
         assert sas.sized_R(cell) == cell.R, cell.name
         for c, e in sas.CALIBRATION + sas.COVERAGE:
             if c == cell.name:
-                assert sas.reading_pass(c, e, cell.R) >= sas.SIZING_TARGET, (c, e)
+                assert sas.reading_plugin(c, e, cell.R) >= sas.B1_PASS, (c, e)
+                if cell.n_max > cell.R:
+                    assert sas.reading_pass(c, e, cell.R) >= sas.SIZING_TARGET, (c, e)
     assert sas.BY_NAME["iid_equal100"].R >= 2 * 4000  # rule 3' reads it at twice R
 
 

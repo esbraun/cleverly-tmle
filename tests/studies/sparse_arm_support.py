@@ -283,6 +283,8 @@ NULL_BAND: Final[tuple[float, float]] = (0.95, 1.10)
 #: reading's predictive pass at the registered ``R`` is at least :data:`SIZING_TARGET`, ``R`` a
 #: multiple of :data:`R_STEP` and at most the cell's :meth:`Cell.n_max`.
 SIZING_TARGET: Final[float] = 0.95
+#: B-1 (X151-F5 plan 6.2): each gated reading's plug-in pass at its registered ``R``.
+B1_PASS: Final[float] = 0.90
 #: X151-F5 plan 6.2's ``N_max``: 6,000 draws on the n = 8,000 scale cells, 12,000 elsewhere.
 N_MAX: Final[int] = 12_000
 N_MAX_SCALE: Final[int] = 6_000
@@ -1566,16 +1568,33 @@ def reading_pass(cell: str, est: str, R: int) -> float:
     return p
 
 
+def reading_plugin(cell: str, est: str, R: int) -> float:
+    """B-1's plug-in at ``R`` (X151-F5 plan 6.2): the forecast reading's points taken as the truth,
+    ``P(CP99 lower >= bar | coverage) * Phi((r - bar) / (sb sqrt(n / N)) - z_.995)``."""
+    d = forecast_reading(cell, est)
+    N = max(round(R * float(d["share"])), 1)
+    p = float(stats.binom.sf(xstar(N) - 1, N, d["x"] / d["nsup"]))
+    if (cell, est) in CALIBRATION:
+        sf = d["sb"] * math.sqrt(d["nsup"] / N)
+        p *= float(stats.norm.cdf((d["r"] - RATIO_BAR) / sf - Z_CONF))
+    return p
+
+
 def sized_R(cell: Cell) -> int | None:
-    """Step 7's ``R`` for a gated cell: the smallest multiple of :data:`R_STEP`, at least the
-    cell's base ``R`` (``declared``) and at most :attr:`Cell.n_max`, at which every gated reading
-    of the cell passes with predictive probability :data:`SIZING_TARGET`; ``None`` if none does.
+    """Step 7's ``R`` for a gated cell (X151-F5 0.2.12 ``diagnosis-5c.md`` section 6, plan 6.2):
+    the smallest multiple of :data:`R_STEP`, at least the cell's base ``R`` (:data:`DECLARED_R`)
+    and at most :attr:`Cell.n_max`, at which every gated reading of the cell passes with
+    predictive probability :data:`SIZING_TARGET`; failing that, :attr:`Cell.n_max` if every
+    reading's plug-in there is at least :data:`B1_PASS` (B-1); else ``None``, a confirmed
+    departure (card O-4 reports ``scale_rigidQ``; any other returns to review).
     """
     readings = [(c, e) for c, e in CALIBRATION + COVERAGE if c == cell.name]
     base = DECLARED_R[cell.name]
     for R in range(base, cell.n_max + 1, R_STEP):
         if all(reading_pass(c, e, R) >= SIZING_TARGET for c, e in readings):
             return R
+    if all(reading_plugin(c, e, cell.n_max) >= B1_PASS for c, e in readings):
+        return cell.n_max
     return None
 
 
