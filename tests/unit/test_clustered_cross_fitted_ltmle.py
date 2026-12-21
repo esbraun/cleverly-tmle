@@ -41,7 +41,6 @@ from cleverly._inference_status import (
     STATUS_RECORDS,
     UNMEASURED_ESTIMAND_STATUS,
 )
-from cleverly._support import Support
 from cleverly.datasets import make_longitudinal_competing
 from cleverly.exceptions import DataError
 from cleverly.inference import cluster as cluster_module
@@ -803,7 +802,7 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
         result, seen = self.bootstrapped()
         summary = result.summary()
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
-        assert "bootstrap_experimental" in summary.note_codes
+        assert "bootstrap_experimental" in summary.note_codes, "missing bootstrap_experimental"
         for estimate in result.estimates.values():
             assert estimate.bootstrap.support.label == "experimental"
             assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(estimate.to_dict())
@@ -817,9 +816,14 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Mutation: every bootstrap summary reads as supported, so the marker disappears."""
-        supported = Support(label="supported", reason="", evidence=(), row=None, limits=())
-        monkeypatch.setattr(results_module, "support_for", lambda *args, **kwargs: supported)
-        with pytest.raises(AssertionError):
+        finalize = results_module._finalize_bootstrap
+
+        def always_supported(*args: Any, **kwargs: Any) -> influence_module.BootstrapSummary:
+            summary = finalize(*args, **kwargs)
+            return replace(summary, support=replace(summary.support, label="supported"))
+
+        monkeypatch.setattr(results_module, "_finalize_bootstrap", always_supported)
+        with pytest.raises(AssertionError, match="missing bootstrap_experimental"):
             self.test_the_percentile_interval_is_experimental()
 
 
