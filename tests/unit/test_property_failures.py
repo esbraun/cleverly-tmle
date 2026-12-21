@@ -6,6 +6,9 @@ import dataclasses
 import functools
 import itertools
 import math
+import multiprocessing
+import os
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
@@ -3337,12 +3340,13 @@ class TestUpperAtOrAboveJudge:
             assert judged.passed is (not below(None, None, interval).passed)  # type: ignore[arg-type]
 
 
-def _row_or_die(ctx: Any, item: Any, bound: float) -> list[dict[str, Any]]:
+def _row_or_die(parent_pid: int, ctx: Any, item: Any, bound: float) -> list[dict[str, Any]]:
     """An accounting row, except that item ``1`` kills its worker as the OOM killer would."""
-    import os
     import signal
 
     if item == 1:
+        if os.getpid() == parent_pid:
+            raise AssertionError("the crash witness must run in a forked worker")
         os.kill(os.getpid(), signal.SIGKILL)
     return [{"item": item, "bound": bound}]
 
@@ -3356,13 +3360,32 @@ def test_the_forked_accounting_keeps_the_item_order(monkeypatch: pytest.MonkeyPa
     assert rows == [[{"item": 3}], [{"item": 0}], [{"item": 2}]]
 
 
+def test_accounting_without_fork_runs_in_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    caller = os.getpid(), threading.get_ident()
+
+    def row(ctx: Any, item: Any, bound: float) -> list[dict[str, Any]]:
+        assert (os.getpid(), threading.get_ident()) == caller
+        return [{"item": item}]
+
+    monkeypatch.setattr(multiprocessing, "get_all_start_methods", lambda: ["spawn"])
+    monkeypatch.setattr(property_failures, "_account_row", row)
+    items: Any = [3, 0, 2]
+    rows = property_failures._account_in_forks(None, items, 0.1, n_jobs=2)  # type: ignore[arg-type]
+    assert rows == [[{"item": item}] for item in items]
+
+
+@pytest.mark.skipif(
+    "fork" not in multiprocessing.get_all_start_methods(), reason="requires a forked worker"
+)
 def test_a_killed_accounting_worker_fails_the_call_rather_than_hang(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The nonzero witness of the executor: a ``multiprocessing.Pool`` waits forever here."""
     from concurrent.futures.process import BrokenProcessPool
 
-    monkeypatch.setattr(property_failures, "_account_row", _row_or_die)
+    monkeypatch.setattr(
+        property_failures, "_account_row", functools.partial(_row_or_die, os.getpid())
+    )
     with pytest.raises(BrokenProcessPool):
         items: Any = [0, 1, 2]
         property_failures._account_in_forks(None, items, 0.1, n_jobs=2)  # type: ignore[arg-type]

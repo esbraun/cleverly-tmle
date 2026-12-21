@@ -303,7 +303,9 @@ def conditional_risk(
         out = _after(tail * _before(survival) * dlam_cause) / survival
     shape = out.shape
     index = np.nonzero(np.broadcast_to(deep, shape[:-1]))
-    weighted = np.broadcast_to(tail, shape)[index] * np.broadcast_to(dlam_cause, shape)[index]
+    # Integer indexing gives a writable copy, so the product can overwrite the gathered tail.
+    weighted = np.broadcast_to(tail, shape)[index]
+    np.multiply(weighted, np.broadcast_to(dlam_cause, shape)[index], out=weighted)
     full = np.broadcast_to(jumps, (jumps.shape[0], *shape))
     ratio = tail_ratio(weighted, full, index)
     # H(u_k) = G(u_{k+1}), and nothing follows the last time.

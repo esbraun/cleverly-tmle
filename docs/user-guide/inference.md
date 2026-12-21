@@ -23,6 +23,32 @@ each interval. Use it when you read several rows together, for example to pick t
 ([bands](#bands-that-cover-several-estimates-at-once)). A bootstrap adds a second interval, from
 refits on resampled data, beside the usual one.
 
+## When rare outcomes are missing
+
+For a treatment given once with two choices, ordinary TMLE compares the average outcomes
+under each choice. Before using the interval for either mean or their difference, check what
+values the outcome can take in the population. The same check applies to ratios and effects
+among the treated or untreated.
+
+- For a continuous outcome without declared bounds, `OutcomeTailWarning` explains why the
+  interval reads `experimental`. A small observed skew (little measured asymmetry) cannot
+  rule out a rare cost. A bootstrap draws from the same rows and cannot recover a cost
+  absent from all of them.
+- For a yes/no outcome, the warning asks you to verify that 0 and 1 are the only possible
+  values, even if you set the family yourself. A sample of costs containing just zeros and
+  ones could also come from a population with occasional large bills.
+- For a continuous outcome, first check how the fit will read it. If the sample contains
+  only zeros and ones, set `outcome_family="gaussian"` on
+  [`PointTreatment`](data-design.md#point-treatment) and choose a regression model for the
+  outcome. Otherwise the fit treats the outcome as binary and rejects `q_bounds`.
+  If the measurement fixes the range independently of the sample, pass those limits as
+  `q_bounds` to `estimate()`. The summary then notes that even true limits can leave rare
+  values unseen. Never use the sample minimum and maximum to justify the range.
+
+Check independent records for extreme values and how often they occur. The warning leaves
+the estimate and interval unchanged. [Rare outcomes in point TMLE](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
+shows how the same sample can hide effects of opposite sign.
+
 ## Change the level or add a bootstrap
 
 Pass `alpha` to change the level: `alpha=0.1` gives 90% intervals. The support label does not change
@@ -41,16 +67,17 @@ print(bootstrapped.summary())
 you name. On the quickstart fit the summary then adds:
 
 ```text
-      estimate   std. error           90% CI    p-value
+      estimate   std. error           90% CI    p-value   support
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.437, 1.589]    <0.0001
+ate      1.513        0.046   [1.437, 1.589]    <0.0001   experimental
 ==============================================================================
 Bootstrap (iid resampling, 20 usable replicates)
       bootstrap SE   percentile 90% CI
 ------------------------------------------------------------------------------
 ate          0.036      [1.472, 1.583]
+==============================================================================
 ...
-[2] No validation study covers the bootstrap interval of ate for this kind of
+[3] No validation study covers the bootstrap interval of ate for this kind of
     fit, so cleverly marks it experimental.
 ```
 
@@ -60,13 +87,17 @@ replicates keep the example fast; use a few hundred in an analysis, and [count t
 fits](run-time-and-memory.md#count-the-model-fits-before-a-long-run) first, since each replicate refits
 every model.
 
-The bootstrap interval carries its own label, in `bootstrapped["ate"].bootstrap.support`. A
-simulation study covers it for a few fits. It reads `supported` on a yes/no outcome fitted on every
-row (`cross_fit=False`), the setup the [full-refit bootstrap
-study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
-checked, and `experimental` on a continuous outcome such as the quickstart's, as note 2 says. For a
-treatment decided once (not at several times) with cross-fitting, the default, it reads
-`experimental`, and the label's reason says why. [Bootstrap options](#bootstrap-options) covers
+The bootstrap interval has its own label in `bootstrapped["ate"].bootstrap.support`.
+The [full-refit bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
+checked the average treatment effect (ATE) for a yes/no treatment and a yes/no outcome.
+For example, an unweighted ordinary TMLE fit requesting just the ATE on all rows
+(`cross_fit=False`) reads `supported` when it matches `T01.binary` and meets the other
+[conditions for support](reading-output.md#read-the-support-label). Asking for a risk ratio
+in the same fit makes even the ATE bootstrap interval `experimental`.
+
+The quickstart's continuous outcome also gives an `experimental` bootstrap interval, as note 3
+says. For these treatment comparisons, cross-fitting gives an experimental bootstrap interval
+too. Read `bootstrapped["ate"].bootstrap.support.reason` for the reason. [Bootstrap options](#bootstrap-options) covers
 clustered resampling and the fits that refuse a bootstrap.
 
 ## Go deeper
@@ -121,7 +152,9 @@ print(coverage.summary())
 count and a seed, and returns a data frame and the true value of each quantity you estimate.
 `CoverageStudy` takes a function that builds a fresh estimator from `cleverly.estimators`, not a
 `CausalStudy`, and passes the column names through `fit_kwargs`. Give it the learners and the
-`cross_fit` setting of your own fit.
+`cross_fit` setting of your own fit. Here the outcome has normal errors and no declared
+bounds, so each interval carries the experimental label. If a rare bill could change the
+average, include that possibility in your simulation even if your sample contains none.
 
 The summary has three numbers to read. `coverage` is the share of intervals that held the truth,
 which should be near 95%. `bias` is the mean error of the estimates, and `summary(detail="full")`

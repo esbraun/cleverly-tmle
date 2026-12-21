@@ -163,15 +163,16 @@ def check(namespace: dict[str, Any]) -> None:
     assert namespace["study"].design.weights == "sampling_weight"
     assert "sampling_prob" not in namespace["study"].design.adjustment
 
-    # The weighted fit covers the population effect and reads supported; the unweighted fit,
+    # The weighted fit covers the population effect; the unweighted fit,
     # with the default correction step, covers the interviewed-population effect only.
     weighted = namespace["weighted"]["ate"]
     unweighted = namespace["unweighted"]["ate"]
     assert namespace["plain_method"].targeting == Targeting()
     assert covers(weighted, 1.0) and not covers(weighted, true_effect(interviewed))
     assert covers(unweighted, true_effect(interviewed)) and not covers(unweighted, 1.0)
-    assert weighted.support.label == "supported"
-    assert unweighted.support.label == "supported"
+    for estimate, row in ((weighted, "T07"), (unweighted, "T01.continuous")):
+        assert (estimate.support.label, estimate.support.row) == ("experimental", row)
+        assert "No outcome bounds were declared." in estimate.support.reason
     # The nonzero witness that the weights enter: the two estimates differ by many combined
     # standard errors, which they would not if the weights were dropped.
     joint = np.hypot(weighted.std_error, unweighted.std_error)

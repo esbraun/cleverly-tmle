@@ -68,7 +68,13 @@ import numpy as np
 from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._inference_status import status_record
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
-from .._support import UNCLASSIFIED, Support, combine_support, record_refusal_site
+from .._support import (
+    UNCLASSIFIED,
+    Support,
+    combine_support,
+    outcome_conditions,
+    record_refusal_site,
+)
 from .._trial_family import refuse_augmented_trial
 from ..assessment import AssessmentStatus
 from ..data.known_mechanism import divides_by_declaration
@@ -365,6 +371,11 @@ class EValue:
             "source_estimand": self.source_estimand,
             "truncated_bound": self.truncated_bound,
             "support": self.support.label,
+            **(
+                {"support_reason": self.support.reason}
+                if outcome_conditions(self.support.reason)
+                else {}
+            ),
             "bias_factor": self.bias_factor,
             "limit_rung": None if self.limit_reading is None else self.limit_reading.rung,
             "limit_licensed": None if self.limit_reading is None else self.limit_reading.licensed,

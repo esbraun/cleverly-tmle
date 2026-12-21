@@ -970,7 +970,7 @@ def _call_sites() -> set[tuple[str, str]]:
     sites = set()
     for path in sorted((ROOT / "src" / "cleverly").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        relative = str(path.relative_to(ROOT))
+        relative = path.relative_to(ROOT).as_posix()
         for function in ast.walk(tree):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue

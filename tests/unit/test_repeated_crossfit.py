@@ -20,6 +20,7 @@ instead keep the exact structural guarantees close to the implementation.
 from __future__ import annotations
 
 import pickle
+import re
 import warnings
 from dataclasses import replace
 from importlib import import_module
@@ -916,7 +917,10 @@ class TestTheSpreadAcrossDraws:
         detail = mutated.diagnostics.run_all()["nuisance_models"].detail
         assert "largest sd/se" in detail
         assert "for ate" not in detail
-        assert "nan" not in detail and "inf" not in detail
+        from tests.unit.test_outcome_tail import BINARY
+
+        assert BINARY in detail
+        assert not re.search(r"\b(?:nan|inf(?:inity)?)\b", detail, re.IGNORECASE)
 
     def test_a_cell_with_no_finite_value_prints_a_dash(self) -> None:
         """The table renders the ``nan`` states above the way every other table does."""

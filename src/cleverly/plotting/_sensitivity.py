@@ -268,6 +268,11 @@ def truncation(
         from .._summary._estimates import plain_support_reason
 
         found.append(f"{chosen}: experimental. {plain_support_reason(experimental[0])}")
+    else:
+        from .._support import outcome_conditions
+
+        for text in outcome_conditions(str(reasons[0])):
+            found.append(f"{chosen}: {text}")
     if not has_ci:
         found.append(
             "No interval is drawn: the fit's inference status supplies none, so the curve "

@@ -74,7 +74,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, support_for
+from .._support import UNCLASSIFIED, Classification, Support, outcome_conditions, support_for
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
@@ -2672,7 +2672,8 @@ class ParameterEstimate:
 
         ``support`` is always present, and is ``"supported"`` or ``"experimental"``. An
         experimental estimate adds ``support_reason`` and ``support_evidence``, the evidence
-        joined by ``;``, and an estimate whose support states limits adds ``support_limits``.
+        joined by ``;``. A supported estimate conditional on the population outcome also
+        includes ``support_reason``. An estimate with stated limits adds ``support_limits``.
         ``inference`` is present for every status except ``"influence_curve"``, and names it.
         An estimate the package supplies inference for, either at ``"influence_curve"`` or at a
         status that shows its interval, emits ``std_err``, ``ci_lower``, ``ci_upper`` and
@@ -2717,8 +2718,9 @@ class ParameterEstimate:
         """
         row: dict[str, Any] = {"estimand": self.name, "psi": self.psi}
         row["support"] = self.support.label
-        if self.support.label == "experimental":
+        if self.support.label == "experimental" or outcome_conditions(self.support.reason):
             row["support_reason"] = self.support.reason
+        if self.support.label == "experimental":
             row["support_evidence"] = ";".join(self.support.evidence)
         if self.support.limits:
             row["support_limits"] = ";".join(self.support.limits)

@@ -47,8 +47,10 @@ import numpy as np
 from .._continuous_survival_family import is_continuous_survival, refuse_continuous_survival
 from .._refusal import Refusal, RefusalReason
 from .._summary import Detail, Summary, check_detail
+from .._support import outcome_conditions
 from .._trial_family import refuse_augmented_trial
 from .._typing import BoolArray, FloatArray
+from .._warnings import suppressed
 from ..data.known_mechanism import divides_by_declaration, moved_known_values_refusal
 from ..data.validate import MISSING_OUTCOME_DECLARATION
 from ..data.weighting import (
@@ -63,7 +65,7 @@ from ..estimators._nuisance import KnownPropensity
 from ..estimators.composite import composite_state
 from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
-from ..exceptions import CapabilityError, DataError
+from ..exceptions import CapabilityError, DataError, OutcomeTailWarning
 from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
@@ -1548,6 +1550,8 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
     return None
 
 
+# The parent fit already warned. Retargeting each draw or grid point is internal.
+@suppressed(OutcomeTailWarning)
 def truncation_curve(
     result: TMLEResult,
     bounds: Any = None,
@@ -1834,8 +1838,14 @@ def truncation_curve(
                     # The retarget classified the swept fit again, so an experimental
                     # configuration keeps its label and the sentence that names the condition.
                     **(
-                        {"support": "experimental", "support_reason": estimate.support.reason}
+                        {"support": "experimental"}
                         if estimate.support.label == "experimental"
+                        else {}
+                    ),
+                    **(
+                        {"support_reason": estimate.support.reason}
+                        if estimate.support.label == "experimental"
+                        or outcome_conditions(estimate.support.reason)
                         else {}
                     ),
                 }

@@ -268,7 +268,10 @@ def test_constant_binary_outcome_natural_course_reports_the_constant(cross_fit: 
     # No fluctuation ran, so no score condition can make the label experimental.
     frame = result.to_frame()
     assert frame["support"].iloc[0] == "supported"
-    assert "support_reason" not in frame or not frame["support_reason"].iloc[0]
+    from tests.unit.test_outcome_tail import BINARY
+
+    row = "T02.binary" if cross_fit else "T01.binary"
+    assert frame["support_reason"].iloc[0] == f"Row {row} covers this configuration. {BINARY}"
 
 
 def test_attributable_fraction_refuses_zero_observed_risk_with_a_data_error() -> None:

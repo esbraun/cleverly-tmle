@@ -47,7 +47,7 @@ from .._summary import (
     share_text,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, plain_support_reason, without_roadmap
+from .._summary._estimates import additional_support_reason, estimates_table, without_roadmap
 from .._summary._learners import is_parametric, learner_name
 from ..data.treatment_covariates import treatment_mechanism_restriction
 from ..inference.cluster import (
@@ -834,7 +834,14 @@ def _fit_notes(
     # The positivity warning counts at the mean bounds, so only a note that prints that
     # pair states it.
     mean_pair = any("mean" in groups for _, _, groups in clipping.pairs)
-    kept = list(result.fit_warnings)
+    # The estimates table already quotes the outcome qualification, even on a
+    # supported fit. Keep a captured warning only if the report no longer states it.
+    kept = [
+        warning
+        for warning in result.fit_warnings
+        if warning.category != "OutcomeTailWarning"
+        or not any(warning.message in e.support.reason for e in result.estimates.values())
+    ]
     for index, item in enumerate(notes):
         phrases = [
             phrase.format(**context)
@@ -1116,8 +1123,10 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
             )
     reasons: dict[str, list[str]] = {}
     for name, estimate in estimates.items():
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            reasons.setdefault(plain_support_reason(estimate.support.reason), []).append(name)
+        if estimate.support.label == vocabulary.EXPERIMENTAL and (
+            reason := additional_support_reason(estimate.support.reason)
+        ):
+            reasons.setdefault(reason, []).append(name)
     for reason, names in reasons.items():
         lines.append(
             f"Why {', '.join(names)} {'is' if len(names) == 1 else 'are'} experimental: {reason}"

@@ -6,6 +6,9 @@ witness resolves the outcome regression. The study draws 2,000 observations from
 population. The weighted fit targets a uniform population and learns both nuisance regressions
 from each sample.
 
+This evidence about the weighted target leaves the interval on `T07`
+experimental. The continuous outcome has no [declared bounds](../inference.md#rare-outcomes-in-point-tmle).
+
 The selected density of `W1` is `(1 + 0.75 * W1) / 2` on `[-1, 1]`. `W2` is uniform on the
 same interval. The fixed weight `1 / (1 + 0.75 * W1)` recovers the uniform target law.
 Treatment is randomized with probability 0.5. The continuous outcome has unit-variance Gaussian
