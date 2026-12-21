@@ -613,12 +613,12 @@ class TestTheSupport:
     @pytest.fixture(scope="class")
     def rows(self) -> dict[str, object]:
         from cleverly._support import DEFAULT_BAND_OPTION, SupportRow, classify_key
-        from cleverly.datasets import make_linear_ate
+        from cleverly.datasets import make_binary_outcome
         from cleverly.estimators import TMLE
         from tests.conftest import linear_in_sample
         from tests.unit.test_support_key import key_of
 
-        frame = make_linear_ate(n=200, seed=3)[0]
+        frame = make_binary_outcome(n=200, seed=3)[0]
         key, learners = key_of(TMLE(**linear_in_sample()), frame)
         kinds = frozenset({"point", "wald", "band"})
 
@@ -641,11 +641,43 @@ class TestTheSupport:
     @staticmethod
     def _band(classification: object, **settings: object) -> object:
         from cleverly._support import Support, band_support
+        from tests.unit.test_outcome_tail import BINARY
 
         supported = Support(
-            "supported", "Row RB covers this configuration.", ("study-b",), row="RB"
+            "supported", f"Row RB covers this configuration. {BINARY}", ("study-b",), row="RB"
         )
         return band_support(classification, "influence_curve", [supported], **settings)  # type: ignore[arg-type]
+
+    def test_listing_both_bands_cannot_clear_an_undeclared_outcome_range(self) -> None:
+        from cleverly._support import (
+            DEFAULT_BAND_OPTION,
+            SupportRow,
+            band_support,
+            classify_key,
+            support_for,
+        )
+        from cleverly.datasets import make_linear_ate
+        from cleverly.estimators import TMLE
+        from tests.conftest import linear_in_sample
+        from tests.unit.test_outcome_tail import UNBOUNDED
+        from tests.unit.test_support_key import key_of
+
+        frame = make_linear_ate(n=200, seed=3)[0]
+        key, learners = key_of(TMLE(**linear_in_sample()), frame)
+        row = SupportRow(
+            "RB",
+            key,
+            frozenset({"point", "wald", "band"}),
+            ("study-b",),
+            band_options=(DEFAULT_BAND_OPTION, T_OPTION),
+        )
+        classification = classify_key(key, learners, rows=[row])
+        parent = support_for(classification, "influence_curve")
+        assert parent.row == "RB" and parent.label == "experimental"
+        for options in row.band_options:
+            band = band_support(classification, "influence_curve", [parent], options=options)
+            assert band.label == "experimental"
+            assert band.reason.count(UNBOUNDED) == 1
 
     def test_a_t_band_on_a_row_that_does_not_list_it_is_experimental(self, rows: dict) -> None:
         band = self._band(rows["default only"], options=T_OPTION)
