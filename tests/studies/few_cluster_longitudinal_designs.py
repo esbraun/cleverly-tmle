@@ -17,10 +17,13 @@ folds), the study quasibinomial GLM for every node regression with
 
 from __future__ import annotations
 
+import re
+import warnings
 from typing import Any, Final
 
 import numpy as np
 
+from cleverly.exceptions import LongitudinalError
 from cleverly.interventions import Stochastic
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, DynamicRegimen
@@ -97,3 +100,36 @@ def subject(design: law.PanelDesign, clusters: int, family: str, mechanism: str)
         tol=1e-10,
         random_state=RANDOM_STATE,
     )
+
+
+_UNFOLLOWED = re.compile(r"no unit followed regimen '([^']+)'")
+
+
+def fit_draw(
+    design: law.PanelDesign, frame: Any, clusters: int, family: str, mechanism: str
+) -> tuple[Any, tuple[str, ...]]:
+    """One draw's fit, and the regimens it had to drop.
+
+    ``LTMLE`` refuses the whole fit when one regimen has no follower in a fold or at a node
+    ("no unit followed regimen ..."). Each regimen's estimate does not depend on the other
+    regimens of the fit (checked exactly by the design test), so the draw is refitted without
+    the named regimen, whose cells record a lost draw, and the other regimens keep theirs.
+    ``never`` is the reference: if it is the one refused, the refusal propagates.
+    """
+    nodes = law.columns(design)
+    outcome = nodes.pop("outcome")
+    estimator = subject(design, clusters, family, mechanism)
+    dropped: list[str] = []
+    while True:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                return estimator.fit(frame, outcome=outcome, id=law.ID, **nodes), tuple(dropped)
+        except LongitudinalError as error:
+            match = _UNFOLLOWED.search(str(error))
+            if match is None or match.group(1) in ("never", *dropped):
+                raise
+            dropped.append(match.group(1))
+            estimator.regimens = {
+                name: plan for name, plan in estimator.regimens.items() if name not in dropped
+            }
