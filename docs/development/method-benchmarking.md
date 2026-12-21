@@ -679,10 +679,14 @@ A registered study keeps its result until there is a reason to rerun it. There a
 | invalidated | strong reason to believe a passing verdict is false for the code that ships now: a defect in what the study measured that its verdict could depend on (a truth wrong beyond its Monte Carlo error, a wrong comparator, a seed collision, a cell that measured the wrong thing, a variance or influence-curve error on the gated path); a change whose effect on the gated statistic at the study's n is comparable to the verdict's margin, argued from theory; or a probe that projects a failed verdict |
 
 That a change *can* move a study's numbers is not a reason. None of these reruns a study on its
-own: seeding or solver order, a refactor, float drift from a library version, a new warning or
-status column, an interval shape that is asymptotically equivalent to the one measured (range-logit,
-MOVER or skew-t in place of Wald) on a verdict that passed with margin, a truth recomputed within its
-Monte Carlo error, a performance change, or any change to a `reporting` study that licenses no label.
+own:
+
+- seeding or solver order, a refactor, or float drift from a library version;
+- a new warning or status column, or a performance change;
+- an interval shape asymptotically equivalent to the one measured, such as range-logit, MOVER or
+  skew-t in place of Wald, on a verdict that passed with margin;
+- a truth recomputed within its Monte Carlo error;
+- any change to a `reporting` study that licenses no label.
 
 When the library now refuses a fit or withholds an interval that a study measured, the claim
 follows the code: the support rows drop what the library no longer ships. The study does not rerun
