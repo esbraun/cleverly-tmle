@@ -195,14 +195,12 @@ RANK_FLOOR = 1e-6
 #: The name of the reference-level mean in a result.
 REFERENCE_NAME = "ey_reference"
 
-#: The least information, in rows' worth, that every identifying cell contrast of a discrete
-#: node must carry, below which the fit refuses before any learner
-#: (:func:`_refuse_weak_cells`).  A cell's information on the contrast of level ``l`` against
-#: the reference is ``1 / (phi_c kron e_l)' J^{-1} (phi_c kron e_l)``, with ``J`` the
-#: g-estimation Jacobian of a propensity saturated in the cells.  For a lopsided cell of a
-#: binary node it is about the cell's minority count, and for a balanced one about half of it.
-#: It is a constant and not a keyword: a floor a fit could lower would let the fit buy its
-#: interval.
+#: Minimum full-sample information for each discrete cell contrast before any learner fits
+#: (:func:`_refuse_weak_cells`). For contrast vector ``v``, the proxy is ``1 / (v' J^+ v)``,
+#: where ``J^+`` is the pseudoinverse of the information matrix built from effective counts
+#: (:func:`_cell_measure`). With unequal weights this matrix can differ from the fitted score
+#: Jacobian. For a separate binary contrast in each group, the proxy reduces to
+#: ``n1 * n0 / (n1 + n0)`` for that group's effective counts at the two levels.
 CELL_INFORMATION_FLOOR = 5
 
 #: Whether a fit enforces :data:`CELL_INFORMATION_FLOOR`.  A private hook for the study that
