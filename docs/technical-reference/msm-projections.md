@@ -386,7 +386,7 @@ expanded-design fit, and the curve against a complex-step Gateaux derivative of 
 design under the identity and logit links. The
 [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md) and the
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md) measure the
-stratum coefficients against exact laws. **Rerun pending** for the recorded results.
+stratum coefficients against exact laws.
 
 The package cannot inspect a callable, so it reads the declarations of the design and of the
 projection weight. These places check both declarations.
@@ -536,7 +536,7 @@ guidance rather than an optional extra.
 | --- | --- |
 | [the `msm` row](evidence.md#the-table) | the Gateaux comparison, the nonzero remainder, the saturated reduction, the link-specific submodel tests, and the continuous-dose density-ratio scores |
 | [working model over regimen and horizon cells](evidence.md#longitudinal-estimands-outside-the-target-registry) | the non-saturated, nonuniform projection law, the exact pooled-design and loss-weight checks, and the rank-refusal tests |
-| [point-treatment repeated-sampling study](method-evidence/point-treatment-msm-projection.md) | truth, R `tmle3` agreement, coefficient efficiency, robustness, targeting, and a load-bearing projection-measure control. **Rerun pending** for the recorded results. |
+| [point-treatment repeated-sampling study](method-evidence/point-treatment-msm-projection.md) | truth, R `tmle3` agreement, coefficient efficiency, robustness, targeting, and a load-bearing projection-measure control |
 | [ordinary longitudinal repeated-sampling study](method-evidence/ordinary-longitudinal-msm-projection.md) | projected joint R `ltmle` curves, longitudinal robustness, coefficient efficiency, targeting, and the projection-measure control |
 | [cross-fitted longitudinal repeated-sampling study](method-evidence/cross-fitted-longitudinal-msm-projection.md) | projected joint cross-fitted R `lmtp` curves, the same families at five folds, logit-link calibration, a fully grown tree pair, and a simultaneous band |
 | [hazard working-model study](method-evidence/hazard-msm.md) | the hazard fit's coefficients on one cause and two competing causes: exact truths and efficiency bounds, calibration, a simultaneous band, robustness to a wrong hazard learner, targeting necessity, the root-n rate and power, and its agreement with the iterated-mean fit, reported with no verdict |

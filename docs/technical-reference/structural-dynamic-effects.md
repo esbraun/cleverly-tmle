@@ -345,7 +345,7 @@ family holds `end_of_study`, `blips` and, with a declared regimen, `regimens` an
 The rows `G42` name this engine. Each row covers one key that the
 [structural nested mean study](method-evidence/structural-nested-mean.md) fits. Every row is
 cross-fitted, with a Gaussian outcome and no declared bounds. Each row licenses the point estimate
-and the Wald interval. The study fits no simultaneous band, so a band reads `experimental`. **Rerun pending** for the recorded results.
+and the Wald interval. The study fits no simultaneous band, so a band reads `experimental`.
 
 | row | key |
 | --- | --- |
@@ -432,7 +432,7 @@ Under weak positivity a few rows carry large inverse weights and most of the cov
 table gives the rejection rate at the 5% level on the law `SP` of the
 [structural nested mean study](method-evidence/structural-nested-mean.md). The fits use
 five splits, and the model is correct. The `r01` regimen has the cumulative probability
-0.009 in the history `W = 1, L2 = 0`. **Rerun pending** for the recorded results.
+0.009 in the history `W = 1, L2 = 0`.
 
 | n | folds | draws | chi-squared reference | Hotelling reference | median `nu` | `LTMLE` coverage of `r01` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -623,7 +623,7 @@ shows that applying the transposition to the `cleverly` source reproduces the Ec
 The [structural nested mean study](method-evidence/structural-nested-mean.md) runs EconML on
 1,600 samples of each paired law. The 21 paired points agree to 2.4e-14. On law `k` the mean SE
 ratio of EconML over `cleverly` is 0.9747 and 1.0306 for the two contrasts, from the transposed
-blocks. **Rerun pending** for the recorded results.
+blocks.
 
 ## Validation
 
@@ -632,7 +632,7 @@ The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. T
 repeated-sampling evidence, the
 [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) gives it for two
 folds with 11 splits (no comparator for repeated splits: `DynamicDML` has no repeat option), and
-the tests below give the exact-law evidence. **Rerun pending** for the recorded results.
+the tests below give the exact-law evidence.
 
 | id | what it checks | test |
 | --- | --- | --- |
@@ -667,7 +667,7 @@ The truths come from an independent g-formula in `tests/discrete_law_structural.
 The [structural nested mean study](method-evidence/structural-nested-mean.md) is registered.
 All 61 primary tests, all 21 EconML truth tests, all 21 paired tests and all 237 gated property
 cells pass. The model check has size cells on `S2`, `H` and `SP` and power cells on `LU`. The
-`G42` support rows cover the keys that the study fits. **Rerun pending** for the recorded results.
+`G42` support rows cover the keys that the study fits.
 
 The structural nested mean study's law `N` fits its nuisances with a gradient booster. The booster stops early on a validation
 split. No general proof gives its rate. The claim that the rate suffices rests on a probe of this law.

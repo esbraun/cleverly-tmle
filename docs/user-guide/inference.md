@@ -375,7 +375,7 @@ interval under the experimental label, because no simulation study has checked a
 bootstrap's coverage ([clusters](../technical-reference/inference.md#clusters)).
 
 Three registered studies measured this feature at three to five decisions: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md), [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
-The label of a fit follows the support rows `G46`. A fit outside those rows prints `experimental`, and the label makes no coverage claim. **Rerun pending** for the recorded results.
+The label of a fit follows the support rows `G46`. A fit outside those rows prints `experimental`, and the label makes no coverage claim.
 
 Use the refit bootstrap for `LTMLE` or `SDR` when few units follow a regimen, or when the
 influence curve has heavy tails. The Wald interval reads its variance from those few rows. The

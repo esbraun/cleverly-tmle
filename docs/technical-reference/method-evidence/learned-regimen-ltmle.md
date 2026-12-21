@@ -1,10 +1,5 @@
 # Learned two-node regimens
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the interval of the cross-validated longitudinal TMLE of a learned two-node
 regimen, `LTMLE(LearnedRegimen(), n_folds=10)`, on a censored panel with a binary treatment at
 each node and an end-of-study binary outcome. Each training fold $v$ learns its rule pair

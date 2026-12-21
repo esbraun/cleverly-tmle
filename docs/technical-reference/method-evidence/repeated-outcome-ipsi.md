@@ -1,10 +1,5 @@
 # Repeated-outcome longitudinal IPSI
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates `IPSI` with `outcome=Repeated(["Y1", "Y2", "Y3"])`. A repeated outcome is
 measured at every node and is not absorbing. The parameter is the mean $E[Y_h^{q}]$ at each
 horizon $h$ under each odds tilt $\delta$ of the treatment.

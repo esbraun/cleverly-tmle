@@ -1,10 +1,5 @@
 # Longitudinal incremental propensity-score interventions
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates `IPSI` in `cleverly.longitudinal`. `IPSI` is the one-step estimator of Kennedy
 (2019), Algorithm 1, for incremental propensity-score interventions over time. The
 [incremental interventions over time](../longitudinal-tmle.md#incremental-interventions-over-time)

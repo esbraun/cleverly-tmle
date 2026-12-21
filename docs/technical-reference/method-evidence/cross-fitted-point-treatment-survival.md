@@ -1,10 +1,5 @@
 # Cross-fitted point-treatment survival
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates cross-fitted longitudinal TMLE on the held point-treatment design of
 [point-treatment survival](point-treatment-survival.md). The fit uses five outer folds. Each fold
 runs an untargeted backward recursion on its training rows. One pooled fluctuation for each node

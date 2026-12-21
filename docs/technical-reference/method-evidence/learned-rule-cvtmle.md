@@ -1,10 +1,5 @@
 # CV-TMLE of the fold-local learned-rule value
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the interval of `LearnedRuleValue` with the declared logistic outcome learner.
 The engine spells the estimator `TMLE(learned_rule=LearnedRule())`. The fit learns the plug-in
 rule of each fold's outcome regression on that fold's training rows. It targets the rules with

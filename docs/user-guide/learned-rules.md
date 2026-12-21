@@ -11,9 +11,9 @@ gives its coverage at each law.
 
 | law | coverage | reading |
 | --- | --- | --- |
-| no effect for any unit | 0.8938, with a 99% interval of 0.8832 to 0.9038 | `under-covers at the exceptional law`, in the [boundary study](../technical-reference/method-evidence/learned-rule-cvtmle-boundary.md). **Rerun pending** for the recorded results. |
+| no effect for any unit | 0.8938, with a 99% interval of 0.8832 to 0.9038 | `under-covers at the exceptional law`, in the [boundary study](../technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) |
 | a weak effect, $0.15 W_1$ on the logit scale | 0.8948, with a 99% interval of 0.8842 to 0.9048 | `under-covers at the weak_blip law`, in the same study |
-| two laws that meet the published conditions, one with a correctly specified outcome learner and one with a misspecified one | 0.9465 and 0.9413 | every verdict passes, in the [gated study](../technical-reference/method-evidence/learned-rule-cvtmle.md). **Rerun pending** for the recorded results. |
+| two laws that meet the published conditions, one with a correctly specified outcome learner and one with a misspecified one | 0.9465 and 0.9413 | every verdict passes, in the [gated study](../technical-reference/method-evidence/learned-rule-cvtmle.md) |
 
 ```python
 from sklearn.linear_model import LogisticRegression
@@ -84,7 +84,7 @@ default shapes on two simulated datasets. With 16,000 rows its 95% interval cove
 where the outcome model was wrong, it covered 92% of the time, because the reported standard
 error was about 9% too small. When the treatment has no effect for anyone, the curve has no
 fixed sign, so the folds disagree on whom to treat, and the interval covered only 90% of the
-time. cleverly cannot detect that case. **Rerun pending** for the recorded results.
+time. cleverly cannot detect that case.
 
 With the default shapes, two options, each fold scored on its own (`fold_evaluation=True`, as
 above), no weights, no groups and one split, cleverly marks the estimate supported. Your own
@@ -156,7 +156,7 @@ the rule comes from the outcome model as above, the outcome and the treatment ar
 fit has no weights, clusters or strata. An
 [in-sample study](../technical-reference/method-evidence/learned-rule-in-sample.md) measures
 this fit at n = 2,000. Over 14,400 samples of each of two settings, its 95% interval covered the
-value of the chosen rule 0.947 to 0.950 of the time. **Rerun pending** for the recorded results.
+value of the chosen rule 0.947 to 0.950 of the time.
 
 The in-sample fit chooses the rule and estimates its value on the same rows, so the estimate
 leans optimistic. When the rule is stable this is small: about 0.16 to 0.21 of a standard error
@@ -184,7 +184,7 @@ rule's value 0.949 of the time over 13,200 samples. The estimate sits slightly b
 value, by about a tenth of a standard error there, because the learned rules are a little worse
 than the best rule, and that gap shrinks as the data grow. When cleverly fits the treatment
 probabilities instead, or the fit uses clusters, several splits or a rule learner other than the
-`LearnedRule(loss="ep")` rule above, it marks the result experimental. **Rerun pending** for the recorded results.
+`LearnedRule(loss="ep")` rule above, it marks the result experimental.
 
 No setting tells cleverly whether the outcome model learned the true pattern of benefit, or whether
 the benefit is zero for many people. In the study, an outcome model that missed the pattern gave
@@ -236,7 +236,7 @@ source proves that interval for a learned rule, so a
 With 2,000 rows, ten folds and fixed-term logistic models, beside always-treat and never-treat,
 each 95% interval covered its target 0.946 to 0.956 of the time over 5,600 samples. When the
 outcome model left out a term the treated outcomes needed, coverage stayed between 0.942 and
-0.951. That study measured a correct treatment model only. **Rerun pending** for the recorded results.
+0.951. That study measured a correct treatment model only.
 
 `against=` takes more than fixed policies. A `Stochastic` plan, such as offering treatment to
 half of the eligible people at random, is compared the same way. `NaturalCourse()` compares the
@@ -279,7 +279,7 @@ this with 2,000 rows, ten folds and correct logistic models for the outcome, the
 intermediate: each 95% interval covered its target 0.946 to 0.949 of the time over 20,000 samples
 at each value. Such a fit is marked supported when each fold is scored on its own held-out rows
 (`CrossFitting(fold_evaluation=True)`) with one split, no weights or clusters, two options and the
-rule from the outcome model, and experimental otherwise. **Rerun pending** for the recorded results.
+rule from the outcome model, and experimental otherwise.
 
 Every one of these fits needs, among other things, a treatment with distinct options rather than
 a continuous dose and complete outcomes, and a cross-fitted fit needs at least two folds. A fit

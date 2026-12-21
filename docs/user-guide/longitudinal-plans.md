@@ -100,7 +100,7 @@ and the dropout. Its 95% interval covered the target 0.954 of the time over 1,20
 that coverage rests on those two models being right. A fit with two yes-or-no treatments, dropout
 and one yes-or-no outcome at the end, every option at its default, is marked supported, and other
 fits are marked experimental. Where the best rule is close to indifferent for many units, the
-interval can cover less often, and no study measures that case. **Rerun pending** for the recorded results.
+interval can cover less often, and no study measures that case.
 
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 measured the same fit with three yes-or-no treatments, 3,200 rows and ten folds, again with
@@ -340,7 +340,7 @@ points, out-of-fold predictions at three, and revenue at three. At five time poi
 cut, its default interval covered the truth about 92% of the time instead of 95%. So a five-period
 fit reads `experimental` unless it takes the policy-weighted interval below. Customers who drop
 out between prices are covered only at three time points with out-of-fold predictions
-([censored price study](../technical-reference/method-evidence/mtp-pricing-censored.md)). **Rerun pending** for the recorded results.
+([censored price study](../technical-reference/method-evidence/mtp-pricing-censored.md)).
 
 When your plan differs from the price study's, the nearest evidence is in another study. The
 [boundary study](../technical-reference/method-evidence/mtp-boundaries.md) covers plans that run
@@ -445,7 +445,7 @@ A fit with a node of three or more levels carries the label of the registered st
 when it matches that study's rows. Any other such fit is labelled `experimental`. The studies
 also bound the size of a tilt. Divide its largest factor by its smallest, counting 1 for a level
 it leaves alone: the studies reach 2 on two-level nodes and 4 on three-level nodes, and a wider
-tilt is labelled `experimental` with a reason that gives both numbers. **Rerun pending** for the recorded results.
+tilt is labelled `experimental` with a reason that gives both numbers.
 
 `IPSI` fits Kennedy's odds tilt. The `ipsi` function of R's `lmtp` package fits a different plan,
 `RiskRatioTilt(delta)` from `cleverly.interventions`. With `delta` below 1, each treated person

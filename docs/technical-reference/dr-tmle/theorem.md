@@ -776,4 +776,4 @@ measures the fit with ten folds and per-node logistic models on one two-covariat
 n = 1,000 to 16,000. It gates every nuisance estimated, every mechanism declared with the hazard
 model wrong, two robustness cells with one side wrong and an all-wrong control, and the risk
 difference's calibration. Its slow-nuisance and in-sample cells are descriptive. Those fits read
-supported from rows `G51`; every other composition reads experimental. **Rerun pending** for the recorded results.
+supported from rows `G51`; every other composition reads experimental.

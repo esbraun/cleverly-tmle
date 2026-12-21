@@ -1,10 +1,5 @@
 # Stopping rules on LTMLE
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the interval of `LTMLE` under `stopping="scaled_var"` and
 `stopping="sample_size"` on two walks: the per-node Newton fluctuation of an end-of-study
 outcome, and the one-step hazard walk of a survival outcome. The

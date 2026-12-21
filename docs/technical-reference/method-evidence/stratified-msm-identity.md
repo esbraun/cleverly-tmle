@@ -1,10 +1,5 @@
 # Identity-link MSM with baseline strata
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the identity-link marginal structural model (MSM) of ordinary
 point-treatment TMLE with baseline strata, `strata=["V"]`. The fit solves one score block
 $I(V=s) H_s / P_n(V=s)$ for each stratum in one pooled fluctuation. Each stratum's coefficients

@@ -50,7 +50,6 @@ item names.
 | 4 | study-design faults, re-declared at each study's next regeneration | `RM18-boundary`. The F1-power-design owner closed on 2026-11-29, when the re-declared power cell of the known-policy study passed ([study](technical-reference/method-evidence/stochastic-categorical-longitudinal-tmle.md)). The adaptive-iptw-composite-l3 owner closed on 2026-11-29, when the adaptive IPTW study, sized family-wise, passed its three-arm composite cell ([study](technical-reference/method-evidence/adaptive-iptw.md)). The X82-short-study-sanity owner closed on 2026-11-29, when the sanity phases of the four refutation studies, re-declared at 1,000 replications, passed their six truth rows ([longitudinal](technical-reference/method-evidence/refuter-calibration-longitudinal.md), [point](technical-reference/method-evidence/refuter-calibration-point.md), [band-rank](technical-reference/method-evidence/refuter-calibration-band.md), [sampled](technical-reference/method-evidence/refuter-sampled.md)) |
 | 5 | continuous-time studies run before the window fit, which fits every hazard only up to the last target time; the code merged first (the owner, 2026-12-07) | the eleven runs listed in [reruns-pending.md](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md), each regenerated and registered in its own change, which removes its row. Done on 2026-12-10: every continuous-time run was regenerated and registered. The continuous-time longitudinal calibration cell the regeneration turned red passed again after the X171-F7 regeneration (2026-12-11), which closed its owner |
 | 6 | Recheck the studies affected by the effective cluster reference and arm leverage correction | X151 owns the runs in [reruns-pending.md](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md). Each replacement removes its own entry when registered. |
-| 7 | studies whose committed records the shipped code no longer reproduces: intervals recorded before the range-logit, MOVER and skew-t interval scales, standard errors that regimen estimates now withhold or fits now refuse, and truths or withheld counts that moved with no regeneration | X151's consolidated study re-run owns the runs in [reruns-pending.md](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md) under fix 7. Each replacement removes its own entry when registered. |
 
 The `composite-high-arm`, `F4-calibration-draws`, `X8-logit-small-stratum` and
 `X8-identity-small-stratum` owners are not scheduled among the fixes, because the interval changes
@@ -152,7 +151,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental, and part (d)'s stacked initial registered with a conservative SE and a bias limit stated (row `G68`). `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics`. **Rerun pending** for the recorded results. |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics` |
 | [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A ships for the point family; its [registered study](technical-reference/method-evidence/inverse-weight-calibration.md) licenses the measured rates. Part B ships for the longitudinal families and blip projections; its [registered study](technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md) licenses the rates on `LTMLE` and IPSI fits; Part C's families are built and unit-tested, their study pending, and the designs remain | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
 
 ### Riesz representers
@@ -592,7 +591,7 @@ since replaced: the identity interval of a stratified mean near its bound, and t
 cells that refuted its rule for bounded differences and for skewed continuous outcomes. The
 [asymmetric Wald study](technical-reference/method-evidence/asymmetric-wald-intervals.md)
 measured the replacements, which closed the former owners `F3-difference-near-bound` and
-`F3-skewed-continuous`. The owner is a standing record, and it gates no release. **Rerun pending** for the recorded results.
+`F3-skewed-continuous`. The owner is a standing record, and it gates no release.
 
 | id | work | acceptance |
 | --- | --- | --- |
@@ -947,13 +946,13 @@ compositions. The gated
 [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 calibrates the same fit at three nodes on one censored law at n = 3,200 (row `G47.three_node`),
 and the gated [adaptive three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
-measures it with every nuisance a data-adaptive sieve; four or more nodes read experimental. **Rerun pending** for the recorded results.
+measures it with every nuisance a data-adaptive sieve; four or more nodes read experimental.
 
 The learned-rule value now also runs with fold-specific targeting, known observation weights and
 clusters ([learned rules](technical-reference/point-treatment-tmle.md#learned-rules)).
 The [compositions study](technical-reference/method-evidence/learned-rule-compositions.md)
 measures each setting, so these fits read supported. A fold-evaluated fit with unequal cluster
-sizes, or any fit with both weights and clusters, reads experimental. **Rerun pending** for the recorded results.
+sizes, or any fit with both weights and clusters, reads experimental.
 
 The stacked report (`cv_evaluation=False`, the default `CrossFitting()`) of part (e) now ships
 ([the stacked report](technical-reference/point-treatment-tmle.md#learned-rules)). It weights
@@ -983,7 +982,7 @@ reads supported (row `T43`). Its point leans +0.16 and +0.21 error SDs optimisti
 parametric rule that does not settle (C3a) leans further, which no check detects. An adaptive
 learner warns and reads experimental, as does a fit with a rule learner, known treatment
 probabilities, weights, clusters or strata. Every remedy that offers the in-sample fit to a
-learned-rule caller names the change of target. **Rerun pending** for the recorded results.
+learned-rule caller names the change of target.
 
 Contrasts with known regimes, part (c), now ship
 ([contrasts with known regimes](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1003,7 +1002,7 @@ several splits, the in-sample fit and supplied treatment probabilities beside kn
 experimental. The simultaneous band and another parameter
 axis are part (c2): the fit skips its default band and `summary()` says why, and
 `simultaneous_bands()` refuses those estimates. The point bound of a contrast reads the difference
-of the two representers. **Rerun pending** for the recorded results.
+of the two representers.
 
 The typed spelling of part (c) ships as `LearnedRuleContrast(against=...)` and
 `OptimalRuleContrast(against=...)`, the engine fit bit for bit (X123 (d)). The comparators widen
@@ -1051,7 +1050,7 @@ part (j2). On the method layer `LearnedRuleValue(intermediate=z)` with
 `PointTreatment(intermediate=...)` fits the same engine fit and reports level $z$ (part (j3)). The
 placebo of a level reads against a TMLE of $E_W E(Y \mid Z = z, W)$ with the intermediate as the
 treatment, descriptively, and `simulated_confounding` replays the rules frozen at the level. The
-value of the optimal rule at a level runs too, and so does the point bound at each level. **Rerun pending** for the recorded results.
+value of the optimal rule at a level runs too, and so does the point bound at each level.
 
 The value of the optimal rule, part (f), now ships
 ([the value of the optimal rule](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1072,7 +1071,7 @@ $O_P(1/n)$ there (mean 0.00138, about 0.09 estimate SDs), and a learner whose li
 the optimal rule misses $\Psi_{d_0}$ (coverage 0.09 at n = 2,500). An estimated $g$, a rule
 learner, clusters, several splits, fold targeting, the stacked report and more than two arms
 read experimental, and the study reports the estimated-$g$ cell and a partially exceptional law
-with no claim. **Rerun pending** for the recorded results.
+with no claim.
 
 Weights (the optimal value of the weighted population), strata (each stratum's
 optimal value), known regimes (the contrasts `ate_optimal_rule`), the in-sample fit and an
@@ -1091,7 +1090,7 @@ the mean over the splits ([the mean over splits](technical-reference/point-treat
 The [split-mean study](technical-reference/method-evidence/learned-rule-split-mean.md) measures
 it, so an unweighted fit with pooled targeting reads supported. A weighted or fold-targeted fit
 at `repeats` above 1 reads experimental. The median of split estimates estimates no defined
-parameter, so no setting reaches it. Part (i2) is what remains of the splits part. **Rerun pending** for the recorded results.
+parameter, so no setting reaches it. Part (i2) is what remains of the splits part.
 
 Weights declared estimated (`weights_estimated=True`, part (k2)) now run with the conditional
 reading that the ordinary TMLE gives them: the target is the value on the population the
@@ -1109,7 +1108,7 @@ rule from a doubly robust pseudo-outcome with nuisances cross-fitted inside the 
 Their [study](technical-reference/method-evidence/learned-rule-learners.md) calibrates the
 interval at n = 4,000 and reports a standard error about 3.5% to 5% small at n = 1,000 and 2,000, so
 an unweighted fit with pooled targeting, `repeats=1` and no `id=` reads supported. A fit with
-weights, clusters, fold targeting or `repeats` above 1 reads experimental. **Rerun pending** for the recorded results.
+weights, clusters, fold targeting or `repeats` above 1 reads experimental.
 
 With `strata=` the fit also reports the value inside each baseline stratum
 ([baseline strata of a learned rule](technical-reference/point-treatment-tmle.md#learned-rules)).
@@ -1123,7 +1122,7 @@ and pointwise intervals reads supported. Its laws put a margin at the rule bound
 `weak_margin_diagnostic` cells show that with a weaker margin the interval under-covers in every
 stratum as the unstratified fit does
 ([F27](#f27-learned-policy-value-outside-the-published-conditions)). A stratified fit with a
-rule learner, `repeats` above 1 or the band reads experimental. **Rerun pending** for the recorded results.
+rule learner, `repeats` above 1 or the band reads experimental.
 
 Strata with `id=` keep the X28 cluster refusal, and strata with fold targeting keep
 [X61](#x61-fold-targeting-and-fold-evaluation) part (b).
@@ -1201,7 +1200,7 @@ refits each fold's rule, its targeting control is the untargeted stratum plug-in
 learner that drops $W_1$ (it changes the rule as well as the regression, so it shows repair of a
 stratum-blind fit), and its construction controls are the stratum curve without the
 $1/P_{n,v}(S=s)$ normalisation and the marginal curve without its share term.
-`tests/unit/test_learned_rule_strata.py` holds its exact-law tests. **Rerun pending** for the recorded results.
+`tests/unit/test_learned_rule_strata.py` holds its exact-law tests.
 
 Every other target group refuses with this item's id: the ATT and the ATC, the
 population-intervention targets, incremental and policy targets, and a fit with a missing
@@ -1604,7 +1603,7 @@ unit, the estimate is the outcome's sample mean, so the refit checks do not run 
 they have no bearing on it. The registered
 [longitudinal study](technical-reference/method-evidence/learner-assessment-longitudinal.md)
 passes every gated rule. The reassignment law over time is not built (A3 covers a point binary
-treatment), and replicate weights and the remaining families are Part D. **Rerun pending** for the recorded results.
+treatment), and replicate weights and the remaining families are Part D.
 
 Part D ships the tools on static and incremental mediation, continuous-time survival, blip
 projections, effect curves (through the fit that produced them), augmented trials (with the
@@ -1915,7 +1914,7 @@ baseline covariates (part (d)), the drift-corrected survival TMLE (`SurvivalDRTM
 the continuous-time TMLE of competing risks (`ContinuousSurvivalTMLE`, part (g)). The
 [eliminated competing events](technical-reference/method-evidence/eliminated-competing-events.md)
 study is paired with R `lmtp`. [X6](#x6-continuous-time-survival-and-competing-risks) holds
-what the continuous-time TMLE leaves open. **Rerun pending** for the recorded results.
+what the continuous-time TMLE leaves open.
 
 This item holds the compositions of the delivered parts that a fit still refuses or labels
 experimental. Each refusal or label that names X91 for missing work points at one of these
@@ -2528,11 +2527,11 @@ request below before any learner, except the exceptional-law row. The
 [boundary study](technical-reference/method-evidence/learned-rule-cvtmle-boundary.md) measures the
 exceptional-law row and the `weak_blip` row. F27 owns every red cell of the boundary study.
 [X11](#x11-learned-policy-follow-ups) parts (c), (c2), (i2) and (j2), and [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part F, hold the
-compositions that moved. **Rerun pending** for the recorded results.
+compositions that moved.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
-| an interval at an exceptional law, where the limiting-rule condition C3 of that contract fails | adaptive-optimum inference | a CV-TMLE interval for the fold-average target without a limiting rule. van der Laan and Luedtke (2015), Theorem 6, and Hubbard et al. (2016), Theorem 1, both need a limit curve. Luedtke and van der Laan (2016), *Annals of Statistics*, Section 4.2, name inverse weighting by the standard deviation and a central limit theorem for triangular arrays. Section 5 applies them to the optimal value, and [X11](#x11-learned-policy-follow-ups) part (f2b) holds that online estimator. Fava (2026), arXiv:2610.02944v1, covers a known-propensity IPW score only. The [optimal-value study](technical-reference/method-evidence/learned-rule-optimal-value.md) reports the same interval at a law whose blip is zero on 60% of the population: against the fold-average target it covers 0.919 at an SE ratio of 0.893, with fold rules that disagree on 0 to 0.735 of rows, and no claim is made. The EP rule reads coverage 0.901 and SE ratio 0.833 at n = 2,000 at the law with no effect anywhere ([`learned-rule-ep`](technical-reference/method-evidence/learned-rule-ep.md)). **Rerun pending** for the recorded results. |
+| an interval at an exceptional law, where the limiting-rule condition C3 of that contract fails | adaptive-optimum inference | a CV-TMLE interval for the fold-average target without a limiting rule. van der Laan and Luedtke (2015), Theorem 6, and Hubbard et al. (2016), Theorem 1, both need a limit curve. Luedtke and van der Laan (2016), *Annals of Statistics*, Section 4.2, name inverse weighting by the standard deviation and a central limit theorem for triangular arrays. Section 5 applies them to the optimal value, and [X11](#x11-learned-policy-follow-ups) part (f2b) holds that online estimator. Fava (2026), arXiv:2610.02944v1, covers a known-propensity IPW score only. The [optimal-value study](technical-reference/method-evidence/learned-rule-optimal-value.md) reports the same interval at a law whose blip is zero on 60% of the population: against the fold-average target it covers 0.919 at an SE ratio of 0.893, with fold rules that disagree on 0 to 0.735 of rows, and no claim is made. The EP rule reads coverage 0.901 and SE ratio 0.833 at n = 2,000 at the law with no effect anywhere ([`learned-rule-ep`](technical-reference/method-evidence/learned-rule-ep.md)) |
 | the full-refit bootstrap | asymptotic | each resample relearns the rules, so each draw has a different target. No read source gives the bootstrap law of a data-adaptive target |
 | a continuous treatment | regularity | a deterministic dose rule gives the value of fixed doses, which is not pathwise differentiable |
 | a fold-evaluated `DRTMLE` learned rule | asymptotic | no read source gives a fold-evaluated DR-TMLE. `DRTMLE` refuses `cv_evaluation=True` for that reason |
@@ -2548,7 +2547,7 @@ as the owner of the reporting study. The `weak_margin_diagnostic` cells of the
 second measurement of that row, at n = 1,000 with baseline strata: at the blip $0.1 - 0.3 W_1$
 the fold rules disagree on 44% of the boundary stratum's rows, the stratified fit covers 0.915 to
 0.939 in every stratum and marginally, and the unstratified fit on the same draws covers 0.922.
-The cells carry no verdict, so F27 gains no red cell from them. **Rerun pending** for the recorded results.
+The cells carry no verdict, so F27 gains no red cell from them.
 
 ### F28. Finite-sample limits of clustered intervals
 
@@ -2653,7 +2652,7 @@ An `LTMLE` fit inside the reach of the node-variance supplement adds the node's 
 exact binomial bound of its hazard, so it reports an interval. The registered study
 [`boundary-node-ltmle`](technical-reference/method-evidence/boundary-node-ltmle.md) measures that
 interval at a fixed law (X54 part (i), [delivered](roadmap-delivered.md)). F31 keeps the claims
-below: the rare-event regime, and fits outside the supplement's reach. **Rerun pending** for the recorded results.
+below: the rare-event regime, and fits outside the supplement's reach.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
@@ -2762,7 +2761,7 @@ truth in none of 191 such samples
 estimate on its bound has no logit interval at all. Both statuses withhold the interval, the
 p-value and the band, and a contrast or ratio that reads such a mean, `rr`, `or` and `paf`
 included, inherits the status. A bounded difference forms its interval by MOVER from both means'
-logit intervals, so it has none when either mean is withheld. **Rerun pending** for the recorded results.
+logit intervals, so it has none when either mean is withheld.
 
 The check reads the arm means, these regime-type means and the
 working-model and projection coefficients of a point-treatment TMLE-family fit; a coefficient reads

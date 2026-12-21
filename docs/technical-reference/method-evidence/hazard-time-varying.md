@@ -1,10 +1,5 @@
 # Covariates after baseline on the hazard path, one-step targeting
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates longitudinal TMLE with `survival_model="hazard"` and
 `targeting="one_step"` when a baseline treatment is held over the visits and a binary covariate
 $L_k$ is measured at every later visit. Each regimen is targeted by one backward pass that

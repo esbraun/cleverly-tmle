@@ -1,10 +1,5 @@
 # Eliminated competing events longitudinal TMLE
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates `LTMLE` in `cleverly.longitudinal` with `eliminate=["death"]`: the risk of
 relapse had death been prevented. Young, Stensrud, Tchetgen Tchetgen and Hernán (2020) define
 the estimand and identify it by their g-formula (23), which treats a prevented death as

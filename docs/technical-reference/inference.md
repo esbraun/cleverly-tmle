@@ -233,7 +233,7 @@ when the stratum's treated rows hold no non-event, and no sample is withheld for
 The plug-in interval covered the truth in none of those 191 samples. The withholding reads the
 data, so it is itself random; the coverage claim is conditional on an interval being shown.
 F41 in the [roadmap](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound)
-holds the route to an interval in both withheld cases. **Rerun pending** for the recorded results.
+holds the route to an interval in both withheld cases.
 
 The registered study [asymmetric-wald](method-evidence/asymmetric-wald-intervals.md) measures the
 two asymmetric intervals on held-out laws declared before any fit on them (D1 and D2, sparse arms
@@ -451,7 +451,7 @@ validates the second-moment rule, and its R `tmle` comparator reports the center
 `tests/unit/test_natural_course_crossfit.py::test_the_stacked_curve_is_mean_zero_so_the_rules_differ_by_n_minus_one_over_n`
 checks the zero mean and the factor at two and three folds. A stacked fit that reports
 `ey_obs` beside arm targets declares the centered rule for every estimate, so one fit never mixes
-the two rules ([CV-TMLE](cv-tmle.md#missing-outcome-natural-course-mean)). **Rerun pending** for the recorded results.
+the two rules ([CV-TMLE](cv-tmle.md#missing-outcome-natural-course-mean)).
 
 The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-controlled-direct-effects)
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
@@ -1614,9 +1614,9 @@ and `multi-arm-mar-drtmle`, measure the Mammen logit band at 1,000 draws.
 | --- | --- |
 | [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy` |
 | [ordinary multi-arm TMLE](method-evidence/ordinary-multi-arm-tmle.md) | three arm means, two differences, two risk ratios and two odds ratios |
-| [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | three regimen means and two contrasts. **Rerun pending** for the recorded results. |
-| [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | the risk curve of one plan over two horizons, and all ten parameters of three plans. **Rerun pending** for the recorded results. |
-| [ordinary competing-risk longitudinal TMLE](method-evidence/ordinary-competing-risk-longitudinal-tmle.md) | two causes at two horizons for one plan, and all ten parameters at horizon two. **Rerun pending** for the recorded results. |
+| [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | three regimen means and two contrasts |
+| [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | the risk curve of one plan over two horizons, and all ten parameters of three plans |
+| [ordinary competing-risk longitudinal TMLE](method-evidence/ordinary-competing-risk-longitudinal-tmle.md) | two causes at two horizons for one plan, and all ten parameters at horizon two |
 | [stratified point-treatment TMLE](method-evidence/stratified-point-treatment-tmle.md) | marginal and stratum parameters, in sample and cross-fitted |
 | [observational missing-data DR-TMLE](method-evidence/observational-missing-data-dr-tmle.md) | the arm means and contrasts of the composite indicator at two and three arms, with an observational missing outcome and with a missing treatment |
 | [default simultaneous bands](method-evidence/default-simultaneous-bands.md) | 25 further shapes: the `TMLE()` default, weights, missing outcomes, DR-TMLE, the controlled direct effect, MSMs, clusters, shift and incremental grids, regimes, and the cross-fitted, weighted and categorical longitudinal fits |

@@ -260,7 +260,7 @@ checks both robustness halves, targeting, complete-case controls, root-$n$ behav
 and interval calibration. It also compares both laws with the R `tmle` 2.1.1 population-mean path.
 The separate
 [stacked missing-outcome natural-course CV-TMLE study](method-evidence/stacked-missing-outcome-natural-course-cvtmle.md)
-checks the cross-fitted estimator under its own contract. **Rerun pending** for the recorded results.
+checks the cross-fitted estimator under its own contract.
 
 For arm-indexed counterfactual means, the outcome residual instead carries the inverse product of
 the treatment mechanism $g(A\mid W)$ and the observation mechanism $\pi(A,W)$. That
@@ -606,7 +606,7 @@ each new construction: `tests/unit/test_stratified_incremental_exact.py`,
 `tests/unit/test_stratified_drtmle_exact.py`. Three registered studies measure them: the
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md), the
 [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md), and the
-[stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md). **Rerun pending** for the recorded results.
+[stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md).
 
 With `cv_evaluation=True` a stratified fit reports the arm means, their linear contrasts, the
 regime means and their contrasts, and the [learned-rule value](#learned-rules).
@@ -1885,8 +1885,8 @@ away from 0.
 
 | study | laws | reading |
 | --- | --- | --- |
-| [gated study](method-evidence/learned-rule-cvtmle.md) | `non_exceptional` and `misspecified_limit`, which meet C3 | every primary test and every property cell passes. Coverage is 0.9465 and 0.9413 over 6,000 replications at n = 2,000. **Rerun pending** for the recorded results. |
-| [boundary study](method-evidence/learned-rule-cvtmle-boundary.md) | `exceptional`, where C3 fails, and `weak_blip`, within C3 | the interval under-covers at each law. Coverage is 0.8938 and 0.8948, and the SE ratio is 0.8211 and 0.8314. **Rerun pending** for the recorded results. |
+| [gated study](method-evidence/learned-rule-cvtmle.md) | `non_exceptional` and `misspecified_limit`, which meet C3 | every primary test and every property cell passes. Coverage is 0.9465 and 0.9413 over 6,000 replications at n = 2,000 |
+| [boundary study](method-evidence/learned-rule-cvtmle-boundary.md) | `exceptional`, where C3 fails, and `weak_blip`, within C3 | the interval under-covers at each law. Coverage is 0.8938 and 0.8948, and the SE ratio is 0.8211 and 0.8314 |
 
 #### Fold targeting, weights and clusters
 
@@ -1915,7 +1915,7 @@ known weights at `misspecified_limit`, and 0.9465 at 200 equal clusters of 10. A
 t interval covers 0.9400 to 0.9528, on one law at one count, which sets no floor: below 40
 clusters the learned-rule value reads experimental ([clusters](inference.md#clusters)). The study draws equal cluster sizes only, so its key marks a
 learned-rule fit with unequal sizes (`unequal_clusters`), and such a fit reads experimental. A
-fit with both weights and clusters also reads experimental, because no cell measures it. **Rerun pending** for the recorded results.
+fit with both weights and clusters also reads experimental, because no cell measures it.
 
 Weights declared estimated (`weights_estimated=True`) give the reading that the ordinary TMLE
 gives them ("Estimated weights" in
@@ -1968,7 +1968,7 @@ Coverage is 0.9500 at `non_exceptional` and 0.9440 at `misspecified_limit`, and 
 1.0050 and 0.9753. Its band cannot separate the declared variance from the mean of the split
 variances, so the exact formula rests on the unit tests below. A weighted or fold-targeted fit at
 `repeats` above 1 reads experimental, because no cell measures it. The study draws five splits,
-and the argument covers any fixed $R$. **Rerun pending** for the recorded results.
+and the argument covers any fixed $R$.
 
 `tests/unit/test_learned_rule_split_mean.py` checks the point and the variance against single-split
 fits at the same split seeds, unweighted, with known weights, with fold targeting, and at unequal
@@ -2040,7 +2040,7 @@ covers it. The
 [rule-learner study](method-evidence/learned-rule-learners.md) measures an unweighted fit of the
 blip and classification losses on rows with pooled targeting, `repeats=1` and no `id=`, and that
 fit reads supported. The EP rule has its own study, in the subsection below. A fit with weights,
-clusters, fold targeting or `repeats` above 1 reads experimental, because no cell measures it. **Rerun pending** for the recorded results.
+clusters, fold targeting or `repeats` above 1 reads experimental, because no cell measures it.
 
 The reading has a size. The interval is calibrated at n = 4,000, with SE ratios of 1.0080 for the
 blip and 0.9886 for the classification and coverage of 0.9501 and 0.9456. At n = 2,000 the SE
@@ -2120,7 +2120,7 @@ The key carries `rule_learner_ep`. The registered, gated
 [EP rule-learner study](method-evidence/learned-rule-ep.md) measures the default sieve with
 least squares, on unweighted rows with pooled targeting, `repeats=1` and no `id=`, at both RM30
 laws. Rows `T51` (the learned-rule value) and `T51.optimal` (the value of the optimal rule with
-the treatment mechanism supplied, `treatment_probabilities=`) label those fits supported. **Rerun pending** for the recorded results.
+the treatment mechanism supplied, `treatment_probabilities=`) label those fits supported.
 
 The registered, gated [declared-curve study](method-evidence/learned-rule-ep-declared.md) measures a
 fixed-size B-spline sieve and a shallow gradient-boosting final learner at both laws, and both
@@ -2221,7 +2221,7 @@ learner, and its remedy names the stacked report or fewer strata, as for an arm 
 
 | request with `strata=` | result |
 | --- | --- |
-| rows or a known weight (`weights=`), with the plug-in rule, `repeats=1` and pointwise intervals | admitted, supported by [the learned-rule strata study](method-evidence/learned-rule-strata.md). **Rerun pending** for the recorded results. |
+| rows or a known weight (`weights=`), with the plug-in rule, `repeats=1` and pointwise intervals | admitted, supported by [the learned-rule strata study](method-evidence/learned-rule-strata.md) |
 | a rule learner, `repeats` above 1, the simultaneous band | admitted, experimental |
 | the stacked report, `cv_evaluation=False` | admitted, experimental. Stratum $s$ targets $\sum_v (W_{v,s}/W_s)\Psi_{s,d_{nv}}(P_0)$ ([the stacked report](#learned-rules)) |
 | `id=` | refused before any learner under either report, [X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata): the clustered stratum variance and its $t$ reference are unchecked |
@@ -2252,7 +2252,7 @@ and 14% (binary) of the boundary stratum's rows. With a weaker margin the fold r
 more rows and the interval under-covers in every stratum, as the unstratified learned-rule fit does
 on the same draws. That is the finite-sample limit of
 [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions), not of the
-stratified construction. **Rerun pending** for the recorded results.
+stratified construction.
 
 #### The stacked report
 
@@ -2394,7 +2394,7 @@ The study's weak-limit diagnostic shows C3a failing for a parametric learner: wi
 of 0.037 and 0.049 the rule flipped in 19.4% of draws, and the targeted point leaned +1.07 SDs on
 those draws. Such a fit keys the same row, and no check in the package detects it. At this size
 the calibration verdicts cannot tell $\Psi_{d_n}(P_0)$ from the fold average $\tilde\psi_{0n}$
-(gap SD 0.008 and 0.015 error SDs), so the witnesses below establish the target. **Rerun pending** for the recorded results.
+(gap SD 0.008 and 0.015 error SDs), so the witnesses below establish the target.
 
 | composition | result |
 | --- | --- |
@@ -2425,7 +2425,7 @@ studies refuses the in-sample fit by its rule L4. With `treatment_probabilities=
 solved at the supplied probabilities. $H$ rebuilt at an estimated $g$ leaves the score unsolved,
 and a fit with an estimated $g$ moves the point by more than 0.01. A cross-fitted fit of the
 [gated study](method-evidence/learned-rule-cvtmle.md) configuration keeps its row `T24`.
-`cleverly.datasets.learned_rule_truth` refits the one rule on every row. **Rerun pending** for the recorded results.
+`cleverly.datasets.learned_rule_truth` refits the one rule on every row.
 
 #### Contrasts with known regimes
 
@@ -2475,7 +2475,7 @@ the record describes it.
 
 | composition | result |
 | --- | --- |
-| either report on rows, with pooled targeting, the plug-in rule and `repeats=1`, beside `Static` regimes and known `Rule`s | supported (rows `T44.fold_evaluated` and `T44.stacked`), measured by the [contrast study](method-evidence/learned-rule-contrast.md) beside `Static(1)` and `Static(0)` at n = 2,000 with ten folds. Each row labels the learned value, every known value and every contrast. **Rerun pending** for the recorded results. |
+| either report on rows, with pooled targeting, the plug-in rule and `repeats=1`, beside `Static` regimes and known `Rule`s | supported (rows `T44.fold_evaluated` and `T44.stacked`), measured by the [contrast study](method-evidence/learned-rule-contrast.md) beside `Static(1)` and `Static(0)` at n = 2,000 with ten folds. Each row labels the learned value, every known value and every contrast |
 | any other known regime beside the rule, such as a `Stochastic` regime, on rows under either report with the same settings | supported (rows `T58.stochastic.<report>`, and `T58.combined.<report>` beside a natural course too), measured by the [comparators study](method-evidence/learned-rule-contrast-comparators.md). The key adds the qualifier `known_stochastic_regimes` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
 | `NaturalCourse()` beside the rule, on rows under either report with the same settings | supported (rows `T58.natural_course.<report>`), measured by the same study. The key adds the qualifier `natural_course` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
 | the in-sample fit, fold targeting, known weights, `id=`, `strata=`, a rule learner, `repeats` above 1, supplied treatment probabilities | admitted, experimental. The key carries the qualifier `known_regimes` beside an axis or qualifier that no `T44` or `T58` row declares |
@@ -2510,7 +2510,7 @@ so the study measures coverage under a misspecified treated arm and does not tes
 conservative-variance route. The contrast's SE keeps the covariance: at correlation one the
 contrasts cover 0.04 to 0.09, and as if independent their SE ratios are 1.34 to 1.48. Other fold
 counts, `reference=` naming the rule, dynamic known rules and more than two known regimes share
-the rows' key and rest on the witnesses above. **Rerun pending** for the recorded results.
+the rows' key and rest on the witnesses above.
 
 #### Stochastic regimes and the natural course beside a learned rule
 
@@ -2680,7 +2680,7 @@ estimator, which is valid there, is a different estimator, and
 
 | composition | result |
 | --- | --- |
-| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | supported, row `T46` of the [optimal-value study](method-evidence/learned-rule-optimal-value.md). The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The study measures one law with a correct parametric outcome model at n = 2,000. **Rerun pending** for the recorded results. |
+| the fold-evaluated report on rows with known $g$ (`treatment_probabilities=`), the plug-in rule, two arms, `repeats=1` and pooled targeting | supported, row `T46` of the [optimal-value study](method-evidence/learned-rule-optimal-value.md). The key's family reads `P12` in place of `P11`, with the qualifier `known_mechanism`. The study measures one law with a correct parametric outcome model at n = 2,000 |
 | the stacked report, fold targeting, `id=`, `repeats` above 1 on rows, a rule learner, an estimated $g$, more than two arms | admitted, experimental. No row declares these keys |
 | `weights=`, fixed, with known $g$ supplied as the weighted population's $g_w$ | supported, row `T57.weighted` of the [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md). The target is the optimal value of the weighted population, $\Psi^w_{d_0^w}(P_w)$ below. The key cannot tell $g_w$ from the design $g_0$, the Fix-16 case below |
 | `weights=`, estimated, or with an estimated $g$ | admitted, experimental |
@@ -2751,7 +2751,7 @@ their target and in where C3f, C7 and C8 are read.
   W)$. The target is not the value of the total-effect rule
   $\arg\max_a \sum_{z'} q_0(z' \mid a, w)\bar Q_0(a, z', w)$: on the intermediate law of the
   [intermediate study](method-evidence/learned-rule-intermediate.md) the two values at a level
-  differ by 0.0068 and 0.0043. **Rerun pending** for the recorded results.
+  differ by 0.0068 and 0.0043.
 
 Their point and interval are the learned-rule fit's with the same setting. The
 [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md) measures each
@@ -2796,7 +2796,7 @@ primary bias interval excludes zero, and against $\tilde\psi_{0n}$ the same cell
 standardized bias of +0.004 and coverage of 0.952. At n = 2,500 the wrong-limit law's interval
 covers $\Psi_{d_0}$ at 0.09 and its own $\tilde\psi_{0n}$ at 0.958. With an estimated $g$, and at
 a law whose blip is zero on 60% of the population (coverage 0.912), the study reports readings
-and makes no claim. **Rerun pending** for the recorded results.
+and makes no claim.
 
 The gated [optimal-compositions study](method-evidence/learned-rule-optimal-compositions.md)
 measures the five compositions above with known $g$ at n = 2,000: the weight $1 + AY$ with $g_w$
@@ -2895,7 +2895,7 @@ $\mathbb 1\{Z = z\}/q$ reads 0.591 and 0.731, and an outcome model that omits $W
 that targeting removes. The known rule $\mathbb 1\{W_1 > 0\}$ through the same fold-evaluated
 controlled-direct-effect path, the path W-j1 reduces the learned fit to, reads 1.007 and 0.997 over
 10,000 draws (row `T48`). That row's key also covers static regimes, contrasts between known regimes
-and every deterministic rule on the path, and the study measures one rule's value only. **Rerun pending** for the recorded results.
+and every deterministic rule on the path, and the study measures one rule's value only.
 
 #### Refusals and the result record
 
@@ -3218,7 +3218,7 @@ density on 40 bins, because the library does not certify nuisance learners; anot
 an in-sample learned density, reads experimental. The default booster of the probe matches the row too, and its limits state the
 3.91 ratio above, so the density learner is the analyst's to judge on their own data. The row reads
 neither the outcome learner nor the policy kind, though the study fitted an outcome model that is
-correct for the law. **Rerun pending** for the recorded results.
+correct for the law.
 
 The table gives the expected ratio at the observed dose under the true density.
 An upper cap alone does not preserve conditional support for negative shifts or support gaps.
@@ -3479,7 +3479,7 @@ the estimate, the curve and the remainder, deliberate-mutation controls, and the
 [categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner and fold count, for tilts whose largest level factor is at most 4 times the smallest. A categorical fit outside
 those rows has the support label `experimental`. No external comparator exists for the categorical
 tilt. The [more contacts and more service time example](../examples/schedules-and-intensity.ipynb)
-fits two tilts of a three-level schedule with parametric learners, in sample. **Rerun pending** for the recorded results.
+fits two tilts of a three-level schedule with parametric learners, in sample.
 
 `tests/unit/test_categorical_incremental_compositions.py` checks four compositions against
 identities. Integer weights equal row duplication. Singleton clusters equal the iid fit, and
@@ -3774,8 +3774,8 @@ pins the asymmetry.
 | [ordinary missing-outcome TMLE](method-evidence/ordinary-missing-outcome-tmle.md) | observational MAR truth tests, comparator-backed paired R `tmle` comparisons, and the three-nuisance robustness contract |
 | [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | cross-fitted two-arm and three-arm MAR means and contrasts, comparator-backed paired R `tmle` comparisons, calibration, a simultaneous band, union-model cells, and overfitting controls |
 | [controlled direct-effect TMLE](method-evidence/controlled-direct-effect-tmle.md) | both intermediate levels, comparator-backed paired recoded R `tmle` comparisons, four-nuisance robustness, exact efficiency, and a frozen native-result defect |
-| [deterministic regimes](method-evidence/deterministic-point-treatment-regimes.md) | a dynamic rule and static reduction, comparator-backed against pinned R `lmtp`, with rule and targeting mutations. **Rerun pending** for the recorded results. |
-| [known stochastic regimes](method-evidence/stochastic-point-treatment-regimes.md) | a comparator-free known-density study with stochastic-density and targeting controls. **Rerun pending** for the recorded results. |
-| [continuous modified treatment policies](method-evidence/continuous-modified-treatment-policies.md) | natural, uncapped, and actively capped policies, comparator-backed against pinned R `lmtp`, with density-ratio and cap controls. **Rerun pending** for the recorded results. |
-| [incremental interventions](method-evidence/incremental-propensity-interventions.md) | a treatment-mechanism-dependent curve, including its treatment-score control and a gated, comparator-backed R `npcausal` comparison. **Rerun pending** for the recorded results. |
+| [deterministic regimes](method-evidence/deterministic-point-treatment-regimes.md) | a dynamic rule and static reduction, comparator-backed against pinned R `lmtp`, with rule and targeting mutations |
+| [known stochastic regimes](method-evidence/stochastic-point-treatment-regimes.md) | a comparator-free known-density study with stochastic-density and targeting controls |
+| [continuous modified treatment policies](method-evidence/continuous-modified-treatment-policies.md) | natural, uncapped, and actively capped policies, comparator-backed against pinned R `lmtp`, with density-ratio and cap controls |
+| [incremental interventions](method-evidence/incremental-propensity-interventions.md) | a treatment-mechanism-dependent curve, including its treatment-score control and a gated, comparator-backed R `npcausal` comparison |
 | [the evidence manifest](evidence.md#the-table) | which oracle, Gateaux, remainder, and identity instruments each registered target has, and what none of them would see |

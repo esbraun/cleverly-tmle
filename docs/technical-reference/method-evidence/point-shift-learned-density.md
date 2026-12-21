@@ -1,10 +1,5 @@
 # A point additive shift with a learned density
 
-**Rerun pending.** The recorded truths differ from the ones the study code now computes, so the
-recorded bias and coverage are scored against superseded truths.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study measures the interval of `TMLE` for a point additive shift of a continuous dose when the
 dose's conditional density is learned on the binned density route. The registered shift studies,
 [continuous modified treatment policies](continuous-modified-treatment-policies.md) and

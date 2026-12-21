@@ -1,10 +1,5 @@
 # Ordinary point-treatment MSM projection
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the ordinary identity-link MSM projection in `cleverly`. The working model
 has an intercept, treatment, and baseline term against six counterfactual cells, so it is
 deliberately unsaturated. Its fixed weights are nonuniform. The primary comparison uses the

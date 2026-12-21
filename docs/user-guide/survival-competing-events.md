@@ -83,7 +83,7 @@ covers iterated-mean longitudinal TMLE (`LTMLE`) on two binary treatment decisio
 `LTMLE` on a three-level baseline treatment, both at n = 16,000 with saturated models. Those fits
 print `supported`, in-sample and with two-fold cross-fitting; every other fit with `eliminate=` prints `experimental`.
 [Eliminated competing events](../technical-reference/longitudinal-tmle.md#eliminated-competing-events)
-gives the exact quantity from Young et al. (2020) and each check. **Rerun pending** for the recorded results.
+gives the exact quantity from Young et al. (2020) and each check.
 :::
 
 ## Separate a treatment's effect on two events

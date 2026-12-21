@@ -435,7 +435,7 @@ its own; the continuous-time survival engine; a mediation fit; and `rank_exposur
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples. For fixed weights and linear fluctuation (`T07`), the continuous interval without declared bounds reads [experimental](inference.md#rare-outcomes-in-point-tmle) even with that agreement | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch training core | one seed gives bitwise-equal fits and two seeds differ, with the caller's random state and thread count untouched; each access hook acts (a nonzero witness) and has a control; live objects, caching factories and batch-reading modules are refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed, with a mutation that removes the generator fork failing; a load without PyTorch names the learner and its hooks. The tests drive the core through a test-only regressor | `tests/unit/test_torch_core.py`, run by the CI torch job |
 | the Deep LTMLE joint learner | the seam reproduces the shipped `LTMLE` when the network is replaced by the shipped fit's own initials; the loss with a position-dependent module, each overwrite of the regimen pass, the detached target, the causality probe, predictions from the stored weights and each hook have a witness and a control; the stacked initial (`joint_initial="stack"`) weights each node against the shipped recursion on held-out risk, with a witness that it moves the initial. Interval calibration of the stacked fit on a five-node censored survival panel | `tests/unit/test_joint_seam.py`, `tests/unit/test_joint_stack.py`, and `tests/unit/test_torch_joint_learner.py` in the CI torch job; the reporting [stacked Deep LTMLE](method-evidence/deep-ltmle-stack.md) study |
-| rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study. **Rerun pending** for the recorded results. |
+| rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
 [Nuisance model quality](validation-methods.md#nuisance-model-quality) reports the loss,
 calibration and Super Learner weights of one fit's nuisances. It describes that fit and makes no
@@ -481,7 +481,7 @@ confirms, at $n = 1000$, that the history test, the per-node coverage test and t
 hold their level on the true mechanisms, densities and ratios, that each detects a nuisance
 fitted without a variable it depends on and the regression slopes an overfitted regression, and
 that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
-pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung). **Rerun pending** for the recorded results.
+pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
 
 The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
 measures the history test at three laws: static mediation at $n = 2000$ with three covariates
@@ -716,7 +716,7 @@ additive shift with a regularized `HistGradientBoostingClassifier` density on 40
 covers any learned density on 40 bins. Its limits state that a default-settings booster on the same
 law reported a mean SE 3.91 times its empirical SD
 ([the probe](point-treatment-tmle.md#modified-treatment-policies)). The same study found the in-sample learned
-interval narrow, covering 0.8967 for a `+1.0` shift. **Rerun pending** for the recorded results.
+interval narrow, covering 0.8967 for a `+1.0` shift.
 
 The rate at which a density ratio read from the binned density converges is the package's own
 argument, measured by the witnesses and the density-tails study, and not a published theorem

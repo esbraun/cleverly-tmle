@@ -1,11 +1,5 @@
 # Long-horizon longitudinal TMLE
 
-**Rerun pending.** The recorded standard errors, intervals and coverage predate two changes: the
-estimator now withholds inference for these regimen estimates, and it forms its intervals on the
-range-logit and MOVER scales.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates `LTMLE` with binary treatment nodes at three, four and five decisions. It also
 validates the duration working model of the marginal structural model (MSM) at five decisions. The laws come
 from `tests/discrete_law_longitudinal_horizon.py`, which gives the exact truth of every estimand. The

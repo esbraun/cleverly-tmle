@@ -1,10 +1,5 @@
 # Learned-rule contrasts with known regimes
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the intervals of a learned-rule fit that reports known regimes beside the
 rule. The estimator is `TMLE(learned_rule=LearnedRule(), interventions=[Static(1), Static(0)],
 n_folds=10, targeting_scheme="pooled", g_bounds="auto")`. Each fold learns the plug-in rule

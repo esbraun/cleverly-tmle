@@ -1,10 +1,5 @@
 # LTMLE on declared known node mechanisms
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates longitudinal TMLE on data that declares its treatment and censoring
 factors at each node. The fit reads the declared factors and runs no mechanism learner. With
 every factor known, the remainder of the sequential TMLE is zero. The curve is then

@@ -1,10 +1,5 @@
 # Ordinary continuous modified treatment policies
 
-**Rerun pending.** The recorded truths differ from the ones the study code now computes, so the
-recorded bias and coverage are scored against superseded truths.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the natural course, an uncapped dose shift, and an actively capped dose
 shift. It compares `cleverly` with pinned R `lmtp` 1.5.4 on identical continuous-outcome samples
 from the same conditional-normal dose law. R receives the analytic ratio; `cleverly` evaluates

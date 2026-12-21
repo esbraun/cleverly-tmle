@@ -1,10 +1,5 @@
 # Cross-fitted point-treatment survival, hazard targeting
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates longitudinal TMLE with `survival_model="hazard"` and five outer folds on a
 held design. The design has one baseline treatment, held over every visit, and it reads one
 follow-up time and one event code per unit (`TimeToEvent`). Each fold fits the hazards, the

@@ -1,10 +1,5 @@
 # Learner-assessment readings on longitudinal fits
 
-**Rerun pending.** The recorded standard errors and coverage readings predate the change that
-withholds inference for these regimen estimates.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the readings that `cleverly` prints about a user's own learners on a
 longitudinal `LTMLE`, `SDR` or `IPSI` fit, not the learners themselves. The checks are those of
 `result.diagnostics.learners()` read at every node: the history test of each yes-or-no treatment

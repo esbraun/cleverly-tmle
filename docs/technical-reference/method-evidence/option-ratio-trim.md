@@ -1,10 +1,5 @@
 # Ratio trimming on LTMLE and SDR
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the point estimate of `LTMLE(ratio_trim=q)` and `SDR(ratio_trim=q)`, which
 cap every per-node density ratio at the empirical quantile $q$ of all per-node ratios, zeros
 included, and build the clever covariates from the capped ratios. The

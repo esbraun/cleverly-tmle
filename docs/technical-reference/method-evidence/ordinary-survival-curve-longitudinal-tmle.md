@@ -1,10 +1,5 @@
 # Ordinary survival-curve longitudinal TMLE
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates ordinary, non-cross-fitted cumulative risk estimation under absorbing
 failure. It covers two horizons, monotone censoring, static plans, and a dynamic plan. The
 canonical comparison uses R [`ltmle`](https://www.jstatsoft.org/article/view/v081i01) 1.3-0 with

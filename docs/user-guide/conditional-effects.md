@@ -518,7 +518,7 @@ same, and an age line beside the groups.
 Under [learned treatment rules](learned-rules.md#learned-treatment-rules),
 `LearnedRule(loss="ep", modifiers=...)` fits this EP curve in each fold and treats where it is
 above zero, and [its study](../technical-reference/method-evidence/learned-rule-ep.md) gives its
-label. **Rerun pending** for the recorded results.
+label.
 
 The [conditional effects reference](../technical-reference/conditional-effects.md) gives
 the exact targets, the formulas behind the intervals and the evidence.

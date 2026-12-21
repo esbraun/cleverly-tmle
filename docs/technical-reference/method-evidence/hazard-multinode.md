@@ -1,10 +1,5 @@
 # Treatment at several nodes on the hazard path
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates longitudinal TMLE with `survival_model="hazard"` when a binary treatment is
 decided again at every node. The slots of the walk are full treatment paths: a regimen
 contributes each path it can follow, a policy node enumerates both arms with its own

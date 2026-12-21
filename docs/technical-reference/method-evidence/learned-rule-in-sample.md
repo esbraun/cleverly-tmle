@@ -1,10 +1,5 @@
 # In-sample learned-rule value
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the interval of the in-sample learned-rule value. The estimator is
 `TMLE(learned_rule=LearnedRule(), cross_fit=False, cv_evaluation=False, g_bounds="auto")` with a
 parametric outcome learner and a parametric treatment learner. It learns one plug-in rule $d_n$

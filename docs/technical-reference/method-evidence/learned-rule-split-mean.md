@@ -1,10 +1,5 @@
 # Learned-rule value, mean over splits
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the interval of `LearnedRuleValue` when the fit repeats its ten-fold split.
 The estimator is `TMLE(learned_rule=LearnedRule(), n_folds=10, cv_evaluation=True,
 repeats=5)`, the subject of the [gated learned-rule study](learned-rule-cvtmle.md) with five
