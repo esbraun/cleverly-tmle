@@ -422,10 +422,12 @@ class TestTheLabelAtEverySurface:
             "experimental"
         ] * 5
         assert "experimental" in summary.note_codes
-        reason = plain_support_reason(estimate.support.reason)
-        assert any(
-            reason in line for line in point.summary(detail="full").section("Settings").lines
-        )
+        full = point.summary(detail="full")
+        assert full.note("experimental").text.count(UNBOUNDED) == 1
+        settings = full.section("Settings").lines
+        assert all(UNBOUNDED not in line for line in settings)
+        reason = plain_support_reason(estimate.support.reason.replace(UNBOUNDED + " ", ""))
+        assert any(reason in line for line in settings)
         row = estimate.to_dict()
         assert row["support"] == "experimental"
         assert row["support_reason"] == estimate.support.reason

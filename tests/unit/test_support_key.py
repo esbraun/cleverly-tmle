@@ -56,6 +56,7 @@ from tests.conftest import linear_in_sample
 from tests.studies.support_cases import CASES, Observed
 from tests.unit._inference_status_support import LONGITUDINAL_N, longitudinal_learners
 from tests.unit.test_longitudinal_markov_order import _panel as markov_panel
+from tests.unit.test_outcome_tail import BINARY, UNBOUNDED
 from tests.unit.test_sequential_design import COLUMNS, multivalue_panel
 
 IN_SAMPLE_FLOOR = CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
@@ -511,7 +512,7 @@ class TestOptionKeys:
         reason = support_for(moved, "influence_curve").reason
         assert reason == (
             "No registered study covers this configuration. Nearest row: T01.binary "
-            f"(canonical-tmle), differing on {named}."
+            f"(canonical-tmle), differing on {named}. {BINARY}"
         )
 
     def test_an_option_value_with_punctuation_or_no_value_reads_its_bare_name(self) -> None:
@@ -661,23 +662,35 @@ def band_row(key: SupportKey, **kwargs: Any) -> SupportRow:
 class TestBandSupport:
     """A band option the row does not list turns the band experimental, never the fit."""
 
-    @pytest.fixture
-    def classification(self, frame: Any) -> Classification:
-        key, learners = key_of(TMLE(**linear_in_sample()), frame)
-        return classify_key(key, learners, rows=[band_row(key)])
+    @staticmethod
+    def arm_key():
+        # Isolate the multiplier under the same parametric learners on a binary outcome.
+        _, data, _ = t01_binary()
+        return point_key(TMLE(**linear_in_sample()), data, ("ate",))
 
     @staticmethod
-    def supported() -> Support:
-        return Support("supported", "Row RB covers this configuration.", ("study-b",), row="RB")
+    def supported(classification: Classification) -> Support:
+        support = support_for(classification, "influence_curve")
+        assert support.label == "supported" and BINARY in support.reason
+        return support
+
+    @pytest.fixture
+    def classification(self) -> Classification:
+        key, learners = self.arm_key()
+        return classify_key(key, learners, rows=[band_row(key)])
 
     def test_the_default_option_is_supported(self, classification: Classification) -> None:
         """Every row's band cells measured the default band since band-finite-sample."""
-        band = band_support(classification, "influence_curve", [self.supported()])
+        band = band_support(classification, "influence_curve", [self.supported(classification)])
         assert band == band_support(
-            classification, "influence_curve", [self.supported()], options=DEFAULT_BAND_OPTION
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=DEFAULT_BAND_OPTION,
         )
         assert DEFAULT_BAND_OPTION == ("mammen", "logit", "normal")
         assert band.label == "supported"
+        assert band.reason.count(BINARY) == 1
 
     @pytest.mark.parametrize(
         "option",
@@ -690,7 +703,12 @@ class TestBandSupport:
     def test_an_option_no_study_measures_names_why(
         self, classification: Classification, option: tuple[str, str, str]
     ) -> None:
-        band = band_support(classification, "influence_curve", [self.supported()], options=option)
+        band = band_support(
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=option,
+        )
         assert band.label == "experimental"
         assert UNMEASURED_BAND_OPTION == "no registered study after band-finite-sample"
         assert UNMEASURED_BAND_OPTION in band.reason
@@ -701,14 +719,19 @@ class TestBandSupport:
     def test_an_unlisted_option_makes_the_band_experimental(
         self, classification: Classification, option: tuple[str, str, str]
     ) -> None:
-        band = band_support(classification, "influence_curve", [self.supported()], options=option)
+        band = band_support(
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=option,
+        )
         assert band.label == "experimental"
         assert f"multiplier_kind={option[0]!r} with band_scale={option[1]!r}" in band.reason
         # The fit itself keeps its row and its label.
         assert classification.label == "supported"
 
-    def test_a_listed_option_is_supported(self, frame: Any) -> None:
-        key, learners = key_of(TMLE(**linear_in_sample()), frame)
+    def test_a_listed_option_is_supported(self) -> None:
+        key, learners = self.arm_key()
         row = band_row(
             key, band_options=(DEFAULT_BAND_OPTION, ("rademacher", "identity", "normal"))
         )
@@ -716,13 +739,14 @@ class TestBandSupport:
         band = band_support(
             classification,
             "influence_curve",
-            [self.supported()],
+            [self.supported(classification)],
             options=("rademacher", "identity", "normal"),
         )
         assert band.label == "supported"
+        assert band.reason.count(BINARY) == 1
 
-    def test_an_option_shortfall_reads_for_that_option_alone(self, frame: Any) -> None:
-        key, learners = key_of(TMLE(**linear_in_sample()), frame)
+    def test_an_option_shortfall_reads_for_that_option_alone(self) -> None:
+        key, learners = self.arm_key()
         option = ("rademacher", "identity", "normal")
         sentence = "Row RB is red for the Rademacher band: joint coverage 0.91 to 0.94."
         row = band_row(
@@ -731,21 +755,27 @@ class TestBandSupport:
             band_option_shortfalls=((option, sentence),),
         )
         classification = classify_key(key, learners, rows=[row])
-        red = band_support(classification, "influence_curve", [self.supported()], options=option)
+        red = band_support(
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=option,
+        )
         assert red.label == "experimental"
         assert sentence in red.reason
-        default = band_support(classification, "influence_curve", [self.supported()])
+        default = band_support(classification, "influence_curve", [self.supported(classification)])
         assert default.label == "supported"
 
     def test_the_bootstrap_band_reads_no_multiplier(self, classification: Classification) -> None:
         band = band_support(
             classification,
             "influence_curve",
-            [self.supported()],
+            [self.supported(classification)],
             kind="bootstrap_band",
             options=("normal", "identity", "normal"),
         )
         assert band.label == "supported"
+        assert band.reason.count(BINARY) == 1
 
     def test_every_band_row_lists_the_default_option_at_its_measured_draws(self) -> None:
         from cleverly._support import T_BAND_OPTION
@@ -802,13 +832,13 @@ class TestBandSupport:
             "experimental"
         )
 
-    def test_a_row_without_the_band_gives_one_reason(self, frame: Any) -> None:
+    def test_a_row_without_the_band_also_keeps_the_tail_reason(self, frame: Any) -> None:
         key, learners = key_of(TMLE(**linear_in_sample()), frame)
         classification = classify_key(key, learners, rows=[make_row("R1", key)])
         band = band_support(
             classification, "influence_curve", [], options=("normal", "identity", "normal")
         )
-        assert band.reason == "Row R1 licenses no simultaneous band for this estimate."
+        assert band.reason == f"Row R1 licenses no simultaneous band for this estimate. {UNBOUNDED}"
 
 
 class TestRecordSwitch:
@@ -850,8 +880,6 @@ class TestRecordSwitch:
         assert start["key"]["engine"] == ["tmle"]
         assert start["label"] == "supported"
         assert start["row"] == "T01.continuous"
-        from tests.unit.test_outcome_tail import UNBOUNDED
-
         assert on["ate"].support.label == "experimental"
         assert on["ate"].support.reason == UNBOUNDED
         assert start["subdirectory"] == "fast"

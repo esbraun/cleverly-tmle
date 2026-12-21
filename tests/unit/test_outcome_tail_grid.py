@@ -45,7 +45,9 @@ UNDECLARED = {
 }
 
 
-def test_registered_arm_keys_keep_their_rows_and_point_support() -> None:
+def test_registered_arm_keys_keep_their_rows_and_point_support(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Synthetic keys check routing only. The fits below exercise the final reports.
     arms = {"P1", "P2", "P3", "P4"}
     matches = {}
@@ -72,12 +74,17 @@ def test_registered_arm_keys_keep_their_rows_and_point_support() -> None:
         df = 31 if key.dependence == "replicate" else None
         interval = s.support_for(classified, "influence_curve", df)
         assert (interval.row, interval.limits) == (row.id, row.limits)
+        with monkeypatch.context() as control:
+            control.setattr(s, "_outcome_condition", lambda key: None)
+            prior = s.support_for(classified, "influence_curve", df)
         if condition == UNBOUNDED:
+            assert prior.label == "supported"
             assert condition not in point.reason
             assert row.licenses("wald_t" if df else "wald", key.family)
             assert (interval.label, interval.reason) == ("experimental", UNBOUNDED)
         else:
             assert point.reason.count(condition) == interval.reason.count(condition) == 1
+            assert replace(interval, reason=interval.reason.replace(" " + condition, "")) == prior
             if interval.label == "supported":
                 assert interval.reason == f"{point.reason} {s.RATE_CONDITION_SENTENCE}"
                 assert s.combine_support([point, interval]) == interval

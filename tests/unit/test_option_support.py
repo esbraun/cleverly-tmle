@@ -102,7 +102,10 @@ def test_a_declared_stopping_rule_lands_on_its_t52_row(
     assert f"stopping={rule!r}" in reason
     assert "experimental" in stripped.summary().note_codes
     settings = stripped.summary(detail="full").section("Settings").lines
-    assert any(plain_support_reason(reason) in line for line in settings)
+    assert stripped.summary(detail="full").note("experimental").text.count(UNBOUNDED) == 1
+    assert all(UNBOUNDED not in line for line in settings)
+    other = reason.removesuffix(f" {UNBOUNDED}")
+    assert any(plain_support_reason(other) in line for line in settings)
 
 
 @pytest.mark.parametrize("settings", [{"step_bound": 0.25, "max_iter": 500}, {"iterate": "best"}])
