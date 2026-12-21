@@ -30,6 +30,11 @@ studies measured.
   compares with `max_memory_bytes` or the free memory. The fixed 4 GiB `NODE_MEMORY_BUDGET` is
   removed. ([#1194](https://github.com/esbraun/cleverly-tmle/pull/1194),
   [#1197](https://github.com/esbraun/cleverly-tmle/pull/1197))
+- Point-treatment `TMLE` arm means and contrasts of a continuous outcome with a binary treatment
+  read `experimental` with a warning unless the outcome's bounds are declared, because a rare
+  large cost absent from the sample can reverse the effect without the interval showing it.
+  Declare the outcome's bounds to keep the stated conditions.
+  ([#1233](https://github.com/esbraun/cleverly-tmle/pull/1233))
 - A learner check (`result.diagnostics.learners()`) reports a flag (`True`) or nothing
   (`None`), never `False`. Code that read `flagged is False` as a pass reads `None` now.
   ([#1157](https://github.com/esbraun/cleverly-tmle/pull/1157))
@@ -138,6 +143,10 @@ Every change in this section keeps results exact, up to last-digit rounding.
 
 ## Fixed
 
+- Continuous-time survival fits keep distinct horizons distinct. Earlier versions rounded
+  times to six significant digits, so two close horizons (for example 1,209,600 and 1,209,601
+  seconds) shared a key and the later estimate overwrote the earlier one.
+  ([#1231](https://github.com/esbraun/cleverly-tmle/pull/1231))
 - `StructuralNestedMean(n_jobs=k)` fits its nuisance folds in up to `k` workers. Earlier
   versions ignored `n_jobs`. ([#1216](https://github.com/esbraun/cleverly-tmle/pull/1216))
 - Under scikit-learn 1.10, learner fingerprints matched no support row for `alpha`-spelled
