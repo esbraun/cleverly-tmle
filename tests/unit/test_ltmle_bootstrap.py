@@ -785,3 +785,43 @@ def test_missing_refit_keys_do_not_enlarge_the_band(
     assert np.isnan(result[absent].bootstrap.ci).all()
     derived = result.contrast(lambda p: p[0] - p[1], [first, banded[0]])
     assert derived.bootstrap.n_replicates == 3
+
+
+def test_a_boundary_node_stays_diagnostic_at_200_refits() -> None:
+    from cleverly import TimeToEvent
+    from cleverly.datasets import make_point_survival
+
+    frame, _ = make_point_survival(n=600, seed=4, n_times=4)
+    frame.loc[(frame["A"] == 1) & (frame["time"] == 2), "event"] = 0
+    design = TimeToEvent(
+        time="time", event="event", treatment="A", baseline=("W1", "W2"), grid=(1, 2, 3, 4)
+    )
+    with patch("cleverly.inference.bootstrap._run_draws", _fixed_draws):
+        result = CausalStudy(frame, design=design).estimate(
+            RegimeMean({"arm1": 1, "arm0": 0}, horizons=(1, 2, 3, 4)),
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            survival_model="hazard",
+            cross_fit=False,
+            n_bootstrap=200,
+            random_state=0,
+        )
+    name = "risk_regimen[arm1 @ t=2]"
+    estimate = result[name]
+    assert estimate.bootstrap.n_replicates == 200
+    assert estimate.bootstrap.diagnostic and estimate.bootstrap.boundary_node
+    assert name not in result.bootstrap_band.bands
+    assert "bootstrap_ci_lower" not in estimate.to_dict()
+
+
+def test_a_cluster_floor_still_withholds_inference_at_200_refits() -> None:
+    frame, _ = make_longitudinal(n=50, seed=1, cluster_size=10)
+    with patch("cleverly.inference.bootstrap._run_draws", _fixed_draws):
+        result = _estimator(n_bootstrap=200, simultaneous=False).fit(
+            frame, id="id", **_end_columns()
+        )
+    for estimate in result.estimates.values():
+        assert estimate.bootstrap.n_replicates == 200
+        assert estimate.bootstrap.below_floor
+        assert estimate.bootstrap.support.label == "experimental"
+        assert "bootstrap_ci_lower" not in estimate.to_dict()
