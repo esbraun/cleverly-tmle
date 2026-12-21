@@ -151,6 +151,9 @@ def exact_readmission_truth(
         (``rmst_regimen[...]``) for each plan and their difference.  With ``death_prevented``
         the keys are ``risk_regimen[...]``, ``ate_regimen[...]`` and ``rr_regimen[...]`` with
         no event name, and ``restricted_horizons`` must be empty.
+        Each key preserves the exact floating-point time in months, even for adjacent
+        horizons. For a fit with the same plans, events and times, use the ``parameter``
+        from a row of ``result.curve(times=[t])`` to look up ``truth[parameter]``.
 
     Examples
     --------
