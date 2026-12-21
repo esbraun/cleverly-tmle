@@ -13,11 +13,13 @@ from dataclasses import replace
 from typing import Any, ClassVar
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.stats import norm
 from sklearn.linear_model import LinearRegression
 
-from cleverly import _support
+from cleverly import ATE, CausalStudy, PointTreatment, _support
+from cleverly.estimators import TMLE
 from cleverly.inference.bootstrap import (
     REFIT_CONTRACT,
     BootstrapResult,
@@ -32,10 +34,68 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, SDR
 from tests import discrete_law_longitudinal_horizon as law_
 from tests import longitudinal_horizon_plans as plans_
+from tests.discrete_law import PROBS, SUPPORT
+from tests.discrete_law_longitudinal import CellMeans
 from tests.studies import canonical_ltmle
 from tests.unit.test_ltmle_bootstrap import _end_columns
 
 ALPHA = 0.05
+
+
+def _binary_ate(requested: int, *, study: bool) -> Any:
+    index = np.random.default_rng(18633).choice(len(SUPPORT), 1000, p=PROBS.ravel())
+    frame = pd.DataFrame(np.asarray(SUPPORT, float)[index], columns=["W", "A", "Y"])
+    settings: dict[str, Any] = {
+        "outcome_learner": CellMeans(),
+        "treatment_learner": CellMeans(),
+        "cross_fit": False,
+        "simultaneous": False,
+        "n_bootstrap": requested,
+        "n_jobs": 1,
+        "random_state": 18634,
+    }
+    if study:
+        design = PointTreatment(outcome="Y", treatment="A", adjustment=("W",))
+        return CausalStudy(frame, design=design).identify(ATE()).estimate(**settings)
+    return (
+        TMLE(estimands=("ate",), **settings)
+        .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+        .single()
+    )
+
+
+@pytest.mark.parametrize("study", [False, True], ids=["direct", "study"])
+def test_binary_ate_percentile_support_depends_on_refits(study: bool) -> None:
+    plain = _binary_ate(0, study=study)
+    baseline = plain["ate"]
+    assert plain.bootstrap is baseline.bootstrap is None
+    assert baseline.support.label == "supported"
+    assert baseline.psi == pytest.approx(0.31271497)
+    assert baseline.ci == pytest.approx((0.25060310, 0.37098886))
+    for requested, label in ((200, "supported"), (3, "experimental")):
+        fit = _binary_ate(requested, study=study)
+        estimate = fit["ate"]
+        assert estimate.psi == pytest.approx(baseline.psi)
+        np.testing.assert_allclose(estimate.influence_curve, baseline.influence_curve, atol=1e-12)
+        assert estimate.ci == pytest.approx(baseline.ci)
+        assert estimate.support == baseline.support
+        assert set(fit.bootstrap.draws) == set(fit.bootstrap.std_errors) == {"ate"}
+        summary = estimate.bootstrap
+        assert summary.n_replicates == fit.bootstrap.n_requested == requested
+        assert summary.n_failed == 0 and not summary.diagnostic
+        draws = fit.bootstrap.draws["ate"]
+        np.testing.assert_array_equal(summary.draws, draws)
+        ordered = np.sort(draws)
+        rank = (requested - 1) * 0.025
+        i = math.floor(rank)
+        weight = rank - i
+        limits = tuple(
+            (1 - weight) * values[i] + weight * values[i + 1] for values in (ordered, ordered[::-1])
+        )
+        assert summary.ci == pytest.approx(limits)
+        assert fit.bootstrap.interval("ate", ALPHA).support == _support.UNCLASSIFIED
+        assert summary.support.row == "T01.binary"
+        assert summary.support.label == label
 
 
 # ------------------------------------------------------------------ T2: the BCa interval
