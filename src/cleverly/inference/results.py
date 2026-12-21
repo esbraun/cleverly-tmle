@@ -1684,13 +1684,14 @@ _PERCENTILE_SETTINGS: dict[str, tuple[int, float]] = {
 def _percentile_counts(name: str, summary: BootstrapSummary) -> str:
     # A genuinely different alpha can still round to 95% at the report's precision.
     level = format(100 * summary.level, ".16g")
+    unit = "refit" if summary.n_replicates == 1 else "refits"
     return (
-        f"{name} has {summary.n_replicates} usable refits out of "
+        f"{name} has {summary.n_replicates} usable {unit} out of "
         f"{summary.n_requested} requested at {level}% confidence."
     )
 
 
-def _bootstrap_support(
+def _finalize_bootstrap(
     provisional: Support,
     interval: BootstrapInterval,
     alpha: float,
@@ -1699,20 +1700,21 @@ def _bootstrap_support(
     name: str,
     *,
     incomplete: int | None = None,
-) -> Support:
+) -> BootstrapSummary:
     """Restrict an existing percentile license to its measured settings and usable draws."""
     if interval != "percentile":
-        return provisional
-    setting = _PERCENTILE_SETTINGS.get(provisional.row or "")
+        return replace(drawn, support=provisional)
+    setting = None
     complete = bootstrap.n_failed == 0 and drawn.n_replicates == bootstrap.n_requested
     reasons = [_percentile_counts(name, drawn)]
     if provisional.label == "supported":
+        setting = _PERCENTILE_SETTINGS.get(provisional.row or "")
         if setting is None:
             reasons.append("No percentile setting is registered for this estimate.")
         else:
             count, measured_alpha = setting
             if complete and bootstrap.n_requested == count and abs(alpha - measured_alpha) <= 1e-15:
-                return provisional
+                return replace(drawn, support=provisional)
             reasons.append(
                 f"The study checked a two-sided {(1 - measured_alpha) * 100:g}% interval "
                 f"with {count} requested refits. Support requires all {count} to be usable."
@@ -1722,16 +1724,19 @@ def _bootstrap_support(
             reasons.append(RATE_CONDITION_SENTENCE)
     else:
         if complete and incomplete is None:
-            return provisional
+            return replace(drawn, support=provisional)
         reasons.append(provisional.reason)
     if not complete or incomplete is not None:
         failed = bootstrap.n_failed
-        reasons.append(f"For {name} there were {failed} failed refits.")
+        failures = "was 1 failed refit" if failed == 1 else f"were {failed} failed refits"
+        reasons.append(f"For {name} there {failures}.")
         if incomplete is not None:
             lost = bootstrap.n_requested - failed - incomplete - drawn.n_replicates
+            rows = "row" if incomplete == 1 else "rows"
+            changes = "transformation" if lost == 1 else "transformations"
             reasons.append(
-                f"{name} had {incomplete} incomplete input rows and {lost} additional "
-                "nonfinite transformations on complete rows."
+                f"{name} had {incomplete} incomplete input {rows} and {lost} additional "
+                f"nonfinite {changes} on complete rows."
             )
         if not complete:
             reasons.append("Keeping only successful, finite estimates may select the refits.")
@@ -1739,12 +1744,13 @@ def _bootstrap_support(
             reasons.append(
                 "Fewer than two finite estimates remain, so no percentile limits can be computed."
             )
-    return replace(
+    support = replace(
         provisional,
         label="experimental",
         reason=" ".join(reasons),
         evidence=provisional.evidence if provisional.label == "experimental" else (),
     )
+    return replace(drawn, support=support, _measured=setting)
 
 
 def derived_bootstrap(
@@ -1850,16 +1856,17 @@ def derived_bootstrap(
                 if not record.reason.startswith(counts):
                     record = replace(record, reason=f"{counts} {record.reason}")
             named.append(record)
-        support = replace(support, reason=combine_support(named, kind="derived").reason)
-        support = _bootstrap_support(
-            support,
-            interval,
-            alpha,
-            bootstrap,
-            summary,
-            derived.name if derived is not None else "Derived estimate",
-            incomplete=int(np.count_nonzero(~np.all(np.isfinite(matrix), axis=1))),
-        )
+        if named != parents:
+            support = replace(support, reason=combine_support(named, kind="derived").reason)
+    summary = _finalize_bootstrap(
+        support,
+        interval,
+        alpha,
+        bootstrap,
+        summary,
+        derived.name if derived is not None else "Derived estimate",
+        incomplete=int(np.count_nonzero(~np.all(np.isfinite(matrix), axis=1))),
+    )
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
@@ -1874,7 +1881,6 @@ def derived_bootstrap(
             if unmeasured and derived is not None
             else next((item.cluster_floor for item in kept if item.below_floor), None)
         ),
-        support=support,
     )
 
 
@@ -2152,19 +2158,13 @@ def attach_bootstrap(
             )
             support = replace(support, reason=reason)
         return replace(
-            drawn,
+            _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None,
             boundary_node=estimate.node is not None,
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor
             ),
-            _measured=(
-                _PERCENTILE_SETTINGS.get(support.row or "")
-                if interval == "percentile" and support.label == "supported"
-                else None
-            ),
-            support=_bootstrap_support(support, interval, alpha, bootstrap, drawn, name),
         )
 
     estimates = {
