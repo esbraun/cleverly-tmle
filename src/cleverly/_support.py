@@ -512,7 +512,8 @@ class SupportKey:
     options : tuple of tuple
         ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
         on a point key and in a fixed order on a longitudinal key, which the registered rows'
-        keys share. A point key holds the ``stopping`` rule, whether the fit declares
+        keys share. A point key holds ``submodel_alpha`` when the fit uses a logistic outcome
+        bound other than 0.9995. It holds the ``stopping`` rule, whether the fit declares
         ``outcome_by_arm=True``, the ``conditional_form`` of the ATT and ATC, a ``patience``
         or a ``treatment_adjustment`` subset, and under a declared stopping rule the
         ``step_bound`` (``"none"``, ``"search"`` or ``"fixed"``) and the reported
@@ -3375,6 +3376,8 @@ def classify_key(
     if matched:
         return Classification(key, learners, matched[0], None, tuple(conditions))
     nearest: tuple[str, tuple[str, ...]] | None = None
+    same_engine = False
+    alpha = dict(key.options).get("submodel_alpha")
     for row in table:
         differing = key.differing_axes(row.key)
         if (
@@ -3385,8 +3388,19 @@ def classify_key(
             )
         ):
             differing = (*differing, "learners")
-        if nearest is None or len(differing) < len(nearest[1]):
+        # A tie with another engine can hide a row-only bound (derivative C-TMLE).
+        if (
+            nearest is None
+            or len(differing) < len(nearest[1])
+            or (
+                len(differing) == len(nearest[1])
+                and not same_engine
+                and key.engine == row.key.engine
+                and alpha != dict(row.key.options).get("submodel_alpha")
+            )
+        ):
             nearest = (row.id, differing)
+            same_engine = key.engine == row.key.engine
     return Classification(key, learners, None, nearest, tuple(conditions))
 
 
@@ -3415,12 +3429,11 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     a class name), so the reason never holds a full stop, a comma or a parenthesis inside the
     parentheses, and :func:`cleverly._summary._estimates.plain_support_reason` can still split
     it. When the estimation method differs too, an option the row's method does not have is
-    left out: it belongs to the fit's method, which the method axis already names, and the
-    axis reads its bare name when no other option differs. When the splitting differs, an
-    option of a repeated structural key (:data:`_SPLIT_OPTIONS`) that the row does not have is
-    left out in the same way: it belongs to the fit's splitting, which the splitting axis
-    already names. The axis then reads ``""`` when no other option differs, and the reason
-    names the splitting alone.
+    left out unless it is the shared logistic bound. The method axis already names the fit's
+    method. The options axis reads its bare name when no other option differs. When the
+    splitting differs, omit options specific to the fit's repeated structural key
+    (:data:`_SPLIT_OPTIONS`) that the row lacks. The axis then reads ``""`` when no other
+    option differs, and the reason names the splitting alone.
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
@@ -3442,7 +3455,8 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
         if name in _ROW_ONLY_RANGE_OPTIONS and name not in mine:
             # A row's measured tilt range does not bind a fit with no tilt (options_covered).
             continue
-        if other_method and name not in theirs:
+        # The outcome bound is shared across point engines, including analytic twins.
+        if other_method and name not in theirs and name != "submodel_alpha":
             continue
         if other_splitting and name in _SPLIT_OPTIONS and name not in theirs:
             split_only += 1
@@ -3541,6 +3555,22 @@ def support_for(
                 extra = range_reason(classification.key, nearest.key)
                 if extra is not None:
                     text += f" {extra}"
+                # A closer row of a different procedure may share this bound even
+                # though no measured row of the fitted procedure does.
+                key = _analytic_riesz_twin(classification.key) or classification.key
+                alpha = dict(key.options).get("submodel_alpha")
+                if (
+                    key.kind == "point"
+                    and key.engine != nearest.key.engine
+                    and alpha == dict(nearest.key.options).get("submodel_alpha")
+                ):
+                    measured = {
+                        dict(candidate.key.options).get("submodel_alpha")
+                        for candidate in registered_rows()
+                        if candidate.key.engine == key.engine
+                    }
+                    if measured and alpha not in measured:
+                        text += " No registered study of this procedure used this submodel_alpha."
         reasons.append(text)
     elif not row.licenses(kind, classification.key.family):
         if kind in row.kinds:
