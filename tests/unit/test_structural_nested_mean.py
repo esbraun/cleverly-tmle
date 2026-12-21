@@ -2556,3 +2556,66 @@ def test_recoded_ordinary_kish_arithmetic_is_unchanged(scale: float) -> None:
         inverse = np.linalg.pinv(jacobian)
         expected = 1 / max(v @ inverse @ v for v in np.array([[1.0, 0.0], [1.0, 1.0]]))
         assert module._node_cell_information(frame, {2: ["Z"]}, **_WEIGHTED_COLUMNS)[2] == expected
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+@pytest.mark.parametrize("held", ["minority", "low", "high", "spread", "one_left"])
+def test_recoded_training_design_uses_full_span(
+    shift: int, held: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _binary_groups(shift, shift + 1)
+    data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+    model = _untouched(5, {2: ["Z"]})
+    model._preflight_policies(data)
+    assignment = np.arange(80, dtype=np.int64) % 5
+    if held == "low":
+        assignment[:40] = 2
+    elif held == "high":
+        assignment[40:] = 2
+    elif held == "minority":
+        assignment[40:60] = 2
+    elif held == "one_left":
+        assignment[40:59] = 2
+        assignment[59] = 1
+    folds = Folds(assignment, 5)
+
+    def refit() -> None:
+        model.refit(data, frozen_folds=(folds,))
+
+    if held not in ("spread", "one_left"):
+        condition = _data_refused(refit).refusal.condition
+        assert "training rows of fold 2" in condition and "node 2 (A2)" in condition
+        if held == "low" or (held == "high" and shift):
+            assert "full blip design" in condition
+        monkeypatch.setattr(module, "_refuse_unidentified_training_folds", lambda *args: None)
+    # With one remaining untreated row the training contrast exists,
+    # even though its information would fail the full-data floor.
+    with pytest.raises(AssertionError, match="a learner was"):
+        refit()
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+def test_recoded_bad_split_is_replaced_unless_frozen(
+    shift: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _recoded_panel(20, shift)
+    data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+    assignment = np.arange(len(frame), dtype=np.int64) % 5
+    assignment[(frame["Z"] == shift + 1) & (frame["A2"] == 0)] = 2
+    bad = Folds(assignment, 5)
+    model = _linear_blip(["Z"], repeats=3)
+    original = StructuralNestedMean._folds
+    seeds: list[int] = []
+
+    def first_bad(self: StructuralNestedMean, data: LongitudinalData, seed: int) -> Folds:
+        seeds.append(seed)
+        return bad if len(seeds) == 1 else original(self, data, seed)
+
+    monkeypatch.setattr(StructuralNestedMean, "_folds", first_bad)
+    result = model.fit(frame, **_RECODE_COLUMNS)
+    assert [repeat.fold_redraws for repeat in result.repeats] == [1, 0, 0]
+    assert [repeat.seed for repeat in result.repeats] == seeds[1:]
+    frozen = [bad, *[repeat.folds for repeat in result.repeats[1:]]]
+    error = _data_refused(lambda: model.refit(data, frozen_folds=frozen))
+    assert "training rows of fold 2" in str(error)
+    assert len(seeds) == 4
