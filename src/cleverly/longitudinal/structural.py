@@ -3228,7 +3228,13 @@ def _cell_measure(table: _CellTable, *, decide: bool) -> tuple[float | Fraction,
         jacobian += total * np.kron(np.outer(phi, phi), np.diag(share) - np.outer(share, share))
     singular = np.linalg.svd(jacobian, compute_uv=False)
     eps = np.finfo(float).eps
-    if singular[-1] <= math.sqrt(eps) * singular[0]:
+    # Dependent columns can leave the information well conditioned on the
+    # declared span. Keep the original pseudoinverse and study arithmetic there.
+    full = _cell_rank(table.cells, cells) * (k - 1)
+    smallest = singular[full - 1]
+    if smallest <= math.sqrt(eps) * singular[0] or (
+        full < size and singular[full] > 1e-15 * singular[0]
+    ):
         return _exact_information(table)
     inverse = np.linalg.pinv(jacobian)
     worst, attained = 0.0, (0, 1)
@@ -3247,7 +3253,7 @@ def _cell_measure(table: _CellTable, *, decide: bool) -> tuple[float | Fraction,
         # Allow for accumulation of weights and amplification by the solve.
         # This window selects exact arithmetic. It never relaxes the floor.
         rows = len(table.groups[0]) if table.groups is not None else len(cells)
-        uncertainty = 32 * eps * (rows + size) * singular[0] / singular[-1]
+        uncertainty = 32 * eps * (rows + size) * singular[0] / smallest
         if abs(value - CELL_INFORMATION_FLOOR) <= uncertainty * max(value, CELL_INFORMATION_FLOOR):
             return _exact_information(table)
     return value, *attained
