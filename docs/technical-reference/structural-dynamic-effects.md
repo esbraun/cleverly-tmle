@@ -555,8 +555,8 @@ additive law at $n=2{,}000$. Coverage rounded to 0.939 for both the in-sample an
 
 Below the floor, one $[2.5,5)$ cell of the product law at $n=500$ gave coverage of 0.884
 on 3,000 confirmation fits, below nominal at the Bonferroni level. Single two-fold splits
-did not set the floor. On those splits coverage fell as low as 0.91 at $n=500$ and the
-shortfall persisted even in larger cells.
+did not set the floor. In the extended cell-floor pilot (`pilot/cells_extended.csv`), a single
+two-fold split with a GLM at $n=500$ gave coverage of 0.91 in the $[6,12)$ band.
 
 **After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
 divides the weighted mean square of its treatment residual by the feature's second moment
