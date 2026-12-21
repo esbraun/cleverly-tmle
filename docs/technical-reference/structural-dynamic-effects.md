@@ -296,8 +296,7 @@ $G = 4$, 10 for $G = 6$, 35 for $G = 7$ and 8, and 126 for $G = 10$. So:
 `refit(frozen_folds=, frozen_seeds=)` takes one entry per split and reproduces the fit. The
 refuters and the planned refits pass every split and seed, and `check_model()` reads the
 recorded splits and refits no structural estimator, so it refuses an `n_splits` other than
-$R$. A repeated fit reads `experimental` on its
-splitting ([support label](#support-label)).
+$R$. The [support label](#support-label) depends on how the fit drew and combined the splits.
 
 The few-fold study (`tests/studies/snmm_few_folds.py`, results in
 `tests/canonical/snmm_few_folds/`) measured both routes around the five-fold floor:
@@ -370,8 +369,10 @@ limits say so, and that the interval needs nuisance fits that meet the rate cond
 draft of the study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ =
 512,000, so a fit with such a learner can read `supported` and still miss.
 
-The key of a repeated fit holds four more options. The study measured 11 splits and the
-rows extend to larger odd counts by theory.
+The repeated two-fold study used 11 drawn splits. It measured every estimate at
+$n=2{,}000$ on all five laws and at $n=500$ and $8{,}000$ on S2, H and L.
+For matching fits, support at other sample sizes from 500 upward and at larger odd
+split counts rests on theory. The repeated key records four additional options.
 
 | option | value on the fit | a row covers |
 | --- | --- | --- |
@@ -549,7 +550,9 @@ The fixed floor of 5 is the smallest candidate supported by the calibration stud
 (`tests/studies/snmm_cell_floor.py`, results in `tests/canonical/snmm_cell_floor/`).
 On six laws at $n=500$ and $2{,}000$, the study used a GLM in sample or with ten folds
 and a spline learner with ten folds. Every cell in the bands $[5,10)$ and $[10,20)$ passed
-the family-wise coverage rule. Coverage ranged from 0.934 to 0.960. The study kept 2,400 fits
+the family-wise coverage rule. Coverage ranged from 0.934 to 0.960.
+
+The study kept 2,400 fits
 in 70 cells and extended two $[5,10)$ cells to 10,400 fits each. Both extensions used the
 additive law at $n=2{,}000$. Coverage rounded to 0.939 for both the in-sample and ten-fold GLMs.
 

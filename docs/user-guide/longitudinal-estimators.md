@@ -252,7 +252,7 @@ that label. A blip that depends on an undeclared earlier treatment or covariate 
 coefficients answer a different question.
 
 The summary's `support` column reads `supported` when your fit matches a
-[studied configuration](../technical-reference/structural-dynamic-effects.md#support-label).
+[support row](../technical-reference/structural-dynamic-effects.md#support-label).
 Other fits, including fits in sample, read `experimental`. Check whether people with similar
 histories received different treatments in your data. You also choose and
 [validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).
@@ -295,13 +295,18 @@ repeated = StructuralNestedMean(
 print(repeated.repeat_spread())
 ```
 
-A fit with two folds and an odd number of at least 11 splits, on at least 500 rows, reads
-`supported` when it has two binary treatment nodes and static regimens, or a blip feature that reads
-a time-varying covariate. The [repeated two-fold
-study](../technical-reference/method-evidence/structural-nested-mean-repeated.md) measured every
-estimate of those fits with `GLM` models, and the intervals covered within the study's tolerance of
-the nominal 95%. With two folds each model is trained on half the rows, so a flexible learner needs
-more data to be accurate enough than at ten folds. An earlier study measured two folds with 11
+For a repeated fit to read `supported`, the fit must draw an odd number of at least 11
+two-fold splits on at least 500 independent, unweighted rows. The rest of the fit must
+also match a [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+For example, a matching fit with 13 splits on 600 rows reads `supported` by theory.
+
+The [repeated two-fold study](../technical-reference/method-evidence/structural-nested-mean-repeated.md)
+used 11 splits and `GLM` models. It tested all five scenarios at 2,000 rows and three of them
+at 500 and 8,000 rows. At 2,000 rows the intervals covered within the study's tolerance of
+the nominal 95%. With two folds each model is trained on half the rows, so a flexible learner
+needs more data to be accurate enough than at ten folds.
+
+An earlier study measured two folds with 11
 splits at n = 500 and 2,000 on discrete-node laws. There the intervals covered about as often as ten
 folds with a GLM, and more often with a spline learner, so the spline intervals are conservative
 ([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)).
@@ -310,13 +315,11 @@ Each split counts once. When two drawn splits put the same rows together, whatev
 numbers, the fit draws one of them again, so the 11 splits are 11 different partitions. With
 clustered data a split moves whole clusters, so few clusters allow few partitions: two folds
 need at least seven clusters, and a fit with fewer is refused with a message that gives the
-count. The support check also reads how the splits were made: whether the fit drew them or
-received them through `refit(frozen_folds=...)`, their fold count, how many there are, and the
-sample size. So a study can cover only splits the fit draws, in an odd number so that one split
-sits in the middle, at the fold count and sample sizes it measured. Any other repeated fit, such
-as 12 splits, three folds, splits passed as frozen folds, fewer than 500 rows, or a dose, weighted
-or clustered fit, reads `experimental`, and the reason names what differs
-([support label](../technical-reference/structural-dynamic-effects.md#support-label)).
+count.
+
+A repeated fit with 12 splits, three folds or splits supplied through
+`refit(frozen_folds=...)` reads `experimental`. The reason names what differs from the
+nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
 
 When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
 as a logistic regression at separation) fails on a fold's training rows, the fit draws that split
