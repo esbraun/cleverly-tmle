@@ -425,3 +425,19 @@ def test_an_infinite_score_against_a_positive_threshold_is_not_called_a_zero_thr
     reason = str(score_reason(SimpleNamespace(rows=(row,))))
     assert "which is zero" not in reason
     assert "not finite" in reason
+
+
+@pytest.mark.parametrize("cross_fit", [True, False])
+def test_submodel_alpha_follows_the_actual_natural_course_solve(cross_fit: bool) -> None:
+    options = {"cross_fit": cross_fit, "alpha": 0.65}
+    observed = _fit(_frame(), LogisticRegression(), **options)
+    assert observed["ey_obs"].support.row == ("T02.binary" if cross_fit else "T01.binary")
+    assert observed["ey_obs"].support.label == "supported", observed["ey_obs"].support.reason
+    assert "submodel_alpha" not in dict(observed.config.support_key.options)
+
+    joint = _fit(_frame(), LogisticRegression(), estimands=("ey_obs", "ate"), **options)
+    assert dict(joint.config.support_key.options)["submodel_alpha"] == 0.65
+    richer, _ = joint.estimator.retarget(joint.data, joint.nuisance, estimands=("ey_obs",))
+    for estimate in (joint["ey_obs"], richer["ey_obs"]):
+        assert estimate.support.label == "experimental" and estimate.support.row is None
+        assert "submodel_alpha" in estimate.support.reason
