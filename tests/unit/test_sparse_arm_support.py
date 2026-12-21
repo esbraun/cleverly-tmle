@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import re
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -26,6 +28,8 @@ def test_cells_and_sizes_are_declared() -> None:
             assert not cell.gated and sas.ATT_FILED[cell.name] == cell.R, cell.name
         elif cell.name in ("ct_equal100", "iid_equal100_noid"):  # rule 3' at twice R
             assert not cell.gated and cell.R == 2 * 2000, cell.name
+        elif cell.name in F18_REPORTED:  # F18 plan step 7's R, rounded to R_STEP
+            assert not cell.gated and F18_REPORTED[cell.name] == cell.R, cell.name
         else:
             assert cell.gated or cell.R == 2000, cell.name
         base = 20.0 if cell.cross_fit else 160.0
@@ -39,13 +43,46 @@ def test_cells_and_sizes_are_declared() -> None:
     assert readings <= gated
     for cell, est in sas.CALIBRATION + sas.COVERAGE:
         assert est in sas.BY_NAME[cell].estimands, (cell, est)
-    assert sas.BY_NAME["iid_equal100"].R == 2 * 4000
-    assert sum(cell.R for cell in sas.CELLS) == 172_400
+    assert set(sas.DECLARED_R) == {c.name for c in sas.CELLS if c.gated}
+    assert set(sas.DECLARED_R) >= sas.PILOT_PENDING
+
+
+#: Revision F18's reported cells and controls at F18 plan step 7's R rounded to a multiple of 400.
+F18_REPORTED = {
+    "SL_scale": 400,
+    "scale_n32000": 400,
+    "DRTMLE_scale": 400,
+    "M1_identity": 2000,
+    "M2_shuffled": 400,
+    "M3_complement": 400,
+    "null_v_only": 1200,
+}
+
+
+def test_each_gated_cell_registers_at_its_predictive_size() -> None:
+    # Step 7's sizing (X151-F5 0.2.12 review 1, M-3): every gated reading of a cell passes with
+    # predictive probability at least 0.95 at its R. A cell whose R waits on the pilots keeps a
+    # placeholder, and the run guard refuses a registered run until none does.
+    for cell in sas.CELLS:
+        if not cell.gated or cell.name in sas.PILOT_PENDING:
+            continue
+        assert sas.sized_R(cell) == cell.R, cell.name
+        for c, e in sas.CALIBRATION + sas.COVERAGE:
+            if c == cell.name:
+                assert sas.reading_pass(c, e, cell.R) >= sas.SIZING_TARGET, (c, e)
+    assert sas.BY_NAME["iid_equal100"].R >= 2 * 4000  # rule 3' reads it at twice R
+
+
+def test_run_guard_refuses_a_registered_run_while_sizes_are_pending(tmp_path: Path) -> None:
+    assert sas.PILOT_PENDING
+    with pytest.raises(SystemExit, match="PILOT_PENDING"):
+        sas.main(["run", "--output", str(tmp_path)])
 
 
 def test_att_pool_mirrors_d7s_gated_cells() -> None:
     recorded = sas.inputs()["att_pool"]
-    assert {cell: d["N"] for cell, d in recorded.items()} == sas.ATT_POOL_D7
+    assert set(recorded) == set(sas.ATT_POOL_D7)  # held readings, N the held draws
+    assert all(d["n1"] + d["n2"] <= d["N"] for d in recorded.values())
     # E1 (Eric 2026-12-16): D7's gated cells less the families its rule 4' filed
     assert set(sas.ATT_FILED) == {"mix6_noid", "ATT6_0.9_noid", "SATT0.015_3", "SATT0.02_4"}
     assert len(sas.ATT_POOL) == 8 and not set(sas.ATT_POOL) & set(sas.ATT_FILED)
@@ -61,8 +98,6 @@ def test_att_pool_mirrors_d7s_gated_cells() -> None:
     excluded = {"SATT0.01_3", "S0.01_4", "iid_equal100", "ct_equal100", "iid_equal100_noid"}
     excluded |= {cell.name for cell in sas.CELLS if not cell.cross_fit}
     assert not excluded & set(sas.ATT_POOL)
-    assert sum(d["n1"] for d in recorded.values()) == 14580  # D7's pooled [F_att, 2F_att)
-    assert sum(d["x1"] for d in recorded.values()) == 13726
 
 
 def test_pins_are_the_library_constants() -> None:
@@ -91,62 +126,178 @@ def test_primaries_are_over_the_minimum_and_likely_to_pass() -> None:
     for block, readings in (("calibration", sas.CALIBRATION), ("coverage", sas.COVERAGE)):
         for cell, est in readings:
             assert each[f"{block} {cell}/{est}"].expected >= sas.MIN_SUPPORTED, (cell, est)
-    # the ATT gates and the stratum forecast under 0.98; Eric chose on 2026-12-16 to run with the
-    # family forecast stated rather than lower FAMILY_BAR or drop the ATT gates
-    stated = {"att_pool", "att_rule1", "rule3a att", "stratum arm"}
-    assert all(f.pass_probability > 0.98 for k, f in each.items() if k not in stated)
-    assert all(each[k].pass_probability > 0.97 for k in stated)
+            if cell not in sas.PILOT_PENDING:
+                assert each[f"{block} {cell}/{est}"].pass_probability >= sas.SIZING_TARGET
 
 
 def test_the_family_forecast_is_the_stated_one() -> None:
-    # Eric 2026-12-16: keep FAMILY_BAR at 0.95 and state the forecast (about 0.89) in the
-    # declaration; doubling the rule 3' cells' R lifts rule 3' (a) on the ATT to about 0.98
-    got = sas.family()
-    assert 0.87 < got < sas.FAMILY_BAR
-    assert "0.888" in (sas.__doc__ or "")
-    assert sas.forecasts()["rule3a att"].pass_probability > 0.98
+    # Revision F18 states its family forecast from D-F18-2's held block, the pilot cells at their
+    # placeholder R; the pilots' read restates it (the declaration's forecast section)
+    assert f"{sas.family():.3f}" in (sas.__doc__ or "")
 
 
-def test_wrong_arm_reads_only_the_fits_it_newly_supports() -> None:
-    # The registered run at c3eaa04e read every mutation-supported L0.02_id EY1 fit (0.932 over
-    # 10,395): the 82% the shipped rule supports cover as shipped and hid the failure. The
-    # control reads the fits it newly supports, as att_weight does.
+def test_wrong_arm_reads_the_labelled_share_drop() -> None:
+    # Revision F18: under the calibrated variance the fits wrong_arm newly supports cover (0.944
+    # in development), so the control reads the labelled share's drop on L0.02_id EY1, a
+    # deterministic witness that the arm mean reads its own arm's count.
     cell = sas.BY_NAME["L0.02_id"]
     n = 4000
     shipped = np.arange(n) < 3300
     raw = _att_rows(cell, np.where(shipped, 30.0, 10.0), np.ones(n, bool), 20.0)
     raw["wrong_arm_sup"][:] = 1.0
-    raw["wrong_arm_lab"][:] = 0.0
-    # the shipped fits cover; the 700 newly supported cover 0.80
-    covered = shipped | (np.arange(n) % 10 >= 2)
-    raw["wrong_arm_lo"][:] = np.where(covered, -1.0, 0.5)[:, None]
+    raw["wrong_arm_lo"][:] = -1.0
     raw["wrong_arm_hi"][:] = 1.0
+    for mutated_labelled, fires in ((0, True), (299, True), (301, False)):
+        raw["wrong_arm_lab"][:] = (np.arange(n) >= n - mutated_labelled).astype(float)[:, None]
+        rep: dict = {"mutations": []}
+        sas._mutations({"L0.02_id": raw}, rep)
+        got = rep["mutations"][0]
+        assert got["mutation"] == "wrong_arm" and got["fires"] is fires, mutated_labelled
+        assert got["share_drop"] == pytest.approx((700 - mutated_labelled) / n)
+        assert got["newly_supported"]["n"] == 700 - mutated_labelled
+
+
+def test_the_derived_intervals_read_the_raw_propensity_variance() -> None:
+    # A nonzero witness: at shift 1.44 the uncal interval is the shipped one at 1/1.2 the half
+    # width, the bare interval the uncorrected one at 1/1.2; at shift 1 both equal their source.
+    z = {
+        "lo": np.array([0.0, 0.0]),
+        "hi": np.array([1.2, 1.2]),
+        "raw_lo": np.array([0.3, 0.3]),
+        "raw_hi": np.array([0.9, 0.9]),
+        "shift": np.array([1.44, 1.0]),
+        "lab": np.zeros(2),
+        "sup": np.ones(2),
+    }
+    got = sas.derived(z)
+    assert got["uncal_lo"] == pytest.approx([0.1, 0.0])
+    assert got["uncal_hi"] == pytest.approx([1.1, 1.2])
+    assert got["bare_lo"] == pytest.approx([0.35, 0.3])
+    assert got["bare_hi"] == pytest.approx([0.85, 0.9])
+    assert np.isnan(sas.derived(z | {"shift": np.array([np.nan, 1.0])})["uncal_lo"][0])
+
+
+def _band_rows(con_lo: float, arm_lo: float, raw_con: float, raw_arm: float) -> dict:
+    """Stratum and near-floor members at c_lab 22 and c_fac 15 with shift 2.25: the shipped
+    interval ``[lo, lo + 2]`` around a truth of 0, so the uncal one is ``[lo/1.5 ...]``."""
+    data = {}
+    for name in (*sas.STRATUM_CELLS, "L0.02_noid"):
+        cell = sas.BY_NAME[name]
+        n = 800
+        raw = _att_rows(cell, np.full(n, 22.0), np.ones(n, bool), 20.0)
+        raw["c_fac"][:] = 15.0
+        raw["shift"][:] = 2.25
+        for j, est in enumerate(cell.estimands):
+            con = est == "ate"
+            lo, rlo = (con_lo, raw_con) if con else (arm_lo, raw_arm)
+            # covered by the shipped interval; the shifted one covers only when lo / 1.5 <= 0,
+            # i.e. always for lo <= 0, so the witness sets lo above the truth on a share of fits
+            raw["lo"][:, j] = np.where(np.arange(n) % 10 == 0, lo, -1.0)
+            raw["hi"][:, j] = raw["lo"][:, j] + 2.0
+            raw["raw_lo"][:, j] = np.where(np.arange(n) % 10 == 0, rlo, -1.0)
+            raw["raw_hi"][:, j] = raw["raw_lo"][:, j] + 2.0
+        data[name] = raw
+    return data
+
+
+def test_the_stratum_and_near_floor_controls_fire_on_their_derived_intervals() -> None:
+    # One fit in ten has its shipped interval [-0.2, 1.8] around the truth 0 (mid 0.8, half 1.0);
+    # at shift 2.25 the uncal interval is [0.133, 1.467] and misses: those fits cover only as
+    # shipped. Each control fires when its band's gate fails, in either group.
     rep: dict = {"mutations": []}
-    sas._mutations({"L0.02_id": raw}, rep)
-    got = rep["mutations"][0]
-    assert (got["mutation"], got["n"], got["fires"]) == ("wrong_arm", n - 3300, True)
-    # pooled with the shipped fits the same replay reads 0.965 and would not fire
-    assert sas.coverage(np.ones(n, bool), covered)["pass"]
-    # under NEWLY_SUPPORTED_MIN newly supported fits do not fire, however badly they cover
-    few = np.arange(n) < 3300 + sas.NEWLY_SUPPORTED_MIN - 1
-    raw["wrong_arm_lab"][:] = (~few).astype(float)[:, None]
-    raw["wrong_arm_lo"][:] = np.where(shipped, -1.0, 0.5)[:, None]
+    sas._mutations(_band_rows(-0.2, -1.0, -1.0, -1.0), rep)
+    got = {m["mutation"]: m for m in rep["mutations"]}
+    assert got["uncal"]["fires"] and not got["uncal"]["groups"]["con"]["pass"]
+    assert got["uncal"]["groups"]["arm"]["pass"]
+    assert not got["bare"]["fires"]
     rep = {"mutations": []}
-    sas._mutations({"L0.02_id": raw}, rep)
-    got = rep["mutations"][0]
-    assert got["n"] == sas.NEWLY_SUPPORTED_MIN - 1 and got["coverage"] == 0.0 and not got["fires"]
+    sas._mutations(_band_rows(-1.0, -1.0, -1.0, -0.2), rep)
+    got = {m["mutation"]: m for m in rep["mutations"]}
+    assert got["bare"]["fires"] and not got["bare"]["groups"]["arm"]["pass"]
+    assert got["bare"]["groups"]["con"]["pass"] and not got["uncal"]["fires"]
+    rep = {"mutations": []}
+    sas._mutations(_band_rows(-1.0, -1.0, -1.0, -1.0), rep)
+    assert not any(m["fires"] for m in rep["mutations"])
 
 
 def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None:
     for cell, est in sas.COVERAGE:
         if sas.BY_NAME[cell].kind == "is":
-            assert sas.dev_reading(cell, est)["share"] > 0.5, (cell, est)
+            assert sas.forecast_reading(cell, est)["share"] > 0.5, (cell, est)
 
 
 def test_mutation_controls_have_power() -> None:
-    for name in ("raw", "wrong_arm", "att_weight", "A0"):
+    for name in sas.MUTATIONS:
+        if name in ("weights_ignored", "null"):
+            continue
         assert sas.mutation_power(name) >= sas.MIN_POWER, name
     assert math.isnan(sas.mutation_power("weights_ignored"))
+
+
+def test_the_calibration_controls_change_the_fit() -> None:
+    # Each control must move the interval it mutates: on one draw, M1 removes the calibration
+    # record and M2 and M3 change the half width; psi is unchanged and the shipped fit is
+    # untouched afterwards.
+    cell = sas.BY_NAME["L0.02_noid"]
+    shipped = sas.one_rep(cell, 0)["ey1"]
+    assert np.isfinite(shipped["shift"])
+    width = shipped["hi"] - shipped["lo"]
+    for control in sas.CONTROLS:
+        mutated = sas.one_rep(dataclasses.replace(cell, control=control), 0)["ey1"]
+        assert mutated["psi"] == pytest.approx(shipped["psi"], abs=1e-12), control
+        assert mutated["hi"] - mutated["lo"] != pytest.approx(width, rel=1e-6), control
+        assert bool(np.isnan(mutated["shift"])) is (control == "M1"), control
+    again = sas.one_rep(cell, 0)["ey1"]
+    assert (again["lo"], again["hi"]) == (shipped["lo"], shipped["hi"])
+
+
+def test_the_paired_controls_read_their_width_ratio() -> None:
+    cell = sas.BY_NAME["M2_shuffled"]
+    assert cell.pair == "scale_L0.0065_noid"
+    n = 40
+    raw: dict[str, Any] = {f: np.full((n, 2), np.nan) for f in sas.FIELDS}
+    base: dict[str, Any] = {f: np.full((2 * n, 3), np.nan) for f in sas.FIELDS}
+    for r in (raw, base):
+        m = r["psi"].shape[0]
+        r["psi"][:] = np.linspace(-0.1, 0.1, m)[:, None]
+        r["truth"][:] = 0.0
+        r["df"][:] = np.inf
+        r["sup"][:] = 1.0
+        r["lab"][:] = 0.0
+        r["errors"] = np.array([""] * m)
+        r["reps"] = np.arange(m)
+    base["lo"][:], base["hi"][:] = -1.0, 1.0
+    raw["lo"][:], raw["hi"][:] = -0.9, 0.9
+    got = sas.control_reading("M2", raw, base)
+    assert got["fires"]
+    for r in got["readings"].values():
+        assert r["width_ratio"] == pytest.approx(0.9) and r["paired"] == n
+    raw["lo"][:], raw["hi"][:] = -0.96, 0.96
+    assert not sas.control_reading("M2", raw, base)["fires"]
+
+
+def test_the_f18_laws_draw_and_fit() -> None:
+    from tests.studies import sparse_arm_support_laws as laws
+
+    law = sas._mix(30, 0.9, 0.02) | {"noise": 3}
+    d, cov = laws.draw(law, np.random.default_rng(3))
+    plain, plain_cov = laws.draw(sas._mix(30, 0.9, 0.02), np.random.default_rng(3))
+    assert cov == [*plain_cov, "z0", "z1", "z2"]
+    assert np.array_equal(d["A"], plain["A"]) and np.array_equal(d["Y"], plain["Y"])
+    truths = laws.law_truths(sas._arm3(0.03), {})
+    assert truths["att[2.0 vs 0.0]"] == truths["ate[2.0 vs 0.0]"]
+    with pytest.raises(ValueError, match="modifier"):
+        laws.fit(
+            law,
+            d,
+            cov,
+            estimands=("ate",),
+            cross_fit=True,
+            clustered=False,
+            learner="c1",
+            random_state=1,
+            modifier="other",
+        )
 
 
 def test_truths_match_the_recorded_inputs() -> None:
