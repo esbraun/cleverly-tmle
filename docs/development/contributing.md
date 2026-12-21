@@ -131,8 +131,10 @@ pin a library to keep an old output. The stamp's version must also equal the pac
 release pull request re-executes every notebook. Run `python scripts/execute_notebook.py <path>
 --check` to see what moved without writing anything.
 
-Regenerate every registered study that evaluates a result-determining implementation change. Read
-[fast tests and validation studies](testing-strategy.md) to select the affected rows.
+Rerun a registered study only when the change is meant to fix it or gives strong reason to believe
+its passing result is false. A study the change only moves keeps its result and gets a **Recorded
+before** note. [Fast tests and validation studies](testing-strategy.md#choose-affected-studies)
+gives the classes.
 
 ## Write documentation
 
