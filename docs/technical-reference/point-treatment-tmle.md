@@ -8,7 +8,8 @@ them in a regression gives you a coefficient whose meaning depends on the model.
 inverse propensity gives you an estimate whose variance depends on the worst-behaved row.
 
 Point-treatment TMLE gives you a plug-in estimate of a parameter you named before you fitted
-anything, with a valid interval, while letting a machine-learning model fit both nuisances.
+anything. You [choose and validate the learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
+for the outcome regression and the treatment mechanism.
 
 | your situation | what this method buys | what it costs |
 | --- | --- | --- |

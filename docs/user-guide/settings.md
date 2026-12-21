@@ -34,8 +34,9 @@ from its default.
 
 Every learner slot takes an unfitted scikit-learn estimator. `None` uses the default library, a
 Super Learner that weighs boosting, a random forest and a lasso by their cross-validated fit,
-plus two dose candidates when it classifies a continuous dose's density ratio
-([learner choices](methods-learners.md)).
+plus two dose candidates when it classifies a continuous dose's density ratio.
+You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
+on your data, even when you use the defaults.
 
 | setting | keyword | default | used on | what it changes |
 | --- | --- | --- | --- | --- |

@@ -188,6 +188,9 @@ refusal on a fit that selects nothing, which points to the ordinary TMLE, or on 
 treatment, and `elements()` and `benchmark()` stay refused
 ([scope and refusals](scope-and-refusals.md)).
 
+You [choose and validate the learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
+for the collaborative fit and any separate mechanism fit.
+
 **A simulated common-cause surface reruns selection.** Binary complete-outcome fits accept fixed
 probability weights for this operation. The operation refuses estimated weights. Its clustered
 refusal reaches C-TMLE only through `strategy="derivative"`, the one strategy that admits `id=`.
