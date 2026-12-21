@@ -31,6 +31,7 @@ import numpy as np
 from .._cost_check import cost_checked
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
+from .._survival_time import time_token as _time_text
 from .._typing import FloatArray, IntArray
 from .._warnings import records_fit
 from .._warnings import suppressed as _suppressed
@@ -143,10 +144,6 @@ ROADMAP: Final = "roadmap X6"
 SURVIVAL_UNDERFLOW: Final = _targeting.SURVIVAL_UNDERFLOW
 #: Off-grid times drawn for the diagnostic of item 10 Table 4.
 OFF_GRID_TIMES: Final = 100
-
-
-def _time_text(t: float) -> str:
-    return f"{t:g}"
 
 
 def _names(labels: Sequence[str]) -> str:

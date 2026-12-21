@@ -38,6 +38,7 @@ from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._support import _in_sample_learners, donsker
+from .._survival_time import time_token
 from .._trial_family import refuse_augmented_trial
 from ..data.known_mechanism import divided_treatment_at, divides_by_declaration
 
@@ -655,11 +656,11 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
     data = result.data
     estimate = result[estimand]
     n = int(result.n)
-    k = next(
-        index for index, time in enumerate(result.horizons) if estimand.endswith(f"t={time:g}]")
-    )
-    time = float(result.horizons[k])
     stem = parameter_stem(estimand)
+    times = (
+        result.restricted_horizons if stem in ("rmtl_regimen", "rmst_regimen") else result.horizons
+    )
+    time = next(t for t in times if estimand.endswith(f" @ t={time_token(t)}]"))
     kind = "risk" if stem in ("risk_regimen", "cif_regimen") else stem
     T = np.asarray(data.time, dtype=float)
     D = np.asarray(data.event, dtype=int)
