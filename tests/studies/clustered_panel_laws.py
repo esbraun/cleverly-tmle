@@ -537,3 +537,63 @@ __all__ = [
     "regimens",
     "truths",
 ]
+
+
+# ----------------------------------------------------------------------- the known mechanism
+
+
+class PanelKnownMechanism:
+    """The panel law's generating treatment or censoring probabilities (plan 5.2, test 11).
+
+    A categorical design's mechanism conditioning set is ``[W1, W2, L_2, ..., L_t]`` followed
+    by one block of ``levels - 1`` drop-first indicators per earlier treatment, plus the
+    current one for the censoring model
+    (:meth:`~cleverly.longitudinal.LongitudinalData.history_design`). Its width fixes the node,
+    and ``L_t`` sits at column ``t`` for ``t >= 2``. The treatment probabilities read
+    ``(W2, L_t)``, the censoring ones ``(W1, L_t)``; class 1 of censoring is "uncensored".
+    It fits nothing and is declared parametric, as S-b's known mechanism is.
+    """
+
+    cleverly_learner_family = "parametric"
+
+    def __init__(self, kind: str = "treatment", design: str = "k2_l2_censored_end") -> None:
+        self.kind = kind
+        self.design = design
+
+    def get_params(self, deep: bool = True) -> dict[str, Any]:
+        """The constructor arguments (scikit-learn protocol)."""
+        del deep
+        return {"kind": self.kind, "design": self.design}
+
+    def set_params(self, **params: Any) -> PanelKnownMechanism:
+        """Set constructor arguments (scikit-learn protocol)."""
+        for name, value in params.items():
+            setattr(self, name, value)
+        return self
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> PanelKnownMechanism:
+        """Record the classes; the probabilities are known."""
+        del X, sample_weight
+        self.classes_ = np.unique(np.asarray(y, dtype=float))
+        return self
+
+    def _node(self, width: int) -> int:
+        design = DESIGNS_BY_NAME[self.design]
+        block = int(design.levels) - 1
+        extra = block if self.kind == "censoring" else 0
+        for node in range(1, design.nodes + 1):
+            if 2 + (node - 1) + (node - 1) * block + extra == width:
+                return node
+        raise ValueError(f"unexpected {self.kind} design width {width} for {self.design}")
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """The generating probabilities, one column per class."""
+        matrix = np.asarray(X, dtype=float)
+        design = DESIGNS_BY_NAME[self.design]
+        node = self._node(matrix.shape[1])
+        l_t = matrix[:, node] if node >= 2 else np.zeros(len(matrix))
+        if self.kind == "treatment":
+            probabilities = treatment_probabilities(design, matrix[:, 1], l_t)
+            return probabilities[:, self.classes_.astype(int)]
+        censored = censoring_probability(matrix[:, 0], l_t)
+        return np.column_stack([censored, 1.0 - censored])

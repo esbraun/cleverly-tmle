@@ -76,3 +76,32 @@ def test_the_observed_panel_shape(design: law.PanelDesign) -> None:
     nodes = law.columns(design)
     for name in nodes["treatment"]:
         assert name in frame
+
+
+CATEGORICAL = [design for design in law.DESIGNS if not design.continuous]
+
+
+@pytest.mark.parametrize("design", CATEGORICAL, ids=lambda design: design.name)
+def test_the_known_mechanism_reads_the_generating_probabilities(design: law.PanelDesign) -> None:
+    """Test 11: on the package's own history design, at every node, to 1e-12."""
+    from cleverly.longitudinal.data import LongitudinalData
+
+    frame = law.draw(design, 12, "equal40", 21)
+    nodes = law.columns(design)
+    data = LongitudinalData.from_frame(frame, id=law.ID, **nodes)
+    for node in range(1, design.nodes + 1):
+        kinds = ["treatment"] + (["censoring"] if design.censoring == "censored" else [])
+        for kind in kinds:
+            matrix = data.history_design(node, include_current=kind == "censoring")
+            rows = frame[f"A{node}"].notna().to_numpy()
+            l_t = frame[f"L{node}"].to_numpy()[rows] if node >= 2 else np.zeros(rows.sum())
+            mechanism = law.PanelKnownMechanism(kind, design.name)
+            classes = np.arange(int(design.levels)) if kind == "treatment" else np.array([0.0, 1.0])
+            mechanism.fit(None, classes)
+            got = mechanism.predict_proba(np.asarray(matrix)[rows])
+            if kind == "treatment":
+                want = law.treatment_probabilities(design, frame["W2"].to_numpy()[rows], l_t)
+            else:
+                cens = law.censoring_probability(frame["W1"].to_numpy()[rows], l_t)
+                want = np.column_stack([cens, 1.0 - cens])
+            np.testing.assert_allclose(got, want, rtol=0, atol=1e-12)
