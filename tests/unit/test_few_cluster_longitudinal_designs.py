@@ -10,7 +10,9 @@ squares on the same grid.
 from __future__ import annotations
 
 import math
+import re
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -170,31 +172,32 @@ def test_working_model_names_equal_a_fit() -> None:
 
 
 def test_each_study_draws_from_its_own_seed() -> None:
-    """Design review B1: S-l3's draws come from S-l3's seed, not S-l2's."""
-    key = ("k2_l2_censored_end", "equal40", 4)
-    seen = {}
-    for spec in (study.S_L2, msm.S_L3):
-        rows = study.key_rows(
-            key,
-            stream="probe",
-            replicates=1,
-            fits=(spec.fits_of(law.DESIGNS_BY_NAME[key[0]], 4)[0],),
-            spec=spec,
-        )
-        seen[spec.slug] = rows.loc[rows["cell"].str.contains("t_reference"), "estimate"].to_numpy()
-        expected = law.draw(
-            law.DESIGNS_BY_NAME[key[0]], 4, "equal40", study.draw_seed(*key, 0, "probe", spec.seed)
-        )
-        other = law.draw(
-            law.DESIGNS_BY_NAME[key[0]],
-            4,
-            "equal40",
-            study.draw_seed(*key, 0, "probe", study.SEED + 99),
-        )
-        assert not expected.equals(other)
-    assert study.draw_seed(*key, 0, "probe", study.S_L2.seed) != study.draw_seed(
-        *key, 0, "probe", msm.S_L3.seed
-    )
+    """Design review B1 (re-review R3): the runner's S-l3 rows are the fit of the draw from
+    S-l3's seed, not of S-l2's; and neither study's seeds are any other study's."""
+    name, sizes, clusters = key = ("k2_l2_censored_end", "equal40", 4)
+    design = law.DESIGNS_BY_NAME[name]
+    fit = msm.S_L3.fits_of(design, clusters)[0]
+    rows = study.key_rows(key, stream="probe", replicates=1, fits=(fit,), spec=msm.S_L3)
+    ran = rows.loc[rows["cell"].str.endswith("__t_reference"), "estimate"].to_numpy()
+
+    def direct(seed: int) -> np.ndarray:
+        frame = law.draw(design, clusters, sizes, study.draw_seed(*key, 0, "probe", seed))
+        out, _ = msm.fit_rows(fit, design, sizes, clusters, 0, frame, requested=1)
+        return np.array([r["estimate"] for r in out if r["cell"].endswith("__t_reference")])
+
+    np.testing.assert_allclose(ran, direct(msm.S_L3.seed), rtol=0, atol=1e-12)
+    assert not np.allclose(ran, direct(study.S_L2.seed))
+    ours = {study.SEED, study.RESAMPLING_SEED, msm.SEED, msm.RESAMPLING_SEED}
+    assert len(ours) == 4
+    pattern = re.compile(r"^[A-Z_]*SEED[A-Z_]*: Final\[int\] = ([0-9_]+)", re.MULTILINE)
+    others = {
+        int(value)
+        for path in Path(study.__file__).parent.glob("*.py")
+        if path.stem not in {"few_cluster_longitudinal_designs", "few_cluster_longitudinal_msm"}
+        for value in pattern.findall(path.read_text(encoding="utf-8"))
+    }
+    assert others
+    assert not ours & others
 
 
 def test_no_declared_contrast_is_zero_by_construction() -> None:
@@ -346,3 +349,49 @@ def test_continuous_working_model_truths_match_a_large_fit(link: str) -> None:
     ]
     assert len(z) == 5
     assert max(abs(v) for v in z) < 4.5
+
+
+@pytest.mark.parametrize("replicate", [9, 10])
+def test_composed_contrast_of_levels_with_different_statuses(replicate: int) -> None:
+    """Re-review R1 witness: on these draws one level reads ``no_cluster_variance_plugin``
+    after its own restamp and the other does not, so a contrast composed from the restamped
+    levels is refused; the package's ``reference="always"`` fit reports every one of them."""
+    name, clusters, sizes = "k3_l2_censored_survival", 6, "unequal40"
+    design = law.DESIGNS_BY_NAME[name]
+    frame = law.draw(
+        design, clusters, sizes, study.draw_seed(name, sizes, clusters, replicate, "probe", 4242)
+    )
+    result, dropped = study.fit_draw(design, frame, clusters, "ltmle_in_sample", "known")
+    levels = {e.inference for e in result.estimates.values() if e.scale == "level"}
+    assert len(levels) > 1
+    reference = _reference_fit(design, clusters, "ltmle_in_sample_known", frame, dropped)
+    composed = [
+        e
+        for e in study.estimands(name)
+        if e.composed and e.regimen not in dropped and e.versus not in dropped
+    ]
+    assert composed
+    for estimand in composed:
+        built = study.compose(result, estimand)
+        package = reference.estimates[estimand.name]
+        assert built.inference == package.inference
+        assert built.psi == pytest.approx(package.psi, abs=1e-12)
+        assert floor.trigger_of(built) == floor.trigger_of(package)
+        if package.supplies_inference:
+            assert built.plugin_std_error == pytest.approx(package.plugin_std_error, rel=1e-9)
+            assert built.reference_df == pytest.approx(package.reference_df, rel=1e-9)
+
+
+@pytest.mark.parametrize(("stream", "latent"), [("pilot", "step"), ("step", "scaled")])
+def test_step_latent_runs_only_on_its_own_stream(stream: str, latent: str, tmp_path: Path) -> None:
+    """Re-review R4: the step pilot cannot reuse the scaled pilot's draws or seeds."""
+    with pytest.raises(ValueError, match="step latent"):
+        study.run_shard(
+            stream=stream,
+            replicates=1,
+            shard=0,
+            shards=1,
+            output=tmp_path / "out",
+            scratch=tmp_path / "scratch",
+            latent=latent,
+        )

@@ -25,21 +25,20 @@ for censoring; design review B4 and ``diag/l-step6``).
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import hashlib
 import math
 import re
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, Final
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 
-from cleverly._inference_status import cluster_interval_floor, estimand_interval_floor
 from cleverly.exceptions import LongitudinalError
-from cleverly.inference.influence import restamp_cluster_reference
 from cleverly.interventions import Shift, Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal import estimator as _estimator
@@ -269,9 +268,12 @@ def fit_draw(
     dropped: list[str] = []
     while True:
         try:
-            with warnings.catch_warnings():
+            with warnings.catch_warnings(), _recorded_composition() as call:
                 warnings.simplefilter("ignore")
-                return estimator.fit(frame, outcome=outcome, id=law.ID, **nodes), tuple(dropped)
+                result = estimator.fit(frame, outcome=outcome, id=law.ID, **nodes)
+            # The study's own record on the (frozen) result: the builder's first call.
+            object.__setattr__(result, COMPOSITION, call[0])
+            return result, tuple(dropped)
         except LongitudinalError as error:
             text = str(error)
             match = _UNFOLLOWED.search(text) if "no unit" in text else None
@@ -289,6 +291,29 @@ def fit_draw(
                 raise
             if estimator.reference == match.group(1):
                 estimator.reference = None
+
+
+#: The attribute holding the arguments of a fit's first call of the package's contrast builder
+#: (``_estimator._estimates``), so :func:`compose` rebuilds its contrasts against another
+#: reference from the same fits, status and classification (re-review R1).
+COMPOSITION: Final = "_study_composition"
+
+
+@contextlib.contextmanager
+def _recorded_composition() -> Iterator[list[tuple[tuple[Any, ...], dict[str, Any]]]]:
+    """Record the arguments of the fit's calls of ``_estimator._estimates``."""
+    calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    builder = _estimator._estimates
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        calls.append((args, dict(kwargs)))
+        return builder(*args, **kwargs)
+
+    _estimator._estimates = recording
+    try:
+        yield calls
+    finally:
+        _estimator._estimates = builder
 
 
 def reference_of(design: law.PanelDesign) -> str:
@@ -472,41 +497,25 @@ def _level_names(result: Any) -> dict[tuple[str, str | None, int], str]:
 
 
 def compose(result: Any, estimand: Estimand) -> Any:
-    """``estimand``, a contrast the fit does not report (against ``always``, or any contrast
-    after the reference was refused), built from the fit's two levels as
-    ``LTMLE._estimates`` builds a reported contrast (test 14 checks it against the package's
-    ``reference="always"`` fit): the difference of the levels and of their curves with the
-    joint delta method, then the clustered reference the contrast reads (its own effective
-    count over the follow indicators of both regimens, its degrees of freedom, and the status
-    it takes below three effective clusters)."""
-    levels = _level_names(result)
-    fits = _fits_by_index(result)
-    key = (estimand.regimen, estimand.cause, estimand.horizon)
-    base = (str(estimand.versus), estimand.cause, estimand.horizon)
-    derived = result.contrast(
-        lambda values: float(values[0] - values[1]),
-        [levels[key], levels[base]],
-        name=estimand.name,
-        gradient=lambda values: np.array([1.0, -1.0]),
-    )
-    data = result.data
-    pair = (fits[key], fits[base])
-    family = result.estimates[levels[key]].floor_family
-    kind, reason, follow = contrast_kind(
-        pair[0].regimen, pair[1].regimen, panel_design(data), data, pair
-    )
-    own_floor = estimand_interval_floor(
-        family, kind, longitudinal=True, design=panel_design(data), follow=follow, reason=reason
-    )[0]
-    reference = _estimator._cluster_reference(
-        data, {estimand.name: _estimator._follow_arms(data, pair)}
-    )
-    return restamp_cluster_reference(
-        {estimand.name: derived},
-        reference,
-        minimum=cluster_interval_floor(family, longitudinal=True),
-        floors={estimand.name: own_floor},
-    )[estimand.name]
+    """``estimand``, a contrast the fit does not report (against ``always`` while ``never`` is
+    the reference), from the package's own contrast builder: the fit's recorded call of
+    ``_estimator._estimates`` again with ``estimand.versus`` as the reference. The fits,
+    status, classification, design, floor family and truncation are the fit's, so the
+    contrast is the one a ``reference=estimand.versus`` fit of the draw reports, its status
+    built from the levels' fit-level statuses and restamped with its own arms (test 14,
+    with draws whose levels read different restamped statuses: re-review R1)."""
+    return _recomposed(result, str(estimand.versus)).estimates[estimand.name]
+
+
+def _recomposed(result: Any, reference: str) -> Any:
+    """The package's reported estimates of ``result``'s fits against ``reference``."""
+    cache = result.__dict__.setdefault("_study_recomposed", {})
+    if reference not in cache:
+        args, kwargs = getattr(result, COMPOSITION)
+        fits = args[1]
+        spec = next(fit.regimen for fit in fits.values() if fit.regimen.label == reference)
+        cache[reference] = _estimator._estimates(*args[:3], spec, *args[4:], **kwargs)
+    return cache[reference]
 
 
 def package_kind(result: Any, estimand: Estimand) -> tuple[str | None, float | None]:
@@ -678,6 +687,10 @@ def draw_follow(design: law.PanelDesign, frame: Any) -> dict[str, float]:
 SEED: Final[int] = 20261230
 #: The resampling seed of the study's bootstrap streams.
 RESAMPLING_SEED: Final[int] = 20261231
+
+
+#: The stream of the clause-1 step pilot (plan 5.0, 5.2), the one stream on the step latent.
+STEP_STREAM: Final = "step"
 
 
 def draw_seed(
@@ -1067,6 +1080,13 @@ def run_shard(
     from tests.studies.evidence.manifest import write_csv
 
     spec = spec or S_L2
+    # A latent other than the scaled law draws on its own stream, so its draws, cells' seeds
+    # and failure records never coincide with the scaled pilot's (re-review R4).
+    if (latent == "scaled") == (stream == STEP_STREAM):
+        raise ValueError(
+            f"the {STEP_STREAM!r} stream draws the step latent and only it does; "
+            f"got stream {stream!r} with latent {latent!r}"
+        )
     properties = importlib.import_module(spec.properties)
     out_root, scratch_root = Path(output), Path(scratch)
     scratch_root.mkdir(parents=True, exist_ok=True)
@@ -1312,7 +1332,7 @@ def main() -> None:
         "--latent",
         default="scaled",
         choices=sorted(law.LATENT_LOWER),
-        help="the clause-1 step pilot passes 'step' (plan 5.0, 5.2), on its own --stream",
+        help="the clause-1 step pilot passes 'step' (plan 5.0, 5.2), with --stream step",
     )
     args = parser.parse_args()
     scratch = args.scratch or args.output.parent / f"{args.output.name}-scratch"

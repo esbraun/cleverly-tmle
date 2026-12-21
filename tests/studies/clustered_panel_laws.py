@@ -581,6 +581,11 @@ class PanelKnownMechanism:
     and ``L_t`` sits at column ``t`` for ``t >= 2``. The treatment probabilities read
     ``(W2, L_t)``, the censoring ones ``(W1, L_t)``; class 1 of censoring is "uncensored".
     It fits nothing and is declared parametric, as S-b's known mechanism is.
+
+    It reports the design's declared classes, so the package lines its probability columns up
+    by class and they stay the law's. A fold whose node holds one class never reaches it: the
+    package refuses a three-level node there and takes the empirical constant at a binary one,
+    which is then the fit's probability rather than the law's (re-review n-a).
     """
 
     cleverly_learner_family = "parametric"

@@ -33,7 +33,6 @@ from typing import Any, Final
 import numpy as np
 from scipy.special import expit
 
-from cleverly._inference_status import KIND_RANGES
 from cleverly.msm import MSM
 from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_floor as floor
@@ -211,6 +210,10 @@ def estimands(design_name: str) -> tuple[designs.Estimand, ...]:
     return tuple(out)
 
 
+#: The floor reason ``LTMLE._msm_estimates`` gives a coefficient whose model has no kind.
+UNMEASURED_REASON: Final = "outside the measured magnitudes"
+
+
 def fit_rows(
     fit: str,
     design: law.PanelDesign,
@@ -233,12 +236,13 @@ def fit_rows(
         result = subject(design, clusters, fit).fit(frame, outcome=outcome, id=law.ID, **nodes)
     truths = coefficient_truths(design.name, link)
     index = {term: i for i, term in enumerate(terms(design))}
-    # The package's kind (``LTMLE._msm_estimates``): the link, at the measured term count.
-    measured = KIND_RANGES["end_msm_terms" if design.outcome == "end" else "curve_msm_terms"]
-    package_kind = f"msm_{link}" if len(terms(design)) == measured else None
+    # The package's kind (``LTMLE._msm_estimates``), read from the fit (re-review n-b): the
+    # link at the measured term count, which the floor records with no reason of its own, and
+    # no kind "outside the measured magnitudes".
     rows: list[dict[str, Any]] = []
     for estimand in estimands(design.name):
         estimate = result.estimates[estimand.name]
+        package_kind = None if estimate.floor_reason == UNMEASURED_REASON else f"msm_{link}"
         truth = float(truths[estimand.cause][index[estimand.regimen]])
         read = designs.readings(estimate, clusters)
         for arm, role in designs.ARMS:
