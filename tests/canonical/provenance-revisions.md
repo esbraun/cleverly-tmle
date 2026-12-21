@@ -1708,3 +1708,15 @@ scikit-learn 1.10 port did for the other study modules. Law CT's study learners 
 same mapping to the same attribute, so a continuous-time cell draws the same folds and seeds and
 fits the same models. No cell, seed or published byte moved, so the manifest's
 `study_module_sha256` keeps the bytes that ran.
+
+## The inverse-weight calibration families' unpenalized learners (2026-12-21)
+
+`tests/studies/inverse_weight_calibration_families.py` joined after the scikit-learn 1.10 keyword
+edit and still passed `penalty=None` to the two unpenalized logistic learners, `TermsLogistic` and
+`VisitTerms`, which scikit-learn 1.10 refuses with a `TypeError`. Both now pass `C=numpy.inf`. The
+edit is result-neutral: the study ran on scikit-learn 1.9.1 (its manifest's
+`generated_with.subject.scikit_learn`), which maps `penalty=None` to `C=inf` before the solver runs.
+Both spellings take the default lbfgs path with zero L2 strength, and
+`test_c_infinity_is_the_penalty_none_fit` in `tests/unit/test_learned_rule_arms_harness.py` compares
+their coefficients at `atol=1e-12`. No cell, seed or published byte moved, so the manifest's
+`study_module_sha256` keeps the bytes that ran.

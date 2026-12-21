@@ -361,7 +361,7 @@ class TermsLogistic(ClassifierMixin, BaseEstimator):
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> TermsLogistic:
         from sklearn.linear_model import LogisticRegression
 
-        self.model_ = LogisticRegression(penalty=None, max_iter=5000).fit(
+        self.model_ = LogisticRegression(C=np.inf, max_iter=5000).fit(
             self._design(X), y, sample_weight=sample_weight
         )
         self.classes_ = np.asarray(self.model_.classes_)
@@ -399,7 +399,7 @@ class VisitTerms(ClassifierMixin, BaseEstimator):
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> VisitTerms:
         from sklearn.linear_model import LogisticRegression
 
-        self.model_ = LogisticRegression(penalty=None, max_iter=5000).fit(
+        self.model_ = LogisticRegression(C=np.inf, max_iter=5000).fit(
             self._design(X), y, sample_weight=sample_weight
         )
         self.classes_ = np.asarray(self.model_.classes_)
