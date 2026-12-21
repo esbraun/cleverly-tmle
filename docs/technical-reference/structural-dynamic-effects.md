@@ -721,10 +721,11 @@ The truths come from an independent g-formula in `tests/discrete_law_structural.
 
 The [structural nested mean study](method-evidence/structural-nested-mean.md) is registered.
 All 61 primary tests, all 21 EconML truth tests, all 21 paired tests and all 237 gated property
-cells pass. The paired tests cover laws
+cells pass. The model check has size cells on `S2`, `H` and `SP` and power cells on `LU`.
+
+The paired tests cover laws
 `S2`, `S3`, `K`, `C` and `M` only. The Markov comparisons are descriptive. Repeated fits
-have no EconML comparator. The model check has size cells on `S2`, `H` and `SP` and power cells on `LU`. The
-`G42` support rows cover the keys that the study fits.
+have no EconML comparator. The [support rows](#support-label) distinguish single and repeated splits.
 
 The structural nested mean study's law `N` fits its nuisances with a gradient booster. The booster stops early on a validation
 split. No general proof gives its rate. The claim that the rate suffices rests on a probe of this law.
