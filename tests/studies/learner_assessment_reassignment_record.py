@@ -93,9 +93,10 @@ BINOMIAL_MIN_EVENTS = 565
 # ---- the committed run -------------------------------------------------------------------------
 
 
-def row_files() -> list[Path]:
-    """The committed row files, in name order."""
-    return sorted(RUN.glob("*.jsonl"))
+def row_files(run: Path | None = None) -> list[Path]:
+    """The run's rows in case-sensitive name order, even on Windows."""
+    directory = RUN if run is None else run
+    return sorted(directory.glob("*.jsonl"), key=lambda path: path.name)
 
 
 def rows_sha256(files: Sequence[Path] | None = None) -> str:
