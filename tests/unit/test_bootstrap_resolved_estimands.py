@@ -120,6 +120,11 @@ def test_missing_pairs_follow_successful_refits_in_any_order(
         )
         derived = result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
         np.testing.assert_allclose(derived.bootstrap.draws, [0.2, 0.4])
+        assert derived.bootstrap.n_failed_refits == int(failed)
+        assert derived.to_dict()["bootstrap_n_failed"] == int(failed)
+        assert derived.bootstrap.n_requested == 3 + failed
+        assert "1 incomplete input row" in derived.bootstrap.support.reason
+        assert "0 additional nonfinite transformations" in derived.bootstrap.support.reason
         summaries.append((result["ey1"].bootstrap.ci, derived.bootstrap.ci))
     np.testing.assert_allclose(*summaries)
 

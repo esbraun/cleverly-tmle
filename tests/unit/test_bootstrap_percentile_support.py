@@ -95,7 +95,8 @@ def test_only_complete_measured_intervals_retain_support(
     assert "covers this configuration" not in record.reason
     assert RATE_CONDITION_SENTENCE in record.reason
     assert outcome_conditions(record.reason) == outcome_conditions(original.reason)
-    assert f"{usable} usable refits out of {n} requested" in record.reason
+    noun = "refit" if usable == 1 else "refits"
+    assert f"{usable} usable {noun} out of {n} requested" in record.reason
     assert "200 requested" in record.reason
     if alpha == 0.05 + 1e-12:
         assert "requested at 95% confidence" not in record.reason
@@ -112,8 +113,14 @@ def test_a_missing_setting_fails_closed(
 @pytest.mark.parametrize("estimands", [("rr",), ("ate", "rr")])
 def test_a_ratio_cannot_inherit_the_ate_license(fitted: Any, estimands: tuple[str, ...]) -> None:
     found = _binary(estimands)
-    assert "P1 only" in _attach(fitted, found).support.reason
-    missing = _attach(fitted, replace(found, row=None)).support
+    record = _attach(fitted, found).support
+    assert record.label == "experimental" and "P1 only" in record.reason
+
+
+def test_a_missing_row_cannot_license_the_measured_setting(
+    fitted: Any, eligible: Classification
+) -> None:
+    missing = _attach(fitted, replace(eligible, row=None)).support
     assert missing.label == "experimental" and "No registered study" in missing.reason
 
 
@@ -188,7 +195,7 @@ def test_named_inputs_and_transformation_losses_are_distinct(
         clean = " ".join(text.split())
         assert f"gap has {usable} usable refits out of 200 requested at 95% confidence" in clean
         assert "For gap there were 0 failed refits" in clean
-        assert f"{incomplete} incomplete input rows" in clean
+        assert f"{incomplete} incomplete input row" in clean
         assert f"{loss} additional nonfinite transformation" in clean
         if omissions:
             for name in names:
