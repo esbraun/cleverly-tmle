@@ -3285,6 +3285,10 @@ def registered_rows() -> tuple[SupportRow, ...]:
     return (*POINT_ROWS, *LONGITUDINAL_ROWS)
 
 
+#: The module's own :func:`registered_rows`, against which a replaced one is detected.
+_REGISTERED_ROWS: Final = registered_rows
+
+
 @dataclass(frozen=True)
 class Classification:
     """The outcome of matching one fit against the rows.
@@ -3316,6 +3320,22 @@ class Classification:
         return "supported" if self.row is not None and not self.conditions else "experimental"
 
 
+#: Classifications of the registered rows already computed, by key, learners and conditions.
+#: Each entry also holds the two row tables it was computed from, so a replaced table misses.
+_CLASSIFIED: dict[tuple[Any, ...], tuple[tuple[Any, Any], Classification]] = {}
+#: Entries kept before the cache is emptied.
+_CLASSIFIED_SIZE: Final[int] = 512
+
+
+def _registered_tables() -> tuple[Any, Any] | None:
+    """The two registered row tables, or ``None`` when :func:`registered_rows` is replaced."""
+    if globals()["registered_rows"] is not _REGISTERED_ROWS:
+        return None
+    from . import _support_rows
+
+    return (_support_rows.POINT_ROWS, _support_rows.LONGITUDINAL_ROWS)
+
+
 def classify_key(
     key: SupportKey,
     learners: Mapping[str, type | None],
@@ -3324,6 +3344,9 @@ def classify_key(
     rows: Sequence[SupportRow] | None = None,
 ) -> Classification:
     """Match a key against the rows. It never raises for an unmatched key.
+
+    A key matched against the registered rows is matched once per process: a repeated fit of
+    the same configuration reads the stored classification, which is equal to a fresh one.
 
     Parameters
     ----------
@@ -3346,6 +3369,30 @@ def classify_key(
     RuntimeError
         When two rows match. The row tests make this unreachable.
     """
+    tables = _registered_tables() if rows is None else None
+    if tables is None:
+        return _classify(key, learners, conditions, rows)
+    try:
+        entry = (key, repr(key), tuple(sorted(learners.items())), tuple(conditions))
+        stored = _CLASSIFIED.get(entry)
+    except TypeError:
+        return _classify(key, learners, conditions, rows)
+    if stored is not None and stored[0][0] is tables[0] and stored[0][1] is tables[1]:
+        return replace(stored[1], key=key, learners=learners)
+    classification = _classify(key, learners, conditions, rows)
+    if len(_CLASSIFIED) >= _CLASSIFIED_SIZE:
+        _CLASSIFIED.clear()
+    _CLASSIFIED[entry] = (tables, classification)
+    return classification
+
+
+def _classify(
+    key: SupportKey,
+    learners: Mapping[str, type | None],
+    conditions: Sequence[Refusal],
+    rows: Sequence[SupportRow] | None,
+) -> Classification:
+    """:func:`classify_key` without the stored classifications."""
     table = registered_rows() if rows is None else tuple(rows)
     matched = [row for row in table if row.matches(key, learners)]
     if len(matched) > 1:
