@@ -850,6 +850,10 @@ class TestRecordSwitch:
         assert start["key"]["engine"] == ["tmle"]
         assert start["label"] == "supported"
         assert start["row"] == "T01.continuous"
+        from tests.unit.test_outcome_tail import UNBOUNDED
+
+        assert on["ate"].support.label == "experimental"
+        assert on["ate"].support.reason == UNBOUNDED
         assert start["subdirectory"] == "fast"
         assert "test_support_key.py" in start["pytest"]
         assert end["statuses"] == ["influence_curve"]
