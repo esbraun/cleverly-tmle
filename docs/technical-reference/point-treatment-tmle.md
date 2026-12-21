@@ -1033,7 +1033,9 @@ of the mean under treatment covers 0.837 and the widened one 0.977.
 The `T52` rows record these measurements. The binary rows can support intervals for genuinely
 binary outcomes. The continuous rows lack declared bounds, so their intervals read
 [experimental](inference.md#rare-outcomes-in-point-tmle). A rule with `step_bound=` or `iterate="best"` reads
-`experimental`. The committed rows record the identity interval. Read under the logit interval
+`experimental`.
+
+The committed rows record the identity interval. Read under the logit interval
 of a binary mean, they move no verdict (`tests/canonical/interval-audit-screen.csv`). A refit of
 the committed draws under MOVER and the skew-widened $t$ moves none either
 (`tests/canonical/asymmetric-audit-screen.csv`, with the refits in
@@ -1263,7 +1265,9 @@ few rows to learn from.
 per-arm fit in sample and stacked, on binary, continuous and bounded outcomes, and a
 double-robustness pair with per-arm intercepts. For the means, ATE, risk ratio and odds ratio,
 `T53.in_sample.binary` and the stacked binary and bounded rows can support intervals. The
-interval on `T53.in_sample.continuous` reads experimental without declared bounds. A per-arm fit of the ATT or the ATC reads `experimental`. No study cell can show that the option was honoured: with the correct mechanism the pooled fit
+interval on `T53.in_sample.continuous` reads experimental without declared bounds. A per-arm fit of the ATT or the ATC reads `experimental`.
+
+No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010
 (bounded), so every cell would read the same if the option were ignored. The pooled rows are
 reported for comparison and are not evidence that the option helps. The per-arm fit is more

@@ -1113,7 +1113,9 @@ A cross-fitted fit of a continuous outcome needs a declared `Targeting(q_bounds=
 equal to the outcome's known support. With `q_bounds=None` the scale would come from every observed
 outcome, held-out rows included. The fit is refused before any learner. Declare the support, or fit
 in sample with `CrossFitting(enabled=False)`. Never use the observed range
-as population bounds. For ordinary TMLE with two treatment choices, the in-sample interval
+as population bounds.
+
+For ordinary TMLE with two treatment choices, the in-sample interval
 for an arm mean or contrast without declared continuous bounds reads
 [experimental](inference.md#when-rare-outcomes-are-missing). Selecting `gaussian` tells
 the fit to use regression. It cannot tell you whether the population has normal errors.

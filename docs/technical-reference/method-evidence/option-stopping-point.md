@@ -7,7 +7,9 @@ states the rules. Under either rule the walk can stop before the score equation 
 the estimate then carries the remaining score $r_n$ as a first-order term. The reported interval
 adds it to the half-width, $\psi_n \pm (z\,\widehat{se} + |r_n|)$, which covers whenever the
 plain Wald pivot does, whatever the residual's dependence on the error. The widened interval is
-at least as wide as the plain interval. This does not establish nominal coverage if that
+at least as wide as the plain interval.
+
+This does not establish nominal coverage if that
 interval misses too often. The continuous rows lack [declared bounds](../inference.md#rare-outcomes-in-point-tmle)
 and their intervals read experimental.
 

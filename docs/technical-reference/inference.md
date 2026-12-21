@@ -28,7 +28,9 @@ Consider a randomized treatment with an effect of $-0.75$ and Gaussian errors. I
 add 1,000 to each treated outcome with probability 0.001. The effect is now $+0.25$. Given
 $m$ treated units, with probability $0.999^m$ (about 0.368 at $m=1000$) the observations are
 identical to those before the addition. The estimated skew and every bootstrap sample then
-lack the very observations that change the sign. Starting instead with binary risks 0.65
+lack the very observations that change the sign.
+
+Starting instead with binary risks 0.65
 under control and 0.40 under treatment changes the effect from $-0.25$ to $+0.75$ and can
 still leave only zeros and ones in the data. See `tests/unit/test_outcome_tail.py`.
 

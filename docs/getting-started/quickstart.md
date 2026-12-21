@@ -340,7 +340,9 @@ you start: 360 candidate fits for this question, which often take half a minute 
 TMLE fits the outcome model, then updates it with a term built from the treatment model, so that
 the estimate solves the efficient influence-curve equation. Large-sample inference requires
 overlap, sufficiently fast convergence of the helper models, control of overfitting and a
-well-estimated, finite, positive variance. Here the linear and logistic models match the
+well-estimated, finite, positive variance.
+
+Here the linear and logistic models match the
 simulation and are simple enough to fit on every row. The simulated score has normal errors.
 That knowledge comes from the simulation, independently of the sample. The score has no fixed
 range, so the cross-fitted route, which needs `q_bounds`, is unavailable. See

@@ -4,7 +4,9 @@ This study validates ordinary point-treatment TMLE when fixed observation weight
 nuisance learners. The fit sends the weights to both learner classes. The repeated-sampling
 witness resolves the outcome regression. The study draws 2,000 observations from a selected
 population. The weighted fit targets a uniform population and learns both nuisance regressions
-from each sample. This evidence about the weighted target leaves the interval on `T07`
+from each sample.
+
+This evidence about the weighted target leaves the interval on `T07`
 experimental. The continuous outcome has no [declared bounds](../inference.md#rare-outcomes-in-point-tmle).
 
 The selected density of `W1` is `(1 + 0.75 * W1) / 2` on `[-1, 1]`. `W2` is uniform on the

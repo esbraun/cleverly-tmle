@@ -719,9 +719,12 @@ Delivered for point treatments: `replicates=` (`ReplicateDesign`) declares BRR, 
 bootstrap or `"other"` replicate columns, and `Inference(replicate_variance=)` reads them
 linearized or by refit ([replicate weights](technical-reference/replicate-weights.md)). The
 registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
-measured point `TMLE` arm means and the ATE and kept the df floor at 15. Interval support
+measured point `TMLE` arm means and the ATE and kept the df floor at 15.
+
+Interval support
 requires the stacked linearized rows of `T59` with declared bounds. Both in-sample routes
 read experimental without bounds ([validation](technical-reference/replicate-weights.md#validation)).
+
 Delivered over time: the longitudinal designs take `replicates=`, `LTMLE`, `SDR` and `IPSI` read
 the linearized variance, and in-sample parametric-role `LTMLE` reads the refit
 ([longitudinal and survival fits](technical-reference/replicate-weights.md#longitudinal-and-survival-fits)).
