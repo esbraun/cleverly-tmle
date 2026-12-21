@@ -36,8 +36,8 @@ REPLICATE_COLUMNS = (
 #: three: ``tmle3`` reports it as a log-risk-ratio quantity mapped through ``1 - exp(-x)``.
 #:
 #: ``inference_scale`` names the scale of ``std_error`` and ``inference_estimate``, which for a
-#: ``cleverly`` estimate is the scale of ``ParameterEstimate.inference_value``: ``"log"`` for a
-#: ratio, ``"identity"`` otherwise.  It is not ``ParameterEstimate.interval_scale``, the rule the
+#: ``cleverly`` estimate is the scale of ``ParameterEstimate.inference_value``: the transform's for
+#: a transformed estimate, ``"log"`` for a ratio, ``"identity"`` otherwise.  It is not ``ParameterEstimate.interval_scale``, the rule the
 #: interval is formed by.  A range-logit, MOVER or skew-t interval keeps ``"identity"``, because
 #: its standard error and estimate stay on the level scale, and ``ci_lower``, ``ci_upper`` and
 #: ``covered`` record that interval as the estimator gives it.

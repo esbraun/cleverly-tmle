@@ -26,7 +26,7 @@ WINDOW_FIT: Final[str] = (
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "adaptive-iptw-pairing": "the comparison of standard errors before arm leverage scaling",
-        "boundary-node-ltmle": "the range-logit, MOVER and skew-t interval scales",
+        "boundary-node-ltmle": "the MOVER interval of its contrasts",
         "canonical-categorical-ltmle": "the range-logit, MOVER and skew-t interval scales",
         "canonical-categorical-ltmle-crossfit": "the range-logit, MOVER and skew-t interval scales",
         "canonical-ltmle": "the range-logit, MOVER and skew-t interval scales",
@@ -60,13 +60,13 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
         "learned-rule-strata": "the range-logit, MOVER and skew-t interval scales",
         "learner-assessment-longitudinal": "the withheld inference of its regimen estimates",
         "long-horizon-categorical-ltmle": (
-            "withheld regimen inference and the range-logit and MOVER interval scales"
+            "the withholding of regimen inference and the range-logit and MOVER interval scales"
         ),
         "long-horizon-ltmle": (
-            "withheld regimen inference and the range-logit and MOVER interval scales"
+            "the withholding of regimen inference and the range-logit and MOVER interval scales"
         ),
         "long-horizon-sdr": (
-            "withheld regimen inference and the range-logit and MOVER interval scales"
+            "the withholding of regimen inference and the range-logit and MOVER interval scales"
         ),
         "longitudinal-incremental": "the range-logit, MOVER and skew-t interval scales",
         "longitudinal-incremental-dropout": "the range-logit, MOVER and skew-t interval scales",
@@ -75,7 +75,7 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
         "longitudinal-repeated-outcome": "the range-logit, MOVER and skew-t interval scales",
         "longitudinal-repeated-sdr": "the range-logit, MOVER and skew-t interval scales",
         "mar-natural-course-tmle": "the range-logit, MOVER and skew-t interval scales",
-        "mtp-pricing-censored": "the range-logit, MOVER and skew-t interval scales",
+        "mtp-pricing-censored": "the MOVER interval of its contrasts",
         "option-markov-order": "the range-logit, MOVER and skew-t interval scales",
         "option-ratio-trim": "the range-logit, MOVER and skew-t interval scales",
         "option-stopping-ltmle": "the range-logit, MOVER and skew-t interval scales",

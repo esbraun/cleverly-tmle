@@ -59,7 +59,16 @@ FIXES = ("order", "fix", "owners or item")
 #: Pages that state the ledger's rules rather than cite a listed study.
 RULE_PAGES = frozenset({DOCS / "development" / "method-benchmarking.md"})
 #: Pages that link a listed study's page and need no label, each with the reason.
-EXEMPT: dict[str, str] = {}
+EXEMPT: dict[str, str] = {
+    "architecture-invariants.md": (
+        "cites the categorical incremental study as the evidence a support row points to, an "
+        "invariant of the label wiring that no recorded result of the study changes"
+    ),
+    "references.md": (
+        "a bibliography entry that names the known stochastic policies section, not a claim "
+        "drawn from a recorded result"
+    ),
+}
 ROWS = tuple(pending().values())
 
 

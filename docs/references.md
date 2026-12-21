@@ -770,7 +770,7 @@ previous reader had is not a citation; a page number is.
   $P$, and it places the randomizer in $L_t$. Section 4, page 850, keeps the efficiency theory to
   a regime that does not depend on $P$. The
   [known stochastic policies](technical-reference/longitudinal-tmle.md#known-stochastic-policies)
-  section integrates the randomizer out of the Theorem 3 estimator. **Rerun pending** for the recorded results.
+  section integrates the randomizer out of the Theorem 3 estimator.
 
   Section 2, journal page 849, allows a random regime $d(a_t, h_t, \varepsilon_t)$ with a
   randomizer that is "(i) drawn independently across units and independently of U, and (ii) its

@@ -1,7 +1,7 @@
 # The boundary-node supplement of LTMLE
 
-**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
-skew-t interval scales the estimator now forms its intervals on.
+**Rerun pending.** The recorded interval limits and coverage of the contrasts predate the MOVER
+interval the estimator now forms them with; the level rows already hold range-logit intervals.
 The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies the recorded run.
 
