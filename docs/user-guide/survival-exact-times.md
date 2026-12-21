@@ -148,9 +148,9 @@ default 20 refits, and a time by which 43% to 79% of the events have happened. E
 subset test fails about one fit in twelve with nothing wrong. Every other reading prints its
 numbers with no pass or fail, as this two-refit example does.
 
-`exact_risks.diagnostics.learners()` checks the models themselves: whether the treatment model is
-calibrated given every covariate it was given, and how far the risks move when every model trains
-on half or a quarter of the people
+You choose and validate the models. `exact_risks.diagnostics.learners()` checks whether the
+treatment model is calibrated given its covariates and how far the risks move when every model
+trains on half or a quarter of the people
 ([checks on mediation, survival and point treatment models](methods-learners.md#checks-on-mediation-survival-and-point-treatment-models)).
 Each smaller refit chooses its hazard models again, so call it with `plan_only=True` first to
 count the refits.
@@ -176,7 +176,9 @@ out, and `band="bootstrap"` draws the bootstrap band of a fit with `n_bootstrap=
 
 `overlap` shows each person's predicted chance of being treated. With `censoring=True` it adds,
 for each arm, the chance of that arm times the chance of staying in follow-up just before the last
-time in `horizons=`. The fit puts a floor on that product, drawn as a dotted line.
+time in `horizons=`. To see the earlier time, pass `horizon=0.5` with `censoring=True`.
+The time must match one of the values in `horizons=` exactly. The dotted line marks
+the floor the fit puts on that product.
 
 `weights` draws one over the product at each time in `horizons=`, for each person under the arm
 they received. Before the floor caps it, no weight the fit gives that person by then is larger.
@@ -278,9 +280,12 @@ risk ratio of the two arms beside each difference, under `rr_regimen[...]`, and 
 
 | call | what it gives |
 | --- | --- |
-| `curve()` | a frame of every risk with its interval, one row per arm, kind of event and time |
+| `curve()` | the risks and their differences with intervals for each kind of event and time |
 | `contrast(function, names)` | any smooth function of reported estimates, with its interval; it always reads `experimental` |
 | `to_frame()`, `to_dict()` | every estimate as a table or a dictionary |
+
+To read one time, use `exact_fit.curve(times=[0.5])`. Each row's `parameter` gives the name to
+look up in `exact_fit`, so you can use it even when two times differ by a fraction of a second.
 
 With two or more kinds of event, `curve(scale="survival")` and `ratio(..., view="survival")`
 refuse, because one minus one event's risk is not the chance of being free of every event. The
