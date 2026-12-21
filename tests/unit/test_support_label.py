@@ -906,8 +906,15 @@ def test_binary_submodel_alpha_changes_interval_and_support() -> None:
     assert estimate.support.label == "experimental"
     assert estimate.support.row is None and not estimate.support.evidence
     assert "options (submodel_alpha)" in estimate.support.reason
-    summary = str(clipped.summary(detail="full"))
-    assert "experimental" in summary.lower() and "submodel_alpha" in summary
+    for report in (clipped.summary(), clipped.summary(detail="full")):
+        summary = str(report)
+        assert "experimental" in summary.lower() and "submodel_alpha" in summary
+    from cleverly.estimators.serialize import dumps, loads
+
+    assert loads(dumps(clipped))["ate"].support == estimate.support
+    sweep = clipped.diagnostics.truncation_curve([0.01, 0.2]).to_frame()
+    assert set(sweep["support"]) == {"experimental"}
+    assert sweep["support_reason"].str.contains("submodel_alpha").all()
 
     truncated = fit(g_bounds=(0.35, 0.65))["ate"]
     assert truncated.support.label == "experimental" and "g_bounds" in truncated.support.reason
@@ -915,3 +922,34 @@ def test_binary_submodel_alpha_changes_interval_and_support() -> None:
     assert wider.ci[0] < default["ate"].ci[0]
     for control in (truncated, wider):
         assert "submodel_alpha" not in control.support.reason
+
+
+def test_public_derivative_submodel_alpha() -> None:
+    from cleverly import ATE, CausalStudy, CollaborativeTMLEMethod, PointTreatment
+    from tests.studies import canonical_ctmle_derivative as derivative
+    from tests.studies.support_cases import frame
+
+    study = CausalStudy(
+        frame(500), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    ).identify(ATE(reference=0))
+    for alpha in (0.995, 0.9995):
+        result = study.estimate(
+            method=CollaborativeTMLEMethod(
+                strategy="derivative", lambdas=derivative.declared_pair()
+            ),
+            submodel_alpha=alpha,
+            cross_fit=False,
+            g_bounds=derivative.laws.G_BOUNDS,
+            outcome_learner=derivative.outcome_learner(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            random_state=0,
+        )
+        record = result["ate"].support
+        if alpha == 0.995:
+            assert record.label == "supported" and record.row == "C10.in_sample"
+            assert "ctmle-derivative" in record.evidence
+        else:
+            assert record.label == "experimental" and record.row is None and not record.evidence
+            assert "submodel_alpha" in record.reason
+        for report in (result.summary(), result.summary(detail="full")):
+            assert ("submodel_alpha" in str(report)) == (alpha != 0.995)
