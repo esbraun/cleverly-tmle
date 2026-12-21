@@ -14,6 +14,7 @@ from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
 from .._refusal import RefusalReason
 from .._reruns_pending import pending_limits
 from .._support import Support, combine_support
+from .._survival_time import time_token as _t
 from .._typing import FloatArray
 from .._warnings import FitWarning
 from ..exceptions import CapabilityError, MethodConfigurationError
@@ -851,10 +852,6 @@ def _influence_view(estimate: ParameterEstimate) -> ParameterEstimate:
         variance=record.influence_variance,
         switched=None,
     )
-
-
-def _t(time: float) -> str:
-    return f"{time:g}"
 
 
 def level_name(arm: str, cause: str | None, time: float) -> str:

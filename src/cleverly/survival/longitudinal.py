@@ -44,6 +44,7 @@ import numpy as np
 
 from .._cost_check import cost_checked
 from .._refusal import NO_ALTERNATIVE, RefusalReason
+from .._survival_time import time_token as _t
 from .._typing import FloatArray, IntArray
 from .._warnings import records_fit
 from .._warnings import warn as _warn
@@ -84,10 +85,6 @@ def _gap(text: str, roadmap: str | None = None) -> CapabilityError:
         alternative=NO_ALTERNATIVE,
         roadmap=roadmap,
     )
-
-
-def _t(time: float) -> str:
-    return f"{time:g}"
 
 
 def policy_refusal(kind: str) -> CapabilityError:
