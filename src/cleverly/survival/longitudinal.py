@@ -802,6 +802,14 @@ class ContinuousLongitudinalTMLE:
         self._regimens = _read_regimens(regimens)
         self.regimens = dict(regimens)
         labels = [r.label for r in self._regimens]
+        seen: set[str] = set()
+        for label in labels:
+            if label in seen:
+                raise MethodConfigurationError(
+                    f"duplicate regime label {label!r}. Choose distinct labels after "
+                    "conversion to strings."
+                )
+            seen.add(label)
         self.reference = labels[0] if reference is None else str(reference)
         if self.reference not in labels:
             raise MethodConfigurationError(

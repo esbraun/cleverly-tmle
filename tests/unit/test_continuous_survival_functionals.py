@@ -276,7 +276,12 @@ def test_a_restricted_mean_left_out_of_the_direction_stays_unsolved(
 
 
 @cache
-def _fit(restricted: tuple[float, ...] = (1.5,), causes: bool = True) -> Any:
+def _fit(
+    restricted: tuple[float, ...] = (1.5,),
+    causes: bool = True,
+    arms: tuple[str, str] = ("control", "treated"),
+    cause_names: tuple[str, str] = ("relapse", "death"),
+) -> Any:
     frame = _sample()
     if not causes:
         frame = frame.assign(event=(frame["event"] > 0).astype(int))
@@ -289,9 +294,9 @@ def _fit(restricted: tuple[float, ...] = (1.5,), causes: bool = True) -> Any:
             random_state=0,
             simultaneous=True,
             n_multiplier=200,
-            causes={1: "relapse", 2: "death"} if causes else None,
-            arms={"control": 0, "treated": 1},
-            reference="control",
+            causes={1: cause_names[0], 2: cause_names[1]} if causes else None,
+            arms={arms[0]: 0, arms[1]: 1},
+            reference=arms[0],
         ).fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
 
 
@@ -871,3 +876,54 @@ def test_a_restricted_mean_past_the_last_target_time_is_its_own_gateaux_derivati
     gain = fit.rmst("1", tau, versus="0")
     expected = -sum(gateaux[1, j] - gateaux[0, j] for j in (1, 2))
     assert np.max(np.abs(gain.influence_curve - expected)) < 1e-10
+
+
+def test_arm_and_cause_delimiters_cannot_merge_levels() -> None:
+    with pytest.raises(ValueError, match=r"Duplicate survival parameter .*a, b, c"):
+        _fit(arms=("a, b", "a"), cause_names=("c", "b, c"))
+
+
+def test_repeated_restricted_difference_is_rejected(monkeypatch: Any) -> None:
+    from cleverly.survival import result
+
+    original = result.restricted_name
+
+    def repeated(head: str, arm: str, cause: str | None, tau: float) -> str:
+        if " vs " in arm:
+            return "collision"
+        return original(head, arm, cause, tau)
+
+    monkeypatch.setattr(result, "restricted_name", repeated)
+    with pytest.raises(ValueError, match="Duplicate survival parameter 'collision'"):
+        _fit(arms=("left", "right"))
+
+
+@pytest.mark.parametrize("arm", ["a vs a", "a vs b, c"])
+def test_reversed_functionals_keep_their_orientation_and_label(arm: str) -> None:
+    fit = _fit(causes=False, arms=("a", arm))
+    collides = arm == "a vs a"
+    ref, risk = "risk_regimen[a @ t=1]", f"risk_regimen[{arm} @ t=1]"
+    rr = fit.ratio(risk, ref)
+    inverse = fit.ratio(ref, risk)
+    assert rr.name == f"rr_regimen[{arm} vs a @ t=1]"
+    assert inverse.psi == pytest.approx(1 / rr.psi)
+    assert inverse.name != rr.name
+    if collides:
+        assert inverse.name.startswith("derived:")
+    else:
+        assert inverse.name == "rr_regimen[a vs a vs b, c @ t=1]"
+    for head, read in (("rmst", fit.rmst), ("rmtl", fit.rmtl)):
+        gain = read(arm, 1.5, versus="a")
+        back = read("a", 1.5, versus=arm)
+        assert gain.name == f"{head}_regimen[{arm} vs a @ t=1.5]"
+        assert fit[gain.name] is gain
+        assert back.name not in fit
+        if collides:
+            assert back.name.startswith("derived:")
+        else:
+            assert back.name == f"{head}_regimen[a vs a vs b, c @ t=1.5]"
+        assert abs(gain.psi) > 1e-6
+        assert back.psi == -gain.psi
+        assert back.support == gain.support
+        np.testing.assert_array_equal(back.influence_curve, -gain.influence_curve)
+        np.testing.assert_allclose(back.ci, -np.asarray(gain.ci)[::-1])

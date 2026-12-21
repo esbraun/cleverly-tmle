@@ -30,7 +30,7 @@ from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.sparse import influence_row
 from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
 from ..provenance import build as provenance_build
-from .result import _json_ready, _TargetedRisks, contrast_name, level_name
+from .result import _check_parameter, _json_ready, _TargetedRisks, contrast_name, level_name
 
 if TYPE_CHECKING:
     from ._longitudinal_data import ContinuousLongitudinalData
@@ -1079,6 +1079,7 @@ def build_result(
     def build(
         name: str, value: float, curve: FloatArray, scale: str, sup: Support, **kw: Any
     ) -> ParameterEstimate:
+        _check_parameter(name, estimates)
         return make_estimate(
             name,
             float(value),
