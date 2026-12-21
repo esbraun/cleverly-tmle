@@ -549,8 +549,9 @@ The fixed floor of 5 is the smallest candidate supported by the calibration stud
 (`tests/studies/snmm_cell_floor.py`, results in `tests/canonical/snmm_cell_floor/`).
 On six laws at $n=500$ and $2{,}000$, the study used a GLM in sample or with ten folds
 and a spline learner with ten folds. Every cell in the bands $[5,10)$ and $[10,20)$ passed
-the family-wise coverage rule. Coverage ranged from 0.934 to 0.960 on 2,400 kept fits
-per cell, with one $[5,10)$ cell extended to 10,400 fits yielding 0.939.
+the family-wise coverage rule. Coverage ranged from 0.934 to 0.960. The study kept 2,400 fits
+in 70 cells and extended two $[5,10)$ cells to 10,400 fits each. Both extensions used the
+additive law at $n=2{,}000$. Coverage rounded to 0.939 for both the in-sample and ten-fold GLMs.
 
 Below the floor, one $[2.5,5)$ cell of the product law at $n=500$ gave coverage of 0.884
 on 3,000 confirmation fits, below nominal at the Bonferroni level. Single two-fold splits
