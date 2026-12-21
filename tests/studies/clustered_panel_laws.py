@@ -445,14 +445,31 @@ def _assign(
 def truths(design: PanelDesign, regimen: Regimen) -> dict[str, float]:
     """The regimen's exact truths: ``"mean"`` (end of study), ``"risk_t"`` (survival) or
     ``"relapse_t"`` and ``"death_t"`` (competing) at each horizon ``t``."""
+    if design.continuous:
+        nodes, weights = _w_rule()
+        w1, w2 = np.meshgrid(nodes, nodes, indexing="ij")
+        return _continuous_truths(design, regimen, w1, w2, np.outer(weights, weights))
+    _, _, _, values = grid_values(design, regimen)
+    return {key: float(value.sum()) for key, value in values.items()}
+
+
+def grid_values(
+    design: PanelDesign, regimen: Regimen
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """A categorical regimen's truths before the sum over the baseline grid.
+
+    Returns ``(w1, w2, mass, values)``: the ``(W1, W2)`` quadrature grid, its mass, and for each
+    key of :func:`truths` the mass-weighted conditional truth at each grid point, so
+    ``values[key] / mass`` is :math:`E[Y^d | W_1, W_2]` and ``values[key].sum()`` the truth.
+    S-l3 projects the working model on them (``few_cluster_longitudinal_msm``)."""
+    if design.continuous:
+        raise ValueError("the grid values are declared for the categorical designs")
     nodes, weights = _w_rule()
     w1, w2 = np.meshgrid(nodes, nodes, indexing="ij")
     mass = np.outer(weights, weights)
     k = design.nodes
     # States: (probability mass, s_previous, s_sum, l_k, survival, relapse, death so far),
     # carried as lists of arrays over the (W1, W2) grid, branching on L and the regimen.
-    if design.continuous:
-        return _continuous_truths(design, regimen, w1, w2, mass)
     states = [
         (
             mass,
@@ -464,7 +481,7 @@ def truths(design: PanelDesign, regimen: Regimen) -> dict[str, float]:
             np.zeros_like(w1),
         )
     ]
-    out: dict[str, float] = {}
+    out: dict[str, np.ndarray] = {}
     for node in range(1, k + 1):
         branched = []
         for prob, s_prev, s_sum, _, surv, rel, dea in states:
@@ -488,15 +505,13 @@ def truths(design: PanelDesign, regimen: Regimen) -> dict[str, float]:
                     branched.append((q, s_k, s_sum + s_k, l_val, new_surv, new_rel, new_dea))
         states = branched
         if design.outcome == "survival":
-            out[f"risk_{node}"] = float(sum((st[0] * (1.0 - st[4])).sum() for st in states))
+            out[f"risk_{node}"] = sum(st[0] * (1.0 - st[4]) for st in states)
         elif design.outcome == "competing":
-            out[f"relapse_{node}"] = float(sum((st[0] * st[5]).sum() for st in states))
-            out[f"death_{node}"] = float(sum((st[0] * st[6]).sum() for st in states))
+            out[f"relapse_{node}"] = sum(st[0] * st[5] for st in states)
+            out[f"death_{node}"] = sum(st[0] * st[6] for st in states)
     if design.outcome == "end":
-        out["mean"] = float(
-            sum((st[0] * end_probability(w1, w2, st[2], st[3])).sum() for st in states)
-        )
-    return out
+        out["mean"] = sum(st[0] * end_probability(w1, w2, st[2], st[3]) for st in states)
+    return w1, w2, mass, out
 
 
 def _continuous_truths(

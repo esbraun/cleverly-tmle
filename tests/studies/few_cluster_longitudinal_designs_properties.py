@@ -151,8 +151,17 @@ def summarize_shard(
     shard. Every other cell of the key is summarized as usual."""
     import sys
 
-    rows = rows.sort_values(["property", "cell", "replicate"], ignore_index=True)
     records = records_of(lost, stream)
+    if rows.empty:  # every fit of the key was lost: every cell is unreadable
+        named = [] if records is None else records["scenarios"].str.split(";").explode()
+        cells = sorted({str(c).split("/", 1)[1] for c in named})
+        requested = int(lost["replicate"].nunique()) if len(lost) else 0
+        unreadable = pd.DataFrame(
+            [{"property": FAMILY, "cell": c, "requested": requested, "kept": 0} for c in cells],
+            columns=["property", "cell", "requested", "kept"],
+        )
+        return pd.DataFrame(), pd.DataFrame(), records, unreadable
+    rows = rows.sort_values(["property", "cell", "replicate"], ignore_index=True)
     stamped = property_failures.stamp(rows, records)
     exhausted = property_failures.exhausted(stamped, records)
     unreadable = pd.DataFrame(columns=["property", "cell", "requested", "kept"])

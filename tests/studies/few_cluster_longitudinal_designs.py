@@ -182,9 +182,22 @@ def plan(design: law.PanelDesign, regimen: law.Regimen) -> Any:
     raise ValueError(f"unknown regimen kind {regimen.kind!r}")
 
 
-def subject(design: law.PanelDesign, clusters: int, family: str, mechanism: str) -> LTMLE:
-    """The ``LTMLE`` of one fit configuration."""
-    plans = {regimen.name: plan(design, regimen) for regimen in law.regimens(design)}
+def subject(
+    design: law.PanelDesign,
+    clusters: int,
+    family: str,
+    mechanism: str,
+    *,
+    exclude: tuple[str, ...] = (),
+    **overrides: Any,
+) -> LTMLE:
+    """The ``LTMLE`` of one fit configuration; ``exclude`` leaves regimens out and
+    ``overrides`` replaces settings (S-l3's working model and ``reference=None``)."""
+    plans = {
+        regimen.name: plan(design, regimen)
+        for regimen in law.regimens(design)
+        if regimen.name not in exclude
+    }
     extra: dict[str, Any] = {}
     if design.continuous:
         if mechanism != "estimated":
@@ -199,7 +212,7 @@ def subject(design: law.PanelDesign, clusters: int, family: str, mechanism: str)
         treatment, censoring = GLM(), SeparationTolerantLogit()
     return LTMLE(
         plans,
-        reference=NATURAL if design.continuous else "never",
+        **{"reference": NATURAL if design.continuous else "never", **extra, **overrides},
         n_folds=1 if family == "ltmle_in_sample" else min(5, clusters),
         outcome_learner=floor.ParametricQuasiBinomialGLM(numerical_separation=True),
         pseudo_learner=floor.ParametricQuasiBinomialGLM(numerical_separation=True),
@@ -210,7 +223,6 @@ def subject(design: law.PanelDesign, clusters: int, family: str, mechanism: str)
         max_iter=100,
         tol=1e-10,
         random_state=RANDOM_STATE,
-        **extra,
     )
 
 
@@ -537,6 +549,37 @@ def fit_rows(
     return rows, dropped
 
 
+# ---------------------------------------------------------------------------------- spec
+
+
+@dataclasses.dataclass(frozen=True)
+class Spec:
+    """What the shared runner reads of one study: S-l2 (:data:`S_L2`) or S-l3
+    (``few_cluster_longitudinal_msm.S_L3``).
+
+    ``fits_of(design, J)`` names the configurations fitting a key, ``estimands(design)`` the
+    declared estimates of each, ``fit_rows`` one configuration's arm rows of one draw, ``units``
+    a configuration's planning cost in node-regimen units, and ``properties`` the module whose
+    ``summarize_shard`` runs the registered summary.
+    """
+
+    slug: str
+    designs: tuple[str, ...]
+    fits_of: Callable[[law.PanelDesign, int], tuple[str, ...]]
+    estimands: Callable[[str], tuple[Estimand, ...]]
+    fit_rows: Callable[..., tuple[list[dict[str, Any]], tuple[str, ...]]]
+    family_of: Callable[[str], str]
+    units: Callable[[str, law.PanelDesign], float]
+    seed: int
+    properties: str
+    pilot_kinds: frozenset[str]
+
+
+def _units(fit: str, design: law.PanelDesign) -> float:
+    weight = 1.15 if mechanism_of(fit) == "estimated" else 1.0
+    return len(law.regimens(design)) * design.nodes * (3 if design.continuous else 1) * weight
+
+
 # --------------------------------------------------------------------------------- draws
 
 #: The study's seed (declared before any pilot; distinct from every registered study's).
@@ -545,34 +588,38 @@ SEED: Final[int] = 20261230
 RESAMPLING_SEED: Final[int] = 20261231
 
 
-def draw_seed(design: str, sizes: str, clusters: int, replicate: int, stream: str) -> int:
-    """The seed of one draw, a child of :data:`SEED` keyed on the hashed labels. Every fit
-    configuration of one ``(design, sizes, J, replicate)`` reads the same draw."""
+def draw_seed(
+    design: str, sizes: str, clusters: int, replicate: int, stream: str, seed: int = SEED
+) -> int:
+    """The seed of one draw, a child of ``seed`` (the study's) keyed on the hashed labels.
+    Every fit configuration of one ``(design, sizes, J, replicate)`` reads the same draw."""
     joined = "\x1f".join((stream, design, sizes, str(clusters), str(replicate)))
     digest = hashlib.blake2b(joined.encode("utf-8"), digest_size=8).digest()
-    sequence = np.random.SeedSequence(entropy=SEED, spawn_key=(int.from_bytes(digest, "big"),))
+    sequence = np.random.SeedSequence(entropy=seed, spawn_key=(int.from_bytes(digest, "big"),))
     return int(sequence.generate_state(1)[0])
 
 
-def keys() -> list[tuple[str, str, int]]:
+def keys(spec: Spec | None = None) -> list[tuple[str, str, int]]:
     """Every draw key ``(design, sizes, J)`` in a fixed order. A key holds every draw of each
     of its cells, which is why a shard takes whole keys (plan 5.7)."""
+    spec = spec or S_L2
     counts = sorted({c for ladder in LADDERS.values() for c in ladder})
     return [
-        (design.name, sizes, clusters)
-        for design in law.DESIGNS
+        (name, sizes, clusters)
+        for name in spec.designs
         for sizes in SIZE_LAWS
         for clusters in counts
     ]
 
 
-def declared_cells() -> list[tuple[str, str, str, int, Estimand]]:
+def declared_cells(spec: Spec | None = None) -> list[tuple[str, str, str, int, Estimand]]:
     """Every declared estimate cell: ``(fit, design, sizes, J, estimand)``."""
+    spec = spec or S_L2
     return [
         (fit, name, sizes, clusters, estimand)
-        for name, sizes, clusters in keys()
-        for fit in fits_of(law.DESIGNS_BY_NAME[name], clusters)
-        for estimand in estimands(name)
+        for name, sizes, clusters in keys(spec)
+        for fit in spec.fits_of(law.DESIGNS_BY_NAME[name], clusters)
+        for estimand in spec.estimands(name)
     ]
 
 
@@ -610,19 +657,18 @@ _COUNT_SCALE: Final[dict[str, tuple[tuple[int, float], ...]]] = {
 }
 
 
-def estimated_cost(key: tuple[str, str, int]) -> float:
+def estimated_cost(key: tuple[str, str, int], spec: Spec | None = None) -> float:
     """A key's CPU seconds per replicate before the pilot measures it (plan 5.2's planning
     rates). Packs the pilot's shards only; the property run packs by the pilot's timings."""
+    spec = spec or S_L2
     name, _, clusters = key
     design = law.DESIGNS_BY_NAME[name]
-    units = len(law.regimens(design)) * design.nodes * (3 if design.continuous else 1)
     total = 0.0
-    for fit in fits_of(design, clusters):
-        family = family_of(fit)
+    for fit in spec.fits_of(design, clusters):
+        family = spec.family_of(fit)
         points = _COUNT_SCALE[family]
         scale = float(np.interp(clusters, [c for c, _ in points], [r for _, r in points]))
-        weight = 1.15 if mechanism_of(fit) == "estimated" else 1.0
-        total += _UNIT_RATES[family] * units * scale * weight * 1.45
+        total += _UNIT_RATES[family] * spec.units(fit, design) * scale * 1.45
     return total
 
 
@@ -667,6 +713,7 @@ def key_rows(
     fits: tuple[str, ...] | None = None,
     requested: int | None = None,
     checkpoint: Any = None,
+    spec: Spec | None = None,
 ) -> Any:
     """Every arm row of draws ``first`` to ``replicates - 1`` of one key, each draw fitted by
     every configuration in ``fits`` (default: every configuration that fits the key), with each
@@ -684,11 +731,12 @@ def key_rows(
 
     import pandas as pd
 
+    spec = spec or S_L2
     name, sizes, clusters = key
     design = law.DESIGNS_BY_NAME[name]
-    chosen = fits_of(design, clusters) if fits is None else fits
+    chosen = spec.fits_of(design, clusters) if fits is None else fits
     wanted = replicates if requested is None else requested
-    declared = {e.name for e in estimands(name)}
+    declared = {e.name for e in spec.estimands(name)}
     rows: list[dict[str, Any]] = []
     lost: list[dict[str, Any]] = []
     frames: list[Any] = []
@@ -723,7 +771,7 @@ def key_rows(
         for fit in chosen:
             started = time.process_time()
             try:
-                fitted, _ = fit_rows(
+                fitted, _ = spec.fit_rows(
                     fit, design, sizes, clusters, replicate, frame, requested=wanted
                 )
             except Exception as error:  # a lost fit is a miss; the accounting reads it
@@ -838,10 +886,10 @@ def rebuild_rows(audit: Any) -> Any:
     return pd.DataFrame(out)
 
 
-def pilot_draws(rows: Any) -> Any:
+def pilot_draws(rows: Any, kinds: frozenset[str] = PILOT_DRAW_KINDS) -> Any:
     """The compact per-draw pilot file of the rule and stochastic cells (plan 5.2: follow
     shares and withheld shares per design, kind and count)."""
-    frame = _split(rows.loc[rows["kind"].isin(PILOT_DRAW_KINDS)])
+    frame = _split(rows.loc[rows["kind"].isin(kinds)])
     frame = frame.loc[frame["arm"] == floor.REFERENCE_ARM]
     return frame[
         [
@@ -873,6 +921,7 @@ def run_shard(
     output: Any,
     scratch: Any,
     costs: dict[tuple[str, str, int], float] | None = None,
+    spec: Spec | None = None,
 ) -> list[str]:
     """Fit and summarize every key of one shard at a fixed ``replicates`` (the pilot, plan 5.0;
     the property run reads the looks of 5.8).
@@ -884,17 +933,19 @@ def run_shard(
     ``property-moments.parquet``, ``pilot-draws.parquet`` on the pilot stream (the audit block
     ``property-audit-rows.parquet`` otherwise), and ``key.csv`` (CPU seconds). A key whose
     ``output/<label>/done`` exists is skipped, so a stopped shard resumes."""
+    import importlib
     import shutil
     from pathlib import Path
 
     import pandas as pd
 
-    from tests.studies import few_cluster_longitudinal_designs_properties as properties
     from tests.studies.evidence.manifest import write_csv
 
+    spec = spec or S_L2
+    properties = importlib.import_module(spec.properties)
     out_root, scratch_root = Path(output), Path(scratch)
     scratch_root.mkdir(parents=True, exist_ok=True)
-    chosen = pack(costs or {k: estimated_cost(k) for k in keys()}, shards)[shard]
+    chosen = pack(costs or {k: estimated_cost(k, spec) for k in keys(spec)}, shards)[shard]
     audit = min(AUDIT_REPLICATES, replicates)
     for key in chosen:
         label = key_label(key)
@@ -912,6 +963,7 @@ def run_shard(
                 stream=stream,
                 replicates=replicates,
                 checkpoint=scratch_root / f"{label}.chunks",
+                spec=spec,
             )
             lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
             rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
@@ -925,9 +977,17 @@ def run_shard(
         unreadable.to_csv(here / "property-unreadable.csv", index=False)
         if records is not None:
             write_csv(records, here / "property-failures.csv")
+        if rows.empty:  # every fit lost: no moments, no draws, no timing
+            (here / "done").write_text("done\n")
+            rows_path.unlink(missing_ok=True)
+            lost_path.unlink(missing_ok=True)
+            shutil.rmtree(scratch_root / f"{label}.chunks", ignore_errors=True)
+            continue
         key_moments(rows, audit=audit).to_parquet(here / "property-moments.parquet", index=False)
         if stream == "pilot":
-            pilot_draws(rows).to_parquet(here / "pilot-draws.parquet", index=False)
+            pilot_draws(rows, spec.pilot_kinds).to_parquet(
+                here / "pilot-draws.parquet", index=False
+            )
         else:
             audit_rows(rows, below=audit).to_parquet(
                 here / "property-audit-rows.parquet", index=False
@@ -958,16 +1018,16 @@ def run_shard(
 
 
 @functools.cache
-def published_cells() -> tuple[str, ...]:
+def published_cells(spec: Spec | None = None) -> tuple[str, ...]:
     """Every published arm cell of the declared estimate cells."""
     return tuple(
         cell_name(fit, name, estimand.name, sizes, clusters, arm)
-        for fit, name, sizes, clusters, estimand in declared_cells()
+        for fit, name, sizes, clusters, estimand in declared_cells(spec)
         for arm, _ in ARMS
     )
 
 
-def combine(output: Any, *, expected: Any = None) -> dict[str, Any]:
+def combine(output: Any, *, expected: Any = None, spec: Spec | None = None) -> dict[str, Any]:
     """Every key's outputs under ``output`` concatenated (plan 5.7, the combine step). Refuses a
     run with an unfinished key, or with a declared cell missing or repeated. ``expected`` (the
     keys' labels) defaults to every key."""
@@ -976,7 +1036,7 @@ def combine(output: Any, *, expected: Any = None) -> dict[str, Any]:
     import pandas as pd
 
     root = Path(output)
-    wanted = {key_label(k) for k in keys()} if expected is None else set(expected)
+    wanted = {key_label(k) for k in keys(spec)} if expected is None else set(expected)
     found = {path.parent.name for path in root.glob("*/done")}
     if found != wanted:
         missing, extra = sorted(wanted - found), sorted(found - wanted)
@@ -985,7 +1045,7 @@ def combine(output: Any, *, expected: Any = None) -> dict[str, Any]:
     for label in sorted(found):
         here = root / label
         for path in sorted(here.iterdir()):
-            if path.name == "done":
+            if path.name == "done" or path.stat().st_size <= 1:
                 continue
             reader = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
             kwargs = {"keep_default_na": False, "na_values": [""]} if path.suffix == ".csv" else {}
@@ -996,7 +1056,7 @@ def combine(output: Any, *, expected: Any = None) -> dict[str, Any]:
     if "property-unreadable.csv" in out:
         cells = pd.concat([cells, out["property-unreadable.csv"]["cell"]], ignore_index=True)
     labels = set(wanted)
-    declared = {c for c in published_cells() if key_label(_key_of(c)) in labels}
+    declared = {c for c in published_cells(spec) if key_label(_key_of(c)) in labels}
     if cells.duplicated().any() or set(cells) != declared:
         raise RuntimeError(
             f"summary cells: {int(cells.duplicated().sum())} repeated, "
@@ -1010,6 +1070,21 @@ def _key_of(cell: str) -> tuple[str, str, int]:
     head, sizes, count, _ = cell.rsplit("__", 3)
     name = head.split("-", 2)[1]
     return name, sizes, int(count.removeprefix("j"))
+
+
+#: S-l2's specification for the shared runner.
+S_L2: Final[Spec] = Spec(
+    slug="few-cluster-longitudinal-designs",
+    designs=tuple(design.name for design in law.DESIGNS),
+    fits_of=fits_of,
+    estimands=estimands,
+    fit_rows=fit_rows,
+    family_of=family_of,
+    units=_units,
+    seed=SEED,
+    properties="tests.studies.few_cluster_longitudinal_designs_properties",
+    pilot_kinds=PILOT_DRAW_KINDS,
+)
 
 
 # --------------------------------------------------------------------------------- the record
