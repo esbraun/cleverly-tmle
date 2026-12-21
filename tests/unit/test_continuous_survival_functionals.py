@@ -729,7 +729,7 @@ def test_the_walk_does_not_depend_on_the_unit_of_time() -> None:
         for cause in years.causes:
             for t in (0.5, 1.0):
                 name = f"cif_regimen[{arm}, {cause} @ t={t:g}]"
-                other = f"cif_regimen[{arm}, {cause} @ t={t * _SECONDS:g}]"
+                other = f"cif_regimen[{arm}, {cause} @ t={int(t * _SECONDS)}]"
                 assert seconds[other].psi == pytest.approx(years[name].psi, abs=1e-9)
             lost, scaled = years.rmtl(arm, 1.5, cause), seconds.rmtl(arm, 1.5 * _SECONDS, cause)
             assert scaled.psi == pytest.approx(lost.psi * _SECONDS, rel=1e-8)
