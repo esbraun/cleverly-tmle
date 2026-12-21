@@ -111,7 +111,7 @@ UNSTUDIED: tuple[tuple[object, str], ...] = (
     (_DOUBLE, "modified"),
 )
 
-#: The maps every restricted row's studies fitted: shifts and the natural course.
+#: Shifts and natural maps share a kind. Two rows also check the shift and cap.
 STUDIED: tuple[object, ...] = (
     Shift(-0.4, cap=None, name="-0.4"),
     Shift(0.3, cap=5.0, name="+0.3 capped"),
@@ -257,10 +257,20 @@ def test_an_unstudied_map_on_a_shift_only_row_reads_experimental(
 
 @pytest.mark.parametrize("row", POINT_ROWS)
 @pytest.mark.parametrize("policy", STUDIED)
-def test_a_shift_or_the_natural_course_stays_supported(
+def test_a_shift_or_the_natural_course_reads_its_rows_limits(
     point_cases: dict[str, Any], row: str, policy: object
 ) -> None:
-    _unrestricted(_with_policy(point_cases[row], policy), row)
+    built = point_cases[row]
+    if row not in _CAPS:
+        _unrestricted(_with_policy(built, policy), row)
+    elif isinstance(policy, Shift):
+        _restricted(_with_policy(built, policy), row)
+    else:
+        # Keep the identity first. Two identities would emit an unmeasured difference.
+        estimator, data, estimands = built
+        changed = copy.copy(estimator)
+        changed.policies = (policy, *estimator.policies[1:])
+        _unrestricted(classify(changed, data, estimands), row)
 
 
 def test_a_scale_map_on_t22_stays_supported() -> None:
@@ -303,6 +313,59 @@ _MEASURED = {
     _KNOWN: "+0.25 uncapped and +0.5 with cap 3",
     _LEARNED: "+0.5 uncapped, +1 uncapped and +0.5 with cap 5",
 }
+
+
+@pytest.mark.parametrize("row", _CAPS)
+def test_shift_pairs_are_the_study_policies(row: str) -> None:
+    declared = known.POLICIES if row == _KNOWN else learned.POLICIES
+    assert declared[0][:2] == (0.0, None)
+    assert {(d, cap) for d, cap, _ in declared[1:]} == set(_GRIDS[row])
+    assert _support_rows.STUDIED_SHIFT_PAIRS == _GRIDS
+
+
+@pytest.mark.parametrize("row", _CAPS)
+def test_nearby_shifts_do_not_inherit_evidence(point_cases: dict[str, Any], row: str) -> None:
+    estimator, data, estimands = point_cases[row]
+    changed = copy.copy(estimator)
+    cap = _CAPS[row]
+    changed.policies = (
+        *estimator.policies,
+        Shift(float(np.nextafter(0.5, 1.0)), cap, name="near delta"),
+        Shift(0.5, float(np.nextafter(cap, np.inf)), name="near cap"),
+    )
+    first = classify(changed, data, estimands)
+    _restricted(first, row)
+    again = classify(changed, data, estimands, first.conditions)
+    _restricted(again, row)
+    (reason,) = _policy_conditions(again)
+    assert "'near delta' shifts by +0.5000000000000001" in reason.condition
+    assert f"'near cap' shifts by +0.5 with cap {np.nextafter(cap, np.inf)}" in reason.condition
+    _unrestricted(classify(estimator, data, estimands, again.conditions), row)
+
+
+@pytest.mark.parametrize(
+    "options", [{"density_bins": 20}, {"density_bins": None}, {"cross_fit": False}, {"repeats": 2}]
+)
+def test_shift_checks_stay_on_the_learned_row(
+    point_cases: dict[str, Any], options: dict[str, Any]
+) -> None:
+    original, data, estimands = point_cases[_LEARNED]
+    estimator = copy.copy(original)
+    for name, value in options.items():
+        setattr(estimator, name, value)
+    estimator.policies = (*original.policies, Shift(1.0, 5.0, name="unmeasured"))
+    classification = classify(estimator, data, estimands)
+    assert classification.row is None and not _policy_conditions(classification)
+
+
+def test_two_folds_keep_the_learned_shift_checks(point_cases: dict[str, Any]) -> None:
+    original, data, estimands = point_cases[_LEARNED]
+    estimator = copy.copy(original)
+    estimator.n_folds = 2
+    _unrestricted(classify(estimator, data, estimands), _LEARNED)
+    _restricted(
+        _with_policy((estimator, data, estimands), Shift(1.0, 5.0, name="unmeasured")), _LEARNED
+    )
 
 
 def _density_fit(row: str, policies: tuple[Any, ...], **options: Any) -> Any:
@@ -378,8 +441,7 @@ def _check_outputs(result: Any, row: str, names: set[str], failure: str = "") ->
             assert support.reason.count(POLICY_MAP_OPENING) == 1
             assert failure in support.reason
             assert support.evidence == ()
-            if "scale map" not in failure:
-                assert _MEASURED[row] in support.reason
+            assert _MEASURED[row] in support.reason
         else:
             assert support.reason.startswith(f"Row {row} covers this configuration.")
             assert support.evidence == (
@@ -392,16 +454,17 @@ def _check_outputs(result: Any, row: str, names: set[str], failure: str = "") ->
 
 def _check_retarget(result: Any, row: str) -> None:
     """Only remove the new check, preserving the fit's folds, learners and maps."""
+    settings = {
+        "estimands": result.config.estimands,
+        "conditions": result.config.support_conditions,
+    }
+    repeated, _ = result.estimator.retarget(result.data, result.nuisance, **settings)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(_support_rows, "STUDIED_SHIFT_PAIRS", {}, raising=False)
-        control, _ = result.estimator.retarget(
-            result.data,
-            result.nuisance,
-            estimands=result.config.estimands,
-            conditions=result.config.support_conditions,
-        )
+        patch.setattr(_support_rows, "STUDIED_SHIFT_PAIRS", {})
+        control, _ = result.estimator.retarget(result.data, result.nuisance, **settings)
     assert control.keys() == result.estimates.keys()
     for name, estimate in result.estimates.items():
+        assert repeated[name].support == estimate.support
         other = control[name]
         assert other.support.row == row and other.support.label == "supported"
         assert other.inference == estimate.inference
@@ -628,7 +691,15 @@ def test_every_recorded_row_is_a_shift_mtp_row() -> None:
         assert "shift" in kinds and kinds <= KINDS, name
         fitted = bool(dict(row.key.options).get("fitted_policy"))
         assert ("fitted" in kinds) == fitted, name
-        assert _support_rows._POLICY_MAP_LIMITS[kinds] in row.limits, name
+        if name in _CAPS:
+            assert _support_rows._SHIFT_PAIR_LIMITS[name] in row.limits
+            assert (
+                f"{name} measured {_MEASURED[name]}, each against the natural course."
+                in row.limits[-1]
+            )
+            assert "any cap" not in " ".join(row.limits)
+        else:
+            assert _support_rows._POLICY_MAP_LIMITS[kinds] in row.limits, name
 
 
 def test_every_mtp_ratio_row_is_recorded_or_exempt() -> None:
