@@ -299,10 +299,10 @@ def zipper(
             f"These intervals are {study._diagnostic_noun}s, not confidence intervals; "
             "the figure shows what the study measured."
         )
-    for reasons, shown_names in experimental.items():
+    for explanation, shown_names in experimental.items():
         found.append(
             f"{', '.join(shown_names)}: experimental estimates. "
-            + (f"{reasons} " if reasons else "")
+            + (f"{explanation} " if explanation else "")
             + "The study measures how often their intervals cover the true value."
         )
     for text, shown_names in conditions.items():
