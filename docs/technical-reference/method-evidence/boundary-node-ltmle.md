@@ -2,7 +2,8 @@
 
 **Recorded before** the MOVER interval of a contrast. The level rows already hold range-logit
 intervals and the contrasts hold symmetric Wald intervals. MOVER builds a contrast's interval from
-the level intervals this record measures, so the result stands. The [recorded-before
+the level intervals this record measures and is asymptotically the Wald interval, so the result
+stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

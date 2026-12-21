@@ -2,9 +2,11 @@
 
 **Recorded before** two changes: the estimator now withholds inference for an LTMLE or SDR regimen
 estimate near a positivity violation, and it forms its intervals on the range-logit and MOVER
-scales. Only the reporting support-loss cells, which gate no row, now withhold inference.
-Recomputing the other committed level intervals on the range-logit scale leaves no passing cell
-below 0.93 coverage, so the result stands. The [recorded-before
+scales. A replay of every property cell at n = 4,000 withholds inference only in the reporting
+support-loss cells, which gate no row. Recomputing the committed bounded level intervals on the
+range-logit scale turns no passing coverage-gated verdict red. A MOVER contrast interval is built
+from those level intervals and is asymptotically the Wald interval, and the skew-t interval uses a
+t quantile and a skew term of order 1/n, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

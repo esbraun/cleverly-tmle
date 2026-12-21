@@ -37,8 +37,9 @@ REPLICATE_COLUMNS = (
 #:
 #: ``inference_scale`` names the scale of ``std_error`` and ``inference_estimate``, which for a
 #: ``cleverly`` estimate is the scale of ``ParameterEstimate.inference_value``: the transform's for
-#: a transformed estimate, ``"log"`` for a ratio, ``"identity"`` otherwise.  It is not ``ParameterEstimate.interval_scale``, the rule the
-#: interval is formed by.  A range-logit, MOVER or skew-t interval keeps ``"identity"``, because
+#: a transformed estimate, ``"log"`` for a ratio, ``"identity"`` otherwise.  It is not
+#: ``ParameterEstimate.interval_scale``, the rule the interval is formed by.  A range-logit,
+#: MOVER or skew-t interval keeps ``"identity"``, because
 #: its standard error and estimate stay on the level scale, and ``ci_lower``, ``ci_upper`` and
 #: ``covered`` record that interval as the estimator gives it.
 INFERENCE_SCALES = frozenset({"identity", "log", "negative_log_complement"})

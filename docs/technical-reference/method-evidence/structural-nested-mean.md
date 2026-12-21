@@ -1,9 +1,12 @@
 # Structural nested mean model
 
 **Recorded before** the range-logit, MOVER and skew-t interval scales and the refusal of a
-one-split two-fold fit. The support rows already exclude two-fold single-split fits, which
-under-cover. Recomputing the committed level intervals on the range-logit scale moves coverage by
--0.8 to +1.7 points, so the result stands. The [recorded-before
+one-split two-fold fit. The refused fits are the model check's two-fold size and power cells, which
+carry no support row, and its ten-fold cells are unchanged. Recomputing the committed bounded level
+intervals on the range-logit scale turns no passing coverage-gated verdict red. A MOVER contrast
+interval is built from those level intervals and is asymptotically the Wald interval, and the
+skew-t interval uses a t quantile and a skew term of order 1/n, so the result stands. The
+[recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

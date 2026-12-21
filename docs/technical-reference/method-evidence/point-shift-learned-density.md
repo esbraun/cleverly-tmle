@@ -2,7 +2,7 @@
 
 **Recorded before** a change in how the study code computes its truths. The recomputed truths
 differ from the committed ones by at most 9.4e-5, 1.3% of a standard error, which is within Monte
-Carlo error, so no verdict can flip and the result stands. The [recorded-before
+Carlo error, so no verdict is projected to flip and the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
