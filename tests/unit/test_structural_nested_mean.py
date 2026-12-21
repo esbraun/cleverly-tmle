@@ -2330,3 +2330,63 @@ def test_a_five_fold_fits_own_refits_read_its_folds() -> None:
     assert check.ltmle.folds.n_folds == 5
     plan = result.estimator._planned_refit(result.data, frozen_folds=(result.folds,))
     assert plan is not None
+
+
+_RECODE_COLUMNS: dict[str, Any] = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W", "Z"],
+    "time_varying": [[], ["L2"]],
+    "family": "gaussian",
+}
+
+
+def _recoded_panel(untreated: int, shift: int) -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=4000)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    l2 = w + a + rng.normal(size=len(w))
+    t = rng.binomial(1, 1 / (1 + np.exp(-0.5 * l2)))
+    b = (w > 0).astype(int)
+    t[b == 1] = 1
+    t[np.flatnonzero(b)[:untreated]] = 0
+    y = w + l2 + a + (0.5 + 0.7 * b) * t + rng.normal(size=len(w))
+    np.testing.assert_array_equal(np.bincount(2 * b + t), [1132, 921, untreated, 1947 - untreated])
+    # Raising the subgroup slope by two and lowering its baseline by two
+    # changes no observation when all its members are treated.
+    assert np.count_nonzero(y + 2 * b * (t - 1) != y) == untreated
+    contrast = 0.5 + 0.7 * b
+    alternative = contrast + 2 * b
+    np.testing.assert_allclose(alternative - contrast, 2 * b)
+    return pd.DataFrame({"W": w, "A1": a, "L2": l2, "A2": t, "Y": y, "Z": b + shift})
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+@pytest.mark.parametrize("untreated", [0, 3])
+@pytest.mark.parametrize("route", ["fit", "placebo", "floor_off"])
+def test_recoded_subgroup_refusal_before_fitting(
+    shift: int, untreated: int, route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _recoded_panel(untreated, shift)
+    model = _untouched(1 if route == "floor_off" else 5, {1: [], 2: ["Z"]})
+
+    def run() -> None:
+        if route == "placebo":
+            model._preflight_policies(LongitudinalData.from_frame(frame, **_RECODE_COLUMNS))
+        else:
+            model.fit(frame, **_RECODE_COLUMNS)
+
+    if route == "floor_off":
+        monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
+        if untreated:
+            with pytest.raises(AssertionError, match="a learner was"):
+                run()
+            return
+    condition = _data_refused(run).refusal.condition
+    assert "node 2 (A2)" in condition
+    if untreated:
+        assert f"Z = {1 + shift}" in condition and "3.0 rows" in condition
+    else:
+        assert "level" in condition and "0" in condition and "positivity fails" in condition
+    info = module._node_cell_information(frame, {2: ["Z"]}, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(untreated * (1947 - untreated) / 1947)
