@@ -67,14 +67,14 @@ def test_att_pool_mirrors_d7s_gated_cells() -> None:
 
 def test_pins_are_the_library_constants() -> None:
     assert sas.library_pins() == sas.PINS
-    assert sas.PINS["CLUSTER_ARM_ALLOWANCE"] == pytest.approx((1.959963984540054**2 + 1) / 2)
+    assert sas.PINS["CLUSTER_ARM_ALLOWANCE"] == 0.0
     assert sas.PINS["ARM_LEVERAGE_ALLOWANCE"] == 0.0
     assert not sas.PINS["CLUSTER_ARM_TRANSFER"]
     assert not sas.PINS["CLUSTER_ARM_LABEL"]
-    # The 0.2.12 switches stay at the record's first-order reading until step 5e.
+    # The 0.2.12 selection's switches (step 5e); the record is regenerated at step 7.
     assert sas.library_switches() == sas.SWITCHES
     assert sas.SWITCHES == {
-        "ARM_LEVERAGE_EXACT": False,
+        "ARM_LEVERAGE_EXACT": True,
         "CLUSTER_ARM_SHAPE": "bracket",
         "ARM_DF_CAP_SCOPE": "weighted",
     }

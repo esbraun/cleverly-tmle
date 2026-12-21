@@ -292,6 +292,8 @@ def test_one_t_penalty_inside_the_cap_scope(monkeypatch: pytest.MonkeyPatch) -> 
     arm = replace_count(ArmLeverage.unit(8.0), rows=60.0)
     count = ArmCount(8.0, 60.0, 60.0, True, (arm,), True)
     expected = (8.0 + 1.0 + ARM_LEVERAGE_ALLOWANCE) / 7.0
+    # A nonzero kappa (the shipped one is 0, the 0.2.12 selection), so the shapes can differ.
+    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_ALLOWANCE", KAPPA)
     for shape in ("bracket", "transfer", "reference"):
         monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", shape)
         out = _run("ey1", count)
@@ -673,6 +675,8 @@ def _half_width(
 ) -> tuple[float, ParameterEstimate]:
     monkeypatch.setattr(cluster_module, "FEW_CLUSTER_THRESHOLD", threshold)
     monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", shape)
+    # The D6 kappa: the shipped one is 0 (the 0.2.12 selection), under which no shape adds a term.
+    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_ALLOWANCE", KAPPA)
     estimator = TMLE(**{**FAST_KWARGS, "estimands": ("ey1",), "g_bounds": (0.01, 0.99)})
     fitted = estimator.fit(
         frame,

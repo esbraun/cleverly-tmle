@@ -13,12 +13,13 @@ checked again by ``summarize``). The leverage correction's HC2 allowance ``b = 0
 in sample (``ARM_SUPPORT_FLOOR``, ``ARM_SUPPORT_FLOOR_IN_SAMPLE``); the ATT and ATC floor
 ``F_att = 24`` (``ATT_ARM_FLOOR``), so a cross-fitted ATT or ATC reads ``max(F, F_att) = 24`` and
 an in-sample one keeps ``F_is`` (:meth:`Cell.floor`, as ``estimand_floor`` reads it); the
-clustered allowance
-``(z^2 + 1) / 2 = 2.4207...`` at ``z = 1.96`` (``CLUSTER_ARM_ALLOWANCE``), added only where the
-treatment varies within a cluster, with no transfer and no cluster label (``CLUSTER_ARM_SHAPE``
-is the bracket; the library no longer has a cluster label). The record ran on the first-order
-factor: :data:`SWITCHES` pins X151-F5 0.2.12's switches at that reading (``ARM_LEVERAGE_EXACT``
-off, so no degrees-of-freedom cap) until step 5e regenerates the record. Labels and bands read the label
+clustered allowance ``CLUSTER_ARM_ALLOWANCE``, which X151-F5 0.2.12's selection set to 0 (no
+clustered term; the bracket at ``(z^2 + 1) / 2 = 2.4207...`` before it), with no transfer and no
+cluster label (``CLUSTER_ARM_SHAPE`` is the bracket, inert at 0; the library no longer has a
+cluster label). :data:`SWITCHES` pins that selection's switches: the derived factor
+(``ARM_LEVERAGE_EXACT``) with the degrees-of-freedom cap in the ``"weighted"`` scope. The
+committed record ran on the earlier pins (the bracket at 2.42, the first-order factor) and is
+regenerated at the plan's step 7; until then its pins differ from these. Labels and bands read the label
 count ``c_lab``, which on an ATT pools the control block with the flat block of the treated arm;
 the correction reads the factor count ``c_fac``, the cluster-level count on a clustered fit.
 
@@ -273,16 +274,16 @@ PINS: Final[dict[str, float | bool]] = {
     "ARM_SUPPORT_FLOOR": 20.0,
     "ARM_SUPPORT_FLOOR_IN_SAMPLE": 160.0,
     "ATT_ARM_FLOOR": 24.0,
-    "CLUSTER_ARM_ALLOWANCE": 2.4207294103470627,
+    "CLUSTER_ARM_ALLOWANCE": 0.0,
     "CLUSTER_ARM_TRANSFER": False,
     "CLUSTER_ARM_LABEL": False,
 }
 
-#: X151-F5 0.2.12's switches at the reading the record ran under: the first-order factor, the
-#: bracket shape (no transfer). The record's own ``pins`` predate them, so they are checked beside
-#: :data:`PINS` rather than inside it.
+#: X151-F5 0.2.12's selected switches (step 5e): the derived factor, the bracket shape (inert at
+#: ``CLUSTER_ARM_ALLOWANCE`` 0), the weighted scope of the degrees-of-freedom cap. The record's own
+#: ``pins`` predate them, so they are checked beside :data:`PINS` rather than inside it.
 SWITCHES: Final[dict[str, bool | str]] = {
-    "ARM_LEVERAGE_EXACT": False,
+    "ARM_LEVERAGE_EXACT": True,
     "CLUSTER_ARM_SHAPE": "bracket",
     "ARM_DF_CAP_SCOPE": "weighted",
 }

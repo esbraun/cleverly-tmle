@@ -243,12 +243,19 @@ label and degrees of freedom read the count of $h$ pooled over both arms. Unweig
 $S = \sum h_i^2$ and $Q = \sum h_i^4$ over the reweighted arm and $n$ rows on the other, that count
 is $(n + S)^2/(n + Q)$.
 
-The shipped variance factor is the first-order $m = 1 + (2 + b)/c$ at the smaller count over the
-estimate's arms, with no further degrees-of-freedom cap. Release 0.2.12 replaces it with a factor
-derived from the fluctuation itself, behind the switch `ARM_LEVERAGE_EXACT`, which stays off until
-that release's selection writes its constants with the regenerated studies. The derived factor,
-the count floor, the residual shares and the cap below are what the switch turns on. For an
-arm with clever covariate $h_i$ (such as $1/\hat g_a(W_i)$) and observation weights $w_i$, write
+Before release 0.2.12 the variance factor was the first-order $m = 1 + (2 + b)/c$ at the smaller
+count over the estimate's arms, with no further degrees-of-freedom cap. Release 0.2.12 ships a
+factor derived from the fluctuation itself, under the switch `ARM_LEVERAGE_EXACT`, which is on;
+with it off the first-order factor returns. The derived factor, the count floor, the residual
+shares and the cap below are what the switch turns on.
+
+The 0.2.12 selection (X151-F5) chose its constants under a rule corrected after the draws were
+read. Its disclosure (`rows/X151/fixes/F5/v0212/diagnosis-5c.md` in the plans repository,
+departures D-1 to D-6) lists six post-hoc departures; the registered rule's own fallback picked the
+same constants.
+
+For an arm with clever covariate $h_i$ (such as $1/\hat g_a(W_i)$) and observation weights $w_i$,
+write
 $S = \sum w_i h_i^2$, $T = \sum w_i^2 h_i^2$, the leverage mass $\ell_i = w_i h_i^2/S$ and the
 variance share $q_i = w_i^2 h_i^2/T$, and set $A = \sum \ell_i q_i$, $B = \sum \ell_i^2$ and
 $c_S = 1/\sum q_i^2$. Under homoskedastic residuals the plug-in variance has expectation
@@ -299,17 +306,25 @@ On a clustered fit the factor reads the cluster-level count
 $\left(\sum_i h_i^2\right)^2/\sum_g\left(\sum_{i\in g} h_i^2\right)^2$, which is smaller when the
 arm's weight sits in few clusters. The degrees of freedom and the label read the row count $c$,
 and the reference is the smaller of the cluster rule's degrees of freedom
-([Clusters](#clusters)) and $c - 1$. Where the treatment varies within a cluster, each arm's
-factor adds a clustered term over its cluster count $c_S$, in the shape `CLUSTER_ARM_SHAPE`: the
-shipped bracket adds $\kappa = (z^2 + 1)/2 \approx 2.42$ at $z = 1.96$ (`CLUSTER_ARM_ALLOWANCE`),
-the first-order Student $t$ term of a reference read on the cluster count rather than the row
-count. The transfer adds $\kappa(1 - c_S/c)$, and the reference-aware shape adds
+([Clusters](#clusters)) and $c - 1$.
+
+Where the treatment varies within a cluster, each arm's
+factor can add a clustered term $\kappa$ (`CLUSTER_ARM_ALLOWANCE`) over its cluster count $c_S$,
+in the shape `CLUSTER_ARM_SHAPE`. Release 0.2.12 ships $\kappa = 0$, no clustered term. The
+bracket adds $\kappa$; at $\kappa = (z^2 + 1)/2 \approx 2.42$, $z = 1.96$, that is the
+first-order Student $t$ term of a reference read on the cluster count rather than the row count.
+The transfer adds $\kappa(1 - c_S/c)$, and the reference-aware shape adds
 $\kappa(1 - c_S/(d + 1))$, the part of the term the shipped reference $t(d)$ does not carry. On a
 weighted fit, where the degrees of freedom are capped at $c_S - 1$, the term is the reference-aware
-one, which is then 0, so the $t$ penalty is priced once. Without a term the fits whose cluster
-count is below the floor covered about 0.94 pooled in the D6 development selection; with the
-bracket they met the per-cell and pooled bars, and a fit whose treatment is constant within
-clusters does not take it.
+one, which is then 0, so the $t$ penalty is priced once.
+
+On the first-order factor, the fits whose cluster count is below the floor covered about 0.94
+pooled without a term in the D6 development selection, so the bracket at 2.42 shipped before
+release 0.2.12. On the derived factor the 0.2.12 selection read the bracket and the
+reference-aware shape at 1.21 and 2.42 and the transfer at 2.42. Without a term, that stratum met its bar on
+development draws (99% lower coverage end 0.937), and no term cleared the most owned over-width
+failures with the narrowest intervals, so $\kappa = 0$ was chosen. A fit whose treatment is
+constant within clusters never takes the term.
 
 A fit whose treatment is assigned by cluster already covers
 under the cluster rule, and the factor widens it: by a median of 11% to 26% on the ATT over the
@@ -468,7 +483,9 @@ The reason is the shortfall above. In a large low-propensity region with few tre
 targeted estimate reweights those rows among themselves, so it reads the shape of $\hat g_a$ there
 and not its level. The plug-in curve at $\hat g_a$ reads the level, which a penalized fit or the
 `"auto"` bound pushes up, and the standard error falls short. The calibrated level is the one the
-treated share in the level set supports. Under `g_bounds="auto"` the calibrated values are not
+treated share in the level set supports.
+
+Under `g_bounds="auto"` the calibrated values are not
 clipped, apart from a cap just below one; a numeric bound clips them at its bounds as it clips
 $\hat g_a$. The rescaling can lift a row whose fit is high in its level set to one or above, in a
 level set whose rows are all in the arm and in a mixed one whose arm rows sit near one. The cap
@@ -487,6 +504,7 @@ is shifted, by a constant times each row's weight, to the sample mean of the cur
 mechanism, which targeting solved. On a
 fold-targeted fit the shift is made within each targeting fold, so the curve keeps the fold means
 the canonical cross-validated curve carries.
+
 A `DRTMLE` fit calibrates the mechanism its alternation targeted, ordered by the fitted
 $\hat g_a$, and its two correction terms keep their own fits. A target registered in the `mean`,
 `att` or `atc` group that builds its own curve from the context's submodel reads the calibrated
@@ -496,7 +514,9 @@ covariate before this shift; the built-in targets apply it, and a custom one app
 `to_frame()` carries `propensity_calibration_shift`, the variance at the calibrated propensity over
 the variance at the fitted one, and `propensity_calibration_max_weight`, the largest calibrated
 inverse weight on a row of its own arm times the `"auto"` bound, which is above one when the
-weight passes the ceiling the auto bound allowed the fitted mechanism. A declared mechanism (`treatment_probabilities=`), a regime,
+weight passes the ceiling the auto bound allowed the fitted mechanism.
+
+A declared mechanism (`treatment_probabilities=`), a regime,
 policy, shift, incremental, working-model, effect-modification, learned-rule or intermediate
 estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `AdaptiveIPTW`,
 `RieszTMLE` and the marginal sensitivity bounds, an AIPW estimator, read the fitted mechanism. The

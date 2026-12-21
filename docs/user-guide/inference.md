@@ -238,7 +238,9 @@ or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes th
 the floor. The widening and its floors are
 provisional: they were chosen on development simulations, and no registered study has validated
 them yet, so read an interval close to the floor with care. With few clusters the widening is
-conservative: the registered studies measured such intervals about 10% to 30% wider than needed.
+conservative: under the earlier widening the registered studies measured such intervals about 10%
+to 30% wider than needed, and release 0.2.12's narrower widening still reads some of them wide
+with six or fewer clusters.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
 factor, the floors and what the development runs measured.
 

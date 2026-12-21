@@ -2809,16 +2809,23 @@ study of the configuration it covers.
 
 ### F44. Inverse-propensity arm intervals below the support floor
 
-A point-treatment `TMLE` interval multiplies its influence-curve variance by
-$1 + (2 + b)/c$ and reads a Student $t$ with $c - 1$ degrees of freedom, where $c$ is the
-arm-variance count of the arm it reads ([Arm leverage correction](technical-reference/inference.md#arm-leverage-correction)).
+A point-treatment `TMLE` interval multiplies its influence-curve variance by the leverage factor
+derived from its fluctuation and reads a Student $t$ with $c - 1$ degrees of freedom, where $c$ is
+the arm-variance count of the arm it reads ([Arm leverage correction](technical-reference/inference.md#arm-leverage-correction)).
 An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
 `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting, takes the
-`sparse_arm_plugin` status: its corrected interval is shown and experimental. The development
-selection of X151-F5 (D5) chose the allowance $b = 0$ and both floors, and a second development
+`sparse_arm_plugin` status: its corrected interval is shown and experimental.
+
+The development selection of X151-F5 (D5) chose the allowance $b = 0$ and both floors, and a second development
 selection (D6) chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
 within clusters. A third development selection (D7) chose `ATT_ARM_FLOOR` = 24 for a
-cross-fitted ATT or ATC. The `sparse-arm-support` study registered for X151-F5 pins every constant
+cross-fitted ATT or ATC. The 0.2.12 selection of X151-F5 replaced the first-order factor
+$1 + (2 + b)/c$ with the derived one, kept $b = 0$ and the three floors, and dropped the clustered
+term ($\kappa = 0$). It ran under a rule corrected after the draws were read, with six post-hoc
+departures disclosed in the plans repository (`rows/X151/fixes/F5/v0212/diagnosis-5c.md`); the
+registered rule's own fallback picked the same constants.
+
+The `sparse-arm-support` study registered for X151-F5 pins every constant
 (`tests/canonical/sparse_arm_support/`, X151-F5). It and the development runs left four gaps that
 X151 owns: the ATT (and so the ATC) just above the floor in the steep-tail and mixture
 families (X151-F15), the steepest propensity tails (X151-F16), the cells at the floor itself

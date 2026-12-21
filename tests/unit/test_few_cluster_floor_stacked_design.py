@@ -289,10 +289,11 @@ def _se_over_sd(**overrides) -> float:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: on the stacked near-separated witness draw the F5 arm leverage multiplier "
-        "widens the declared-auto-bounds SE to 3.63 SD, over this test's 3 SD bound; few-"
-        "cluster over-width owned by X151-F5, re-declared with the 0.2.12 few-cluster F5 study "
-        "(Eric 12-13 15:53Z)"
+        "X151-F5 0.2.12 step 5e (plan I4): at the selected constants the stacked declared-auto-"
+        "bounds SE reads 2.32 SD, under this test's 3 SD bound, but the exact-bounds side reads "
+        "1.48 SD, not above 10: the calibrated variance propensity tames the near-separated "
+        "draw (905 SD with it off), so the draw no longer witnesses the bounds. Owned by X151-F5;"
+        " the witness is re-chosen with the step 7 regeneration"
     ),
 )
 def test_the_declared_bounds_of_an_estimated_mechanism_tame_the_witness(monkeypatch):

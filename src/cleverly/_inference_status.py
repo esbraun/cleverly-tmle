@@ -191,8 +191,9 @@ DOMINANCE_INFLATION: Final[float] = 1.07
 #: :data:`ARM_LEVERAGE_EXACT` the factor is the first-order ``1 + (2 + b)/c``. The D5 selection
 #: (rows/X151/fixes/F5/d5, plans commit 83106aa1, ``result/select-output.txt``) chose
 #: ``b = 0`` on the first-order factor; the 0.2.12 selection (rows/X151/fixes/F5/v0212, card
-#: O-5) fixes it at 0, the jackknife level, on the calibrated variance propensity. The
-#: registered ``sparse-arm-support`` declaration pins it.
+#: O-5) fixes it at 0, the jackknife level, on the calibrated variance propensity, and its
+#: corrected rule (rule v3, ``results-v3.md``) keeps it. The registered ``sparse-arm-support``
+#: declaration pins it.
 ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 
 #: Whether the arm leverage correction reads the derived factor of each arm's weighted
@@ -203,11 +204,12 @@ ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 #: ``1 + sum_a s_a (m_a - 1)`` over the residual shares ``s_a`` of the arms it reads, the count
 #: floor :data:`ARM_LEVERAGE_COUNT_FLOOR`, and the degrees-of-freedom cap at the Satterthwaite
 #: count ``c_S`` inside :data:`ARM_DF_CAP_SCOPE`. It replaces the two conservative bounds the
-#: first-order form stood for. The switch exists for the 0.2.12 selection, which reads both and
-#: sets it explicitly. Today's default stays the first-order factor until step 5e of that plan
-#: writes the selected constants, with the regenerated ``sparse-arm-support`` record, in one
-#: change (plan sections 5.2 and 7).
-ARM_LEVERAGE_EXACT: Final[bool] = False
+#: first-order form stood for. The 0.2.12 selection (rows/X151/fixes/F5/v0212) read every candidate
+#: on the derived form, and its step 5e ships it. The selection is a disclosed post-hoc correction
+#: of the registered rule on the same draws (``diagnosis-5c.md`` section 4, departures D-1 to D-6;
+#: Eric 2026-12-21); the registered rule's own fallback picked the same candidate. The
+#: ``sparse-arm-support`` record is regenerated at that plan's step 7.
+ARM_LEVERAGE_EXACT: Final[bool] = True
 
 #: The count below which an arm's leverage is concentrated: where ``1 - 2A + B`` is under
 #: ``1 / ARM_LEVERAGE_COUNT_FLOOR`` (``c < 2`` at unit weights) more than half the leverage sits
@@ -227,8 +229,12 @@ ARM_LEVERAGE_COUNT_FLOOR: Final[float] = 2.0
 #: ``z = 1.959964`` with the bracket shape (arm A2): with the term off (the D5 rule) and with the
 #: transfer, the clustered sparse stratum (cluster count under the floor) covers about 0.94 pooled
 #: and fails the coverage rules; A2 passes them with the controls unchanged. The 0.2.12
-#: selection re-reads it on the calibrated variance propensity.
-CLUSTER_ARM_ALLOWANCE: Final[float] = 2.4207294103470627
+#: selection (rows/X151/fixes/F5/v0212, ``results-v3.md``) re-read it on the calibrated variance
+#: propensity with the derived factor, and chose no clustered term (0): it clears the most owned
+#: reds and is the narrowest eligible candidate, and on the registered study's clustered stratum
+#: it covers 0.937 (99% lower end) on development draws. That selection is a disclosed post-hoc
+#: correction (``diagnosis-5c.md``). The constant stays so the shapes can be replayed.
+CLUSTER_ARM_ALLOWANCE: Final[float] = 0.0
 
 #: The shapes of the clustered arm term, keyed by name: ``"bracket"`` adds ``kappa`` whatever the
 #: reference (K0); ``"transfer"`` adds ``kappa (1 - c / c_lab)``, the t term moved from the row
@@ -240,8 +246,10 @@ CLUSTER_ARM_SHAPES: Final[tuple[str, ...]] = ("bracket", "transfer", "reference"
 
 #: The shape of the clustered arm term, one of :data:`CLUSTER_ARM_SHAPES`. The D6 selection
 #: chose the bracket. The 0.2.12 selection (rows/X151/fixes/F5/v0212, section 5.6) re-reads the
-#: three shapes on the calibrated variance propensity. Inside :data:`ARM_DF_CAP_SCOPE` the term
-#: is the ``"reference"`` shape whatever this says, so the t penalty is priced once.
+#: three shapes on the calibrated variance propensity and chose no term
+#: (:data:`CLUSTER_ARM_ALLOWANCE` 0), under which the shape is inert. Inside
+#: :data:`ARM_DF_CAP_SCOPE` the term is the ``"reference"`` shape whatever this says, so the t
+#: penalty is priced once.
 CLUSTER_ARM_SHAPE: Final[str] = "bracket"
 
 #: The scopes of the degrees-of-freedom cap at the Satterthwaite count ``c_S`` of the arm's
@@ -255,21 +263,26 @@ ARM_DF_CAP_SCOPES: Final[tuple[str, ...]] = ("weighted", "every")
 #: ``"every"`` an unweighted fit reads ``t(min(c_lab, c) - 1)``. Weights that are all equal read
 #: as unweighted. Without :data:`ARM_LEVERAGE_EXACT` no cap applies. The 0.2.12 selection
 #: chooses the scope after the shape, and ``"weighted"`` unless ``"every"`` passes a condition
-#: it fails.
+#: it fails; it chose ``"weighted"`` (``results-v3.md``).
 ARM_DF_CAP_SCOPE: Final[str] = "weighted"
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
 #: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its
 #: coverage bar (X151-F5, plan section 6b.5). The D5 selection (plans commit 83106aa1) chose 20:
 #: at allowance 0 a floor of 15 fails the per-cell coverage rule and 25 fails the supported-share
-#: rule. The registered ``sparse-arm-support`` declaration pins it.
+#: rule. The 0.2.12 selection (rows/X151/fixes/F5/v0212, ``results-v3.md``) re-read it on the
+#: derived factor: 15 fails the near-floor bands and the clustered stratum, so its rule keeps 20.
+#: The registered ``sparse-arm-support`` declaration pins it.
 ARM_SUPPORT_FLOOR: Final[float] = 20.0
 
 #: The same floor for an in-sample fit (``cross_fit=False``), whose nuisance fits read the rows
 #: they divide by and overfit a sparse arm, which the leverage does not capture. The D5 selection
 #: (plans commit 83106aa1) read the in-sample group on the rungs ``F, 2F, ..., 16F`` at the
 #: selected allowance and floor: rungs 20, 40 and 80 fail, so 160 is the smallest that passes.
-#: The registered ``sparse-arm-support`` declaration pins it.
+#: The 0.2.12 selection keeps 160 as a declared post-hoc call (``diagnosis-5c.md``, D-6): on the
+#: derived factor rung 40 passes development draws but fails held ones (three-arm in-sample arms,
+#: SE/SD 0.874), and rung 20 fails development draws. The registered ``sparse-arm-support``
+#: declaration pins it.
 ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 160.0
 
 #: The cross-fitted floor of an ATT or an ATC, on its pooled label count. The registered
@@ -277,9 +290,11 @@ ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 160.0
 #: ``[ARM_SUPPORT_FLOOR, 2 ARM_SUPPORT_FLOOR)`` covering about 0.932, under the 0.935 per-cell bar.
 #: The D7 development selection (X151-F5, plans ``rows/X151/fixes/F5/d7``, key
 #: ``3b952a27cf_17bbd63c2b``) chose 24, the smallest of 20, 24, 28, 32 and 40 at which it and every
-#: larger candidate passed the per-cell bar and the pooled 0.945 bar. An ATT or ATC reads the
-#: larger of this and its fit's floor (:func:`sparse_arm_floor`), so an in-sample fit keeps
-#: :data:`ARM_SUPPORT_FLOOR_IN_SAMPLE`.
+#: larger candidate passed the per-cell bar and the pooled 0.945 bar. The 0.2.12 selection keeps
+#: 24 as a declared post-hoc call (``diagnosis-5c.md``, D-5): its corrected rule would read 20,
+#: but fits in ``[20, 24)`` show a 99% lower coverage end of only 0.909-0.911. An ATT or ATC
+#: reads the larger of this and its fit's floor (:func:`sparse_arm_floor`), so an in-sample fit
+#: keeps :data:`ARM_SUPPORT_FLOOR_IN_SAMPLE`.
 ATT_ARM_FLOOR: Final[float] = 24.0
 
 #: The fewest treated rows (distinct treated clusters on a clustered fit) each level set of the
