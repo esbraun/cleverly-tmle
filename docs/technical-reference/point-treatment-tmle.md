@@ -3068,15 +3068,39 @@ a name, since each estimate is labelled by its policy's name. Both are refused
 (`tests/unit/test_policy_request_refusals.py`), as is a one-tilt `IncrementalEffect` or a one-regimen
 `RegimeContrast`.
 
-The studies of rows `T21`, `T-point-shift-learned-density`, the six `T-point-mtp-tuning` rows and
-the two `T-two-phase-tmle.shift` rows fitted additive shifts only. A shift's ratio has a Jacobian
-of one, so no cell of those rows measured the Jacobian term of a `Scale`, or the code that sends
-a dose to its piece in a `Piecewise` or a declared `ModifiedPolicy`. On those rows a fit with such
-a policy keeps its row and reads experimental, with a condition that names the policy and its
-kind of map, while a `Shift` with any cap and the natural course keep the label. A
-`FittedPolicy` reads as the maps it returned on each fold once the nuisances are fitted, so on
-`T-point-mtp-tuning.fitted` a fitting step that returns a `Scale` reads experimental. Row `T22`
-fitted a `Scale`, a `Piecewise` and a `ModifiedPolicy`, and covers each.
+Two density studies measured pointwise Wald intervals for fixed additive shifts. Each primary
+study checked the natural mean, each shifted mean and each shift minus the natural course.
+The separate interval calibration checks covered fewer outputs.
+
+| support row and design | uncapped shifts | shift with a fixed cap | contrasts checked for calibration |
+| --- | --- | --- | --- |
+| [T21](method-evidence/continuous-modified-treatment-policies.md#limits), known density in sample | +0.25 | +0.5 with cap 3 | capped shift against natural course |
+| [T-point-shift-learned-density](method-evidence/point-shift-learned-density.md#result), learned density with stacked cross-fitting and 40 core bins | +0.5 and +1 | +0.5 with cap 5 | all three shifts against natural course |
+
+Each `ey_policy` mean must describe the natural course or an exact shift and cap combination
+in its row. Changing the cap can change which doses move and hence the density ratio.
+For example, +0.5 uncapped qualifies only on the learned row. Means alone need no comparison.
+
+Each `ate_policy` difference must pair one listed shift with one natural course. The first
+policy is the default reference. With a natural reference, several listed shifts qualify
+together. With a listed shift as reference, several named identities such as `Shift(0)` and
+`Scale(1)` qualify together. Each difference then reverses a measured comparison, negating
+the estimate and reflecting the interval about zero with the same standard error and coverage.
+
+Neither study measured a difference between two active shifts or the zero difference between
+two identities. One unmeasured policy or comparison makes every estimate in the fit
+`experimental`, including otherwise eligible means. The fit keeps its row and explains the
+gap without changing estimates, intervals, inference status or diagnostics
+(`tests/unit/test_policy_map_label.py`). Independently, `PositivityWarning` flags doses
+assigned outside the observed range. A supported shift can trigger it, and a shift outside
+the study can stay within that range.
+
+The two rows above, the six `T-point-mtp-tuning` rows and the two `T-two-phase-tmle.shift`
+rows all lack evidence for nonidentity `Scale`, `Piecewise` and declared `ModifiedPolicy` maps.
+Additive shifts have unit Jacobian and do not exercise the code that assigns doses to declared
+pieces. A fit with such a nonidentity map keeps its row and reads `experimental`. On
+`T-point-mtp-tuning.fitted`, the check examines the maps a `FittedPolicy` returned on each
+fold. Row `T22` measured all three kinds of map.
 
 A cap may instead come from the data through a tuner, `Shift(delta, cap=DoseQuantile(q),
 target=...)` or `cap=SupportBoundary(...)`, with the two targets and the atom rules stated in
@@ -3213,12 +3237,14 @@ regularized booster (`max_depth=2`, `learning_rate=0.05`, `max_iter=200`,
 `l2_regularization=1.0`) with a degree-2 least-squares outcome model on 1,200 draws of the same
 law. For the `+1.0` shift the in-sample SE ratio is 0.8025 with coverage 0.8967, the cross-fitted
 SE ratio 1.0382 with coverage 0.9583 under a declared outcome range, and the exact density fitted
-in sample 0.9570. Its support row covers a cross-fitted density-route fit with any learned
-density on 40 bins, because the library does not certify nuisance learners; another bin count, or
-an in-sample learned density, reads experimental. The default booster of the probe matches the row too, and its limits state the
-3.91 ratio above, so the density learner is the analyst's to judge on their own data. The row reads
-neither the outcome learner nor the policy kind, though the study fitted an outcome model that is
-correct for the law.
+in sample 0.9570.
+
+The study used three folds and a correctly specified
+outcome regression. The learned row requires stacked cross-fitting and 40 core bins, while
+the fold count and learner settings can differ. An in-sample learned density reads
+`experimental`. Even the default booster in the probe can match the learned row despite its
+SE ratio of 3.91. The analyst chooses and [checks the learners](nuisance-learners.md#checks-of-one-fits-learners)
+for the data at hand.
 
 The table gives the expected ratio at the observed dose under the true density.
 An upper cap alone does not preserve conditional support for negative shifts or support gaps.
