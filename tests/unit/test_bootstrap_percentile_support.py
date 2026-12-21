@@ -115,3 +115,108 @@ def test_a_ratio_cannot_inherit_the_ate_license(fitted: Any, estimands: tuple[st
     assert "P1 only" in _attach(fitted, found).support.reason
     missing = _attach(fitted, replace(found, row=None)).support
     assert missing.label == "experimental" and "No registered study" in missing.reason
+
+
+def _reattach(fitted: Any, values: dict[str, np.ndarray]) -> Any:
+    raw = replace(
+        fitted.bootstrap,
+        draws=values,
+        std_errors={name: fitted.bootstrap.std_errors[name] for name in values},
+    )
+    return attach_bootstrap(
+        fitted, raw, classification=classification(next(c for c in CASES if c.row == "G01"))
+    )
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_finite_counts_are_per_target_even_in_one_fit(fitted: Any, bad: float) -> None:
+    first, second, *_ = fitted.estimates
+    values = {name: v.copy() for name, v in fitted.bootstrap.draws.items()}
+    values[second][5] = bad
+    result = _reattach(fitted, values)
+    assert result[first].bootstrap.support.label == "supported"
+    assert result[second].bootstrap.support.label == "experimental"
+    report = result.summary()
+    table = next(t for t in report.tables if (t.title or "").startswith("Bootstrap ("))
+    assert "usable replicates" not in table.title
+    counts = {row[0].value: row[-1].value for row in table.rows}
+    assert counts[first] == 200 and counts[second] == 199
+    assert f"{second} has 199 usable refits" in " ".join(str(report).split())
+    assert "may select the refits" in result[second].bootstrap.support.reason
+
+
+def test_a_wholly_absent_precollected_key_is_still_reported(fitted: Any) -> None:
+    first, second, *_ = fitted.estimates
+    result = _reattach(fitted, {first: fitted.bootstrap.draws[first]})
+    for pairs in (result.bootstrap.draws, result.bootstrap.std_errors):
+        assert pairs[second].shape == (200,)
+        assert np.isnan(pairs[second]).all()
+    derived = result.contrast(lambda p: p[0] - p[1], [first, second])
+    for estimate in (result[second], derived):
+        assert estimate.bootstrap.n_replicates == 0
+        assert estimate.bootstrap.support.label == "experimental"
+        assert np.isnan(estimate.bootstrap.ci).all()
+        assert "Fewer than two" in estimate.bootstrap.support.reason
+
+
+@pytest.mark.parametrize("omissions,loss", [((), 1), ((0, 0), 0), ((0, 1), 0), ((0, 1), 1)])
+def test_named_inputs_and_transformation_losses_are_distinct(
+    fitted: Any, omissions: tuple[int, ...], loss: int
+) -> None:
+    names = list(fitted.estimates)[:2]
+    values = {name: v.copy() for name, v in fitted.bootstrap.draws.items()}
+    for name, i in zip(names, omissions, strict=False):
+        values[name][i] = np.nan
+    result = _reattach(fitted, values)
+
+    def difference(p: Any) -> float:
+        return np.inf if loss and p[0] == values[names[0]][4] else float(p[0] - p[1])
+
+    derived = result.contrast(difference, names, name="gap")
+    incomplete = len(set(omissions))
+    usable = 200 - incomplete - loss
+    summary = derived.bootstrap
+    assert summary.support.label == "experimental"
+    assert (summary.n_requested, summary.n_replicates, summary.n_failed_refits) == (200, usable, 0)
+    assert derived.to_dict()["bootstrap_n_failed"] == 0
+    for text in [
+        summary.support.reason,
+        derived.to_dict()["bootstrap_support_reason"],
+        str(derived.summary()),
+        str(summary.summary()),
+    ]:
+        clean = " ".join(text.split())
+        assert f"gap has {usable} usable refits out of 200 requested at 95% confidence" in clean
+        assert "For gap there were 0 failed refits" in clean
+        assert f"{incomplete} incomplete input rows" in clean
+        assert f"{loss} additional nonfinite transformation" in clean
+        if omissions:
+            for name in names:
+                assert (
+                    f"{name} has 199 usable refits out of 200 requested at 95% confidence" in clean
+                )
+
+
+def test_a_missing_row_and_unclassified_parents_cannot_license_a_contrast(fitted: Any) -> None:
+    from cleverly._support import UNCLASSIFIED, Support
+
+    names = list(fitted.estimates)[:2]
+    for support in (
+        UNCLASSIFIED,
+        Support("supported", "Missing row."),
+        Support("experimental", "Restricted.", ("X1",), limits=("Input limit.",)),
+    ):
+        estimates = {
+            name: replace(e, bootstrap=replace(e.bootstrap, support=support))
+            for name, e in fitted.estimates.items()
+        }
+        result = replace(fitted, estimates=estimates)
+        summary = result.contrast(lambda p: p[0] - p[1], names, name="gap").bootstrap
+        assert summary.n_replicates == 200
+        assert summary.support.label == "experimental"
+        assert summary.support.limits == support.limits
+        if support.label == "experimental":
+            assert support.reason in summary.support.reason
+            assert summary.support.evidence == support.evidence
+            for name in names:
+                assert f"{name} has 200 usable refits" in summary.support.reason
