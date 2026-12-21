@@ -834,7 +834,14 @@ def _fit_notes(
     # The positivity warning counts at the mean bounds, so only a note that prints that
     # pair states it.
     mean_pair = any("mean" in groups for _, _, groups in clipping.pairs)
-    kept = list(result.fit_warnings)
+    # The estimates table already quotes the outcome qualification, even on a
+    # supported fit. Keep a captured warning only if the report no longer states it.
+    kept = [
+        warning
+        for warning in result.fit_warnings
+        if warning.category != "OutcomeTailWarning"
+        or not any(warning.message in e.support.reason for e in result.estimates.values())
+    ]
     for index, item in enumerate(notes):
         phrases = [
             phrase.format(**context)

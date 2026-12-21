@@ -23,6 +23,7 @@ from .._inference_status import (
     is_labelled,
     status_record,
 )
+from .._support import UNDECLARED_BOUNDS, outcome_conditions
 from ..inference.influence import ParameterEstimate, spread_name
 from ..inference.replicate import replicate_reference_note
 from . import Cell, Note, SummaryTable, note, vocabulary
@@ -399,6 +400,11 @@ def estimates_table(
                     )
                 )
         notes.append(note("no_inference", " ".join(sentences)))
+    qualifications: dict[str, list[str]] = {}
+    for name, estimate in items:
+        for text in outcome_conditions(estimate.support.reason):
+            qualifications.setdefault(text, []).append(name)
+    tail = qualifications.pop(UNDECLARED_BOUNDS, [])
     if experimental:
         sentences = []
         shown: dict[str, list[str]] = {}
@@ -433,6 +439,8 @@ def estimates_table(
             # A long list that names every row says less than "every row".
             listed = vocabulary.EVERY_ROW if len(names) == len(items) > 3 else _names(names)
             sentences.append(vocabulary.EXPERIMENTAL_REASONS[kind].format(names=listed))
+        if tail:
+            sentences.append(f"{_names(tail)}: {UNDECLARED_BOUNDS}")
         with_interval = any(inferential[name] for name in experimental)
         sentences.append(
             vocabulary.NOTE_TEXTS["experimental"].format(
@@ -440,6 +448,9 @@ def estimates_table(
             )
         )
         notes.append(note("experimental", " ".join(sentences)))
+    if qualifications:
+        text = " ".join(f"{_names(names)}: {body}" for body, names in qualifications.items())
+        notes.append(note("outcome_assumption", text))
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]
