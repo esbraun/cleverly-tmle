@@ -439,8 +439,10 @@ class Cell:
 
     @property
     def n_max(self) -> int:
-        """The most draws step 7's sizing registers (X151-F5 plan 6.2's ``N_max``)."""
-        return N_MAX_SCALE if self.kind == "scale" else N_MAX
+        """The most draws step 7's sizing registers (X151-F5 plan 6.2's ``N_max``): 6,000 on an
+        n = 8,000 cell, 12,000 elsewhere (``ladder_n4000`` included)."""
+        n = int(self.law.get("J", laws.J)) * int(self.law.get("M", laws.M))
+        return N_MAX_SCALE if n >= 8000 else N_MAX
 
     def floor(self, est: str) -> float:
         """The floor ``est``'s label count is read against, as ``estimand_floor`` reads it.
