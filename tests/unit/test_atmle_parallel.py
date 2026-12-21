@@ -280,18 +280,20 @@ def _pool_pids(jobs: int) -> list[int]:
     return pool
 
 
-def _start_measurement(pool: list[int]) -> tuple[int, dict[int, int]]:
+def _start_measurement(pool: list[int]) -> tuple[int, dict[int, int], dict[int, int]]:
+    # Save transient import peaks before resetting the counters to check fit-time growth.
+    startup = {pid: _peak_of(pid) for pid in pool}
     for pid in [*pool, "self"]:
         pathlib.Path(f"/proc/{pid}/clear_refs").write_text("5")
-    return _resident(), {pid: _peak_of(pid) for pid in pool}
+    return _resident(), startup, {pid: _peak_of(pid) for pid in pool}
 
 
-def _worker_peaks(resting: dict[int, int]) -> dict[int, int]:
+def _worker_peaks(startup: dict[int, int], resting: dict[int, int]) -> dict[int, int]:
     # VmHWM retains even short-lived peaks. Require a final reading from every original PID.
     peaks = {pid: _peak_of(pid) for pid in resting}
     assert all(peaks[pid] >= resting[pid] for pid in resting)
     assert any(peaks[pid] > resting[pid] for pid in resting)
-    return peaks
+    return {pid: max(startup[pid], peaks[pid]) for pid in resting}
 
 
 def _status(pid: int | str, key: str) -> int:
@@ -350,10 +352,10 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
     inner = np.arange(n) % 5
     with parallel_config(backend="loky"):
         pool = _pool_pids(2)
-        start, resting = _start_measurement(pool)
+        start, startup, resting = _start_measurement(pool)
         with thread_limit(1):
             atmle.select_working_model(columns, multiplier, response, 1, inner, workers=2)
-        peaks = _worker_peaks(resting)
+        peaks = _worker_peaks(startup, resting)
     measured = _peak_of("self") - start + sum(peaks.values())
     budget = SelectionBudget((np.arange(n),), (None,), ((q, q),), 0)
     predicted = atmle._route_peak(budget, ("fold paths", 2), np.zeros((1, 0)), 5)
@@ -370,10 +372,10 @@ def test_the_selection_term_covers_a_two_worker_fit(monkeypatch: pytest.MonkeyPa
     data = _draw(11, 3_000, p=6)
     with parallel_config(backend="loky"):
         pool = _pool_pids(2)
-        start, resting = _start_measurement(pool)
+        start, startup, resting = _start_measurement(pool)
         ends = _selection_end(monkeypatch, pool)
         fit, _ = _fit(data, 2)
-        peaks = _worker_peaks(resting)
+        peaks = _worker_peaks(startup, resting)
     assert fit.parallel == ("selections", 2)
     measured = _measured(ends, start, peaks)
     split = fit.folds
@@ -507,10 +509,10 @@ def test_the_selection_term_covers_a_two_worker_fit_on_many_rows(
     basis = WorkingBasis(interactions=False)
     with parallel_config(backend="loky"):
         pool = _pool_pids(2)
-        start, resting = _start_measurement(pool)
+        start, startup, resting = _start_measurement(pool)
         ends = _selection_end(monkeypatch, pool)
         fit, _ = _fit(data, 2, basis=basis)
-        peaks = _worker_peaks(resting)
+        peaks = _worker_peaks(startup, resting)
     assert fit.parallel == ("selections", 2)
     measured = _measured(ends, start, peaks)
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
