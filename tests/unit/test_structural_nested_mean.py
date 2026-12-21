@@ -2626,10 +2626,15 @@ def test_recoded_kish_floor_distinguishes_a_tie_from_roundoff() -> None:
     model = _untouched(1, {2: ["Z"]})
     model._preflight_policies(LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS))
     # A strict Cauchy-Schwarz inequality gives fewer than ten effective
-    # observations, though the binary contrast rounds to five.
+    # observations, though the binary contrast can round to five.
     frame.loc[40, "wt"] += 1e-9
     data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
     assert "rows' worth" in str(_data_refused(lambda: model._preflight_policies(data)))
+    # Force a tie in the floating counts regardless of rounding direction.
+    # Only the original weights distinguish this case from equal weights.
+    table = _recoded_table(data)
+    rounded = dataclasses.replace(table, counts=table.counts.round())
+    assert module._cell_measure(rounded, decide=True)[0] < 5
 
 
 def _joint_panel(vary: set[int], *, omit_last: bool = False) -> pd.DataFrame:
