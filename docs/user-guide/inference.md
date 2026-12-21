@@ -83,13 +83,17 @@ replicates keep the example fast; use a few hundred in an analysis, and [count t
 fits](run-time-and-memory.md#count-the-model-fits-before-a-long-run) first, since each replicate refits
 every model.
 
-The bootstrap interval carries its own label, in `bootstrapped["ate"].bootstrap.support`. A
-simulation study covers it for a few fits. It reads `supported` on a yes/no outcome fitted on every
-row (`cross_fit=False`), the setup the [full-refit bootstrap
-study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
-checked, and `experimental` on a continuous outcome such as the quickstart's, as note 3 says. For a
-treatment decided once (not at several times) with cross-fitting, the default, it reads
-`experimental`, and the label's reason says why. [Bootstrap options](#bootstrap-options) covers
+The bootstrap interval has its own label in `bootstrapped["ate"].bootstrap.support`.
+The [full-refit bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
+checked the average treatment effect (ATE) for a yes/no treatment and a yes/no outcome.
+For example, an unweighted ordinary TMLE fit requesting just the ATE on all rows
+(`cross_fit=False`) reads `supported` when it matches `T01.binary` and meets the other
+[conditions for support](reading-output.md#read-the-support-label). Asking for a risk ratio
+in the same fit makes even the ATE bootstrap interval `experimental`.
+
+The quickstart's continuous outcome also gives an `experimental` bootstrap interval, as note 3
+says. For these treatment comparisons, cross-fitting gives an experimental bootstrap interval
+too. Read `bootstrapped["ate"].bootstrap.support.reason` for the reason. [Bootstrap options](#bootstrap-options) covers
 clustered resampling and the fits that refuse a bootstrap.
 
 ## Go deeper

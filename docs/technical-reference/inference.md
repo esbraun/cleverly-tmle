@@ -618,6 +618,7 @@ rename a number on a non-inferential status.
 The bootstrap spread is the sample standard deviation of the replicate estimates. A standard error
 is an inference claim, so a non-inferential status publishes that number as `bootstrap_sd`, which
 `summary()` labels `bootstrap SD (diagnostic)`.
+
 `BootstrapSummary.diagnostic` is `True` when the bootstrap columns take the diagnostic names. A
 bootstrap is a diagnostic when its estimate supplies no inference, when the fit reads fewer
 clusters than the fit's interval floor ([Clusters](#clusters)), or when the summary says so. The cluster
@@ -625,10 +626,12 @@ count decides the second case, so a fit with estimated weights and few clusters 
 too. `BootstrapSummary.below_floor` records it. `bootstrap_is_diagnostic` in
 `inference/influence.py` applies the rule, and `bootstrap_column` names the column. A C-TMLE
 bootstrap sets the field, because no reviewed theorem covers a selector path.
-`BootstrapSummary.support` records whether a support row lists the `bootstrap` kind for the fit.
-A bootstrap interval with no such row keeps the inferential names and carries the label
-`experimental`. The `to_dict()` key `bootstrap_support` and the `[experimental]` marker on the
-`percentile <level> CI` column show it. A derived bootstrap takes the combined support of its inputs.
+
+`BootstrapSummary.support` records the decision for the bootstrap interval. A matching row
+must cover the `bootstrap` kind for the requested parameter families. The `to_dict()` key
+`bootstrap_support` gives the label. The point TMLE summary names experimental bootstrap
+intervals in a note. A derived bootstrap takes the combined support of its inputs.
+
 `BootstrapSummary` keeps the field names `std_error` and `ci` at every status. Its fields describe
 the replicate distribution, and the status decides only the published name.
 `TestTheBootstrapPublishesUnderTheStatusName` in
@@ -1436,11 +1439,13 @@ a data-adaptive nuisance.
 
 A support row lists the `bootstrap` kind when a registered cell measured the percentile interval
 for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.in_sample` and
-`T50.in_sample` list it. A bootstrap
-on any other fit keeps the interval names and carries the label `experimental`.
+`T50.in_sample` list it. On `T01.binary`, bootstrap support requires a request confined to
+arm means and the ATE (family P1). Adding a risk ratio (P2) makes the bootstrap experimental
+for both parameters, even when the ordinary intervals are supported
+(`tests/unit/test_support_review_fixes.py`).
 
-This covers a
-cross-fitted point fit, whose replicates redraw the split; its label carries the reason that names
+The experimental label also applies to a cross-fitted point fit, whose replicates redraw
+the split. Its label carries the reason that names
 [F2](../roadmap.md#f2-targeted-bootstrap-inference). That includes the cross-fitted projection
 coefficients of a `ConditionalContrast` fit, whose in-sample bootstrap the
 [projection-compositions study](method-evidence/projection-compositions.md) measured. It also
