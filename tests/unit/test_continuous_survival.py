@@ -1302,3 +1302,156 @@ def test_a_restricted_horizon_past_the_last_target_time_sets_the_window() -> Non
     cumulative = model.cumulative_hazard(np.zeros((1, 2)), np.array([15.0, 29.9]))
     assert np.diff(cumulative.ravel())[0] > 0.0
     assert _slope_on_l(model) == pytest.approx(0.6, abs=0.12)
+
+
+def _seconds_fit(gap: int, *, reversal: bool = False, **settings: Any) -> Any:
+    """Repeat each 50-person treatment by baseline cell ten times."""
+    times = (604800, 1209600, 1209600 + gap, 2419200)
+    relapses = ((3, 3, 1, 3), (2, 2, 7, 3)) if reversal else ((4,) * 4, (2,) * 4)
+    deaths = (2,) * 4 if reversal else (2, 4, 4, 4)
+    rows = []
+    for a, counts in enumerate(relapses):
+        for x in (0, 1):
+            for t, r, d in zip(times, counts, deaths, strict=True):
+                rows.extend([(a, x, t, 1)] * r + [(a, x, t, 2)] * d)
+            rows.extend([(a, x, 3024000, 0)] * (50 - sum(counts) - sum(deaths)))
+    data = pd.DataFrame(rows * 10, columns=["A", "x", "time", "event"]).sample(
+        frac=1, random_state=51219
+    )
+    design = TimeToEvent(
+        time="time",
+        event="event",
+        treatment="A",
+        baseline=("x",),
+        grid="continuous",
+        causes={1: "relapse", 2: "death"},
+    )
+    target = RegimeContrast({"treated": 1, "control": 0}, reference="control", horizons=times[1:3])
+    return CausalStudy(data, design=design).estimate(target, random_state=51219, **settings)
+
+
+def _check_seconds_curve(fit: Any, expected: list[Any], times: tuple[int, ...]) -> None:
+    for chosen in (times, (times[0],), (times[1],)):
+        frame = fit.curve(times=chosen)
+        assert len(frame) == frame.parameter.nunique() == 6 * len(chosen)
+        for arm, cause, time, scale, name, estimate in expected:
+            if time not in chosen:
+                continue
+            (row,) = frame.loc[
+                (frame.arm == arm)
+                & (frame.cause == cause)
+                & (frame.time == time)
+                & (frame.scale == scale)
+            ].itertuples()
+            assert row.parameter == name
+            assert (row.psi, row.std_err, row.ci_lower, row.ci_upper, row.support) == (
+                estimate.psi,
+                estimate.std_error,
+                *estimate.ci,
+                estimate.support.label,
+            )
+
+
+@pytest.mark.parametrize("gap,second", [(10, "1209610"), (1, "1209601")])
+@pytest.mark.parametrize("switched", [True, False])
+def test_seconds_keep_each_built_estimate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, gap: int, second: str, switched: bool
+) -> None:
+    import cleverly
+    from cleverly.survival import result
+    from cleverly.validation._interpretation import continuous_survival_configuration
+
+    built = []
+    original = result.make_estimate
+
+    def capture(*args: Any, **kwargs: Any) -> Any:
+        estimate = original(*args, **kwargs)
+        built.append(estimate)
+        return estimate
+
+    with monkeypatch.context() as patch:
+        patch.setattr(result, "make_estimate", capture)
+        fit = _seconds_fit(
+            gap, cross_fit=False, **({} if switched else {"variance": "influence_curve"})
+        )
+
+    coords = [(cause, t) for cause in ("relapse", "death") for t in ("1209600", second)]
+    levels = [
+        (arm, cause, int(t), "level", f"cif_regimen[{arm}, {cause} @ t={t}]")
+        for arm in ("control", "treated")
+        for cause, t in coords
+    ]
+    pair = "treated vs control"
+    contrasts = [
+        (pair, cause, int(t), scale, f"{head}_regimen[{pair}, {cause} @ t={t}]")
+        for cause, t in coords
+        for head, scale in (("ate", "difference"), ("rr", "ratio"))
+    ]
+    names = [coord[-1] for coord in levels + contrasts]
+    assert len(built) == 16
+    assert [built[4].psi, built[5].psi] == pytest.approx([0.08, 0.12], abs=0.001)
+    assert built[8].psi == pytest.approx(built[4].psi - built[0].psi)
+    assert built[8].psi < 0
+    assert list(fit) == names
+    exported = fit.to_dict()["estimates"]
+    assert list(exported) == names
+    frame = fit.to_frame()
+    assert list(frame.estimand) == names
+    loaded = cleverly.load(fit.save(tmp_path / "seconds.joblib"))
+    assert list(loaded) == names
+    expected = []
+    for coord, estimate, row in zip(levels + contrasts, built, frame.itertuples(), strict=True):
+        name = coord[-1]
+        assert fit[name] is estimate
+        scope = continuous_survival_configuration(fit, name)
+        # Per pair of 50-person cells, 24 then 38 of the 52 events have occurred.
+        early = coord[2] == 1209600
+        assert scope.min_event_count == (80 if early else 120)
+        assert scope.event_share == pytest.approx((24 if early else 38) / 52)
+        assert loaded[name].to_dict() == estimate.to_dict()
+        for key in ("estimand", "psi", "std_err", "ci_lower", "ci_upper", "support"):
+            assert getattr(row, key) == exported[name][key] == estimate.to_dict()[key]
+        if coord[3] != "ratio":
+            expected.append((*coord, estimate))
+    for obj in (fit, loaded):
+        _check_seconds_curve(obj, expected, (1209600, 1209600 + gap))
+
+    initial = fit.record.initial_psi
+    assert list(fit.initial_estimates.values()) == pytest.approx(
+        [*initial, *(np.subtract(initial[4:], initial[:4]))]
+    )
+    assert list(fit.initial_estimates) == names[:8] + names[8::2]
+    cov = fit.predictable
+    assert (cov is not None) == switched
+    basis = np.eye(8)
+    if switched:
+        assert cov.targets == tuple(names[:8])
+        for i, key in enumerate(names[:8]):
+            np.testing.assert_array_equal(cov.gradients[key], basis[i])
+    for i in range(4):
+        pair_names = (names[4 + i], names[i])
+        rr = built[4 + i].psi / built[i].psi
+        assert fit.ratio(*pair_names).psi == pytest.approx(rr)
+        assert fit.sensitivity.evalue(estimand=pair_names).risk_ratio == pytest.approx(rr)
+        if switched:
+            diff = basis[4 + i] - basis[i]
+            np.testing.assert_array_equal(cov.gradients[names[8 + 2 * i]], diff)
+            derived = fit.contrast(
+                lambda z: z[0] - z[1], pair_names, gradient=lambda z: np.array([1.0, -1.0])
+            )
+            assert derived.switched.predictable_variance == pytest.approx(diff @ cov.matrix @ diff)
+    with pytest.raises(CapabilityError, match="one cause and one time"):
+        fit.ratio(names[4], names[1])
+    with pytest.raises(CapabilityError, match="not the two arms"):
+        fit.sensitivity.evalue(estimand=(names[4], names[1]))
+
+
+def test_seconds_cross_fitted_difference_changes_sign() -> None:
+    fit = _seconds_fit(1, reversal=True)
+    first, second = (
+        fit.curve()
+        .loc[lambda df: (df.cause == "relapse") & (df.scale == "difference")]
+        .itertuples()
+    )
+    assert (first.time, second.time) == (1209600, 1209601)
+    assert first.psi < first.ci_upper < 0 < second.ci_lower < second.psi
