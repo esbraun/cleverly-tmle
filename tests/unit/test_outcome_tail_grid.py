@@ -259,6 +259,16 @@ def test_assessment_evalue_and_interval_plots_keep_the_condition(condition: str)
         assert value.to_dict()["support_reason"] == value.support.reason
         code = "experimental" if experimental else "outcome_assumption"
         assert value.summary().note(code).text.count(condition) == 1
+        full = " ".join(value.summary(detail="full").as_text().split())
+        assert full.count(condition) == 1
+        if experimental:
+            assert "Why experimental:" not in full
+            other = replace(
+                value, support=replace(value.support, reason="Other cause. " + condition)
+            )
+            text = " ".join(other.summary(detail="full").as_text().split())
+            assert text.count(condition) == 1
+            assert "Why experimental: Other cause." in text
         assessment = result.assess(random_state=1)
         item = next(i for i in assessment.diagnostics.items if i.name == "nuisance_models")
         assert item.detail.count(condition) == 1
@@ -294,3 +304,30 @@ def test_retargeting_each_draw_warns_only_on_the_outer_fit() -> None:
         assert BINARY in result.sensitivity.evalue().support.reason
         result.sensitivity.omitted_confounding(cf_y=0.05, cf_d=0.05)
         assert _tail_messages(caught) == [BINARY]
+
+
+@pytest.mark.parametrize("condition", [BINARY, UNBOUNDED])
+def test_bootstrap_notes_keep_the_outcome_once(condition: str) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+    from tests.unit.test_outcome_tail import _binary_twins, _continuous
+
+    frame = _binary_twins()[0] if condition == BINARY else _continuous(10, 0)[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", OutcomeTailWarning)
+        result = (
+            TMLE(**linear_in_sample(estimands=("ate",), n_bootstrap=5))
+            .fit(frame, outcome="Y", treatment="A")
+            .single()
+        )
+        fig = plotting.bootstrap(result)
+        try:
+            notes = " ".join(plotting.notes(fig))
+            assert notes.count(condition) == 1
+            assert ("experimental" in notes) == (condition == UNBOUNDED)
+        finally:
+            plt.close(fig)

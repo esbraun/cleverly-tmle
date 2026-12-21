@@ -37,7 +37,7 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._cells import number_cell
-from .._summary._estimates import plain_support_reason, without_roadmap
+from .._summary._estimates import additional_support_reason, plain_support_reason, without_roadmap
 from .._support import outcome_conditions
 from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
@@ -1027,8 +1027,10 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
                 )
         if value.limit_reading is not None:
             settings.append(f"Evidence for the limit: {_formal(value.limit_reading.sentence)}")
-        if value.support.label == "experimental":
-            settings.append(f"Why experimental: {plain_support_reason(value.support.reason)}")
+        if value.support.label == "experimental" and (
+            reason := additional_support_reason(value.support.reason)
+        ):
+            settings.append(f"Why experimental: {reason}")
         formal = tuple(text for kind, text in value.note_parts if kind != "derived")
         sections = [
             SummarySection(

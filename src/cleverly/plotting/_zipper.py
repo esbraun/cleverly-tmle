@@ -190,7 +190,8 @@ def zipper(
     'Interval coverage'
     >>> plt.close(fig)
     """
-    from .._summary._estimates import plain_support_reason
+    from .._summary._estimates import additional_support_reason
+    from .._support import outcome_conditions
 
     limit = _core.display_limit(max_intervals, "max_intervals", 2)
     names = (
@@ -206,6 +207,7 @@ def zipper(
     coverage: list[str] = []
     found: list[str] = []
     experimental: dict[str, list[str]] = {}
+    conditions: dict[str, list[str]] = {}
     thinned: list[str] = []
     for axis, name in zip(axes, names, strict=False):
         records = [record for record in study.replications if record.estimand == name]
@@ -266,15 +268,19 @@ def zipper(
             + ("interval falls" if below == 1 else "intervals fall")
             + f" wholly below the true value, {above} above."
         )
+        label = (labels or {}).get(name, name)
+        reasons: dict[str, None] = {}
+        qualifications: dict[str, None] = {}
+        for record in records:
+            qualifications.update(dict.fromkeys(outcome_conditions(record.support_reason)))
+            if record.support == "experimental" and (
+                reason := additional_support_reason(record.support_reason)
+            ):
+                reasons[reason] = None
+        for text in qualifications:
+            conditions.setdefault(text, []).append(label)
         if study.summaries[name].support == "experimental":
-            reasons = " ".join(
-                dict.fromkeys(
-                    plain_support_reason(record.support_reason)
-                    for record in records
-                    if record.support == "experimental" and record.support_reason
-                )
-            )
-            experimental.setdefault(reasons, []).append((labels or {}).get(name, name))
+            experimental.setdefault(" ".join(reasons), []).append(label)
     _core.header(
         head,
         title or "Interval coverage",
@@ -299,6 +305,8 @@ def zipper(
             + (f"{reasons} " if reasons else "")
             + "The study measures how often their intervals cover the true value."
         )
+    for text, shown_names in conditions.items():
+        found.append(f"{', '.join(shown_names)}: {text}")
     if study.n_failed:
         found.append(f"{study.n_failed} replications failed and are not drawn.")
     if thinned:
