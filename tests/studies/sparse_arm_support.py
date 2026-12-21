@@ -24,8 +24,9 @@ predictive probability at least :data:`SIZING_TARGET` (:func:`sized_R`, from :da
 at most :attr:`Cell.n_max`, else ``n_max`` where B-1's plug-in reaches :data:`B1_PASS`). The
 forecasts read D-F18-2's held block at the shipped constants (:data:`INPUTS`); the fresh pilots'
 read (X151-F5 0.2.12 plan 5.7, wave 1) replaced the readings of the eight cells it read, and
-sized each at its base ``R``. ``run`` refuses a registered run while :data:`PENDING` names
-anything: the ATT gates' inputs wait on the fresh ATT read (design review 1, B-1). Revision
+sized each at its base ``R``, and the fresh ATT read (design review 1, B-1; the declaration's
+section 5.1) added 2,400 draws a cell to the ATT gates' inputs. ``run`` refuses a registered run
+while :data:`PENDING` names anything; nothing is pending. Revision
 5.2's ``A0`` control cannot fire at ``CLUSTER_ARM_ALLOWANCE`` 0 (X151-F5 diagnosis review 1,
 B-1), its ``raw`` control fires with probability 0.001 under the calibrated variance and
 ``wrong_arm``'s newly supported fits cover (0.944): ``uncal``, ``bare`` (the 0.2.11 interval)
@@ -142,7 +143,8 @@ on every gated cell.
   ``wrong_arm`` and ``weights_ignored`` show a change in the label count, not a coverage
   failure. ``ATT6_0.9_noid`` replicates ``mix6_noid``'s law on its own seeds.
 - **reported witnesses** (``witnesses``, :func:`_witnesses`, never gated): ``factor``, the
-  near-floor band under the uncorrected interval and its median width multiplier; M2 and M3
+  near-floor band under the uncorrected interval, its median width multiplier and the share of
+  fits whose multiplier is at most 1 (a dead factor; it reads 0 when the factor works); M2 and M3
   (level sets fitted on shuffled ranks, and against ``1(A != a)``, each rescaled on the true
   indicator), their paired width ratio, SE ratio and coverage; the null (the correct parametric
   propensity, ``R`` 2,400), its SE ratio's point and 99% interval against :data:`NULL_BAND` and
@@ -185,22 +187,26 @@ ratios of 0.922 on the ATE (bootstrap sd 0.0072, coverage 0.9445) and 0.917 on E
 0.9429).
 
 **Family.** :func:`forecasts` gives each gated reading's pass probability under the Jeffreys
-predictive from its forecast reading (revision F18: D-F18-2's held block, 600 draws a cell, at
-the shipped constants): a coverage clause by the beta-binomial at the run's expected supported
-count ``R * share``, an SE-ratio clause by the normal predictive, a band at the summed expected
-count of its members, rule 3' (a) by simulation (:data:`POWER_SEED`) and (b) by the normal
-predictive, the ATT pool and ATT rule 1' by simulation (:func:`att_pool_pass`,
-:func:`att_rule1_pass`), and each counted mutation's power (:func:`mutation_power`, at least
-:data:`MIN_POWER`; ``weights_ignored`` is deterministic on the counts and read in the smoke).
-The pilot cells read the fresh pilots (a scale cell its 1,200 fresh draws alone, the others
-held and fresh together). :func:`family` multiplies them: 0.191, against :data:`FAMILY_BAR`
-(0.95). Every gated reading but two forecasts at least :data:`SIZING_TARGET`. The two are the
-ATT gates on 600 held draws: ATT rule 1' 0.462, the Jeffreys tails of 20 small bands read off
-one block (design review 1, B-1), and rule 3' (a) on the ATT 0.731 (the law share 0.9921
-against 0.99, its predictive capped near 0.74 by the 600-draw input whatever the ``R``); their
-plug-ins are 0.939 and 0.996, and without them the product is 0.564. Revision 5.2 read those
-two at 0.974 and 0.984 from D7's and D5's thousands of draws at the earlier constants. The
-fresh ATT read refiles both before the run (:data:`PENDING`).
+predictive from its forecast reading (revision F18: D-F18-2's held block, 600 draws a cell, at the
+shipped constants, with the pilots' and the ATT read's refiles below): a coverage clause by the
+beta-binomial at the run's expected supported count ``R * share``, an SE-ratio clause by the normal
+predictive, a band at the summed expected count of its members, rule 3' (a) by simulation
+(:data:`POWER_SEED`) and (b) by the normal predictive, the ATT pool and ATT rule 1' by simulation
+(:func:`att_pool_pass`, :func:`att_rule1_pass`), and each counted mutation's power
+(:func:`mutation_power`, at least :data:`MIN_POWER`; ``weights_ignored`` is deterministic on the
+counts and read in the smoke). The pilot cells read the fresh pilots (a scale cell its 1,200 fresh
+draws alone, the others held and fresh together). The ATT gates read held and fresh together (3,000
+draws a cell on the E1 eight and the three rule 3' cells: the declaration's ATT input read, stream
+``[18, 8, root, rep]``; D7's four filed cells keep the held block). :func:`family` multiplies them:
+predictive 0.525, against :data:`FAMILY_BAR` (0.95); with every filed point taken as the truth (the
+run's own sampling noise only) the same product is plug-in 0.982. Every gated reading but one
+forecasts at least :data:`SIZING_TARGET`: ATT rule 1' at 0.914 (plug-in 0.990), a minimum over the
+Holm-tested bands of the eight E1 cells, each read by its Jeffreys predictive. Rule 1' rejects no
+band on the refiled counts, ``L0.01_noid``'s ``[F_att, 2F_att)`` band reads 756 of 791 (0.956), and
+rule 3' (a)'s law share on the ATT reads 0.9943, so by the declaration's filed rule there is no
+shortfall and the run goes ahead at E1's ``R`` with both forecasts stated (the 12-16 precedent).
+Without ATT rule 1' the product is 0.575. On the 600 held draws alone the two ATT gates had read
+0.462 and 0.731 and the family 0.191.
 
 **Seeds.** Replicate ``r`` of cell ``c`` spawns two children of
 ``SeedSequence([crc32("sparse-arm-support|" + c), r])`` (:func:`replicate_seeds`): the draw's
@@ -542,12 +548,10 @@ DECLARED_R: Final[dict[str, int]] = {
 }
 #: What the registered run still waits on, each with its reason: ``run`` refuses a registered
 #: run while any is pending. The fresh pilots' read (X151-F5 0.2.12 plan 5.7, wave 1) sized
-#: every pilot cell at its base ``R``; the ATT gates' inputs wait on the fresh ATT read (design
-#: review 1, B-1: the declaration's "ATT input read", stream ``[18, 8, root, rep]``), which
-#: refiles ``att_pool``, ``att_rule1`` and ``rule3``'s shares from held and fresh draws.
-PENDING: Final[dict[str, str]] = {
-    "att-read": "the ATT gates' inputs wait on the fresh ATT read (design review 1, B-1)",
-}
+#: every pilot cell at its base ``R``, and the fresh ATT read (design review 1, B-1: the
+#: declaration's "ATT input read", stream ``[18, 8, root, rep]``) refiled ``att_pool``,
+#: ``att_rule1`` and ``rule3``'s shares from held and fresh draws, with no shortfall.
+PENDING: Final[dict[str, str]] = {}
 
 
 def _cells() -> tuple[Cell, ...]:
@@ -2105,9 +2109,12 @@ def _witnesses(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
 
     ``factor`` (design review 1, M-1) reads the near-floor band under the uncorrected interval
     (the shipped one less the factor, with the calibrated variance kept) and the median width
-    multiplier, shipped over uncorrected, on the band's supported fits, per group. The factor
-    alone no longer fires a coverage gate under the calibrated variance; its counted witnesses are
-    the library's ``tests/unit/test_arm_leverage.py`` and ``test_arm_leverage_derived.py``.
+    multiplier, shipped over uncorrected, on the band's supported fits, per group, with the share
+    of those fits whose multiplier is at most ``1 + 1e-9`` (design review 2, n-3). Every derived
+    factor exceeds 1 on the band, so that share reads 0 and a zeroed factor shows as a share near
+    1. The factor alone no longer fires a coverage gate under the calibrated variance; its counted
+    witnesses are the library's ``tests/unit/test_arm_leverage.py`` and
+    ``test_arm_leverage_derived.py``.
     """
     near = BAND_BY_NAME["near-floor"]
     if all(c in data for g in near.members.values() for c, _e in g):
@@ -2124,10 +2131,11 @@ def _witnesses(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
             got.pop("pass")
             ratio = np.concatenate(ratios)
             median = float(np.median(ratio)) if ratio.size else math.nan
+            dead = float(np.mean(ratio <= 1.0 + 1e-9)) if ratio.size else math.nan
             rep["witnesses"].append(
                 {"witness": "factor", "band": near.name, "group": grp}
                 | got
-                | {"median_width_multiplier": median}
+                | {"median_width_multiplier": median, "share_multiplier_at_most_1": dead}
             )
     for name in REPORTED_CONTROLS:
         cell_name = CONTROL_CELLS[name]

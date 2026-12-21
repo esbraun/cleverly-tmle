@@ -74,24 +74,30 @@ def test_each_gated_cell_registers_at_its_predictive_size() -> None:
     assert sas.BY_NAME["iid_equal100"].R >= 2 * 4000  # rule 3' reads it at twice R
 
 
-def test_run_guard_refuses_a_registered_run_while_inputs_are_pending(tmp_path: Path) -> None:
-    # Design review 1, B-1: the ATT gates' inputs wait on the fresh ATT read, and the row thread
-    # empties PENDING in the commit that refiles them.
-    assert set(sas.PENDING) == {"att-read"}
+def test_nothing_is_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Design review 1, B-1: the fresh ATT read (declaration 5.1) refiled the ATT gates' inputs
+    # and found no shortfall, so the registered run goes ahead at E1's R. The guard still
+    # refuses a registered run while anything is pending.
+    assert sas.PENDING == {}
+    monkeypatch.setattr(sas, "PENDING", {"witness": "a pending item"})
     with pytest.raises(SystemExit, match="PENDING"):
         sas.main(["run", "--output", str(tmp_path)])
 
 
 def test_att_pool_mirrors_d7s_gated_cells() -> None:
     recorded = sas.inputs()["att_pool"]
-    assert set(recorded) == set(sas.ATT_POOL_D7)  # held readings, N the held draws
+    assert set(recorded) == set(sas.ATT_POOL_D7)
     assert all(d["n1"] + d["n2"] <= d["N"] for d in recorded.values())
-    # the filed provenance: D-F18-2's held block at the shipped constants, [F_att, 2F_att) over
-    # the E1 eight and over D7's twelve (the ATT read's refile restates both)
-    assert sum(recorded[c]["n1"] for c in sas.ATT_POOL) == 1821
-    assert sum(recorded[c]["x1"] for c in sas.ATT_POOL) == 1734
-    assert sum(d["n1"] for d in recorded.values()) == 2777
-    assert sum(d["x1"] for d in recorded.values()) == 2645
+    # the filed provenance: the E1 eight read D-F18-2's held block and the ATT read's fresh
+    # draws (600 + 2,400), D7's four filed cells the held block alone, all at the shipped
+    # constants; [F_att, 2F_att) over the E1 eight and over D7's twelve
+    assert {c: d["N"] for c, d in recorded.items()} == {
+        c: 3000 if c in sas.ATT_POOL else 600 for c in recorded
+    }
+    assert sum(recorded[c]["n1"] for c in sas.ATT_POOL) == 9201
+    assert sum(recorded[c]["x1"] for c in sas.ATT_POOL) == 8806
+    assert sum(d["n1"] for d in recorded.values()) == 10157
+    assert sum(d["x1"] for d in recorded.values()) == 9717
     # E1 (Eric 2026-12-16): D7's gated cells less the families its rule 4' filed
     assert set(sas.ATT_FILED) == {"mix6_noid", "ATT6_0.9_noid", "SATT0.015_3", "SATT0.02_4"}
     assert len(sas.ATT_POOL) == 8 and not set(sas.ATT_POOL) & set(sas.ATT_FILED)
@@ -133,13 +139,15 @@ def test_pins_are_the_library_constants() -> None:
 #: The gated readings that forecast under the sizing target, each at its stated value and with
 #: the decision it rests on (design review 1, M-5). Every other forecast must reach the target.
 STATED = {
-    # held block, 600 draws a cell: the fresh ATT read refiles both (B-1); Eric's card only on a
-    # confirmed shortfall (the declaration's "ATT input read"), else run at E1's R, stated
-    "att_rule1": 0.462,
-    "rule3a att": 0.731,
+    # held + fresh, 3,000 draws a cell (the declaration's ATT input read, 5.1): no shortfall, so
+    # the run goes ahead at E1's R with both forecasts stated (plug-in 0.990; dev + held + fresh
+    # 0.948). Rule 3' (a) on the ATT reads 0.9999 on the same inputs and left this list.
+    "att_rule1": 0.914,
 }
-#: The family forecast the declaration states (section 5), with the ATT gates on held inputs.
-STATED_FAMILY = 0.191
+#: The family forecast the declaration states (section 5), after the ATT read's refile: the
+#: predictive is :func:`sas.family`; the plug-in (every filed point taken as the truth) is the
+#: plans probe ``family_forms.py``'s, stated beside it in the module docstring.
+STATED_FAMILY = {"predictive": 0.525, "plug-in": 0.982}
 
 
 def test_primaries_are_over_the_minimum_and_likely_to_pass() -> None:
@@ -156,11 +164,12 @@ def test_primaries_are_over_the_minimum_and_likely_to_pass() -> None:
 
 
 def test_the_family_forecast_is_the_stated_one() -> None:
-    # Revision F18 states its family forecast after the pilots' fill; the ATT read restates it
+    # Revision F18 states its family forecast after the pilots' fill and the ATT read's refile
     got = sas.family()
-    assert got == pytest.approx(STATED_FAMILY, abs=5e-4)
+    assert got == pytest.approx(STATED_FAMILY["predictive"], abs=5e-4)
     assert got < sas.FAMILY_BAR
-    assert f"{STATED_FAMILY:.3f}" in (sas.__doc__ or "")
+    for form, value in STATED_FAMILY.items():
+        assert f"{form} {value:.3f}" in " ".join((sas.__doc__ or "").split()), form
 
 
 def test_wrong_arm_reads_the_labelled_share_drop() -> None:
@@ -279,7 +288,17 @@ def test_the_reported_witnesses_read_the_factor_and_the_null() -> None:
     assert {w["group"] for w in factor} == {"con", "arm"}
     for w in factor:
         assert w["median_width_multiplier"] == pytest.approx(1.1)
+        assert w["share_multiplier_at_most_1"] == 0.0
         assert w["n"] > 0 and "pass" not in w and "fires" not in w
+    # A zeroed factor (the uncorrected interval equal to the shipped one) reads a share of 1.
+    for raw in data.values():
+        raw["raw_lo"][:], raw["raw_hi"][:] = raw["lo"], raw["hi"]
+    rep = {"witnesses": []}
+    sas._witnesses(data, rep)
+    for w in rep["witnesses"]:
+        if w["witness"] == "factor":
+            assert w["median_width_multiplier"] == pytest.approx(1.0)
+            assert w["share_multiplier_at_most_1"] == 1.0
     # The null reports its point, its interval and the mean root shift, and fires nothing.
     assert sas.BY_NAME["null_v_only"].R == 2400
     n = 400
