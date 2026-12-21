@@ -1082,25 +1082,39 @@ def test_collaborative_submodel_alpha_is_specific_to_the_strategy(
             assert "100 clusters" in " ".join(row.limits) and "1.00 times" in " ".join(row.limits)
         alternatives = (None, 0.9995)
 
-    # Build the very same case, including captured sequence fits, changing only alpha.
-    from functools import wraps
+    # Substitute only the constructor used by this case, including captured sequence fits.
+    from tests.studies import canonical_ctmle_derivative, canonical_ctmle_sequences
 
-    original = CTMLE.__init__
+    module = (
+        canonical_ctmle_sequences if case.row.startswith("C09.") else canonical_ctmle_derivative
+    )
     for bound in alternatives:
 
-        @wraps(original)
-        def changed(
-            self: Any, *args: Any, alpha: Any = None, bound: Any = bound, **kwargs: Any
-        ) -> None:
+        def changed(*, alpha: Any = None, bound: Any = bound, **kwargs: Any) -> Any:
+            assert alpha == measured
             if bound is not None:
                 kwargs["alpha"] = bound
-            original(self, *args, **kwargs)
+            return CTMLE(**kwargs)
 
         with monkeypatch.context() as patch:
-            patch.setattr(CTMLE, "__init__", changed)
+            patch.setattr(module, "CTMLE", changed)
             moved = classified(case)
         assert dict(moved.key.options).get("submodel_alpha") == (0.995 if bound == 0.995 else None)
         assert moved.row is None
         record = support_for(moved, "influence_curve")
         assert record.label == "experimental" and not record.evidence
         assert "submodel_alpha" in record.reason
+
+
+def test_derivative_bound_does_not_override_cluster_limits() -> None:
+    built = next(c for c in CASES if c.row == "C10.clustered").build()
+    assert not isinstance(built, Observed)
+    estimator, _, names = built
+    fewer = frame(clusters=99, n=1980)
+    unequal = frame(clusters=100, n=2000)
+    unequal.loc[0, "cluster"] = unequal["cluster"].iloc[-1]
+    for sample in (fewer, unequal):
+        _, data, _ = _build(estimator, sample, names)
+        result = classify(estimator, data, names)
+        assert dict(result.key.options)["submodel_alpha"] == 0.995
+        assert result.row is None
