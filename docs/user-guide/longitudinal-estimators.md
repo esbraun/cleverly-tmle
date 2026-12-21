@@ -251,15 +251,22 @@ mean model with the declared blip features. Every row of the summary and of `to_
 that label. A blip that depends on an undeclared earlier treatment or covariate makes the
 coefficients answer a different question.
 
-The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
-[structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
-covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
-covers known weights and 200 or more equal clusters, as many as its clustered law drew. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
-prints a `support` column and the reason.
+The summary's `support` column reads `supported` when your fit matches a
+[studied configuration](../technical-reference/structural-dynamic-effects.md#support-label).
+Other fits, including fits in sample, read `experimental`. Check whether people with similar
+histories received different treatments in your data. You also choose and
+[validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).
+The label cannot answer either question for you.
+
+The [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
+includes binary treatments, treatments with three levels, doses, known weights and clustered
+data. It compared results directly with EconML 0.17.0 `DynamicDML` in five scenarios.
+Other scenarios and repeated splits have no paired comparison.
 
 A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
 four folds, or one that the row count or the cluster count caps below five, raises
-`MethodConfigurationError`: one split with that few folds gives intervals that under-cover. Pass
+`MethodConfigurationError`. In a study with sparse groups, intervals from one two-fold split
+missed the truth too often. Pass
 `n_folds=5` or more, `repeats=11` or more, or `n_folds=1` to fit in sample
 ([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
 
@@ -337,7 +344,20 @@ non-rejection does not confirm the model.
 | `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 
-A feature whose rows never take some level of its node, as when a treatment once started is always continued, has no identified coefficient, and the fit [refuses it](../technical-reference/structural-dynamic-effects.md#refusals) before any learner. The fit also refuses a group of rows, one combination of the 0/1 features, where only a handful of rows take some treatment level. An interval resting on so few rows covers the truth far less often than it claims. A coefficient whose treatment the history nearly determines raises a `PositivityWarning`.
+Suppose you want a separate effect for each of two groups. If everyone in one group received
+treatment, you cannot compare treated and untreated people there. Calling the groups 1 and 2
+instead of 0 and 1 leaves the same gap. The fit [refuses both
+codings](../technical-reference/structural-dynamic-effects.md#refusals) before training any
+learner. It checks for missing comparisons in the full sample and in each training set.
+
+With three untreated people in that group, the comparison exists but falls below the minimum
+of five effective rows in the full sample. Weights and the balance between treatments affect
+how much information the rows provide. If the model adds effects across several features,
+other groups can sometimes supply the missing comparison.
+
+After fitting, a `PositivityWarning` flags a coefficient when the treatment model leaves
+little unexplained variation for that feature. This depends on the learner and checks one
+coefficient at a time. You can still lack a comparison within a group even without a warning.
 
 The estimator refuses a rule, a policy, censoring, survival and repeated outcomes. It refuses a
 static level, a contrast and `check_model` when a feature reads a time-varying covariate.
