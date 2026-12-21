@@ -18,8 +18,9 @@ Each row pins the `manifest.json` of the committed run by its sha256. The row is
   moves to `reruns-pending.md`.
 - A row changes no label, verdict, grid row or runtime limit, and it never by itself puts a study
   in a run.
-- A test that refits a committed row of a listed study expects the refit to differ, as it does for
-  a pending rerun: ask `tests.canonical.recorded_before.is_dated`.
+- A study that stands was only able to move, so a refit of its committed rows may still match. A
+  refit test marks it as a non-strict expected failure (`tests.canonical.recorded_before.is_dated`);
+  only a pending rerun (`is_pending`) drives a strict one.
 
 The `change` column names the change the run predates, as a pull request (`#1234`) or a roadmap
 fix. The `moved` column says which results the change can move. The `stands` column gives the

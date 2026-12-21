@@ -2,7 +2,7 @@
 
 ``tests/canonical/recorded-before.md`` holds the rows and states the rules;
 ``tests/unit/test_recorded_before.py`` enforces them.  A test that refits a committed row asks
-:func:`is_dated` whether to expect the refit to differ.
+:func:`is_dated` whether the refit may differ.
 """
 
 from __future__ import annotations
@@ -92,6 +92,7 @@ def dated() -> dict[str, Dated]:
 def is_dated(manifest: str) -> bool:
     """Whether the committed run of ``tests/canonical/<manifest>`` predates the code.
 
-    True for a study waiting on its rerun and for one whose result stands.
+    True for a study waiting on its rerun and for one whose result stands. A refit test marks a
+    dated study as a non-strict expected failure; only :func:`is_pending` drives a strict one.
     """
     return is_pending(manifest) or manifest in dated()

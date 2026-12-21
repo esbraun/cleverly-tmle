@@ -69,10 +69,10 @@ def test_a_row_names_its_own_section_and_says_why_it_stands(entry: Dated) -> Non
         ),
         None,
     )
-    if record is not None:
-        assert (entry.document, entry.anchor) == (Path(record.document).name, record.anchor), (
-            f"{entry.manifest}'s row names another study's section"
-        )
+    assert record is not None, f"{entry.manifest} is no registered study"
+    assert (entry.document, entry.anchor) == (Path(record.document).name, record.anchor), (
+        f"{entry.manifest}'s row names another study's section"
+    )
 
 
 @pytest.mark.parametrize("entry", ROWS, ids=IDS)

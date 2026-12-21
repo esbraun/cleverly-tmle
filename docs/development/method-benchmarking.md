@@ -501,7 +501,8 @@ The test names both routes when it finds a new gap. Choose the route by the kind
 
 | change | action |
 | --- | --- |
-| result-determining | Add the module to the `StudyRecord` `modules` field and regenerate the study. The manifest list must equal the `modules` field, so name the module in both |
+| result-determining, with a [reason to rerun](#when-a-study-reruns) | Add the module to the `StudyRecord` `modules` field and regenerate the study. The manifest list must equal the `modules` field, so name the module in both |
+| result-determining, but the study stands | Declare the study slug and the module path in `provenance-revisions.md`, with a judgement that names the study's row in [`tests/canonical/recorded-before.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md). Do not add a hash, because the new bytes never ran |
 | result-neutral, for example a helper moved into a new module | Declare the study slug and the module path in [`tests/canonical/provenance-revisions.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/provenance-revisions.md). Do not add a hash, because the new bytes never ran |
 
 A gap leaves `KNOWN_GAPS` in one of two ways. Regenerate the study, or record the hash of a file
@@ -695,8 +696,7 @@ to measure a route that no longer exists.
 **The probe.** When theory does not settle a case, fit the gated cell paired at the base and at the
 head, on the study's own law, n and seeds, for a few hundred replicates (about 2 core-hours at most).
 Add the paired shift to the committed statistic. Rerun when the projected value fails the study's
-declared reading, or when the shift is significant and larger than half the committed distance to
-the reading's edge. Otherwise the result stands.
+declared reading. Otherwise the result stands.
 
 **Who decides.** The pull request that makes the change classifies each registered study on the
 changed path as *rerun* (with its reason), *stands* (with the judgement: theory, a probe, or no
@@ -713,7 +713,7 @@ method-evidence page says in one sentence why the study was rerun.
 ### A rerun that follows the code
 
 A change with a reason to rerun normally lands with the regeneration of every study it reruns.
-When the owner lets the code merge first, list each moved study in
+When the owner lets the code merge first, list each study it reruns in
 [`tests/canonical/reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md),
 with the sha256 of its committed `manifest.json`, what the change moves, and the fix in the
 [roadmap's Fixes table](../roadmap.md#fixes) that owns the regeneration. Open the study's section
