@@ -847,3 +847,71 @@ class TestAContinuousDoseMSMLicensesTheInterval:
         for name in result:
             assert result[name].support.label == "supported", name
             assert "Row T17 covers this configuration" in result[name].support.reason
+
+
+def test_binary_submodel_alpha_changes_interval_and_support() -> None:
+    from cleverly import ATE, CausalStudy, PointTreatment, Targeting, TMLEMethod
+
+    rng = np.random.default_rng(712)
+    x = rng.normal(size=(1000, 2))
+    a = rng.binomial(1, 1 / (1 + np.exp(-0.3 * x[:, 0])))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.4 * x[:, 1] - 0.3 * a)))
+    frame = pd.DataFrame(x, columns=["x0", "x1"]).assign(A=a, Y=y)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("x0", "x1"))
+    ).identify(ATE(reference=0))
+
+    def fit(**kwargs: Any) -> Any:
+        return study.estimate(
+            outcome_learner=LogisticRegression(C=np.inf),
+            treatment_learner=LogisticRegression(C=np.inf),
+            cross_fit=False,
+            random_state=712,
+            g_bounds=kwargs.pop("g_bounds", (0.01, 0.99)),
+            **kwargs,
+        )
+
+    default = fit()
+    clipped = fit(submodel_alpha=0.65)
+    assert default["ate"].support.label == "supported"
+    assert default["ate"].support.row == "T01.binary"
+    assert "canonical-tmle" in default["ate"].support.evidence
+    nested = TMLEMethod(targeting=Targeting(submodel_alpha=0.9995))
+    for same in (fit(submodel_alpha=0.9995), fit(method=nested)):
+        assert same.config.support_key == default.config.support_key
+        assert same["ate"].support == default["ate"].support
+        assert same["ate"].ci == default["ate"].ci
+        assert same["ate"].psi == default["ate"].psi
+
+    assert clipped.config.targeting_spec.alpha == 0.65
+    initial = clipped.nuisance.outcome.observed
+    assert initial.min() < 0.35 and initial.max() > 0.65
+    direct = (
+        TMLE(
+            outcome_learner=LogisticRegression(C=np.inf),
+            treatment_learner=LogisticRegression(C=np.inf),
+            cross_fit=False,
+            random_state=712,
+            g_bounds=(0.01, 0.99),
+            alpha=0.65,
+        )
+        .fit(default.data)
+        .single()
+    )
+    estimate = clipped["ate"]
+    assert estimate.ci == pytest.approx(direct["ate"].ci)
+    assert estimate.psi == pytest.approx(direct["ate"].psi)
+    assert abs(estimate.ci[0] - default["ate"].ci[0]) > 1e-5
+    assert estimate.supplies_inference
+    assert estimate.support.label == "experimental"
+    assert estimate.support.row is None and not estimate.support.evidence
+    assert "options (submodel_alpha)" in estimate.support.reason
+    summary = str(clipped.summary(detail="full"))
+    assert "experimental" in summary.lower() and "submodel_alpha" in summary
+
+    truncated = fit(g_bounds=(0.35, 0.65))["ate"]
+    assert truncated.support.label == "experimental" and "g_bounds" in truncated.support.reason
+    wider = fit(alpha=0.01)["ate"]
+    assert wider.ci[0] < default["ate"].ci[0]
+    for control in (truncated, wider):
+        assert "submodel_alpha" not in control.support.reason
