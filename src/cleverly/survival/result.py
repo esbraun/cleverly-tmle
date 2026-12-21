@@ -1590,6 +1590,16 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
     smooth function of them: a quantity whose score the fit did not solve, such as a risk
     between target times or a restricted mean the fit did not target, is refused.
 
+    For a fit at 1209600 and 1209601 seconds, select the second time with
+    ``result.curve(times=[1209601])``. Use a row's ``parameter`` as the key in
+    ``result[parameter]``. Time labels preserve the exact target float.
+    The censoring overlap plot also requires an exact match for ``horizon``.
+    Choose arm and cause labels that give distinct parameter names. Stored risk
+    ratios and restricted differences compare the treated arm with the reference.
+    Other ratios and reversed restricted differences are derived on request. Their
+    default names start with ``derived:`` if another comparison or level would
+    have the same name.
+
     Parameters
     ----------
     estimates : dict of str to ParameterEstimate
@@ -1918,10 +1928,10 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         view : {"risk", "survival"}
             Whether to take the ratio of the risks or of their complements.
         name : str or None
-            The name of the derived estimate.  ``None`` gives ``rr_regimen[a vs b @ t=...]``,
-            with the cause on a fit with several causes; ``or_regimen`` for an odds ratio,
-            and a ``survival_`` prefix for the survival view.  The risk ratio of the treated
-            arm over the reference arm is the reported ``rr_regimen`` estimate.
+            A display label. It cannot mask a different stored estimate. By default
+            the risk ratio uses ``rr_regimen[a vs b @ t=...]``, including the cause
+            on a fit with several causes. Odds ratios use ``or_regimen`` and the
+            survival view adds ``survival_``. Ambiguous derived names use ``derived:``.
 
         Returns
         -------
