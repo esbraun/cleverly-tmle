@@ -417,6 +417,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "asymmetric_intervals",
         "band_scale",
         "bootstrap_intervals",
+        "bootstrap_percentile_support",
         "bounded_cv_laws",
         "cluster_ratio_variance",
         "clustered_cross_fitted_ltmle",
