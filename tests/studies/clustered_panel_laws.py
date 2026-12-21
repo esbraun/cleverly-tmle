@@ -67,6 +67,9 @@ SHIFTS: Final[tuple[float, ...]] = (0.0, 0.5, -0.5)
 STOCHASTIC_INTERCEPT: Final[float] = 0.4
 STOCHASTIC_SLOPE: Final[float] = 0.8
 
+#: The causes of a competing design, in report order.
+CAUSES: Final[tuple[str, ...]] = ("relapse", "death")
+
 Levels = int | Literal["continuous"]
 
 
@@ -102,19 +105,23 @@ class PanelDesign:
         return (self.nodes,) if self.outcome == "end" else tuple(range(1, self.nodes + 1))
 
 
+_CENSORING: Final[tuple[Literal["none", "censored"], ...]] = ("none", "censored")
+_CURVES: Final[tuple[Literal["survival", "competing"], ...]] = ("survival", "competing")
+
+
 def _designs() -> tuple[PanelDesign, ...]:
     end = [
         PanelDesign(k, levels, cens, "end")
         for k in (1, 2, 3)
         for levels in (2, 3)
-        for cens in ("none", "censored")
+        for cens in _CENSORING
     ]
     curves = [
         PanelDesign(k, levels, cens, outcome)
-        for outcome in ("survival", "competing")
+        for outcome in _CURVES
         for k in (2, 3)
         for levels in (2, 3)
-        for cens in ("none", "censored")
+        for cens in _CENSORING
     ]
     continuous = [
         PanelDesign(1, "continuous", "none", "end"),
