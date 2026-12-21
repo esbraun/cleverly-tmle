@@ -1152,9 +1152,6 @@ def test_submodel_alpha_on_riesz_one_step_and_mechanism_only_routes() -> None:
 
 
 def test_linear_targeting_ignores_submodel_alpha_except_live_ep_learning(frame: Any) -> None:
-    from cleverly.bases import Modifiers
-    from cleverly.interventions.learned import FrozenLearnedRule
-
     estimator = TMLE(**linear_in_sample(fluctuation="linear"))
     baseline = estimator.fit(frame, outcome="Y", treatment="A").single()
     other = with_settings(estimator, alpha=0.65).fit(baseline.data).single()
@@ -1163,10 +1160,20 @@ def test_linear_targeting_ignores_submodel_alpha_except_live_ep_learning(frame: 
     np.testing.assert_array_equal(baseline["ate"].influence_curve, other["ate"].influence_curve)
     assert baseline["ate"].psi == other["ate"].psi
 
-    settings = {"loss": "ep", "modifiers": Modifiers(["W1"], domains={"W1": (-1.0, 1.0)})}
-    live = LearnedRule(**settings)
-    frozen = FrozenLearnedRule(live.name, np.zeros(len(frame), dtype=np.int8), **settings)
-    for rule in (live, frozen):
-        learned = TMLE(fluctuation="linear", alpha=0.65, learned_rule=rule)
-        key, _ = point_key(learned, baseline.data, ("ate",))
-        assert dict(key.options).get("submodel_alpha") == (0.65 if rule is live else None)
+
+def test_submodel_alpha_applies_to_live_ep_learning_and_its_retarget_only() -> None:
+    from cleverly.interventions.learned import freeze_learned_rule
+    from tests.unit._learned_rule_support import fit
+    from tests.unit.test_learned_rule_ep import FIXED, ep_rule
+
+    live = fit(fluctuation="linear", alpha=0.65, learned_rule=ep_rule(sieve=FIXED))
+    assert dict(live.config.support_key.options)["submodel_alpha"] == 0.65
+    retargeted, _ = live.estimator.retarget(
+        live.data, live.nuisance, estimands=live.config.estimands
+    )
+    assert retargeted
+    for estimate in retargeted.values():
+        assert "submodel_alpha" in estimate.support.reason
+
+    frozen = fit(fluctuation="linear", alpha=0.65, learned_rule=freeze_learned_rule(live))
+    assert "submodel_alpha" not in dict(frozen.config.support_key.options)
