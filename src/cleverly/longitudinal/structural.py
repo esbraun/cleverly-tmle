@@ -3018,9 +3018,13 @@ def _cell_rank(raw: FloatArray, scaled: FloatArray) -> int:
     """Resolve near dependence on the represented values before any change of basis."""
     if not raw.size:
         return 0
-    singular = np.linalg.svd(scaled, compute_uv=False)
-    if singular[-1] > math.sqrt(np.finfo(float).eps) * singular[0]:
-        return len(singular)
+    try:
+        singular = np.linalg.svd(scaled, compute_uv=False)
+    except np.linalg.LinAlgError:
+        pass  # Fall through to the exact rank if the decomposition fails.
+    else:
+        if singular[-1] > math.sqrt(np.finfo(float).eps) * singular[0]:
+            return len(singular)
     exact = np.array([[Fraction(float(x)) for x in row] for row in raw], dtype=object)
     return len(_reduce_exact(exact, raw.shape[1]))
 
@@ -3226,7 +3230,11 @@ def _cell_measure(table: _CellTable, *, decide: bool) -> tuple[float | Fraction,
         total = float(n.sum())
         share = n[1:] / total
         jacobian += total * np.kron(np.outer(phi, phi), np.diag(share) - np.outer(share, share))
-    singular = np.linalg.svd(jacobian, compute_uv=False)
+    try:
+        singular = np.linalg.svd(jacobian, compute_uv=False)
+        inverse = np.linalg.pinv(jacobian)
+    except np.linalg.LinAlgError:
+        return _exact_information(table)
     eps = np.finfo(float).eps
     # Dependent columns can leave the information well conditioned on the
     # declared span. Keep the original pseudoinverse and study arithmetic there.
@@ -3236,7 +3244,6 @@ def _cell_measure(table: _CellTable, *, decide: bool) -> tuple[float | Fraction,
         full < size and singular[full] > 1e-15 * singular[0]
     ):
         return _exact_information(table)
-    inverse = np.linalg.pinv(jacobian)
     worst, attained = 0.0, (0, 1)
     for c, phi in enumerate(cells):
         for level in range(1, k):
@@ -3246,7 +3253,7 @@ def _cell_measure(table: _CellTable, *, decide: bool) -> tuple[float | Fraction,
             quadratic = float(v @ inverse @ v)
             if quadratic > worst:
                 worst, attained = quadratic, (c, level)
-    if not worst > 0.0:
+    if not math.isfinite(worst) or not worst > 0.0:
         return _exact_information(table)
     value = 1.0 / worst
     if decide:
