@@ -1337,3 +1337,50 @@ def test_nonreference_ratio_cannot_borrow_a_stored_reason(result: Any) -> None:
         assert derived.name != stored.name
         assert derived.support == expected
         assert derived.psi == pytest.approx(0.5)
+
+
+def test_adjacent_longitudinal_targets_keep_levels_and_bands(
+    frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Put a failure exactly at the second horizon so that the two initial risks differ.
+    data = frame.copy()
+    time = data.loc[(data.stop > 9) & (data.stop < 11) & (data.event == 1), "stop"].iloc[0]
+    data.loc[data.stop == time, "stop"] = 10.000001
+    built = []
+    original = labels.make_estimate
+
+    def capture(*args: Any, **kwargs: Any) -> Any:
+        estimate = original(*args, **kwargs)
+        built.append(estimate)
+        return estimate
+
+    with monkeypatch.context() as patch:
+        patch.setattr(labels, "make_estimate", capture)
+        fit = _fit(data, horizons=(10.0, 10.000001), simultaneous=True, max_iter=1)
+    assert len(built) == 16
+    curve = fit.curve()
+    assert len(fit) == 16
+    assert len(curve) == curve.parameter.nunique() == 12
+    assert set(fit.simultaneous.bands) == set(curve.parameter) == set(fit.initial_estimates)
+    initial = np.asarray(fit.record.initial_psi).reshape(2, 2, 2)
+    for j, cause in enumerate(("1", "2")):
+        for k, t in enumerate(("10", "10.000001")):
+            top, bottom = (f"cif_regimen[{arm}, {cause} @ t={t}]" for arm in ("always", "never"))
+            diff = f"ate_regimen[always vs never, {cause} @ t={t}]"
+            rr = f"rr_regimen[always vs never, {cause} @ t={t}]"
+            index = 2 * j + k
+            assert fit[bottom] is built[index]
+            assert fit[top] is built[4 + index]
+            assert fit[diff] is built[8 + 2 * index]
+            assert fit[rr] is built[9 + 2 * index]
+            assert fit.initial_estimates[top] == initial[0, j, k]
+            assert fit.initial_estimates[bottom] == initial[1, j, k]
+            assert fit.initial_estimates[diff] == pytest.approx(initial[0, j, k] - initial[1, j, k])
+            assert fit[diff].psi == pytest.approx(fit[top].psi - fit[bottom].psi)
+            assert fit[rr].psi == pytest.approx(fit[top].psi / fit[bottom].psi)
+            assert fit.ratio(top, bottom).psi == pytest.approx(fit[rr].psi)
+            for key in (top, bottom, diff):
+                (row,) = curve.loc[curve.parameter == key].itertuples()
+                assert (row.time, row.cause, row.psi) == (float(t), cause, fit[key].psi)
+                assert (row.band_lower, row.band_upper) == fit.simultaneous.bands[key]
+    assert np.any(initial[:, 0, 1] > initial[:, 0, 0])
