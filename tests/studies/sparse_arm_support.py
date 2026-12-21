@@ -12,23 +12,27 @@ directories it came from.
 declaration is ``rows/X151/fixes/F18/step6/declaration.md`` in the plans repository). It reruns
 every cell on fresh seeds under the calibrated variance (R1s, k 20) and the shipped constants,
 and adds F18 step 7's cells (:func:`_cells`): gated, ``scale_L0.0065_noid``,
-``scale_L0.0065_id``, ``scale_rigidQ`` (card O-4: gated only at a sized ``R`` of at most 6,000),
+``scale_L0.0065_id``, ``scale_rigidQ`` (card O-4: gated at its sized ``R`` of 2,000),
 ``scale_noise30`` and ``ladder_n4000``, each on EY1 and the ATE in :data:`CALIBRATION`; reported,
 ``scale_IS`` (card O-3, ``F_is`` 160), ``A3_ATT`` (Eric 2026-12-21: its ATT contrasts are
 reported with their 3% SE shortfall, a stated limit), ``SL_scale``, ``scale_n32000`` and
-``DRTMLE_scale``; and the calibration controls ``M1_identity``, ``M2_shuffled``,
-``M3_complement`` and ``null_v_only`` (:data:`CONTROL_CELLS`). Every new gate reads the
-registered lower ends (X151-F5 plan 6.1), not F18 step 7's point text. Each gated cell's ``R``
-is the smallest multiple of 400 at which every gated reading of the cell passes with
+``DRTMLE_scale``; and the calibration controls ``M1_identity`` (counted) and ``M2_shuffled``,
+``M3_complement`` and ``null_v_only`` (reported witnesses, :data:`REPORTED_CONTROLS`). Every new
+gate reads the registered lower ends (X151-F5 plan 6.1), not F18 step 7's point text. Each gated
+cell's ``R`` is the smallest multiple of 400 at which every gated reading of the cell passes with
 predictive probability at least :data:`SIZING_TARGET` (:func:`sized_R`, from :data:`DECLARED_R`,
-at most :attr:`Cell.n_max`, else ``n_max`` where B-1's plug-in reaches :data:`B1_PASS`); the
-cells of :data:`PILOT_PENDING` keep a placeholder until the
-fresh pilots are read, and ``run`` refuses a registered run until then. The forecasts read
-D-F18-2's held block at the shipped constants (:data:`INPUTS`). Revision 5.2's ``A0`` control
-cannot fire at ``CLUSTER_ARM_ALLOWANCE`` 0 (X151-F5 diagnosis review 1, B-1), its ``raw`` control
-fires with probability 0.001 under the calibrated variance and ``wrong_arm``'s newly supported
-fits cover (0.944): ``uncal``, ``bare`` and the labelled-share ``wrong_arm`` replace them
-(:data:`MUTATIONS`).
+at most :attr:`Cell.n_max`, else ``n_max`` where B-1's plug-in reaches :data:`B1_PASS`). The
+forecasts read D-F18-2's held block at the shipped constants (:data:`INPUTS`); the fresh pilots'
+read (X151-F5 0.2.12 plan 5.7, wave 1) replaced the readings of the eight cells it read, and
+sized each at its base ``R``. ``run`` refuses a registered run while :data:`PENDING` names
+anything: the ATT gates' inputs wait on the fresh ATT read (design review 1, B-1). Revision
+5.2's ``A0`` control cannot fire at ``CLUSTER_ARM_ALLOWANCE`` 0 (X151-F5 diagnosis review 1,
+B-1), its ``raw`` control fires with probability 0.001 under the calibrated variance and
+``wrong_arm``'s newly supported fits cover (0.944): ``uncal``, ``bare`` (the 0.2.11 interval)
+and the labelled-share ``wrong_arm`` (a wiring witness) replace them (:data:`MUTATIONS`; the
+declaration's departures D-7 to D-11). The factor alone no longer fires a coverage gate; it is
+reported (``factor``, :func:`_witnesses`), and its counted witnesses are the library's
+``tests/unit/test_arm_leverage.py`` and ``test_arm_leverage_derived.py``.
 
 **Pins** (:data:`PINS`, checked against the library by ``run``, recorded in every checkpoint and
 checked again by ``summarize``). The leverage correction's HC2 allowance ``b = 0``
@@ -132,12 +136,17 @@ on every gated cell.
   :data:`NEWLY_SUPPORTED_MIN` of them; ``wrong_arm`` lowers ``L0.02_id`` EY1's labelled share by
   at least :data:`WRONG_ARM_SHARE_DROP` (its newly supported fits' coverage is reported);
   ``weights_ignored`` on ``C4`` EY1 lowers the labelled share by at least :data:`C4_SHARE_DROP`
-  with a median width ratio (shipped over mutated) of at least :data:`C4_WIDTH_RATIO`; M1-M3
-  (:func:`calibration_control`, each on ``scale_L0.0065_noid``'s first ``R`` draws) narrow the
-  interval to at most :data:`CONTROL_WIDTH_BAR` of the shipped width on EY1 and the ATE; the
-  null (the correct parametric propensity) keeps its SE ratio's point in :data:`NULL_BAND`.
+  with a median width ratio (shipped over mutated) of at least :data:`C4_WIDTH_RATIO`; M1
+  (:func:`calibration_control`, on ``scale_L0.0065_noid``'s first ``R`` draws) narrows the
+  interval to at most :data:`CONTROL_WIDTH_BAR` of the shipped width on EY1 and the ATE.
   ``wrong_arm`` and ``weights_ignored`` show a change in the label count, not a coverage
   failure. ``ATT6_0.9_noid`` replicates ``mix6_noid``'s law on its own seeds.
+- **reported witnesses** (``witnesses``, :func:`_witnesses`, never gated): ``factor``, the
+  near-floor band under the uncorrected interval and its median width multiplier; M2 and M3
+  (level sets fitted on shuffled ranks, and against ``1(A != a)``, each rescaled on the true
+  indicator), their paired width ratio, SE ratio and coverage; the null (the correct parametric
+  propensity, ``R`` 2,400), its SE ratio's point and 99% interval against :data:`NULL_BAND` and
+  the mean root of its ``shift``.
 
 **Deviations from plan section 7 and D6.** Plan rev 5.2 reports the near-floor band and the
 clustered stratum without gating them; this study gates the near-floor band at a 99%
@@ -183,12 +192,15 @@ count of its members, rule 3' (a) by simulation (:data:`POWER_SEED`) and (b) by 
 predictive, the ATT pool and ATT rule 1' by simulation (:func:`att_pool_pass`,
 :func:`att_rule1_pass`), and each counted mutation's power (:func:`mutation_power`, at least
 :data:`MIN_POWER`; ``weights_ignored`` is deterministic on the counts and read in the smoke).
-:func:`family` multiplies them: 0.006 with the pilot cells at their placeholder ``R``, 0.217
-over the readings that do not wait on the pilots, against :data:`FAMILY_BAR` (0.95). The two
-lowest of those are the ATT gates' near-null readings on 600 held draws: ATT rule 1' 0.462
-(``L0.01_noid`` reads 0.917 on its ``[F_att, 2F_att)`` band) and rule 3' (a) on the ATT 0.731
-(the law share 0.9921 against 0.99); without them the product is 0.642. Revision 5.2 read
-those two at 0.974 and 0.984 from D7's and D5's thousands of draws at the earlier constants.
+The pilot cells read the fresh pilots (a scale cell its 1,200 fresh draws alone, the others
+held and fresh together). :func:`family` multiplies them: 0.191, against :data:`FAMILY_BAR`
+(0.95). Every gated reading but two forecasts at least :data:`SIZING_TARGET`. The two are the
+ATT gates on 600 held draws: ATT rule 1' 0.462, the Jeffreys tails of 20 small bands read off
+one block (design review 1, B-1), and rule 3' (a) on the ATT 0.731 (the law share 0.9921
+against 0.99, its predictive capped near 0.74 by the 600-draw input whatever the ``R``); their
+plug-ins are 0.939 and 0.996, and without them the product is 0.564. Revision 5.2 read those
+two at 0.974 and 0.984 from D7's and D5's thousands of draws at the earlier constants. The
+fresh ATT read refiles both before the run (:data:`PENDING`).
 
 **Seeds.** Replicate ``r`` of cell ``c`` spawns two children of
 ``SeedSequence([crc32("sparse-arm-support|" + c), r])`` (:func:`replicate_seeds`): the draw's
@@ -201,10 +213,10 @@ a dirty tree and partial selections; ``--smoke`` permits both, under ``smoke-<he
 ``summarize`` refuses units from more than one HEAD, another seed prefix or other pins, and
 incomplete cells unless ``--allow-partial``.
 
-**Cost.** :data:`COST` holds the CPU seconds per replicate by kind, probe included. At the
-placeholder ``R`` the core block (every cell but the default learners') is about 10.6
-core-hours, and the ``sl`` block, 2,000 SuperLearner fits at n = 2,000 and 400 at n = 8,000,
-about 114; the ``plan`` command prints each shard's load.
+**Cost.** :data:`COST` holds the CPU seconds per replicate by kind, probe included. The core
+block (every cell but the default learners') is about 11.4 core-hours, and the ``sl`` block,
+2,000 SuperLearner fits at n = 2,000 and 400 at n = 8,000, about 114; the ``plan`` command
+prints each shard's load.
 
 .. code-block:: bash
 
@@ -267,18 +279,22 @@ RULE3_MEDIAN: Final[float] = 1.02
 RULE3_P90: Final[float] = 1.06
 C4_SHARE_DROP: Final[float] = 0.25
 C4_WIDTH_RATIO: Final[float] = 1.05
-#: ``wrong_arm`` (revision F18): the least drop in ``L0.02_id`` EY1's labelled share when the arm
-#: mean reads the other arm's count. Development reads 0.177 (0.178 shipped, 0.002 mutated).
+#: ``wrong_arm`` (revision F18, a wiring witness): the least drop in ``L0.02_id`` EY1's labelled
+#: share when the arm mean reads the other arm's count. Filed beside the development read (0.177:
+#: 0.178 shipped, 0.002 mutated; declared departure D-8). Half the held labelled share's 99%
+#: Jeffreys lower end (128 of 600: 0.173) is 0.086; the filed bar is above it and is kept.
 WRONG_ARM_SHARE_DROP: Final[float] = 0.10
-#: The calibration controls M1-M3 on the scale law (F18 plan step 7, re-specified at step 6):
-#: each refits the first ``R`` draws of ``scale_L0.0065_noid`` under its mutation and fires when,
-#: on EY1 and on the ATE, its mean half width over the shipped fits' on the same draws is at most
-#: this bar (set before the paired development read). That read, 300 draws: M1 0.834 and 0.840,
-#: M2 0.931 and 0.933, M3 0.942 and 0.943 (bootstrap SDs 0.004, 0.002, 0.0015).
+#: The counted calibration control M1 on the scale law (F18 plan step 7, re-specified at step 6,
+#: declared departure D-9): it refits the first ``R`` draws of ``scale_L0.0065_noid`` without the
+#: calibrated variance and fires when, on EY1 and on the ATE, its mean half width over the shipped
+#: fits' on the same draws is at most this bar (set before the paired development read; the bar
+#: and the read share one commit). That read, 300 draws: M1 0.834 and 0.840 (bootstrap SD 0.004).
+#: The reported witnesses M2 and M3 read the same ratio against the same bar (design review 1,
+#: M-3): 0.931 and 0.933, 0.942 and 0.943.
 CONTROL_WIDTH_BAR: Final[float] = 0.95
-#: The null control (the correct parametric propensity): the SE ratio's point on EY1 and on the
-#: ATE lies in this band. Its 99% interval is about 0.16 wide at R = 1,200, wider than the band,
-#: so the point is read.
+#: The null witness (the correct parametric propensity, reported; design review 1, M-4): F18
+#: plan step 7's band, filed before any read, which the SE ratio's point and its 99% interval
+#: are reported against.
 NULL_BAND: Final[tuple[float, float]] = (0.95, 1.10)
 #: Step 7's sizing (X151-F5 0.2.12 ``diagnosis-5c.md`` section 6, review 1 M-3): each gated
 #: reading's predictive pass at the registered ``R`` is at least :data:`SIZING_TARGET`, ``R`` a
@@ -343,10 +359,12 @@ SWITCHES: Final[dict[str, bool | str]] = {
 #: CPU seconds per replicate by kind, probe included: the mean of the smoke's replicates, one
 #: core, ``OMP_NUM_THREADS=1``, weighted by each cell's ``R`` (2026-12-10 smoke, four
 #: replicates a core cell and one SuperLearner fit, 4-core development container). Of the kinds
-#: revision F18 adds (:data:`COST_UNMEASURED`), ``drtmle`` (4.2 s) and ``att3`` (0.22 s,
-#: rounded up) are one development replicate each on the same container; the n = 32,000 cell is
-#: scaled at four times ``scale`` and the default learner at n = 8,000 at four times ``sl``. The
-#: step 7 smoke measures every kind before the shards are fixed.
+#: revision F18 adds (:data:`COST_UNMEASURED`), ``drtmle`` (4.2 s) is one development replicate
+#: on the same container and ``att3`` (0.72 s) the step 5c runners' held mean for ``A3_ATT``
+#: (X151-F5 0.2.12 ``pilots-brief.md``); the n = 32,000 cell is scaled at four times ``scale``
+#: and the default learner at n = 8,000 at four times ``sl`` (F18 probe P04's arm a10 measured
+#: 296 s of wall time a fit on the same law, threading unrecorded). The step 7 smoke measures
+#: every kind before the shards are fixed.
 COST: Final[dict[str, float]] = {
     "cf": 0.17,
     "is": 0.14,
@@ -355,7 +373,7 @@ COST: Final[dict[str, float]] = {
     "scale32": 1.8,
     "sl_scale": 456.0,
     "drtmle": 4.2,
-    "att3": 0.3,
+    "att3": 0.72,
 }
 COST_UNMEASURED: Final[frozenset[str]] = frozenset({"scale32", "sl_scale", "drtmle", "att3"})
 #: Replicates per checkpoint unit by kind.
@@ -522,21 +540,14 @@ DECLARED_R: Final[dict[str, int]] = {
     "scale_noise30": 2000,
     "ladder_n4000": 2000,
 }
-#: The gated cells whose ``R`` waits on the fresh pilots' read (X151-F5 0.2.12 plan 5.7,
-#: ``pilots-brief.md`` wave 1): each carries a placeholder ``R`` until ``pilot-read`` sizes it,
-#: and ``run`` refuses a registered run while any is pending.
-PILOT_PENDING: Final[frozenset[str]] = frozenset(
-    {
-        "scale_L0.0065_noid",
-        "scale_L0.0065_id",
-        "scale_rigidQ",
-        "scale_noise30",
-        "ladder_n4000",
-        "IS_S0.03_3",
-        "L0.04_id",
-        "ATT30_0.6_noid",
-    }
-)
+#: What the registered run still waits on, each with its reason: ``run`` refuses a registered
+#: run while any is pending. The fresh pilots' read (X151-F5 0.2.12 plan 5.7, wave 1) sized
+#: every pilot cell at its base ``R``; the ATT gates' inputs wait on the fresh ATT read (design
+#: review 1, B-1: the declaration's "ATT input read", stream ``[18, 8, root, rep]``), which
+#: refiles ``att_pool``, ``att_rule1`` and ``rule3``'s shares from held and fresh draws.
+PENDING: Final[dict[str, str]] = {
+    "att-read": "the ATT gates' inputs wait on the fresh ATT read (design review 1, B-1)",
+}
 
 
 def _cells() -> tuple[Cell, ...]:
@@ -598,8 +609,8 @@ def _cells() -> tuple[Cell, ...]:
             kind="sl",
         ),
     ]
-    # revision F18 (F18 plan step 7): gated, R a placeholder until the pilots size it
-    # (PILOT_PENDING); scale_rigidQ is gated under card O-4 only if its sized R is at most 6,000
+    # revision F18 (F18 plan step 7): gated, R sized by the fresh pilots' read (wave 1: each at
+    # its base R); scale_rigidQ is gated under card O-4 (its sized R is at most 6,000)
     sc = "scale"
     out += [
         Cell("scale_L0.0065_noid", SCALE, ID3, 2000, g, kind=sc),
@@ -610,22 +621,23 @@ def _cells() -> tuple[Cell, ...]:
     ]
     # revision F18, reported: scale_IS (card O-3, F_is 160), A3_ATT (Eric 2026-12-21: its ATT
     # contrasts read a 3% SE shortfall), and the reported rows of step 7's table; R 500 and 300
-    # round to 400 (R_STEP)
+    # round to 400 (R_STEP), and DRTMLE_scale's 500 up to 800 (design review 1, m-5)
     out += [
         Cell("scale_IS", SCALE, ID3, R_REPORTED, r, cross_fit=False, kind=sc),
         Cell("A3_ATT", _arm3(0.03), A3_ATT, R_REPORTED, r, cross_fit=False, kind="att3"),
         Cell("SL_scale", SCALE, EY1_ATE, 400, r, learner="default", kind="sl_scale"),
         Cell("scale_n32000", _mix(480, 0.9, 0.00323, J=1600, M=20), ID3, 400, r, kind="scale32"),
-        Cell("DRTMLE_scale", SCALE, EY1_ATE, 400, r, kind="drtmle", modifier="drtmle"),
+        Cell("DRTMLE_scale", SCALE, EY1_ATE, 800, r, kind="drtmle", modifier="drtmle"),
     ]
-    # revision F18's calibration controls (MUTATIONS), each on scale_L0.0065_noid's first R
-    # draws; R 500 rounds to 400 and the null's 1,000 to 1,200
+    # revision F18's calibration controls, each on scale_L0.0065_noid's first R draws: M1 counted
+    # (MUTATIONS), M2, M3 and the null reported witnesses (design review 1, M-3 and M-4); R 500
+    # rounds to 400, and the null reads 2,400 so its 99% interval sits inside its band
     base = "scale_L0.0065_noid"
     out += [
         Cell("M1_identity", SCALE, EY1_ATE, 2000, r, kind=sc, control="M1", pair=base),
         Cell("M2_shuffled", SCALE, EY1_ATE, 400, r, kind=sc, control="M2", pair=base),
         Cell("M3_complement", SCALE, EY1_ATE, 400, r, kind=sc, control="M3", pair=base),
-        Cell("null_v_only", SCALE, EY1_ATE, 1200, r, kind=sc, modifier="v_only", pair=base),
+        Cell("null_v_only", SCALE, EY1_ATE, 2400, r, kind=sc, modifier="v_only", pair=base),
     ]
     return tuple(out)
 
@@ -774,13 +786,18 @@ BANDS: Final[tuple[Band, ...]] = (
     ),
 )
 BAND_BY_NAME: Final[dict[str, Band]] = {band.name: band for band in BANDS}
-#: The control cell each calibration control reads.
+#: The control cell each calibration control reads: ``M1`` is counted (:data:`MUTATIONS`), the
+#: rest are reported witnesses (:data:`REPORTED_CONTROLS`).
 CONTROL_CELLS: Final[dict[str, str]] = {
     "M1": "M1_identity",
     "M2": "M2_shuffled",
     "M3": "M3_complement",
     "null": "null_v_only",
 }
+#: The calibration controls read and reported, never counted (design review 1, M-3 and M-4):
+#: ``M2`` and ``M3`` change only the level-set partition, which ``level_rescaled`` then rescales
+#: on the true indicator, and the null's SE-ratio point cannot carry a counted verdict.
+REPORTED_CONTROLS: Final[tuple[str, ...]] = ("M2", "M3", "null")
 #: Rule 3''s cells: (a) reads all three, (b) the no-id control, (c) ``ct_equal100``.
 RULE3_CELLS: Final[tuple[str, ...]] = ("iid_equal100", "iid_equal100_noid", "ct_equal100")
 
@@ -834,17 +851,15 @@ VARIANTS: Final[tuple[str, ...]] = (
 #: ``shift``, the factor and ``df`` as shipped); ``bare`` is the uncorrected interval at the raw
 #: propensity (neither fix).
 DERIVED: Final[tuple[str, ...]] = ("uncal", "bare")
-#: The counted mutation controls and their witnesses; ``hc2`` and ``row_factor`` are reported.
+#: The counted mutation controls and their witnesses; ``hc2`` and ``row_factor`` are reported,
+#: as are :data:`REPORTED_CONTROLS` and the factor alone (``factor``, :func:`_witnesses`).
 MUTATIONS: Final[dict[str, str]] = {
-    "bare": "near-floor band, either group (neither fix)",
-    "wrong_arm": "L0.02_id/ey1",
+    "bare": "near-floor band, either group (the 0.2.11 interval: both fixes removed)",
+    "wrong_arm": "L0.02_id/ey1 (a wiring witness: the labelled share's drop)",
     "att_weight": "mix6_noid/att",
     "uncal": "stratum band, either group (variance at the raw propensity)",
     "weights_ignored": "C4/ey1",
     "M1": "M1_identity, ey1 and ate (paired width ratio)",
-    "M2": "M2_shuffled, ey1 and ate (paired width ratio)",
-    "M3": "M3_complement, ey1 and ate (paired width ratio)",
-    "null": "null_v_only, ey1 and ate (SE ratio in the band)",
 }
 
 #: Per replicate and estimand.
@@ -1421,13 +1436,18 @@ def expected_supported(cell: str, est: str) -> float:
 
 
 def band_counts(band: Band, grp: str) -> tuple[int, int, float]:
-    """A band group's forecast ``(n, x)`` and the run's expected count."""
+    """A band group's forecast ``(n, x)`` and the run's expected count.
+
+    A member's band counts read their own draw count, ``N_bands`` where the reading has one (a
+    refiled reading that keeps its held band counts), else ``N``.
+    """
     n = x = 0
     N = 0.0
     for cell, est in band.members[grp]:
         d = forecast_reading(cell, est)
         nk, xk = int(d[band.n_key]), int(d[band.x_key])
-        n, x, N = n + nk, x + xk, N + nk * BY_NAME[cell].R / float(d["N"])
+        n, x = n + nk, x + xk
+        N += nk * BY_NAME[cell].R / float(d.get("N_bands", d["N"]))
     return n, x, N
 
 
@@ -1497,10 +1517,10 @@ def att_rule1_pass() -> float:
             p = rng.beta(d["x"] + 0.5, d["n"] - d["x"] + 0.5, size=POWER_DRAWS)
             x = rng.binomial(n, p)
             pvals.append(stats.binom.cdf(x, n, ATT_RULE1_NULL))
-    P = np.sort(np.asarray(pvals), axis=0)
-    m = P.shape[0]
-    steps = ATT_RULE1_ALPHA / (m - np.arange(m))[:, None]
-    return float(np.mean(np.all(steps < P, axis=0)))
+    # Holm rejects nothing exactly when the smallest p-value clears alpha / m, as the verdict
+    # (:func:`att_rule1`, :func:`holm`) reads it
+    smallest = np.min(np.asarray(pvals), axis=0)
+    return float(np.mean(smallest > ATT_RULE1_ALPHA / len(pvals)))
 
 
 def att_pool_verdicts(n: np.ndarray, x: np.ndarray) -> np.ndarray:
@@ -1607,7 +1627,7 @@ def family(each: dict[str, Forecast] | None = None) -> float:
 
 def mutation_power(name: str) -> float:
     """A counted mutation's predictive power at the registered ``R`` (``weights_ignored``: NaN,
-    deterministic on the counts and read in the smoke). ``null``'s is its pass probability."""
+    deterministic on the counts and read in the smoke)."""
     m = inputs()["mutations"]
     if name in ("bare", "uncal"):  # the band's gate fails: either group
         band = BAND_BY_NAME["near-floor" if name == "bare" else "stratum"]
@@ -1628,18 +1648,13 @@ def mutation_power(name: str) -> float:
             stats.binom.sf(NEWLY_SUPPORTED_MIN - 1, BY_NAME[d["cell"]].R, d["n"] / d["N"])
         )
         return p_fail(d["x"], d["n"], expected) * enough
-    if name in CONTROL_CELLS:  # normal predictives of the two readings, taken as independent
+    if name == "M1":  # normal predictives of the two readings, taken as independent
         R = BY_NAME[CONTROL_CELLS[name]].R
         out = 1.0
         for est in ("ey1", "ate"):
             d = m[name][est]
-            if name == "null":
-                s = d["sb"] * math.sqrt(1.0 + d["n"] / R)
-                lo, hi = NULL_BAND
-                out *= float(stats.norm.cdf((hi - d["r"]) / s) - stats.norm.cdf((lo - d["r"]) / s))
-            else:
-                s = d["width_sb"] * math.sqrt(1.0 + d["n"] / R)
-                out *= float(stats.norm.cdf((CONTROL_WIDTH_BAR - d["width_ratio"]) / s))
+            s = d["width_sb"] * math.sqrt(1.0 + d["n"] / R)
+            out *= float(stats.norm.cdf((CONTROL_WIDTH_BAR - d["width_ratio"]) / s))
         return out
     if name == "weights_ignored":
         return math.nan
@@ -1935,6 +1950,7 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     """Every gate's readings and the verdict."""
     rep: dict[str, Any] = {k: [] for k in ("implementation", "calibration", "coverage", "bands")}
     rep |= {k: [] for k in ("rule3", "mutations", "reported", "sensitivity", "rule4", "flagged")}
+    rep["witnesses"] = []
     rep["d6_stratum"] = []
     rep["att_pool"] = []
     rep["att_rule1"] = []
@@ -2006,6 +2022,7 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
         rep["att_reported"].append({"pool": "D7 twelve cells", "bands": d7} | att_pool_judge(d7))
     _rule3(data, rep)
     _mutations(data, rep)
+    _witnesses(data, rep)
     _sensitivity(data, rep)
     _rule4(data, rep)
     _d6_stratum(data, rep)
@@ -2076,10 +2093,48 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
     if "C4" in data:
         rep["mutations"].append({"mutation": "weights_ignored"} | c4_reading(data["C4"]))
     for name, cell_name in CONTROL_CELLS.items():
-        if cell_name in data:
+        if cell_name in data and name in MUTATIONS:
             base = data.get(BY_NAME[cell_name].pair)
             rep["mutations"].append(
                 {"mutation": name} | control_reading(name, data[cell_name], base)
+            )
+
+
+def _witnesses(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
+    """The reported witnesses: :data:`REPORTED_CONTROLS` and the factor alone.
+
+    ``factor`` (design review 1, M-1) reads the near-floor band under the uncorrected interval
+    (the shipped one less the factor, with the calibrated variance kept) and the median width
+    multiplier, shipped over uncorrected, on the band's supported fits, per group. The factor
+    alone no longer fires a coverage gate under the calibrated variance; its counted witnesses are
+    the library's ``tests/unit/test_arm_leverage.py`` and ``test_arm_leverage_derived.py``.
+    """
+    near = BAND_BY_NAME["near-floor"]
+    if all(c in data for g in near.members.values() for c, _e in g):
+        for grp in near.members:
+            ratios = []
+            for cell_name, est in near.members[grp]:
+                cell = BY_NAME[cell_name]
+                z = arrays(cell, data[cell_name], est)
+                band = near.mask(z, cell.floor(est)) & supported(z) & supported(z, "raw_")
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    m = (z["hi"] - z["lo"]) / (z["raw_hi"] - z["raw_lo"])
+                ratios.append(m[band & np.isfinite(m)])
+            got = _pooled(data, near, grp, "raw_")
+            got.pop("pass")
+            ratio = np.concatenate(ratios)
+            median = float(np.median(ratio)) if ratio.size else math.nan
+            rep["witnesses"].append(
+                {"witness": "factor", "band": near.name, "group": grp}
+                | got
+                | {"median_width_multiplier": median}
+            )
+    for name in REPORTED_CONTROLS:
+        cell_name = CONTROL_CELLS[name]
+        if cell_name in data:
+            base = data.get(BY_NAME[cell_name].pair)
+            rep["witnesses"].append(
+                {"witness": name} | control_reading(name, data[cell_name], base)
             )
 
 
@@ -2106,13 +2161,16 @@ def wrong_arm_reading(raw: dict[str, np.ndarray]) -> dict[str, Any]:
 def control_reading(
     name: str, raw: dict[str, np.ndarray], base: dict[str, np.ndarray] | None
 ) -> dict[str, Any]:
-    """A calibration control on EY1 and the ATE: it fires when both readings do.
+    """A calibration control on EY1 and the ATE.
 
-    ``M1``-``M3`` read their mean half width over the shipped fits' (``base``, the paired cell's
-    replicates) on the draws where both supply an interval, and fire at most
-    :data:`CONTROL_WIDTH_BAR`; ``null`` reads its SE ratio's point and passes (``fires``) inside
-    :data:`NULL_BAND`. Each also reports its coverage and SE ratio over the fits that supply an
-    interval (a mutation may move the label).
+    Each reads its mean half width over the shipped fits' (``base``, the paired cell's
+    replicates) on the draws where both supply an interval, its coverage and SE ratio over the
+    fits that supply an interval (a mutation may move the label), and the mean root of the
+    calibration's ``shift`` over them (NaN where no calibration ran, as under ``M1``). ``M1``,
+    ``M2`` and ``M3`` fire when both readings' width ratios are at most
+    :data:`CONTROL_WIDTH_BAR` (``M1`` is counted, ``M2`` and ``M3`` reported). The null reports
+    whether its SE ratio's point and its 99% interval lie inside :data:`NULL_BAND`, and fires
+    nothing.
     """
     cell = BY_NAME[CONTROL_CELLS[name]]
     rows = {}
@@ -2123,13 +2181,21 @@ def control_reading(
         got = coverage(mask, covers(z)) | se_ratio(z, mask, boot_seed(cell.name, est))
         got.pop("pass")
         got.pop("ratio_pass")
+        got |= paired_width(cell, raw, base, est)
+        with np.errstate(invalid="ignore"):
+            root = np.sqrt(z["shift"][mask])
+        got["mean_root_shift"] = float(np.mean(root)) if root.size else math.nan
         if name == "null":
-            got["fires"] = bool(NULL_BAND[0] <= got["ratio"] <= NULL_BAND[1])
+            lo, hi = got["ratio_ci"]
+            got["point_in_band"] = bool(NULL_BAND[0] <= got["ratio"] <= NULL_BAND[1])
+            got["interval_in_band"] = bool(NULL_BAND[0] <= lo and hi <= NULL_BAND[1])
         else:
-            got |= paired_width(cell, raw, base, est)
             got["fires"] = bool(got["width_ratio"] <= CONTROL_WIDTH_BAR)
         rows[est] = got
-    return {"cell": cell.name, "readings": rows, "fires": all(r["fires"] for r in rows.values())}
+    out: dict[str, Any] = {"cell": cell.name, "readings": rows}
+    if name != "null":
+        out["fires"] = all(r["fires"] for r in rows.values())
+    return out
 
 
 def paired_width(
@@ -2273,7 +2339,7 @@ def print_report(report: dict[str, Any]) -> None:
         print(f"\n{g}")
         for r in report[g]:
             print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
-    for g in ("reported", "att_reported", "sensitivity", "d6_stratum"):
+    for g in ("reported", "witnesses", "att_reported", "sensitivity", "d6_stratum"):
         print(f"\n{g}")
         for r in report[g]:
             print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
@@ -2322,8 +2388,9 @@ def print_plan(k: int, k_sl: int) -> None:
         print(f"power {name}: {mutation_power(name):.4f}")
     for cell in CELLS:
         if cell.gated and cell.name in DECLARED_R:
-            pending = " (pilot pending)" if cell.name in PILOT_PENDING else ""
-            print(f"sized {cell.name:22s} R={cell.R:6d} sized {sized_R(cell)}{pending}")
+            print(f"sized {cell.name:22s} R={cell.R:6d} sized {sized_R(cell)}")
+    for item, why in PENDING.items():
+        print(f"pending {item}: {why}")
     for block, shards in (("core", k), ("sl", k_sl)):
         U = units(select(None, block))
         _mine, load = shard(U, 1, shards)
@@ -2384,10 +2451,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         )
         return
     check_pins()
-    if not a.smoke and PILOT_PENDING:
-        raise SystemExit(
-            f"run guard: R waits on the pilots' read for {sorted(PILOT_PENDING)} (PILOT_PENDING)"
-        )
+    if not a.smoke and PENDING:
+        raise SystemExit(f"run guard: the registered run waits on {PENDING} (PENDING)")
     if not a.smoke and (not meta["head"] or meta["dirty"]):
         raise SystemExit(f"run guard: the tree must be a clean checkout at a commit: {meta}")
     print(

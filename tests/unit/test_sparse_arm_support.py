@@ -44,28 +44,26 @@ def test_cells_and_sizes_are_declared() -> None:
     for cell, est in sas.CALIBRATION + sas.COVERAGE:
         assert est in sas.BY_NAME[cell].estimands, (cell, est)
     assert set(sas.DECLARED_R) == {c.name for c in sas.CELLS if c.gated}
-    assert set(sas.DECLARED_R) >= sas.PILOT_PENDING
 
 
 #: Revision F18's reported cells and controls at F18 plan step 7's R rounded to a multiple of 400.
 F18_REPORTED = {
     "SL_scale": 400,
     "scale_n32000": 400,
-    "DRTMLE_scale": 400,
+    "DRTMLE_scale": 800,
     "M1_identity": 2000,
     "M2_shuffled": 400,
     "M3_complement": 400,
-    "null_v_only": 1200,
+    "null_v_only": 2400,
 }
 
 
 def test_each_gated_cell_registers_at_its_predictive_size() -> None:
     # Step 7's sizing (X151-F5 0.2.12 review 1, M-3): every gated reading of a cell passes with
     # predictive probability at least 0.95 at its R, or registers at N_max with every plug-in at
-    # least 0.90 (B-1). A cell whose R waits on the pilots keeps a placeholder, and the run guard
-    # refuses a registered run until none does.
+    # least 0.90 (B-1). The fresh pilots' read (wave 1) sized every pilot cell at its base R.
     for cell in sas.CELLS:
-        if not cell.gated or cell.name in sas.PILOT_PENDING:
+        if not cell.gated:
             continue
         assert sas.sized_R(cell) == cell.R, cell.name
         for c, e in sas.CALIBRATION + sas.COVERAGE:
@@ -76,9 +74,11 @@ def test_each_gated_cell_registers_at_its_predictive_size() -> None:
     assert sas.BY_NAME["iid_equal100"].R >= 2 * 4000  # rule 3' reads it at twice R
 
 
-def test_run_guard_refuses_a_registered_run_while_sizes_are_pending(tmp_path: Path) -> None:
-    assert sas.PILOT_PENDING
-    with pytest.raises(SystemExit, match="PILOT_PENDING"):
+def test_run_guard_refuses_a_registered_run_while_inputs_are_pending(tmp_path: Path) -> None:
+    # Design review 1, B-1: the ATT gates' inputs wait on the fresh ATT read, and the row thread
+    # empties PENDING in the commit that refiles them.
+    assert set(sas.PENDING) == {"att-read"}
+    with pytest.raises(SystemExit, match="PENDING"):
         sas.main(["run", "--output", str(tmp_path)])
 
 
@@ -86,6 +86,12 @@ def test_att_pool_mirrors_d7s_gated_cells() -> None:
     recorded = sas.inputs()["att_pool"]
     assert set(recorded) == set(sas.ATT_POOL_D7)  # held readings, N the held draws
     assert all(d["n1"] + d["n2"] <= d["N"] for d in recorded.values())
+    # the filed provenance: D-F18-2's held block at the shipped constants, [F_att, 2F_att) over
+    # the E1 eight and over D7's twelve (the ATT read's refile restates both)
+    assert sum(recorded[c]["n1"] for c in sas.ATT_POOL) == 1821
+    assert sum(recorded[c]["x1"] for c in sas.ATT_POOL) == 1734
+    assert sum(d["n1"] for d in recorded.values()) == 2777
+    assert sum(d["x1"] for d in recorded.values()) == 2645
     # E1 (Eric 2026-12-16): D7's gated cells less the families its rule 4' filed
     assert set(sas.ATT_FILED) == {"mix6_noid", "ATT6_0.9_noid", "SATT0.015_3", "SATT0.02_4"}
     assert len(sas.ATT_POOL) == 8 and not set(sas.ATT_POOL) & set(sas.ATT_FILED)
@@ -124,19 +130,37 @@ def test_pins_are_the_library_constants() -> None:
             assert cell.floor(est) == al.estimand_floor(est, cell.cross_fit), (cell.name, est)
 
 
+#: The gated readings that forecast under the sizing target, each at its stated value and with
+#: the decision it rests on (design review 1, M-5). Every other forecast must reach the target.
+STATED = {
+    # held block, 600 draws a cell: the fresh ATT read refiles both (B-1); Eric's card only on a
+    # confirmed shortfall (the declaration's "ATT input read"), else run at E1's R, stated
+    "att_rule1": 0.462,
+    "rule3a att": 0.731,
+}
+#: The family forecast the declaration states (section 5), with the ATT gates on held inputs.
+STATED_FAMILY = 0.191
+
+
 def test_primaries_are_over_the_minimum_and_likely_to_pass() -> None:
     each = sas.forecasts()
     for block, readings in (("calibration", sas.CALIBRATION), ("coverage", sas.COVERAGE)):
         for cell, est in readings:
             assert each[f"{block} {cell}/{est}"].expected >= sas.MIN_SUPPORTED, (cell, est)
-            if cell not in sas.PILOT_PENDING:
-                assert each[f"{block} {cell}/{est}"].pass_probability >= sas.SIZING_TARGET
+    for key, f in each.items():
+        if key in STATED:
+            assert f.pass_probability == pytest.approx(STATED[key], abs=5e-4), key
+        else:
+            assert f.pass_probability >= sas.SIZING_TARGET, key
+    assert set(STATED) <= set(each)
 
 
 def test_the_family_forecast_is_the_stated_one() -> None:
-    # Revision F18 states its family forecast from D-F18-2's held block, the pilot cells at their
-    # placeholder R; the pilots' read restates it (the declaration's forecast section)
-    assert f"{sas.family():.3f}" in (sas.__doc__ or "")
+    # Revision F18 states its family forecast after the pilots' fill; the ATT read restates it
+    got = sas.family()
+    assert got == pytest.approx(STATED_FAMILY, abs=5e-4)
+    assert got < sas.FAMILY_BAR
+    assert f"{STATED_FAMILY:.3f}" in (sas.__doc__ or "")
 
 
 def test_wrong_arm_reads_the_labelled_share_drop() -> None:
@@ -231,10 +255,54 @@ def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None
 
 def test_mutation_controls_have_power() -> None:
     for name in sas.MUTATIONS:
-        if name in ("weights_ignored", "null"):
+        if name == "weights_ignored":
             continue
         assert sas.mutation_power(name) >= sas.MIN_POWER, name
     assert math.isnan(sas.mutation_power("weights_ignored"))
+    # design review 1, M-3 and M-4: M2, M3 and the null are reported witnesses, never counted
+    assert set(sas.REPORTED_CONTROLS) == {"M2", "M3", "null"}
+    assert not set(sas.REPORTED_CONTROLS) & set(sas.MUTATIONS)
+    assert set(sas.CONTROL_CELLS) == {"M1", *sas.REPORTED_CONTROLS}
+
+
+def test_the_reported_witnesses_read_the_factor_and_the_null() -> None:
+    # The factor alone: the uncorrected interval at 1/1.1 of the shipped width, so the median
+    # width multiplier reads 1.1 and the uncorrected coverage is read on the near-floor band;
+    # nothing of it is counted.
+    data = _band_rows(-1.0, -1.0, -1.0, -1.0)
+    for raw in data.values():
+        raw["raw_lo"][:] = raw["lo"] + 1.0 - 1.0 / 1.1
+        raw["raw_hi"][:] = raw["lo"] + 1.0 + 1.0 / 1.1
+    rep: dict = {"witnesses": []}
+    sas._witnesses(data, rep)
+    factor = [w for w in rep["witnesses"] if w["witness"] == "factor"]
+    assert {w["group"] for w in factor} == {"con", "arm"}
+    for w in factor:
+        assert w["median_width_multiplier"] == pytest.approx(1.1)
+        assert w["n"] > 0 and "pass" not in w and "fires" not in w
+    # The null reports its point, its interval and the mean root shift, and fires nothing.
+    assert sas.BY_NAME["null_v_only"].R == 2400
+    n = 400
+    null: dict[str, Any] = {f: np.full((n, 2), np.nan) for f in sas.FIELDS}
+    psi = np.random.default_rng(1).normal(0.0, 1.0, n)
+    null["psi"][:] = psi[:, None]
+    null["truth"][:] = 0.0
+    null["df"][:] = np.inf
+    null["sup"][:] = 1.0
+    null["lab"][:] = 0.0
+    null["shift"][:] = 1.21
+    half = 1.96 * np.std(psi, ddof=1)
+    null["lo"][:], null["hi"][:] = (psi - half)[:, None], (psi + half)[:, None]
+    null["errors"] = np.array([""] * n)
+    null["reps"] = np.arange(n)
+    got = sas.control_reading("null", null, None)
+    assert "fires" not in got
+    for r in got["readings"].values():
+        assert r["ratio"] == pytest.approx(1.0, abs=0.01) and r["point_in_band"]
+        assert r["mean_root_shift"] == pytest.approx(1.1)
+        assert "fires" not in r and r["interval_in_band"] is bool(
+            sas.NULL_BAND[0] <= r["ratio_ci"][0] and r["ratio_ci"][1] <= sas.NULL_BAND[1]
+        )
 
 
 def test_the_calibration_controls_change_the_fit() -> None:
