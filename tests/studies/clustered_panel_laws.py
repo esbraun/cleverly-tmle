@@ -462,11 +462,11 @@ def grid_values(
     key of :func:`truths` the mass-weighted conditional truth at each grid point, so
     ``values[key] / mass`` is :math:`E[Y^d | W_1, W_2]` and ``values[key].sum()`` the truth.
     S-l3 projects the working model on them (``few_cluster_longitudinal_msm``)."""
-    if design.continuous:
-        raise ValueError("the grid values are declared for the categorical designs")
     nodes, weights = _w_rule()
     w1, w2 = np.meshgrid(nodes, nodes, indexing="ij")
     mass = np.outer(weights, weights)
+    if design.continuous:
+        return w1, w2, mass, {"mean": _continuous_grid(design, regimen, w1, w2, mass)}
     k = design.nodes
     # States: (probability mass, s_previous, s_sum, l_k, survival, relapse, death so far),
     # carried as lists of arrays over the (W1, W2) grid, branching on L and the regimen.
@@ -518,14 +518,23 @@ def _continuous_truths(
     design: PanelDesign, regimen: Regimen, w1: np.ndarray, w2: np.ndarray, mass: np.ndarray
 ) -> dict[str, float]:
     """End-of-study mean under a shift of the natural dose at every node."""
+    return {"mean": float(_continuous_grid(design, regimen, w1, w2, mass).sum())}
+
+
+def _continuous_grid(
+    design: PanelDesign, regimen: Regimen, w1: np.ndarray, w2: np.ndarray, mass: np.ndarray
+) -> np.ndarray:
+    """The mass-weighted conditional mean under a shift at each ``(W1, W2)`` grid point."""
     x, xw = _dose_rule()
-    total = 0.0
+    total = np.zeros_like(w1)
     k = design.nodes
     if k == 1:
         for e, ew in zip(x, xw, strict=True):
             a = treatment_mean(w2, 0.0) + e + regimen.shift
-            total += float((mass * ew * end_probability(w1, w2, a, 0.0)).sum())
-        return {"mean": total}
+            total += mass * ew * end_probability(w1, w2, a, 0.0)
+        return total
+    if k > 2:  # pragma: no cover - no declared continuous design has three nodes
+        raise ValueError("continuous designs have at most two nodes")
     for e1, ew1 in zip(x, xw, strict=True):
         a1 = treatment_mean(w2, 0.0) + e1 + regimen.shift
         p1 = covariate_probability(w1, a1)
@@ -534,10 +543,8 @@ def _continuous_truths(
             for e2, ew2 in zip(x, xw, strict=True):
                 a2 = treatment_mean(w2, l_val) + e2 + regimen.shift
                 inner += ew2 * end_probability(w1, w2, a1 + a2, l_val)
-            total += float((mass * ew1 * l_prob * inner).sum())
-    if k > 2:  # pragma: no cover - no declared continuous design has three nodes
-        raise ValueError("continuous designs have at most two nodes")
-    return {"mean": total}
+            total += mass * ew1 * l_prob * inner
+    return total
 
 
 #: Every regimen's truths by design name and regimen name, computed on first use.

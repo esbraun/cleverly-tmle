@@ -15,6 +15,9 @@ stochastic indicator. A competing design reports each cause's coefficients.
 (:func:`~tests.studies.clustered_panel_laws.grid_values`), solved exactly for the identity
 link and by Newton steps for the log and logit links.
 
+**Continuous designs.** The three shifts of S-l2 with the five-term model
+:math:`(1, \delta, \delta^2, W_1, W_1 \delta)`, estimated configuration only (S-l2's reason).
+
 **Lost fits.** A regimen no unit follows makes the fit refuse; S-l2 refits without it, but here
 dropping a regimen would change the projection's estimand, so the whole fit is lost.
 """
@@ -46,8 +49,9 @@ FITS: Final[dict[str, tuple[str, str, str]]] = {
 }
 #: The regimen S-l2 fits that the working model leaves out (plan 5.3).
 EXCLUDED: Final[tuple[str, ...]] = ("adverse",)
-#: The 28 categorical designs.
-DESIGNS: Final[tuple[str, ...]] = tuple(d.name for d in law.DESIGNS if not d.continuous)
+#: Every design: the 28 categorical ones and the two continuous ones, since ``msm=`` composes
+#: with a node ``Shift`` (plan 5.3; probe of rev 7.3).
+DESIGNS: Final[tuple[str, ...]] = tuple(d.name for d in law.DESIGNS)
 SEED: Final[int] = 20261232
 RESAMPLING_SEED: Final[int] = 20261233
 #: The kinds whose per-draw pilot rows the design test reads (none: MSM kinds have no follow
@@ -61,11 +65,15 @@ def family_of(fit: str) -> str:
 
 
 def fits_of(design: law.PanelDesign, clusters: int) -> tuple[str, ...]:
-    """The configurations fitting ``design`` at ``clusters``: every family on its ladder, both
-    mechanisms and the three links, on the categorical designs."""
-    if design.continuous:
-        return ()
-    return tuple(fit for fit, (family, _, _) in FITS.items() if clusters in designs.LADDERS[family])
+    """The configurations fitting ``design`` at ``clusters``: every family on its ladder and
+    the three links, both mechanisms on a categorical design and the estimated one on a
+    continuous design (as S-l2)."""
+    return tuple(
+        fit
+        for fit, (family, mechanism, _) in FITS.items()
+        if clusters in designs.LADDERS[family]
+        and (mechanism == "estimated" or not design.continuous)
+    )
 
 
 def regimens(design: law.PanelDesign) -> tuple[law.Regimen, ...]:
@@ -74,7 +82,11 @@ def regimens(design: law.PanelDesign) -> tuple[law.Regimen, ...]:
 
 
 def terms(design: law.PanelDesign) -> tuple[str, ...]:
-    """The working model's terms (5 at the end of study, 6 on a curve)."""
+    r"""The working model's terms (5 at the end of study, 6 on a curve). A continuous design's
+    shifts :math:`\delta \in \{0, \pm 0.5\}` take :math:`(1, \delta, \delta^2, W_1, W_1
+    \delta)`, five terms identified by the three shifts and :math:`W_1`."""
+    if design.continuous:
+        return ("1", "d", "d2", "W1", "W1_d")
     return ("1", "s", "r", "q", "W1_s") + (("t",) if design.outcome != "end" else ())
 
 
@@ -84,6 +96,11 @@ def _features(design: law.PanelDesign, regimen: law.Regimen) -> tuple[float, flo
 
 
 def _row(design: law.PanelDesign, regimen: law.Regimen, horizon: int, w1: np.ndarray) -> np.ndarray:
+    if design.continuous:
+        n = np.asarray(w1).size
+        w = np.asarray(w1, float).reshape(-1)
+        d = regimen.shift
+        return np.column_stack([np.ones(n), np.full(n, d), np.full(n, d * d), w, w * d])
     s, r, q = _features(design, regimen)
     n = np.asarray(w1).size
     cols = [
@@ -209,6 +226,8 @@ def fit_rows(
     link = FITS[fit][2]
     nodes = law.columns(design)
     outcome = nodes.pop("outcome")
+    if design.continuous:
+        nodes["continuous_treatment"] = list(nodes["treatment"])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = subject(design, clusters, fit).fit(frame, outcome=outcome, id=law.ID, **nodes)
@@ -245,7 +264,7 @@ def fit_rows(
 
 def _units(fit: str, design: law.PanelDesign) -> float:
     weight = 1.15 if FITS[fit][1] == "estimated" else 1.0
-    return len(regimens(design)) * design.nodes * weight
+    return len(regimens(design)) * design.nodes * weight * (3 if design.continuous else 1)
 
 
 #: S-l3's specification for the shared runner.

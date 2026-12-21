@@ -134,7 +134,8 @@ def test_declared_kinds_and_truths_cover_every_estimate() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["k2_l3_censored_end", "k3_l2_none_survival", "k2_l2_censored_competing"]
+    "name",
+    ["k2_l3_censored_end", "k3_l2_none_survival", "k2_l2_censored_competing", "k2_lc_censored_end"],
 )
 @pytest.mark.parametrize("link", msm.LINKS)
 def test_working_model_truths_solve_their_normal_equations(name: str, link: str) -> None:
@@ -328,3 +329,20 @@ def test_follow_share_matches_the_package_reading() -> None:
         )
         _, package = study.package_kind(result, estimand)
         assert share == pytest.approx(package, abs=1e-12)
+
+
+@pytest.mark.parametrize("link", msm.LINKS)
+def test_continuous_working_model_truths_match_a_large_fit(link: str) -> None:
+    """S-l3 on a continuous design: the shift model's truths agree with a 150-cluster fit."""
+    design = law.DESIGNS_BY_NAME["k1_lc_none_end"]
+    frame = law.draw(design, 150, "equal40", 21)
+    rows, _ = msm.fit_rows(
+        f"ltmle_in_sample_estimated_{link}", design, "equal40", 150, 0, frame, requested=1
+    )
+    z = [
+        (r["estimate"] - r["truth"]) / r["std_error"]
+        for r in rows
+        if r["cell"].endswith("__t_reference")
+    ]
+    assert len(z) == 5
+    assert max(abs(v) for v in z) < 4.5
