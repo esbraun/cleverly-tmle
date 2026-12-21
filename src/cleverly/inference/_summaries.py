@@ -156,6 +156,18 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     ]
     if estimate.n_clusters != estimate.n:
         header.append((vocabulary.CLUSTERS, count_text(estimate.n_clusters)))
+    if (
+        estimate.bootstrap is not None
+        and estimate.bootstrap.support.label == vocabulary.EXPERIMENTAL
+    ):
+        notes.append(
+            note(
+                "bootstrap_experimental",
+                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=estimate.name)
+                + " "
+                + additional_support_reason(estimate.bootstrap.support.reason),
+            )
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         level = level_text(estimate.alpha)
@@ -510,11 +522,15 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
             ),
         ),
     )
-    requested = summary.n_replicates + summary.n_failed
+    from .._summary._estimates import additional_support_reason
+
+    requested = summary.n_requested
     header = [
         (vocabulary.INTERVAL, kind),
         (vocabulary.REPLICATES, count_text(requested)),
-        (vocabulary.FAILED, count_text(summary.n_failed)),
+        (vocabulary.USABLE_REPLICATES, count_text(summary.n_replicates)),
+        (vocabulary.FAILED, count_text(summary.n_failed_refits)),
+        (vocabulary.INTERVAL_LEVEL, f"{summary.level * 100:g}%"),
     ]
     if diagnostic:
         if summary.below_floor:
@@ -534,15 +550,17 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         ]
     else:
         notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes_one"])]
-    if summary.n_failed:
-        notes.append(_failed_note(summary.n_failed, requested))
+    if summary.n_failed_refits:
+        notes.append(_failed_note(summary.n_failed_refits, requested))
     if conditions := outcome_conditions(summary.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))
     if summary.support.label == vocabulary.EXPERIMENTAL:
         notes.append(
             note(
                 "bootstrap_experimental",
-                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names="this row"),
+                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names="this row")
+                + " "
+                + additional_support_reason(summary.support.reason),
             )
         )
     sections: list[SummarySection] = []
@@ -582,6 +600,19 @@ def bootstrap_summary_repr(summary: BootstrapSummary) -> str:
     str
         For example ``BootstrapSummary(sd=0.046, percentile [1.42, 1.60], replicates=200)``.
     """
+    if summary.interval == "percentile" and summary.support.label == vocabulary.EXPERIMENTAL:
+        details = [
+            ("", f"experimental percentile {summary.level * 100:.16g}%"),
+            ("", f"{summary.n_replicates} usable of {summary.n_requested} requested"),
+        ]
+        if summary.diagnostic or summary.below_floor:
+            details.append(("", "diagnostic"))
+        if summary._measured is not None:
+            count, alpha = summary._measured
+            details.append(("", f"study {count} at {level_text(alpha)}"))
+        else:
+            details.append(("", "see summary()"))
+        return short_repr("BootstrapSummary", details)
     decimals = decimals_for([summary.std_error])
     low, high = summary.ci
     facts: list[tuple[str, Any]] = [

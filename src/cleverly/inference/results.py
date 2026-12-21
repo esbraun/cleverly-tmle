@@ -2159,6 +2159,11 @@ def attach_bootstrap(
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor
             ),
+            _measured=(
+                _PERCENTILE_SETTINGS.get(support.row or "")
+                if interval == "percentile" and support.label == "supported"
+                else None
+            ),
             support=_bootstrap_support(support, interval, alpha, bootstrap, drawn, name),
         )
 

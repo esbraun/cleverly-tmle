@@ -546,8 +546,12 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
     label = bootstrap_column("bootstrap se", estimate.inference, bootstrap_is_diagnostic(estimate))
     spread = f"{label} {summary.std_error:.4g}  "
     interval = BOOTSTRAP_INTERVAL_LABELS[summary.interval]
+    from .._summary._estimates import plain_support_reason
+
+    marker = ""
+    if summary.support.label == "experimental":
+        marker = f" [experimental] {plain_support_reason(summary.support.reason)}"
     if label == "bootstrap se":
-        marker = " [experimental]" if summary.support.label == "experimental" else ""
         return f"{spread}{interval} CI [{low:.5g}, {high:.5g}]{marker}"
     # A bootstrap interval is a confidence interval, and this estimate reports none. The
     # same two numbers are printed as a range under the diagnostic framing, rather than
@@ -560,7 +564,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
         note = BOUNDARY_NODE_BOOTSTRAP_NOTE
     else:
         note = DIAGNOSTIC_BOOTSTRAP_NOTE
-    return f"{spread}{interval} range [{low:.5g}, {high:.5g}] ({note})"
+    return f"{spread}{interval} range [{low:.5g}, {high:.5g}]{marker} ({note})"
 
 
 @dataclass(frozen=True)
@@ -2932,6 +2936,8 @@ class BootstrapSummary:
         to count successful refits without a finite value for this target.
     level : float
         Confidence level of the two-sided limits, as a fraction.
+    _measured : tuple of int and float or None, default=None
+        Requested count and alpha for an otherwise eligible percentile interval.
     diagnostic : bool, default=False
         Whether the fit declares the bootstrap interval a diagnostic. ``True`` publishes
         the columns under their diagnostic names, through :func:`bootstrap_column`, at every
@@ -2974,6 +2980,7 @@ class BootstrapSummary:
     n_requested: int
     n_failed_refits: int
     level: float
+    _measured: tuple[int, float] | None = None
     diagnostic: bool = False
     boundary_node: bool = False
     below_floor: bool = False
