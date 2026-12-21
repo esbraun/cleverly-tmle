@@ -219,3 +219,78 @@ def test_arm_means_derived_difference_band_bootstrap_and_retarget() -> None:
         estimates, _ = result.estimator.retarget(result.data, result.nuisance, estimands=("ate",))
         assert estimates["ate"].support == contrast.support
         assert [str(w.message) for w in caught if w.category is OutcomeTailWarning] == [UNBOUNDED]
+
+
+@pytest.mark.parametrize("condition", [UNBOUNDED, BINARY, BOUNDED])
+def test_assessment_evalue_and_interval_plots_keep_the_condition(condition: str) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+    from tests.unit.test_outcome_tail import (
+        _binary_fit,
+        _binary_twins,
+        _continuous,
+        _direct,
+        _workflow,
+    )
+
+    frame, seed = _continuous(10, 0)
+    if condition == BINARY:
+        result = _binary_fit(_binary_twins()[1], "prebuilt", "auto")
+    elif condition == BOUNDED:
+        result = _direct(frame.assign(Y=np.tanh(frame.Y)), seed, bounds=(-1, 1), cross_fit=True)
+    else:
+        result = _workflow(frame, seed)
+    experimental = condition == UNBOUNDED
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", OutcomeTailWarning)
+        curve = result.diagnostics.truncation_curve([0.001, 0.002])
+        rows = curve.to_frame()
+        assert len(rows) == 2 and all(condition in reason for reason in rows["support_reason"])
+        if experimental:
+            assert set(rows["support"]) == {"experimental"}
+        else:
+            assert "support" not in rows
+        value = result.sensitivity.evalue()
+        assert value.support.label == result["ate"].support.label
+        assert value.to_dict()["support_reason"] == value.support.reason
+        code = "experimental" if experimental else "outcome_assumption"
+        assert value.summary().note(code).text.count(condition) == 1
+        assessment = result.assess(random_state=1)
+        item = next(i for i in assessment.diagnostics.items if i.name == "nuisance_models")
+        assert item.detail.count(condition) == 1
+        assert ("experimental:" in item.detail) == experimental
+        for draw, source in [
+            (plotting.forest, result),
+            (plotting.sensitivity, curve),
+            (plotting.confounding, value),
+        ]:
+            figure = draw(source)
+            try:
+                assert " ".join(plotting.notes(figure)).count(condition) == 1
+            finally:
+                plt.close(figure)
+
+
+def test_retargeting_each_draw_warns_only_on_the_outer_fit() -> None:
+    from sklearn.linear_model import LogisticRegression
+
+    from tests.unit.test_outcome_tail import _binary_twins, _tail_messages
+
+    options = linear_in_sample(
+        estimands=("ate",),
+        outcome_learner=LogisticRegression(),
+        cross_fit=True,
+        n_folds=3,
+        repeats=3,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", OutcomeTailWarning)
+        result = TMLE(**options).fit(_binary_twins()[0], outcome="Y", treatment="A").single()
+        assert result.n_repeats == 3 and _tail_messages(caught) == [BINARY]
+        assert BINARY in result.sensitivity.evalue().support.reason
+        result.sensitivity.omitted_confounding(cf_y=0.05, cf_d=0.05)
+        assert _tail_messages(caught) == [BINARY]
