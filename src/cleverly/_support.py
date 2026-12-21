@@ -3321,19 +3321,34 @@ class Classification:
 
 
 #: Classifications of the registered rows already computed, by key, learners and conditions.
-#: Each entry also holds the two row tables it was computed from, so a replaced table misses.
-_CLASSIFIED: dict[tuple[Any, ...], tuple[tuple[Any, Any], Classification]] = {}
+#: Each entry also holds the row tables and matching functions it was computed from, so a
+#: replaced one misses.
+_CLASSIFIED: dict[tuple[Any, ...], tuple[tuple[Any, ...], Classification]] = {}
 #: Entries kept before the cache is emptied.
 _CLASSIFIED_SIZE: Final[int] = 512
 
 
-def _registered_tables() -> tuple[Any, Any] | None:
-    """The two registered row tables, or ``None`` when :func:`registered_rows` is replaced."""
+def _registered_tables() -> tuple[Any, ...] | None:
+    """What a classification of the registered rows is computed from, or ``None``.
+
+    ``None`` when :func:`registered_rows` is replaced. Otherwise the two row tables and the
+    matching functions, each by identity, so an entry computed before any of them was replaced
+    (a mutation test patches :func:`option_covered`) is never read after.
+    """
     if globals()["registered_rows"] is not _REGISTERED_ROWS:
         return None
     from . import _support_rows
 
-    return (_support_rows.POINT_ROWS, _support_rows.LONGITUDINAL_ROWS)
+    return (
+        _support_rows.POINT_ROWS,
+        _support_rows.LONGITUDINAL_ROWS,
+        globals()["option_covered"],
+        globals()["options_covered"],
+        SupportRow.matches,
+        SupportKey.differing_axes,
+        SupportKey.is_covered_by,
+        SupportKey.axes,
+    )
 
 
 def classify_key(
@@ -3377,7 +3392,7 @@ def classify_key(
         stored = _CLASSIFIED.get(entry)
     except TypeError:
         return _classify(key, learners, conditions, rows)
-    if stored is not None and stored[0][0] is tables[0] and stored[0][1] is tables[1]:
+    if stored is not None and all(a is b for a, b in zip(stored[0], tables, strict=True)):
         return replace(stored[1], key=key, learners=learners)
     classification = _classify(key, learners, conditions, rows)
     if len(_CLASSIFIED) >= _CLASSIFIED_SIZE:
