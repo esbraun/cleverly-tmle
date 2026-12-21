@@ -2619,3 +2619,103 @@ def test_recoded_bad_split_is_replaced_unless_frozen(
     error = _data_refused(lambda: model.refit(data, frozen_folds=frozen))
     assert "training rows of fold 2" in str(error)
     assert len(seeds) == 4
+
+
+def test_recoded_kish_floor_distinguishes_a_tie_from_roundoff() -> None:
+    frame = _binary_groups(1, 2, 10, 10)
+    model = _untouched(1, {2: ["Z"]})
+    model._preflight_policies(LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS))
+    # A strict Cauchy-Schwarz inequality gives fewer than ten effective
+    # observations, though the binary contrast rounds to five.
+    frame.loc[40, "wt"] += 1e-9
+    data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+    assert "rows' worth" in str(_data_refused(lambda: model._preflight_policies(data)))
+
+
+def _joint_panel(vary: set[int], *, omit_last: bool = False) -> pd.DataFrame:
+    """Index (B,C) by 2B+C, with 150 per observed level and C measured at time 2."""
+    rng = np.random.default_rng(44)
+    groups = [(i, a) for i in range(3 if omit_last else 4) for a in ((0, 1) if i in vary else (1,))]
+    cell, treatment = np.repeat(groups, 150, axis=0).T
+    w = rng.normal(size=len(cell))
+    a1 = rng.binomial(1, 0.5, size=len(cell))
+    b, c = cell // 2, cell % 2
+    y = w + a1 + (0.5 + b - c) * treatment + rng.normal(size=len(cell))
+    return pd.DataFrame({"W": w, "A1": a1, "A2": treatment, "Z": b + 1, "L2": c, "Y": y})
+
+
+@pytest.mark.parametrize("omit", [False, True])
+@pytest.mark.parametrize("shift", [0, 1])
+def test_recoded_additive_span_needs_only_three_patterns(omit: bool, shift: int) -> None:
+    frame = _joint_panel({0, 1, 2}, omit_last=omit)
+    frame["Z"] += shift - 1
+    terms: list[Any] = ["Z", "L2"]
+    # The fourth blip is 01 + 10 - 00, with three times the variance.
+    info = module._node_cell_information(frame, {2: terms}, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(75 if omit else 25)
+    # A missing joint pattern separates the earlier regression of L2*A2
+    # on Z. Use the same regularized learner as the additive controls.
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    result = StructuralNestedMean(
+        blip_features={2: terms},
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=5,
+        random_state=0,
+    ).fit(frame, **_RECODE_COLUMNS)
+    assert np.isfinite(result["blip[A2:1:Z]"].psi)
+    if not omit:
+        terms = [*terms, ("Z", "L2")]
+        model = _untouched(1, {2: terms})
+        error = _data_refused(lambda: model.fit(frame, **_RECODE_COLUMNS))
+        assert "positivity fails" in str(error)
+
+
+def test_recoded_joint_rank_with_three_treatment_levels() -> None:
+    # Each level varies on three independent patterns, but their two
+    # contrasts supply only five rows for the six coefficients.
+    allowed = {(0, 0): (0, 1), (1, 0): (0, 2), (0, 1): (1, 2), (1, 1): (0, 1, 2)}
+    frame = _cells(allowed)
+    frame["L2"] = frame["B"] + 1
+
+    model = _untouched(1, {2: ["A1", "L2"]})
+    error = _data_refused(lambda: model.fit(frame, family="gaussian", **_ONCE_ON))
+    assert "take only levels" in str(error)
+
+
+def test_recoded_product_is_formed_before_rebasing_factors() -> None:
+    terms = {2: [("Z", "L2")]}
+    model = _untouched(1, terms)
+    # Vary on the diagonal only. Both varying products equal +1, even
+    # though their separately rebased factors would give 0 and 1.
+    frame = _joint_panel({0, 3})
+    frame["Z"] = 2 * frame["Z"] - 3
+    frame["L2"] = 2 * frame["L2"] - 1
+    assert module._node_cell_information(frame, terms, **_RECODE_COLUMNS)[2] == 0
+    error = _data_refused(lambda: model.fit(frame, **_RECODE_COLUMNS))
+    assert "positivity fails" in str(error)
+    # Now only 00 and 01 vary. (1+B)*C is 0 and 1 there, while B*C
+    # vanishes on both. At product 2 the blip is twice that at 1 minus
+    # that at 0. Product 0 pools 150 untreated and 300 treated.
+    panel = _joint_panel({0, 1})
+    info = module._node_cell_information(panel, terms, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(1 / (4 / 75 + 1 / 100))
+    model._preflight_policies(LongitudinalData.from_frame(panel, **_RECODE_COLUMNS))
+
+
+@pytest.mark.parametrize("determined", [False, True])
+def test_recoded_nearly_dependent_product_keeps_its_direction(determined: bool) -> None:
+    # L2 and (10**12+B)*L2 differ after scaling by only 1e-12 at 11.
+    # The three distinct patterns 00=10, 01 and 11 are independent.
+    frame = _joint_panel({0, 1, 2} if determined else {0, 1, 2, 3})
+    frame["Z"] += 10**12 - 1
+    terms = {2: ["L2", ("Z", "L2")]}
+    info = module._node_cell_information(frame, terms, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(0 if determined else 75)
+    data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+    model = _untouched(1, terms)
+    if determined:
+        assert "positivity fails" in str(_data_refused(lambda: model._preflight_policies(data)))
+    else:
+        model._preflight_policies(data)
