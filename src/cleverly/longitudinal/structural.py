@@ -33,6 +33,7 @@ import copy
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -2832,7 +2833,7 @@ def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -
     eigenvalue of :meth:`StructuralNestedMean._check_positivity` cannot see this:
     standardizing removes the scale of a column whose residual vanishes on its support.  The
     count needs no learner, so it runs before the first nuisance fit.  A dose node has no
-    levels to count; the identification ratio's warning covers it.  The refusal is a
+    levels to count. Its fitted residual ratio can warn of weak variation.  The refusal is a
     :class:`~cleverly.exceptions.DataError` with the ``INVALID_DECLARATION`` code: it reads the
     sample, not the declaration.
     """
@@ -2844,11 +2845,19 @@ def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -
 
 
 def _refuse_unidentified_rows(
-    data: LongitudinalData, node: _Node, codes: FloatArray, present: np.ndarray
+    data: LongitudinalData,
+    node: _Node,
+    codes: FloatArray,
+    present: np.ndarray,
+    full: _CellTable | None = None,
 ) -> None:
     """Run the per-feature count and the cell rule of one discrete node on ``present``."""
     for feature in node.features:
-        rows = present & (_product(data, feature.factors) != 0.0)
+        with np.errstate(over="ignore", invalid="ignore"):
+            values = _product(data, feature.factors)
+        if not np.isfinite(values[present]).all():
+            raise _unresolved_cells(node)
+        rows = present & (values != 0.0)
         seen = set(np.unique(codes[rows]).astype(int).tolist())
         missing = [code for code in range(node.n_levels) if code not in seen]
         if not missing:
@@ -2862,25 +2871,32 @@ def _refuse_unidentified_rows(
             "identified (positivity fails on the feature's rows).",
             alternative="Drop the feature, merge treatment levels, or check positivity.",
         )
-    _refuse_unidentified_cells(data, node, codes, present)
+    _refuse_unidentified_cells(data, node, codes, present, full)
+
+
+def _unresolved_cells(node: _Node) -> DataError:
+    return DataError(
+        f"cannot resolve the blip feature values at node {node.time} ({node.treatment}).",
+        alternative="Rescale the features.",
+    )
 
 
 def _is_discrete_factor(data: LongitudinalData, factor: _Factor, rows: np.ndarray) -> bool:
-    """Whether a factor takes only the values 0 and 1 on ``rows`` (a level or an indicator)."""
+    """Whether a factor has at most two finite values on the eligible rows."""
     if factor.kind == "treatment" and _is_dose(data, factor.node):
         return False
     values = _product(data, (factor,))[rows]
-    return bool(np.all((values == 0.0) | (values == 1.0)))
+    return bool(np.isfinite(values).all() and np.unique(values).size <= 2)
 
 
 @dataclass(frozen=True)
 class _CellTable:
-    """The cells of a discrete node: the rows sharing one pattern of its 0/1 blip features.
+    """The cells of a discrete node: the rows sharing one pattern of eligible blip features.
 
     Parameters
     ----------
     features : tuple of str
-        The features whose factors are all levels or indicators, in the node's order.
+        The features with at most two values per non-dose factor, in the node's order.
     named : tuple of tuple of (int, str)
         The column of ``cells`` and the name of each such feature other than the intercept.
     cells : FloatArray
@@ -2889,48 +2905,132 @@ class _CellTable:
         ``(C, K)``: the Kish effective count ``(sum w)^2 / sum w^2`` of each cell's rows at
         each level, 0 where the cell has no row at the level.  With equal weights it is the
         row count.
+    takes : ndarray or None
+        Membership by cell and level, before accumulating weights.
+    groups : tuple or None
+        Cell index, level and original normalized weight for each row, for exact decisions.
+        Synthetic tables supplied as counts alone omit both optional fields.
     """
 
     features: tuple[str, ...]
     named: tuple[tuple[int, str], ...]
     cells: FloatArray
     counts: FloatArray
+    takes: np.ndarray | None = None
+    groups: tuple[np.ndarray, np.ndarray, FloatArray] | None = None
 
     def where(self, cell: int) -> str:
         """The pattern of cell ``cell``, such as ``"A1 = 0, B = 1"``; empty for one cell."""
-        return ", ".join(f"{name} = {self.cells[cell, i]:g}" for i, name in self.named)
+
+        def display(x: float) -> str:
+            return repr(float(x)).removesuffix(".0")
+
+        return ", ".join(f"{name} = {display(self.cells[cell, i])}" for i, name in self.named)
 
 
 def _cell_table(
     data: LongitudinalData, node: _Node, codes: FloatArray, rows: np.ndarray
 ) -> _CellTable | None:
-    """The cells of ``node`` on ``rows``; ``None`` with no row, no 0/1 feature or one level."""
+    """The cells of ``node`` on ``rows``; ``None`` with no row, no eligible feature or one level."""
     discrete = [
         f for f in node.features if all(_is_discrete_factor(data, g, rows) for g in f.factors)
     ]
     if not rows.any() or not discrete or node.n_levels < 2:
         return None
-    phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
+    with np.errstate(over="ignore", invalid="ignore"):
+        phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
+    if not np.isfinite(phi).all():
+        raise _unresolved_cells(node)
     level = codes[rows].astype(int)
     w = np.asarray(data.weights, dtype=float)[rows]
     cells, cell_of = np.unique(phi, axis=0, return_inverse=True)
     cell_of = np.asarray(cell_of).reshape(-1)
     mass = np.zeros((len(cells), node.n_levels))
     square = np.zeros_like(mass)
-    np.add.at(mass, (cell_of, level), w)
-    np.add.at(square, (cell_of, level), w**2)
-    with np.errstate(divide="ignore", invalid="ignore"):
+    group = (cell_of, level)
+    takes = np.zeros_like(mass, dtype=bool)
+    takes[group] = True
+    original = w
+    # In each arm at risk of subnormal squares, force at least one unit term.
+    # The scale cancels in Kish's ratio. Leave ordinary arms byte-for-byte alone.
+    tiny = w < math.sqrt(np.finfo(float).tiny)
+    if tiny.any():
+        marked = np.zeros_like(takes)
+        marked[cell_of[tiny], level[tiny]] = True
+        maximum = np.zeros_like(mass)
+        np.maximum.at(maximum, group, w)
+        with np.errstate(under="ignore"):
+            w = w / np.where(marked[group], maximum[group], 1.0)
+    np.add.at(mass, group, w)
+    with np.errstate(under="ignore", divide="ignore", invalid="ignore"):
+        np.add.at(square, group, w**2)
         counts = np.where(square > 0.0, mass**2 / square, 0.0)
+    if not np.all(np.isfinite(counts[takes]) & (counts[takes] > 0)):
+        raise _unresolved_cells(node)
     return _CellTable(
         features=tuple(f.name for f in discrete),
         named=tuple((i, f.name) for i, f in enumerate(discrete) if f.factors),
         cells=cells,
         counts=counts,
+        takes=takes,
+        groups=(cell_of, level, original),
     )
 
 
+def _cell_coordinates(cells: FloatArray) -> FloatArray:
+    """Recode completed products in the span of the intercept and declared columns."""
+    scaled = cells.copy()
+    for j in range(1, cells.shape[1]):
+        x = cells[:, j]
+        levels = np.unique(x)
+        if len(levels) <= 2:
+            if len(levels) == 2:
+                scaled[:, j] = x == levels[1]
+            elif levels[0] not in (0, 1):
+                scaled[:, j] = 0
+        else:
+            # Scale first only when opposite signs could overflow the range.
+            if levels[0] < 0 < levels[-1]:
+                x = x / max(-levels[0], levels[-1])
+            scaled[:, j] = (x - x.min()) / (x.max() - x.min())
+    return scaled
+
+
+def _reduce_exact(matrix: np.ndarray, width: int) -> list[int]:
+    """Reduce rational rows in place, pivoting only in the first width columns."""
+    pivots: list[int] = []
+    for j in range(width):
+        i = len(pivots)
+        nonzero = np.flatnonzero(matrix[i:, j])
+        if not nonzero.size:
+            continue
+        pivot = i + int(nonzero[0])
+        matrix[[i, pivot]] = matrix[[pivot, i]]
+        matrix[i] = matrix[i] / matrix[i, j]
+        for other in np.flatnonzero(matrix[:, j]):
+            if other != i:
+                matrix[other] -= matrix[other, j] * matrix[i]
+        pivots.append(j)
+    return pivots
+
+
+def _cell_rank(raw: FloatArray, scaled: FloatArray) -> int:
+    """Resolve near dependence on the represented values before any change of basis."""
+    if not raw.size:
+        return 0
+    singular = np.linalg.svd(scaled, compute_uv=False)
+    if singular[-1] > math.sqrt(np.finfo(float).eps) * singular[0]:
+        return len(singular)
+    exact = np.array([[Fraction(float(x)) for x in row] for row in raw], dtype=object)
+    return len(_reduce_exact(exact, raw.shape[1]))
+
+
 def _refuse_unidentified_cells(
-    data: LongitudinalData, node: _Node, codes: FloatArray, present: np.ndarray
+    data: LongitudinalData,
+    node: _Node,
+    codes: FloatArray,
+    present: np.ndarray,
+    full_table: _CellTable | None = None,
 ) -> None:
     """Refuse blip coefficients that the node's discrete cells cannot identify.
 
@@ -2938,8 +3038,8 @@ def _refuse_unidentified_cells(
     is nonzero, which for the intercept is every row.  But with features ``{1, A1}`` the
     intercept is identified only by the ``A1 = 0`` rows, and a treatment determined there leaves
     it unidentified while every per-feature count passes.  Group the rows into cells, one per
-    pattern ``phi_c`` of the features whose factors are all levels or indicators, and record the
-    set of levels each cell takes.  The g-estimation Jacobian is singular on these features when
+    pattern ``phi_c`` of products of binary or constant non-dose factors, and record the
+    set of levels each cell takes. Treatment variation cannot identify these features when
     some contrast vector ``u`` (one ``u_l`` per non-reference level) makes ``phi_c' u_l`` equal
     across the levels a cell takes, and zero where the cell takes the reference, in every cell.
     So the coefficients need the rows ``kron(phi_c, e_s - e_r)``, over the pairs of levels a cell
@@ -2947,28 +3047,50 @@ def _refuse_unidentified_cells(
     the cells where the treatment varies span the design, so an additive design with an empty
     joint cell still fits.  It is a necessary condition only: a feature with a continuous factor
     joins no cell, and a continuous history variable that determines the treatment inside a
-    cell is invisible here; the identification ratio's warning covers both.
+    cell is invisible here. A fitted residual ratio need not detect either failure.
     """
     table = _cell_table(data, node, codes, present)
     if table is None:
         return
-    cells, counts = table.cells, table.counts
+    cells = table.cells
+    scaled = _cell_coordinates(cells)
     k = node.n_levels
-    takes = counts > 0.0
-    rank = np.linalg.matrix_rank(cells)
+    takes = table.takes
+    assert takes is not None
+    rank = _cell_rank(cells, scaled)
+    if full_table is not None and (
+        len(cells) < len(full_table.cells) or table.features != full_table.features
+    ):
+        # Extra fold-local features can split surviving patterns. Compare only the
+        # full design columns, then check the larger local design for joint support.
+        columns = [table.features.index(name) for name in full_table.features]
+        target = full_table.cells
+        subset = cells[:, columns]
+        if _cell_rank(subset, _cell_coordinates(subset)) < _cell_rank(
+            target, _cell_coordinates(target)
+        ):
+            raise DataError(
+                "training rows do not span the full blip design "
+                f"at node {node.time} ({node.treatment}).",
+                alternative="Drop the feature or collect more data.",
+            )
 
-    def contrasts(c: int, levels: np.ndarray) -> list[np.ndarray]:
+    def contrasts(phi: FloatArray, levels: np.ndarray) -> list[np.ndarray]:
         taken = np.flatnonzero(levels)
         out = []
         for s in taken[1:]:
             e = np.zeros(k)
             e[s], e[taken[0]] = 1.0, -1.0
-            out.append(np.kron(cells[c], e[1:]))
+            out.append(np.kron(phi, e[1:]))
         return out
 
     def joint_rank(sets: np.ndarray) -> int:
-        stacked = [r for c in range(len(cells)) for r in contrasts(c, sets[c])]
-        return int(np.linalg.matrix_rank(np.vstack(stacked))) if stacked else 0
+        def stack(design: FloatArray) -> FloatArray:
+            return np.asarray(
+                [r for c, phi in enumerate(design) for r in contrasts(phi, sets[c])], dtype=float
+            )
+
+        return _cell_rank(stack(cells), stack(scaled))
 
     if joint_rank(takes) == rank * (k - 1):
         return
@@ -2983,16 +3105,18 @@ def _refuse_unidentified_cells(
 
     features = list(table.features)
     for code in range(k):
-        varies = takes[:, code] & (counts[:, code] < counts.sum(axis=1))
-        rank_l = np.linalg.matrix_rank(cells[varies]) if varies.any() else 0
+        varies = takes[:, code] & (takes.sum(axis=1) > 1)
+        rank_l = _cell_rank(cells[varies], scaled[varies])
         if rank_l == rank:
             continue
         label = _level_text(data, node.time, code)
-        base = cells[varies]
         needed = [
             c
             for c in np.flatnonzero(~varies).tolist()
-            if np.linalg.matrix_rank(np.vstack([base, cells[c : c + 1]])) > rank_l
+            if _cell_rank(
+                np.vstack([cells[varies], cells[c]]), np.vstack([scaled[varies], scaled[c]])
+            )
+            > rank_l
         ]
         clauses = [
             f"{subject(c, 'no')} takes level {label}"
@@ -3048,7 +3172,7 @@ def _cell_information(table: _CellTable) -> tuple[float, int, int]:
     tuple of (float, int, int)
         ``k_eff``, the row of ``table.cells`` and the level code that attain it.
     """
-    cells, counts = table.cells, table.counts
+    cells, counts = _cell_coordinates(table.cells), table.counts
     k = counts.shape[1]
     size = cells.shape[1] * (k - 1)
     jacobian = np.zeros((size, size))
@@ -3379,9 +3503,10 @@ def _refuse_unidentified_training_folds(
         if node.continuous:
             continue
         codes, present = _node_rows(data, node)
+        full = _cell_table(data, node, codes, present)
         for fold in range(folds.n_folds):
             try:
-                _refuse_unidentified_rows(data, node, codes, present & (assignment != fold))
+                _refuse_unidentified_rows(data, node, codes, present & (assignment != fold), full)
             except DataError as error:
                 raise DataError(
                     f"the training rows of fold {fold} (every row outside it) cannot identify "
