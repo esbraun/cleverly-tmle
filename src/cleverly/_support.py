@@ -29,6 +29,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final, Literal
 
@@ -2162,8 +2163,21 @@ def point_fit_floor_family(estimator: Any, data: Any) -> str | None:
     )
 
 
+def _submodel_alpha(value: Any) -> float | Fraction:
+    """Preserve the exact bound across NumPy widths and rational inputs."""
+    # Mixed NumPy equality can round the study value down to the fit's precision.
+    # Conversely a wider value can round to a measured bound on conversion to float.
+    exact = (
+        Fraction(*value.as_integer_ratio())
+        if hasattr(value, "as_integer_ratio")
+        else Fraction(value)
+    )
+    widened = float(exact)
+    return widened if exact == widened else exact
+
+
 def point_key(
-    estimator: Any, data: Any, estimands: Sequence[str]
+    estimator: Any, data: Any, estimands: Sequence[str], *, fits_outcome: bool | None = None
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a point-treatment fit.
 
@@ -2175,6 +2189,8 @@ def point_key(
         The prepared data.
     estimands : sequence of str
         The resolved estimand names the fit reports.
+    fits_outcome : bool or None, default None
+        Whether a retarget uses fitted outcome regressions. Omit for an initial fit.
 
     Returns
     -------
@@ -2384,6 +2400,12 @@ def point_key(
         levels = getattr(data, "treatment_levels", None)
         options["tilt_ratio"] = max(tilt_ratio(tilt, levels) for tilt in tilts)
 
+    keyed = {name: _option(value) for name, value in options.items()}
+    if estimator._uses_submodel_alpha(data, estimands, fits_outcome=fits_outcome):
+        alpha = _submodel_alpha(estimator.alpha)
+        # Omission encodes the measured binary64 value, independent of runtime defaults.
+        if alpha != 0.9995:
+            keyed["submodel_alpha"] = alpha
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -2395,7 +2417,7 @@ def point_key(
         splitting=tuple(splitting),
         dependence="",
         qualifiers=frozenset(qualifiers),
-        options=tuple(sorted((name, _option(value)) for name, value in options.items())),
+        options=tuple(sorted(keyed.items())),
     )
     key = _with_dependence(key, data)
     # X54 part (h): the clustered evidence of every row fits parametric nuisances; X129 B2:
@@ -4679,6 +4701,7 @@ def classify(
     g_bounds: tuple[float, float] | None = None,
     g_bounds_conditional: tuple[float, float] | None = None,
     nuisance_bound: float | None = None,
+    fits_outcome: bool | None = None,
 ) -> Classification:
     """Classify a point-treatment fit before any learner runs.
 
@@ -4709,13 +4732,15 @@ def classify(
     nuisance_bound : float or None, default None
         The missingness and intermediate floor the fit targets, or ``None`` for the
         estimator's own.
+    fits_outcome : bool or None, default None
+        Whether a retarget uses fitted outcome regressions. Omit for an initial fit.
 
     Returns
     -------
     Classification
         The row or the nearest row, with the key and the conditions.
     """
-    key, learners = point_key(estimator, data, estimands)
+    key, learners = point_key(estimator, data, estimands, fits_outcome=fits_outcome)
     bounds = {"g_bounds": g_bounds, "g_bounds_conditional": g_bounds_conditional}
     shipped = _analytic_riesz_twin(key)
     if shipped is not None:
@@ -5081,6 +5106,7 @@ def classify_point_fit(
     g_bounds: tuple[float, float] | None = None,
     g_bounds_conditional: tuple[float, float] | None = None,
     nuisance_bound: float | None = None,
+    fits_outcome: bool | None = None,
 ) -> Classification | None:
     """Classify a point-treatment fit before any learner runs.
 
@@ -5107,6 +5133,8 @@ def classify_point_fit(
     nuisance_bound : float or None, default None
         The missingness and intermediate floor the fit targets, or ``None`` for the
         estimator's own.
+    fits_outcome : bool or None, default None
+        Whether a retarget uses fitted outcome regressions. Omit for an initial fit.
 
     Returns
     -------
@@ -5122,6 +5150,7 @@ def classify_point_fit(
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
             nuisance_bound=nuisance_bound,
+            fits_outcome=fits_outcome,
         )
     except Exception as error:
         directory = recording_directory()

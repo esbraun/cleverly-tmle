@@ -87,6 +87,10 @@ def default_options(engine: str) -> dict[str, Any]:
     to ``D03`` measured against R ``drtmle``.  A default cross-fitted ``DRTMLE`` fit runs
     ``"foldwise"``, and only a row that overrides ``reduced_crossfit`` covers it.
 
+    A row that uses the logistic outcome bound omits ``submodel_alpha`` for the measured
+    value 0.9995. Other measured bounds must be explicit. Paths that never use the
+    bound omit it at every setting.
+
     Parameters
     ----------
     engine : str
@@ -2567,6 +2571,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             cells=["in_sample", "binary_declared_pair", "binary_pipeline"],
         ),
         point_row(
@@ -2574,6 +2579,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             cells=["cross_fitted"],
         ),
@@ -2582,6 +2588,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1", "P2"),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             treatment=("arms3",),
             cells=["multi_arm"],
         ),
@@ -2590,6 +2597,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             missing=("outcome",),
             cells=["missing_outcome"],
         ),
@@ -2598,6 +2606,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             dependence="clustered",
             cells=["cluster_robust"],
