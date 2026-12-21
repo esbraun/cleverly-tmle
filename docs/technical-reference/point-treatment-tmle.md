@@ -3083,8 +3083,9 @@ For example, +0.5 uncapped qualifies only on the learned row. Means alone need n
 
 Each `ate_policy` difference must pair one listed shift with one natural course. The first
 policy is the default reference. With a natural reference, several listed shifts qualify
-together. With a listed shift as reference, several named identities such as `Shift(0)` and
-`Scale(1)` qualify together. Each difference then reverses a measured comparison, negating
+together. With a listed shift as reference, several named identities such as
+`Shift(0, cap=None, name="A")` and `Scale(1, cap=None, name="B")` qualify together.
+Each difference then reverses a measured comparison, negating
 the estimate and reflecting the interval about zero with the same standard error and coverage.
 
 Neither study measured a difference between two active shifts or the zero difference between
