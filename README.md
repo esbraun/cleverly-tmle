@@ -99,7 +99,9 @@ print(result["ate"].ci, "population ATE:", truth["ate"])
 print(result.assess().summary())
 ```
 
-The estimate is 1.513 with a 95% interval from 1.422 to 1.603, which contains the truth:
+The estimate is 1.513. Its 95% interval contains the true effect of 1.5. It reads
+`experimental` because the score has no declared bounds. `OutcomeTailWarning` reminds you that
+a sample can miss rare extreme outcomes.
 
 ```text
                             Effect estimate (TMLE)
@@ -111,9 +113,9 @@ Adjusted for:  W1, W2, W3, W4           Outcome model:       linear regression
 Method:        targeted maximum         Treatment model:   logistic regression
                likelihood (TMLE)        Probability limits:  [0.01471, 0.9853]
 ==============================================================================
-      estimate   std. error           95% CI    p-value
+      estimate   std. error           95% CI    p-value   support
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.422, 1.603]    <0.0001
+ate      1.513        0.046   [1.422, 1.604]    <0.0001   experimental
 ==============================================================================
 ```
 
@@ -162,7 +164,7 @@ whether estimates center on the truth and 95% intervals cover it as often as the
 an established package computes the same quantity (R `tmle`, `tmle3`, `ltmle`, `lmtp`, `drtmle`,
 `ctmle`, `survtmle`; Python zEpid and EconML), the study compares answers too. Some comparisons
 have not run yet, and those pages say so. A result is marked experimental when no study covers its
-setup. The
+setup or a condition for using the study is unmet. The
 [validation grid](https://esbraun.github.io/cleverly-tmle/technical-reference/method-evidence/validation-grid.html)
 lists every study.
 

@@ -36,7 +36,7 @@ report:
                             Assessment of the fit
 ==============================================================================
 Result:      nothing needs attention    Need attention:                      0
-Checks run:  8                          Not run:                             8
+Checks run:  8                          Not run:                             9
 ==============================================================================
 Results
 analysis                       finding
@@ -72,6 +72,8 @@ check                        why
 ------------------------------------------------------------------------------
 cap on extreme weights       not run by default because it retargets the fit
 refutation tests             not run by default because it refits the models
+learners                     needs an explicit checks argument, which a
+                             combined report has no basis to choose
 covariate benchmark          needs an explicit covariates argument, which a
                              combined report has no basis to choose
 simulated confounder         needs an explicit grid argument, which a combined
@@ -90,9 +92,10 @@ No check needs attention.
 Notes:
 [1] Suggested next steps: call result.diagnostics.truncation_curve() directly,
     or pass include_retargets=True; call result.diagnostics.refute() directly,
-    or pass include_refits=True; call result.sensitivity.benchmark() directly
-    with covariates; call result.sensitivity.simulated_confounding() directly
-    with grid; call result.sensitivity.marginal_bounds() directly, or pass
+    or pass include_refits=True; call result.diagnostics.learners() directly
+    with checks; call result.sensitivity.benchmark() directly with covariates;
+    call result.sensitivity.simulated_confounding() directly with grid; call
+    result.sensitivity.marginal_bounds() directly, or pass
     include_refits=True.
 [2] report.to_frame() lists every row with its detail, report.next_steps() the
     suggested calls, and report.report(name) the full report of one check.
@@ -102,7 +105,8 @@ Look first at the header. `Need attention` counts the checks that failed or warn
 first under `Checks`; any count above 0 is the thing to read before you report. The finding of such
 a row and the notes under the report say what to look at next; in the printed text, `report` stands
 for your report object, here `battery`. For a manager, the header is the summary: 8 checks ran and
-none needs attention.
+none needs attention. The quickstart interval still reads experimental. Good overlap and
+accurate predictions cannot rule out [unseen outcomes](inference.md#when-rare-outcomes-are-missing).
 
 `Results` gives one line for each analysis that has no pass or fail rule. The `overlap` row reads
 the cap on predicted chances: the fit limits each row's predicted chance of treatment to between
@@ -117,7 +121,7 @@ predictions until their weighted errors average to about zero, one such estimati
 estimate, and it solved them here. That is needed for the standard error to describe the estimate,
 though it does not show that the standard error is right.
 
-`Not run` lists what was skipped and why; a skipped row is no failure. The first five wait for a
+`Not run` lists what was skipped and why; a skipped row is no failure. The first six wait for a
 flag or an argument, and note 1 names the call that runs each; [Run the slower checks before you
 report](#run-the-slower-checks-before-you-report) covers them. The last three do not apply to this
 fit: `DR-TMLE corrections` applies only to `DRTMLE`, a variant of the method, and the two
@@ -179,7 +183,7 @@ covariates on the same scales, so widen the grid until it reaches them ([Sensiti
 analysis](sensitivity.md) shows an example). `random_state` seeds every check that draws at random.
 
 On the quickstart fit, with its own covariates `discharge_risk` and `prior_utilization`, the header
-reads `Checks run: 13` and `Not run: 3`, and the new rows include:
+reads `Checks run: 13` and `Not run: 4`, and the new rows include:
 
 ```text
 cap on extreme weights         Across these caps the estimate moves by at most

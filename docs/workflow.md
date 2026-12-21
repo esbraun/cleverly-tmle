@@ -188,14 +188,15 @@ result = effect.estimate(method=method)
 five folds ([count the model fits](user-guide/run-time-and-memory.md#count-the-model-fits-before-a-long-run)).
 The same settings also work as keyword arguments to `estimate()`.
 
-Any scikit-learn model fits either slot. Left out, each slot gets a combination of three models
+Both models here must predict probabilities. Left out, each slot gets a combination of three models
 (gradient boosting, a random forest and a lasso), which often takes half a minute to two minutes
 per fit. Cross-fitting fits the models on other folds of the data than the rows they predict, so
 overfitting does not leak into the estimate or make the interval too narrow, as it can in-sample. The default is 10 folds, plus 5 inner
 folds that the default combination uses to weigh its models; this page uses 5 to stay fast. On
 your own data keep the default unless the run is too slow.
 
-This page's yes/no outcome needs nothing more. A cross-fitted fit of a continuous outcome also
+A check-up either happened or it did not. That definition justifies the binary outcome.
+`OutcomeTailWarning` asks you to verify this even if the data show only zeros and ones. A cross-fitted fit of a continuous outcome also
 needs the outcome's known range.
 
 :::{dropdown} Details: a continuous outcome
@@ -204,7 +205,8 @@ Pass the range as `q_bounds=(lower, upper)` to `estimate()`, or
 off every observed outcome, including the rows a model predicts but was not fitted on, so the
 package refuses it. An outcome with no
 range you can state is fitted on every row instead, with `CrossFitting(enabled=False)` and simple
-models ([fold and outcome-scale rules](technical-reference/cv-tmle.md#fold-and-outcome-scale-rules)).
+models. Its interval reads [experimental](user-guide/inference.md#when-rare-outcomes-are-missing)
+without declared bounds ([fold and outcome-scale rules](technical-reference/cv-tmle.md#fold-and-outcome-scale-rules)).
 :::
 
 The methods summary also lists collaborative TMLE, which helps when one covariate almost decides
@@ -232,8 +234,8 @@ outcome and treatment models row reports no problem its metrics can detect (a pr
 there), and the `equations solved` row passed, which does not show that either model is right.
 
 A missing confounder with both strengths at 0.075 could move the estimate to 0, a low bar, as
-expected for an estimate whose interval already includes 0. Eight checks did not run. Three need
-missing outcomes or another method. The other five are deferred because
+expected for an estimate whose interval already includes 0. Nine checks did not run. Three need
+missing outcomes or another method. The other six are deferred because
 they refit the models, redo TMLE's adjustment under several weight caps, or need an argument such as
 a covariate name, and the first note gives the call for each.
 
@@ -278,10 +280,9 @@ the answer given at the top: about 8 points, interval about -8 to 24. The raw we
 between the groups is about 15 points, larger than the true effect, because age and baseline score
 raise both the chance of the offer and the chance of a check-up.
 
-The support label reads `supported` when those studies cover the fit and passed, as here, and
-`experimental` when they do not or a condition the summary's notes name applies; an experimental
-result can still be reported, with that label and its reason
-([read the support label](user-guide/reading-output.md#read-the-support-label)). Report it
+This fit reads `experimental`. The closest study of households omitted the sampling weights.
+The outcome is genuinely binary, but that alone cannot establish coverage for the weighted fit.
+Report the [label and its reason](user-guide/reading-output.md#read-the-support-label)
 with the question, the population, the conditions, the learners and fold settings, the estimate and
 interval, and the overlap and sensitivity checks. Report also what `result.provenance` records: the
 `cleverly`, NumPy and scikit-learn versions and fingerprints of the data and the folds. The package
@@ -293,8 +294,8 @@ records no git commit; set `Runtime(run_id=...)` to tie the fit to your own comm
 Every fold keeps a household whole, and the interval rests on the number of households. With 40 or
 more, a fit like this one uses the usual 1.96 multiplier. With fewer, or for an estimate evaluated
 on held-out folds (`cv_evaluation=True`) at any count, it uses a Student t multiplier, which is
-larger. Below 10 households, for a fit like this one, it labels the interval experimental, and with
-fewer than three it reports none. [Few clusters](technical-reference/inference.md#few-clusters)
+larger. Fewer than 10 households would give another reason for an experimental label. With
+fewer than three the fit reports no interval. [Few clusters](technical-reference/inference.md#few-clusters)
 gives the thresholds for each method, and
 [small-sample scale](technical-reference/inference.md#small-sample-scale) covers fits without
 clusters.

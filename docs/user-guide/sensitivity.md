@@ -8,6 +8,11 @@ confounder have to be to change the conclusion? A robust result is one that only
 confounder could overturn. It does not show that no such confounder exists; whether one that strong
 is plausible is your judgement about the subject.
 
+Keep the interval's [outcome assumptions](inference.md#when-rare-outcomes-are-missing)
+with any sensitivity result based on it. For example, a large E-value for an interval endpoint
+cannot rule out missing a rare cost in the sample. Check the Settings section of the full
+E-value summary for the conditions on the underlying estimate.
+
 A sensitivity analysis differs from a [refutation](refutation.md) test, which checks that the analysis recovers a known answer on changed
 data and says nothing about a variable the data do not hold.
 

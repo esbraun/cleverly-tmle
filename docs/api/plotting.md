@@ -15,7 +15,9 @@ The figure itself carries no notes. `cleverly.plotting.notes(fig)` returns what 
 fit may need, such as why an interval is missing or which quantities are descriptive. It also
 says whether the estimate or its band is
 [experimental](../user-guide/reading-output.md#labels-warnings-and-notes), so that its interval
-has no checked coverage. The figure does not mark an experimental result, so read the notes, or
+has no coverage claim. For point TMLE arm estimates, check the notes for
+[assumptions about possible outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing)
+even when the interval is supported. The figure does not mark an experimental result, so read the notes, or
 the result's `summary()`, before you publish a figure. Each function's documentation says what
 its notes cover.
 
@@ -79,7 +81,8 @@ times, with one benchmark mark for each event type.
 calls `zipper`.
 `CurveCalibration.plot()` and `NuisanceModelReport.plot()` call `calibration`,
 `SuperLearnerDiagnostics.plot()` and `CTMLESelection.plot()` call `learners`, and
-`BootstrapResult.plot()` calls `bootstrap`.
+`BootstrapResult.plot()` calls `bootstrap`. Check `notes(fig)` for the outcome assumptions
+on the bootstrap interval or on the replicates in a zipper plot.
 
 `LongitudinalResult.plot()` draws its curve over time with `curve`, or the estimates with
 `forest` when the fit has no curve, `ContinuousSurvivalResult.plot()` draws its risks at the
