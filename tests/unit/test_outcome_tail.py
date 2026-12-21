@@ -1,5 +1,6 @@
 """An observed sample cannot rule out missing costs in a randomized arm."""
 
+import re
 import warnings
 from typing import Any, Literal
 
@@ -10,15 +11,29 @@ from scipy.stats import norm, skew, t
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
-from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly import ATE, CausalStudy, PointTreatment, _support
 from cleverly.data.causal_data import CausalData
 from cleverly.estimators import TMLE
+from cleverly.estimators.serialize import dumps, loads
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.inference.delta import skew_widened_ci
 
 UNBOUNDED = (
     "No outcome bounds were declared. Rare costs or other extreme outcomes may be absent "
     "from this sample. The interval can miss the target even when observed skew is small. "
     "Check the outcome tails against independent evidence before relying on this interval."
+)
+
+
+BINARY = (
+    "Binary inference applies only if the population outcome can take only 0 and 1. "
+    "Observed zeros and ones cannot rule out unseen costs. If other values are possible, "
+    "do not rely on this interval or its support label."
+)
+BOUNDED = (
+    "Interval support requires true population bounds fixed independently of these data. "
+    "A guessed range or the sample range cannot establish them. Rare costs inside the "
+    "bounds may still be absent and the interval may miss the target."
 )
 
 
@@ -73,7 +88,7 @@ def test_interval_without_declared_bounds(
     if cell == 0:
         assert low < 0.25 < high
     else:
-        assert low < high < 0 < 0.25
+        assert low < high < 0  # Both centered additions preserve the positive effect.
     if cell == 10:
         assert abs(skew(estimate.influence_curve)) < 0.03
         twin_effect = 0.25 - 1000 * 0.001
@@ -87,18 +102,6 @@ def test_interval_without_declared_bounds(
     )
     assert estimate.support.reason.count(UNBOUNDED) == 1
     assert _tail_messages(caught) == [UNBOUNDED]
-
-
-BINARY = (
-    "Binary inference applies only if the population outcome can take only 0 and 1. "
-    "Observed zeros and ones cannot rule out unseen costs. If other values are possible, "
-    "do not rely on this interval or its support label."
-)
-BOUNDED = (
-    "Interval support requires true population bounds fixed independently of these data. "
-    "A guessed range or the sample range cannot establish them. Rare costs inside the "
-    "bounds may still be absent and the interval may miss the target."
-)
 
 
 def _binary_twins() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -168,3 +171,111 @@ def test_skew_hull_extends_only_the_indicated_side(acceleration: float) -> None:
     assert skew_widened_ci(center, se, df=df, acceleration=acceleration) == pytest.approx(
         (center - radius + min(shift, 0), center + radius + max(shift, 0)), abs=1e-12
     )
+
+
+def _direct(
+    frame: pd.DataFrame,
+    seed: int,
+    *,
+    bounds: tuple[float, float] | None = None,
+    cross_fit: bool = False,
+) -> Any:
+    estimator = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(C=np.inf, max_iter=1000),
+        estimands=("ate",),
+        random_state=seed,
+        q_bounds=bounds,
+        cross_fit=cross_fit,
+    )
+    return estimator.fit(frame, outcome="Y", treatment="A", covariates=["W"]).single()
+
+
+def test_no_cost_in_either_arm_is_observationally_gaussian() -> None:
+    frame, seed = _continuous(10, 0)
+    # Reconstruct the Gaussian twin using the same noise, without drawing any shocks.
+    rng = np.random.default_rng(np.random.SeedSequence([20261219, 10, 0]))
+    w = rng.normal(size=len(frame))
+    a = rng.binomial(1, 0.5, len(frame))
+    twin = pd.DataFrame(
+        {"W": w, "A": a, "Y": (w + 0.25 * a + 0.1 * rng.normal(size=len(frame))) - a}
+    )
+    pd.testing.assert_frame_equal(frame, twin, check_exact=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", cleverly.OutcomeTailWarning)
+        observed = _direct(frame, seed)["ate"]
+        gaussian = _workflow(twin, seed)["ate"]
+        reversed_arm = _direct(frame.assign(A=1 - frame.A), seed)["ate"]
+    assert observed.psi == pytest.approx(gaussian.psi, abs=1e-12)
+    assert observed.ci == pytest.approx(gaussian.ci, abs=1e-12)
+    np.testing.assert_allclose(observed.influence_curve, gaussian.influence_curve, atol=1e-12)
+    assert reversed_arm.psi == pytest.approx(-observed.psi, abs=1e-8)
+    assert reversed_arm.ci == pytest.approx(tuple(-x for x in observed.ci[::-1]), abs=1e-8)
+    assert reversed_arm.ci[0] < 0.75 < reversed_arm.ci[1]
+    assert reversed_arm.ci[0] > 0  # The true effect with costs in arm zero is -0.25.
+    for e in (observed, gaussian, reversed_arm):
+        assert e.support.label == "experimental"
+        assert e.support.reason.count(UNBOUNDED) == 1
+
+
+def test_disabling_condition_restores_silent_support(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_support, "_outcome_condition", lambda key: None)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        continuous = _workflow(*_continuous(10, 0))["ate"]
+        binary = _binary_fit(_binary_twins()[1], "direct", "auto")["ate"]
+    assert continuous.support.row == "T01.continuous"
+    assert binary.support.row == "T01.binary"
+    assert continuous.support.label == binary.support.label == "supported"
+    assert UNBOUNDED not in continuous.support.reason
+    assert BINARY not in binary.support.reason
+    assert _tail_messages(caught) == []
+
+
+def test_continuous_bounds_refusals_remain_in_force() -> None:
+    frame, seed = _continuous(10, 0)
+    with pytest.raises(DataError, match="observed outcomes fall outside q_bounds"):
+        _direct(frame, seed, bounds=(0, 1))
+    with pytest.raises(CapabilityError, match="needs a declared q_bounds"):
+        _direct(frame, seed, cross_fit=True)
+
+
+def _check_presentations(result: Any, condition: str, marker: str) -> None:
+    estimate = result["ate"]
+    support = estimate.support
+    assert support.reason.count(condition) == 1
+    assert estimate.to_dict()["support_reason"] == support.reason
+    assert marker in repr(estimate)
+    experimental = condition == UNBOUNDED
+    assert ("experimental" in repr(estimate)) == experimental
+    for obj in (estimate, result):
+        assert list(obj.to_frame()["support_reason"]) == [support.reason]
+        for detail in ("short", "full"):
+            summary = obj.summary(detail=detail)
+            assert ("experimental" in summary.note_codes) == experimental
+            if not experimental:
+                assert summary.note_codes.count("outcome_assumption") == 1
+            html_text = re.sub("<[^>]*>", " ", summary.as_html())
+            for output in (summary.as_text(), html_text):
+                assert " ".join(output.split()).count(condition) == 1
+    assert loads(dumps(result))["ate"].support == support
+
+
+def test_qualified_results_survive_suppression_and_reporting() -> None:
+    frame, seed = _continuous(10, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", cleverly.OutcomeTailWarning)
+        continuous = _workflow(frame, seed)
+        binary = _binary_fit(_binary_twins()[1], "prebuilt", "auto")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        bounded = _direct(frame.assign(Y=np.tanh(frame.Y)), seed, bounds=(-1, 1), cross_fit=True)
+        assert bounded["ate"].support.row == "T02.continuous"
+        assert bounded["ate"].support.label == "supported"
+        _check_presentations(continuous, UNBOUNDED, "rare costs possible")
+        _check_presentations(binary, BINARY, "binary only, unseen costs possible")
+        _check_presentations(bounded, BOUNDED, "true bounds required")
+        report = continuous.assess(random_state=1)
+        item = next(i for i in report.diagnostics.items if i.name == "nuisance_models")
+        assert "experimental" in item.detail and UNBOUNDED in item.detail
+    assert _tail_messages(caught) == []
