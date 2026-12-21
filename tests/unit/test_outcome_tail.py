@@ -232,6 +232,40 @@ def test_disabling_condition_restores_silent_support(monkeypatch: pytest.MonkeyP
     assert _tail_messages(caught) == []
 
 
+def test_workflow_bounds_do_not_override_binary_detection() -> None:
+    """The same observed zeros and ones could come from a score with a fixed 0-10 scale."""
+    sample, _ = _binary_twins()
+
+    def fit(family: Literal["auto", "gaussian"]) -> Any:
+        design = PointTreatment(
+            outcome="Y", treatment="A", adjustment=("W",), outcome_family=family
+        )
+        return (
+            CausalStudy(sample, design=design)
+            .identify(ATE())
+            .estimate(
+                outcome_learner=LinearRegression()
+                if family == "gaussian"
+                else LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                q_bounds=(0, 10),
+                random_state=1,
+            )
+        )
+
+    with pytest.raises(ValueError, match="q_bounds does not apply to a binary outcome"):
+        fit("auto")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = fit("gaussian")
+    support = result["ate"].support
+    assert support.row == "T02.continuous"
+    assert support.reason.count(BOUNDED) == 1
+    assert BINARY not in support.reason
+    assert BOUNDED in " ".join(str(result.summary()).split())
+    assert _tail_messages(caught) == []
+
+
 def test_continuous_bounds_refusals_remain_in_force() -> None:
     frame, seed = _continuous(10, 0)
     with pytest.raises(DataError, match="observed outcomes fall outside q_bounds"):

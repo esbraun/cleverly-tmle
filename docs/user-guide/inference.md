@@ -37,9 +37,13 @@ among the treated or untreated.
 - For a yes/no outcome, the warning asks you to verify that 0 and 1 are the only possible
   values, even if you set the family yourself. A sample of costs containing just zeros and
   ones could also come from a population with occasional large bills.
-- If the measurement itself fixes the range, pass those limits as `q_bounds`. This gives a
-  note instead of the warning. Even true limits can leave rare values unseen. Never use
-  the sample minimum and maximum to justify the range.
+- For a continuous outcome, first check how the fit will read it. If the sample contains
+  only zeros and ones, set `outcome_family="gaussian"` on
+  [`PointTreatment`](data-design.md#point-treatment) and choose a regression model for the
+  outcome. Otherwise the fit treats the outcome as binary and rejects `q_bounds`.
+  If the measurement fixes the range independently of the sample, pass those limits as
+  `q_bounds` to `estimate()`. The summary then notes that even true limits can leave rare
+  values unseen. Never use the sample minimum and maximum to justify the range.
 
 Check independent records for extreme values and how often they occur. The warning leaves
 the estimate and interval unchanged. [Rare outcomes in point TMLE](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
