@@ -144,7 +144,7 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     Summary
         The summary.
     """
-    from .._summary._estimates import estimates_table, plain_support_reason
+    from .._summary._estimates import additional_support_reason, estimates_table
     from .influence import bootstrap_is_diagnostic
 
     table, notes = estimates_table({estimate.name: estimate}, level=1.0 - estimate.alpha)
@@ -182,11 +182,10 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
                     f"Bootstrap SE {spread}; {kind} {level} CI {limits}, from "
                     f"{count_text(summary.n_replicates)} replicates."
                 )
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            lines.append(
-                f"Why {estimate.name} is experimental: "
-                f"{plain_support_reason(estimate.support.reason)}"
-            )
+        if estimate.support.label == vocabulary.EXPERIMENTAL and (
+            reason := additional_support_reason(estimate.support.reason)
+        ):
+            lines.append(f"Why {estimate.name} is experimental: {reason}")
         sections.append(SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines)))
     return Summary.build(
         title=vocabulary.ESTIMATE_ONE_TITLE.format(name=estimate.name),

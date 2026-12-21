@@ -128,6 +128,13 @@ def without_roadmap(text: str) -> str:
     return _ROADMAP_PART.sub(_later_work, text).strip()
 
 
+def additional_support_reason(reason: str) -> str:
+    """The detailed reason beyond the outcome conditions already in the estimates notes."""
+    for text in outcome_conditions(reason):
+        reason = reason.replace(text, "")
+    return plain_support_reason(reason.strip())
+
+
 def plain_support_reason(reason: str) -> str:
     """A support reason with the library's row and roadmap ids taken out.
 
