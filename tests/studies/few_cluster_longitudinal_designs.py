@@ -629,6 +629,49 @@ def _units(fit: str, design: law.PanelDesign) -> float:
     return len(law.regimens(design)) * design.nodes * (3 if design.continuous else 1) * weight
 
 
+# ---------------------------------------------------------------------------- follow shares
+
+
+def draw_follow(design: law.PanelDesign, frame: Any) -> dict[str, float]:
+    r"""The follow share of each rule and stochastic regimen on one draw, read from the frame
+    and the declared regimen alone (plan 1.2 item 3; ``cleverly.inference.cluster.follow_share``),
+    so a draw whose fit dropped or lost the regimen still records it (design review M1). On a
+    continuous design, ``"shift_ratio"``: :math:`\max_k |\delta| / \mathrm{sd}(A_k)` over the
+    rows reaching node :math:`k`, the magnitude the policy kinds key on."""
+    from cleverly.inference.cluster import follow_share
+
+    k = design.nodes
+    treatment = np.column_stack([frame[f"A{j}"].to_numpy(dtype=float) for j in range(1, k + 1)])
+    reached = np.isfinite(treatment)
+    if design.continuous:
+        spreads = [np.std(treatment[reached[:, j], j], ddof=1) for j in range(k)]
+        return {"shift_ratio": max(abs(s) for s in law.SHIFTS) / min(spreads)}
+    last = k - 1 - np.argmax(reached[:, ::-1], axis=1)
+    if design.censoring == "censored":
+        censoring = np.column_stack([frame[f"C{j}"].to_numpy(dtype=float) for j in range(1, k + 1)])
+        counted = censoring[np.arange(len(frame)), last] == 1.0
+    else:
+        counted = np.ones(len(frame), dtype=bool)
+    w1, w2 = frame["W1"].to_numpy(dtype=float), frame["W2"].to_numpy(dtype=float)
+    out: dict[str, float] = {}
+    for regimen in law.regimens(design):
+        if regimen.kind not in ("rule", "adverse", "stochastic"):
+            continue
+        q = np.full(treatment.shape, np.nan)
+        for node in range(1, k + 1):
+            rows = reached[:, node - 1]
+            a = treatment[rows, node - 1]
+            l_k = frame[f"L{node}"].to_numpy(dtype=float)[rows] if node >= 2 else np.zeros(a.size)
+            if regimen.kind == "stochastic":
+                top = law.stochastic_top(l_k)
+                q[rows, node - 1] = np.where(a == design.top, top, np.where(a == 0, 1.0 - top, 0.0))
+            else:
+                level = law.rule_level(regimen, design, node, w1[rows], w2[rows], l_k)
+                q[rows, node - 1] = (a == level).astype(float)
+        out[regimen.name] = follow_share(q, counted=counted)
+    return out
+
+
 # --------------------------------------------------------------------------------- draws
 
 #: The study's seed (declared before any pilot; distinct from every registered study's).
@@ -694,7 +737,14 @@ LOST_COLUMNS: Final[tuple[str, ...]] = (
 )
 #: The kinds whose per-draw pilot rows the design test reads (follow shares, withheld shares).
 PILOT_DRAW_KINDS: Final[frozenset[str]] = frozenset(
-    {"rule_mean", "rule_contrast", "stochastic_mean", "stochastic_contrast"}
+    {
+        "rule_mean",
+        "rule_contrast",
+        "stochastic_mean",
+        "stochastic_contrast",
+        "policy_mean",
+        "policy_contrast",
+    }
 )
 
 #: CPU seconds per node-regimen unit at 10 clusters of 40 rows (plan 5.2's planning rates), and
@@ -788,6 +838,8 @@ def key_rows(
     declared = {e.name for e in spec.estimands(name)}
     rows: list[dict[str, Any]] = []
     lost: list[dict[str, Any]] = []
+    follow: list[dict[str, Any]] = []
+    spent_by: list[dict[str, Any]] = []
     frames: list[Any] = []
     folder = None if checkpoint is None else Path(checkpoint)
     start = first
@@ -795,21 +847,29 @@ def key_rows(
         folder.mkdir(parents=True, exist_ok=True)
         while start < replicates and (folder / f"chunk-{start:06d}.parquet").exists():
             frames.append(pd.read_parquet(folder / f"chunk-{start:06d}.parquet"))
-            lost += json.loads((folder / f"chunk-{start:06d}.json").read_text())["lost"]
+            records = json.loads((folder / f"chunk-{start:06d}.json").read_text())
+            lost += records["lost"]
+            follow += records["follow"]
+            spent_by += records["cpu"]
             start += ROW_CHUNK
-    mark = len(lost)
+    marks = (len(lost), len(follow), len(spent_by))
 
     def flush(block_start: int) -> None:
-        nonlocal rows, mark
+        nonlocal rows, marks
         block = pd.DataFrame(rows)
         frames.append(block)
         rows = []
         if folder is not None:
             stem = folder / f"chunk-{block_start:06d}"
-            stem.with_suffix(".json").write_text(json.dumps({"lost": lost[mark:]}))
+            records = {
+                "lost": lost[marks[0] :],
+                "follow": follow[marks[1] :],
+                "cpu": spent_by[marks[2] :],
+            }
+            stem.with_suffix(".json").write_text(json.dumps(records))
             block.to_parquet(stem.with_suffix(".partial"), index=False)
             stem.with_suffix(".partial").replace(stem.with_suffix(".parquet"))
-        mark = len(lost)
+        marks = (len(lost), len(follow), len(spent_by))
 
     for replicate in range(start, replicates):
         if replicate > start and (replicate - first) % ROW_CHUNK == 0:
@@ -817,6 +877,10 @@ def key_rows(
         frame = law.draw(
             design, clusters, sizes, draw_seed(name, sizes, clusters, replicate, stream, spec.seed)
         )
+        follow += [
+            {"replicate": replicate, "regimen": regimen, "follow_share": value}
+            for regimen, value in draw_follow(design, frame).items()
+        ]
         for fit in chosen:
             started = time.process_time()
             try:
@@ -827,8 +891,16 @@ def key_rows(
                 lost.append(
                     _lost(fit, key, replicate, f"{type(error).__name__}: {str(error)[:200]}")
                 )
+                spent_by.append(
+                    {
+                        "fit": fit,
+                        "replicate": replicate,
+                        "cpu_seconds": time.process_time() - started,
+                    }
+                )
                 continue
             spent = time.process_time() - started
+            spent_by.append({"fit": fit, "replicate": replicate, "cpu_seconds": spent})
             for row in fitted:
                 row["cpu_seconds"] = spent
             rows += fitted
@@ -848,6 +920,8 @@ def key_rows(
         flush(start + (replicates - 1 - start) // ROW_CHUNK * ROW_CHUNK)
     out = pd.concat([f for f in frames if not f.empty] or frames, ignore_index=True)
     out.attrs["lost"] = lost
+    out.attrs["follow"] = follow
+    out.attrs["cpu"] = spent_by
     return out
 
 
@@ -983,6 +1057,7 @@ def run_shard(
     ``property-audit-rows.parquet`` otherwise), and ``key.csv`` (CPU seconds). A key whose
     ``output/<label>/done`` exists is skipped, so a stopped shard resumes."""
     import importlib
+    import json
     import shutil
     from pathlib import Path
 
@@ -1003,9 +1078,11 @@ def run_shard(
             continue
         rows_path = scratch_root / f"{label}.parquet"
         lost_path = scratch_root / f"{label}.lost.csv"
-        if rows_path.exists() and lost_path.exists():
+        extra_path = scratch_root / f"{label}.extra.json"
+        if rows_path.exists() and lost_path.exists() and extra_path.exists():
             rows = pd.read_parquet(rows_path)
             lost = pd.read_csv(lost_path, keep_default_na=False, na_values=[""])
+            extra = json.loads(extra_path.read_text())
         else:
             rows = key_rows(
                 key,
@@ -1015,8 +1092,10 @@ def run_shard(
                 spec=spec,
             )
             lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
+            extra = {"follow": rows.attrs["follow"], "cpu": rows.attrs["cpu"]}
             rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
             lost.to_csv(lost_path, index=False)
+            extra_path.write_text(json.dumps(extra))
             rows_path.with_suffix(".partial").replace(rows_path)
         summary, accounting, records, unreadable = properties.summarize_shard(rows, lost, stream)
         here.mkdir(parents=True, exist_ok=True)
@@ -1026,10 +1105,33 @@ def run_shard(
         unreadable.to_csv(here / "property-unreadable.csv", index=False)
         if records is not None:
             write_csv(records, here / "property-failures.csv")
+        name, sizes, clusters = key
+        spent = pd.DataFrame(extra["cpu"], columns=["fit", "replicate", "cpu_seconds"])
+        per_fit = spent.groupby("fit")["cpu_seconds"].sum()
+        whole = lost.loc[lost["estimand"].fillna("") == ""]
+        pd.DataFrame(
+            [
+                {
+                    "design": name,
+                    "sizes": sizes,
+                    "clusters": clusters,
+                    "fit": fit,
+                    "replicates": replicates,
+                    "lost_fits": int((whole["fit"] == fit).sum()),
+                    "cpu_seconds": float(per_fit.get(fit, 0.0)),
+                }
+                for fit in spec.fits_of(law.DESIGNS_BY_NAME[name], clusters)
+            ]
+        ).to_csv(here / "key.csv", index=False)
+        if stream == "pilot":
+            follow = pd.DataFrame(extra["follow"], columns=["replicate", "regimen", "follow_share"])
+            follow.assign(design=name, sizes=sizes, clusters=clusters).to_csv(
+                here / "pilot-follow.csv", index=False
+            )
         if rows.empty:  # every fit lost: no moments, no draws, no timing
             (here / "done").write_text("done\n")
-            rows_path.unlink(missing_ok=True)
-            lost_path.unlink(missing_ok=True)
+            for path in (rows_path, lost_path, extra_path):
+                path.unlink(missing_ok=True)
             shutil.rmtree(scratch_root / f"{label}.chunks", ignore_errors=True)
             continue
         key_moments(rows, audit=audit).to_parquet(here / "property-moments.parquet", index=False)
@@ -1041,27 +1143,10 @@ def run_shard(
             audit_rows(rows, below=audit).to_parquet(
                 here / "property-audit-rows.parquet", index=False
             )
-        fits = rows.assign(fit=rows["cell"].str.split("-", n=1).str[0])
-        per_fit = fits.drop_duplicates(["fit", "replicate"]).groupby("fit")["cpu_seconds"].sum()
-        pd.DataFrame(
-            [
-                {
-                    "design": key[0],
-                    "sizes": key[1],
-                    "clusters": key[2],
-                    "fit": fit,
-                    "replicates": replicates,
-                    "lost_fits": int(
-                        ((lost["fit"] == fit) & (lost["estimand"].fillna("") == "")).sum()
-                    ),
-                    "cpu_seconds": float(cpu),
-                }
-                for fit, cpu in per_fit.items()
-            ]
-        ).to_csv(here / "key.csv", index=False)
         (here / "done").write_text("done\n")
         rows_path.unlink(missing_ok=True)
         lost_path.unlink(missing_ok=True)
+        extra_path.unlink(missing_ok=True)
         shutil.rmtree(scratch_root / f"{label}.chunks", ignore_errors=True)
     return [key_label(k) for k in chosen]
 

@@ -274,3 +274,57 @@ def test_estimates_do_not_read_other_regimens() -> None:
         for name, estimate in part.estimates.items():
             assert estimate.psi == full.estimates[name].psi
             assert estimate.plugin_std_error == full.estimates[name].plugin_std_error
+
+
+def test_a_resumed_key_reads_the_rows_of_an_uninterrupted_one(tmp_path, monkeypatch) -> None:
+    """Review m1: a key stopped after a checkpoint resumes to the same rows and records."""
+    monkeypatch.setattr(study, "ROW_CHUNK", 2)
+    key = ("k1_l2_censored_end", "equal40", 6)
+    fits = ("ltmle_in_sample_known",)
+    whole = study.key_rows(key, stream="probe", replicates=4, fits=fits)
+    folder = tmp_path / "chunks"
+    study.key_rows(key, stream="probe", replicates=4, fits=fits, checkpoint=folder)
+    (folder / "chunk-000002.parquet").unlink()
+    resumed = study.key_rows(key, stream="probe", replicates=4, fits=fits, checkpoint=folder)
+    columns = [c for c in whole.columns if c != "cpu_seconds"]
+    pd.testing.assert_frame_equal(whole[columns], resumed[columns])
+    assert whole.attrs["follow"] == resumed.attrs["follow"]
+    assert len(resumed.attrs["cpu"]) == 4
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_a_shard_writes_and_combines_every_declared_cell(tmp_path) -> None:
+    """Review m1: a shard's keys combine to every declared cell once, an unreadable key's
+    cells included (every fit lost at 4 clusters of the deepest competing design)."""
+    keys = [("k1_l2_none_end", "equal40", 4), ("k3_l3_censored_competing", "unequal40", 4)]
+    labels = study.run_shard(
+        stream="pilot",
+        replicates=3,
+        shard=0,
+        shards=1,
+        output=tmp_path / "out",
+        scratch=tmp_path / "scratch",
+        costs=dict.fromkeys(keys, 1.0),
+    )
+    record = study.combine(tmp_path / "out", expected=labels)
+    timing = record["key.csv"]
+    assert set(timing["fit"]) == {"ltmle_cross_fitted_known", "ltmle_cross_fitted_estimated"}
+    follow = record["pilot-follow.csv"]
+    assert set(follow["regimen"]) == {"rule", "adverse", "stochastic"}
+    assert follow["follow_share"].between(0.0, 1.0).all()
+
+
+def test_follow_share_matches_the_package_reading() -> None:
+    """Review M1: the frame's follow share equals the one the package reads off the fit."""
+    design = law.DESIGNS_BY_NAME["k2_l3_censored_survival"]
+    frame = law.draw(design, 10, "equal40", 13)
+    result, dropped = study.fit_draw(design, frame, 10, "ltmle_in_sample", "known")
+    shares = study.draw_follow(design, frame)
+    for regimen, share in shares.items():
+        if regimen in dropped:
+            continue
+        estimand = next(
+            e for e in study.estimands(design.name) if e.regimen == regimen and e.versus is None
+        )
+        _, package = study.package_kind(result, estimand)
+        assert share == pytest.approx(package, abs=1e-12)
