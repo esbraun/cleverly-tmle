@@ -163,7 +163,9 @@ from the committed results and checked at the precision printed.
 - **No measured benefit.** The pooled fit is reported beside the per-arm fit and is unbiased
   under the correct mechanism here; the study claims the interval of the per-arm fit, not an
   advantage over the pooled one.
-- **Arm means, the ATE, and their ratios.** The `T53` rows cover families P1 and P2. The ATT,
+- **Arm means, the ATE, and their ratios.** The `T53` rows measure families P1 and P2.
+  Intervals on `T53.in_sample.continuous` read experimental without
+  [declared bounds](../inference.md#rare-outcomes-in-point-tmle). The ATT,
   ATC, population attributable quantities, DR-TMLE, C-TMLE, more than two arms and weights with
   the option read experimental.
 - **No comparator.** No maintained implementation reports this interval.

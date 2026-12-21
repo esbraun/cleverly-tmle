@@ -158,7 +158,7 @@ The registered study [`replicate-weight-tmle`](method-evidence/replicate-weight-
 the point `TMLE` arm means and ATE on one two-stage survey law at 15 to 63 strata. Every one of
 its 54 gated rows passed: each positive arm's SE-ratio interval lies inside [0.93, 1.07], its
 all-draw coverage's lower end is above 0.90, and its bias is inside the margin. Every mutation and
-witness control failed its paired positive as declared. The support rows `T59` cover these
+witness control failed its paired positive as declared. The `T59` rows record these
 configurations, with the outcome regression fitted per arm and a design df at or above
 `REPLICATE_DF_FLOOR`:
 
@@ -167,6 +167,10 @@ configurations, with the outcome regression fitted per arm and a design df at or
 | linearized | in sample | continuous, unbounded | BRR, Fay, JKn, bootstrap |
 | linearized | cross-fitted | continuous, declared `q_bounds` | BRR, Fay, JKn, JK1, bootstrap |
 | refit | in sample | continuous, unbounded | BRR, Fay, JKn |
+
+Only the cross-fitted linearized rows can support intervals, subject to
+[true population bounds](inference.md#rare-outcomes-in-point-tmle). Both in-sample routes
+lack declared bounds and their intervals read experimental.
 
 The study's law has a continuous outcome, so no row covers a binary outcome: its fit reads
 experimental, and its variance rests on the exact-law tests alone.

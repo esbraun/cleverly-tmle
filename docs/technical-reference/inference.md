@@ -1,11 +1,43 @@
 # How every method reports uncertainty
 
-Each estimator reports a point estimate and an influence curve, and every interval on this page is
-built from that curve. The intervals are valid where the estimator is asymptotically linear with
-the curve it reports. Each method entry defines its curve and states the conditions the curve
-requires.
+Large-sample interval validity requires more than an asymptotically linear estimator. For
+independent rows the usual argument needs a nondegenerate, square-integrable influence curve
+and consistent variance estimation. Even then the normal approximation can be poor at the
+observed sample size.
 
-This page describes what happens to the curve after that, once for all of them.
+## Rare outcomes in point TMLE
+
+For ordinary point `TMLE` with binary treatment, the following conditions apply to arm means
+and their contrasts, including ATT, ATC and population attributable effects (families P1 to P4).
+They apply with weights, clustering or known assignment probabilities. They affect the support
+of an interval, including a bootstrap interval or band, without changing the estimate, standard
+error, interval, p-value or inference status.
+
+- For continuous outcomes without declared bounds, the interval reads `experimental` even on
+  a matching study row. The padded sample range sets the numerical scale. Cross-fitting requires
+  declared bounds. The `gaussian` family specifies how to fit the outcome and cannot establish
+  normality.
+- With declared `q_bounds`, support requires true finite population bounds fixed independently
+  of the data, a matching study row for the interval and all its other conditions. Even a true
+  upper bound can leave a sample too small to include a rare cost.
+- Binary support assumes the population outcome takes only 0 and 1. This applies whether the
+  analyst declared the family or the fit inferred it. If any other value is possible, neither
+  the binary interval nor its label applies.
+
+Consider a randomized treatment with an effect of $-0.75$ and Gaussian errors. Independently
+add 1,000 to each treated outcome with probability 0.001. The effect is now $+0.25$. Given
+$m$ treated units, with probability $0.999^m$ (about 0.368 at $m=1000$) the observations are
+identical to those before the addition. The estimated skew and every bootstrap sample then
+lack the very observations that change the sign. Starting instead with binary risks 0.65
+under control and 0.40 under treatment changes the effect from $-0.25$ to $+0.75$ and can
+still leave only zeros and ones in the data. See `tests/unit/test_outcome_tail.py`.
+
+The [canonical study](method-evidence/canonical-point-treatment-tmle.md) used a bounded Beta
+outcome fitted without declared bounds (`T01.continuous`). The
+[asymmetric interval study](method-evidence/asymmetric-wald-intervals.md) checked particular
+skewed distributions, including a lognormal arm mean. Neither experiment establishes coverage
+for unseen extremes. A known assignment probability can eliminate the product remainder of
+the ATE estimator while leaving this sampling problem intact.
 
 ## Influence-curve variance
 
@@ -1213,8 +1245,9 @@ band draws from the refitted covariance through its symmetric square root. `band
 puts each critical value on the estimate's design df. A fit reports no default band, as a
 clustered fit with a t reference does.
 
-Study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) supports the point
-`TMLE` arm means and ATE on the configurations its support rows (`T59`) name, and study
+Study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) supports intervals for point
+`TMLE` arm means and the ATE on the stacked linearized `T59` rows with declared bounds. The
+in-sample linearized and refit rows lack declared bounds and their intervals read experimental. Study
 [`replicate-weight-ltmle`](method-evidence/replicate-weight-ltmle.md) supports in-sample `LTMLE`
 regimen means and their difference on the configurations of rows `G67`
 ([replicate weights](replicate-weights.md#validation)); every other replicate fit reads
