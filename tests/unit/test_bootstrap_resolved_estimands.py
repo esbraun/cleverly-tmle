@@ -122,3 +122,58 @@ def test_missing_pairs_follow_successful_refits_in_any_order(
         np.testing.assert_allclose(derived.bootstrap.draws, [0.2, 0.4])
         summaries.append((result["ey1"].bootstrap.ci, derived.bootstrap.ci))
     np.testing.assert_allclose(*summaries)
+
+
+@pytest.mark.usefixtures("without_sparse_arm_label")
+@pytest.mark.parametrize("requested,failed", [(200, 0), (200, 1), (201, 1), (200, 200)])
+def test_thrown_refits_cannot_supply_a_complete_setting(
+    monkeypatch: pytest.MonkeyPatch, requested: int, failed: int
+) -> None:
+    from sklearn.linear_model import LogisticRegression
+
+    from tests.conftest import linear_in_sample
+
+    indices = iter(range(requested))
+
+    def refit(*args: Any) -> Any:
+        i = next(indices)
+        if i < failed:
+            raise RuntimeError("refit failed")
+        return {"ate": (i / 1000, np.nan)}
+
+    monkeypatch.setattr(TMLE, "_bootstrap_point_estimates", refit)
+
+    def fit() -> Any:
+        estimator = TMLE(
+            **linear_in_sample(
+                estimands=("ate",),
+                n_bootstrap=requested,
+                n_jobs=1,
+                outcome_learner=LogisticRegression(),
+            )
+        )
+        return estimator.fit(
+            _frame().fillna(0), outcome="Y", treatment="A", covariates=("W1", "W2")
+        ).single()
+
+    if failed == requested:
+        with pytest.raises(RuntimeError, match="all 200 bootstrap replicates failed"):
+            fit()
+        return
+    if failed:
+        with pytest.warns(UserWarning, match=f"1 of {requested} bootstrap replicates failed"):
+            result = fit()
+    else:
+        result = fit()
+    summary = result["ate"].bootstrap
+    assert (summary.n_requested, summary.n_failed_refits, summary.n_replicates) == (
+        requested,
+        failed,
+        requested - failed,
+    )
+    assert summary.support.row == "T01.binary"
+    assert summary.support.label == ("experimental" if failed else "supported")
+    np.testing.assert_allclose(summary.draws, np.arange(failed, requested) / 1000)
+    if failed:
+        assert "1 failed refit" in summary.support.reason
+        assert "may select the refits" in summary.support.reason
