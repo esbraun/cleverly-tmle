@@ -1762,6 +1762,7 @@ def derived_bootstrap(
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
     return replace(
         summary,
+        n_failed_refits=bootstrap.n_failed,
         diagnostic=any(item.diagnostic for item in kept),
         boundary_node=any(item.boundary_node for item in kept),
         below_floor=any(item.below_floor for item in kept) or unmeasured,
@@ -1986,6 +1987,18 @@ def attach_bootstrap(
         A copy whose estimates carry their bootstrap summaries.
     """
     alpha = result.config.alpha_sig
+    if interval == "percentile":
+        absent = [name for name in result.estimates if name not in bootstrap.draws]
+        if absent:
+            size = bootstrap.n_requested - bootstrap.n_failed
+            bootstrap = replace(
+                bootstrap,
+                draws={**bootstrap.draws, **{name: np.full(size, np.nan) for name in absent}},
+                std_errors={
+                    **bootstrap.std_errors,
+                    **{name: np.full(size, np.nan) for name in absent},
+                },
+            )
     below_floor = classification is not None and classification.key.dependence == "below_floor"
     cluster_floor = (
         interval_floor(classification.key) if classification is not None and below_floor else None

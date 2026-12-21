@@ -10057,6 +10057,9 @@ class _SequentialEstimator:
                 prepared,
                 fast,
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates)
+                if self.bootstrap_interval == "percentile"
+                else None,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
             )
@@ -10065,6 +10068,9 @@ class _SequentialEstimator:
                 prepared,
                 functools.partial(self._bootstrap_estimates, g_bounds=g_bounds),
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates)
+                if self.bootstrap_interval == "percentile"
+                else None,
                 resampling=self.bootstrap_resampling,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
@@ -10087,6 +10093,7 @@ class _SequentialEstimator:
             if estimate.supplies_inference
             and estimate.node is None
             and name in bootstrap.std_errors
+            and (bootstrap._first_success is None or name in bootstrap._first_success)
         }
         # As for the multiplier band, no source gives a t-calibrated joint band, and a family
         # with a constant arm cell builds none.

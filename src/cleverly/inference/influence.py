@@ -2916,6 +2916,13 @@ class BootstrapSummary:
         nonfinite, or out-of-domain derived values.
     draws : ndarray
         The finite replicate estimates.
+    n_requested : int
+        Number of full refits requested.
+    n_failed_refits : int
+        Refits that raised. Subtract this and the usable count from the request
+        to count successful refits without a finite value for this target.
+    level : float
+        Confidence level of the two-sided limits, as a fraction.
     diagnostic : bool, default=False
         Whether the fit declares the bootstrap interval a diagnostic. ``True`` publishes
         the columns under their diagnostic names, through :func:`bootstrap_column`, at every
@@ -2954,6 +2961,9 @@ class BootstrapSummary:
     n_replicates: int
     n_failed: int
     draws: FloatArray
+    n_requested: int
+    n_failed_refits: int
+    level: float
     diagnostic: bool = False
     boundary_node: bool = False
     below_floor: bool = False

@@ -4859,6 +4859,7 @@ class TMLE:
                     replicate, intermediate_value, estimands
                 ),
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates),
                 resampling=self.bootstrap_resampling,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
