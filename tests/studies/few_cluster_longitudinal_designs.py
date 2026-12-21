@@ -17,8 +17,10 @@ gate on it alone.
 **Families.** In-sample (``n_folds=1``) and cross-fitted (:math:`V = \min(5, J)` whole-cluster
 folds), the study quasibinomial GLM for every node regression with
 ``numerical_separation=True``, as S-b. **Mechanisms.** ``"known"``:
-:class:`~tests.studies.clustered_panel_laws.PanelKnownMechanism`; ``"estimated"``: the package
-``GLM`` for treatment and censoring.
+:class:`~tests.studies.clustered_panel_laws.PanelKnownMechanism`; ``"estimated"``: correctly
+specified main-effects logits that tend to the MLE's limit at separation, where the package
+``GLM`` refuses (:class:`ParametricMultinomialLogit` for treatment, :class:`SeparationTolerantLogit`
+for censoring; design review B4 and ``diag/l-step6``).
 """
 
 from __future__ import annotations
@@ -39,7 +41,6 @@ from cleverly._inference_status import cluster_interval_floor, estimand_interval
 from cleverly.exceptions import LongitudinalError
 from cleverly.inference.influence import restamp_cluster_reference
 from cleverly.interventions import Shift, Stochastic
-from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal import estimator as _estimator
 from cleverly.longitudinal._estimand_kinds import contrast_kind, level_kind, panel_design
@@ -136,6 +137,23 @@ class SeparationTolerantLogit:
         return both[:, self.classes_.astype(int)]
 
 
+class ParametricMultinomialLogit(LogisticRegression):
+    """The estimated treatment model: the main-effects multinomial logit over the history,
+    near-unpenalized (``C=1e6``), declared parametric.
+
+    The law's treatment probabilities are a main-effects multinomial logit in the history, so
+    the model is correctly specified. The package ``GLM`` refuses at separation, which a
+    three-level node meets on the deep designs at a few clusters (17 of 40 fits on
+    ``k3_l3_censored_survival`` at 4 clusters, design review B4): a learner refusing, not an
+    interval failing. The near-unpenalized fit tends to the MLE's limit there instead.
+    """
+
+    cleverly_learner_family = "parametric"
+
+    def __init__(self, C: float = 1e6, max_iter: int = 5000) -> None:
+        super().__init__(C=C, max_iter=max_iter)
+
+
 def shift_classifier() -> LogisticRegression:
     """The classifier of the shift fits' ratio route, S-l1's (``few_cluster_point_estimands``):
     a near-unpenalized logistic regression, an estimator-isolating arm."""
@@ -209,7 +227,7 @@ def subject(
         treatment = law.PanelKnownMechanism("treatment", design.name)
         censoring = law.PanelKnownMechanism("censoring", design.name)
     else:
-        treatment, censoring = GLM(), SeparationTolerantLogit()
+        treatment, censoring = ParametricMultinomialLogit(), SeparationTolerantLogit()
     return LTMLE(
         plans,
         **{"reference": NATURAL if design.continuous else "never", **extra, **overrides},
@@ -226,7 +244,8 @@ def subject(
     )
 
 
-_UNFOLLOWED = re.compile(r"no unit followed regimen '([^']+)'")
+#: The regimen a follower or support refusal names (every such message also says "no unit").
+_UNFOLLOWED = re.compile(r"regimen '([^']+)'")
 
 
 def fit_draw(
@@ -234,12 +253,13 @@ def fit_draw(
 ) -> tuple[Any, tuple[str, ...]]:
     """One draw's fit, and the regimens it had to drop.
 
-    ``LTMLE`` refuses the whole fit when one regimen has no follower in a fold or at a node
-    ("no unit followed regimen ..."). Each regimen's estimate does not depend on the other
-    regimens of the fit (checked exactly by the design test), so the draw is refitted without
-    the named regimen, whose cells record a lost draw, and the other regimens keep theirs.
-    The reference (``never``, or ``natural`` on a continuous design) is never dropped: if it is
-    the one refused, the refusal propagates and the whole draw is lost.
+    ``LTMLE`` refuses the whole fit when one regimen has no follower, or no unit with positive
+    probability under a policy regimen, in a fold or at a node. Each regimen's estimate does
+    not depend on the other regimens of the fit (test: ``test_estimates_do_not_read_other_regimens``),
+    so the draw is refitted without the named regimen, whose cells record a lost draw, and the
+    other regimens keep theirs. When the refused regimen is the reference, the refit takes
+    ``reference=None`` (the first remaining regimen, ``always`` on a categorical design), and
+    :func:`fit_rows` composes the declared contrasts from the levels (design review B3).
     """
     nodes = law.columns(design)
     outcome = nodes.pop("outcome")
@@ -253,13 +273,22 @@ def fit_draw(
                 warnings.simplefilter("ignore")
                 return estimator.fit(frame, outcome=outcome, id=law.ID, **nodes), tuple(dropped)
         except LongitudinalError as error:
-            match = _UNFOLLOWED.search(str(error))
-            if match is None or match.group(1) in (reference_of(design), *dropped):
+            text = str(error)
+            match = _UNFOLLOWED.search(text) if "no unit" in text else None
+            if (
+                match is None
+                or match.group(1) in dropped
+                or match.group(1) not in estimator.regimens
+            ):
                 raise
             dropped.append(match.group(1))
             estimator.regimens = {
                 name: plan for name, plan in estimator.regimens.items() if name not in dropped
             }
+            if not estimator.regimens:
+                raise
+            if estimator.reference == match.group(1):
+                estimator.reference = None
 
 
 def reference_of(design: law.PanelDesign) -> str:
@@ -275,7 +304,7 @@ class Estimand:
     """One declared estimate of a design's fit.
 
     ``versus`` is ``None`` for a level. ``composed`` marks a contrast against ``always``, which
-    the fit does not report (its reference is ``never``) and :func:`compose_always` builds from
+    the fit does not report (its reference is ``never``) and :func:`compose` builds from
     the fit's levels as the package builds a contrast (test 14).
     """
 
@@ -346,6 +375,25 @@ def _names(design: law.PanelDesign) -> tuple[str, Callable[..., str]]:
     return head, index
 
 
+def _assigned(design: law.PanelDesign, regimen: law.Regimen, node: int) -> int | None:
+    """The level ``regimen`` assigns at ``node`` whatever the history, or ``None``."""
+    if regimen.kind == "static":
+        return regimen.level[node - 1]
+    if regimen.kind == "rule" and design.nodes > 1 and node == 1:
+        return design.top
+    return None
+
+
+def agrees(design: law.PanelDesign, one: law.Regimen, other: law.Regimen, horizon: int) -> bool:
+    """Whether two plans assign the same level at every node through ``horizon``: their
+    contrast there is 0 with standard error 0 by construction (design review B2)."""
+    for node in range(1, horizon + 1):
+        level = _assigned(design, one, node)
+        if level is None or level != _assigned(design, other, node):
+            return False
+    return True
+
+
 @functools.cache
 def estimands(design_name: str) -> tuple[Estimand, ...]:
     """Every declared estimate of a design's fit, in report order: each regimen's levels, each
@@ -374,6 +422,8 @@ def estimands(design_name: str) -> tuple[Estimand, ...]:
     for regimen, versus, composed in pairs:
         for cause in causes(design):
             for horizon in horizons(design):
+                if agrees(design, regimen, versus, horizon):
+                    continue
                 label = f"{regimen.name} vs {versus.name}"
                 name = parameter_name(_estimator.CONTRAST_HEAD, arm=index(label, cause, horizon))
                 kind = contrast_kind_of(regimen, versus)
@@ -421,8 +471,9 @@ def _level_names(result: Any) -> dict[tuple[str, str | None, int], str]:
     }
 
 
-def compose_always(result: Any, estimand: Estimand) -> Any:
-    """``estimand``, a regimen against ``always``, built from the fit's two levels as
+def compose(result: Any, estimand: Estimand) -> Any:
+    """``estimand``, a contrast the fit does not report (against ``always``, or any contrast
+    after the reference was refused), built from the fit's two levels as
     ``LTMLE._estimates`` builds a reported contrast (test 14 checks it against the package's
     ``reference="always"`` fit): the difference of the levels and of their curves with the
     joint delta method, then the clustered reference the contrast reads (its own effective
@@ -431,7 +482,7 @@ def compose_always(result: Any, estimand: Estimand) -> Any:
     levels = _level_names(result)
     fits = _fits_by_index(result)
     key = (estimand.regimen, estimand.cause, estimand.horizon)
-    base = (ALWAYS, estimand.cause, estimand.horizon)
+    base = (str(estimand.versus), estimand.cause, estimand.horizon)
     derived = result.contrast(
         lambda values: float(values[0] - values[1]),
         [levels[key], levels[base]],
@@ -521,11 +572,9 @@ def fit_rows(
     for estimand in estimands(design.name):
         if estimand.regimen in dropped or estimand.versus in dropped:
             continue
-        estimate = (
-            compose_always(result, estimand)
-            if estimand.composed
-            else result.estimates[estimand.name]
-        )
+        estimate = result.estimates.get(estimand.name)
+        if estimate is None:
+            estimate = compose(result, estimand)
         kind, follow = package_kind(result, estimand)
         read = readings(estimate, clusters)
         for arm, role in ARMS:
@@ -766,7 +815,7 @@ def key_rows(
         if replicate > start and (replicate - first) % ROW_CHUNK == 0:
             flush(replicate - ROW_CHUNK)
         frame = law.draw(
-            design, clusters, sizes, draw_seed(name, sizes, clusters, replicate, stream)
+            design, clusters, sizes, draw_seed(name, sizes, clusters, replicate, stream, spec.seed)
         )
         for fit in chosen:
             started = time.process_time()

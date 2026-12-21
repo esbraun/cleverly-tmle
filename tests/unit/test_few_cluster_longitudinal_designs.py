@@ -70,7 +70,7 @@ def test_composed_always_contrasts_equal_the_package_reference_fit(
     composed = [e for e in study.estimands(name) if e.composed and e.regimen not in dropped]
     assert composed
     for estimand in composed:
-        built = study.compose_always(result, estimand)
+        built = study.compose(result, estimand)
         package = reference.estimates[estimand.name]
         assert built.psi == pytest.approx(package.psi, abs=1e-12)
         assert floor.trigger_of(built) == floor.trigger_of(package)
@@ -166,3 +166,111 @@ def test_working_model_names_equal_a_fit() -> None:
     )
     cells = {r["cell"].split("__")[0].split("-", 2)[2] for r in rows}
     assert cells == {e.name for e in msm.estimands(design.name)}
+
+
+def test_each_study_draws_from_its_own_seed() -> None:
+    """Design review B1: S-l3's draws come from S-l3's seed, not S-l2's."""
+    key = ("k2_l2_censored_end", "equal40", 4)
+    seen = {}
+    for spec in (study.S_L2, msm.S_L3):
+        rows = study.key_rows(
+            key,
+            stream="probe",
+            replicates=1,
+            fits=(spec.fits_of(law.DESIGNS_BY_NAME[key[0]], 4)[0],),
+            spec=spec,
+        )
+        seen[spec.slug] = rows.loc[rows["cell"].str.contains("t_reference"), "estimate"].to_numpy()
+        expected = law.draw(
+            law.DESIGNS_BY_NAME[key[0]], 4, "equal40", study.draw_seed(*key, 0, "probe", spec.seed)
+        )
+        other = law.draw(
+            law.DESIGNS_BY_NAME[key[0]],
+            4,
+            "equal40",
+            study.draw_seed(*key, 0, "probe", study.SEED + 99),
+        )
+        assert not expected.equals(other)
+    assert study.draw_seed(*key, 0, "probe", study.S_L2.seed) != study.draw_seed(
+        *key, 0, "probe", msm.S_L3.seed
+    )
+
+
+def test_no_declared_contrast_is_zero_by_construction() -> None:
+    """Design review B2: a pair of plans that agree at every node through the horizon is not
+    declared, and on a draw no declared contrast reads estimate 0 with standard error 0."""
+    for design in law.DESIGNS:
+        by_name = {r.name: r for r in law.regimens(design)}
+        for estimand in study.estimands(design.name):
+            if estimand.versus is not None:
+                assert not study.agrees(
+                    design, by_name[estimand.regimen], by_name[estimand.versus], estimand.horizon
+                )
+    design = law.DESIGNS_BY_NAME["k3_l2_none_survival"]
+    frame = law.draw(design, 12, "equal40", 5)
+    rows, _ = study.fit_rows("ltmle_in_sample_known", design, "equal40", 12, 0, frame, requested=1)
+    zero = [r["cell"] for r in rows if r["trigger"] == study.ZERO_SE]
+    assert zero == []
+
+
+def _all_at(frame: pd.DataFrame, design: law.PanelDesign, node: int, level: int) -> pd.DataFrame:
+    out = frame.copy()
+    out[f"A{node}"] = float(level)
+    return out
+
+
+def test_a_refused_reference_keeps_the_other_regimens() -> None:
+    """Design review B3: with no ``never`` follower the draw keeps ``always``'s cells, and its
+    contrasts against ``always`` equal a ``reference="always"`` fit without ``never``."""
+    design = law.DESIGNS_BY_NAME["k2_l2_none_end"]
+    frame = _all_at(law.draw(design, 10, "equal40", 7), design, 1, design.top)
+    fit = "ltmle_in_sample_known"
+    rows, dropped = study.fit_rows(fit, design, "equal40", 10, 0, frame, requested=1)
+    assert "never" in dropped and study.ALWAYS not in dropped
+    reported = {r["cell"].split("__")[0].split("-", 2)[2] for r in rows}
+    assert "ey_regimen[always]" in reported
+    assert not any("never" in name for name in reported)
+    reference = _reference_fit(design, 10, fit, frame, dropped)
+    result, _ = study.fit_draw(design, frame, 10, "ltmle_in_sample", "known")
+    for estimand in study.estimands(design.name):
+        if estimand.versus == study.ALWAYS and estimand.regimen not in dropped:
+            built = result.estimates.get(estimand.name) or study.compose(result, estimand)
+            package = reference.estimates[estimand.name]
+            assert built.psi == pytest.approx(package.psi, abs=1e-12)
+            assert built.plugin_std_error == pytest.approx(package.plugin_std_error, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "no unit followed regimen 'stochastic' through time 3 in outer training fold 2, so no unit",
+        "regimen 'stochastic' puts probability on 2.0 at time 3, but no unit observed there",
+        "no unit's observed treatment history through time 3 has positive probability under "
+        "regimen 'stochastic' while remaining in the study, so no unit there can be regressed",
+    ],
+)
+def test_every_refusal_wording_names_its_regimen(message: str) -> None:
+    """Design review B3: the follower and policy-support refusals all name the regimen."""
+    assert "no unit" in message
+    match = study._UNFOLLOWED.search(message)
+    assert match is not None and match.group(1) == "stochastic"
+
+
+def test_estimates_do_not_read_other_regimens() -> None:
+    """Review m2: a level is the same whether or not the fit holds the other regimens, which
+    is what lets :func:`fit_draw` drop a refused regimen and keep the rest."""
+    design = law.DESIGNS_BY_NAME["k2_l3_censored_survival"]
+    frame = law.draw(design, 10, "unequal40", 9)
+    for family in study.FAMILIES:
+        full, _ = study.fit_draw(design, frame, 10, family, "estimated")
+        nodes = law.columns(design)
+        outcome = nodes.pop("outcome")
+        estimator = study.subject(
+            design, 10, family, "estimated", exclude=("rule", "adverse", "stochastic")
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            part = estimator.fit(frame, outcome=outcome, id=law.ID, **nodes)
+        for name, estimate in part.estimates.items():
+            assert estimate.psi == full.estimates[name].psi
+            assert estimate.plugin_std_error == full.estimates[name].plugin_std_error

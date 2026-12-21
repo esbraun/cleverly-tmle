@@ -30,6 +30,7 @@ from typing import Any, Final
 import numpy as np
 from scipy.special import expit
 
+from cleverly._inference_status import KIND_RANGES
 from cleverly.msm import MSM
 from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_floor as floor
@@ -187,7 +188,9 @@ def estimands(design_name: str) -> tuple[designs.Estimand, ...]:
     for cause in designs.causes(design):
         for term in terms(design):
             label = term if cause is None else f"{term}, {cause}"
-            out.append(designs.Estimand(f"msm_regimen[{label}]", term, None, cause, 0, "msm"))
+            out.append(
+                designs.Estimand(f"msm_regimen[{label}]", term, None, cause, 0, "msm")
+            )  # the link sits in the fit: the rows read msm_<link>
     return tuple(out)
 
 
@@ -211,6 +214,9 @@ def fit_rows(
         result = subject(design, clusters, fit).fit(frame, outcome=outcome, id=law.ID, **nodes)
     truths = coefficient_truths(design.name, link)
     index = {term: i for i, term in enumerate(terms(design))}
+    # The package's kind (``LTMLE._msm_estimates``): the link, at the measured term count.
+    measured = KIND_RANGES["end_msm_terms" if design.outcome == "end" else "curve_msm_terms"]
+    package_kind = f"msm_{link}" if len(terms(design)) == measured else None
     rows: list[dict[str, Any]] = []
     for estimand in estimands(design.name):
         estimate = result.estimates[estimand.name]
@@ -229,7 +235,7 @@ def fit_rows(
             )
             row.update(
                 kind=f"msm_{link}",
-                package_kind=estimate.floor_reason or "",
+                package_kind=package_kind,
                 follow_share=math.nan,
                 dropped=0,
             )

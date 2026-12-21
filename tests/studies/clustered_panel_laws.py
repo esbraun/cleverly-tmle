@@ -594,9 +594,13 @@ class PanelKnownMechanism:
         return self
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> PanelKnownMechanism:
-        """Record the classes; the probabilities are known."""
-        del X, sample_weight
-        self.classes_ = np.unique(np.asarray(y, dtype=float))
+        """Record the declared classes (every treatment level; censored and uncensored), not
+        those the fold happens to see, so the probabilities stay the law's (design review m5).
+        """
+        del X, y, sample_weight
+        design = DESIGNS_BY_NAME[self.design]
+        count = int(design.levels) if self.kind == "treatment" else 2
+        self.classes_ = np.arange(count, dtype=float)
         return self
 
     def _node(self, width: int) -> int:
