@@ -7,9 +7,11 @@ that hand computation and asserts that the slip moves the answer, so the witness
 
 from __future__ import annotations
 
+import json
 import math
 import warnings
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -18,7 +20,7 @@ import pytest
 from scipy.stats import norm
 from sklearn.linear_model import LinearRegression
 
-from cleverly import ATE, CausalStudy, PointTreatment, _support
+from cleverly import ATE, CausalStudy, PointTreatment, _support, load
 from cleverly.estimators import TMLE
 from cleverly.inference.bootstrap import (
     REFIT_CONTRACT,
@@ -29,6 +31,7 @@ from cleverly.inference.bootstrap import (
     studentized_critical_value,
 )
 from cleverly.inference.delta import Transform
+from cleverly.inference.influence import bootstrap_line
 from cleverly.inference.results import derived_bootstrap
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, SDR
@@ -65,10 +68,11 @@ def _binary_ate(requested: int, *, study: bool) -> Any:
 
 
 @pytest.mark.parametrize("study", [False, True], ids=["direct", "study"])
-def test_binary_ate_percentile_support_depends_on_refits(study: bool) -> None:
+def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: Path) -> None:
     plain = _binary_ate(0, study=study)
     baseline = plain["ate"]
     assert plain.bootstrap is baseline.bootstrap is None
+    assert not any(key.startswith("bootstrap_") for key in baseline.to_dict())
     assert baseline.support.label == "supported"
     assert baseline.psi == pytest.approx(0.31271497)
     assert baseline.ci == pytest.approx((0.25060310, 0.37098886))
@@ -93,9 +97,62 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool) -> None:
             (1 - weight) * values[i] + weight * values[i + 1] for values in (ordered, ordered[::-1])
         )
         assert summary.ci == pytest.approx(limits)
-        assert fit.bootstrap.interval("ate", ALPHA).support == _support.UNCLASSIFIED
+        raw = fit.bootstrap.interval("ate", ALPHA)
+        assert raw.support == _support.UNCLASSIFIED
+        assert raw.ci == pytest.approx(limits)
+        assert raw.n_requested == summary.n_requested == requested
+        assert raw.level == summary.level == pytest.approx(0.95)
         assert summary.support.row == "T01.binary"
         assert summary.support.label == label
+        assert summary.support.limits == ()
+        assert "Binary inference" in summary.support.reason
+        if requested == 3:
+            assert not summary.support.evidence
+            assert "ate has 3 usable" in summary.support.reason
+            assert "3 requested" in summary.support.reason
+            assert "200" in summary.support.reason and "95%" in summary.support.reason
+
+        restored = load(fit.save(tmp_path / f"ate-{requested}.joblib"))
+        saved = restored["ate"].bootstrap
+        assert saved.support == summary.support
+        np.testing.assert_array_equal(saved.draws, draws)
+        np.testing.assert_array_equal(restored.bootstrap.draws["ate"], draws)
+        expected = {
+            "bootstrap_support": label,
+            "bootstrap_support_reason": summary.support.reason,
+            "bootstrap_n_requested": requested,
+            "bootstrap_n_usable": requested,
+            "bootstrap_n_failed": 0,
+            "bootstrap_level": pytest.approx(0.95),
+            "bootstrap_ci_lower": pytest.approx(limits[0]),
+            "bootstrap_ci_upper": pytest.approx(limits[1]),
+        }
+        for row in (
+            estimate.to_dict(),
+            json.loads(json.dumps(estimate.to_dict(), allow_nan=False)),
+            estimate.to_frame(backend="pandas").iloc[0],
+            fit.to_frame().iloc[0],
+            restored["ate"].to_dict(),
+        ):
+            assert {key: row[key] for key in expected} == expected
+
+        for report in (
+            fit.summary(),
+            restored.summary(detail="full"),
+            estimate.summary(detail="full"),
+            summary.summary(),
+            saved.summary(detail="full"),
+            bootstrap_line(estimate),
+            repr(summary),
+        ):
+            text = " ".join(report.split())
+            assert "percentile" in text.lower()
+            if requested == 3:
+                assert "experimental" in text
+                assert "3 usable" in text and "3 requested" in text
+                assert "95%" in text and "200" in text
+            else:
+                assert "experimental" not in text
 
 
 # ------------------------------------------------------------------ T2: the BCa interval
