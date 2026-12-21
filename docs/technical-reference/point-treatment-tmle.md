@@ -848,7 +848,8 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation. A continuous-dose MSM always fits the weighted form, so the option leaves it unchanged ([MSM projections](msm-projections.md#the-algorithm-as-implemented)) |
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
-| `q_bounds=`, `submodel_alpha=` | the outcome scaling, and the logistic submodel bound | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
+| `q_bounds=` | the outcome scaling | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
+| `submodel_alpha=` | clips logistic outcome predictions on the unit scale between `1 - submodel_alpha` and `submodel_alpha` | it can change the initial offset and the updated predictions. The linear update ignores this bound |
 | `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
 | `stopping=` | the rule that decides the score equation is solved. `"relative"` is the shipped test | it changes when the targeting stops and how the result judges the residual. See [stopping rules](#stopping-rules-step-bound-and-best-iterate) |
 | `step_bound=`, `step_search=` | the longest step of one iteration, and whether a line search sets its length | it changes the path of the iteration. The score equation is the same |
@@ -859,7 +860,12 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `cross_fit=`, `n_folds=`, `repeats=` | sample splitting for the nuisances | **yes.** See [CV-TMLE](cv-tmle.md). `cross_fit=True` with fewer than two folds is refused at construction |
 | `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, under the experimental label, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
 
-`submodel_alpha` bounds the logistic submodel. `alpha` is the interval's significance level.
+Support requires the exact logistic bound studied for the procedure, even when no prediction
+reaches it in this sample. Ordinary logistic TMLE used `submodel_alpha=0.9995` for binary and
+scaled continuous outcomes. [Derivative C-TMLE](collaborative-tmle.md#c-tmle0-the-derivative-covariate)
+used `0.995`. A different bound makes the result experimental. The method's `alpha` sets the
+interval's significance level independently.
+
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
 states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
