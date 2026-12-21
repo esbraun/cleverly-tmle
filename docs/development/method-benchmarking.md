@@ -544,9 +544,9 @@ beside a study regeneration. Documentation quotes measured values through
 
 Every evidence row states what it does not cover, including relevant outcome and treatment types,
 missingness, weights, clusters, fold repeats, learner class, truncation, interval type, and
-unsupported estimands. Validate changes with the complete fast suite and every registered study
-whose evaluated path a result-determining change can affect. Record each selected study and its
-regeneration command in the pull request.
+unsupported estimands. Validate changes with the complete fast suite, and rerun the registered
+studies the change gives a reason to rerun ([When a study reruns](#when-a-study-reruns)). Record each
+rerun study, its reason and its regeneration command in the pull request.
 
 ### Comparator runs pending
 
@@ -635,9 +635,11 @@ hashes, and each group answers a different question.
 
 Ask one question of any change to a hashed source. Does it change what the study computes?
 
-A **result-determining** change makes the affected evidence stale. Regenerate that evidence under the
-[testing strategy](testing-strategy.md#targeted-reruns). Laws, margins, cells, seeds, learners,
-estimator arguments, the published schema, and package pins are all result-determining.
+A **result-determining** change can move the affected evidence. Laws, margins, cells, seeds,
+learners, estimator arguments, the published schema, and package pins are all result-determining.
+That alone does not rerun the study: [When a study reruns](#when-a-study-reruns) gives the two
+reasons that do. A study the change moves without such a reason keeps its result and gets a row
+in [`tests/canonical/recorded-before.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md).
 
 A **result-neutral** change does not. A rename, a comment, a type annotation, an extracted helper,
 and a script moved from an image into a mount are all result-neutral. A regeneration would spend
@@ -648,10 +650,9 @@ No tool separates the two, so each hash group takes its own position.
 The published artifacts are the evidence itself. A difference from their recorded hashes fails.
 An approved regeneration records the hashes of its new artifacts. A targeted record also retains every baseline hash.
 
-Python module hashes are not gated. Selective regeneration keeps the artifacts honest, and a hash gate
-would mean regenerating twenty studies for a docstring. Refactor the shared machinery in
-`tests/studies/evidence/` freely. Regenerate only the studies whose results the change moves. A
-wrong result-neutral judgment appears as a changed artifact at the next required regeneration.
+Python module hashes are not gated. A hash gate would mean regenerating twenty studies for a
+docstring. Refactor the shared machinery in `tests/studies/evidence/` freely. A wrong result-neutral
+judgment appears as a changed artifact at the next regeneration.
 
 Reference sources sit between the two. They are gated, because a pinned container is the one input
 a reader cannot re-derive from this repository. Declare a result-neutral difference in
@@ -668,10 +669,47 @@ another stack still runs: it warns, notes each difference in `run.log`, and reco
 stack and the differences under `generated_with.declared_stack`. Read a regenerated artifact
 against any stack difference as well as against the code change.
 
+### When a study reruns
+
+A registered study keeps its result until there is a reason to rerun it. There are two:
+
+| reason | what it takes |
+| --- | --- |
+| fix | the change is meant to fix the study: it targets a red cell, a row of the red-cell owners table, a failed comparator agreement, or a withheld or experimental label that the rerun's evidence would lift |
+| invalidated | strong reason to believe a passing verdict is false for the code that ships now: a defect in what the study measured that its verdict could depend on (a truth wrong beyond its Monte Carlo error, a wrong comparator, a seed collision, a cell that measured the wrong thing, a variance or influence-curve error on the gated path); a change whose effect on the gated statistic at the study's n is comparable to the verdict's margin, argued from theory; or a probe that projects a failed verdict |
+
+That a change *can* move a study's numbers is not a reason. None of these reruns a study on its
+own: seeding or solver order, a refactor, float drift from a library version, a new warning or
+status column, an interval shape that is asymptotically equivalent to the one measured (range-logit,
+MOVER or skew-t in place of Wald) on a verdict that passed with margin, a truth recomputed within its
+Monte Carlo error, a performance change, or any change to a `reporting` study that licenses no label.
+
+When the library now refuses a fit or withholds an interval that a study measured, the claim
+follows the code: the support rows drop what the library no longer ships. The study does not rerun
+to measure a route that no longer exists.
+
+**The probe.** When theory does not settle a case, fit the gated cell paired at the base and at the
+head, on the study's own law, n and seeds, for a few hundred replicates (about 2 core-hours at most).
+Add the paired shift to the committed statistic. Rerun when the projected value fails the study's
+declared reading, or when the shift is significant and larger than half the committed distance to
+the reading's edge. Otherwise the result stands.
+
+**Who decides.** The pull request that makes the change classifies each registered study on the
+changed path as *rerun* (with its reason), *stands* (with the judgement: theory, a probe, or no
+label), or *unaffected*, and the implementation review checks each one. With no evidence either
+way, the result stands. A study that stands gets a row in
+[`tests/canonical/recorded-before.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+and a **Recorded before** note in its method-evidence section; its labels, verdicts and grid row
+do not change. `tests/unit/test_recorded_before.py` holds the row, the note and the pinned manifest
+together.
+
+A rerun's declaration commit and its registration pull request name the reason. The
+method-evidence page says in one sentence why the study was rerun.
+
 ### A rerun that follows the code
 
-A result-determining change normally lands with the regeneration of every study it moves. When
-the owner lets the code merge first, list each moved study in
+A change with a reason to rerun normally lands with the regeneration of every study it reruns.
+When the owner lets the code merge first, list each moved study in
 [`tests/canonical/reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md),
 with the sha256 of its committed `manifest.json`, what the change moves, and the fix in the
 [roadmap's Fixes table](../roadmap.md#fixes) that owns the regeneration. Open the study's section

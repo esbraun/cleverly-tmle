@@ -16,8 +16,11 @@ Run the fast tests before every pull request. They recompute every published ver
 control from committed study artifacts. They do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
-Run a registered study only when a result-determining change can affect what that study computes.
-Choose a complete rerun or an audited targeted rerun under the conditions below.
+Run a registered study only when a change gives a reason to rerun it: the change is meant to fix
+the study, or there is strong reason to believe its passing result is false.
+[When a study reruns](method-benchmarking.md#when-a-study-reruns) gives the rule. A change that can
+only move a study's numbers leaves its result standing. Choose a complete rerun or an audited
+targeted rerun under the conditions below.
 Both routes retain every declared replication and recompute each affected summary and verdict.
 
 Registered studies replace the deprecated repeated-sampling tests.
@@ -215,22 +218,21 @@ run `python -m tests.memory_budget <directory>`.
 
 ## Choose affected studies
 
-A change affects a study when it can move that study's inputs, fits, or verdicts. Typical examples
-include these changes:
+A change reaches a study when it can move that study's inputs, fits, or verdicts. Classify each
+registered study the change reaches:
 
-| change | action |
-| --- | --- |
-| an estimand, influence curve, variance, clustering, targeting, cross-fitting, nuisance prediction, or randomization path | regenerate every registered row that evaluates the path |
-| a study law, margin, cell, seed, learner, estimator argument, schema, package pin, or reference runner | regenerate the affected evidence; use a targeted rerun only when its eligibility conditions hold |
-| documentation, formatting, comments, type annotations, or presentation that preserves fitted arrays | run fast tests only |
-| validation that exits before estimator construction | run fast tests only |
+| class | when | action |
+| --- | --- | --- |
+| rerun | the change is meant to fix the study, or gives strong reason to believe its passing result is false ([the two reasons](method-benchmarking.md#when-a-study-reruns)) | regenerate it; use a targeted rerun only when its eligibility conditions hold |
+| stands | the change can move the study's numbers, but neither reason holds | add a row to `tests/canonical/recorded-before.md` and a **Recorded before** note; no rerun |
+| unaffected | documentation, formatting, comments, type annotations, presentation that preserves fitted arrays, or validation that exits before estimator construction | fast tests only |
 
 Use the [implementation validation grid](../technical-reference/method-evidence/validation-grid.md)
-to find the rows for a method. Read each row's coverage limits before selecting it. If several rows
-evaluate the changed path, regenerate each one.
+to find the rows for a method. Read each row's coverage limits before classifying it.
 
-Record the selected study names and commands in the pull request. For regenerated evidence, also
-name the artifacts that moved and those that stayed byte-identical.
+Record each class in the pull request: the rerun studies with their reason and command, and the
+standing studies with their judgement. For regenerated evidence, also name the artifacts that moved
+and those that stayed byte-identical.
 
 ## Targeted reruns
 
@@ -275,10 +277,11 @@ Record the targeted command, selected keys, baseline, preserved artifacts, and v
 
 A study manifest records the Python modules that produced the run. A Python hash difference does
 not fail the fast tests because a comment or extracted helper can change the bytes without changing
-the result. Regenerate only when the edit changes what the study computes.
+the result. Rerun only when the edit gives a
+[reason to rerun](method-benchmarking.md#when-a-study-reruns).
 
 Reference Dockerfiles and R sources follow a stricter rule. The fast suite refuses an undeclared
-hash difference. Regenerate a result-determining reference edit. Record a result-neutral edit in
+hash difference. Rerun a reference edit that gives a reason to rerun. Record any other edit in
 `tests/canonical/provenance-revisions.md` without rewriting the recorded manifest hash.
 
 Read [method benchmarking](method-benchmarking.md#what-makes-a-study-stale) for the complete

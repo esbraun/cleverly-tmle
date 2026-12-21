@@ -52,8 +52,11 @@ objects, or `CausalStudy` objects, and not for the public API.
 - Read `docs/development/testing-strategy.md` before choosing checks. The fast suite
   (`pytest -q -n auto --dist loadgroup`) is the default handoff gate. A shipped method is
   validated by its rows in the implementation validation grid. The fast suite recomputes their
-  verdicts from committed artifacts. Regenerate only the studies whose results a
-  result-determining change can move.
+  verdicts from committed artifacts. Rerun a study only when a change is meant to fix it or
+  gives strong reason to believe its passing result is false. A change that can only move a
+  study's numbers is no reason: the result stands, with a row in
+  `tests/canonical/recorded-before.md`.
+  [When a study reruns](docs/development/method-benchmarking.md#when-a-study-reruns) gives the rule.
 - CI runs each test module in one tier (`tests/tiers.py`): on every interpreter when it checks the
   library, once on 3.13 when its subject is a committed artifact, a declaration or a document. A new
   module that imports study code joins a tier list, and every test group stays within
