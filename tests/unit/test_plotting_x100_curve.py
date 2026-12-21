@@ -25,6 +25,7 @@ from matplotlib.figure import Figure
 import cleverly.plotting as plotting
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.plotting import _continuous_curve, _core
+from cleverly.survival import result as result_module
 from cleverly.survival.cox import CoxHazard
 from cleverly.survival.engine import ContinuousSurvivalTMLE
 from tests.unit.test_plotting_x100 import _draw, _quiet
@@ -37,7 +38,7 @@ HORIZONS = (0.5, 1.0, 2.0)
 
 def _fit(frame: pd.DataFrame, **settings: Any) -> Any:
     estimator = ContinuousSurvivalTMLE(
-        horizons=HORIZONS,
+        horizons=settings.pop("horizons", HORIZONS),
         arms={"treated": 1, "control": 0},
         reference="control",
         cross_fit=False,
@@ -408,3 +409,45 @@ def test_a_non_finite_interval_draws_a_hollow_marker_and_says_so(
 def test_outcome_label_is_refused(one_event: Any) -> None:
     with pytest.raises(ValueError, match="outcome_label="):
         plotting.curve(one_event, outcome_label="relapse")
+
+
+def test_close_target_times_keep_their_own_points_and_labels(
+    monkeypatch: pytest.MonkeyPatch, drawn: list[Figure]
+) -> None:
+    times = (1000001.0, 1000002.0)
+    labels = ["1000001", "1000002"]
+    frame = _frame()
+    frame["time"] += 1000000
+    frame["event"] = (frame["event"] > 0).astype(int)
+    captured: list[Any] = []
+    build = result_module.make_estimate
+
+    def capture(*args: Any, **kwargs: Any) -> Any:
+        estimate = build(*args, **kwargs)
+        captured.append(estimate)
+        return estimate
+
+    monkeypatch.setattr(result_module, "make_estimate", capture)
+    fit = _fit(frame, horizons=times)
+    assert len(captured) == 8
+    assert ", ".join(labels) in str(fit.summary())
+    fig = _draw(drawn, plotting.curve, fit)
+    # Levels by arm, then the difference before each ratio.
+    rows = (captured[:2], captured[2:4], captured[4::2])
+    for axis, group in zip(fig.axes, (rows[:2], rows[2:]), strict=True):
+        assert [tick.get_text() for tick in axis.get_xticklabels()] == labels
+        for series, pair in zip(_series(axis), group, strict=True):
+            assert pair[0].psi != pair[1].psi
+            np.testing.assert_array_equal(series["x"], times)
+            np.testing.assert_array_equal(series["psi"], [e.psi for e in pair])
+    support = [
+        " and ".join(dict.fromkeys(pair[i].support.label for pair in rows)) for i in range(2)
+    ]
+    assert f"Support by time: 1000001 {support[0]}, 1000002 {support[1]}." in plotting.notes(fig)
+    weights = _draw(drawn, plotting.weights, fit)
+    assert [tick.get_text() for tick in weights.axes[0].get_xticklabels()] == labels
+    calibration = _draw(drawn, plotting.calibration, fit, horizon=1)
+    assert any(
+        "Risk by time 1000002" in text.get_text()
+        for text in calibration.findobj(matplotlib.text.Text)
+    )
