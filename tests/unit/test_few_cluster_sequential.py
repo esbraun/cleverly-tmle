@@ -8,6 +8,7 @@ bounds are the moments' delta-method bounds recomputed from per-look blocks.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -179,3 +180,83 @@ def test_clause_bounds_are_the_delta_method_bounds_from_the_look_blocks() -> Non
         assert bound.toward_pass == pytest.approx(expected.high, rel=1e-9)
         assert bound.toward_fail == pytest.approx(expected.low, rel=1e-9)
         assert math.isfinite(bound.point)
+
+
+# ---------------------------------------------------------------------------------- (d), (e)
+
+KEY = ("k2_l2_censored_end", "equal40", 4)
+SMALL_LOOKS = (3, 6)
+
+
+def _run(tmp: Path) -> dict:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    return looks.run_key(
+        KEY,
+        spec=designs.S_L2,
+        output=tmp / "out",
+        scratch=tmp / "scratch",
+        licensed=lambda stem: True,
+        looks=SMALL_LOOKS,
+        stream="probe",
+    )
+
+
+def test_a_run_killed_before_its_state_write_resumes_with_the_same_decisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    whole = _run(tmp_path / "whole")
+    real = looks._write_state
+    calls = {"n": 0}
+
+    def dying(path: Path, state: dict) -> None:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise KeyboardInterrupt
+        real(path, state)
+
+    monkeypatch.setattr(looks, "_write_state", dying)
+    with pytest.raises(KeyboardInterrupt):
+        _run(tmp_path / "killed")
+    monkeypatch.setattr(looks, "_write_state", real)
+    resumed = _run(tmp_path / "killed")
+    assert resumed["records"] == whole["records"]
+    assert resumed["verdicts"] == whole["verdicts"]
+    assert resumed["lost"] == whole["lost"]
+
+
+def test_a_keys_decisions_equal_a_recomputation_from_its_rows(tmp_path: Path) -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    state = _run(tmp_path)
+    chunks = sorted((tmp_path / "scratch").glob("look-*/chunk-*.parquet"))
+    rows = pd.concat([pd.read_parquet(c) for c in chunks], ignore_index=True)
+    lost = pd.read_csv(tmp_path / "out" / "property-lost.csv")
+    stems = looks.stems_by_fit(KEY, designs.S_L2)
+    assert state["records"]
+    for record in state["records"]:
+        look = int(record["look"])
+        upto = rows.loc[rows["replicate"] < look]
+        moments = fm.from_rows(upto, arms=looks.ARM_NAMES)
+        moments = fm.combine([moments], blocks=False)
+        own = moments.loc[moments["cell"] == record["cell"]]
+        row = own.drop(columns=["cell"]).iloc[0].to_dict() if len(own) else looks._empty_row()
+        name, sizes, clusters = KEY
+        missed = lost.loc[lost["replicate"] < look]
+        count = sum(
+            1
+            for r in missed.itertuples()
+            if (not isinstance(r.estimand, str) and record["cell"] in stems[r.fit])
+            or (
+                isinstance(r.estimand, str)
+                and looks.stem_of(r.fit, name, r.estimand, sizes, clusters) == record["cell"]
+            )
+        )
+        again = seq.decide(row, look=look, lost=count, licensed=True, final=look == SMALL_LOOKS[-1])
+        assert again.decision == record["decision"]
+        assert again.lost == record["lost"]
+        assert again.statistics["G1_point"] == pytest.approx(record["G1_point"], nan_ok=True)

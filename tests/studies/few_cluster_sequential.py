@@ -320,11 +320,14 @@ def components_of(*, licensed: bool) -> tuple[str, ...]:
     return tuple(c for c in COMPONENTS if licensed or c != "C1")
 
 
-def decide(row: Mapping[str, float], *, look: int, lost: int, licensed: bool) -> Decision:
+def decide(
+    row: Mapping[str, float], *, look: int, lost: int, licensed: bool, final: bool | None = None
+) -> Decision:
     """One cell's decision at ``look`` from its cumulative moments ``row`` and its ``lost``
-    draws (requested is the look's count; lost draws add nothing to the moments)."""
+    draws (requested is the look's count; lost draws add nothing to the moments). ``final``
+    defaults to ``look`` being the last of :data:`LOOKS`."""
     components = components_of(licensed=licensed)
-    final = look == LOOKS[-1]
+    final = look == LOOKS[-1] if final is None else final
     z_pass = Z_FINAL if final else Z_INTERIM
     bounds = component_bounds(row, look, z_pass, COMPONENTS)
     stats: dict[str, float] = {}
