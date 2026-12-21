@@ -250,6 +250,59 @@ def _unique(items: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(items))
 
 
+UNDECLARED_BOUNDS: Final = (
+    "No outcome bounds were declared. Rare costs or other extreme outcomes may be absent "
+    "from this sample. The interval can miss the target even when observed skew is small. "
+    "Check the outcome tails against independent evidence before relying on this interval."
+)
+BINARY_ASSUMPTION: Final = (
+    "Binary inference applies only if the population outcome can take only 0 and 1. "
+    "Observed zeros and ones cannot rule out unseen costs. If other values are possible, "
+    "do not rely on this interval or its support label."
+)
+BOUNDS_ASSUMPTION: Final = (
+    "Interval support requires true population bounds fixed independently of these data. "
+    "A guessed range or the sample range cannot establish them. Rare costs inside the "
+    "bounds may still be absent and the interval may miss the target."
+)
+_OUTCOME_CONDITIONS: Final = {
+    ("gaussian", "unbounded"): UNDECLARED_BOUNDS,
+    ("binomial",): BINARY_ASSUMPTION,
+    ("gaussian", "bounded"): BOUNDS_ASSUMPTION,
+}
+
+
+def _outcome_condition(key: SupportKey) -> str | None:
+    """Population outcome condition for ordinary point TMLE arm targets."""
+    if (
+        key.kind == "point"
+        and key.engine == ("tmle",)
+        and key.treatment == ("binary",)
+        and key.family
+        and key.family.issubset(_ARM_FAMILIES.values())
+    ):
+        return _OUTCOME_CONDITIONS.get(key.outcome)
+    return None
+
+
+def outcome_conditions(reason: str) -> tuple[str, ...]:
+    """The outcome qualifications carried by a persisted or composed support reason."""
+    return tuple(text for text in _OUTCOME_CONDITIONS.values() if text in reason)
+
+
+def _joined_reasons(reasons: Iterable[str], records: Iterable[Support]) -> str:
+    """Keep each outcome qualification once, including those of supported parents."""
+    parts = list(reasons)
+    conditions = _unique(
+        text
+        for reason in [*parts, *(r.reason for r in records)]
+        for text in outcome_conditions(reason)
+    )
+    for text in conditions:
+        parts = [part.replace(text, "").strip() for part in parts]
+    return " ".join([*_unique(part for part in parts if part), *conditions])
+
+
 def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Support:
     """The support of an estimate built from several estimates.
 
@@ -300,6 +353,13 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
         row = rows.get(row_id)
         if row is None:
             continue
+        # A point-only parent has no interval qualification of its own.
+        if (
+            kind != "point"
+            and _outcome_condition(row.key) == UNDECLARED_BOUNDS
+            and UNDECLARED_BOUNDS not in combined.reason
+        ):
+            reasons.append(UNDECLARED_BOUNDS)
         if kind not in row.kinds:
             reasons.append(f"Row {row.id} licenses no {_KIND_NAMES[kind]} for this estimate.")
         else:
@@ -310,8 +370,8 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
         return combined
     return Support(
         "experimental",
-        " ".join(
-            _unique([*(() if combined.label == "supported" else (combined.reason,)), *reasons])
+        _joined_reasons(
+            [*(() if combined.label == "supported" else (combined.reason,)), *reasons], records
         ),
         combined.evidence if combined.label == "experimental" else (),
         limits=combined.limits,
@@ -337,13 +397,13 @@ def _combine(records: tuple[Support, ...]) -> Support:
     if experimental:
         return Support(
             "experimental",
-            " ".join(_unique(record.reason for record in experimental)),
+            _joined_reasons((record.reason for record in experimental), records),
             _unique(item for record in experimental for item in record.evidence),
             limits=_unique(item for record in records for item in record.limits),
         )
     return Support(
         "experimental",
-        _TWO_ROWS_REASON,
+        _joined_reasons([_TWO_ROWS_REASON], records),
         limits=_unique(item for record in records for item in record.limits),
     )
 
@@ -3492,10 +3552,16 @@ def support_for(
                 reasons.append(shown.shown_reason)
                 if shown.reopened_by is not None:
                     evidence.append(shown.reopened_by)
+    outcome = _outcome_condition(classification.key)
+    if outcome == UNDECLARED_BOUNDS:
+        if kind != "point":
+            reasons.append(outcome)
+        outcome = None
+    assumption = f" {outcome}" if outcome else ""
     if reasons:
         return Support(
             "experimental",
-            " ".join(reasons),
+            " ".join(reasons) + assumption,
             _unique(evidence),
             row=None if row is None else row.id,
             limits=() if row is None else row.limits,
@@ -3503,7 +3569,7 @@ def support_for(
     assert row is not None
     return Support(
         "supported",
-        f"Row {row.id} covers this configuration."
+        f"Row {row.id} covers this configuration.{assumption}"
         + ("" if kind == "point" else f" {RATE_CONDITION_SENTENCE}"),
         row.evidence,
         row=row.id,
@@ -4580,7 +4646,13 @@ def replay_support(support: Support, reason: str | None) -> Support:
     if reason is None or support.row is None:
         return support
     if support.label == "supported":
-        return Support("experimental", reason, (), row=support.row, limits=support.limits)
+        return Support(
+            "experimental",
+            _joined_reasons([reason], [support]),
+            (),
+            row=support.row,
+            limits=support.limits,
+        )
     # The sentence is replaced where it stands, so a replay at the fitted bound reproduces the
     # fitted record exactly, trailing reasons included.
     pattern = (
