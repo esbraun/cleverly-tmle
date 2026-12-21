@@ -13,6 +13,7 @@ import warnings
 from dataclasses import fields
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -22,7 +23,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 import cleverly.longitudinal.estimator as estimator_module
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeMean
 from cleverly.datasets import make_longitudinal, make_longitudinal_survival
-from cleverly.inference.bootstrap import _bootstrap_design
+from cleverly.inference.bootstrap import BootstrapResult, _bootstrap_design
 from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.longitudinal.data import _ROW_FIELDS, _SHARED_FIELDS
 from tests.studies import canonical_ltmle
@@ -254,10 +255,25 @@ def without_bootstrap_kind(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_support, "registered_rows", lambda: rows)
 
 
-def canonical_boot(n_bootstrap: int = 2) -> Any:
+def _fixed_draws(
+    design: Any, call: Any, n_replicates: int, n_jobs: int, targets: tuple[str, ...]
+) -> BootstrapResult:
+    """Exercise classification and attachment without repeating expensive fits."""
+    return BootstrapResult(
+        draws={
+            name: np.linspace(0.1, 0.6, n_replicates) + i * 0.01 for i, name in enumerate(targets)
+        },
+        std_errors={name: np.full(n_replicates, 0.02) for name in targets},
+        n_requested=n_replicates,
+        n_failed=0,
+        resampling=design.resampling,
+    )
+
+
+def canonical_boot(n_bootstrap: int = 200) -> Any:
     """The registered ``canonical-ltmle`` fit (row G01) with a bootstrap, at 400 units."""
     frame, _ = canonical_ltmle.draw_scenario(canonical_ltmle.SCENARIO, 400, 0)
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), patch("cleverly.inference.bootstrap._run_draws", _fixed_draws):
         warnings.simplefilter("ignore")
         return LTMLE(
             canonical_ltmle.REGIMENS,
@@ -288,6 +304,14 @@ class TestReporting:
         assert "survival" in by_id["G11.nodes4"].key.family
         assert by_id["G11.nodes4"].key.splitting == ("in_sample",)
 
+    def test_two_draws_do_not_support_a_registered_fit(self) -> None:
+        result = canonical_boot(2)
+        for estimate in result.estimates.values():
+            assert estimate.bootstrap.support.label == "experimental"
+            assert estimate.bootstrap.support.row == "G01"
+            assert estimate.bootstrap.n_replicates == 2
+        assert "bootstrap_experimental" in result.summary().note_codes
+
     def test_a_registered_fit_has_a_supported_bootstrap(self) -> None:
         result = canonical_boot()
         for estimate in result.estimates.values():
@@ -307,7 +331,7 @@ class TestReporting:
         assert "bootstrap interval" in estimate.bootstrap.support.reason
         summary = result.summary()
         table = _bootstrap_table(summary)
-        assert table.title == "Bootstrap (iid resampling, 2 usable replicates)"
+        assert table.title == "Bootstrap (iid resampling, 200 usable replicates)"
         assert result.bootstrap.n_failed == 0
         assert "percentile 95% CI" in table.columns
         assert "bootstrap_experimental" in summary.note_codes
@@ -322,9 +346,7 @@ class TestReporting:
         assert "bootstrap_experimental" not in summary.note_codes
         columns = set(result.to_frame().columns)
         assert {"bootstrap_std_err", "bootstrap_ci_lower", "bootstrap_ci_upper"} <= columns
-        assert set(next(iter(result.estimates.values())).to_dict()["bootstrap_support"]) == set(
-            "supported"
-        )
+        assert next(iter(result.estimates.values())).to_dict()["bootstrap_support"] == "supported"
 
     def test_a_cross_fitted_bootstrap_is_experimental(self, survival_frame: pd.DataFrame) -> None:
         """No row lists ``bootstrap`` for a cross-fitted fit, so the interval is experimental."""
@@ -373,7 +395,10 @@ class TestReporting:
         frame, _ = make_binary_outcome(n=200, seed=1)
 
         def fit(cross_fit: bool = False) -> Any:
-            with warnings.catch_warnings():
+            with (
+                warnings.catch_warnings(),
+                patch("cleverly.inference.bootstrap._run_draws", _fixed_draws),
+            ):
                 warnings.simplefilter("ignore")
                 return (
                     TMLE(
@@ -382,7 +407,7 @@ class TestReporting:
                         cross_fit=cross_fit,
                         n_folds=2,
                         estimands=("ate",),
-                        n_bootstrap=3,
+                        n_bootstrap=200,
                         random_state=0,
                         simultaneous=False,
                     )
@@ -439,7 +464,10 @@ class TestReporting:
                 reduced_mechanism_residual_learner=LinearRegression(),
                 reduced_treatment_learner=LogisticRegression(max_iter=1000),
             )
-        with warnings.catch_warnings():
+        with (
+            warnings.catch_warnings(),
+            patch("cleverly.inference.bootstrap._run_draws", _fixed_draws),
+        ):
             warnings.simplefilter("ignore")
             result = (
                 estimator(
@@ -448,7 +476,7 @@ class TestReporting:
                     cross_fit=False,
                     estimands=("ate",),
                     simultaneous=False,
-                    n_bootstrap=3,
+                    n_bootstrap=200,
                     random_state=0,
                     **settings,
                 )
@@ -718,3 +746,42 @@ class TestStudyBootstrapBand:
         mutated = self._fit(RegimeContrast(self.REGIMENS, reference="never", horizons=(1, 2)))
         assert "cif_regimen[always, d @ t=1]" in mutated.bootstrap_band.bands
         assert set(mutated.bootstrap_band.bands) != set(mutated.estimates)
+
+
+@pytest.mark.parametrize("indexed", [False, True])
+def test_missing_refit_keys_do_not_enlarge_the_band(
+    plain: Any, survival_frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, indexed: bool
+) -> None:
+    names = list(plain.estimates)
+    first, absent, *banded = names
+    indices = iter(range(4))
+
+    def refit(*args: Any, **kwargs: Any) -> Any:
+        i = next(indices)
+        return {
+            name: (plain[name].psi + i * 0.01, 0.02 + i * 0.001)
+            for name in names
+            if name != absent and (i > 0 or name != first)
+        }
+
+    monkeypatch.setattr(LTMLE, "_frequency_replicate", lambda *a, **kw: refit if indexed else None)
+    if indexed:
+        monkeypatch.setattr(estimator_module, "_replicates_the_fit", lambda *a: True)
+    else:
+        monkeypatch.setattr(LTMLE, "_bootstrap_estimates", refit)
+    result = _estimator(n_bootstrap=4, n_jobs=1).fit(survival_frame, **COLUMNS)
+    boot = result.bootstrap
+    assert set(boot.draws) == set(boot.std_errors) == set(names)
+    assert boot.n_failed == 0
+    assert set(result.bootstrap_band.bands) == set(banded)
+    assert result.bootstrap_band.support.label == "experimental"
+    np.testing.assert_allclose(
+        boot.draws[first], plain[first].psi + np.array([np.nan, 0.01, 0.02, 0.03])
+    )
+    np.testing.assert_allclose(boot.std_errors[first], [np.nan, 0.021, 0.022, 0.023])
+    assert np.isnan(boot.draws[absent]).all() and np.isnan(boot.std_errors[absent]).all()
+    assert result[absent].bootstrap.n_replicates == 0
+    assert result[absent].bootstrap.support.label == "experimental"
+    assert np.isnan(result[absent].bootstrap.ci).all()
+    derived = result.contrast(lambda p: p[0] - p[1], [first, banded[0]])
+    assert derived.bootstrap.n_replicates == 3
