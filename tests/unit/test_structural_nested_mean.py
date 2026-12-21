@@ -2491,3 +2491,68 @@ def test_recoded_kish_information_and_zero_weight_rescue(scale: float) -> None:
     frame.loc[40, "Z"] = 3
     data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
     assert "positivity fails" in str(_data_refused(lambda: model._preflight_policies(data)))
+
+
+def _recoded_table(data: LongitudinalData) -> Any:
+    node = module._parse_blip_features(data, {2: ["Z"]})[1]
+    codes, present = module._node_rows(data, node)
+    table = module._cell_table(data, node, codes, present)
+    assert table is not None
+    return table
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+@pytest.mark.parametrize("tiny", [1e-155, 1e-200])
+@pytest.mark.parametrize("arm", [None, 0, 1])
+def test_recoded_positive_membership_survives_tiny_squares(
+    shift: int, tiny: float, arm: int | None
+) -> None:
+    frame = _binary_groups(shift, shift + 1)
+    rows = frame["Z"] == shift + 1
+    if arm is not None:
+        rows &= frame["A2"] == arm
+    frame.loc[rows, "wt"] = tiny
+    model = _untouched(1, {2: ["Z"]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+        table = _recoded_table(data)
+        assert np.all(table.takes)
+        assert np.linalg.matrix_rank(table.cells) == 2
+        np.testing.assert_allclose(table.counts, np.full((2, 2), 20.0), rtol=1e-13)
+        assert module._node_cell_information(frame, {2: ["Z"]}, **_WEIGHTED_COLUMNS)[
+            2
+        ] == pytest.approx(10, rel=1e-13)
+        model._preflight_policies(data)
+    if arm is not None:
+        frame.loc[rows, "wt"] = 0.0
+        data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+        assert "positivity fails" in str(_data_refused(lambda: model._preflight_policies(data)))
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-155, 1e-200])
+def test_recoded_ordinary_kish_arithmetic_is_unchanged(scale: float) -> None:
+    frame = _binary_groups(0, 1)
+    frame["wt"] = np.tile(np.arange(1.0, 21.0), 4) / 10.5
+    frame.loc[60:, "wt"] *= scale
+    data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+    table = _recoded_table(data)
+    np.testing.assert_allclose(table.counts, 210**2 / 2870, rtol=1e-13)
+    # Replay the original order of addition, division and inversion on this runtime.
+    mass = np.zeros((2, 2))
+    square = np.zeros_like(mass)
+    idx = (frame["Z"].to_numpy(), frame["A2"].to_numpy())
+    w = np.asarray(data.weights)
+    np.add.at(mass, idx, w)
+    np.add.at(square, idx, w**2)
+    ordinary = np.array([[True, True], [True, scale == 1.0]])
+    np.testing.assert_array_equal(table.counts[ordinary], mass[ordinary] ** 2 / square[ordinary])
+    if scale == 1.0:
+        jacobian = np.zeros((2, 2))
+        for phi, n in zip([[1.0, 0.0], [1.0, 1.0]], mass**2 / square, strict=True):
+            total = n.sum()
+            p = n[1] / total
+            jacobian += total * (np.outer(phi, phi) * (p - p * p))
+        inverse = np.linalg.pinv(jacobian)
+        expected = 1 / max(v @ inverse @ v for v in np.array([[1.0, 0.0], [1.0, 1.0]]))
+        assert module._node_cell_information(frame, {2: ["Z"]}, **_WEIGHTED_COLUMNS)[2] == expected
