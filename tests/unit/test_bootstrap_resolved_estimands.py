@@ -75,3 +75,50 @@ class TestTheBootstrapKeepsThePointFitsNames:
                 .single()
             )
         assert result.bootstrap.n_failed == 1
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_missing_pairs_follow_successful_refits_in_any_order(
+    monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    from contextlib import nullcontext
+
+    summaries = []
+    for order in ((0, 1, 2), (1, 0, 2)):
+        indices = iter((-1, *order) if failed else order)
+
+        def refit(*args: Any) -> Any:
+            i = next(indices)
+            if i < 0:
+                raise RuntimeError("failed refit")
+            pairs = {"ey0": (0.1 * i, 0.03)}
+            if i:
+                pairs["ey1"] = (0.3 * i, 0.01 * i)
+            return pairs
+
+        monkeypatch.setattr(TMLE, "_bootstrap_point_estimates", refit)
+        with (
+            pytest.warns(UserWarning, match="1 of 4 bootstrap replicates failed")
+            if failed
+            else nullcontext()
+        ):
+            result = (
+                fast_tmle(
+                    estimands=("ey1", "ey0"), cross_fit=False, n_bootstrap=3 + failed, n_jobs=1
+                )
+                .fit(_frame(), outcome="Y", treatment="A", covariates=("W1", "W2"), delta="Delta")
+                .single()
+            )
+        boot = result.bootstrap
+        assert boot.n_failed == int(failed)
+        assert set(boot.draws) == set(boot.std_errors) == set(result.estimates)
+        np.testing.assert_allclose(boot.draws["ey0"], np.array(order) * 0.1)
+        np.testing.assert_allclose(boot.std_errors["ey0"], 0.03)
+        np.testing.assert_allclose(boot.draws["ey1"], [0.3 * i if i else np.nan for i in order])
+        np.testing.assert_allclose(
+            boot.std_errors["ey1"], [0.01 * i if i else np.nan for i in order]
+        )
+        derived = result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
+        np.testing.assert_allclose(derived.bootstrap.draws, [0.2, 0.4])
+        summaries.append((result["ey1"].bootstrap.ci, derived.bootstrap.ci))
+    np.testing.assert_allclose(*summaries)
