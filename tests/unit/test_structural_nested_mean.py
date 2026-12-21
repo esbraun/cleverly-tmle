@@ -2390,3 +2390,104 @@ def test_recoded_subgroup_refusal_before_fitting(
         assert "level" in condition and "0" in condition and "positivity fails" in condition
     info = module._node_cell_information(frame, {2: ["Z"]}, **_RECODE_COLUMNS)
     assert info[2] == pytest.approx(untreated * (1947 - untreated) / 1947)
+
+
+def _linear_blip(terms: list[Any], repeats: int = 1) -> StructuralNestedMean:
+    from sklearn.linear_model import LinearRegression
+
+    return StructuralNestedMean(
+        blip_features={1: [], 2: terms},
+        outcome_learner=LinearRegression(),
+        treatment_learner=GLM(family="binomial"),
+        n_folds=5,
+        random_state=0,
+        repeats=repeats,
+    )
+
+
+def test_recoded_supported_contrasts_map_curves_and_covariance() -> None:
+    frame = _recoded_panel(200, 0)
+    names = ["blip[A2:1:intercept]", "blip[A2:1:Z]"]
+    original = _linear_blip(["Z"]).fit(frame, **_RECODE_COLUMNS)
+    psi = np.array([original[k].psi for k in names])
+    curves = np.column_stack([original[k].influence_curve for k in names])
+    assert abs(psi[1]) > 0.1
+    for shift, scale in [(1, 1), (3, -2)]:
+        coded = frame.assign(Z=shift + scale * frame["Z"])
+        result = _linear_blip(["Z"]).fit(coded, **_RECODE_COLUMNS)
+        transform = np.array([[1, -shift / scale], [0, 1 / scale]])
+        expected = transform @ original.covariance(names) @ transform.T
+        estimates = np.array([result[k].psi for k in names])
+        np.testing.assert_allclose(estimates, transform @ psi, rtol=1e-7, atol=1e-9)
+        np.testing.assert_allclose(result.covariance(names), expected, rtol=1e-7, atol=1e-9)
+        for i, name in enumerate(names):
+            np.testing.assert_allclose(
+                result[name].influence_curve, curves @ transform[i], rtol=1e-7, atol=1e-9
+            )
+            assert result[name].std_error == pytest.approx(
+                np.sqrt(expected[i, i]), rel=1e-7, abs=1e-9
+            )
+        for b in (0, 1):
+            assert estimates @ [1, shift + scale * b] == pytest.approx(
+                psi @ [1, b], rel=1e-7, abs=1e-9
+            )
+
+
+def _binary_groups(low: float, high: float, minority: int = 20, treated: int = 20) -> pd.DataFrame:
+    sizes = [20, 20, minority, treated]
+    frame = _recoded_panel(200, 0).iloc[: sum(sizes)].copy()
+    return frame.assign(
+        Z=np.repeat([low, low, high, high], sizes), A2=np.repeat([0, 1, 0, 1], sizes), wt=1.0
+    )
+
+
+_WEIGHTED_COLUMNS = {**_RECODE_COLUMNS, "weights": "wt"}
+
+
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [
+        (0, 1),
+        (1, 2),
+        (-1, 1),
+        (1, 0),
+        (0.125, 0.25),
+        (1e10, 1e10 + 1),
+        (1e-200, 2e-200),
+        (1, np.nextafter(1.0, 2.0)),
+    ],
+)
+def test_recoded_binary_rank_and_inclusive_floor(low: float, high: float) -> None:
+    model = _untouched(1, {2: ["Z"]})
+    for minority in (11, 10, 9, 0):
+        frame = _binary_groups(low, high, minority, 10)
+        info = module._node_cell_information(frame, {2: ["Z"]}, **_RECODE_COLUMNS)
+        assert info[2] == pytest.approx(10 * minority / (10 + minority))
+        data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+        if minority >= 10:
+            model._preflight_policies(data)
+        else:
+            error = _data_refused(lambda data=data: model._preflight_policies(data))
+            assert ("rows' worth" if minority else "positivity fails") in str(error)
+            if high == np.nextafter(1.0, 2.0):
+                assert f"Z = {high}" in str(error)
+
+
+@pytest.mark.parametrize("scale", [1.0, 17.0])
+def test_recoded_kish_information_and_zero_weight_rescue(scale: float) -> None:
+    frame = _binary_groups(1, 2)
+    model = _untouched(1, {2: ["Z"]})
+    frame["wt"] *= scale
+    model._preflight_policies(LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS))
+    frame.loc[40, "wt"] = 100 * scale
+    kish = 119**2 / (100**2 + 19)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        info = module._node_cell_information(frame, {2: ["Z"]}, **_WEIGHTED_COLUMNS)
+        assert info[2] == pytest.approx(kish * 20 / (kish + 20))
+        data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+        assert "rows' worth" in str(_data_refused(lambda: model._preflight_policies(data)))
+    frame.loc[40:59, "wt"] = 0.0
+    frame.loc[40, "Z"] = 3
+    data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+    assert "positivity fails" in str(_data_refused(lambda: model._preflight_policies(data)))
