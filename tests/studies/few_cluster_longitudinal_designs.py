@@ -3,7 +3,7 @@ r"""X54 (l) S-l2, ``few-cluster-longitudinal-designs``: fits, cells and rows (st
 Plan 5.2 (plans repo ``rows/X54/plan.md``). This module holds the regimens of a design as
 ``LTMLE`` plans, the subject of each fit configuration, the declared estimate cells with their
 exact truths and kinds, and the arm rows of one draw. The shard runner, the sequential driver
-(5.8) and the ``StudyRecord`` are in :mod:`tests.studies.few_cluster_longitudinal_runs`.
+(5.8) and the ``StudyRecord`` follow below.
 
 **Continuous designs.** A shift is fitted on the classifier ratio route, whose classifier is
 the ratio estimator itself, so the continuous designs run the estimated configuration only, as
@@ -574,3 +574,541 @@ def declared_cells() -> list[tuple[str, str, str, int, Estimand]]:
         for fit in fits_of(law.DESIGNS_BY_NAME[name], clusters)
         for estimand in estimands(name)
     ]
+
+
+# --------------------------------------------------------------------------------- the runs
+
+#: The pilot's draws per cell (plan 5.0).
+PILOT_REPLICATES: Final[int] = 400
+#: The property run's cap on draws per cell (plan 5.0; the looks of 5.8 stop earlier).
+PROPERTY_REPLICATES: Final[int] = 8_000
+#: The audit block: replicates below this keep their per-draw rows (plan 5.7).
+AUDIT_REPLICATES: Final[int] = 100
+#: Replicates per checkpointed block of a key's rows.
+ROW_CHUNK: Final[int] = 200
+#: The columns of a key's lost-fit table: a whole fit (``estimand`` empty) or one estimate.
+LOST_COLUMNS: Final[tuple[str, ...]] = (
+    "fit",
+    "design",
+    "sizes",
+    "clusters",
+    "replicate",
+    "error",
+    "estimand",
+)
+#: The kinds whose per-draw pilot rows the design test reads (follow shares, withheld shares).
+PILOT_DRAW_KINDS: Final[frozenset[str]] = frozenset(
+    {"rule_mean", "rule_contrast", "stochastic_mean", "stochastic_contrast"}
+)
+
+#: CPU seconds per node-regimen unit at 10 clusters of 40 rows (plan 5.2's planning rates), and
+#: the one-thread rate of a fit at each count relative to 10 (review 2 D5), times 1.45.
+_UNIT_RATES: Final[dict[str, float]] = {"ltmle_in_sample": 0.0063, "ltmle_cross_fitted": 0.012}
+_COUNT_SCALE: Final[dict[str, tuple[tuple[int, float], ...]]] = {
+    "ltmle_in_sample": ((4, 1.14), (10, 1.0), (20, 1.16), (39, 1.30)),
+    "ltmle_cross_fitted": ((4, 1.07), (10, 1.0), (20, 1.15), (39, 1.43)),
+}
+
+
+def estimated_cost(key: tuple[str, str, int]) -> float:
+    """A key's CPU seconds per replicate before the pilot measures it (plan 5.2's planning
+    rates). Packs the pilot's shards only; the property run packs by the pilot's timings."""
+    name, _, clusters = key
+    design = law.DESIGNS_BY_NAME[name]
+    units = len(law.regimens(design)) * design.nodes * (3 if design.continuous else 1)
+    total = 0.0
+    for fit in fits_of(design, clusters):
+        family = family_of(fit)
+        points = _COUNT_SCALE[family]
+        scale = float(np.interp(clusters, [c for c, _ in points], [r for _, r in points]))
+        weight = 1.15 if mechanism_of(fit) == "estimated" else 1.0
+        total += _UNIT_RATES[family] * units * scale * weight * 1.45
+    return total
+
+
+def pack(costs: dict[tuple[str, str, int], float], shards: int) -> list[list[tuple[str, str, int]]]:
+    """Whole keys into ``shards`` bins, largest first into the lightest bin (ties by index)."""
+    bins: list[list[tuple[str, str, int]]] = [[] for _ in range(shards)]
+    loads = [0.0] * shards
+    for key in sorted(costs, key=lambda k: (-costs[k], k)):
+        at = min(range(shards), key=lambda i: (loads[i], i))
+        bins[at].append(key)
+        loads[at] += costs[key]
+    return [sorted(b) for b in bins]
+
+
+def key_label(key: tuple[str, str, int]) -> str:
+    """A file-safe label of a draw key."""
+    name, sizes, clusters = key
+    return f"{name}__{sizes}__j{clusters}"
+
+
+def _lost(
+    fit: str, key: tuple[str, str, int], replicate: int, error: str, estimand: str = ""
+) -> dict[str, Any]:
+    name, sizes, clusters = key
+    return {
+        "fit": fit,
+        "design": name,
+        "sizes": sizes,
+        "clusters": clusters,
+        "replicate": replicate,
+        "error": error,
+        "estimand": estimand,
+    }
+
+
+def key_rows(
+    key: tuple[str, str, int],
+    *,
+    stream: str,
+    replicates: int,
+    first: int = 0,
+    fits: tuple[str, ...] | None = None,
+    requested: int | None = None,
+    checkpoint: Any = None,
+) -> Any:
+    """Every arm row of draws ``first`` to ``replicates - 1`` of one key, each draw fitted by
+    every configuration in ``fits`` (default: every configuration that fits the key), with each
+    fit's CPU seconds. ``requested`` (default ``replicates``) is the rows' requested count.
+
+    A fit that raises writes no row at that draw and one lost record (``estimand`` empty); an
+    estimate the fit did not report (a regimen it dropped, :func:`fit_draw`) one lost record
+    naming the estimate. With a ``checkpoint`` directory each block of :data:`ROW_CHUNK`
+    replicates is written there when it completes (``chunk-<start>.json``, its lost records, then
+    ``chunk-<start>.parquet`` as the completion mark) and a call resumes from the first missing
+    block. Every draw is seeded by its replicate, so a resumed key reads the same rows."""
+    import json
+    import time
+    from pathlib import Path
+
+    import pandas as pd
+
+    name, sizes, clusters = key
+    design = law.DESIGNS_BY_NAME[name]
+    chosen = fits_of(design, clusters) if fits is None else fits
+    wanted = replicates if requested is None else requested
+    declared = {e.name for e in estimands(name)}
+    rows: list[dict[str, Any]] = []
+    lost: list[dict[str, Any]] = []
+    frames: list[Any] = []
+    folder = None if checkpoint is None else Path(checkpoint)
+    start = first
+    if folder is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        while start < replicates and (folder / f"chunk-{start:06d}.parquet").exists():
+            frames.append(pd.read_parquet(folder / f"chunk-{start:06d}.parquet"))
+            lost += json.loads((folder / f"chunk-{start:06d}.json").read_text())["lost"]
+            start += ROW_CHUNK
+    mark = len(lost)
+
+    def flush(block_start: int) -> None:
+        nonlocal rows, mark
+        block = pd.DataFrame(rows)
+        frames.append(block)
+        rows = []
+        if folder is not None:
+            stem = folder / f"chunk-{block_start:06d}"
+            stem.with_suffix(".json").write_text(json.dumps({"lost": lost[mark:]}))
+            block.to_parquet(stem.with_suffix(".partial"), index=False)
+            stem.with_suffix(".partial").replace(stem.with_suffix(".parquet"))
+        mark = len(lost)
+
+    for replicate in range(start, replicates):
+        if replicate > start and (replicate - first) % ROW_CHUNK == 0:
+            flush(replicate - ROW_CHUNK)
+        frame = law.draw(
+            design, clusters, sizes, draw_seed(name, sizes, clusters, replicate, stream)
+        )
+        for fit in chosen:
+            started = time.process_time()
+            try:
+                fitted, _ = fit_rows(
+                    fit, design, sizes, clusters, replicate, frame, requested=wanted
+                )
+            except Exception as error:  # a lost fit is a miss; the accounting reads it
+                lost.append(
+                    _lost(fit, key, replicate, f"{type(error).__name__}: {str(error)[:200]}")
+                )
+                continue
+            spent = time.process_time() - started
+            for row in fitted:
+                row["cpu_seconds"] = spent
+            rows += fitted
+            prefix = f"{fit}-{name}-"
+            reported = {str(row["cell"]).split("__")[0].removeprefix(prefix) for row in fitted}
+            for estimand in sorted(declared - reported):
+                lost.append(
+                    _lost(
+                        fit,
+                        key,
+                        replicate,
+                        f"NotReported: the fit did not report {estimand}",
+                        estimand,
+                    )
+                )
+    if start < replicates:
+        flush(start + (replicates - 1 - start) // ROW_CHUNK * ROW_CHUNK)
+    out = pd.concat([f for f in frames if not f.empty] or frames, ignore_index=True)
+    out.attrs["lost"] = lost
+    return out
+
+
+#: The columns of an audit row (plan 5.7: one row per estimate and draw), those no arm row
+#: derives; every arm row is rebuilt from them by :func:`rebuild_rows`.
+AUDIT_FIELDS: Final[tuple[str, ...]] = (
+    "n",
+    "requested_replicates",
+    "truth",
+    "estimate",
+    "kind",
+    "package_kind",
+    "follow_share",
+    "dropped",
+    "std_error",
+    "reference_df",
+    "trigger",
+)
+AUDIT_CONTROL_FIELD: Final[str] = "iid_std_error"
+
+
+def _split(rows: Any) -> Any:
+    stems = rows["cell"].str.rsplit("__", n=1)
+    return rows.assign(estimate_cell=stems.str[0], arm=stems.str[1])
+
+
+def audit_rows(rows: Any, *, below: int) -> Any:
+    """One row per estimate cell and draw of replicates ``< below`` (plan 5.7)."""
+    frame = _split(rows.loc[rows["replicate"] < below])
+    keys_ = ["estimate_cell", "replicate"]
+    base = frame.loc[frame["arm"] == floor.REFERENCE_ARM, [*keys_, *AUDIT_FIELDS]]
+    control = frame.loc[frame["role"] == floor.CONTROL, [*keys_, "std_error"]].rename(
+        columns={"std_error": AUDIT_CONTROL_FIELD}
+    )
+    out = base.merge(control, on=keys_, how="left", validate="one_to_one")
+    return out.sort_values(keys_, ignore_index=True)
+
+
+def rebuild_rows(audit: Any) -> Any:
+    """Every arm row of the audit block, rebuilt from :func:`audit_rows` through the readings
+    :func:`fit_rows` takes."""
+    import pandas as pd
+
+    out: list[dict[str, Any]] = []
+    for row in audit.itertuples(index=False):
+        cell = str(row.estimate_cell)
+        clusters = int(cell.rsplit("__j", 1)[1])
+        trigger = "" if not isinstance(row.trigger, str) else row.trigger
+        df = float(row.reference_df)
+        arms = [arm for arm, _ in ARMS]
+        if trigger == ZERO_SE:
+            read = {
+                arm: floor.Reading(float(row.estimate), math.nan, math.nan, df, ZERO_SE)
+                for arm in arms
+            }
+        else:
+            read = floor.readings_of(
+                float(row.estimate),
+                float(row.std_error),
+                df,
+                trigger,
+                iid=float(getattr(row, AUDIT_CONTROL_FIELD)),
+                clusters=clusters,
+                covariates=BASELINE_COVARIATES,
+                arms=arms,
+            )
+        for arm, role in ARMS:
+            built = floor.arm_row(
+                read[arm],
+                cell=f"{cell}__{arm}",
+                role=role,
+                replicate=int(row.replicate),
+                n=int(row.n),
+                requested=int(row.requested_replicates),
+                truth=float(row.truth),
+                clusters=clusters,
+            )
+            built.update(
+                kind=row.kind,
+                package_kind=row.package_kind,
+                follow_share=row.follow_share,
+                dropped=row.dropped,
+            )
+            out.append(built)
+    return pd.DataFrame(out)
+
+
+def pilot_draws(rows: Any) -> Any:
+    """The compact per-draw pilot file of the rule and stochastic cells (plan 5.2: follow
+    shares and withheld shares per design, kind and count)."""
+    frame = _split(rows.loc[rows["kind"].isin(PILOT_DRAW_KINDS)])
+    frame = frame.loc[frame["arm"] == floor.REFERENCE_ARM]
+    return frame[
+        [
+            "estimate_cell",
+            "replicate",
+            "kind",
+            "package_kind",
+            "follow_share",
+            "withheld",
+            "trigger",
+            "dropped",
+        ]
+    ].reset_index(drop=True)
+
+
+def key_moments(rows: Any, *, audit: int) -> Any:
+    """The cell moments of one key's rows (plan 5.7)."""
+    from tests.studies import few_cluster_moments as moments
+
+    return moments.from_rows(rows, arms=[arm for arm, _ in ARMS], audit=audit)
+
+
+def run_shard(
+    *,
+    stream: str,
+    replicates: int,
+    shard: int,
+    shards: int,
+    output: Any,
+    scratch: Any,
+    costs: dict[tuple[str, str, int], float] | None = None,
+) -> list[str]:
+    """Fit and summarize every key of one shard at a fixed ``replicates`` (the pilot, plan 5.0;
+    the property run reads the looks of 5.8).
+
+    Per key: fit every draw (the per-draw rows go to ``scratch``, outside ``output``, checkpointed
+    by block), run the registered summary on the key's complete rows, and write to
+    ``output/<label>/``: ``properties.csv``, ``property-failure-accounting.csv``,
+    ``property-failures.csv`` (when a fit was lost), ``property-lost.csv``,
+    ``property-moments.parquet``, ``pilot-draws.parquet`` on the pilot stream (the audit block
+    ``property-audit-rows.parquet`` otherwise), and ``key.csv`` (CPU seconds). A key whose
+    ``output/<label>/done`` exists is skipped, so a stopped shard resumes."""
+    import shutil
+    from pathlib import Path
+
+    import pandas as pd
+
+    from tests.studies import few_cluster_longitudinal_designs_properties as properties
+    from tests.studies.evidence.manifest import write_csv
+
+    out_root, scratch_root = Path(output), Path(scratch)
+    scratch_root.mkdir(parents=True, exist_ok=True)
+    chosen = pack(costs or {k: estimated_cost(k) for k in keys()}, shards)[shard]
+    audit = min(AUDIT_REPLICATES, replicates)
+    for key in chosen:
+        label = key_label(key)
+        here = out_root / label
+        if (here / "done").exists():
+            continue
+        rows_path = scratch_root / f"{label}.parquet"
+        lost_path = scratch_root / f"{label}.lost.csv"
+        if rows_path.exists() and lost_path.exists():
+            rows = pd.read_parquet(rows_path)
+            lost = pd.read_csv(lost_path, keep_default_na=False, na_values=[""])
+        else:
+            rows = key_rows(
+                key,
+                stream=stream,
+                replicates=replicates,
+                checkpoint=scratch_root / f"{label}.chunks",
+            )
+            lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
+            rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
+            lost.to_csv(lost_path, index=False)
+            rows_path.with_suffix(".partial").replace(rows_path)
+        summary, accounting, records, unreadable = properties.summarize_shard(rows, lost, stream)
+        here.mkdir(parents=True, exist_ok=True)
+        write_csv(summary, here / "properties.csv")
+        write_csv(accounting, here / "property-failure-accounting.csv")
+        lost.to_csv(here / "property-lost.csv", index=False)
+        unreadable.to_csv(here / "property-unreadable.csv", index=False)
+        if records is not None:
+            write_csv(records, here / "property-failures.csv")
+        key_moments(rows, audit=audit).to_parquet(here / "property-moments.parquet", index=False)
+        if stream == "pilot":
+            pilot_draws(rows).to_parquet(here / "pilot-draws.parquet", index=False)
+        else:
+            audit_rows(rows, below=audit).to_parquet(
+                here / "property-audit-rows.parquet", index=False
+            )
+        fits = rows.assign(fit=rows["cell"].str.split("-", n=1).str[0])
+        per_fit = fits.drop_duplicates(["fit", "replicate"]).groupby("fit")["cpu_seconds"].sum()
+        pd.DataFrame(
+            [
+                {
+                    "design": key[0],
+                    "sizes": key[1],
+                    "clusters": key[2],
+                    "fit": fit,
+                    "replicates": replicates,
+                    "lost_fits": int(
+                        ((lost["fit"] == fit) & (lost["estimand"].fillna("") == "")).sum()
+                    ),
+                    "cpu_seconds": float(cpu),
+                }
+                for fit, cpu in per_fit.items()
+            ]
+        ).to_csv(here / "key.csv", index=False)
+        (here / "done").write_text("done\n")
+        rows_path.unlink(missing_ok=True)
+        lost_path.unlink(missing_ok=True)
+        shutil.rmtree(scratch_root / f"{label}.chunks", ignore_errors=True)
+    return [key_label(k) for k in chosen]
+
+
+@functools.cache
+def published_cells() -> tuple[str, ...]:
+    """Every published arm cell of the declared estimate cells."""
+    return tuple(
+        cell_name(fit, name, estimand.name, sizes, clusters, arm)
+        for fit, name, sizes, clusters, estimand in declared_cells()
+        for arm, _ in ARMS
+    )
+
+
+def combine(output: Any, *, expected: Any = None) -> dict[str, Any]:
+    """Every key's outputs under ``output`` concatenated (plan 5.7, the combine step). Refuses a
+    run with an unfinished key, or with a declared cell missing or repeated. ``expected`` (the
+    keys' labels) defaults to every key."""
+    from pathlib import Path
+
+    import pandas as pd
+
+    root = Path(output)
+    wanted = {key_label(k) for k in keys()} if expected is None else set(expected)
+    found = {path.parent.name for path in root.glob("*/done")}
+    if found != wanted:
+        missing, extra = sorted(wanted - found), sorted(found - wanted)
+        raise RuntimeError(f"unfinished keys {missing[:5]} ({len(missing)}); unknown {extra[:5]}")
+    parts: dict[str, list[Any]] = {}
+    for label in sorted(found):
+        here = root / label
+        for path in sorted(here.iterdir()):
+            if path.name == "done":
+                continue
+            reader = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
+            kwargs = {"keep_default_na": False, "na_values": [""]} if path.suffix == ".csv" else {}
+            parts.setdefault(path.name, []).append(reader(path, **kwargs))
+    out = {name: pd.concat(frames, ignore_index=True) for name, frames in parts.items()}
+    summary = out["properties.csv"]
+    cells = summary.loc[summary["property"] == FAMILY, "cell"]
+    if "property-unreadable.csv" in out:
+        cells = pd.concat([cells, out["property-unreadable.csv"]["cell"]], ignore_index=True)
+    labels = set(wanted)
+    declared = {c for c in published_cells() if key_label(_key_of(c)) in labels}
+    if cells.duplicated().any() or set(cells) != declared:
+        raise RuntimeError(
+            f"summary cells: {int(cells.duplicated().sum())} repeated, "
+            f"{len(declared - set(cells))} missing, {len(set(cells) - declared)} undeclared"
+        )
+    out["properties.csv"] = summary.sort_values(["property", "cell"], ignore_index=True)
+    return out
+
+
+def _key_of(cell: str) -> tuple[str, str, int]:
+    head, sizes, count, _ = cell.rsplit("__", 3)
+    name = head.split("-", 2)[1]
+    return name, sizes, int(count.removeprefix("j"))
+
+
+# --------------------------------------------------------------------------------- the record
+
+FAMILY: Final[str] = floor.FAMILY
+#: The owner of the study's reds below a kind's floor (plan 5.5).
+RED_OWNER: Final[str] = "X54-estimand-floor"
+#: The primary (plan 5.2): the first of cross-fitted rule against never on (2, 2, censored,
+#: end), ``equal40``, known mechanism, at 10, 20 and 39 clusters whose pilot predictive G1 pass
+#: probability at 3,000 reaches 0.90. Declared at its first candidate; the pilot's design test
+#: confirms or moves it before the declaration.
+PRIMARY_REPLICATES: Final[int] = 3_000
+PRIMARY_FIT: Final[str] = "ltmle_cross_fitted_known"
+PRIMARY_DESIGN: Final[str] = "k2_l2_censored_end"
+PRIMARY_SIZES: Final[str] = "equal40"
+PRIMARY_ESTIMAND: Final[str] = "ate_regimen[rule vs never]"
+PRIMARY_CANDIDATES: Final[tuple[int, ...]] = (10, 20, 39)
+PRIMARY_CLUSTERS: Final[int] = PRIMARY_CANDIDATES[0]
+SCENARIO: Final[str] = f"longitudinal_designs_{PRIMARY_DESIGN}_j{PRIMARY_CLUSTERS}"
+PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
+
+
+def _study() -> Any:
+    from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+
+    return StudyRecord(
+        name="the clustered interval floors of the longitudinal designs",
+        slug="few-cluster-longitudinal-designs",
+        artifacts=ROOT / "tests" / "canonical" / "few_cluster_longitudinal_designs",
+        document="docs/technical-reference/method-evidence/few-cluster-longitudinal-designs.md",
+        anchor="the-clustered-interval-floors-of-the-longitudinal-designs",
+        scenarios={SCENARIO: (PRIMARY_ESTIMAND,)},
+        replicates=PRIMARY_REPLICATES,
+        n=PRIMARY_N,
+        seed=SEED,
+        resampling_seed=RESAMPLING_SEED,
+        margins=Margins(),
+        implementation="cleverly",
+        reference=None,
+        failure_bound={"cleverly": floor.PRIMARY_FAILURE_BOUND},
+        modules=(
+            "tests/studies/few_cluster_longitudinal_designs.py",
+            "tests/studies/few_cluster_longitudinal_designs_properties.py",
+            "tests/studies/clustered_panel_laws.py",
+            "tests/studies/few_cluster_moments.py",
+            "tests/studies/few_cluster_floor.py",
+            "tests/studies/fractional_glm.py",
+            "tests/studies/evidence/inference.py",
+            "tests/studies/evidence/properties.py",
+            "tests/studies/evidence/property_failures.py",
+            "tests/studies/evidence/property_verdicts.py",
+            "tests/studies/evidence/seeds.py",
+        ),
+        runner_module="tests.studies.few_cluster_longitudinal_designs",
+        properties_module="tests.studies.few_cluster_longitudinal_designs_properties",
+        property_cells={FAMILY: published_cells()},
+        publication_policy="reporting",
+        record_kind="moments",
+    )
+
+
+class _LazyStudy:
+    """:data:`STUDY`, built on first use (its property cells are about 777,000 names)."""
+
+    _record: Any = None
+
+    def __getattr__(self, name: str) -> Any:
+        if _LazyStudy._record is None:
+            _LazyStudy._record = _study()
+        return getattr(_LazyStudy._record, name)
+
+
+STUDY: Any = _LazyStudy()
+
+
+def main() -> None:
+    """Run one shard of the pilot (or of a fixed-``R`` run) and write its keys' outputs."""
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--stream", default="pilot")
+    parser.add_argument("--replicates", type=int, default=PILOT_REPLICATES)
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path, default=None)
+    args = parser.parse_args()
+    scratch = args.scratch or args.output.parent / f"{args.output.name}-scratch"
+    labels = run_shard(
+        stream=args.stream,
+        replicates=args.replicates,
+        shard=args.shard,
+        shards=args.shards,
+        output=args.output,
+        scratch=scratch,
+    )
+    print(f"shard {args.shard} of {args.shards}: {len(labels)} keys done")
+
+
+if __name__ == "__main__":
+    main()
