@@ -155,7 +155,7 @@ margin at the rule boundary, where the five fold rules disagreed on about 8% (bo
 (binary) of the boundary stratum's rows. With a weaker margin the interval under-covers in every
 stratum, as the unstratified learned-rule fit does on the same draws
 ([F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions)). A rule
-learner, `repeats` above 1 and the band with strata read experimental.
+learner, `repeats` above 1 and the band with strata read experimental. **Rerun pending** for the recorded results.
 
 The omitted-variable bound of a marginal target reads the fit's mixture estimate and curve under
 the feature `fold_evaluated_strata`, which no `ovb_limit` row covers, so its limits print as
@@ -316,7 +316,7 @@ package does not implement the fold-specific update with missing outcomes.
 The registered
 [stacked missing-outcome natural-course CV-TMLE study](method-evidence/stacked-missing-outcome-natural-course-cvtmle.md)
 records the repeated-sampling evidence. It also compares the pooled target against the R `tmle`
-2.1.1 population-mean path with the same stitched out-of-fold nuisance predictions.
+2.1.1 population-mean path with the same stitched out-of-fold nuisance predictions. **Rerun pending** for the recorded results.
 
 A stacked fit can report `ey_obs`, PAR or PAF beside the arm means and contrasts. It solves the
 natural-course fluctuation and the arm-mean fluctuation of this section and the next, on the same
@@ -907,7 +907,7 @@ missing-outcome CV-TMLE can share a limit while differing in finite samples. Eac
 | [fold-evaluated point-treatment CV-TMLE](method-evidence/fold-evaluated-point-treatment-cv-tmle.md) | no comparator pairs a pooled update with fold evaluation, so the study records a zero-row equivalence artifact and rests on accuracy against known truth and on the theory properties |
 | [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance |
 | [repeated point-treatment CV-TMLE](method-evidence/repeated-cross-fitting.md) | exact-truth and repeated-sampling evidence for the median report |
-| [stacked missing-outcome natural-course CV-TMLE](method-evidence/stacked-missing-outcome-natural-course-cvtmle.md) | comparator-backed, paired against the R `tmle` 2.1.1 population-mean path with the same stitched out-of-fold nuisance predictions, plus flexible-learner cross-fit versus in-sample controls |
+| [stacked missing-outcome natural-course CV-TMLE](method-evidence/stacked-missing-outcome-natural-course-cvtmle.md) | comparator-backed, paired against the R `tmle` 2.1.1 population-mean path with the same stitched out-of-fold nuisance predictions, plus flexible-learner cross-fit versus in-sample controls **Rerun pending** for the recorded results. |
 | [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | two-arm and three-arm means and contrasts, binary and bounded continuous, comparator-backed and paired against R `tmle` 2.1.1 with the same stitched out-of-fold nuisance predictions, plus calibration, band, union-model, and overfitting cells |
 | [the implementation validation grid](method-evidence/validation-grid.md) | all rows, with their declared limits |
 

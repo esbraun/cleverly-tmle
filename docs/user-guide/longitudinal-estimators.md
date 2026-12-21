@@ -34,7 +34,7 @@ says how to read the estimate.
 The [cross-fitted end-of-study study](../technical-reference/method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md)
 measured standard-error ratios from 0.9797 to 1.0130 over 1,600 replications at `n=2000`. Those
 results apply only to that study's law and estimator settings. They do not establish calibrated
-variance for other laws, weights, clusters, survival outcomes, or sample sizes.
+variance for other laws, weights, clusters, survival outcomes, or sample sizes. **Rerun pending** for the recorded results.
 
 `LTMLE(joint_learner=TDTransformer(...))` replaces the backward regressions with one transformer
 network per fold ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
@@ -255,7 +255,7 @@ The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. T
 [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
 covers known weights and 200 or more equal clusters, as many as its clustered law drew. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
-prints a `support` column and the reason.
+prints a `support` column and the reason. **Rerun pending** for the recorded results.
 
 A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
 four folds, or one that the row count or the cluster count caps below five, raises
@@ -562,7 +562,7 @@ both settings, and [Ratio trimming](../technical-reference/longitudinal-tmle.md#
 [Markov order](../technical-reference/longitudinal-tmle.md#markov-order),
 [Pooled censoring](../technical-reference/longitudinal-tmle.md#pooled-censoring) and
 [Node bounds](../technical-reference/longitudinal-tmle.md#node-bounds) state each rule and its
-refusals.
+refusals. **Rerun pending** for the recorded results.
 
 ## Repeat the fold draws
 

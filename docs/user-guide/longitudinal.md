@@ -268,7 +268,7 @@ three or more decisions, with those chances fitted instead, has no study of its 
 experimental. Other analyses, such as treatment doses, repeated outcomes and some risk curves,
 have their own studies, and [evidence by method](../technical-reference/index.md) lists them.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+covers a plan learned from the data, `LearnedRegimen`, at three decisions. **Rerun pending** for the recorded results.
 
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
@@ -353,10 +353,10 @@ estimator, its conditions, and its evidence. The
 [repeated-outcome study](../technical-reference/method-evidence/repeated-outcome-longitudinal-tmle.md)
 checks its intervals against exact truths. On the same 2,400 simulated datasets, given the same
 treatment and censoring probabilities, the R package `ltmle` 1.3-0 gives the same estimates to
-within six millionths.
+within six millionths. **Rerun pending** for the recorded results.
 
 The [repeated-outcome `IPSI` study](../technical-reference/method-evidence/repeated-outcome-ipsi.md)
-does the same for `IPSI`. It has no comparator.
+does the same for `IPSI`. It has no comparator. **Rerun pending** for the recorded results.
 
 The [weekly orders tutorial](../examples/weekly-outcomes.ipynb) works a repeated outcome from start
 to finish. It estimates the weekly share of customers ordering under three plans for a
@@ -551,4 +551,4 @@ fitted a trial built like this one in 1,000 samples of 2,000 rows, with every ch
 the fit in sample. Its interval for the difference covered the truth in 0.948 of the samples, and it
 gave the same estimates as R `ltmle` given the same chances. The
 [sequential offers tutorial](../examples/sequential-offers.ipynb) declares a three-level offer at
-three time points beside an estimated consent model.
+three time points beside an estimated consent model. **Rerun pending** for the recorded results.

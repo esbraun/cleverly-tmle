@@ -1,5 +1,10 @@
 # Ordinary deterministic point-treatment regimes
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates ordinary static and covariate-dependent deterministic regimes. It compares
 `cleverly` with pinned R `lmtp` 1.5.4 on identical binary-outcome samples and exact treatment
 probabilities. The dynamic rule assigns both arms and differs from either static endpoint.

@@ -1,5 +1,10 @@
 # Policies at a held baseline treatment
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE on the held survival design under a policy at the one
 treatment decision. A known stochastic policy or a modified treatment policy sets the treatment
 at node 1, and identity nodes follow it. That is Díaz, Williams, Hoffman and Schenck (2023),

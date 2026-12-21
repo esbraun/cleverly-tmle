@@ -224,4 +224,4 @@ primary tests against known truth and 159 of 162 property cells. The three red c
 negative control on a law where every main-terms `GLM` is wrong. The R comparator parity is
 fixture-level, not a registered comparator study. The tests `test_sequential_baselines_ltmle_r.py`
 (R `ltmle`, witness W9) and `test_sequential_baselines_stremr.py` (R `stremr`) compare the estimate on
-one panel each.
+one panel each. **Rerun pending** for the recorded results.

@@ -1,5 +1,11 @@
 # Long-horizon categorical longitudinal TMLE
 
+**Rerun pending.** The recorded standard errors, intervals and coverage predate two changes: the
+estimator now withholds inference for these regimen estimates, and it forms its intervals on the
+range-logit and MOVER scales.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates `LTMLE` with three-level treatment nodes at three, four and five decisions, in sample and
 cross-fitted over five folds. The laws come from `tests/discrete_law_longitudinal_horizon.py`, which gives the
 exact truth of every estimand. The comparator is R

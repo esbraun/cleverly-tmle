@@ -1,5 +1,10 @@
 # Repeated cross-fitted longitudinal TMLE, SDR and IPSI
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study measures the repeated cross-fitted report of the longitudinal estimators. A fit with
 `repeats=3` draws three outer splits and fits each draw completely. It reports the median of the
 draw estimates and the split-adjusted median variance.

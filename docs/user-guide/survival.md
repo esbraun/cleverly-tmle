@@ -159,7 +159,7 @@ interval of a sum of risks, unlike the exact-time one below, which stays inside 
 This example's interval reads `experimental`, because no simulation study checked four check
 times fitted in sample. The RMST difference reads `supported` on the five-time design that the
 [point-treatment survival](../technical-reference/method-evidence/point-treatment-survival.md)
-study checked, and [the support label](reading-output.md#read-the-support-label) explains the labels.
+study checked, and [the support label](reading-output.md#read-the-support-label) explains the labels. **Rerun pending** for the recorded results.
 
 A fit with every grid time in `horizons=` also gives ratios, and computes the RMST of any cut-off
 from its risks without declaring it. Neither call refits anything.

@@ -1,5 +1,10 @@
 # Ordinary known stochastic point-treatment regimes
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates an ordinary known stochastic regime over two treatment arms. It compares
 `cleverly` with pinned R `lmtp` 1.5.4 on identical binary-outcome samples and exact treatment
 probabilities.

@@ -378,7 +378,7 @@ The [node-bounds study](method-evidence/survival-node-bounds.md) measures bounde
 samples. It fits a held survival law with five visits, every node bounded and pooled censoring. It
 covers the iterated-mean fit and the bounded hazard fit of
 [hazard-based survival targeting](#hazard-based-survival-targeting). Its 15 gated cells pass, and
-its `survtmle` comparator runs are pending.
+its `survtmle` comparator runs are pending. **Rerun pending** for the recorded results.
 
 ### Survival and competing risks
 
@@ -488,7 +488,7 @@ censoring alone. The registered study [eliminated competing
 events](method-evidence/eliminated-competing-events.md) measures iterated-mean `LTMLE` with one
 and two folds on two binary nodes and hazard `LTMLE` on a held three-level baseline treatment, at
 n = 16,000 with saturated learners. Those fits read supported from rows `G48`; every other
-composition with `eliminate=` reads experimental.
+composition with `eliminate=` reads experimental. **Rerun pending** for the recorded results.
 
 | check | what it shows |
 | --- | --- |
@@ -644,7 +644,7 @@ effects](method-evidence/separable-effects.md) measures the fit with one and two
 three-level baseline treatment, at n = 16,000 with saturated learners, counting the second of the
 data's two causes first. Those fits read supported from rows `G49`. No separable-effects TMLE
 implementation was located to compare against. The [separable effects tutorial](../examples/separable-effects.ipynb) runs one
-analysis end to end.
+analysis end to end. **Rerun pending** for the recorded results.
 
 The rows key the position of the cause counted first, so a fit that counts the first-listed cause
 first reads experimental, as does every other composition with a `Separable` regimen.
@@ -736,7 +736,7 @@ mutation controls fail these tests, among them the absorbing seed $\max_{s \le h
 without $Y_{s}$, and one seed at $Y_T$ for every horizon.
 
 The registered [repeated-outcome study](method-evidence/repeated-outcome-longitudinal-tmle.md) pairs these fits
-with R `ltmle` 1.3-0 (`survivalOutcome = FALSE`).
+with R `ltmle` 1.3-0 (`survivalOutcome = FALSE`). **Rerun pending** for the recorded results.
 
 ### Known stochastic policies
 
@@ -910,7 +910,7 @@ through $t - 1$. The exact-law witnesses and their four mutation controls are in
 `tests/unit/test_longitudinal_mtp_censored.py`. The
 [censored continuous-policy study](method-evidence/mtp-pricing-censored.md) supports `LTMLE` and
 `SDR` at three cross-fitted nodes on the classifier route (`G39.<engine>.tau3_cross_fitted_censored`).
-Other censored continuous-policy keys stay experimental.
+Other censored continuous-policy keys stay experimental. **Rerun pending** for the recorded results.
 
 **The grid of the density route.** The pooled-hazard fit gives each row a probability for each
 bin of a grid. The grid starts from `density_bins` equal-mass bins, the core. A core bin wider than
@@ -1067,7 +1067,7 @@ The registered studies [`mtp-boundaries`](method-evidence/mtp-boundaries.md),
 [`mtp-tuning`](method-evidence/mtp-tuning.md) and
 [`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md) test the continuous policies
 of this section.
-They publish these limits.
+They publish these limits. **Rerun pending** for the recorded results.
 
 | limit | what it means for use |
 | --- | --- |
@@ -1335,7 +1335,7 @@ the supplement changes: coverage on the draws where node 4 is flagged, bias, and
 cell. Every gated row passes. On the iterated-mean path at n = 200, the supplemented interval
 covers every one of the 2,039 draws where node 4 is flagged under `always`. The interval without
 the supplement covers 0.830 of them, and the same estimate with the flagged node's true variance
-added covers 346 draws more than it, an exact 99% lower end of 0.149 against the declared 0.05.
+added covers 346 draws more than it, an exact 99% lower end of 0.149 against the declared 0.05. **Rerun pending** for the recorded results.
 
 On the hazard path, which targets a held baseline treatment only, a flagged node carries a small
 share of the variance, so no such paired control has power. Law B measures the coverage of the
@@ -1568,7 +1568,7 @@ that draw no random number.
 | remainder | the second-order remainder is $o_P(n^{-1/2})$. Its terms are products of $\hat g - g_0$ or $\hat G - G_0$ with $\hat\lambda - \lambda_0$. Donsker classes or cross-fitting control the empirical-process term | Moore and van der Laan (2009), Section 4.1.2 and Appendix E. Cai and van der Laan (2020), Section 4.3 |
 | grid | the reported horizons are a finite grid fixed before the sample, so the band is over a stack of fixed dimension | the refining-grid Theorem 1 of Rytgaard and van der Laan (2024), Section 4.2, is not claimed |
 | solver | every relative score is at most `tol`. Otherwise `converged` is false, and the fit warns | the shipped solver rule |
-| cross-fitting | the out-of-fold nuisances and one pooled targeting solve every component score | Zheng and van der Laan (2011), Section 2, applied to each algorithm's endpoint. The [cross-fitted hazard study](method-evidence/point-survival-curve-crossfit.md) measures the one-step walk and one per-horizon cell at five folds |
+| cross-fitting | the out-of-fold nuisances and one pooled targeting solve every component score | Zheng and van der Laan (2011), Section 2, applied to each algorithm's endpoint. The [cross-fitted hazard study](method-evidence/point-survival-curve-crossfit.md) measures the one-step walk and one per-horizon cell at five folds **Rerun pending** for the recorded results. |
 
 The registered studies under "Evidence" below measure the interval in repeated samples. The tests
 below are the exact-law and mutation evidence.
@@ -1679,7 +1679,7 @@ in `tests/unit/test_survival_monotone.py` checks a bounded one-step curve.
 
 The [node-bounds study](method-evidence/survival-node-bounds.md) measures a per-horizon hazard fit
 with every node bounded, at one cause. Its `survtmle` 1.1.1 pairing is pending. A pairing can use
-one cause only, because with two causes `survtmle` uses a different scale.
+one cause only, because with two causes `survtmle` uses a different scale. **Rerun pending** for the recorded results.
 
 #### Evidence
 
@@ -1697,14 +1697,14 @@ one cause only, because with two causes `survtmle` uses a different scale.
 
 The registered study [point survival hazard](method-evidence/point-survival-hazard.md) validates
 the per-horizon algorithm on repeated samples of two exact laws. Its 21 paired comparisons with R
-`survtmle`, `method = "hazard"`, pass under the default margins.
+`survtmle`, `method = "hazard"`, pass under the default margins. **Rerun pending** for the recorded results.
 
 The registered study [point survival curve](method-evidence/point-survival-curve.md) validates the
 one-step walk on repeated samples of the `survival` law and on further exact laws in its property
-cells. Its 15 paired comparisons with R `tmle3` `tmle_survival` pass under the default margins.
+cells. Its 15 paired comparisons with R `tmle3` `tmle_survival` pass under the default margins. **Rerun pending** for the recorded results.
 
 The registered study [point survival curve crossfit](method-evidence/point-survival-curve-crossfit.md)
-validates the one-step walk at five folds on the same exact laws. It has no comparator.
+validates the one-step walk at five folds on the same exact laws. It has no comparator. **Rerun pending** for the recorded results.
 
 ### Calibration of the fitted hazards
 
@@ -1874,7 +1874,7 @@ course on three levels. Support rows `G63.held` license their point estimates an
 intervals, and the simultaneous band on the one-cause and two-cause fits. The support key marks
 these fits with its `later_covariates` option, so no row of the hazard engine above covers them.
 Another composition, such as a rule or known policy, observation weights, clusters,
-`node_bounds=` or a Markov order, matches no row and is labelled `experimental`.
+`node_bounds=` or a Markov order, matches no row and is labelled `experimental`. **Rerun pending** for the recorded results.
 
 ### A treatment at several nodes with covariates after baseline
 
@@ -1953,7 +1953,7 @@ policies there, with the simultaneous band. `G62.msm` licenses a working model o
 paths of three nodes with `targeting="one_step"`. The one-step walk over regimen curves is reported
 on 200 draws with no verdict, so a one-step regimen fit matches no row. A cross-fitted or
 competing-risk fit, another node count, or a treatment with more than two levels also matches
-no row. Each is labelled `experimental`.
+no row. Each is labelled `experimental`. **Rerun pending** for the recorded results.
 
 ### The isotonic projection
 
@@ -2004,11 +2004,11 @@ $dY = (1 - Y_1) Q^*_{2} \ge 0$ and $dQ^*$ the gap between the two horizons' node
 The second term is zero when the node regressions are saturated cell means and the treatment
 and censoring mechanisms are cell shares that no `g_bounds` truncation touches, because $H_1$
 then sums to the cell count in each cell. Such a fit never binds once the node-1 score is
-solved, while a residual left by a loose solver tolerance can still move a level slightly.
+solved, while a residual left by a loose solver tolerance can still move a level slightly. **Rerun pending** for the recorded results.
 
 A logistic outcome learner beside a linear pseudo-outcome learner on a continuous covariate can
 bind. The registered study [binding isotonic projection](method-evidence/isotonic-binding.md)
-fits that pairing on a two-node law with a continuous covariate and a strictly increasing risk.
+fits that pairing on a two-node law with a continuous covariate and a strictly increasing risk. **Rerun pending** for the recorded results.
 
 | claim | cell | measured |
 | --- | --- | --- |
@@ -2145,7 +2145,7 @@ one fit. The
 registered [known-node-mechanisms study](method-evidence/known-node-mechanisms-ltmle.md) pairs
 the fit with R `ltmle` at a numeric `gform`. The
 [sequential offers tutorial](../examples/sequential-offers.ipynb) declares a three-level offer at
-three nodes beside an estimated consent model.
+three nodes beside an estimated consent model. **Rerun pending** for the recorded results.
 
 ### Learned regimens
 
@@ -2215,7 +2215,7 @@ summary prints the target and these shares.
 
 | request | result |
 | --- | --- |
-| two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
+| two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests **Rerun pending** for the recorded results. |
 | two nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | `node_bounds=`, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, a continuous outcome with `q_bounds=` | experimental. Bounds and trimming change the estimator and leave the target unchanged. A node bound also bounds the Q-learning regression of its node, so it can change the rules. A trimmed ratio reads the node-2 code on every uncensored row, so the rule is evaluated there. On a continuous outcome the regressions run on the outcome rescaled to $[0, 1]$ by the declared support. The rule is the sign of a blip, so a wider support leaves it unchanged under a learner whose predictions follow an affine change of the outcome, such as least squares |
 | three nodes, with censoring after each node and every option at its default | supported, row `G47.three_node` of the [three-node learned-regimen study](method-evidence/learned-regimen-ltmle-three-node.md), under the support kind `learned`. The study measures one law at n = 3,200 with ten folds and correct treatment and censoring models, on which coverage rests |
@@ -2560,7 +2560,7 @@ of the law, in sample and cross-fitted. A W-blind outcome regression gives the c
 its exact bias is 0.068 (LTMLE) and 0.083 (SDR), about 2 SDs at $n = 2{,}000$. Untrimmed, double
 robustness removes it. The study claims the point estimate only, and only with the linear
 outcome regressions; the `G56` rows pin that learner, so a trimmed fit with another outcome
-learner reads `experimental`.
+learner reads `experimental`. **Rerun pending** for the recorded results.
 
 In the committed run the trimmed fits' biases are within 0.025 SD
 and the controls read 1.90 (LTMLE) and 2.43 (SDR) SDs. The untrimmed fits with correct
@@ -2705,7 +2705,7 @@ Its law has four nodes, and the treatment and outcome read one node back, so ord
 smallest correct window. The study measures the interval of order 1 on
 $E[Y^{\text{always}}]$ and the ATE and of order 2 on the ATE, beside the full-history fit on the
 same draws; the three cells cover 0.946, 0.943 and 0.940. Order 0 drops both sides. Its exact-law ATE bias is 1.37 SDs at $n = 2{,}000$, where
-the SD is the limit fit's plug-in curve SD, $\sqrt{E[D^2]/n}$, not the estimator's sampling SD.
+the SD is the limit fit's plug-in curve SD, $\sqrt{E[D^2]/n}$, not the estimator's sampling SD. **Rerun pending** for the recorded results.
 
 On a second law the treatment reads only $A_{t-1}$, which the order-0 window keeps, and the
 outcome leans on $L_3$, which it drops. There the order-0 fit is unbiased for
@@ -2764,7 +2764,7 @@ mutation that drops the time column, and one that keeps the rows after the event
 cross-fitted `SDR` fit, it checks that each fold's own mechanism pools that fold's training rows.
 
 The [node-bounds study](method-evidence/survival-node-bounds.md) fits pooled censoring in repeated
-samples, beside node bounds.
+samples, beside node bounds. **Rerun pending** for the recorded results.
 
 ### Cross-fitting the recursion
 
@@ -2808,10 +2808,10 @@ step, and established argument.
 
 | composition | base result | the step | the established argument | evidence |
 | --- | --- | --- | --- | --- |
-| cumulative risk at a horizon | Díaz, Hoffman, Hejazi and Williams (2024), corrected in 2025, with one cause | $Y$ is the indicator of an event by the horizon. The survival pseudo-outcome is $Z_t = Y_t + (1 - Y_t)\,\bar Q^*_{t+1}$ | Appendix E gives the cross-fitted pooled TMLE directly; a single event type is its one-cause reduction | [survival-curve study](method-evidence/cross-fitted-survival-curve-longitudinal-tmle.md) |
-| cause-specific cumulative incidence | Díaz, Hoffman, Hejazi and Williams (2024), corrected in 2025 | $Y$ is the indicator of an event of one cause by the horizon. A competing event ends follow-up, and the regression is zero after it | Proposition 1 identifies the target and Appendix E gives the out-of-fold nuisances, all-row per-node fluctuation, pooled backward carry, and score argument | [competing-risk study](method-evidence/cross-fitted-competing-risk-longitudinal-tmle.md) |
+| cumulative risk at a horizon | Díaz, Hoffman, Hejazi and Williams (2024), corrected in 2025, with one cause | $Y$ is the indicator of an event by the horizon. The survival pseudo-outcome is $Z_t = Y_t + (1 - Y_t)\,\bar Q^*_{t+1}$ | Appendix E gives the cross-fitted pooled TMLE directly; a single event type is its one-cause reduction | [survival-curve study](method-evidence/cross-fitted-survival-curve-longitudinal-tmle.md) **Rerun pending** for the recorded results. |
+| cause-specific cumulative incidence | Díaz, Hoffman, Hejazi and Williams (2024), corrected in 2025 | $Y$ is the indicator of an event of one cause by the horizon. A competing event ends follow-up, and the regression is zero after it | Proposition 1 identifies the target and Appendix E gives the out-of-fold nuisances, all-row per-node fluctuation, pooled backward carry, and score argument | [competing-risk study](method-evidence/cross-fitted-competing-risk-longitudinal-tmle.md) **Rerun pending** for the recorded results. |
 | known observation weights | Theorem 3 under iid sampling | the target is a weighted mean of the node-1 regression, and every fluctuation carries the weight in its loss | the chain rule for influence functions, applied to a ratio of two means under iid draws of the observation and its known, bounded weight | [weighted study](method-evidence/cross-fitted-weighted-end-of-study-longitudinal-tmle.md), which fails two property cells and publishes them under a `reporting` policy |
-| categorical treatments and deterministic dynamic rules | Theorem 3 for a fixed modified treatment policy $d(a_t, h_t)$ that does not depend on $P$ | a fixed rowwise rule assigns one level from that unit's history | Section 2 lets a fixed policy depend on the unit's history, and Section 4, journal page 850, gives the intervention density for a discrete exposure. A sample-adaptive threshold or learned rule is outside this result | [categorical study](method-evidence/cross-fitted-categorical-longitudinal-tmle.md), and the fixed dynamic rule in the [end-of-study study](method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md) |
+| categorical treatments and deterministic dynamic rules | Theorem 3 for a fixed modified treatment policy $d(a_t, h_t)$ that does not depend on $P$ | a fixed rowwise rule assigns one level from that unit's history | Section 2 lets a fixed policy depend on the unit's history, and Section 4, journal page 850, gives the intervention density for a discrete exposure. A sample-adaptive threshold or learned rule is outside this result | [categorical study](method-evidence/cross-fitted-categorical-longitudinal-tmle.md), and the fixed dynamic rule in the [end-of-study study](method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md) **Rerun pending** for the recorded results. |
 | several horizons, causes, regimens, and their contrasts | Theorem 3 for each parameter | each parameter has its own recursion on one shared split, and the report stacks their influence curves | a fixed-dimension stack by Cramér–Wold, then linearity or the delta method for each contrast | the survival-curve and competing-risk studies |
 | ratios of regimen levels, RMST and RMTL | the stacked curves of the row above | a log ratio is a smooth function of two levels. RMST and RMTL are fixed linear combinations of the risks below the horizon | the delta method, and linearity | the ratio and RMST cells of the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) |
 | the full-refit bootstrap | the estimator of each row above | refit the whole estimator on each resample | none for this estimator. The percentile interval is labelled `supported` only when a support row lists `bootstrap` and its cells are green, with correctly specified cell-mean nuisances on finite binary laws | the bootstrap cells of the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) |
@@ -2990,7 +2990,7 @@ for every rule in the tables above.
 A registry test maps every estimator keyword, result member, assessment
 capability, data declaration and `CausalStudy` step to a repeated-fit witness. The
 [repeated cross-fitted longitudinal study](method-evidence/repeated-cross-fitted-longitudinal.md)
-measures the coverage of the median over draws.
+measures the coverage of the median over draws. **Rerun pending** for the recorded results.
 
 ### The Deep LTMLE joint learner
 
@@ -3548,7 +3548,7 @@ route. The default ratio library is not gated or labelled by any study.
 | a level outside the outcome range | reported as computed, with `ParameterSpaceWarning` | an average of transforms can leave $[0, 1]$, or $[q_\text{lo}, q_\text{hi}]$ on a continuous outcome (page 854) |
 | `ratio()` of such a level | `CapabilityError` on the log scale for a level at or below 0, and on the odds scale outside $(0, 1)$ | the scale is undefined there. The difference scale stays available |
 | `msm=` | the identity link always. A logit or log link when its projection converges, and `CapabilityError` otherwise | a transform mean outside the link's range has no finite solution |
-| full-refit bootstrap | runs. The percentile interval reads `experimental`. The BCa interval (`bootstrap_interval="bca"`) is `supported` on a single-fold fit that matches a `G46.sdr` row ([long-horizon SDR study](method-evidence/long-horizon-sequentially-doubly-robust-estimation.md)) and `experimental` otherwise | no row lists the percentile interval; the long-horizon SDR study gates BCa |
+| full-refit bootstrap | runs. The percentile interval reads `experimental`. The BCa interval (`bootstrap_interval="bca"`) is `supported` on a single-fold fit that matches a `G46.sdr` row ([long-horizon SDR study](method-evidence/long-horizon-sequentially-doubly-robust-estimation.md)) and `experimental` otherwise | no row lists the percentile interval; the long-horizon SDR study gates BCa **Rerun pending** for the recorded results. |
 | score equations | `diagnostics.score_equations()` is `not_applicable` | no node fits a fluctuation |
 
 Clusters, observation weights, survival, competing risks, known policies, modified treatment
@@ -3610,7 +3610,7 @@ measures the coverage of this curve. In its 28 positive interval cells, the cove
 0.9357 to 0.9549 and the SE-ratio intervals span 0.9459 to 1.0169. The study pairs with R `lmtp`
 1.5.4 on the same draws, and the paired estimates agree to 1.2e-15. The exact-law witnesses E1 to E3, E2b
 and E8, and the eleven mutation controls in `tests/unit/test_repeated_outcome_sdr_mutations.py`,
-stand behind the point estimate and the curve.
+stand behind the point estimate and the curve. **Rerun pending** for the recorded results.
 
 ## Incremental interventions over time
 
@@ -3868,7 +3868,7 @@ curve on one three-node law. With $n$ = 8,000 in sample, the coverage of the 15 
 parameters lies between 0.945 and 0.955, and the default band covers them jointly at 0.949. The
 interval at $(\delta, h)$ is an asymptotic statement under the conditions above. The exact-law witnesses E4 to E8 and the
 mutation controls in `tests/unit/test_repeated_outcome_ipsi_mutations.py` stand behind the point
-estimate and the curve.
+estimate and the curve. **Rerun pending** for the recorded results.
 
 ### The IPSI contract
 
@@ -3952,7 +3952,7 @@ messages. `tests/unit/test_ipsi_e2e.py` pins each refusal before any learner run
 | --- | --- |
 | finite-sample bias at one fold | on the declared study laws, a one-fold fit carries a plug-in-order bias of about 0.2 standardized units at $n$ = 8,000. The design probe reads -0.18 on law `A` and -0.19 on law `C`. Source: `tests/diagnostics/x19_sizing/reading.csv`. Kennedy (2019), Algorithm 2 (Appendix 8.3), gives the one-fold interval under Donsker conditions. Saturated cell means on a finite history set form a Donsker class. Kim et al. (2021), Theorem 5.1, states the dropout result with sample splitting only, and the same Donsker argument extends it to one fold. Both studies gate the one-fold fits at sizes where this bias is small |
 | finite-sample bias at five folds | the cross-fitted contrasts carry a second-order bias of order $1/n$. At $n$ = 8,000 the design probe reads 0.25 to 0.27 standardized units on law `A` at five folds, 0.35 at two folds, and 0.28 to 0.31 on law `C`. A sizing rule sets each gated cell before its run. A primary or rate cell passes with a probability of at least 0.95 at the projected bias, and a calibration cell with at least 0.90. The primary studies run at $n$ = 96,000 and 80,000 for this reason. Source: `tests/unit/test_longitudinal_incremental_design.py` |
-| support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and fold count. Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate |
+| support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and fold count. Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate **Rerun pending** for the recorded results. |
 | support label and the size of the tilt | a row covers tilts whose largest level factor over the smallest, at the worst node, is at most the ratio its study measured: 2 for the binary rows (`G33`, `G34`, `G37`, `G44` with factors 0.5 to 2, and `G29` with factor 2), 4 for `G43`. The `nine_tilts` band cell of `G33` spans 0.25 to 4, but its pointwise reading is a control expected to fail, so `G33` reads 2. A wider tilt makes every estimate of the fit `experimental`, with a reason that gives both ratios (X157-F3, `tests/unit/test_incremental_tilt_range_support.py`) |
 | a band over the continuum of $\delta$ | not offered. Theorem 4 of Kennedy (2019) gives a band over a compact set of $\delta$, and the API represents a finite grid only |
 | the no-effect test | not offered. Kennedy (2019), Section 4.4, gives it, and `npcausal` does not return it |
@@ -3965,7 +3965,7 @@ property evidence and agrees with R `npcausal` 0.1.0 at commit `56a5ac11` within
 paired replicate. The
 [dropout study](method-evidence/longitudinal-incremental-interventions-dropout.md) calibrates
 dropout, survival, weights and clusters against exact truths, with no comparator. This page
-claims no result from either study.
+claims no result from either study. **Rerun pending** for the recorded results.
 
 The natural-course value is the sample mean of the outcome. A tilt of 1 sets every weight to 1,
 so the correction terms cancel. Each contrast with the natural course is therefore the tilted
@@ -4863,16 +4863,16 @@ under refinement.
 
 | where to read the evidence | what is there |
 | --- | --- |
-| [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | comparator-backed, against R `ltmle` 1.3-0, including a targeted-versus-unfluctuated pair that measures what the paired comparison cannot |
-| [cross-fitted end-of-study longitudinal TMLE](method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 on one exact five-fold assignment, with the mechanism supplied to both, plus held-out recursion checks and independent theory properties |
+| [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | comparator-backed, against R `ltmle` 1.3-0, including a targeted-versus-unfluctuated pair that measures what the paired comparison cannot **Rerun pending** for the recorded results. |
+| [cross-fitted end-of-study longitudinal TMLE](method-evidence/cross-fitted-end-of-study-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 on one exact five-fold assignment, with the mechanism supplied to both, plus held-out recursion checks and independent theory properties **Rerun pending** for the recorded results. |
 | [ordinary weighted end-of-study longitudinal TMLE](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) | comparator-backed reporting evidence against weighted R `ltmle` on exact-size selected samples, with target-weight and learner-weight controls |
 | [cross-fitted weighted end-of-study longitudinal TMLE](method-evidence/cross-fitted-weighted-end-of-study-longitudinal-tmle.md) | comparator-backed reporting evidence against weighted R `lmtp` on identical five-fold assignments, with a dedicated weighted-learner adapter |
-| [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | comparator-backed, against R `ltmle` 1.3-0 with `survivalOutcome=TRUE`, across two horizons and with survival-recursion controls |
-| [cross-fitted survival-curve longitudinal TMLE](method-evidence/cross-fitted-survival-curve-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 across both horizons on one exact five-fold assignment, with held-out and survivor-only controls |
-| [ordinary categorical longitudinal TMLE](method-evidence/ordinary-categorical-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 with exact categorical mechanisms, for three treatment levels at two nodes |
-| [cross-fitted categorical longitudinal TMLE](method-evidence/cross-fitted-categorical-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 on the identical five-fold assignment, with a flexible-tree cross-fit control |
-| [ordinary competing-risk longitudinal TMLE](method-evidence/ordinary-competing-risk-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 with the other cause in `compete=` and exact mechanisms supplied to both |
-| [cross-fitted competing-risk longitudinal TMLE](method-evidence/cross-fitted-competing-risk-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 on the identical five-fold assignment, with a flexible-tree cross-fit pair |
+| [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | comparator-backed, against R `ltmle` 1.3-0 with `survivalOutcome=TRUE`, across two horizons and with survival-recursion controls **Rerun pending** for the recorded results. |
+| [cross-fitted survival-curve longitudinal TMLE](method-evidence/cross-fitted-survival-curve-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 across both horizons on one exact five-fold assignment, with held-out and survivor-only controls **Rerun pending** for the recorded results. |
+| [ordinary categorical longitudinal TMLE](method-evidence/ordinary-categorical-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 with exact categorical mechanisms, for three treatment levels at two nodes **Rerun pending** for the recorded results. |
+| [cross-fitted categorical longitudinal TMLE](method-evidence/cross-fitted-categorical-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 on the identical five-fold assignment, with a flexible-tree cross-fit control **Rerun pending** for the recorded results. |
+| [ordinary competing-risk longitudinal TMLE](method-evidence/ordinary-competing-risk-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 with the other cause in `compete=` and exact mechanisms supplied to both **Rerun pending** for the recorded results. |
+| [cross-fitted competing-risk longitudinal TMLE](method-evidence/cross-fitted-competing-risk-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 on the identical five-fold assignment, with a flexible-tree cross-fit pair **Rerun pending** for the recorded results. |
 | [longitudinal estimands outside the target registry](evidence.md#longitudinal-estimands-outside-the-target-registry) | the parameter and influence-curve oracle, the mutation witness, and the declared gaps, for each of the five longitudinal variants |
 | [clustered cross-fitted end-of-study longitudinal TMLE](method-evidence/clustered-cross-fitted-longitudinal-tmle.md) | comparator-backed, against R `lmtp` 1.5.4 with `ife` 0.2.3 at 100 clusters of 40 rows, on the realized whole-cluster folds, with four cluster-robust pairs and a cluster multiplier band |
 | [cross-fitted clustered longitudinal TMLE at few clusters](method-evidence/few-cluster-cross-fitted-longitudinal-tmle.md) | the $t_{J-2}$ reference at 20 and 30 clusters of equal and unequal sizes, with an IID control |
@@ -4896,7 +4896,7 @@ declares the exact treatment and censoring mechanisms and regresses the outcome 
 quasibinomial GLM. `SDR` regresses its earlier transforms by least squares. The fits are in sample,
 except one five-fold scenario in the three-level `LTMLE` study and one in the `SDR` study, and the binary study adds a working model
 over treatment duration at five decisions. The support rows `G46.tmle.*` and `G46.sdr.*` cite the
-studies.
+studies. **Rerun pending** for the recorded results.
 
 The "BCa and band scope" row of [the full-refit bootstrap](#the-full-refit-bootstrap) gives the
 licence of each row and the rule that decides whether the Wald or the BCa interval gates. The cross-fitted and

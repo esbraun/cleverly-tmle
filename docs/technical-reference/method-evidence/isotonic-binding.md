@@ -1,5 +1,10 @@
 # Binding isotonic projection of a survival curve
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the pointwise interval that `LTMLE(isotonic=True)` reports at a projected
 level of a survival curve, on a law where the projection moves a level. The projection replaces
 the fitted risks by their isotonic regression across horizons and keeps every standard error as

@@ -1,5 +1,10 @@
 # Cross-fitted end-of-study longitudinal TMLE
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the five-fold end-of-study recursion. Each outer fold runs an untargeted
 backward regression sequence on its training rows. The held-out predictions of the folds form one
 out-of-fold initial estimate per node. One pooled fluctuation per node then targets that estimate

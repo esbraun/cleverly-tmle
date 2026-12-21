@@ -765,7 +765,7 @@ changed: `IncrementalSupport.min_propensity` is the minimum over both columns of
 fit on a configuration of the rows `T35` and `G43` carries the label of the registered study
 [categorical incremental policies](technical-reference/method-evidence/categorical-incremental.md).
 Any other three-level fit is `experimental`, and no binary support row covers it.
-`tests/unit/test_categorical_ipsi_declaration.py` holds that check for nodes.
+`tests/unit/test_categorical_ipsi_declaration.py` holds that check for nodes. **Rerun pending** for the recorded results.
 
 An estimator variant that only changes which nuisance estimate is targeted should override the
 nuisance hook, return a replaced `NuisanceEstimates` with diagnostics, and inherit targeting and

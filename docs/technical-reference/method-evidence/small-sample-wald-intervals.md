@@ -1,5 +1,10 @@
 # Small-sample Wald intervals
 
+**Rerun pending.** The recorded rows predate a change to which intervals the estimator withholds,
+so the withheld counts differ from what the estimator now gives.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study measures a small-sample rule for the 95% Wald interval of a TMLE estimate in a small
 stratum or a sparse arm. A bounded binary-outcome mean or difference takes the normal interval on
 the range-logit scale, `Transform.range_logit(*bounds)` with `cleverly.inference.wald_ci`. Any

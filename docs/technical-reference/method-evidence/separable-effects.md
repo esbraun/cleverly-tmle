@@ -1,5 +1,10 @@
 # Separable effects hazard longitudinal TMLE
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates `LTMLE(survival_model="hazard", targeting="one_step")` in
 `cleverly.longitudinal` with `Separable` regimens beside static arms: the risk of relapse and of
 death when the part of the treatment acting on relapse and the part acting on death take

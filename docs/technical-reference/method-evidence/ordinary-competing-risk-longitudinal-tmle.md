@@ -1,5 +1,10 @@
 # Ordinary competing-risk longitudinal TMLE
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates ordinary cumulative-incidence estimation for two competing causes. It covers
 two horizons, monotone censoring, static plans, and one dynamic plan. The comparison uses R `lmtp`
 1.5.4 with the other cause supplied through `compete=`.

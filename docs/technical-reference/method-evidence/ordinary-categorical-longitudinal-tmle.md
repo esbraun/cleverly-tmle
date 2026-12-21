@@ -1,5 +1,10 @@
 # Ordinary categorical longitudinal TMLE
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates ordinary longitudinal TMLE with three labelled treatment levels at two
 nodes. It covers static, mixed, and history-dependent deterministic plans. The comparison uses R
 [`lmtp`](https://github.com/nt-williams/lmtp) 1.5.4 at commit `f04a2b4`.

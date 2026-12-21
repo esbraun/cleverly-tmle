@@ -1,5 +1,10 @@
 # Ordinary missing-outcome natural-course TMLE
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates ordinary, non-cross-fitted TMLE for the observed outcome mean under MAR.
 The target averages the outcome regression over the empirical joint distribution of treatment and
 baseline covariates. Its score therefore uses the outcome and response nuisances, but no treatment

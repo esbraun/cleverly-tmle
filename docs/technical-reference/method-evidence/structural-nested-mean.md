@@ -1,5 +1,11 @@
 # Structural nested mean model
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on, and its property fits predate the
+refusal of a one-split two-fold fit.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates `StructuralNestedMean`, the linear structural nested mean model of Lewis and
 Syrgkanis (2021). The estimator fits the blip coefficients by g-estimation with cross-fitted
 nuisances. It also reports the reference mean `ey_reference` and the levels and contrasts of

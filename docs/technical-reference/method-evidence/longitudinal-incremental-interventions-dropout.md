@@ -1,5 +1,10 @@
 # Longitudinal incremental propensity-score interventions under dropout
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates `IPSI` in `cleverly.longitudinal` with a censoring mechanism. `IPSI` is the
 one-step estimator of Kim, Kennedy and Naimi (2021), Algorithm 1 and Theorem 5.1. The
 [incremental interventions over time](../longitudinal-tmle.md#incremental-interventions-over-time)

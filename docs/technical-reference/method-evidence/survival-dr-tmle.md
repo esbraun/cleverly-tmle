@@ -1,5 +1,10 @@
 # Drift-corrected survival TMLE
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates `SurvivalDRTMLE` in `cleverly.longitudinal`, the hazard TMLE of a risk
 curve with the drift correction of Díaz (2019), Section 5, under the corrected eq. (9). The
 parameter is the risk $F_a(5)$ of each arm of a binary baseline treatment at $t = 5$, and their

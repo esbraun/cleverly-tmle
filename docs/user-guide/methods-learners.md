@@ -826,7 +826,7 @@ each time point's predictions and each regimen's cumulative weight move. The sub
 runs on these fits too. The [registered study](../technical-reference/method-evidence/learner-assessment-longitudinal.md)
 measures each check on panels of three and two time points, and
 [learners as nuisance models](../technical-reference/nuisance-learners.md) states what each check
-assumes.
+assumes. **Rerun pending** for the recorded results.
 
 ### Check your pipeline on your own outcomes
 

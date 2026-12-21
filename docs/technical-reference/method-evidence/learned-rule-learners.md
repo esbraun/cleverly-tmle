@@ -1,5 +1,10 @@
 # Learned-rule value, rule learners
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the interval of `LearnedRuleValue` when a rule learner sets each fold's rule.
 The estimator is `TMLE(learned_rule=LearnedRule(loss=..., learner=...), n_folds=10,
 cv_evaluation=True, targeting_scheme="pooled", g_bounds="auto")` with `loss="blip"` or

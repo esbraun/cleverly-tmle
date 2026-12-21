@@ -1,5 +1,10 @@
 # CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study reads the interval of `LearnedRuleValue` at two laws that the
 [gated study](learned-rule-cvtmle.md) does not claim. The estimator, the learners, the size, the
 truth rule and the oracle SE are those of the gated study. Only the laws differ.

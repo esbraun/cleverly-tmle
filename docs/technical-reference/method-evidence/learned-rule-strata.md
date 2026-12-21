@@ -1,5 +1,10 @@
 # Learned-rule value inside baseline strata
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the interval of the fold-evaluated learned-rule value when the fit declares
 baseline strata. The estimator is `TMLE(learned_rule=LearnedRule(), cross_fit=True, n_folds=5,
 cv_evaluation=True, targeting_scheme="pooled", g_bounds="auto", simultaneous=False)` fitted with

@@ -1,5 +1,10 @@
 # Censored continuous-treatment modified policies
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates censoring at the nodes of a longitudinal modified treatment policy on a
 continuous treatment. `LTMLE` and `SDR` fit the policy on the classifier ratio route with a
 censoring model learned beside the ratio. The study law is the pricing law of

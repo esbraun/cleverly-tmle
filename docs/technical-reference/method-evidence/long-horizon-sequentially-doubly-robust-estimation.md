@@ -1,5 +1,11 @@
 # Long-horizon sequentially doubly robust estimation
 
+**Rerun pending.** The recorded standard errors, intervals and coverage predate two changes: the
+estimator now withholds inference for these regimen estimates, and it forms its intervals on the
+range-logit and MOVER scales.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates `SDR` with binary and three-level treatment nodes at three, four and five decisions, in
 sample and cross-fitted over five folds. The regression at the horizon is the declared quasibinomial GLM. Every
 earlier regression is least squares on the transform, unclipped. The laws come from

@@ -119,7 +119,7 @@ measures the hazard fit with one yes-or-no covariate per later time point, for t
 treatments with one or two event types, in sample and with cross-fitting, and for a policy that
 moves everyone up one treatment level.
 [Covariates after baseline on the hazard path](../technical-reference/longitudinal-tmle.md#covariates-after-baseline-on-the-hazard-path)
-gives the exact estimand, the settings it refuses, and its checks.
+gives the exact estimand, the settings it refuses, and its checks. **Rerun pending** for the recorded results.
 
 :::{dropdown} Details: what the hazard model refuses, and its studies
 With a treatment at several time points and a covariate measured after baseline, the hazard model
@@ -153,7 +153,7 @@ no cross-fitting, under the default `targeting="iterative"`. Those fits are labe
 Fits outside that, including the same regimens with `targeting="one_step"`, are labelled
 `experimental`.
 [A treatment at several nodes on the hazard path](../technical-reference/longitudinal-tmle.md#a-treatment-at-several-nodes-on-the-hazard-path)
-gives the exact estimand and its checks.
+gives the exact estimand and its checks. **Rerun pending** for the recorded results.
 
 A plan that changes each person's dose, such as `Shift(1.0, cap=2.0)`, also fits on the hazard
 model. The treatment can be categories, a dose, or a dose recorded beside a yes/no treatment.
@@ -176,7 +176,7 @@ Three registered studies measure hazard fits on a design with one baseline treat
 [one-step targeting](../technical-reference/method-evidence/point-survival-curve.md) and
 [five-fold cross-fitting](../technical-reference/method-evidence/point-survival-curve-crossfit.md).
 The first two agree with R packages fitted to the same samples (`survtmle` and `tmle3`). The
-cross-fitted one has no comparison, because no package fits that construction.
+cross-fitted one has no comparison, because no package fits that construction. **Rerun pending** for the recorded results.
 
 The one-step study also holds one cell that fits the default iterated-mean model with
 `isotonic=True` on a law with treatment at two time points. It fits every model by group
@@ -185,7 +185,7 @@ averages, and with such models the projection cannot move a risk. A second study
 logistic and linear models with a continuous covariate, so the projection moves a risk on about a
 third of samples. There the 95% interval around the moved risk contained the true risk on 94% of
 samples, inside the range the study accepts for a 95% interval. The moves it measured were at
-most about half a standard error.
+most about half a standard error. **Rerun pending** for the recorded results.
 :::
 
 ## Let the data choose the treatment and censoring models
@@ -259,7 +259,7 @@ time at 1,000 to 16,000 people. The correction loop did not always settle: in ab
 it stopped at its iteration cap with a warning, and those fits are part of the measured coverage.
 Fit flexible treatment and censoring models with cross-fitting, the default: fitted on all rows
 beside a wrong event model, the points were badly biased. [Time-to-event outcomes](../technical-reference/dr-tmle/theorem.md#time-to-event-outcomes)
-gives the estimator, the conditions and what it refuses.
+gives the estimator, the conditions and what it refuses. **Rerun pending** for the recorded results.
 
 ## Check the risk curve with other estimators
 

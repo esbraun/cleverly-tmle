@@ -4474,7 +4474,7 @@ adequate. The [registered study](method-evidence/learner-assessment-longitudinal
 status and passes every gated rule. Its page states the rates, including what a flag does not
 mean: a valid estimate with an inexact hazard density was flagged on 62 of 200 data sets, and at
 the 0.7 rung the ladder rejected upward on 71 of 200 valid `LTMLE` fits. This section states what
-each check computes and the conditions it needs.
+each check computes and the conditions it needs. **Rerun pending** for the recorded results.
 
 **Where each nuisance error enters.** Each estimator's remainder is a sum over nodes of products,
 so a flagged mechanism does not by itself bias the estimate.

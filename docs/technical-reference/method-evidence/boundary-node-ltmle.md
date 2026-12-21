@@ -1,5 +1,10 @@
 # The boundary-node supplement of LTMLE
 
+**Rerun pending.** The recorded interval limits and coverage predate the range-logit, MOVER and
+skew-t interval scales the estimator now forms its intervals on.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the interval of an `LTMLE` estimate that carries the boundary-node
 supplement. When a node regression's fitted rows hold one value, the node drops out of the
 influence curve. Inside the supplement's reach the estimate adds the node's variance at the exact
