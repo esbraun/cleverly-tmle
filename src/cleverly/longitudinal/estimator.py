@@ -10075,10 +10075,8 @@ class _SequentialEstimator:
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
             )
-        # The support row of the fit decides whether each bootstrap interval is supported:
-        # only a row that lists the interval's kind (``bootstrap``, ``bootstrap_bca`` or
-        # ``bootstrap_band``) licenses it, and every other fit that publishes it is
-        # experimental.
+        # Percentile eligibility depends on each target's finite draws. Keep
+        # the original first-success candidates for the separate band below.
         result = attach_bootstrap(
             result,
             bootstrap,
@@ -11693,9 +11691,10 @@ class LTMLE(_SequentialEstimator):
         replicate is dropped and counted, never redrawn.  The bootstrap stream is spawned
         from ``random_state`` and draws nothing the fit itself uses, so the fit's own
         numbers do not move.  A truncation-curve replay does not rerun it.  The percentile
-        interval is published as inference with the support label of the fit: ``supported``
-        when a registered row lists ``bootstrap`` for the fit, and ``experimental``
-        otherwise.  A fit that withholds its interval, or that has fewer clusters than the
+        interval needs a registered row that licenses ``bootstrap`` for this fit, 95%
+        confidence and 200 requested refits that all succeed with finite estimates for
+        this target to read ``supported``. Otherwise it reads ``experimental``.
+        A fit that withholds its interval, or that has fewer clusters than the
         floor, prints ``bootstrap sd`` and a percentile range.  The registered study measures
         it with correctly specified cell-mean nuisances on finite binary laws, at
         ``n = 1000``.  Each replicate also records its own influence-curve standard error,
