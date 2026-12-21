@@ -361,11 +361,24 @@ class TestSupport:
         assert listing
         assert all(row_id.startswith("G46.") for row_id in listing), sorted(listing)
 
-    def test_the_bca_interval_of_a_supported_fit_is_experimental(self) -> None:
-        percentile = _canonical(n_bootstrap=3)
-        bca = _canonical(n_bootstrap=3, bootstrap_interval="bca")
+    def test_the_bca_interval_of_a_supported_fit_is_experimental(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Hold all 200 usable draws fixed so that only the interval kind changes.
+        estimates = _canonical().estimates
+        draws = {name: e.psi + np.linspace(-0.05, 0.05, 200) for name, e in estimates.items()}
+
+        def collect(*args: Any, n_replicates: int, **kwargs: Any) -> BootstrapResult:
+            assert n_replicates == 200
+            return BootstrapResult(draws, n_replicates, 0, "iid")
+
+        monkeypatch.setattr("cleverly.longitudinal.estimator.run_index_bootstrap", collect)
+        monkeypatch.setattr("cleverly.longitudinal.estimator.run_bootstrap", collect)
+        percentile = _canonical(n_bootstrap=200)
+        bca = _canonical(n_bootstrap=200, bootstrap_interval="bca")
         for name, estimate in bca.estimates.items():
             # The same fit and row: only the interval's kind differs.
+            assert percentile[name].bootstrap.n_replicates == estimate.bootstrap.n_replicates == 200
             assert percentile.estimates[name].bootstrap.support.label == "supported"
             assert estimate.bootstrap.interval == "bca"
             assert estimate.bootstrap.support.label == "experimental"
