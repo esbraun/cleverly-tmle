@@ -87,8 +87,8 @@ def test_missing_pairs_follow_successful_refits_in_any_order(
     for order in ((0, 1, 2), (1, 0, 2)):
         indices = iter((-1, *order) if failed else order)
 
-        def refit(*args: Any) -> Any:
-            i = next(indices)
+        def refit(*args: Any, draws: Any = indices) -> Any:
+            i = next(draws)
             if i < 0:
                 raise RuntimeError("failed refit")
             pairs = {"ey0": (0.1 * i, 0.03)}
