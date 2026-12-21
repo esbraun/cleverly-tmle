@@ -28,7 +28,7 @@ from tests.studies import few_cluster_floor_tmle as study_a
 from tests.studies import few_cluster_floor_tmle_properties as properties_a
 from tests.studies.evidence import property_failures, red_cells
 from tests.studies.evidence.inference import clopper_pearson
-from tests.studies.evidence.manifest import read_rows, row_file_exists
+from tests.studies.evidence.manifest import read_row_columns, row_file_exists
 from tests.studies.evidence.registry import registered
 from tests.studies.evidence.replication import recording
 from tests.studies.few_cluster_floor_pilot import failure_table
@@ -1750,14 +1750,15 @@ def _after_point_estimands(family: str, kind: str, earlier: int) -> int:
 @pytest.fixture(scope="module")
 def committed_outcomes():
     """The declared outcome of both committed runs (:func:`declared_outcome`), or ``None``
-    before they are committed. The committed ``properties.csv`` is read, not recomputed from
-    about 4.8 million rows; the property differential and the failure accounting tie it to the
-    rows."""
+    before they are committed. Read the committed ``properties.csv`` directly. The property
+    differential and the failure accounting tie it to the replicate rows."""
     paths = [_committed(study, "property-replicates.parquet") for study in (study_a, study_b)]
     if not all(paths):
         assert not any(paths), "commit both runs together: rule 3 reads them jointly"
         return None
-    rows_a, rows_b = (read_rows(path) for path in paths)
+    # Retain every draw for the paired comparisons, with only the columns they read.
+    columns = ("property", "cell", "replicate", "withheld", "covered", "half_width")
+    rows_a, rows_b = (read_row_columns(path, columns) for path in paths)
     summary_a, summary_b = (
         pd.read_csv(study.STUDY.artifacts / "properties.csv", keep_default_na=False, na_values=[""])
         for study in (study_a, study_b)

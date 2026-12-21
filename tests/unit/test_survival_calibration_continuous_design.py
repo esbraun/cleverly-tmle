@@ -16,6 +16,8 @@ import dataclasses
 import itertools
 import json
 import math
+from types import SimpleNamespace
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -28,9 +30,35 @@ from tests.studies import survival_calibration_continuous as study
 from tests.studies import survival_calibration_continuous_pilot as pilot
 from tests.studies import survival_calibration_continuous_properties as properties
 from tests.studies import survival_calibration_continuous_switch as switch
+from tests.studies import survival_calibration_local as local
 from tests.studies.evidence import manifest, property_verdicts
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.seeds import replicate_seed
+
+
+def test_primary_readers_keep_the_published_id_for_the_exact_fit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    published = "ate_regimen[1 vs 0 @ t=1.29545]"
+    exact = "ate_regimen[1 vs 0 @ t=1.295446]"
+
+    class Fit(dict[str, SimpleNamespace]):
+        n = 100
+        initial_estimates: ClassVar[dict[str, float]] = {exact: 0.12}
+
+    fit = Fit({exact: SimpleNamespace(ci=(0.1, 0.3), psi=0.2, std_error=0.05)})
+    monkeypatch.setattr(study, "fit", lambda *args: fit)
+    frame, truth = pd.DataFrame(), {published: 0.18}
+    for rows in (
+        study.primary_rows(frame, truth, "C", 0, 42),
+        local._primary_fit(("C", 0, 100), (frame, truth)),
+    ):
+        (row,) = rows
+        assert row["estimand"] == published
+        assert row["truth"] == 0.18
+        assert row["estimate"] == row["inference_estimate"] == 0.2
+        assert row["initial_estimate"] == 0.12
+
 
 # ---- cells, counts and gates -------------------------------------------------------------------
 

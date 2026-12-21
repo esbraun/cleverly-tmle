@@ -290,6 +290,28 @@ frame["age_score"] = 0.012 * (age - 50)
 frame["Z"] = _rng.binomial(1, expit(0.8 * A - 0.3 * W2))
 """
 
+#: A real event at each of the two adjacent seconds makes the two risks distinct.
+_CONTINUOUS_SURVIVAL = """
+import pandas as pd
+
+from cleverly import CausalStudy, RegimeContrast, TimeToEvent
+
+_rows = []
+for _a in (0, 1):
+    for _x in (0, 1):
+        for _time in (1209600, 1209601):
+            _rows.extend([(_a, _x, _time, 1)] * (20 - 5 * _a))
+        _rows.extend([(_a, _x, 2419200, 0)] * (60 + 10 * _a))
+_data = pd.DataFrame(_rows, columns=["A", "x", "time", "event"])
+_design = TimeToEvent(
+    time="time", event="event", treatment="A", baseline=("x",), grid="continuous"
+)
+_target = RegimeContrast(
+    {"treated": 1, "control": 0}, reference="control", horizons=(1209600, 1209601)
+)
+result = CausalStudy(_data, design=_design).estimate(_target, cross_fit=False, random_state=7)
+"""
+
 #: Document -> the code its fences assume was already run.  An empty string means the document
 #: builds everything it uses.  Tutorials under ``docs/examples`` hold that standard without an
 #: entry here: :data:`TUTORIALS` discovers them, so converting one to a notebook edits no
@@ -301,6 +323,7 @@ PRELUDES: dict[str, str] = {
     "docs/getting-started/quickstart.md": "",
     "docs/technical-reference/adaptive-iptw.md": "",
     "docs/technical-reference/blip-projections.md": "",
+    "docs/technical-reference/continuous-time-survival.md": _CONTINUOUS_SURVIVAL,
     "docs/technical-reference/dose-response.md": "",
     "docs/technical-reference/dr-tmle/supported-estimands.md": "",
     "docs/technical-reference/longitudinal-tmle.md": "",

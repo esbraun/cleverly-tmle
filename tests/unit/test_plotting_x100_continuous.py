@@ -520,3 +520,18 @@ def test_learners_mark_the_recorded_position_when_a_library_repeats_a_name(
     # The report keeps the chosen name only, which now names two candidates.
     with pytest.raises(ValueError, match="lists more than once"):
         plotting.learners(twice.diagnostics.nuisance_models())
+
+
+def test_overlap_selects_the_exact_close_target(floored: Any, drawn: list[Figure]) -> None:
+    # Relabel two distinct retention columns inside the old relative tolerance.
+    second = 1.0000000000005
+    fit = dataclasses.replace(floored, horizons=(1.0, second))
+    pi, retention, arm, _ = _arrays(fit)
+    assert np.abs(retention[..., 0] - retention[..., 1]).max() > 0.1
+    fig = _draw(drawn, plotting.overlap, fit, censoring=True, horizon=second)
+    for panel, code in zip(_panels(fig)[1:], (1, 0), strict=True):
+        _check_one_side(panel, pi[code] * retention[code, :, 1], arm == code)
+        assert "1.0000000000005" in panel.get_xlabel()
+    assert any("target time 1.0000000000005" in note for note in plotting.notes(fig))
+    with pytest.raises(DataError, match=r"no target time.*1\.0000000000005"):
+        plotting.overlap(fit, censoring=True, horizon=1.0000000000004)

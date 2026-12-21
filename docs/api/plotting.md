@@ -111,6 +111,9 @@ more than 20,000 rows draws every k-th row's tick in row order, and the notes sa
 `max_covariates`; with `page`, each page holds exactly `max_covariates` covariates, so every
 covariate can be reached.
 
+You choose and validate the learners. The `learners` plot shows the fit's choices.
+Use the [model checks](../user-guide/methods-learners.md) to assess them.
+
 ## Fits over time and with external data
 
 `overlap`, `learners` and `calibration` also draw fits whose treatment is set at more than one
@@ -142,7 +145,9 @@ time point, or whose rows come from a trial and an external source.
 - A continuous-time survival fit draws, in `overlap`, each person's predicted chance of the
   treated arm. Its floor bounds the product of the chance of the arm and the chance of staying in
   follow-up just before a target time, so `overlap(result, censoring=True)` adds that product for
-  each arm, with the floor drawn. `weights` draws, at each target time, the weight that inverts
+  each arm, with the floor drawn. The default is the last target time. Pass `horizon=t` with
+  `censoring=True` to select a time that matches a value in `result.horizons` exactly.
+  `weights` draws, at each target time, the weight that inverts
   that product for each person under the arm they received, or under the other arm with
   `counterfactual=True`. `learners` draws each hazard's and the treatment model's candidates with
   the chosen one marked; a cross-fitted fit keeps the first fold's choices. `calibration` draws
