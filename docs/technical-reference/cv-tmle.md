@@ -633,7 +633,7 @@ with a data-adaptive learner below 40 clusters is not measured and reads experim
 [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) records the measured limits
 and keeps fits below 4, and
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the
-studies. **Rerun pending** for adaptive learners with few clusters.
+studies.
 
 ### Clusters of unequal mass
 

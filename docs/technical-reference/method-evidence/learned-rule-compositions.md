@@ -1,5 +1,12 @@
 # Learned-rule value with fold targeting, weights and clusters
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of `LearnedRuleValue` under three settings of the fold-evaluated
 fit: fold targeting, known observation weights, and clusters. The estimator is
 `TMLE(learned_rule=LearnedRule(), cv_evaluation=True)`, the subject of the

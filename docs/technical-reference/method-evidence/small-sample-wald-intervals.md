@@ -1,5 +1,11 @@
 # Small-sample Wald intervals
 
+**Recorded before** a change to which of these intervals the estimator withholds. The `withheld`
+column is a label that follows the code, and the fast suite recomputes the verdicts, so the result
+stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures a small-sample rule for the 95% Wald interval of a TMLE estimate in a small
 stratum or a sparse arm. A bounded binary-outcome mean or difference takes the normal interval on
 the range-logit scale, `Transform.range_logit(*bounds)` with `cleverly.inference.wald_ci`. Any

@@ -1,5 +1,12 @@
 # Longitudinal incremental propensity-score interventions
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `IPSI` in `cleverly.longitudinal`. `IPSI` is the one-step estimator of Kennedy
 (2019), Algorithm 1, for incremental propensity-score interventions over time. The
 [incremental interventions over time](../longitudinal-tmle.md#incremental-interventions-over-time)

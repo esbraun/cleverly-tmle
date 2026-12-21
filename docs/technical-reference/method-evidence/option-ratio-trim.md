@@ -1,5 +1,12 @@
 # Ratio trimming on LTMLE and SDR
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the point estimate of `LTMLE(ratio_trim=q)` and `SDR(ratio_trim=q)`, which
 cap every per-node density ratio at the empirical quantile $q$ of all per-node ratios, zeros
 included, and build the clever covariates from the capped ratios. The

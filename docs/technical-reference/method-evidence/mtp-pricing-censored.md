@@ -1,5 +1,11 @@
 # Censored continuous-treatment modified policies
 
+**Recorded before** the MOVER interval of a contrast. The level rows already hold range-logit
+intervals and the contrasts hold symmetric Wald intervals. MOVER builds a contrast's interval from
+the level intervals this record measures, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates censoring at the nodes of a longitudinal modified treatment policy on a
 continuous treatment. `LTMLE` and `SDR` fit the policy on the classifier ratio route with a
 censoring model learned beside the ratio. The study law is the pricing law of

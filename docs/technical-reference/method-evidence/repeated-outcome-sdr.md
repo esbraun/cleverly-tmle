@@ -1,5 +1,12 @@
 # Repeated-outcome longitudinal SDR
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `SDR` with `outcome=Repeated(["Y1", "Y2", "Y3"])`. A repeated outcome is
 measured at every node and is not absorbing. The parameter is the mean $E[Y_h^d]$ for each plan $d$
 and horizon $h$. Each horizon is the end-of-study fit of the panel truncated after node $h$. The

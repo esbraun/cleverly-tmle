@@ -1,5 +1,12 @@
 # CV-TMLE of the fold-local learned-rule value
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of `LearnedRuleValue` with the declared logistic outcome learner.
 The engine spells the estimator `TMLE(learned_rule=LearnedRule())`. The fit learns the plug-in
 rule of each fold's outcome regression on that fold's training rows. It targets the rules with

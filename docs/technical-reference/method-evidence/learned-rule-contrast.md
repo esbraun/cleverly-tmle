@@ -1,5 +1,12 @@
 # Learned-rule contrasts with known regimes
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the intervals of a learned-rule fit that reports known regimes beside the
 rule. The estimator is `TMLE(learned_rule=LearnedRule(), interventions=[Static(1), Static(0)],
 n_folds=10, targeting_scheme="pooled", g_bounds="auto")`. Each fold learns the plug-in rule

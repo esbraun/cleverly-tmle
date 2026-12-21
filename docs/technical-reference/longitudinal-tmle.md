@@ -3262,7 +3262,7 @@ cross-fitted `LTMLE` with the default learner library for every outcome node at 
 it passes every gated clause, so the cross-fitted fit with the default library keeps its label
 from 20 clusters. Below 40 clusters an in-sample `LTMLE` with a data-adaptive nuisance learner,
 and a cross-fitted one below 20 clusters or with another adaptive learner, is experimental with
-its interval shown, as [clusters](inference.md#clusters) explains. **Rerun pending** for adaptive learners with few clusters.
+its interval shown, as [clusters](inference.md#clusters) explains.
 
 The cluster handling does not depend on the target. The split, the inner groups, the
 cluster-summed curve and the status are the same for every target, a

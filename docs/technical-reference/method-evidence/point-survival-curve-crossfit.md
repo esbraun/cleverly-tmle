@@ -1,5 +1,12 @@
 # Cross-fitted point-treatment survival, hazard targeting
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` and five outer folds on a
 held design. The design has one baseline treatment, held over every visit, and it reads one
 follow-up time and one event code per unit (`TimeToEvent`). Each fold fits the hazards, the

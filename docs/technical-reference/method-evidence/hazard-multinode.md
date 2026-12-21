@@ -1,5 +1,12 @@
 # Treatment at several nodes on the hazard path
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` when a binary treatment is
 decided again at every node. The slots of the walk are full treatment paths: a regimen
 contributes each path it can follow, a policy node enumerates both arms with its own

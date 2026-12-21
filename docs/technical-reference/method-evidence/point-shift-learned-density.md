@@ -1,5 +1,11 @@
 # A point additive shift with a learned density
 
+**Recorded before** a change in how the study code computes its truths. The recomputed truths
+differ from the committed ones by at most 9.4e-5, 1.3% of a standard error, which is within Monte
+Carlo error, so no verdict can flip and the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the interval of `TMLE` for a point additive shift of a continuous dose when the
 dose's conditional density is learned on the binned density route. The registered shift studies,
 [continuous modified treatment policies](continuous-modified-treatment-policies.md) and

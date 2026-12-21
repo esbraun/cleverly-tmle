@@ -1,5 +1,12 @@
 # Learned-rule value, mean over splits
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of `LearnedRuleValue` when the fit repeats its ten-fold split.
 The estimator is `TMLE(learned_rule=LearnedRule(), n_folds=10, cv_evaluation=True,
 repeats=5)`, the subject of the [gated learned-rule study](learned-rule-cvtmle.md) with five

@@ -1,5 +1,13 @@
 # Long-horizon longitudinal TMLE
 
+**Recorded before** two changes: the estimator now withholds inference for an LTMLE or SDR regimen
+estimate near a positivity violation, and it forms its intervals on the range-logit and MOVER
+scales. Only the reporting support-loss cells, which gate no row, now withhold inference.
+Recomputing the other committed level intervals on the range-logit scale leaves no passing cell
+below 0.93 coverage, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `LTMLE` with binary treatment nodes at three, four and five decisions. It also
 validates the duration working model of the marginal structural model (MSM) at five decisions. The laws come
 from `tests/discrete_law_longitudinal_horizon.py`, which gives the exact truth of every estimand. The

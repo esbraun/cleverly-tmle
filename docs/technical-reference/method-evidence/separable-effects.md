@@ -1,5 +1,12 @@
 # Separable effects hazard longitudinal TMLE
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `LTMLE(survival_model="hazard", targeting="one_step")` in
 `cleverly.longitudinal` with `Separable` regimens beside static arms: the risk of relapse and of
 death when the part of the treatment acting on relapse and the part acting on death take

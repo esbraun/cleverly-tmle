@@ -1,5 +1,12 @@
 # Ordinary survival-curve longitudinal TMLE
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates ordinary, non-cross-fitted cumulative risk estimation under absorbing
 failure. It covers two horizons, monotone censoring, static plans, and a dynamic plan. The
 canonical comparison uses R [`ltmle`](https://www.jstatsoft.org/article/view/v081i01) 1.3-0 with

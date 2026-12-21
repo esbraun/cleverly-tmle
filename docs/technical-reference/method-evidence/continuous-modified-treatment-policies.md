@@ -1,5 +1,11 @@
 # Ordinary continuous modified treatment policies
 
+**Recorded before** a change in how the study code computes its truths. The recomputed truths
+differ from the committed ones by at most 1.4e-5, 0.3% of a standard error, which is within Monte
+Carlo error, so no verdict can flip and the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the natural course, an uncapped dose shift, and an actively capped dose
 shift. It compares `cleverly` with pinned R `lmtp` 1.5.4 on identical continuous-outcome samples
 from the same conditional-normal dose law. R receives the analytic ratio; `cleverly` evaluates

@@ -1,5 +1,12 @@
 # Cross-fitted end-of-study longitudinal TMLE
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the five-fold end-of-study recursion. Each outer fold runs an untargeted
 backward regression sequence on its training rows. The held-out predictions of the folds form one
 out-of-fold initial estimate per node. One pooled fluctuation per node then targets that estimate

@@ -1,5 +1,12 @@
 # Identity-link MSM with baseline strata
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on those scales. Recomputing the
+committed level intervals on the range-logit scale leaves no passing cell below 0.93 coverage, and
+a MOVER contrast is built from those level intervals, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the identity-link marginal structural model (MSM) of ordinary
 point-treatment TMLE with baseline strata, `strata=["V"]`. The fit solves one score block
 $I(V=s) H_s / P_n(V=s)$ for each stratum in one pooled fluctuation. Each stratum's coefficients
