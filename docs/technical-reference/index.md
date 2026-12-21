@@ -15,6 +15,12 @@ The [implementation validation grid](method-evidence/validation-grid.md) covers 
 registered validation study, which has property cells. This matrix covers every implementation
 family `cleverly` ships, and names the correctness evidence for each.
 
+A study entry records what was measured. For binary-treatment point TMLE arm targets,
+[population outcome conditions](inference.md#rare-outcomes-in-point-tmle) also govern interval
+support. Continuous fits without declared bounds read experimental even on measured rows
+(`T01.continuous`, `T07`, the continuous in-sample rows of `T52`, `T53`, `T55` and `T59`).
+This includes known-score ATT and ATC and both in-sample replicate variance methods.
+
 | implementation family | theory and citation | `cleverly` implementation | external provenance | correctness evidence |
 | --- | --- | --- | --- | --- |
 | Counterfactual means; ATE; risk and odds ratios; multi-arm contrasts | [Point-treatment TMLE](point-treatment-tmle.md#counterfactual-means-and-arm-contrasts); van der Laan & Rubin (2006) | [`estimators/tmle.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/estimators/tmle.py), [`targets/builtin.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/targets/builtin.py) | R `tmle`; pinned `tmle3` parameter/update source | [`ate`, `ey1`, `ey0`, `rr`, `or`](evidence.md#the-table) oracle, Gateaux, remainder, and identity rows; gated [fixed-weight](method-evidence/weighted-point-treatment-tmle.md) and [learned-nuisance weighted](method-evidence/learned-weighted-point-treatment-tmle.md) studies; the gated [ordinary](method-evidence/canonical-point-treatment-tmle.md) and [multi-arm](method-evidence/ordinary-multi-arm-tmle.md) studies, and the reporting [baseline-strata study](method-evidence/stratified-point-treatment-tmle.md) |

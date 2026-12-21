@@ -343,6 +343,14 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "outcome",
         {"binary": BINARY, "continuous": CONTINUOUS},
     )
+    rows[1] = replace(
+        rows[1],
+        limits=(
+            *rows[1].limits,
+            "The canonical continuous study used a bounded Beta outcome "
+            "without declared bounds. It gives no assurance about unseen extremes.",
+        ),
+    )
     # The full-refit bootstrap cell is the binary ATE of the in-sample ordinary fit.
     rows[0] = replace(
         rows[0],

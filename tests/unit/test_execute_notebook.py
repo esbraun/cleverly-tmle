@@ -576,6 +576,19 @@ def test_the_check_comparison_ignores_where_a_warning_landed_among_the_prints() 
     assert comparable_outputs(moved) != comparable_outputs(after)
 
 
+def test_a_warning_between_chunks_preserves_the_text_order_of_each_stream() -> None:
+    """A warning can split a table at different rows when the same cell runs twice."""
+    first = ("stdout", "age 0.000\n")
+    second = ("stdout", "risk 0.041\n")
+    third = ("stdout", "use 0.012\n")
+    warning = ("stderr", "UserWarning: Kish 42\n")
+    another = ("stderr", "UserWarning: Kish 17\n")
+    stored = comparable_outputs(_stream_notebook(first, warning, second, third, another))
+    assert comparable_outputs(_stream_notebook(first, second, warning, third, another)) == stored
+    assert comparable_outputs(_stream_notebook(second, warning, first, third, another)) != stored
+    assert comparable_outputs(_stream_notebook(first, another, second, third, warning)) != stored
+
+
 def _stream_notebook(*outputs: tuple[str, str]) -> dict[str, Any]:
     """Return a notebook whose one code cell stores the ``(name, text)`` streams in order."""
     return {

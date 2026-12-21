@@ -505,6 +505,12 @@ Do these steps in order. Run each command from the repository root.
    echo "exit status $?"
    ```
 
+   Unlike the fast tier, `--check` compares `stderr`, including warnings. For each cell it
+   collects that stream at the end before merging adjacent chunks of printed text. A warning
+   can arrive between different rows of the same table on two runs without changing the
+   comparison. The order of the warnings and the order of the printed rows still matter.
+   A display between two prints still separates them.
+
 9. Confirm that the notebook has line-feed endings. The command prints `False`.
 
    ```bash

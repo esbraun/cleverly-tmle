@@ -1112,7 +1112,13 @@ gives every message and the audit behind it.
 A cross-fitted fit of a continuous outcome needs a declared `Targeting(q_bounds=(lower, upper))`
 equal to the outcome's known support. With `q_bounds=None` the scale would come from every observed
 outcome, held-out rows included. The fit is refused before any learner. Declare the support, or fit
-in sample with `CrossFitting(enabled=False)`. Never read the interval off the sample.
+in sample with `CrossFitting(enabled=False)`. Never use the observed range
+as population bounds.
+
+For ordinary TMLE with two treatment choices, the in-sample interval
+for an arm mean or contrast without declared continuous bounds reads
+[experimental](inference.md#when-rare-outcomes-are-missing). Selecting `gaussian` tells
+the fit to use regression. It cannot tell you whether the population has normal errors.
 
 The outcome model of a continuous outcome must be a regression model, such as `LinearRegression()`
 or `CatBoostRegressor()`. A classifier would predict one of the observed outcome values rather
@@ -1242,7 +1248,7 @@ summarized. Each default runs the shipped step. The [settings reference](setting
 
 | option | what it chooses |
 | --- | --- |
-| `stopping="scaled_var"` or `"sample_size"` | the `tmle3` rule that decides the score equation is solved. The adjustment can stop with a small error left over, so each interval and band built from the fit's estimates is widened by the leftover amount it carries, to keep its coverage. The bootstrap is refused under these rules, because nothing bounds what the leftover does to it. The result prints the leftover in standard errors |
+| `stopping="scaled_var"` or `"sample_size"` | the `tmle3` rule that decides the score equation is solved. The adjustment can stop with a small error left over, so each interval and band built from the fit's estimates is widened by the leftover amount it carries, to account for that error. The bootstrap is refused under these rules, because nothing bounds what the leftover does to it. The result prints the leftover in standard errors |
 | `step_bound=` and `step_search=` | the longest step of one iteration, and whether a line search sets its length |
 | `iterate="best"` | the iterate of smallest score norm, in place of the last |
 | `conditional_form="known_score"` | on a design that declares `treatment_probabilities=`, the ATT and ATC average every unit's effect weighted by its declared chance of the conditioning arm, which is the efficient form when those chances are known ([declare the design](data-design.md)) |
@@ -1250,8 +1256,9 @@ summarized. Each default runs the shipped step. The [settings reference](setting
 `ModelSpec(outcome_by_arm=True)` fits one outcome regression for each treatment arm.
 `PointTreatment(treatment_adjustment=[...])` lets the treatment mechanism read a subset of the
 adjustment set. That declaration restricts the statistical model. A simulation study checked
-each of these two settings for the means, the ATE, the risk ratio and the odds ratio, so a fit
-like the ones it ran prints `supported`. The same setting with the ATT or the ATC prints
+each of these two settings for the means, the ATE, the risk ratio and the odds ratio.
+For separate regressions by arm and for either stopping rule above, intervals for a continuous
+outcome without declared bounds still print `experimental`. The same setting with the ATT or the ATC prints
 `experimental`.
 `CollaborativeTMLEMethod(patience=p)` stops the scoring of the candidate path early, and a fit
 that sets it prints `experimental`.

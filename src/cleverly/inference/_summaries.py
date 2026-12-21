@@ -31,6 +31,7 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._cells import number_cell
+from .._support import BINARY_ASSUMPTION, BOUNDS_ASSUMPTION, UNDECLARED_BOUNDS, outcome_conditions
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .bootstrap import BootstrapResult
@@ -143,7 +144,7 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     Summary
         The summary.
     """
-    from .._summary._estimates import estimates_table, plain_support_reason
+    from .._summary._estimates import additional_support_reason, estimates_table
     from .influence import bootstrap_is_diagnostic
 
     table, notes = estimates_table({estimate.name: estimate}, level=1.0 - estimate.alpha)
@@ -181,11 +182,10 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
                     f"Bootstrap SE {spread}; {kind} {level} CI {limits}, from "
                     f"{count_text(summary.n_replicates)} replicates."
                 )
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            lines.append(
-                f"Why {estimate.name} is experimental: "
-                f"{plain_support_reason(estimate.support.reason)}"
-            )
+        if estimate.support.label == vocabulary.EXPERIMENTAL and (
+            reason := additional_support_reason(estimate.support.reason)
+        ):
+            lines.append(f"Why {estimate.name} is experimental: {reason}")
         sections.append(SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines)))
     return Summary.build(
         title=vocabulary.ESTIMATE_ONE_TITLE.format(name=estimate.name),
@@ -194,6 +194,13 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
         notes=notes,
         sections=sections,
     )
+
+
+_OUTCOME_MARKS = {
+    BINARY_ASSUMPTION: "binary only, unseen costs possible",
+    BOUNDS_ASSUMPTION: "true bounds required",
+    UNDECLARED_BOUNDS: "rare costs possible",
+}
 
 
 def estimate_repr(estimate: ParameterEstimate) -> str:
@@ -227,6 +234,7 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     mark = (
         [("", vocabulary.EXPERIMENTAL)] if estimate.support.label == vocabulary.EXPERIMENTAL else []
     )
+    mark.extend(("", _OUTCOME_MARKS[text]) for text in outcome_conditions(estimate.support.reason))
     # A long name drops the row count, then the interval, before it can cut the mark.
     for kept in ([*facts, *mark, ("n", estimate.n)], [*facts, *mark], [facts[0], *mark]):
         text = short_repr("ParameterEstimate", kept)
@@ -528,6 +536,8 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes_one"])]
     if summary.n_failed:
         notes.append(_failed_note(summary.n_failed, requested))
+    if conditions := outcome_conditions(summary.support.reason):
+        notes.append(note("outcome_assumption", " ".join(conditions)))
     if summary.support.label == vocabulary.EXPERIMENTAL:
         notes.append(
             note(
@@ -643,6 +653,8 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     if bands.support.label == vocabulary.EXPERIMENTAL:
         sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
     notes = [note("simultaneous_bands", " ".join(sentences))]
+    if conditions := outcome_conditions(bands.support.reason):
+        notes.append(note("outcome_assumption", " ".join(conditions)))
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [

@@ -102,7 +102,7 @@ def run_rows(run: Path = record.RUN) -> tuple[dict[str, list[dict[str, Any]]], d
     would make the side of a confident fail unrecoverable from the estimate; neither occurs in
     the committed run, and either stops the mapping rather than being read as something else.
     """
-    files = sorted(run.glob("*.jsonl"))
+    files = record.row_files(run)
     committed = run.resolve() == record.RUN.resolve()
     if committed and record.rows_sha256(files) != record.RUN_ROWS_SHA256:
         raise RuntimeError(f"the rows under {run} do not hash to RUN_ROWS_SHA256")

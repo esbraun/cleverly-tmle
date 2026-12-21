@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeAlias
 
+from .._survival_time import time_token
 from . import _core, _truth
 from ._curves import (
     _DODGE,
@@ -341,7 +342,7 @@ def curve(
         for axis in panels:
             axis.set_xlim(left, right)
             axis.set_xticks(xs)
-            axis.set_xticklabels([f"{x:g}" for x in xs])
+            axis.set_xticklabels([time_token(x) for x in xs])
         panels[-1].set_xlabel(time_label or "Time")
         nudge = 0.03 * span
         if j == ncols - 1:
@@ -394,7 +395,7 @@ def _notes(
     *,
     bootstrap: bool = False,
 ) -> list[str]:
-    times = ", ".join(f"{x:g}" for x in xs)
+    times = ", ".join(time_token(x) for x in xs)
     found: list[str] = []
     if measure == "curve":
         found.append(
@@ -412,14 +413,14 @@ def _notes(
         x: " and ".join(dict.fromkeys(r.estimate.support.label for r in rows if r.x == x))
         for x in xs
     }
-    found.append("Support by time: " + ", ".join(f"{x:g} {labels[x]}" for x in xs) + ".")
+    found.append("Support by time: " + ", ".join(f"{time_token(x)} {labels[x]}" for x in xs) + ".")
     found += _support_notes([r.estimate for r in rows], "estimate")
     found += _withheld_notes([r.estimate for r in rows])
     gaps = sorted({r.x for r in rows if r.estimate.supplies_inference and r.lower is None})
     if gaps:
         found.append(
             "The fit reports no finite interval at time "
-            + ", ".join(f"{x:g}" for x in gaps)
+            + ", ".join(time_token(x) for x in gaps)
             + ", so none is drawn there and the marker is hollow."
         )
     if measure == "curve":

@@ -152,6 +152,7 @@ from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._support import record_refusal_site
 from .._trial_family import refuse_augmented_trial
 from .._typing import FloatArray
+from .._warnings import suppressed
 from ..assessment import SENSITIVITY_ROUTES
 from ..data.known_mechanism import known_score_fit, known_score_reader_refusal
 from ..estimators.composite import composite_state
@@ -164,7 +165,7 @@ from ..estimators.ctmle import (
 from ..estimators.direct_effect import declares_intermediate, targeted_rows
 from ..estimators.iptw import OPERATION_REFUSALS
 from ..estimators.targeting import build_submodel
-from ..exceptions import CapabilityError, DataError, refuse_inference
+from ..exceptions import CapabilityError, DataError, OutcomeTailWarning, refuse_inference
 from ..inference.cluster import cross_validated_variance
 from ..inference.cluster_jackknife import jackknife_fit
 from ..inference.delta import one_sided_quantile
@@ -1437,6 +1438,8 @@ def _consistent_draws(
     return tuple(draws)
 
 
+# The parent fit already warned. Retargeting each draw or grid point is internal.
+@suppressed(OutcomeTailWarning)
 def _bound_draws(
     result: TMLEResult,
     estimand: str,

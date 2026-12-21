@@ -822,36 +822,34 @@ class TestSolverPins:
                 for arm in (0, 1)
             ]
         )
-        h = qr / mechanism
-        per_key = [
-            solve_bounded_mechanism(
-                indicators[:, k], mechanism[:, k], h[:, [k]], weight, bounds=bounds
+        h = (qr / mechanism).copy(order="C")
+        contiguous = h.copy(order="F")
+        treatment = frame["A"].to_numpy(dtype=float)
+        # The wrapper takes every second column. Match its row stride before comparing
+        # bits, since a different dot-product summation order can move epsilon by ulps.
+        epsilons = []
+        for layout, stride in ((h, 2), (contiguous, 1)):
+            assert layout.strides[0] == stride * h.itemsize
+            joint = solve_armwise_bounded_mechanism(
+                treatment, mechanism, layout, weight, (0.0, 1.0), bounds=bounds
             )
-            for k in range(2)
-        ]
-        joint = solve_armwise_bounded_mechanism(
-            frame["A"].to_numpy(dtype=float), mechanism, h, weight, (0.0, 1.0), bounds=bounds
-        )
-        # The strided covariate view that the armwise wrapper passes, for the layout control.
-        strided = [
-            solve_bounded_mechanism(
-                indicators[:, k], mechanism[:, k], h[:, k:2:2], weight, bounds=bounds
-            )
-            for k in range(2)
-        ]
+            for k in range(2):
+                column = h[:, k:2:2] if stride == 2 else h[:, [k]]
+                assert column.strides[0] == layout.strides[0]
+                single = solve_bounded_mechanism(
+                    indicators[:, k], mechanism[:, k], column, weight, bounds=bounds
+                )
+                fitted = np.asarray(joint.propensity)[:, k]
+                epsilon = np.asarray(joint.epsilon).ravel()[[k]]
+                assert np.array_equal(single.propensity, fitted)
+                assert np.array_equal(single.epsilon.ravel(), epsilon)
+                offset = logit(np.clip(mechanism[:, k], 1e-12, 1.0 - 1e-12))
+                assert np.array_equal(fitted, np.clip(expit(offset + column @ epsilon), *bounds))
+                assert abs(float(epsilon[0])) > 1e-2
+            epsilons.append(np.asarray(joint.epsilon).ravel())
+        strided, per_key = epsilons
         for k in range(2):
-            assert np.array_equal(
-                np.asarray(per_key[k].propensity), np.asarray(joint.propensity)[:, k]
-            )
-            # The wrapper hands the solver a strided column. A contiguous column changes the
-            # summation order of one dot product, so epsilon differs by at most a few ulp.
-            assert np.array_equal(
-                np.asarray(strided[k].epsilon).ravel(), np.asarray(joint.epsilon).ravel()[[k]]
-            )
-            assert float(per_key[k].epsilon.ravel()[0]) == pytest.approx(
-                float(np.asarray(joint.epsilon).ravel()[k]), rel=1e-14
-            )
-            assert abs(float(per_key[k].epsilon.ravel()[0])) > 1e-2
+            assert float(per_key[k]) == pytest.approx(float(strided[k]), rel=1e-14)
 
     def test_the_natural_course_key_is_bit_identical_scalar_and_joint(self) -> None:
         from tests.unit import _capability_sweep_support as sweep

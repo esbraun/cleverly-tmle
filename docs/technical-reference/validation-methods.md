@@ -5721,6 +5721,10 @@ confounding is absent. See [negative controls](../references.md#negative-control
 **Why.** Coverage, bias, and standard-error calibration are claims about repeated sampling. One fit
 contains no information about any of them.
 
+Read each replicate's `support_reason` with its `support` label. For ordinary binary-treatment
+point TMLE, even a supported arm estimate can depend on a [population outcome assumption](inference.md#rare-outcomes-in-point-tmle).
+The study measures coverage on the specified law. Its result does not change that assumption.
+
 **What it tells you.** Three numbers, from
 [`validation/simulation.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/simulation.py).
 

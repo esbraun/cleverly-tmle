@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import permutations
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
@@ -14,6 +15,7 @@ from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
 from .._refusal import RefusalReason
 from .._reruns_pending import pending_limits
 from .._support import Support, combine_support
+from .._survival_time import time_token as _t
 from .._typing import FloatArray
 from .._warnings import FitWarning
 from ..exceptions import CapabilityError, MethodConfigurationError
@@ -853,10 +855,6 @@ def _influence_view(estimate: ParameterEstimate) -> ParameterEstimate:
     )
 
 
-def _t(time: float) -> str:
-    return f"{time:g}"
-
-
 def level_name(arm: str, cause: str | None, time: float) -> str:
     """The parameter name of one arm's risk.
 
@@ -973,6 +971,14 @@ def _json_ready(value: Any) -> Any:
     return value
 
 
+def _check_parameter(name: str, existing: Container[str]) -> None:
+    if name in existing:
+        raise ValueError(
+            f"Duplicate survival parameter {name!r}. Choose distinct arm and cause labels "
+            "that give unique parameter names."
+        )
+
+
 def build_estimates(
     walk: WalkResult,
     arms: tuple[str, str],
@@ -1046,6 +1052,10 @@ def build_estimates(
         for j in range(J)
         for q in range(Q)
     )
+    seen: set[str] = set()
+    for target in targets:
+        _check_parameter(target, seen)
+        seen.add(target)
     matrix = None
     if predictable is not None:
         matrix = unit[:, None] * np.asarray(predictable, dtype=float) * unit[None, :]
@@ -1057,6 +1067,7 @@ def build_estimates(
     def build(
         name: str, value: float, curve: FloatArray, row: FloatArray, scale: str, q: int, **kw: Any
     ) -> ParameterEstimate:
+        _check_parameter(name, out)
         relative_sd = float(influence_row(name, curve).variance_rel_sd)
         # Every risk and risk difference reads the curve's t while CURVE_T_RISKS (X6 (a2)); a
         # ratio or restricted mean only when CURVE_T_FUNCTIONALS.
@@ -1450,6 +1461,34 @@ class _TargetedRisks:
             return replace(derived, support=support, curve_t_reference=_functional_t(derived))
         return replace(derived, support=support)
 
+    def _derived_name(
+        self, head: str, first: str, second: str, cause: str | None, time: float
+    ) -> str:
+        """Keep the usual label unless another coordinate can spell it the same way."""
+        restricted = head in ("rmtl_regimen", "rmst_regimen")
+
+        def pair(a: str, b: str, event: str | None) -> str:
+            if restricted:
+                return restricted_name(head, f"{a} vs {b}", event, time)
+            return contrast_name(head, a, b, event, time)
+
+        label = pair(first, second, cause)
+        # Check even pairs the fit did not store, including ratios omitted at zero risk.
+        events: tuple[str | None, ...] = (None,) if cause is None else self.causes
+        for event in events:
+            if restricted and any(
+                restricted_name(head, arm, event, time) == label for arm in self.arms
+            ):
+                break
+            if any(
+                (a, b, event) != (first, second, cause) and pair(a, b, event) == label
+                for a, b in permutations(self.arms, 2)
+            ):
+                break
+        else:
+            return label
+        return f"derived:{(head, first, second, cause, _t(time))!r}"
+
     def _ratio(
         self,
         numerator: str,
@@ -1485,7 +1524,21 @@ class _TargetedRisks:
                 alternative="Drop view=, or use contrast() of the incidences of every cause.",
             )
         prefix = "survival_" if view == "survival" else ""
-        label = name or contrast_name(f"{prefix}{kind}_regimen", top[0], bottom[0], top[1], top[2])
+        head = f"{prefix}{kind}_regimen"
+        first, cause, time = top
+        second = bottom[0]
+        reference = self.arms[0]
+        forward = head == "rr_regimen" and second == reference
+        if name is not None:
+            if name in self.estimates and not (
+                forward and name == contrast_name(head, first, second, cause, time)
+            ):
+                raise ValueError(f"Ratio name {name!r} would mask another stored estimate.")
+            label = name
+        elif forward:
+            label = contrast_name(head, first, second, cause, time)
+        else:
+            label = self._derived_name(head, first, second, cause, time)
 
         def run(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
             return ratio_contrast(
@@ -1500,16 +1553,15 @@ class _TargetedRisks:
             )
 
         derived = self._derive((numerator, denominator), run)
-        if kind == "rr" and view == "risk":
-            # The fit's own risk ratio of this pair, in either order, labelled when it was built.
-            for first, second in ((top, bottom), (bottom, top)):
-                stored = self.estimates.get(
-                    contrast_name("rr_regimen", first[0], second[0], first[1], first[2])
+        # Only the forward comparison against the reference is stored. A reverse
+        # spelling can be the forward key of an unrelated pair.
+        if head == "rr_regimen" and reference in (first, second):
+            other = first if forward else second
+            stored = self.estimates.get(contrast_name(head, other, reference, cause, time))
+            if stored is not None:
+                return replace(
+                    derived, support=stored.support, curve_t_reference=_functional_t(derived)
                 )
-                if stored is not None:
-                    return replace(
-                        derived, support=stored.support, curve_t_reference=_functional_t(derived)
-                    )
         support = combine_support(
             [
                 self._ratio_support,
@@ -1537,6 +1589,16 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
     :class:`~cleverly.inference.ParameterEstimate`.  Every method reads targeted estimates, or a
     smooth function of them: a quantity whose score the fit did not solve, such as a risk
     between target times or a restricted mean the fit did not target, is refused.
+
+    For a fit at 1209600 and 1209601 seconds, select the second time with
+    ``result.curve(times=[1209601])``. Use a row's ``parameter`` as the key in
+    ``result[parameter]``. Time labels preserve the exact target float.
+    The censoring overlap plot also requires an exact match for ``horizon``.
+    Choose arm and cause labels that give distinct parameter names. Stored risk
+    ratios and restricted differences compare the treated arm with the reference.
+    Other ratios and reversed restricted differences are derived on request. Their
+    default names start with ``derived:`` if another comparison or level would
+    have the same name.
 
     Parameters
     ----------
@@ -1866,10 +1928,10 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         view : {"risk", "survival"}
             Whether to take the ratio of the risks or of their complements.
         name : str or None
-            The name of the derived estimate.  ``None`` gives ``rr_regimen[a vs b @ t=...]``,
-            with the cause on a fit with several causes; ``or_regimen`` for an odds ratio,
-            and a ``survival_`` prefix for the survival view.  The risk ratio of the treated
-            arm over the reference arm is the reported ``rr_regimen`` estimate.
+            A display label. It cannot mask a different stored estimate. By default
+            the risk ratio uses ``rr_regimen[a vs b @ t=...]``, including the cause
+            on a fit with several causes. Odds ratios use ``or_regimen`` and the
+            survival view adds ``survival_``. Ambiguous derived names use ``derived:``.
 
         Returns
         -------
@@ -1953,7 +2015,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             return stored
         # The stored difference is on the identity scale, so its negation is the reverse, with
         # the same variances: the switch reads the same relative SD on the negated curve.
-        label = restricted_name(head, f"{arm} vs {versus}", cause, tau)
+        label = self._derived_name(head, arm, versus, cause, tau)
         record = stored.switched
         return make_estimate(
             label,

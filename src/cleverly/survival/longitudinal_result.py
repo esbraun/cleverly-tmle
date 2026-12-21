@@ -22,6 +22,7 @@ from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY, re
 from .._refusal import RefusalReason
 from .._reruns_pending import pending_limits
 from .._support import Support
+from .._survival_time import time_token
 from .._typing import FloatArray
 from .._warnings import FitWarning
 from ..exceptions import CapabilityError
@@ -30,7 +31,7 @@ from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.sparse import influence_row
 from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
 from ..provenance import build as provenance_build
-from .result import _json_ready, _TargetedRisks, contrast_name, level_name
+from .result import _check_parameter, _json_ready, _TargetedRisks, contrast_name, level_name
 
 if TYPE_CHECKING:
     from ._longitudinal_data import ContinuousLongitudinalData
@@ -204,7 +205,7 @@ def few_followers_reason(regime: str, count: int, last: float) -> str:
     """
     return (
         f"Only {count} units follow regime {regime!r} at every decision visit and are at risk "
-        f"at {last:g}; their inverse weights are large, and every fit of the registered "
+        f"at {time_token(last)}; their inverse weights are large, and every fit of the registered "
         f"{CONTINUOUS_LONGITUDINAL_STUDY} study had at least {LONGITUDINAL_FOLLOWERS}."
     )
 
@@ -396,6 +397,14 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
     variance. A risk or risk difference reads supported inside the configuration the registered
     study ``continuous-time-longitudinal`` measures (:func:`continuous_longitudinal_support`); a
     ratio, a smooth function and the band read experimental.
+
+    For a fit at 1209600 and 1209601 seconds, select the second time with
+    ``result.curve(times=[1209601])``. Use a row's ``parameter`` as the key in
+    ``result[parameter]``. Time labels preserve the exact target float.
+    Regime labels must remain distinct after conversion to strings. Choose regime
+    and cause labels that give distinct parameter names. Stored risk ratios compare
+    each other regime with the reference. Other ratios are derived on request and
+    their default names start with ``derived:`` if two comparisons would share a name.
 
     Parameters
     ----------
@@ -696,7 +705,7 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         view : {"risk", "survival"}
             Whether to take the ratio of the risks or of their complements.
         name : str or None
-            The name of the derived estimate.
+            A display label. It cannot mask a different stored estimate.
 
         Returns
         -------
@@ -1079,6 +1088,7 @@ def build_result(
     def build(
         name: str, value: float, curve: FloatArray, scale: str, sup: Support, **kw: Any
     ) -> ParameterEstimate:
+        _check_parameter(name, estimates)
         return make_estimate(
             name,
             float(value),

@@ -17,6 +17,7 @@ cost of the default learners.
    cleverly.CostWarning
    cleverly.InSampleLearnerWarning
    cleverly.MonteCarloWarning
+   cleverly.OutcomeTailWarning
    cleverly.ParameterSpaceWarning
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning
@@ -30,6 +31,15 @@ cost of the default learners.
 
 Each `CleverlyError` carries its refusal in `error.refusal`. A `Refusal` holds a `RefusalReason` code,
 the failed condition, an alternative, and a roadmap id.
+
+## Outcome assumptions
+
+For ordinary point TMLE with binary treatment, `OutcomeTailWarning` accompanies arm intervals
+when a continuous outcome lacks declared bounds or the outcome is treated as binary. A fit or
+direct retarget warns once, even when several estimates share the condition. A bounded
+continuous fit states its assumption without this warning. Read `estimate.support.reason`
+for the condition even if warnings were suppressed. See
+[rare outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing).
 
 ## Package version
 

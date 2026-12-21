@@ -1,13 +1,17 @@
 # Stopping rules on point TMLE
 
-This study validates the interval of point `TMLE` under `stopping="scaled_var"` and
+This study measures the interval of point `TMLE` under `stopping="scaled_var"` and
 `stopping="sample_size"`, each on the Newton walk (`targeting="iterative"`) and on the one-step
 walk. The [stopping rules section](../point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate)
 states the rules. Under either rule the walk can stop before the score equation is solved, and
 the estimate then carries the remaining score $r_n$ as a first-order term. The reported interval
 adds it to the half-width, $\psi_n \pm (z\,\widehat{se} + |r_n|)$, which covers whenever the
 plain Wald pivot does, whatever the residual's dependence on the error. The widened interval is
-therefore conservative by construction, and the study measures how close to nominal it stays.
+at least as wide as the plain interval.
+
+This does not establish nominal coverage if that
+interval misses too often. The continuous rows lack [declared bounds](../inference.md#rare-outcomes-in-point-tmle)
+and their intervals read experimental.
 
 No package widens a Wald interval by its remaining score, so no canonical implementation is compared.
 The study rests on exact truths and on repeated-sampling properties.

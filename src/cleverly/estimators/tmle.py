@@ -85,7 +85,7 @@ from __future__ import annotations
 
 import copy
 import inspect
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
@@ -117,11 +117,13 @@ from .._ratio_route import (
 )
 from .._summary._learners import learner_name
 from .._support import (
+    BOUNDS_ASSUMPTION,
     Classification,
     Preflight,
     band_shape,
     band_support,
     classify_point_fit,
+    outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
     record_fit,
@@ -181,6 +183,7 @@ from ..exceptions import (
     DataWarning,
     InSampleLearnerWarning,
     MethodConfigurationError,
+    OutcomeTailWarning,
     PositivityWarning,
     Refusal,
     RefusalReason,
@@ -635,6 +638,16 @@ def _is_joint_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bo
 def _reads_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
     """Whether a missing-outcome fit reads the natural-course mean, alone or jointly."""
     return _is_natural_course(data, estimands) or _is_joint_natural_course(data, estimands)
+
+
+def _warn_outcome_tail(estimates: Iterable[ParameterEstimate]) -> None:
+    """Warn once on the final report, outside individual fits and bootstrap refits."""
+    for estimate in estimates:
+        if estimate.supplies_inference:
+            for text in outcome_conditions(estimate.support.reason):
+                if text != BOUNDS_ASSUMPTION:
+                    _warn(text, OutcomeTailWarning, stacklevel=3)
+                    return
 
 
 def _is_arm_indexed_missing_crossfit(
@@ -1446,9 +1459,12 @@ class TMLE:
         treatment mechanism refuses a bound pair that would move a known value, before any
         learner.
     q_bounds:
-        Assumed support of a continuous outcome (R's ``Qbounds``).  ``None`` widens the
-        observed range by 10%, which reads the held-out rows, so a cross-fitted fit of a
-        continuous outcome requires the support to be declared here.
+        Finite population bounds fixed independently of the sample (R's ``Qbounds``).
+        With ``None``, widening the sample range by 10% only sets the numerical scale.
+        This reads held-out rows, so cross-fitting requires declared bounds. For binary
+        treatment arm targets, continuous intervals without bounds are experimental.
+        Even within true bounds the sample can miss rare costs. Neither low skew nor
+        resampling rules them out. A Gaussian family setting does not establish normality.
     alpha:
         Predicted probabilities are bounded into ``[1 - alpha, alpha]`` before the
         logit is taken.
@@ -2645,7 +2661,9 @@ class TMLE:
         finds it taken.
         """
         with point_memory.outer_check():
-            return self._fit_prepared_levels(prepared, levels)
+            results = self._fit_prepared_levels(prepared, levels)
+        _warn_outcome_tail(e for result in results.values() for e in result.estimates.values())
+        return results
 
     def _fit_prepared_levels(self, prepared: CausalData, levels: Sequence[float]) -> TMLEResultSet:
         """The body of :meth:`_fit_prepared`, inside the outer fit's turn to check memory."""
@@ -8490,6 +8508,7 @@ class TMLE:
                 weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
+        _warn_outcome_tail(estimates.values())
         return estimates, fluctuations
 
     def _retarget_classification(

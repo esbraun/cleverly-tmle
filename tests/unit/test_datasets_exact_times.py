@@ -198,3 +198,21 @@ def test_the_protocol_names_both_plans_and_both_events() -> None:
     protocol = exact_readmission_protocol()
     assert len(protocol.treatment_strategies) == len(EXACT_ARMS)
     assert "death before any readmission" in protocol.outcome
+
+
+@pytest.mark.parametrize(("prevented", "count"), [(False, 34), (True, 8)])
+def test_close_times_retain_each_singleton_truth(prevented: bool, count: int) -> None:
+    times = (1.0000001, 1.0000002)
+
+    def truth(grid: tuple[float, ...]) -> dict[str, float]:
+        return exact_readmission_truth(
+            grid, restricted_horizons=() if prevented else grid, death_prevented=prevented
+        )
+
+    combined = truth(times)
+    assert len(combined) == count
+    for t, token in zip(times, ("1.0000001", "1.0000002"), strict=True):
+        singleton = truth((t,))
+        assert len(singleton) == count // 2
+        assert all(key.endswith(f" @ t={token}]") for key in singleton)
+        assert {key: combined[key] for key in singleton} == singleton

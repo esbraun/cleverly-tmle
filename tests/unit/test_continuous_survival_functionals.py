@@ -276,7 +276,12 @@ def test_a_restricted_mean_left_out_of_the_direction_stays_unsolved(
 
 
 @cache
-def _fit(restricted: tuple[float, ...] = (1.5,), causes: bool = True) -> Any:
+def _fit(
+    restricted: tuple[float, ...] = (1.5,),
+    causes: bool = True,
+    arms: tuple[str, str] = ("control", "treated"),
+    cause_names: tuple[str, str] = ("relapse", "death"),
+) -> Any:
     frame = _sample()
     if not causes:
         frame = frame.assign(event=(frame["event"] > 0).astype(int))
@@ -289,9 +294,9 @@ def _fit(restricted: tuple[float, ...] = (1.5,), causes: bool = True) -> Any:
             random_state=0,
             simultaneous=True,
             n_multiplier=200,
-            causes={1: "relapse", 2: "death"} if causes else None,
-            arms={"control": 0, "treated": 1},
-            reference="control",
+            causes={1: cause_names[0], 2: cause_names[1]} if causes else None,
+            arms={arms[0]: 0, arms[1]: 1},
+            reference=arms[0],
         ).fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
 
 
@@ -724,7 +729,7 @@ def test_the_walk_does_not_depend_on_the_unit_of_time() -> None:
         for cause in years.causes:
             for t in (0.5, 1.0):
                 name = f"cif_regimen[{arm}, {cause} @ t={t:g}]"
-                other = f"cif_regimen[{arm}, {cause} @ t={t * _SECONDS:g}]"
+                other = f"cif_regimen[{arm}, {cause} @ t={int(t * _SECONDS)}]"
                 assert seconds[other].psi == pytest.approx(years[name].psi, abs=1e-9)
             lost, scaled = years.rmtl(arm, 1.5, cause), seconds.rmtl(arm, 1.5 * _SECONDS, cause)
             assert scaled.psi == pytest.approx(lost.psi * _SECONDS, rel=1e-8)
@@ -871,3 +876,141 @@ def test_a_restricted_mean_past_the_last_target_time_is_its_own_gateaux_derivati
     gain = fit.rmst("1", tau, versus="0")
     expected = -sum(gateaux[1, j] - gateaux[0, j] for j in (1, 2))
     assert np.max(np.abs(gain.influence_curve - expected)) < 1e-10
+
+
+def test_arm_and_cause_delimiters_cannot_merge_levels() -> None:
+    with pytest.raises(ValueError, match=r"Duplicate survival parameter .*a, b, c"):
+        _fit(arms=("a, b", "a"), cause_names=("c", "b, c"))
+
+
+def test_repeated_restricted_difference_is_rejected(monkeypatch: Any) -> None:
+    from cleverly.survival import result
+
+    original = result.restricted_name
+
+    def repeated(head: str, arm: str, cause: str | None, tau: float) -> str:
+        if " vs " in arm:
+            return "collision"
+        return original(head, arm, cause, tau)
+
+    monkeypatch.setattr(result, "restricted_name", repeated)
+    with pytest.raises(ValueError, match="Duplicate survival parameter 'collision'"):
+        _fit(arms=("left", "right"))
+
+
+@pytest.mark.parametrize("arm", ["a vs a", "a vs b, c"])
+def test_reversed_functionals_keep_their_orientation_and_label(arm: str) -> None:
+    fit = _fit(causes=False, arms=("a", arm))
+    collides = arm == "a vs a"
+    ref, risk = "risk_regimen[a @ t=1]", f"risk_regimen[{arm} @ t=1]"
+    rr = fit.ratio(risk, ref)
+    inverse = fit.ratio(ref, risk)
+    assert rr.name == f"rr_regimen[{arm} vs a @ t=1]"
+    assert inverse.psi == pytest.approx(1 / rr.psi)
+    assert inverse.name != rr.name
+    if collides:
+        assert inverse.name.startswith("derived:")
+    else:
+        assert inverse.name == "rr_regimen[a vs a vs b, c @ t=1]"
+    for head, read in (("rmst", fit.rmst), ("rmtl", fit.rmtl)):
+        gain = read(arm, 1.5, versus="a")
+        back = read("a", 1.5, versus=arm)
+        assert gain.name == f"{head}_regimen[{arm} vs a @ t=1.5]"
+        assert fit[gain.name] is gain
+        assert back.name not in fit
+        if collides:
+            assert back.name.startswith("derived:")
+        else:
+            assert back.name == f"{head}_regimen[a vs a vs b, c @ t=1.5]"
+        assert abs(gain.psi) > 1e-6
+        assert back.psi == -gain.psi
+        assert back.support == gain.support
+        np.testing.assert_array_equal(back.influence_curve, -gain.influence_curve)
+        np.testing.assert_allclose(back.ci, -np.asarray(gain.ci)[::-1])
+
+
+def test_adjacent_restrictions_keep_their_own_estimates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.survival import result
+    from cleverly.validation._interpretation import continuous_survival_configuration
+
+    built = []
+    original = result.make_estimate
+
+    def capture(*args: Any, **kwargs: Any) -> Any:
+        estimate = original(*args, **kwargs)
+        if estimate.name.startswith(("rmtl_", "rmst_")):
+            built.append(estimate)
+        return estimate
+
+    frame = _sample()
+    taus = (1.5, 1.5000000000000002)
+    frame.loc[frame.index[frame.event == 1][0], "time"] = taus[1]
+    with monkeypatch.context() as patch:
+        patch.setattr(result, "make_estimate", capture)
+        fit = ContinuousSurvivalTMLE(
+            [1], restricted_horizons=taus, cross_fit=False, random_state=0
+        ).fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
+    assert len(built) == 18
+    events = frame.time[frame.event != 0]
+    assert (events <= taus[0]).sum() + 1 == (events <= taus[1]).sum()
+    for offset, (tau, token) in enumerate(zip(taus, ("1.5", "1.5000000000000002"), strict=True)):
+        block = built[9 * offset : 9 * (offset + 1)]
+        for read, cause, indices in (
+            (fit.rmtl, ("1",), (0, 2, 4)),
+            (fit.rmtl, ("2",), (1, 3, 5)),
+            (fit.rmst, (), (6, 7, 8)),
+        ):
+            left, right, forward = (block[i] for i in indices)
+            assert read("0", tau, *cause) is left
+            assert read("1", tau, *cause) is right
+            assert read("1", tau, *cause, versus="0") is forward
+            assert forward.psi == pytest.approx(right.psi - left.psi)
+            reverse = read("0", tau, *cause, versus="1")
+            assert reverse.psi == -forward.psi
+            np.testing.assert_array_equal(reverse.influence_curve, -forward.influence_curve)
+            assert reverse.ci == pytest.approx((-forward.ci[1], -forward.ci[0]))
+            assert reverse.name.endswith(f" @ t={token}]")
+        for estimate in block:
+            assert estimate.name.endswith(f" @ t={token}]")
+            scope = continuous_survival_configuration(fit, estimate.name)
+            assert scope.event_share == pytest.approx((events <= tau).mean())
+
+
+def test_single_event_adjacent_times_keep_survival_limits() -> None:
+    from cleverly._survival_time import time_token
+
+    tokens = ("1e-08", "0.5", "1", "1.0000000000000002")
+    times = (1e-8, 0.5, 1.0, float(np.nextafter(1.0, 2.0)))
+    for time, token in zip(times, tokens, strict=True):
+        assert time_token(time) == token
+        assert float(time_token(time)) == time
+    frame = _sample()
+    frame.event = (frame.event > 0).astype(int)
+    frame.loc[frame.index[frame.event == 1][0], "time"] = times[-1]
+    fits = [
+        ContinuousSurvivalTMLE(
+            grid, cross_fit=False, random_state=0, simultaneous=True, n_multiplier=200
+        ).fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
+        for grid in (times[1:], times[-1:])
+    ]
+    fit, singleton = fits
+    assert list(singleton) == [name for name in fit if name.endswith(" @ t=1.0000000000000002]")]
+    survival = fit.curve(scale="survival")
+    assert survival.parameter.nunique() == len(survival) == 9
+    assert set(fit.simultaneous.bands) == set(survival.parameter)
+    for row in survival.itertuples():
+        level = row.scale == "level"
+        head = "risk" if level else "ate"
+        token = tokens[times.index(row.time)]
+        assert row.parameter == f"{head}_regimen[{row.arm} @ t={token}]"
+        estimate = fit[row.parameter]
+        shift = float(level)
+        assert row.psi == shift - estimate.psi
+        assert (row.ci_lower, row.ci_upper) == (shift - estimate.ci[1], shift - estimate.ci[0])
+        low, high = fit.simultaneous.bands[row.parameter]
+        assert (row.band_lower, row.band_upper) == (shift - high, shift - low)
+    missing = float(np.nextafter(1.0, 0.0))
+    with pytest.raises(CapabilityError, match="not a target time"):
+        fit.curve(times=[missing])
+    with pytest.raises(CapabilityError, match="not a target time"):
+        fit.ratio(f"risk_regimen[1 @ t={missing}]", "risk_regimen[0 @ t=1]")
