@@ -21,7 +21,8 @@ reported with their 3% SE shortfall, a stated limit), ``SL_scale``, ``scale_n320
 registered lower ends (X151-F5 plan 6.1), not F18 step 7's point text. Each gated cell's ``R``
 is the smallest multiple of 400 at which every gated reading of the cell passes with
 predictive probability at least :data:`SIZING_TARGET` (:func:`sized_R`, from :data:`DECLARED_R`,
-at most :attr:`Cell.n_max`); the cells of :data:`PILOT_PENDING` keep a placeholder until the
+at most :attr:`Cell.n_max`, else ``n_max`` where B-1's plug-in reaches :data:`B1_PASS`); the
+cells of :data:`PILOT_PENDING` keep a placeholder until the
 fresh pilots are read, and ``run`` refuses a registered run until then. The forecasts read
 D-F18-2's held block at the shipped constants (:data:`INPUTS`). Revision 5.2's ``A0`` control
 cannot fire at ``CLUSTER_ARM_ALLOWANCE`` 0 (X151-F5 diagnosis review 1, B-1), its ``raw`` control
@@ -201,7 +202,7 @@ a dirty tree and partial selections; ``--smoke`` permits both, under ``smoke-<he
 incomplete cells unless ``--allow-partial``.
 
 **Cost.** :data:`COST` holds the CPU seconds per replicate by kind, probe included. At the
-placeholder ``R`` the core block (every cell but the default learners') is about 10.4
+placeholder ``R`` the core block (every cell but the default learners') is about 10.6
 core-hours, and the ``sl`` block, 2,000 SuperLearner fits at n = 2,000 and 400 at n = 8,000,
 about 114; the ``plan`` command prints each shard's load.
 
