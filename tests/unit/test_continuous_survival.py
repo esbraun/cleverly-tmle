@@ -239,13 +239,39 @@ def test_freezing_the_other_cause_keeps_the_bias(
 
 
 def test_a_held_pair_that_still_reads_below_the_floor_halves_the_step(
-    wrong_hazard: tuple[Problem, np.ndarray], monkeypatch: pytest.MonkeyPatch
+    wrong_hazard: tuple[Problem, np.ndarray],
 ) -> None:
+    import signal
+
+    if not hasattr(signal, "SIGALRM"):
+        # Windows has no alarm. A separate process lets us stop even a stuck trial.
+        import subprocess
+        import sys
+
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "from tests.unit.test_continuous_survival import _check_held_pair, _problem; "
+                "_check_held_pair(_problem(hazard_by=(0,)))",
+            ],
+            timeout=60,
+            check=True,
+        )
+        return
+    previous = signal.signal(signal.SIGALRM, lambda *_: pytest.fail("the walk did not stop"))
+    signal.alarm(60)
+    try:
+        _check_held_pair(wrong_hazard)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _check_held_pair(wrong_hazard: tuple[Problem, np.ndarray]) -> None:
     # A tilt of zero can round a held pair's survival down by an ulp.  Here every trial pushes
     # the lowest pair down, held or not, so holding it cannot help: the walk must halve, where
     # retrying the same step would loop forever.
-    import signal
-
     problem, dlam = wrong_hazard
     lowest = np.unravel_index(np.argmin(evaluate(problem, dlam).survival[..., -1]), (2, problem.n))
     original = _targeting.tilt_jumps
@@ -255,14 +281,10 @@ def test_a_held_pair_that_still_reads_below_the_floor_halves_the_step(
         out[lowest[0], :, lowest[1]] *= 1.01
         return out
 
-    monkeypatch.setattr(_targeting, "WALK_SURVIVAL_FLOOR", 1.0)
-    monkeypatch.setattr(_targeting, "tilt_jumps", rounding)
-    signal.signal(signal.SIGALRM, lambda *_: pytest.fail("the walk did not stop"))
-    signal.alarm(60)
-    try:
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(_targeting, "WALK_SURVIVAL_FLOOR", 1.0)
+        monkeypatch.setattr(_targeting, "tilt_jumps", rounding)
         result = walk(problem, dlam, cutoff=1e-7, max_steps=20_000)
-    finally:
-        signal.alarm(0)
     assert result.halvings > 0
 
 
@@ -1159,9 +1181,9 @@ def test_the_support_reads_the_measured_configuration_and_times() -> None:
         ).fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
     labels = {name: estimate.support.label for name, estimate in fit.items()}
     for name, label in labels.items():
-        gated = not name.startswith("rr_regimen") and f"t={early:g}]" not in name
+        gated = not name.startswith("rr_regimen") and f"t={early!r}]" not in name
         assert label == ("supported" if gated else "experimental"), name
-    early_name = next(name for name in fit if f"t={early:g}]" in name)
+    early_name = next(name for name in fit if f"t={early!r}]" in name)
     assert "9 of the 30 rows of the continuous-survival-variance study" in (
         fit[early_name].support.reason
     )
