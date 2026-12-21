@@ -56,6 +56,7 @@ __all__ = [
     "SHORTFALLS",
     "STUDIED_G_BOUNDS",
     "STUDIED_POLICY_MAPS",
+    "STUDIED_SHIFT_PAIRS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -63,9 +64,11 @@ __all__ = [
     "TheoryAnchor",
     "default_options",
     "long_row",
+    "measured_shifts",
     "merge_rows",
     "point_row",
     "rows_over",
+    "shift_description",
 ]
 
 BINARY: Final[tuple[str, ...]] = ("binomial",)
@@ -3284,8 +3287,8 @@ ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 #: ``Shift(0.5)``, which the simulation dispatches through ``policy_branches``). A shift's density
 #: ratio carries a Jacobian of one, so no cell of these rows measured the Jacobian term a scale
 #: map adds, or the branch code of a piecewise or declared policy (X156-F8). A ``Shift`` with any
-#: cap and the natural course read as shifts. ``tests/unit/test_policy_map_label.py`` checks the
-#: record against the rows.
+#: cap and the natural course read as shifts. Two rows also check STUDIED_SHIFT_PAIRS.
+#: ``tests/unit/test_policy_map_label.py`` checks the record against the rows.
 STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         **dict.fromkeys(
@@ -3320,6 +3323,78 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         ),
     }
 )
+
+#: The fixed (delta, cap) pairs with interval evidence, beyond the natural course.
+#: These rows restrict both the kind of map and the policies and comparisons within it.
+STUDIED_SHIFT_PAIRS: Final[Mapping[str, tuple[tuple[float, float | None], ...]]] = MappingProxyType(
+    {
+        "T21": ((0.25, None), (0.5, 3.0)),
+        "T-point-shift-learned-density": ((0.5, None), (1.0, None), (0.5, 5.0)),
+    }
+)
+
+
+def shift_description(delta: float, cap: object) -> str:
+    """Describe an additive shift without rounding a near miss to a measured value.
+
+    Parameters
+    ----------
+    delta : float
+        Signed dose increment.
+    cap : object
+        The declared boundary, or ``None`` for an uncapped shift.
+
+    Returns
+    -------
+    str
+        The increment and cap used in the limits and policy-map condition.
+    """
+    amount = f"{delta:+}".removesuffix(".0")
+    boundary = "uncapped" if cap is None else f"with cap {str(cap).removesuffix('.0')}"
+    return f"{amount} {boundary}"
+
+
+def measured_shifts(row_id: str) -> str:
+    """Name the fixed shifts and reference measured on a density row.
+
+    Parameters
+    ----------
+    row_id : str
+        A row in :data:`STUDIED_SHIFT_PAIRS`.
+
+    Returns
+    -------
+    str
+        The sentence listing the measured pairs and their common reference.
+    """
+    shifts = [shift_description(*pair) for pair in STUDIED_SHIFT_PAIRS[row_id]]
+    listed = f"{', '.join(shifts[:-1])} and {shifts[-1]}"
+    return f"{row_id} measured {listed}, each against the natural course."
+
+
+_SHIFT_PAIR_LIMITS: Final[Mapping[str, str]] = {
+    row_id: (
+        f"{measured_shifts(row_id)} Each mean must describe the natural course or a listed "
+        "shift. Each difference must compare a listed shift with the natural course in either "
+        "order. Otherwise every estimate in the fit reads experimental. "
+        f"{evidence}"
+    )
+    for row_id, evidence in {
+        "T21": (
+            "With known density in sample on 320 bins at n = 2,000, Python and R lmtp each "
+            "passed the primary checks for all three means and both differences over 800 "
+            "draws. The separate 4,000-draw calibration on 20 bins checked only the capped "
+            "difference. The row does not require 320 bins."
+        ),
+        "T-point-shift-learned-density": (
+            "The row requires stacked cross-fitting on 40 core bins. The study used three "
+            "folds, but the row allows other fold counts. All four means and three differences "
+            "passed the 1,200-draw primary checks. The 19,600-draw calibration and controls "
+            "checked only differences."
+        ),
+    }.items()
+}
+
 
 #: The limit each row of :data:`STUDIED_POLICY_MAPS` states, by the kinds its studies fitted.
 _POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
@@ -3471,7 +3546,11 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
                     *(
-                        (_POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]],)
+                        (
+                            _SHIFT_PAIR_LIMITS.get(
+                                row.id, _POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]]
+                            ),
+                        )
                         if row.id in STUDIED_POLICY_MAPS
                         else ()
                     ),
