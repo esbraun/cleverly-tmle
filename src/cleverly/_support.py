@@ -3339,6 +3339,17 @@ class Classification:
         return "supported" if self.row is not None and not self.conditions else "experimental"
 
 
+def _compare_submodel_alpha(key: SupportKey) -> bool:
+    """Whether to mention a logistic bound when explaining a nearest row."""
+    options = dict(key.options)
+    # A live EP learner can key a bound even when the update is linear.
+    return "submodel_alpha" in options or (
+        key.kind == "point"
+        and key.engine != ("adaptive_iptw",)
+        and options.get("fluctuation") == "logistic"
+    )
+
+
 def classify_key(
     key: SupportKey,
     learners: Mapping[str, type | None],
@@ -3396,6 +3407,7 @@ def classify_key(
                 len(differing) == len(nearest[1])
                 and not same_engine
                 and key.engine == row.key.engine
+                and _compare_submodel_alpha(key)
                 and alpha != dict(row.key.options).get("submodel_alpha")
             )
         ):
@@ -3454,6 +3466,8 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
             continue
         if name in _ROW_ONLY_RANGE_OPTIONS and name not in mine:
             # A row's measured tilt range does not bind a fit with no tilt (options_covered).
+            continue
+        if name == "submodel_alpha" and not _compare_submodel_alpha(key):
             continue
         # The outcome bound is shared across point engines, including analytic twins.
         if other_method and name not in theirs and name != "submodel_alpha":
@@ -3562,6 +3576,7 @@ def support_for(
                 if (
                     key.kind == "point"
                     and key.engine != nearest.key.engine
+                    and _compare_submodel_alpha(key)
                     and alpha == dict(nearest.key.options).get("submodel_alpha")
                 ):
                     measured = {

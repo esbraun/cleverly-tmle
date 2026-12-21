@@ -531,7 +531,9 @@ bootstrap, and every refit, because it describes one fit on the original rows an
 
 **Evidence.** The registered study [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md)
 used `alpha=0.995` in the engine. Set `submodel_alpha=0.995` on `CollaborativeTMLEMethod`
-to match the derivative studies (C10). Omitting it selects 0.9995 and makes the fit experimental.
+to match the logistic update in the derivative studies (C10). Omitting it selects 0.9995 and
+makes the logistic fit experimental. A linear update ignores the bound and remains experimental
+because those studies used logistic updates.
 The Python lasso and learner sequences (C09) used 0.9995 for their point estimates.
 Their R comparator and fixed replay used 0.995, which gives no support for a Python sequence
 fit at that bound.

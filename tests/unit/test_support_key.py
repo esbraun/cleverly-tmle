@@ -1110,6 +1110,14 @@ def test_submodel_alpha_is_visible_across_engines_and_ties() -> None:
         result = classify_key(omitted, {}, rows=rows)
         assert result.nearest == ("C10.in_sample", ("options",))
         assert "submodel_alpha" in support_for(result, "influence_curve").reason
+    # With a linear update, the row-only bound neither breaks a tie nor warrants a
+    # fallback warning when a different engine wins.
+    options = dict(omitted.options, fluctuation="linear")
+    linear = replace(omitted, options=tuple(sorted(options.items())))
+    other = replace(ordinary, key=replace(ordinary.key, options=linear.options))
+    tied = classify_key(linear, {}, rows=[other, derivative])
+    assert tied.nearest == (ordinary.id, ("engine",))
+    assert "submodel_alpha" not in support_for(tied, "influence_curve").reason
     foreign = classify_key(derivative.key, {}, rows=[ordinary])
     assert "submodel_alpha" in support_for(foreign, "influence_curve").reason
 
@@ -1146,9 +1154,11 @@ def test_submodel_alpha_on_riesz_one_step_and_mechanism_only_routes() -> None:
         assert moved.row is None and dict(moved.key.options)["submodel_alpha"] == 0.65
         assert "submodel_alpha" in support_for(moved, "influence_curve").reason
     mechanism = AdaptiveIPTW()
-    assert point_key(mechanism, data, ("ate",)) == point_key(
-        with_settings(mechanism, alpha=0.65), data, ("ate",)
-    )
+    mechanism_key = point_key(mechanism, data, ("ate",))
+    assert mechanism_key == point_key(with_settings(mechanism, alpha=0.65), data, ("ate",))
+    derivative = next(row for row in POINT_ROWS if row.id == "C10.in_sample")
+    nearest = classify_key(*mechanism_key, rows=[derivative])
+    assert "submodel_alpha" not in support_for(nearest, "influence_curve").reason
 
 
 def test_linear_targeting_ignores_submodel_alpha_except_live_ep_learning(frame: Any) -> None:

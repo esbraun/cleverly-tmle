@@ -924,7 +924,8 @@ def test_binary_submodel_alpha_changes_interval_and_support() -> None:
         assert "submodel_alpha" not in control.support.reason
 
 
-def test_public_derivative_submodel_alpha() -> None:
+@pytest.mark.parametrize("fluctuation", ["logistic", "linear"])
+def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
     from cleverly import ATE, CausalStudy, CollaborativeTMLEMethod, PointTreatment
     from tests.studies import canonical_ctmle_derivative as derivative
     from tests.studies.support_cases import frame
@@ -932,11 +933,13 @@ def test_public_derivative_submodel_alpha() -> None:
     study = CausalStudy(
         frame(500), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
     ).identify(ATE(reference=0))
-    for alpha in (0.995, 0.9995):
+    bounds = (0.995, 0.9995) if fluctuation == "logistic" else (0.995, 0.65)
+    for alpha in bounds:
         result = study.estimate(
             method=CollaborativeTMLEMethod(
                 strategy="derivative", lambdas=derivative.declared_pair()
             ),
+            fluctuation=fluctuation,
             submodel_alpha=alpha,
             cross_fit=False,
             g_bounds=derivative.laws.G_BOUNDS,
@@ -945,11 +948,15 @@ def test_public_derivative_submodel_alpha() -> None:
             random_state=0,
         )
         record = result["ate"].support
-        if alpha == 0.995:
+        mismatch = fluctuation == "logistic" and alpha != 0.995
+        if fluctuation == "linear":
+            assert record.label == "experimental" and record.row is None and not record.evidence
+            assert "fluctuation" in record.reason and "submodel_alpha" not in record.reason
+        elif alpha == 0.995:
             assert record.label == "supported" and record.row == "C10.in_sample"
             assert "ctmle-derivative" in record.evidence
         else:
             assert record.label == "experimental" and record.row is None and not record.evidence
             assert "submodel_alpha" in record.reason
         for report in (result.summary(), result.summary(detail="full")):
-            assert ("submodel_alpha" in str(report)) == (alpha != 0.995)
+            assert ("submodel_alpha" in str(report)) == mismatch
