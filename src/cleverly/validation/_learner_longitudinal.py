@@ -899,7 +899,8 @@ _RATE: dict[str, float] = {}
 #: period of a CPU quota (CFS, 100 ms) and runs unthrottled, while a history test of seconds is
 #: throttled to the quota: a rate timed on such a burst overstated the throughput the call got on
 #: a quota-limited CI runner, and the bound fell 10 to 30% short of the call.
-#: The four windows take at least a second on the first history check in a process.
+#: In a fresh process, the default basis needs four windows (at least a second).
+#: A callable basis supplies its own elapsed time, leaving three windows.
 #: A block runs to completion even when it takes longer than the window.
 RATE_WINDOW_SECONDS: Final = 0.25
 

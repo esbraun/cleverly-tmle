@@ -4573,8 +4573,12 @@ observed labels and for each chunk of up to 256 redraws, then adds 25% for chang
 A callable `history_basis` runs on each node's rows to measure its width, so a full call builds
 it twice. `learners()` warns once before the first node if the bound exceeds ten minutes.
 
-The first check in a process spends at least one additional second measuring four rates,
-each for at least a quarter second to account for CPU quotas. It times draws and projections
+The check measures each rate once per process over at least a quarter second to account
+for CPU quotas. In a fresh process, the default basis adds at least one second for four
+measurements. A callable basis supplies its own elapsed time, leaving three rates to measure
+(QR, draws and projections) at a cost of at least 0.75 seconds.
+
+The check times draws and projections
 separately in the order the test runs them, using two blocks of 8,192 rows, 256 redraws and
 33 basis columns. Once either phase reaches a quarter second, each phase finishes its own
 measurement independently. Each needs at least five blocks unless it reaches half a second
