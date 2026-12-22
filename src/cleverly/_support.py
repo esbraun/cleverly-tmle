@@ -114,6 +114,7 @@ __all__ = [
     "classify_structural_fit",
     "cluster_imbalance",
     "combine_support",
+    "declares_targets",
     "default_library_learner",
     "density_bins_reading",
     "density_learner_kind",
@@ -5057,6 +5058,30 @@ def longitudinal_policy_maps(
     return _with_policy_maps(classification, reason)
 
 
+def _row_of(record: Support) -> SupportRow | None:
+    """The registered row of a record, or ``None``."""
+    if record.row is None:
+        return None
+    return next((row for row in registered_rows() if row.id == record.row), None)
+
+
+def declares_targets(record: Support) -> bool:
+    """Whether the row of a record declares the targets its studies measured.
+
+    Parameters
+    ----------
+    record : Support
+        The support of an estimate.
+
+    Returns
+    -------
+    bool
+        ``True`` when :func:`qualify_target` checks the target of an estimate of that row.
+    """
+    row = _row_of(record)
+    return row is not None and row.targets is not None
+
+
 def before_target_check(support: Support) -> Support:
     """The record an estimate held before :func:`qualify_target` read its target.
 
@@ -5119,7 +5144,7 @@ def qualify_target(record: Support, target: Target | None, interval: TargetInter
     """
     if record.label != "supported":
         return record
-    row = next((row for row in registered_rows() if row.id == record.row), None)
+    row = _row_of(record)
     if row is None or row.targets is None:
         return record
     if target is not None and any(item.covers(target, interval) for item in row.targets):
@@ -5212,15 +5237,30 @@ def _unmeasured_target_reason(row: SupportRow, interval: TargetInterval) -> str:
     assert row.targets is not None
     scored = [item for item in row.targets if interval in ("point", item.interval)]
     texts = _targets_text(scored, competing="competing" in row.key.family)
-    if interval != "percentile" and "restricted_mean_difference" in row.kinds:
-        levels = "restricted_mean" in row.kinds
-        texts.append("its restricted means" if levels else "a restricted mean difference")
+    texts += _restricted_texts(row.id, interval)
     intervals = {item.interval for item in row.targets}
     noun = {"percentile": "percentile", "bca": "BCa bootstrap", "wald": "Wald"}.get(interval)
     scope = f"the {noun} interval of " if noun and intervals - {interval} else ""
     if not texts:
         return f"Row {row.id} did not measure {scope}this estimate."
     return f"Row {row.id} measured {scope}only {_joined_phrases(texts)}, not this estimate."
+
+
+def _restricted_texts(row_id: str, interval: TargetInterval) -> list[str]:
+    """The restricted means a row calibrated, which its declared targets leave out."""
+    from ._support_rows import RESTRICTED_CALIBRATIONS
+
+    arms = dict.fromkeys(
+        cell.arms
+        for (row, kind, _), cell in RESTRICTED_CALIBRATIONS.items()
+        if row == row_id and interval in ("point", kind)
+    )
+    return [
+        f"the restricted mean of static arm {pair[0]}"
+        if len(pair) == 1
+        else f"the restricted mean difference between static arms {pair[0]} and {pair[1]}"
+        for pair in arms
+    ]
 
 
 def _joined_phrases(texts: Sequence[str]) -> str:

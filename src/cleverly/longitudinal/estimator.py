@@ -137,6 +137,7 @@ from .._support import (
     band_support,
     classify_longitudinal_fit,
     combine_support,
+    declares_targets,
     kept_conditions,
     longitudinal_bound_reason,
     longitudinal_score_reason,
@@ -3056,7 +3057,12 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         )
 
     def _targets(self) -> dict[str, Target]:
-        """What each reported risk, mean and difference estimates, for the support check."""
+        """What each reported risk, mean and difference estimates, for the support check.
+
+        Empty unless the row of the fit declares its targets, since nothing else reads them.
+        """
+        if not any(declares_targets(estimate.support) for estimate in self.estimates.values()):
+            return {}
         plans = self.repeats[0].replay_recipe.plans
         return reported_targets(self.estimates, self.parameter_index, plans, self.config, self.data)
 
