@@ -134,6 +134,9 @@ Every change in this section keeps results exact, up to last-digit rounding.
   ([#1184](https://github.com/esbraun/cleverly-tmle/pull/1184),
   [#1211](https://github.com/esbraun/cleverly-tmle/pull/1211),
   [#1213](https://github.com/esbraun/cleverly-tmle/pull/1213)).
+- Repeated fits of one configuration read a stored support classification instead of matching
+  every support row again. A small cross-fitted `LTMLE` fit took about 20 to 28% less time.
+  ([#1236](https://github.com/esbraun/cleverly-tmle/pull/1236))
 - The longitudinal memory guard counts a `GLM` density learner and design columns times bins,
   refitted on wide cells, so it no longer passes wide fits that then run out of memory.
   ([#1166](https://github.com/esbraun/cleverly-tmle/pull/1166),
@@ -189,7 +192,8 @@ Every change in this section keeps results exact, up to last-digit rounding.
 
 ## Known limitations
 
-- TODO at the cut: the reruns still pending in `tests/canonical/reruns-pending.md`, and the
+- TODO at the cut: the reruns still pending in `tests/canonical/reruns-pending.md`, the results
+  kept in `tests/canonical/recorded-before.md` (#1238), and the
   external follow-up audit findings that remain open (per Eric's gate decision).
 
 **Full diff:** [`v0.2.11...v0.2.12`](https://github.com/esbraun/cleverly-tmle/compare/v0.2.11...v0.2.12)
