@@ -12,8 +12,10 @@ run only when a relevant implementation changes. `README.md` gives the fast comm
 | slow tests | `pytest -q -n auto --dist loadgroup -m slow` | each tutorial notebook runs with its refit cells, and its callbacks hold |
 | registered validation study | the affected study directory's documented regeneration command | repeated-sampling, large-sample, flexible-learner, and reference-implementation claims |
 
-Run the fast tests before every pull request. They recompute every published verdict and negative
-control from committed study artifacts. They do not refit committed study replications. The CI job
+Run the fast tests before every pull request. They need a full checkout, because they recompute
+every published verdict and negative control from committed study artifacts. In a
+[lean checkout](contributing.md#keep-checkouts-small), run the tests your change needs and let CI
+run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
 Run a registered study only when a change gives a reason to rerun it: the change is meant to fix
