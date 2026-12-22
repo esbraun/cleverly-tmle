@@ -1312,3 +1312,24 @@ class TestIngestionRefusalsNameTheProblem:
 
         with pytest.raises(DataError, match="effective sample size"):
             resolve_g_bounds("auto", 1.0)
+
+    @pytest.mark.parametrize("indicator", [False, True])
+    @pytest.mark.parametrize("value", [np.nan, np.inf])
+    def test_an_indicator_is_not_offered_for_a_missing_adjustment(
+        self, value: float, indicator: bool
+    ) -> None:
+        frame = _frame()
+        CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
+        frame.loc[0, "W1"] = value
+        covariates = ["W1", "W2"]
+        if indicator:
+            frame["W1_missing"] = (~np.isfinite(frame["W1"])).astype(float)
+            covariates.append("W1_missing")
+        before = frame.copy(deep=True)
+        with pytest.raises(DataError, match=r"covariates \['W1'\] contain") as caught:
+            CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=covariates)
+        message = str(caught.value)
+        assert "does not impute" in message
+        assert "indicator column leaves their values as they are" in message
+        assert "W1_missing" not in message
+        pd.testing.assert_frame_equal(frame, before)
