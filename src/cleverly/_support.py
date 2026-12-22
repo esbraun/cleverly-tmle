@@ -205,6 +205,10 @@ class Support:
         The id of the support row that matched, or ``None``.
     limits : tuple of str
         The stated limits of the row and its assumptions.
+    derives : tuple of str
+        The derived quantities a supported record without a row licenses, such as
+        ``"risk ratio"`` (:func:`combine_support`). A record with a row leaves it empty, because
+        its row lists the kinds it licenses.
     """
 
     label: SupportLabel
@@ -212,6 +216,7 @@ class Support:
     evidence: tuple[str, ...] = ()
     row: str | None = None
     limits: tuple[str, ...] = ()
+    derives: tuple[str, ...] = ()
 
 
 #: The support of an estimate built outside a classified fit.
@@ -243,6 +248,13 @@ BandShape = Literal["plain", "clustered", "weighted", "repeated"]
 #: every registered band cell with :data:`DEFAULT_BAND_OPTION`, so the Rademacher and normal
 #: multipliers and ``band_scale="identity"`` keep no gated cell.
 UNMEASURED_BAND_OPTION: Final[str] = "no registered study after band-finite-sample"
+
+#: Why a derived estimate of inputs without a support row is experimental. A study may measure
+#: the quantity; a record without a row cannot show it.
+NO_ROW_DERIVED_REASON: Final[str] = (
+    "This estimate's inputs name no registered support row, so their record does not establish "
+    "that a study measured this derived quantity."
+)
 
 _TWO_ROWS_REASON: Final[str] = "This estimate combines estimates of two support rows."
 
@@ -305,14 +317,17 @@ def _joined_reasons(reasons: Iterable[str], records: Iterable[Support]) -> str:
     return " ".join([*_unique(part for part in parts if part), *conditions])
 
 
-def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Support:
+def combine_support(
+    supports: Iterable[Support], kind: Kind | None = None, *, quantity: str | None = None
+) -> Support:
     """The support of an estimate built from several estimates.
 
     Equal records stay as they are. When any input is experimental, the result is
     experimental and joins the reasons and the evidence of every experimental input, in first-seen
     order. Two supported inputs of different rows give an experimental result. With ``kind``,
     every row an input names must also license that kind, and each row that does not adds its
-    reason and makes the result experimental.
+    reason and makes the result experimental. So does a supported input that names no registered
+    row, unless it licenses ``quantity`` itself (:attr:`Support.derives`).
 
     Parameters
     ----------
@@ -323,6 +338,9 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
         inputs. A derived estimate passes ``"derived"``, and a restricted mean of a binned
         survival curve passes ``"restricted_mean"`` or ``"restricted_mean_difference"``.
         ``None`` combines the inputs only.
+    quantity : str or None, default None
+        What the new estimate is, when the caller knows it: ``"risk ratio"``. ``None`` for an
+        arbitrary function of the inputs.
 
     Returns
     -------
@@ -351,6 +369,11 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
         return combined
     rows = {row.id: row for row in registered_rows()}
     reasons: list[str] = []
+    if any(
+        record.label == "supported" and record.row not in rows and quantity not in record.derives
+        for record in records
+    ):
+        reasons.append(NO_ROW_DERIVED_REASON)
     for row_id in _unique(record.row for record in records if record.row is not None):
         row = rows.get(row_id)
         if row is None:

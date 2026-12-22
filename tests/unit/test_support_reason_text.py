@@ -14,9 +14,11 @@ before the texts changed.
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -24,20 +26,26 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
+from cleverly import _support
 from cleverly._inference_status import (
     STATUS_RECORDS,
 )
 from cleverly._support import (
+    NO_ROW_DERIVED_REASON,
     Support,
+    combine_support,
     nuisance_floor_reason,
     truncation_reason,
 )
 from cleverly.estimators import TMLE
 from cleverly.estimators.dose_response import _pair_support, dose_response_support
 from cleverly.estimators.mediation import mediation_support
+from cleverly.inference.results import ratio_contrast, smooth_contrast
+from cleverly.interventions import Incremental
 from cleverly.utils.bounds import resolve_g_bounds
 from cleverly.utils.text import distinct_texts
 from tests.conftest import FAST_KWARGS
+from tests.unit import _capability_sweep_support as sweep
 
 #: Standard errors at cleverly-tmle 6afacaede, before any text of this module changed.
 STORED: dict[str, dict[str, float]] = {
@@ -213,3 +221,118 @@ class TestLowDoseSupport:
         reason = STATUS_RECORDS["low_dose_support_plugin"].reason
         assert "An acceptance study on fresh seeds accepted the default floor of 60" in reason
         assert "provisional" not in reason
+
+
+# --------------------------------------------------------------------------- X225
+
+
+class TestMediationDerived:
+    TOP, BOTTOM = "ey_med[a=1,m=1]", "ey_med[a=1,m=0]"
+
+    @staticmethod
+    @functools.cache
+    def _fit(kind: str) -> Any:
+        return {
+            "interventional": sweep.fit_mediation_interventional,
+            "natural": sweep.fit_mediation_natural,
+            "continuous": sweep.fit_mediation_continuous_outcome,
+        }[kind]()
+
+    @staticmethod
+    def _divide(p: Any) -> float:
+        return float(p[0] / p[1])
+
+    @staticmethod
+    def _slope(p: Any) -> Any:
+        return np.array([1.0 / p[1], -p[0] / p[1] ** 2])
+
+    @pytest.mark.parametrize(
+        ("fit", "kind", "label", "reason"),
+        [
+            ("interventional", "rr", "supported", ""),
+            ("interventional", "or", "experimental", "odds ratio of mediation blocks"),
+            ("natural", "rr", "experimental", "ratio calibration row"),
+            ("natural", "or", "experimental", "odds ratio of mediation blocks"),
+        ],
+    )
+    def test_a_ratio_helper_agrees_with_the_result(
+        self, fit: str, kind: Any, label: str, reason: str
+    ) -> None:
+        result = self._fit(fit)
+        method = result.ratio(self.TOP, self.BOTTOM, kind=kind)
+        helper = ratio_contrast(
+            result.estimates, self.TOP, self.BOTTOM, kind=kind, n=result.n, name="helper"
+        )
+        assert (helper.psi, helper.std_error) == (method.psi, method.std_error)
+        assert helper.ci == method.ci
+        assert helper.support.label == method.support.label == label
+        if label == "supported":
+            assert helper.support == method.support == result[self.TOP].support
+            return
+        assert helper.support.reason == NO_ROW_DERIVED_REASON
+        assert method.support.reason.count(reason) == 1
+        assert NO_ROW_DERIVED_REASON not in method.support.reason
+        assert method.support.evidence == ("X5",)
+
+    @pytest.mark.parametrize("fit", ["interventional", "natural"])
+    def test_a_smooth_helper_agrees_with_the_result(self, fit: str) -> None:
+        result = self._fit(fit)
+        names = (self.TOP, self.BOTTOM)
+        method = result.contrast(self._divide, names, scale="ratio", gradient=self._slope)
+        helper = smooth_contrast(
+            result.estimates, self._divide, names, n=result.n, scale="ratio", gradient=self._slope
+        )
+        assert (helper.psi, helper.std_error) == (method.psi, method.std_error)
+        assert helper.support.label == method.support.label == "experimental"
+        assert helper.support.reason == NO_ROW_DERIVED_REASON
+        assert "beyond the effects the fit reports" in method.support.reason
+
+    def test_the_fits_own_effects_keep_their_labels(self) -> None:
+        for kind in ("interventional", "continuous"):
+            assert {e.support.label for e in self._fit(kind).estimates.values()} == {"supported"}
+        natural = self._fit("natural")
+        labels = {name: e.support.label for name, e in natural.estimates.items()}
+        assert {labels[name] for name in ("nde_rr", "nie_rr", "nte_rr")} == {"experimental"}
+        assert {label for name, label in labels.items() if name.startswith("ey_med")} == {
+            "supported"
+        }
+
+    def test_an_incremental_fits_own_effects_keep_their_labels(self) -> None:
+        from cleverly import CausalStudy, IncrementalMediation, MediatedTreatment
+
+        study = CausalStudy(
+            sweep._mediation_frame(),
+            design=MediatedTreatment(
+                outcome="Y",
+                treatment="A",
+                mediators=("M1", "M2"),
+                adjustment=("W",),
+                intermediate_confounder="Z",
+            ),
+        )
+        result = study.identify(IncrementalMediation([Incremental(2.0)])).estimate(
+            **sweep._mediation_learners(), n_folds=2, random_state=0
+        )
+        assert {e.support.label for e in result.estimates.values()} == {"supported"}
+        blocks = [name for name in result.estimates if name.startswith("ey_med")]
+        ratio = ratio_contrast(result.estimates, *blocks[:2], n=result.n, name="helper")
+        assert ratio.support.reason == NO_ROW_DERIVED_REASON
+
+    def test_only_a_registered_row_or_a_licence_passes(self) -> None:
+        rowless = Support("supported", "Measured.", ("study",))
+        unknown = replace(rowless, row="NO.SUCH.ROW")
+        licensed = replace(rowless, derives=("risk ratio",))
+        for record in (rowless, unknown):
+            assert combine_support([record, record]) == record
+            assert combine_support([record], kind="derived").reason == NO_ROW_DERIVED_REASON
+        assert combine_support([licensed], kind="derived", quantity="risk ratio") == licensed
+        assert combine_support([licensed], kind="derived").label == "experimental"
+        row = next(
+            row
+            for row in _support.registered_rows()
+            if "derived" in row.kinds
+            and not any(kind == "derived" for kind, _ in row.shortfalls)
+            and _support._outcome_condition(row.key) is None
+        )
+        covered = Support("supported", "Covered.", row.evidence, row=row.id)
+        assert combine_support([covered, covered], kind="derived") == covered
