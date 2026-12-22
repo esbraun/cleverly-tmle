@@ -585,6 +585,12 @@ gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
 
+A refit can repeat a warning of the original fit, such as a policy that moves some rows past the
+largest observed dose. The call shows one warning for each distinct problem after the last check,
+with its count, and each check keeps every message in `refit_warnings`. If your warning filters
+turn such a warning into an error, it is raised only once the checks have finished, and the
+exception's `assessment` attribute holds the report.
+
 On a dose fit two more checks read the treatment model, and they run by default. The density
 check asks whether the fitted dose density is calibrated given the covariates: for each row it
 computes where the observed dose falls in its fitted distribution (a value between 0 and 1, the

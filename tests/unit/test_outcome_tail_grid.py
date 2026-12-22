@@ -307,7 +307,8 @@ def test_retargeting_each_draw_warns_only_on_the_outer_fit() -> None:
 
 
 @pytest.mark.parametrize("condition", [BINARY, UNBOUNDED])
-def test_bootstrap_notes_keep_the_outcome_once(condition: str) -> None:
+@pytest.mark.parametrize("requested", [5, 200])
+def test_bootstrap_notes_keep_the_outcome_once(condition: str, requested: int) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -320,14 +321,21 @@ def test_bootstrap_notes_keep_the_outcome_once(condition: str) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", OutcomeTailWarning)
         result = (
-            TMLE(**linear_in_sample(estimands=("ate",), n_bootstrap=5))
+            TMLE(**linear_in_sample(estimands=("ate",), n_bootstrap=requested, n_jobs=1))
             .fit(frame, outcome="Y", treatment="A")
             .single()
         )
+        summary = result["ate"].bootstrap
+        assert summary.n_replicates == summary.n_requested == requested
+        assert summary.n_failed == 0
+        experimental = condition == UNBOUNDED or requested == 5
+        assert summary.support.label == ("experimental" if experimental else "supported")
         fig = plotting.bootstrap(result)
         try:
             notes = " ".join(plotting.notes(fig))
             assert notes.count(condition) == 1
-            assert ("experimental" in notes) == (condition == UNBOUNDED)
+            assert ("experimental" in notes) == experimental
+            if requested == 5 and condition == BINARY:
+                assert "5 usable" in notes and "200" in notes and "95%" in notes
         finally:
             plt.close(fig)

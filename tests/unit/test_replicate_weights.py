@@ -708,7 +708,7 @@ def _adjusted_fay_file() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def test_t8_a_rounded_file_still_shows_an_adjustment() -> None:
     _, w, columns = _adjusted_fay_file()
-    with pytest.raises(CapabilityError, match="adjusted within the replicate"):
+    with pytest.raises(CapabilityError, match="does not match exactly one of the two"):
         resolve_replicates(columns, w, _design(columns.shape[1], "Fay", rho=0.5), None)
 
 
@@ -729,11 +729,68 @@ def test_t8_an_adjusted_fay_file_needs_id_and_degf() -> None:
     psu, stratum, _ = _paired(L=4)
     m = _brr(psu, stratum, 4, 0.5)
     m[psu == 0, 2] *= 0.6
-    with pytest.raises(CapabilityError, match="adjusted within the replicate"):
+    with pytest.raises(CapabilityError, match="does not match exactly one of the two"):
         _resolve(m, "Fay", rho=0.5)
     rw = _resolve(m, "Fay", rho=0.5, cluster=psu, degf=4)
     assert rw.fay_adjusted
     assert replicate_df(rw) == 4
+
+
+@pytest.mark.parametrize("n_psus", [16, 32])
+def test_jk1_columns_declared_fay_are_told_to_check_the_type(n_psus: int) -> None:
+    """The pattern shows a mismatch, not that the agency adjusted anything (EFA-117)."""
+    rng = np.random.default_rng(4)
+    psu = np.arange(50 * n_psus) % n_psus
+    w = rng.uniform(1.0, 3.0, psu.size)
+    x, a = rng.normal(size=psu.size), rng.integers(2, size=psu.size)
+    frame = pd.DataFrame({"x": x, "a": a, "y": x + a, "w": w, "psu": psu, "st": psu // 2})
+    names = [f"j{g}" for g in range(n_psus)]
+    columns = w[:, None] * np.where(psu[:, None] == np.arange(n_psus), 0.0, n_psus / (n_psus - 1))
+    frame = pd.concat([frame, pd.DataFrame(columns, columns=names)], axis=1)
+
+    def study(cluster: str | None = "psu", **declaration: Any) -> Any:
+        return cleverly.CausalStudy(
+            frame,
+            design=cleverly.PointTreatment(
+                outcome="y",
+                treatment="a",
+                adjustment=("x",),
+                weights="w",
+                cluster=cluster,
+                replicates=ReplicateDesign(columns=tuple(names), **declaration),
+            ),
+        )
+
+    assert study(type="JK1") is not None
+    for cluster in ("psu", None):
+        with pytest.raises(CapabilityError) as caught:
+            study(cluster, type="Fay", rho=0.5, strata="st")
+        message = str(caught.value)
+        assert "multiplies each full-sample weight by 0.5 or 1.5, and in column 'j0'" in message
+        assert "Check columns=, type= and rho= against the agency's documentation first" in message
+        # An adjustment is a condition for the second step, never a finding.
+        assert "Only if it documents Fay weights that were adjusted" in message
+        assert ("cluster= on a study design" in message) == (cluster is None)
+
+
+@pytest.mark.parametrize("has_id", [True, False])
+@pytest.mark.parametrize("has_degf", [True, False])
+def test_adjusted_fay_asks_only_for_what_is_missing(has_id: bool, has_degf: bool) -> None:
+    psu, stratum, _ = _paired(L=4)
+    m = _brr(psu, stratum, 4, 0.5)
+    m[psu == 0, 2] *= 0.6
+    given: dict[str, Any] = {"cluster": psu if has_id else None}
+    if has_degf:
+        given["degf"] = 4
+    if has_id and has_degf:
+        assert _resolve(m, "Fay", rho=0.5, **given).fay_adjusted
+        return
+    with pytest.raises(CapabilityError) as caught:
+        _resolve(m, "Fay", rho=0.5, **given)
+    asked = str(caught.value).split("also pass ")[1]
+    assert ("id=" in asked) == (not has_id)
+    assert ("degf=" in asked) == (not has_degf)
+    assert (" and degf=" in asked) == (not has_id and not has_degf)
 
 
 def test_t8_zero_weight_rows_are_singleton_groups() -> None:
@@ -1655,6 +1712,7 @@ def test_t14_the_targeting_curve_refuses_a_replicate_design() -> None:
 def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> None:
     """M2: a repeated replicate projection's median band and curve band read no cluster
     multiplier; each split's critical value comes from its own replicate covariance."""
+    from cleverly._support import UNCLASSIFIED
     from cleverly.bases import Linear, Modifiers
     from cleverly.effect_modification import EffectModification
     from cleverly.inference.multiplier import (
@@ -1675,6 +1733,7 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
     combined = {name: result.estimates[name] for name in names}
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")
     assert bands.kind == "normal" and bands.reference == "t"
+    assert bands.support == UNCLASSIFIED
     assert set(bands.reference_df.values()) == {16.0}
     expected = [
         replicate_critical_value(

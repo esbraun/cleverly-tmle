@@ -798,7 +798,21 @@ bootstrap sets the field, because no reviewed theorem covers a selector path.
 `BootstrapSummary.support` records the decision for the bootstrap interval. A matching row
 must cover the `bootstrap` kind for the requested parameter families. The `to_dict()` key
 `bootstrap_support` gives the label. The point TMLE summary names experimental bootstrap
-intervals in a note. A derived bootstrap takes the combined support of its inputs.
+intervals in a note. An `experimental` interval can still report a standard error and limits.
+The diagnostic rule above decides independently whether those names apply.
+
+For a percentile interval, `to_dict()` and `to_frame()` also report `bootstrap_support_reason`,
+`bootstrap_n_requested`, `bootstrap_n_usable`, `bootstrap_n_failed` and `bootstrap_level`.
+On `BootstrapSummary` these are `support.reason`, `n_requested`, `n_replicates`,
+`n_failed_refits` and `level` (a fraction). The usable count is specific to the estimate.
+Subtract it and the failed refits from the requested count to find how many successful refits
+lacked a finite value for that estimate.
+
+For a direct estimate, `n_failed` counts refits that raised. For a derived estimate it counts
+every requested draw without a usable derived value, including failed refits, incomplete
+inputs and nonfinite results on complete inputs. For example, a ratio can lose a draw with a
+zero denominator even when both inputs are finite. Its percentile interval needs both the
+combined support of its inputs and its own complete set of [bootstrap draws](#bootstrap).
 
 `BootstrapSummary` keeps the field names `std_error` and `ci` at every status. Its fields describe
 the replicate distribution, and the status decides only the published name.
@@ -832,8 +846,8 @@ with 39 clusters.
 A contrast inherits the status of its inputs, so a contrast of two diagnostic estimates refuses
 `ci` as its inputs do. A simultaneous band refuses a status that withholds its interval with
 `CapabilityError`. A status that shows its interval, without a $t$ reference, builds a band. The
-band carries `support`, which combines the estimates' support with the `band` kind of the matching
-row. The summary header prints `[experimental]` when that support is experimental. On a fit with a
+band of a fit carries `support`, which combines the estimates' support with the `band` kind of the
+matching row. The summary header prints `[experimental]` when that support is experimental. On a fit with a
 withheld status, `TMLE` and `LTMLE` skip the band, so the default (`None` on `TMLE`, `True` on
 `LTMLE`) does not raise. An explicit `simultaneous=True` has the same behavior. Neither case emits a
 warning; `summary()` states the omission on a fit with two or more estimates. A repeated point fit
@@ -1509,6 +1523,28 @@ says why each choice holds, and `tests/unit/test_band_defaults.py` pins every si
 projection curve's band (`ProjectionCurve.band()`, `TMLEResult.effect_curve()`) is a different
 object and keeps the Rademacher multiplier at 1,000 draws.
 
+The result tables below print the band's own label beside its limits, because that label can differ
+from the label of a row's estimate. `to_frame()` of a point-treatment, longitudinal, blip,
+structural or continuous-time result names the columns with the prefix `simultaneous`. The
+dose-response frame and the `curve()` tables of the longitudinal and continuous-time results use
+the prefix `band`. A targeting curve is the exception: its table prints `band_lower` and
+`band_upper` with a `status` for each row only, and no label for the band.
+
+| column, after the prefix | content |
+| --- | --- |
+| `_lower`, `_upper` | the limits, matched to the row by estimand name; `curve()` maps them to the requested view as it maps the interval |
+| `_support` | the label of the whole band, `result.simultaneous.support.label` or `result.band.support.label` |
+| `_support_reason` | the full reason, for a supported band too |
+| `_support_evidence`, `_support_limits` | the evidence and the stated limits, each joined by `;` |
+
+`_support` is null on a row the band leaves out, such as a parameter whose interval is withheld. A
+fit with no band has none of the columns. They describe the multiplier band: a bootstrap band stays
+in `result.bootstrap_band`. `SimultaneousBands.to_frame()` carries the same label without a prefix.
+`tests/unit/test_band_exports.py` checks each table against its band, and
+`tests/unit/test_continuous_survival_functionals.py` checks the limits in the continuous-time
+`curve()`. For the point, longitudinal
+and dose frames it repeats the check after a save and load and after a round trip through CSV.
+
 A band reads `supported` only when the fit's support row lists the band kind and a registered band
 cell measured the band for that row. `BAND_CELLS` in
 [`_support_rows.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/_support_rows.py)
@@ -1611,7 +1647,9 @@ a data-adaptive nuisance.
 
 A support row lists the `bootstrap` kind when a registered cell measured the percentile interval
 for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.in_sample` and
-`T50.in_sample` list it. On `T01.binary`, bootstrap support requires a request confined to
+`T50.in_sample` list it. The [known treatment study](method-evidence/known-treatment-mechanism.md)
+covers `T31`. Each row also requires the [measured percentile settings](#bootstrap).
+On `T01.binary`, bootstrap support requires a request confined to
 arm means and the ATE (family P1). Adding a risk ratio (P2) makes the bootstrap experimental
 for both parameters, even when the ordinary intervals are supported
 (`tests/unit/test_support_review_fixes.py`).
@@ -1645,6 +1683,11 @@ is $\tilde\psi_j \pm c_{\mathrm{med}}\,\tilde\sigma_j$, with $c_{\mathrm{med}} =
 marginal interval when $c_{\mathrm{med}}$ is at least the normal quantile. That is not guaranteed,
 because each $c_r$ is an empirical quantile. A `CausalStudy` result that narrows the family
 rebuilds the band by the same rule over the narrowed draws.
+
+A band returned by a direct call to `simultaneous_bands()` or `median_bands()` reads
+`experimental`, even when every estimate it covers reads `supported`. An estimate's label speaks
+for its pointwise interval, and the function does not know which support row the fit matched. A fit
+labels its own band from that row, the band options, the draws and the support of its estimates.
 
 Each fit seeds its multiplier draws with its own `random_state`. Every fit that uses one seed
 therefore draws the same multiplier sign matrix. A registered study that fixes `random_state`
@@ -1826,6 +1869,23 @@ measures the longitudinal intervals and their derived contrasts.
 | the percentile interval, `bootstrap_interval="percentile"` (the default) | `np.quantile` of the finite draws at $\alpha/2$ and $1 - \alpha/2$ |
 | the BCa interval, `bootstrap_interval="bca"` | the bias-corrected and accelerated limits below. `LTMLE`, `SDR`, `IPSI` and `ContinuousSurvivalTMLE` admit it. A point-treatment fit and the sequential baselines refuse it ([engine settings on a method object](scope-and-refusals.md#engine-settings-on-a-method-object)), and `SurvivalCTMLE` and `SurvivalDRTMLE` refuse any bootstrap |
 | the diagnostic names | the [inference status](#inference-status) section gives the column names a bootstrap takes when its estimate supplies no inference or the fit reads fewer clusters than its interval floor |
+
+For the two-sided percentile interval, every registered row requires 95% confidence, exactly
+200 requested refits, zero failed refits and 200 finite values for the target. These settings
+can only narrow the support of an eligible fit. An unregistered setting gives `experimental`,
+even with 200 usable values from 201 requests. The study's average failure criterion gives
+no per-fit allowance or coverage guarantee conditional on success. One-sided limits are
+descriptive. The Wald interval, BCa interval and simultaneous band have separate support rules.
+
+`run_bootstrap` warns and drops failed refits without replacement. If all fail it raises.
+Even a successful refit can omit an estimate, so retaining only finite values can select
+a subset of the resamples. With $m$ finite values the lower percentile limit interpolates at
+zero-based rank $(m-1)\alpha/2$, and the upper rank reflects it about the middle.
+
+At 95% with three draws the lower limit puts 95% of its weight on the minimum and 5% on
+the middle draw. With 20 draws the rank is 0.475 at 95% and 0.95 at 90%.
+With 200 draws at 95% it is 4.975, about five draws into the tail. More draws can reduce
+Monte Carlo error, but neither more draws nor matching tail counts establish coverage.
 
 The BCa limits are those of DiCiccio and Efron (1996), with the nonparametric acceleration of
 their display (6.6) read from the influence curve ([references](../references.md)). The bias correction is

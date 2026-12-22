@@ -206,3 +206,36 @@ def test_the_seed_is_this_study_s_own() -> None:
         if seed is not None
     }
     assert study.SEED not in used
+
+
+def test_percentile_settings_match_positive_cells_and_confidence_levels() -> None:
+    from cleverly._support import registered_rows
+    from cleverly.estimators import TMLE
+    from cleverly.inference.results import _PERCENTILE_SETTINGS
+    from cleverly.longitudinal import LTMLE
+    from tests.studies import known_mechanism_properties as known
+    from tests.studies import projection_compositions as projection
+
+    assert set(_PERCENTILE_SETTINGS) == {
+        row.id for row in registered_rows() if "bootstrap" in row.kinds
+    }
+    assert TMLE().alpha_sig == LTMLE({"always": 1}).alpha_sig == 0.05
+    cells = {spec["label"]: spec for spec in study.CELLS}
+    measured = {
+        "T01.binary": ["boot_ate_point_tmle"],
+        "G01": ["boot_ey_end_of_study", "boot_ate_end_of_study"],
+        "G11.nodes4": ["boot_risk2_survival", "boot_risk4_survival", "boot_rmst_survival"],
+    }
+    for row, labels in measured.items():
+        for label in labels:
+            assert cells[label]["folds"] == 1
+            assert _PERCENTILE_SETTINGS[row] == (
+                cells[label]["bootstrap"],
+                study.STUDY.margins.alpha,
+            )
+    assert _PERCENTILE_SETTINGS["T31"] == (known.BOOTSTRAP_DRAWS, known.STUDY.margins.alpha)
+    for row, label in [("T49.in_sample", "insample_2k"), ("T50.in_sample", "insample_crr_2k")]:
+        assert projection.GROUP_BY_LABEL[label].bootstrap
+        assert _PERCENTILE_SETTINGS[row] == (projection.N_BOOTSTRAP, projection.STUDY.margins.alpha)
+    assert set(_PERCENTILE_SETTINGS) == set(measured) | {"T31", "T49.in_sample", "T50.in_sample"}
+    assert set(_PERCENTILE_SETTINGS.values()) == {(200, 0.05)}

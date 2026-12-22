@@ -245,6 +245,7 @@ from ..inference.multiplier import (
     DEFAULT_KIND,
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
+    band_columns,
     band_member,
     check_band_draws,
     check_band_reference,
@@ -3746,6 +3747,13 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 ``"level"`` or ``"difference"``, as :meth:`to_frame` reports it.
             ``view``
                 ``"risk"``, ``"survival"`` or ``"mean"``, the view the caller requested.
+            ``band_lower``, ``band_upper``
+                The simultaneous band under the requested view, on a fit that holds one. Null
+                on a row the band leaves out.
+            ``band_support``
+                The label of the band as a whole, which can differ from the row's ``support``.
+                ``band_support_reason``, ``band_support_evidence`` and ``band_support_limits``
+                give its reason, evidence and limits.
         """
         repeated = self.data.is_repeated
         if scale is None:
@@ -3886,6 +3894,17 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     rows[column].append(number if withheld else np.nan)
             rows["scale"].append(estimate.scale)
             rows["view"].append(scale)
+        if self.simultaneous is not None:
+            shown = dict(self.simultaneous.bands)
+            if scale == "survival":
+                # The same two maps the intervals take: a level's complement, a contrast's sign.
+                shown = {
+                    name: (1.0 - high, 1.0 - low)
+                    if self.estimates[name].scale == "level"
+                    else (-high, -low)
+                    for name, (low, high) in shown.items()
+                }
+            rows.update(band_columns(self.simultaneous, rows["parameter"], "band", shown))
         return self.data.frame_like(rows)
 
     def _time_of(self, horizon: int) -> int | float:
@@ -4058,6 +4077,10 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         dataframe
             One row per reported parameter, in the backend the data arrived in.  A fit with
             a time grid adds a ``time`` column, the grid time of each parameter's horizon.
+            A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
+            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
+            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            ``result.bootstrap_band`` holds the bootstrap band, which these columns do not show.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         # A parameter status, such as a constant-node risk, gives its row the plug-in column
@@ -4082,6 +4105,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 else None
                 for name in self.estimates
             ]
+        payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))
         return self.data.frame_like(payload)
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -6575,6 +6599,9 @@ class _SequentialEstimator:
     restricted_horizons: tuple[float, ...] = ()
     #: Whether a fit classifies itself for the support record. A bootstrap replicate sets it off.
     _record_support: bool = True
+    #: Whether ``q_bounds`` holds the observed range and no declaration, as a blip projection
+    #: hands it to its node fits. Only the summary's cross-fitting advice reads it.
+    _q_bounds_observed: bool = False
     #: The rows a study keeps from this fit (``_ReportedRows``); ``None`` keeps every row.
     #: Only the sparse-influence warning reads it, to name a flagged row the result drops.
     _reported_rows: _ReportedRows | None = None
@@ -10139,6 +10166,9 @@ class _SequentialEstimator:
                 prepared,
                 fast,
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates)
+                if self.bootstrap_interval == "percentile"
+                else None,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
             )
@@ -10147,14 +10177,15 @@ class _SequentialEstimator:
                 prepared,
                 functools.partial(self._bootstrap_estimates, g_bounds=g_bounds),
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates)
+                if self.bootstrap_interval == "percentile"
+                else None,
                 resampling=self.bootstrap_resampling,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
             )
-        # The support row of the fit decides whether each bootstrap interval is supported:
-        # only a row that lists the interval's kind (``bootstrap``, ``bootstrap_bca`` or
-        # ``bootstrap_band``) licenses it, and every other fit that publishes it is
-        # experimental.
+        # Percentile eligibility depends on each target's finite draws. Keep
+        # the original first-success candidates for the separate band below.
         result = attach_bootstrap(
             result,
             bootstrap,
@@ -10169,6 +10200,7 @@ class _SequentialEstimator:
             if estimate.supplies_inference
             and estimate.node is None
             and name in bootstrap.std_errors
+            and (bootstrap._first_success is None or name in bootstrap._first_success)
         }
         # As for the multiplier band, no source gives a t-calibrated joint band, and a family
         # with a constant arm cell builds none.
@@ -11768,9 +11800,10 @@ class LTMLE(_SequentialEstimator):
         replicate is dropped and counted, never redrawn.  The bootstrap stream is spawned
         from ``random_state`` and draws nothing the fit itself uses, so the fit's own
         numbers do not move.  A truncation-curve replay does not rerun it.  The percentile
-        interval is published as inference with the support label of the fit: ``supported``
-        when a registered row lists ``bootstrap`` for the fit, and ``experimental``
-        otherwise.  A fit that withholds its interval, or that has fewer clusters than the
+        interval needs a registered row that licenses ``bootstrap`` for this fit, 95%
+        confidence and 200 requested refits that all succeed with finite estimates for
+        this target to read ``supported``. Otherwise it reads ``experimental``.
+        A fit that withholds its interval, or that has fewer clusters than the
         floor, prints ``bootstrap sd`` and a percentile range.  The registered study measures
         it with correctly specified cell-mean nuisances on finite binary laws, at
         ``n = 1000``.  Each replicate also records its own influence-curve standard error,

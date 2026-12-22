@@ -203,7 +203,7 @@ from .._inference_status import (
     NO_CONSTANT_ARM_BANDS,
     OUT_OF_RANGE_STATUS,
 )
-from .._support import UNCLASSIFIED, Support, combine_support
+from .._support import UNCLASSIFIED, Support
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, Refusal, RefusalReason, refuse_inference
 from ..utils.random import note_fresh_entropy
@@ -368,7 +368,9 @@ __all__ = [
     "BandReference",
     "BandScale",
     "SimultaneousBands",
+    "band_columns",
     "band_member",
+    "band_support_columns",
     "check_band_draws",
     "check_band_reference",
     "constant_arm_band_refusal",
@@ -449,8 +451,11 @@ class SimultaneousBands:
         On a repeated longitudinal fit, the critical value of each draw of the
         cross-fitting split, whose median is :attr:`critical_value`. Empty otherwise.
     support : Support, default=UNCLASSIFIED
-        The combination of the support of the estimates the band covers. A fit narrows it
-        further when its row licenses no ``band`` kind for the fit.
+        What the package states about the evidence for the joint band. A direct call to
+        :func:`simultaneous_bands` or :func:`median_bands` leaves it unclassified, whatever its
+        estimates carry, because their support speaks for each pointwise interval. A fit sets it
+        from its row, the band options, the draws and the support of its estimates, and for a t
+        band also from its shape.
     band_scale : {"logit", "identity"}, default="identity"
         The scale the bands were requested on.
     scales : dict of str to str, default={}
@@ -501,8 +506,9 @@ class SimultaneousBands:
         Returns
         -------
         dataframe
-            The columns ``estimand``, ``lower``, ``upper`` and ``scale`` (the scale each band
-            was built on), in ``backend``.
+            The columns ``estimand``, ``lower``, ``upper``, ``scale`` (the scale each band
+            was built on), and the label of the whole band on every row: ``support``,
+            ``support_reason``, ``support_evidence`` and ``support_limits``, in ``backend``.
         """
         from ..utils.frames import frame_from_dict
 
@@ -512,6 +518,7 @@ class SimultaneousBands:
                 "lower": [float(low) for low, _ in self.bands.values()],
                 "upper": [float(high) for _, high in self.bands.values()],
                 "scale": [self.scales.get(name, "identity") for name in self.bands],
+                **band_support_columns(self, list(self.bands), "support"),
             },
             backend=backend,
         )
@@ -541,6 +548,82 @@ class SimultaneousBands:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+def band_support_columns(
+    band: SimultaneousBands, names: Sequence[str], prefix: str
+) -> dict[str, list[Any]]:
+    """The label of a band as table columns, on each row the band covers.
+
+    The label belongs to the band as a whole and can differ from the label of a row's own
+    estimate, so a table that prints joint limits prints both.
+
+    Parameters
+    ----------
+    band : SimultaneousBands
+        The band.
+    names : sequence of str
+        The estimand of each table row, in row order.
+    prefix : str
+        The first part of every column name.
+
+    Returns
+    -------
+    dict of str to list
+        ``<prefix>``, the label, then ``<prefix>_reason``, ``<prefix>_evidence`` and
+        ``<prefix>_limits``, the last two joined by ``;``. The reason is present for a supported
+        band too, so a table read without its fit still says what was measured. Every value is
+        ``None`` on a row the band leaves out.
+    """
+    support = band.support
+    values = {
+        prefix: support.label,
+        f"{prefix}_reason": support.reason,
+        f"{prefix}_evidence": ";".join(support.evidence),
+        f"{prefix}_limits": ";".join(support.limits),
+    }
+    return {
+        column: [value if name in band.bands else None for name in names]
+        for column, value in values.items()
+    }
+
+
+def band_columns(
+    band: SimultaneousBands | None,
+    names: Sequence[str],
+    prefix: str,
+    limits: Mapping[str, tuple[float, float]] | None = None,
+) -> dict[str, list[Any]]:
+    """The limits and the label of a band as table columns, matched to rows by name.
+
+    Parameters
+    ----------
+    band : SimultaneousBands or None
+        The band, or ``None`` on a fit that holds none.
+    names : sequence of str
+        The estimand of each table row, in row order.
+    prefix : str
+        The first part of every column name.
+    limits : mapping of str to tuple of float, optional
+        The limits to print in place of ``band.bands``, on a table that shows its estimates on
+        another view.
+
+    Returns
+    -------
+    dict of str to list
+        ``<prefix>_lower`` and ``<prefix>_upper``, then the :func:`band_support_columns` under
+        ``<prefix>_support``. Empty without a band, so a table without the columns has no band
+        and a null ``<prefix>_support`` marks a row the band leaves out.
+    """
+    if band is None:
+        return {}
+    shown = band.bands if limits is None else limits
+    pairs = [shown[name] if name in band.bands else (None, None) for name in names]
+    return {
+        f"{prefix}_lower": [low for low, _ in pairs],
+        f"{prefix}_upper": [high for _, high in pairs],
+        **band_support_columns(band, names, f"{prefix}_support"),
+    }
 
 
 #: Mammen's two-point distribution: mean 0, variance 1, third moment 1, which matches one
@@ -1205,7 +1288,6 @@ def _t_bands(
     n_replicates: int,
     kind: str,
     draw_critical_values: tuple[float, ...] = (),
-    support: Support = UNCLASSIFIED,
 ) -> SimultaneousBands:
     """The ``"t"`` band: the shipped band body once per estimate, at its own :math:`c_j`."""
     nus, values = t_critical_values(critical, ic, cluster, _band_centring(items))
@@ -1223,7 +1305,6 @@ def _t_bands(
         n_replicates=n_replicates,
         kind=kind,
         draw_critical_values=draw_critical_values,
-        support=support,
         band_scale=band_scale,
         scales=scales,
         reference="t",
@@ -1641,7 +1722,8 @@ def median_bands(
     -------
     SimultaneousBands
         The bands, with :attr:`SimultaneousBands.draw_critical_values` holding each
-        :math:`c_r`.
+        :math:`c_r`. Its :attr:`SimultaneousBands.support` is unclassified, as from
+        :func:`simultaneous_bands`: only a fit can tell which study measured the joint band.
 
     Raises
     ------
@@ -1714,7 +1796,6 @@ def median_bands(
             n_replicates=n_replicates,
             kind=kind,
             draw_critical_values=tuple(critical_values),
-            support=combine_support([estimate.support for _, estimate in items]),
         )
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
@@ -1724,7 +1805,6 @@ def median_bands(
         n_replicates=n_replicates,
         kind=kind,
         draw_critical_values=tuple(critical_values),
-        support=combine_support([estimate.support for _, estimate in items]),
         band_scale=band_scale,
         scales=scales,
     )

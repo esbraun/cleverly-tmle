@@ -22,6 +22,7 @@ from . import vocabulary
 from ._render import (
     count_text,
     decimals_for,
+    distinct_texts,
     number_text,
     pvalue_text,
     render_html,
@@ -40,6 +41,7 @@ __all__ = [
     "check_detail",
     "count_text",
     "decimals_for",
+    "distinct_texts",
     "note",
     "number_text",
     "pvalue_text",
