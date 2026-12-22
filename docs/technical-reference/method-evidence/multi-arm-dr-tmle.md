@@ -1,5 +1,12 @@
 # Multi-arm point-treatment DR-TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.975 to 1.048, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study exercises the armwise multi-treatment extension implemented by `cleverly` and R
 [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at pinned commit `538a3a2`. The two
 implementations receive identical samples, one exact five-fold assignment, and the same Python

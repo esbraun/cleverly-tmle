@@ -6,6 +6,10 @@ and every committed withheld row sits in a reported diagnostic cell, so the resu
 [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+It also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
+variance propensity: a paired probe of 20 draws of both versions moves the standard errors by
+factors of 0.998 to 1.018, and no passing verdict turns red when the committed rows are rescaled
+by them.
 
 This study measures a small-sample rule for the 95% Wald interval of a TMLE estimate in a small
 stratum or a sparse arm. A bounded binary-outcome mean or difference takes the normal interval on

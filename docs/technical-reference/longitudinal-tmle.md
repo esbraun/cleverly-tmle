@@ -2543,7 +2543,9 @@ limit on trimmed rows fails it, and a static plan is unchanged under that mutati
 On a fit with a modified treatment policy regimen whose cumulative bound reaches no factor of the
 mechanism, because the panel is uncensored and every node is continuous or mixed on the classifier
 route, `longitudinal_truncation_curve()` sweeps `ratio_trim=` rather than the cumulative bound. On a
-censored panel the bound reaches the censoring factor, so the curve sweeps the bound. Each row replays the retained draw at one
+censored panel the bound reaches the censoring factor, so the curve sweeps the bound.
+
+Each row of that sweep replays the retained draw at one
 quantile at the fitted `g_bounds=`, and reports `ratio_trim`, `psi`, `trimmed_share` and the
 inference status of that replay. A row whose trim binds reads `trimmed_ratio_plugin`. A row under
 the sparse-history floor at its own trim reads `sparse_arm_plugin`. The row at

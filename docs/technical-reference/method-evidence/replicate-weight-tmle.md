@@ -1,5 +1,12 @@
 # Survey replicate-weight variances of the point TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.947 to 1.038, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the interval of the point `TMLE` on a survey design declared with
 `replicates=` ([replicate weights](../replicate-weights.md)). It reads both variance routes. The
 linearized route (L), the default, applies each replicate's weight multipliers to the influence

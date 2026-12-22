@@ -1,5 +1,12 @@
 # Riesz TMLE point means under both union-model halves
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.999 to 1.000, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures `RieszTMLE` (`method="riesz_tmle"`) on the two arm means, the ATE, the risk
 ratio and the odds ratio of a binary point treatment, with the analytic and the direct
 representer. Each arm misspecifies one half of the union model, so the study reads the

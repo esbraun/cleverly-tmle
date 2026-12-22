@@ -1,5 +1,12 @@
 # Fold-evaluated CV-TMLE with baseline strata
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 25 draws of both versions moves the standard
+errors by factors of 0.977 to 1.014, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of the fold-evaluated CV-TMLE report when the fit declares
 baseline strata. The estimator is `TMLE(cross_fit=True, n_folds=5, cv_evaluation=True,
 targeting_scheme="pooled", g_bounds="auto", estimands=("ate", "ey"), simultaneous=False)` fitted

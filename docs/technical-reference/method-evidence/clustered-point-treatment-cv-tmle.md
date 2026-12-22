@@ -1,5 +1,12 @@
 # Clustered point-treatment CV-TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.989 to 1.010, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates cluster-robust inference for cross-fitted point-treatment TMLE. It uses the
 binary-outcome clustered law with ten observations per cluster. Each replication draws 200
 clusters of that size. A shared hidden effect modifies the treatment effect without changing

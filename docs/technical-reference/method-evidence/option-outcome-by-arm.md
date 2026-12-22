@@ -1,5 +1,12 @@
 # Per-arm outcome regressions on point TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.996 to 1.023, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates point `TMLE` fitted with `outcome_by_arm=True`, which fits one outcome
 regression per treatment arm on that arm's rows and the covariates alone. The estimand and the
 targeting step do not change: the per-arm predictions form $\bar Q(a, W)$, and the fit is

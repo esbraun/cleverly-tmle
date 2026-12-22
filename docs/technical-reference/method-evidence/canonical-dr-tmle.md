@@ -1,5 +1,12 @@
 # DR-TMLE for binary complete data
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.973 to 1.101, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This reporting study evaluates the binary complete-data DR-TMLE against the primary simulation
 law in Benkeser et al. (2017), Section 5.1, and against R
 [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at pinned commit

@@ -1,5 +1,12 @@
 # Multi-arm DR-TMLE with fold-wise reduced regressions
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.999 to 1.006, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the cross-fitted three-arm `DRTMLE` with `reduced_crossfit="foldwise"`, the
 shipped default. The [multi-arm DR-TMLE study](multi-arm-dr-tmle.md) fits
 `reduced_crossfit="pooled"`, the `cvFolds` construction of R `drtmle`, so a default multi-arm fit
