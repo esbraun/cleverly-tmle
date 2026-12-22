@@ -203,7 +203,7 @@ from .._inference_status import (
     NO_CONSTANT_ARM_BANDS,
     OUT_OF_RANGE_STATUS,
 )
-from .._support import UNCLASSIFIED, Support, combine_support
+from .._support import UNCLASSIFIED, Support
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, Refusal, RefusalReason, refuse_inference
 from ..utils.random import note_fresh_entropy
@@ -449,8 +449,11 @@ class SimultaneousBands:
         On a repeated longitudinal fit, the critical value of each draw of the
         cross-fitting split, whose median is :attr:`critical_value`. Empty otherwise.
     support : Support, default=UNCLASSIFIED
-        The combination of the support of the estimates the band covers. A fit narrows it
-        further when its row licenses no ``band`` kind for the fit.
+        What the package states about the evidence for the joint band. A direct call to
+        :func:`simultaneous_bands` or :func:`median_bands` leaves it unclassified, whatever its
+        estimates carry, because their support speaks for each pointwise interval. A fit sets it
+        from its row, the band options, the draws and the support of its estimates, and for a t
+        band also from its shape.
     band_scale : {"logit", "identity"}, default="identity"
         The scale the bands were requested on.
     scales : dict of str to str, default={}
@@ -1205,7 +1208,6 @@ def _t_bands(
     n_replicates: int,
     kind: str,
     draw_critical_values: tuple[float, ...] = (),
-    support: Support = UNCLASSIFIED,
 ) -> SimultaneousBands:
     """The ``"t"`` band: the shipped band body once per estimate, at its own :math:`c_j`."""
     nus, values = t_critical_values(critical, ic, cluster, _band_centring(items))
@@ -1223,7 +1225,6 @@ def _t_bands(
         n_replicates=n_replicates,
         kind=kind,
         draw_critical_values=draw_critical_values,
-        support=support,
         band_scale=band_scale,
         scales=scales,
         reference="t",
@@ -1641,7 +1642,8 @@ def median_bands(
     -------
     SimultaneousBands
         The bands, with :attr:`SimultaneousBands.draw_critical_values` holding each
-        :math:`c_r`.
+        :math:`c_r`. Its :attr:`SimultaneousBands.support` is unclassified, as from
+        :func:`simultaneous_bands`: only a fit can tell which study measured the joint band.
 
     Raises
     ------
@@ -1712,7 +1714,6 @@ def median_bands(
             n_replicates=n_replicates,
             kind=kind,
             draw_critical_values=tuple(critical_values),
-            support=combine_support([estimate.support for _, estimate in items]),
         )
     bands, scales = _band_endpoints(items, critical, band_scale)
     return SimultaneousBands(
@@ -1722,7 +1723,6 @@ def median_bands(
         n_replicates=n_replicates,
         kind=kind,
         draw_critical_values=tuple(critical_values),
-        support=combine_support([estimate.support for _, estimate in items]),
         band_scale=band_scale,
         scales=scales,
     )
