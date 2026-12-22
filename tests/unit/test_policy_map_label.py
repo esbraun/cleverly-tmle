@@ -21,6 +21,7 @@ import copy
 import importlib
 import warnings
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
 from unittest import mock
@@ -43,6 +44,8 @@ from cleverly._support import (
 from cleverly._support_rows import STUDIED_POLICY_MAPS
 from cleverly.estimators import TMLE
 from cleverly.exceptions import PositivityWarning
+from cleverly.inference.bootstrap import BootstrapResult
+from cleverly.inference.results import attach_bootstrap
 from cleverly.interventions import (
     FittedPolicy,
     ModifiedPolicy,
@@ -383,7 +386,9 @@ def _density_fit(row: str, policies: tuple[Any, ...], **options: Any) -> Any:
         k = default_density_bins(n) if bins is None else bins
         tied = options.pop("tied", False)
         if tied:
-            frame["A"] = frame["A"].round()
+            # A small tie spanning adjacent core quantiles on an otherwise continuous dose.
+            middle = np.argsort(np.asarray(frame["A"]))[n // 2 - 1 : n // 2 + 3]
+            frame.loc[middle, "A"] = frame["A"].median()
         edges = tuple(float(v) for v in bin_edges(np.asarray(frame["A"]), k))
         estimator = TMLE(
             policies=policies,
@@ -393,6 +398,7 @@ def _density_fit(row: str, policies: tuple[Any, ...], **options: Any) -> Any:
             treatment_learner=known.OracleShiftDensity(dgp, edges),
             cross_fit=False,
             simultaneous=False,
+            ratio="density",
             density_bins=bins,
             max_iter=100,
             tol=1e-10,
@@ -401,7 +407,7 @@ def _density_fit(row: str, policies: tuple[Any, ...], **options: Any) -> Any:
         )
     else:
         dgp = learned.DGP
-        frame = learned.draw(3000, 248899)
+        frame = learned.draw(options.pop("n", 3000), 248899)
         estimator = learned.estimator(
             "crossfit_learned", frame, 42, policies=policies, simultaneous=False, **options
         )
@@ -873,7 +879,7 @@ def test_t21_rule_ties_and_independent_map_failure() -> None:
     _labels(small.estimates, {_DIFF}, property_only=True)
     large = _density_fit(_KNOWN, _PAIR, density_bins=None)
     _labels(large.estimates, set(), "T21 used 23 core bins")
-    tied = _density_fit(_KNOWN, _PAIR, density_bins=20, tied=True)
+    tied = _density_fit(_KNOWN, _PAIR, density_bins=320, n=400, tied=True)
     _labels(tied.estimates, set(), "lost core bins to tied quantiles")
     bad = _density_fit(_KNOWN, (_N, Shift(0.49, 3.0, name="a")), density_bins=3)
     _labels(bad.estimates, set(), "T21 used 3 core bins", POLICY_MAP_OPENING)
@@ -958,3 +964,111 @@ def test_t21_replay_checks_only_the_requested_cached_comparisons(k: int, referen
                 _labels(control, names)
             else:
                 _labels(replay, names if k == 320 else names & {_DIFF}, property_only=k == 20)
+
+
+@pytest.mark.parametrize("k", [20, 320])
+def test_t21_requires_consistent_evidence_on_every_draw(k: int) -> None:
+    r = _density_fit(_KNOWN, _PAIR, density_bins=k, n=400)
+    n = r.nuisance
+    p = n.policies
+    density = n.diagnostics["density"]
+    c = classify(r.estimator, r.data, r.config.estimands)
+
+    def stamp(*draws: Any) -> Any:
+        return _support.resolved_policy_maps(c, r.estimator, draws, r.config.estimands)
+
+    def check(reason: str, *draws: Any) -> None:
+        actual = stamp(*draws)
+        for name in _ALL:
+            support = _support.support_for(actual, "influence_curve", name=name)
+            assert support.label == "experimental" and support.evidence == ()
+            assert support.reason.count(reason) == 1
+
+    def grid(**options: Any) -> Any:
+        return replace(n, diagnostics={"density": replace(density, **options)})
+
+    assert _support.support_for(stamp(n, n), "influence_curve", name=_DIFF).label == "supported"
+    unknown = "The fitted density core grid is unknown."
+    check(unknown, replace(n, diagnostics={}))
+    check(unknown, n, grid(realized_core_bins=None))
+    check(unknown, n, grid(n_bins=density.n_bins + 1))
+    check(unknown, n, grid(core_bins=3, realized_core_bins=3))
+    check("T21 used 3 core bins", grid(core_bins=3, realized_core_bins=3, n_bins=k))
+    check(_UNVERIFIED, replace(n, policies=replace(p, _map_records=p._map_records[:1])))
+    for change in (
+        {"pair": (0.25, None)},
+        {"source": "fitted"},
+        {"source": "tuned"},
+        {"kind": "scale"},
+        {"role": "natural"},
+    ):
+        records = (p._map_records[0], p._map_records[1]._replace(**change))
+        check(_UNVERIFIED, n, replace(n, policies=replace(p, _map_records=records)))
+    reason = "The fitted policy reference is missing, invalid or inconsistent across draws."
+    check(reason, n, replace(n, policies=replace(p, reference=1)))
+    for code in (None, -1, 2, 0.5, False, np.nan, np.inf, "0"):
+        # PolicySet itself refuses invalid codes. Exercise classification of an incomplete cache.
+        cached = SimpleNamespace(names=p.names, _map_records=p._map_records, reference=code)
+        check(reason, replace(n, policies=cached))
+    if k == 20:
+        actual = stamp(n, n)
+        assert _PROPERTY_GAP in _support.support_for(actual, "influence_curve").reason
+        bootstrap = BootstrapResult(
+            {name: np.arange(10, dtype=float) for name in _ALL}, 10, 0, "row"
+        )
+        rebuilt = attach_bootstrap(r, bootstrap, classification=actual)
+        for name, e in rebuilt.estimates.items():
+            support = e.bootstrap.support
+            assert support.label == "experimental"
+            assert (_PROPERTY_GAP in support.reason) == (name != _DIFF)
+
+
+@pytest.mark.parametrize("k,reason", [(20, _PROPERTY_GAP), (3, "T21 used 3 core bins")])
+def test_t21_rebuilt_band_keeps_the_grid_reason_once(k: int, reason: str) -> None:
+    r = _density_fit(_KNOWN, _PAIR, density_bins=k, n=400)
+    band = SimpleNamespace(kind="mammen", n_replicates=10000)
+    combined = _support.combine_support(e.support for e in r.estimates.values())
+    rebuilt = r._projection_band_support(sorted(_ALL), band, ())
+    for s in (combined, rebuilt):
+        assert s.label == "experimental" and s.reason.count(reason) == 1
+    first = r.repeats[0]
+    missing = replace(first, nuisance=replace(first.nuisance, diagnostics={}))
+    repeated = replace(r, repeats=(first, missing))
+    actual = repeated._projection_band_support(sorted(_ALL), band, repeated.repeats)
+    assert actual.label == "experimental"
+    assert actual.reason.count("The fitted density core grid is unknown.") == 1
+
+
+@pytest.mark.parametrize("k", [20, 320])
+def test_t21_learned_family_remains_a_near_miss(k: int) -> None:
+    from sklearn.linear_model import LogisticRegression
+
+    r = _density_fit(
+        _LEARNED,
+        _PAIR,
+        density_bins=k,
+        cross_fit=False,
+        n=400,
+        q_bounds=None,
+        treatment_learner=LogisticRegression(max_iter=1000),
+    )
+    assert set(r.estimates) == _ALL
+    for e in r.estimates.values():
+        assert e.support.label == "experimental" and e.support.row is None
+        assert "Nearest row: T21" in e.support.reason
+        assert "density_learner_family='donsker'" in e.support.reason
+
+
+@pytest.mark.parametrize("k,cap", [(40, 3.0), (40, 5.0), (20, 5.0), (None, 5.0)])
+def test_t21_stacked_learned_grid_and_map_are_separate(k: int | None, cap: float) -> None:
+    assert learned.DENSITY_BINS == 40 and learned.SHIFT_OF["capped"] == (0.5, 5.0)
+    r = _density_fit(_LEARNED, (_N, Shift(0.5, cap, name="a")), density_bins=k)
+    if k == 40:
+        _check_outputs(r, _LEARNED, _ALL, "'a' shifts by +0.5 with cap 3" if cap == 3 else "")
+    else:
+        assert set(r.estimates) == _ALL
+        for e in r.estimates.values():
+            assert e.support.label == "experimental" and e.support.row is None
+            assert f"Nearest row: {_LEARNED}" in e.support.reason
+            assert ("density_bins=20" if k == 20 else "density_bins='rule'") in e.support.reason
+            assert POLICY_MAP_OPENING not in e.support.reason
