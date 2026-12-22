@@ -305,7 +305,7 @@ class TestCTMLEOutcomeAdaptive:
                     random_state=0,
                     estimands=("ate",),
                 )
-                .fit(binary_frame(300, 21), outcome="Y", treatment="A")
+                .fit(binary_frame(600, 21), outcome="Y", treatment="A")
                 .single()
             )
 

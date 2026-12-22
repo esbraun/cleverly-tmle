@@ -14,8 +14,9 @@ that a later change will move appends one JSON line to ``<directory>/<pid>.jsonl
 changes no output.
 
 The module imports the standard library, :mod:`cleverly._refusal`,
-:mod:`cleverly._design_width` and :mod:`cleverly._inference_status` at module level. The key readers import the cluster counter
-inside the function, so the estimate classes can import this module without a cycle.
+:mod:`cleverly._design_width` and :mod:`cleverly._inference_status` at module level. The key
+readers import the cluster counter inside the function, so the estimate classes can import this
+module without a cycle.
 """
 
 from __future__ import annotations
@@ -3672,8 +3673,8 @@ def support_for(
     matched row when its status withholds the interval, a ``wald_t`` kind when it reads a t
     reference, and a ``wald`` kind otherwise. A shown status, a missing row, a missing kind, a
     shortfall of the row for the kind, each group-A condition, and an in-sample outcome
-    regression too wide for its rows make the estimate experimental. Each adds its reason, and a condition or a shown status adds its roadmap id as
-    evidence.
+    regression too wide for its rows make the estimate experimental. Each adds its reason, and a
+    condition or a shown status adds its roadmap id as evidence.
 
     Parameters
     ----------
