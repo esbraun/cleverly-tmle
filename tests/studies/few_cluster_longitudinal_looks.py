@@ -832,9 +832,23 @@ def unresolved(cells: pd.DataFrame, verdicts: Mapping[str, str]) -> frozenset[st
     return frozenset(left.loc[left["red_clusters"] < left["clusters"], "estimate_cell"])
 
 
+def left_by_run(cells: pd.DataFrame, looks_: pd.DataFrame) -> frozenset[str]:
+    """The cells a finished record's first run left to its resolution, read off the record's looks.
+    That run stopped each configuration at the last deciding look of the cells that are not
+    deferred, so a verdict of a later look is the resolution's."""
+    configuration = ["fit", "design", "sizes", "clusters"]
+    decided = cells.rename(columns={"estimate_cell": "cell"}).merge(
+        looks_.loc[looks_["decision"] != seq.OPEN, ["cell", "look", "decision"]], on="cell"
+    )
+    held = decided.loc[~decided["deferred"].astype(bool)]
+    stops = held.groupby(configuration)["look"].max().rename("stop").reset_index()
+    first = decided.merge(stops, on=configuration)
+    return unresolved(cells, verdicts_of(first.loc[first["look"] <= first["stop"]]))
+
+
 def released_gates(gates: Gates, released: frozenset[str]) -> Gates:
     """``gates`` with the deferral of the ``released`` cells ended: what the finished record was run
-    under, its resolution runs included."""
+    under, its resolution included."""
 
     def read(cell: str) -> Gate:
         gate = gates(cell)
@@ -854,16 +868,18 @@ def resolution_gates(gates: Gates, cells: frozenset[str]) -> Gates:
     return read
 
 
-def walk_rounds(
-    runs: Sequence[Path],
+def read_runs(
+    run: Path,
+    resolution: Path | None,
     read: Callable[[Path, tuple[str, str, int], Gates], Mapping[str, str]],
     *,
     spec: designs.Spec,
     table: pd.DataFrame,
     keys: Sequence[tuple[str, str, int]] | None = None,
-) -> tuple[dict[str, str], frozenset[str], frozenset[str]]:
-    """The verdicts of a finished run and its resolution runs, in the order they ran: every cell's
-    verdict, the cells the resolution runs were for, and the cells the next one is for.
+) -> tuple[dict[str, str], frozenset[str]]:
+    """Every cell's verdict in a finished property run and its ``resolution``, and the cells that
+    the resolution is for (:func:`unresolved` of the run). One resolution is enough: it decides
+    each of them, and it takes no red from any other cell.
 
     ``read(root, key, gates)`` checks one finished key under the gates it must have run under and
     returns its verdicts.
@@ -871,24 +887,15 @@ def walk_rounds(
     Raises
     ------
     RuntimeError
-        When a run lacks a key it must hold, or holds another.
+        When a directory lacks a key it must hold, or holds another.
     ValueError
-        When a resolution run is given and no cell was left for it.
+        When a resolution is given and the run left no cell for it.
     """
-    declared_gates = gates_of(table, spec)
+    gates = gates_of(table, spec)
     chosen = list(keys or property_keys(spec, table))
-    cells = study_cells(spec, table, chosen)
     verdicts: dict[str, str] = {}
-    released: frozenset[str] = frozenset()
-    left: frozenset[str] = frozenset()
-    for number, root in enumerate(map(Path, runs)):
-        gates, wanted = declared_gates, chosen
-        if number:
-            if not left:
-                raise ValueError(f"{root}: the runs before it leave no cell to resolve")
-            gates = resolution_gates(declared_gates, left)
-            wanted = _keys_of(cells, left)
-            released |= left
+
+    def collect(root: Path, wanted: Iterable[tuple[str, str, int]], own: Gates) -> None:
         labels = {designs.key_label(key): key for key in wanted}
         found = {path.parent.name for path in root.glob("*/done")}
         if found != set(labels):
@@ -897,9 +904,16 @@ def walk_rounds(
                 f"{root}: unfinished keys {missing[:5]} ({len(missing)}); unknown {extra[:5]}"
             )
         for _, key in sorted(labels.items()):
-            verdicts.update(read(root, key, gates))
-        left = unresolved(cells, verdicts)
-    return verdicts, released, left
+            verdicts.update(read(root, key, own))
+
+    collect(Path(run), chosen, gates)
+    cells = study_cells(spec, table, chosen)
+    left = unresolved(cells, verdicts)
+    if resolution is not None:
+        if not left:
+            raise ValueError(f"{resolution}: the run leaves no cell to resolve")
+        collect(Path(resolution), _keys_of(cells, left), resolution_gates(gates, left))
+    return verdicts, left
 
 
 def _keys_of(cells: pd.DataFrame, chosen: frozenset[str]) -> list[tuple[str, str, int]]:
@@ -978,7 +992,7 @@ def _run_keys(
 def run_resolution(
     spec: designs.Spec,
     *,
-    runs: Sequence[Path],
+    run: Path,
     shard: int,
     shards: int,
     output: Path,
@@ -988,8 +1002,8 @@ def run_resolution(
     looks: Sequence[int] = seq.LOOKS,
     keys: Sequence[tuple[str, str, int]] | None = None,
 ) -> list[str] | None:
-    """Run one shard of the resolution of ``runs``, the finished property run and any resolution
-    runs before this one, into ``output``, a directory of its own.
+    """Run one shard of the resolution of ``run``, the finished property run, into ``output``, a
+    directory of its own.
 
     It fits the configurations of every cell that has neither a verdict nor a standing red
     (:func:`unresolved`) again from replicate 0 on the same stream and looks, until those cells are
@@ -1003,9 +1017,9 @@ def run_resolution(
         state = _finished(root / designs.key_label(key), stamp)
         return {cell: verdict["decision"] for cell, verdict in state["verdicts"].items()}
 
-    if Path(output).resolve() in {Path(root).resolve() for root in runs}:
+    if Path(output).resolve() == Path(run).resolve():
         raise ValueError("the resolution needs a directory of its own")
-    _, _, left = walk_rounds(runs, read, spec=spec, table=table, keys=keys)
+    _, left = read_runs(run, None, read, spec=spec, table=table, keys=keys)
     if not left:
         return None
     cells = study_cells(spec, table, keys)
@@ -1041,11 +1055,9 @@ def main() -> None:
     parser.add_argument(
         "--resolve",
         type=Path,
-        action="append",
         default=None,
         metavar="RUN",
-        help="decide the cells that this finished run leaves without a verdict or a standing red; "
-        "repeat it with each earlier resolution's output, in order",
+        help="decide the cells that this finished run leaves without a verdict or a standing red",
     )
     args = parser.parse_args()
     settings: dict[str, Any] = {
@@ -1057,7 +1069,7 @@ def main() -> None:
         "table": pd.read_csv(args.gates),
     }
     if args.resolve:
-        resolved = run_resolution(specs[args.study], runs=args.resolve, **settings)
+        resolved = run_resolution(specs[args.study], run=args.resolve, **settings)
         if resolved is None:
             print("nothing to resolve: every gated cell has a verdict or a standing red")
             return
@@ -1083,9 +1095,11 @@ __all__ = [
     "holding",
     "key_differences",
     "key_files",
+    "left_by_run",
     "merged",
     "pilot_costs",
     "property_keys",
+    "read_runs",
     "released_gates",
     "replay",
     "replay_differences",
@@ -1105,7 +1119,6 @@ __all__ = [
     "undecided",
     "unresolved",
     "verdicts_of",
-    "walk_rounds",
 ]
 
 

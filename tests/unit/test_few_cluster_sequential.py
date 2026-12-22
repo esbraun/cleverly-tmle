@@ -7,6 +7,7 @@ bounds are the moments' delta-method bounds recomputed from per-look blocks.
 
 from __future__ import annotations
 
+import json
 import math
 import shutil
 from pathlib import Path
@@ -431,6 +432,146 @@ def test_the_gates_refuse_an_undeclared_cell_and_a_flag_that_is_not_one(tmp_path
         wrong = table.iloc[:1].assign(licensed=pd.Series([bad], dtype=object))
         with pytest.raises(ValueError, match="not a flag"):
             looks.gates_of(wrong, designs.S_L2)
+
+
+STEP_RULE = "ey_regimen[rule]"
+
+
+def _step_table() -> pd.DataFrame:
+    """``_gate_table`` with step rows on one size law, on which the in-sample rule mean joins."""
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    pair = ("k1_l2_none_end", "unequal40_step")
+    step = looks.declared(designs.S_L2, looks.step_keys(designs.S_L2, [pair]))
+    joined = (step["family"] == "ltmle_in_sample") & (step["estimand"] == STEP_RULE)
+    step = step[list(looks.CELL_NAMES)].assign(
+        gated=joined, licensed=joined, heavy=False, deferred=False
+    )
+    return pd.concat([_gate_table(), step], ignore_index=True)
+
+
+def test_step_rows_add_the_keys_of_the_families_they_gate() -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    spec, table = designs.S_L2, _step_table()
+    keys = looks.property_keys(spec, table)
+    own = designs.keys(spec)
+    assert keys[: len(own)] == own
+    # The cross-fitted ladder's counts of 4 and 5 gate nothing there.
+    ladder = designs.LADDERS["ltmle_in_sample"]
+    assert keys[len(own) :] == [("k1_l2_none_end", "unequal40_step", c) for c in ladder]
+    gates = looks.gates_of(table, spec)
+    fits = {f"ltmle_in_sample_{m}" for m in designs.MECHANISMS}
+    for key in keys[len(own) :]:
+        stems = looks.stems_by_fit(key, spec, gates)
+        assert {fit for fit, cells in stems.items() if cells} == fits
+        assert all(STEP_RULE in cell for cells in stems.values() for cell in cells)
+        assert looks.excluded(key, spec, gates) == {}  # every regimen stays in the fit
+    cells = looks.study_cells(spec, table)
+    assert int(cells["sizes"].eq("unequal40_step").sum()) == len(fits) * len(ladder)
+
+
+def test_malformed_step_and_deferral_rows_are_refused() -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    table = _step_table()
+    mine = (table["sizes"] == "unequal40_step") & table["gated"]
+    first = table.index[mine][0]
+
+    def refused(match: str, frame: pd.DataFrame) -> None:
+        with pytest.raises(ValueError, match=match):
+            looks.gates_of(frame, designs.S_L2)
+
+    def change(rows: object, **values: bool) -> pd.DataFrame:
+        out = table.copy()
+        out.loc[rows, list(values)] = list(values.values())
+        return out
+
+    refused("no declared gate", table.drop(index=first))
+    refused("some counts or mechanisms only", change(first, gated=False))
+    known = mine & (table["fit"] == "ltmle_in_sample_known")
+    refused("some counts or mechanisms only", change(known, gated=False))
+    refused("only where clause 1 is licensed", change(first, licensed=False))
+    refused("not gated", change(table.index[~table["gated"]][0], deferred=True))
+    refused("not a flag", table.astype({"deferred": object}).assign(deferred=math.nan))
+    # A whole estimate can leave.
+    assert looks.gates_of(change(mine, gated=False), designs.S_L2)
+
+
+def test_a_step_key_draws_its_own_stream_and_reads_the_licensed_estimate_only(
+    tmp_path: Path,
+) -> None:
+    from tests.studies import clustered_panel_laws as law
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    spec = designs.S_L2
+    key, fit = ("k1_l2_none_end", "unequal40_step", 10), "ltmle_in_sample_known"
+    scaled = ("k1_l2_none_end", "unequal40", 10)
+
+    def gates(cell: str) -> looks.Gate:
+        if "_step__" in cell:
+            return looks.Gate(gated=cell.startswith(fit) and STEP_RULE in cell)
+        return looks.Gate(gated="adverse" not in cell)
+
+    assert looks.stream_of(scaled) == "property"
+    looks.run_key(
+        key, spec=spec, output=tmp_path / "o", scratch=tmp_path / "s", gates=gates, looks=(3,)
+    )
+    state = json.loads((tmp_path / "o" / looks.STATE).read_text())
+    assert state["stamp"]["stream"] == "property-step"
+    assert state["stamp"]["stream"] not in ("pilot", "step", "property")
+    cell = looks.stem_of(fit, key[0], STEP_RULE, key[1], 10)
+    assert list(state["verdicts"]) == [cell]
+    # The scaled key's gates leave the adverse rule out of the step fit, and nothing else.
+    moments = pd.read_parquet(tmp_path / "o" / "property-moments.parquet").set_index("cell")
+    kept = [e.name for e in spec.estimands(key[0]) if "adverse" not in e.name]
+    assert set(moments.index) == {looks.stem_of(fit, key[0], e, key[1], 10) for e in kept}
+    # The estimates are those of the step latent's draws, seeded by the step key.
+    seeds = [designs.draw_seed(key[0], key[1], 10, r, "property-step", spec.seed) for r in range(3)]
+    design, total = law.DESIGNS_BY_NAME[key[0]], 0.0
+    for replicate, seed in enumerate(seeds):
+        frame = law.draw(design, 10, "unequal40", seed, latent="step")
+        rows, _ = designs.fit_rows(
+            fit, design, "unequal40", 10, replicate, frame, requested=3, exclude=("adverse",)
+        )
+        total += next(
+            row["estimate"]
+            for row in rows
+            if STEP_RULE in row["cell"] and row["cell"].endswith("__t_reference")
+        )
+    assert moments.loc[cell, "psi_sum"] == pytest.approx(total, rel=1e-12)
+    # What the scaled key's gates say is part of the step key's declaration.
+    other = lambda c: looks.Gate(gated="_step__" not in c or gates(c).gated)  # noqa: E731
+    assert looks.gates_digest(key, spec, other) != looks.gates_digest(key, spec, gates)
+
+
+def test_a_deferred_regimen_stays_in_the_fit_with_the_same_estimates(tmp_path: Path) -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    key = ("k1_l2_none_end", "equal40", 10)
+
+    def moments(deferred: bool) -> pd.DataFrame:
+        def gates(cell: str) -> looks.Gate:
+            return looks.Gate(deferred=deferred and "adverse" in cell)
+
+        assert looks.excluded(key, designs.S_L2, gates) == {}
+        here = tmp_path / str(deferred)
+        looks.run_key(
+            key, spec=designs.S_L2, output=here, scratch=tmp_path / "s", gates=gates, looks=(3,)
+        )
+        return pd.read_parquet(here / "property-moments.parquet")
+
+    pd.testing.assert_frame_equal(moments(True), moments(False))
+    digests = {
+        looks.gates_digest(key, designs.S_L2, lambda c, d=d: looks.Gate(deferred=d))
+        for d in (True, False)
+    }
+    assert len(digests) == 2
 
 
 def test_a_removed_regimen_leaves_the_cells_and_the_fit() -> None:

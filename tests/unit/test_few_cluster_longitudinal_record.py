@@ -771,8 +771,12 @@ def test_a_cells_own_tails_and_non_finite_estimates_bar_an_early_pass() -> None:
     assert decision == seq.PASS and record.key_summary(clean, **settings)["passed"].all()
     for change, column in ((tail, "heavy"), (gap, "nonfinite")):
         files, decision = _one_cell(change)
+        assert decision != seq.PASS
+        files.looks["decision"] = seq.OPEN  # with no verdict it has no row
+        assert record.key_summary(files, **settings).empty
+        files.looks["decision"] = seq.FAIL  # as when another component fails there
         rows = record.key_summary(files, **settings)
-        assert decision != seq.PASS and not rows["passed"].any()
+        assert not rows["passed"].any()
         assert rows[column].astype(bool).all()
         assert record.verdict_differences(rows) == []
 
@@ -866,7 +870,9 @@ def test_a_verdict_the_rule_does_not_give_is_refused(few, monkeypatch) -> None:
 
 
 def test_a_record_over_the_file_limit_is_refused(run, tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(record, "combine", lambda *_, **__: ({record.PROPERTIES: run.summary}, {}))
+    none = pd.DataFrame(columns=["cell", "draws", "red_cell", "red_clusters"])
+    frames = {record.PROPERTIES: run.summary, record.NOT_DECIDED: none}
+    monkeypatch.setattr(record, "combine", lambda *_, **__: (frames, {}))
     monkeypatch.setattr(record, "FILE_BYTES", 1_000)
     with pytest.raises(ValueError, match="over the limit"):
         record.write_record(tmp_path, tmp_path / "record", **run.settings)
@@ -945,3 +951,305 @@ def test_a_run_that_kept_no_draw_is_refused(few, monkeypatch) -> None:
     monkeypatch.setattr(record, "key_summary", lambda *_, **__: summary)
     with pytest.raises(ValueError, match="kept no draw"):
         record.combine(few.root, **few.settings)
+
+
+# ------------------------------------------------------------------- deferred and step cells
+
+STEP = "unequal40_step"
+RULE = "ey_regimen[rule]"
+INSIDE = "ltmle_in_sample"
+
+
+def _deferral_table() -> pd.DataFrame:
+    """The gates of ``_table("s-l2")`` with step cells and deferred ones. In the in-sample family:
+
+    - the rule's step cells join, and are deferred below 8 clusters, where the estimated
+      mechanism's rule reads red: their configurations feed nothing else and never run;
+    - ``never`` is deferred at 20 clusters, where it is flagged heavy-tailed: its configurations stop
+      at 120 draws with it open, and no red of its key stands;
+    - the known mechanism's rule is deferred and flagged at 7 clusters of 40: it stays open under the
+      standing red at 8;
+    - every cell of the estimated mechanism is deferred at 7 clusters of 40, so that configuration
+      does not run, and only its rule has a standing red."""
+    spec, table = SPECS["s-l2"], _table("s-l2")
+    names = ["fit", "design", "sizes", "clusters", "estimand"]
+    step = looks.declared(spec, looks.step_keys(spec, [(spec.designs[0], STEP)]))
+    joined = (step["family"] == INSIDE) & (step["estimand"] == RULE)
+    step = step[names].assign(
+        gated=joined, licensed=joined, heavy=False, deferred=joined & (step["clusters"] < 8)
+    )
+    out = pd.concat([table, step], ignore_index=True)
+    at = {name: out[name] for name in names}
+    inside = at["fit"].str.startswith(INSIDE) & out["gated"]
+    never = inside & (at["clusters"] == 20) & (at["estimand"] == "ey_regimen[never]")
+    seven = (at["clusters"] == 7) & (at["sizes"] == "equal40") & out["gated"]
+    known = seven & (at["fit"] == f"{INSIDE}_known") & (at["estimand"] == RULE)
+    out.loc[known, "heavy"] = True
+    out.loc[never | known | (seven & (at["fit"] == f"{INSIDE}_estimated")), "deferred"] = True
+    return out
+
+
+def _timing(spec: designs.Spec, table: pd.DataFrame) -> pd.DataFrame:
+    cells = looks.study_cells(spec, table)[["fit", "design", "sizes", "clusters"]]
+    return cells.drop_duplicates().assign(replicates=400, cpu_seconds=1.0, share=0.5)
+
+
+@pytest.fixture(scope="module")
+def deferral(tmp_path_factory: pytest.TempPathFactory):
+    """A finished run with deferred and step cells, its resolution and their record."""
+    spec, table = SPECS["s-l2"], _deferral_table()
+    root = tmp_path_factory.mktemp("deferral")
+    common = {"shard": 0, "shards": 1, "timing": _timing(spec, table), "table": table}
+    with pytest.MonkeyPatch.context() as patch:
+        real = looks.run_key
+        patch.setattr(looks, "run_key", lambda *a, **k: real(*a, **k | {"looks": SMALL_LOOKS}))
+        looks.run_shard(spec, output=root / "run", scratch=root / "scratch", **common)
+    resolved = looks.run_resolution(
+        spec, run=root / "run", output=root / "more", scratch=root / "scratch-more",
+        looks=SMALL_LOOKS, **common,
+    )  # fmt: skip
+    settings = {"spec": spec, "table": table, "looks": SMALL_LOOKS}
+    record.write_record(root / "run", root / "record", resolution=root / "more", **settings)
+    return SimpleNamespace(
+        run=root / "run", more=root / "more", here=root / "record", resolved=resolved,
+        common=common, settings=settings,
+    )  # fmt: skip
+
+
+def _stem(mechanism: str, clusters: int, estimand: str, sizes: str = "equal40") -> str:
+    fit = f"{INSIDE}_{mechanism}"
+    return looks.stem_of(fit, SPECS["s-l2"].designs[0], estimand, sizes, clusters)
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_resolved_run_equals_an_undeferred_one_cell_by_cell(run, deferral) -> None:
+    """``run`` is the same study with no deferral. Every look both runs read of a cell is the same,
+    every cell the deferred run decides was decided there at the same look, and the floors agree."""
+    whole = pd.read_parquet(run.here / record.LOOKS).set_index(["cell", "look"]).sort_index()
+    mine = pd.read_parquet(deferral.here / record.LOOKS)
+    scaled = ~mine["cell"].str.contains(STEP)
+    own = mine.loc[scaled].set_index(["cell", "look"]).sort_index()
+    known = _stem("known", 7, RULE)
+    assert set(own.index.get_level_values(0)) == set(whole.index.get_level_values(0))
+    cells = own.index.get_level_values(0) != known  # its flag differs by construction
+    # The same draws, so the same statistics to the last digit.
+    pd.testing.assert_frame_equal(own.loc[cells], whole.loc[own.index[cells]][own.columns])
+    ended = own.loc[cells & (own["decision"] != seq.OPEN)]
+    final = whole.loc[whole["decision"] != seq.OPEN]
+    assert set(final.index) - set(ended.index) == {
+        index for index in final.index if index[0] == known
+    }
+    floors = [pd.read_csv(at / record.FLOORS).set_index(["family", "kind"]) for at in
+              (run.here, deferral.here)]  # fmt: skip
+    assert (floors[0]["floor"] == floors[1]["floor"]).all()
+    assert floors[1]["not_decided"].to_dict() == {
+        key: 5 if key == (INSIDE, "rule_mean") else 0 for key in floors[1].index
+    }
+
+
+def test_the_cells_not_decided_name_the_red_that_stands(deferral) -> None:
+    listed = pd.read_csv(deferral.here / record.NOT_DECIDED).set_index("cell")
+    steps = {_stem(m, c, RULE, STEP): 0 for m in designs.MECHANISMS for c in (6, 7)}
+    # One stopped with its configuration, the others' configurations never ran.
+    assert listed["draws"].to_dict() == {_stem("known", 7, RULE): 120} | steps
+    assert set(listed["red_clusters"]) == {8}
+    reds = {_stem("estimated", 8, RULE, sizes) for sizes in ("equal40", "unequal40", STEP)}
+    assert set(listed["red_cell"]) == {min(reds)}
+    published = pd.read_csv(deferral.here / record.PROPERTIES)["cell"].str.rsplit("__", n=1).str[0]
+    assert not set(published) & set(listed.index)
+
+
+def test_the_resolution_runs_the_cells_with_no_standing_red_and_no_other(deferral) -> None:
+    name = SPECS["s-l2"].designs[0]
+    assert deferral.resolved == [f"{name}__{s}" for s in
+                                 ("equal40__j7", "equal40__j20", "unequal40__j20")]  # fmt: skip
+    stamp = json.loads((deferral.here / record.RUN).read_text())
+    never = {_stem(m, 20, "ey_regimen[never]", s) for m in designs.MECHANISMS
+             for s in ("equal40", "unequal40")}  # fmt: skip
+    others = [e for e in KEPT if e not in (RULE, "ey_regimen[adverse]")]
+    assert set(stamp["resolved"]) == never | {_stem("estimated", 7, e) for e in others}
+    assert stamp["streams"] == ["property", "property-step"]
+    ran = pd.read_csv(deferral.more / deferral.resolved[0] / "key.csv")
+    assert set(ran["fit"]) == {f"{INSIDE}_estimated"}
+    timing = pd.read_csv(deferral.here / record.TIMING).set_index(["fit", "sizes", "clusters"])
+    assert timing.loc[(f"{INSIDE}_known", "equal40", 20), "replicates"].tolist() == [180]
+
+
+def test_a_record_with_deferred_and_step_cells_is_its_moments(deferral) -> None:
+    keys = looks.property_keys(SPECS["s-l2"], deferral.settings["table"])
+    assert len(keys) == len(designs.keys(SPECS["s-l2"])) + len(designs.LADDERS[INSIDE])
+    chosen = [k for k in keys if k[2] in (7, 20)]
+    assert record.record_differences(deferral.here, replayed=chosen, **deferral.settings) == []
+
+
+def _drop_never(frame: pd.DataFrame) -> pd.DataFrame:
+    """The looks without the resolution's part of ``never`` at 20 clusters."""
+    late = frame["cell"].str.contains("never]__equal40__j20") & (frame["look"] == 180)
+    late &= frame["fit"].str.startswith(INSIDE)
+    return frame.loc[~late]
+
+
+@pytest.mark.parametrize(
+    ("damage", "names"),
+    [
+        (_damage(record.NOT_DECIDED, lambda f: f.iloc[1:]), record.NOT_DECIDED),
+        (_damage(record.NOT_DECIDED, _nudge("draws", 60)), "draws"),
+        (_damage(record.NOT_DECIDED, _nudge("red_clusters", 1)), "red_clusters"),
+        (_damage(record.PROPERTIES, lambda f: f.loc[~f["cell"].str.contains(STEP)]), "missing"),
+        (
+            _damage(record.PROPERTIES, lambda f: f.assign(passed=f["passed"].where(f.index > 0))),
+            "no verdict",
+        ),
+(_damage(record.RUN, lambda s: s | {"resolved": s["resolved"][1:]}), "resolved cells"),
+        (_damage(record.RUN, lambda s: s | {"resolved": []}), "resolved cells"),
+        (_damage(record.LOOKS, _drop_never), "neither a verdict"),
+    ],
+)  # fmt: skip
+def test_a_damaged_deferral_is_caught(deferral, tmp_path: Path, damage, names: str) -> None:
+    here = tmp_path / "record"
+    shutil.copytree(deferral.here, here)
+    damage(here)
+    key = (SPECS["s-l2"].designs[0], "equal40", 7)
+    wrong = record.record_differences(here, replayed=[key, (*key[:2], 20)], **deferral.settings)
+    assert names in " ".join(wrong)
+
+
+def test_a_cell_without_a_verdict_or_a_standing_red_is_refused(deferral) -> None:
+    with pytest.raises(ValueError, match="neither a verdict nor a standing red"):
+        record.combine(deferral.run, **deferral.settings)
+
+
+def test_the_floors_refuse_a_cell_in_neither_table_or_both(deferral) -> None:
+    spec, table = deferral.settings["spec"], deferral.settings["table"]
+    summary = pd.read_csv(deferral.here / record.PROPERTIES)
+    listed = list(pd.read_csv(deferral.here / record.NOT_DECIDED)["cell"])
+    assert record.routes(summary, spec, table, listed)
+    with pytest.raises(ValueError, match="never both or neither"):
+        record.routes(summary, spec, table, listed[1:])
+    with pytest.raises(ValueError, match="never both or neither"):
+        record.routes(summary, spec, table, [*listed, _stem("known", 10, RULE)])
+    with pytest.raises(ValueError, match="does not gate"):
+        record.routes(summary, spec, table, [*listed, _stem("known", 10, RULE, STEP) + "x"])
+    # The red at 8 stands for the cells at 7 alone.
+    at = summary["cell"].str.startswith(_stem("known", 9, RULE) + "__")
+    with pytest.raises(ValueError, match="no red at or above"):
+        record.routes(summary.loc[~at], spec, table, [*listed, _stem("known", 9, RULE)])
+
+
+def test_a_blank_verdict_is_no_pass(run) -> None:
+    blank = run.summary.astype({"passed": object})
+    blank.loc[blank.index[0], "passed"] = math.nan
+    assert bool(blank["passed"].iloc[0])  # what a careless reading sees
+    with pytest.raises(ValueError, match="no verdict"):
+        record.routes(blank, run.settings["spec"], run.settings["table"])
+    assert "no verdict" in record.verdict_differences(blank)[0]
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_an_unlicensed_clause_1_fail_is_no_standing_red(run) -> None:
+    """The cross-fitted ``always`` has a control without power at every count, which its gates do not
+    license: the row is red and the cell passed, so a cell below it has no standing red."""
+    spec, table = run.settings["spec"], run.settings["table"]
+    cells = looks.study_cells(spec, table)
+    verdicts = looks.verdicts_of(pd.read_parquet(run.here / record.LOOKS))
+    _, control = _rows(run, "ltmle_cross_fitted_known", "equal40", 39, 1)
+    top = control.name.rsplit("__", 1)[0]
+    assert not control["passed"] and verdicts[top] == seq.PASS
+    below = top.replace("__j39", "__j30")
+    left = {cell: v for cell, v in verdicts.items() if cell != below}
+    assert looks.unresolved(cells, left) == {below}
+    # A gated fail at the same count stands for it; one at a smaller count does not.
+    assert not looks.unresolved(cells, left | {top.replace("__j39", "__j30").replace("known", "estimated"): seq.FAIL})  # fmt: skip
+    assert looks.unresolved(cells, left | {top.replace("__j39", "__j20"): seq.FAIL}) == {below}
+
+
+def test_a_resolution_is_refused_out_of_place(deferral, tmp_path: Path, monkeypatch) -> None:
+    spec, settings = SPECS["s-l2"], deferral.settings
+    common = deferral.common | {"looks": SMALL_LOOKS, "scratch": tmp_path / "s"}
+    with pytest.raises(ValueError, match="directory of its own"):
+        looks.run_resolution(spec, run=deferral.run, output=deferral.run, **common)
+    # Its keys must be the ones the run left open, run under the gates that hold those cells only.
+    with pytest.raises(RuntimeError, match="unfinished"):
+        record.combine(deferral.run, resolution=tmp_path, **settings)
+    copy = tmp_path / "more"
+    shutil.copytree(deferral.more, copy)
+    _restamp(copy / deferral.resolved[0], gates="0")
+    with pytest.raises(ValueError, match="gates differ"):
+        record.combine(deferral.run, resolution=copy, **settings)
+    _restamp(
+        copy / deferral.resolved[0],
+        **json.loads((deferral.more / deferral.resolved[0] / looks.STATE).read_text())["stamp"]
+        | {"commit": "b" * 40},
+    )
+    with pytest.raises(ValueError, match="different commit"):
+        record.combine(deferral.run, resolution=copy, **settings)
+    # The run and its resolution share one commit, checked before any draw.
+    monkeypatch.setattr(looks, "_commit", lambda: "b" * 40)
+    with pytest.raises(ValueError, match="commit differ"):
+        looks.run_resolution(spec, run=deferral.run, output=tmp_path / "o", **common)
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_run_with_every_cell_decided_needs_no_resolution(run, tmp_path: Path) -> None:
+    spec, table = run.settings["spec"], run.settings["table"]
+    resolved = looks.run_resolution(
+        spec, run=run.run, shard=0, shards=1, output=tmp_path / "o", scratch=tmp_path / "s",
+        timing=_timing(spec, table), table=table, looks=SMALL_LOOKS,
+    )  # fmt: skip
+    assert resolved is None and not (tmp_path / "o").exists()
+    with pytest.raises(ValueError, match="leaves no cell to resolve"):
+        record.combine(run.run, resolution=tmp_path, **run.settings)
+
+
+def test_a_configuration_of_deferred_cells_only_runs_nothing(tmp_path: Path, monkeypatch) -> None:
+    def never(*_: object, **__: object):
+        raise AssertionError("no draw is needed")
+
+    spec, key = SPECS["s-l2"], (SPECS["s-l2"].designs[0], "equal40", 10)
+    fit = f"{INSIDE}_known"
+    settings = {"spec": spec, "looks": SMALL_LOOKS}
+    asked = []
+
+    def recording(*args: object, **kwargs):
+        asked.append(kwargs["fits"])
+        return _constructed_rows(*args, **kwargs)
+
+    def one(cell: str) -> looks.Gate:
+        return looks.Gate(deferred=cell.startswith(fit))
+
+    monkeypatch.setattr(designs, "key_rows", recording)
+    looks.run_key(key, output=tmp_path / "one", scratch=tmp_path / "s1", gates=one, **settings)
+    assert asked and all(fit not in fits and len(fits) == 3 for fits in asked)
+    assert looks.replay_differences(key, tmp_path / "one", gates=one, **settings) == []
+
+    monkeypatch.setattr(designs, "key_rows", never)
+    gates = lambda cell: looks.Gate(deferred=True)  # noqa: E731
+    looks.run_key(key, output=tmp_path / "all", scratch=tmp_path / "s2", gates=gates, **settings)
+    assert (tmp_path / "all" / "done").exists()
+    assert looks.replay_differences(key, tmp_path / "all", gates=gates, **settings) == []
+    files = looks.key_files(tmp_path / "all")
+    assert files.looks.empty and files.timing.empty and record.key_summary(files).empty
+
+
+def test_a_deferred_cell_is_read_and_holds_nothing_open(tmp_path: Path) -> None:
+    """Flagged heavy-tailed, ``never`` can pass at 180 draws only; the others are decided at 120."""
+    spec, key = SPECS["s-l2"], (SPECS["s-l2"].designs[0], "equal40", 10)
+
+    def run(deferred: bool) -> tuple[dict, pd.Series]:
+        def gates(cell: str) -> looks.Gate:
+            heavy = "never]__" in cell and "vs" not in cell
+            return looks.Gate(heavy=heavy, deferred=deferred and heavy)
+
+        here = tmp_path / str(deferred)
+        state = looks.run_key(
+            key, spec=spec, output=here, scratch=tmp_path / "s", gates=gates, looks=SMALL_LOOKS
+        )
+        return state, pd.read_csv(here / "key.csv").set_index("fit")["replicates"]
+
+    held, long = run(False)
+    state, short = run(True)
+    fit = f"{INSIDE}_known"
+    assert (long[fit], short[fit]) == (180, 120)
+    cell = _stem("known", 10, "ey_regimen[never]")
+    assert cell in held["verdicts"] and cell not in state["verdicts"]
+    assert [r["look"] for r in state["records"] if r["cell"] == cell] == [60, 120]

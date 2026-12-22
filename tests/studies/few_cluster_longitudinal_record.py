@@ -661,11 +661,11 @@ def combine(
     table: pd.DataFrame,
     looks: Sequence[int] = seq.LOOKS,
     keys: Sequence[tuple[str, str, int]] | None = None,
-    resolutions: Sequence[Path] = (),
+    resolution: Path | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, Any]]:
     """The record of the finished property run at ``output``, one directory per key, and the run's
     stamp. ``table`` is the declared gates, ``keys`` defaults to every key of the study, and
-    ``resolutions`` are the outputs of its resolution runs, in the order they ran.
+    ``resolution`` is the output of its resolution run, when it needed one.
 
     The audit rows are left to :func:`write_record`, which never holds them all.
 
@@ -706,9 +706,8 @@ def combine(
             files[label] = own
         return looks_.verdicts_of(own.looks)
 
-    verdicts, released, _ = looks_.walk_rounds(
-        [Path(output), *resolutions], read, spec=spec, table=table, keys=wanted
-    )
+    verdicts, left = looks_.read_runs(output, resolution, read, spec=spec, table=table, keys=wanted)
+    released = left if resolution is not None else frozenset()
     if not stamps:
         raise ValueError("the run has no key")
     final = looks_.released_gates(looks_.gates_of(table, spec), released)
@@ -809,13 +808,13 @@ def write_record(
     table: pd.DataFrame,
     looks: Sequence[int] = seq.LOOKS,
     keys: Sequence[tuple[str, str, int]] | None = None,
-    resolutions: Sequence[Path] = (),
+    resolution: Path | None = None,
 ) -> None:
-    """Combine the finished property run at ``output`` with its ``resolutions`` (:func:`combine`)
+    """Combine the finished property run at ``output`` with its ``resolution`` (:func:`combine`)
     and write the committed record, :data:`FILES`, into ``artifacts``."""
     here = Path(artifacts)
     record, stamp = combine(
-        output, spec=spec, table=table, looks=looks, keys=keys, resolutions=resolutions
+        output, spec=spec, table=table, looks=looks, keys=keys, resolution=resolution
     )
     floors = _floors(record[PROPERTIES], record[NOT_DECIDED], spec, table)
     here.mkdir(parents=True, exist_ok=True)
@@ -829,7 +828,9 @@ def write_record(
         dtype = {"estimand": str, "error": str} if name == LOST else None
         write_rows(record[name], here / name, dtype)
     labels = [designs.key_label(key) for key in keys or looks_.property_keys(spec, table)]
-    _write_audit([Path(output), *map(Path, resolutions)], labels, here / AUDIT)
+    _write_audit(
+        [Path(root) for root in (output, resolution) if root is not None], labels, here / AUDIT
+    )
     (here / RUN).write_text(json.dumps(stamp, indent=2, sort_keys=True) + "\n")
 
 
@@ -891,7 +892,8 @@ def record_differences(
 
     Each key of ``replayed`` (every one of ``keys`` by default) is replayed look by look
     (:func:`~tests.studies.few_cluster_longitudinal_looks.key_differences`) and its summary rows
-    are rebuilt. Over the whole record, every gated cell must have its rows or be listed as not
+    are rebuilt. Over the whole record, the resolved cells must be those the looks show the first run
+    left (:func:`~tests.studies.few_cluster_longitudinal_looks.left_by_run`), every gated cell must have its rows or be listed as not
     decided with the red that stands for it, every verdict must be :data:`SEQUENTIAL_RULE`'s reading
     of its row, every key must have audit rows of each cell its
     first draws kept, and the unreadable table and the floors must follow from the summary."""
@@ -904,15 +906,12 @@ def record_differences(
     cells = looks_.study_cells(spec, table, everything)
     summary = pd.read_csv(here / PROPERTIES)
     stamp = json.loads((here / RUN).read_text())
-    released = frozenset(stamp.get("resolved", ()))
-    deferrable = set(
-        cells.loc[[declared(c).deferred for c in cells["estimate_cell"]], "estimate_cell"]
-    )
-    if odd := released - deferrable:
-        return [f"the run resolved cells that were not deferred: {sorted(odd)[:3]}"]
+    all_looks = read_rows(here / LOOKS)
+    released = looks_.left_by_run(cells, all_looks)
+    if released != set(stamp.get("resolved", ())):
+        return [f"the run names other resolved cells than its looks: {sorted(released)[:3]}"]
     gates = looks_.released_gates(declared, released)
     timing = pd.read_csv(here / TIMING)
-    all_looks = read_rows(here / LOOKS)
     not_decided = pd.read_csv(here / NOT_DECIDED)
     try:
         listed = not_decided_table(cells, looks_.verdicts_of(all_looks), timing)
@@ -920,8 +919,6 @@ def record_differences(
     except ValueError as error:
         return [str(error)]
     out = [f"{NOT_DECIDED}: {text}" for text in _frames_differ(not_decided, listed, ["cell"])]
-    if released & set(listed["cell"]):
-        out.append("a resolved cell is listed as not decided")
     out += [
         f"the run's {name} is {stamp.get(name)}"
         for name, value in (
@@ -1053,9 +1050,8 @@ def main() -> None:
     parser.add_argument(
         "--resolution",
         type=Path,
-        action="append",
-        default=[],
-        help="the output of a resolution run (repeatable, in the order they ran)",
+        default=None,
+        help="the output of the run's resolution, when it needed one",
     )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -1064,7 +1060,7 @@ def main() -> None:
         args.output,
         spec=specs[args.study],
         table=pd.read_csv(args.gates),
-        resolutions=args.resolution,
+        resolution=args.resolution,
     )
 
 

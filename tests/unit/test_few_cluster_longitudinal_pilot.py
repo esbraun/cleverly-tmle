@@ -310,3 +310,306 @@ def test_the_primary_keeps_to_its_share_of_the_study_error(cells: pd.DataFrame) 
     assert 0.90 < floor.predictive_g1(372, DRAWS, designs.PRIMARY_REPLICATES) < 0.95
     clusters, chance = pilot.primary_pick(cells, designs.S_L2)
     assert clusters == 20 and chance > 1.0 - pilot.PRIMARY_ERROR
+
+
+# ------------------------------------------------------------------- deferred and step cells
+
+
+def test_a_clear_red_reads_coverage_and_losses_at_095(cells: pd.DataFrame) -> None:
+    from scipy import stats
+
+    one = cells.iloc[:1]
+
+    def red(**change: float) -> bool:
+        return bool(pilot.clear_reds(one.assign(**change)).iloc[0])
+
+    # The largest hit count whose posterior below 0.90 reaches 0.95, and one more.
+    top = max(h for h in range(DRAWS) if stats.beta.cdf(0.90, h + 0.5, DRAWS - h + 0.5) >= 0.95)
+    assert 340 < top < 360 and red(hits=top) and not red(hits=top + 1)
+    least = min(k for k in range(50) if stats.beta.sf(0.01, k + 0.5, DRAWS - k + 0.5) >= 0.95)
+    assert least > 4 and red(lost=least) and not red(lost=least - 1)
+    assert not red()
+
+
+def _deferred(cells: pd.DataFrame) -> pd.DataFrame:
+    """The merged rows of the deferred cells, and that no other cell is marked."""
+    gates = pilot.gates_table(cells)
+    out = cells.merge(gates, on=list(looks.CELL_NAMES))
+    assert not (out["deferred"] & ~out["gated"]).any()
+    return out.loc[out["deferred"]]
+
+
+def test_a_key_is_deferred_up_to_its_highest_clear_red(cells: pd.DataFrame) -> None:
+    assert _deferred(cells).empty
+    family, design = "ltmle_in_sample", NAMES[0]
+    key = {"family": family, "design": design, "kind": "rule_mean"}
+    name = cells.loc[_at(cells, **key, regimen="rule"), "estimand"].iloc[0]
+    own = {**key, "sizes": "unequal40", "fit": f"{family}_known", "estimand": name}
+    cells.loc[_at(cells, **own, clusters=12), "hits"] = 300
+    cells.loc[_at(cells, **own, clusters=8), "hits"] = 300
+    gone = _deferred(cells)
+    # Both size laws, both mechanisms and every estimate of the key, at every count up to 12; the
+    # clear red at 8 too, and at 12 all but the clear red itself.
+    whole = cells.loc[_at(cells, **key) & (cells["clusters"] <= 12)]
+    left = set(whole["estimate_cell"]) - set(gone["estimate_cell"])
+    assert left == set(cells.loc[_at(cells, **own, clusters=12), "estimate_cell"])
+    assert set(gone["estimate_cell"]) < set(whole["estimate_cell"])
+    # A low reading that is not a clear red defers nothing.
+    cells["hits"] = 380
+    cells.loc[_at(cells, **own, clusters=12), "hits"] = 355
+    assert _deferred(cells).empty
+
+
+def test_a_removed_rules_red_defers_nothing(cells: pd.DataFrame) -> None:
+    family, design = "ltmle_in_sample", NAMES[0]
+    bad = _at(cells, family=family, design=design, regimen="adverse")
+    cells.loc[bad, ["hits", "withheld"]] = [300, 80]
+    gates = pilot.gates_table(cells)
+    assert not gates["gated"].all() and not gates["deferred"].any()
+
+
+def test_deferral_lowers_the_price_and_an_idle_configuration_costs_nothing(
+    cells: pd.DataFrame, follow: pd.DataFrame
+) -> None:
+    fit = "ltmle_in_sample_known"
+    red = _at(cells, family="ltmle_in_sample", clusters=39, fit="ltmle_in_sample_estimated")
+    cells.loc[red & (cells["design"] == NAMES[0]), "hits"] = 300
+    gates = pilot.gates_table(cells)
+    share = pilot.expected_share(cells, gates).set_index(["fit", "design", "sizes", "clusters"])
+    without = pilot.expected_share(cells, gates.assign(deferred=False))
+    assert (fit, NAMES[0], "equal40", 10) not in share.index
+    assert (fit, NAMES[0], "equal40", 39) not in share.index  # no cell of its own is a clear red
+    assert ("ltmle_in_sample_estimated", NAMES[0], "equal40", 39) in share.index
+    assert ("ltmle_cross_fitted_known", NAMES[0], "equal40", 10) in share.index
+    assert share["share"].sum() < without["share"].sum()
+    keys = _sizing(cells, follow)
+    keys = keys.loc[keys["row"] == "key"].set_index(["family", "design"])
+    assert (keys.loc[("ltmle_in_sample", NAMES[0]), "deferred_cells"] > 0).all()
+    assert (keys.loc[("ltmle_cross_fitted", NAMES[0]), "deferred_cells"] == 0).all()
+
+
+STEP = "unequal40_step"
+
+
+@pytest.fixture
+def stepped(cells: pd.DataFrame) -> pd.DataFrame:
+    """The cells with a step reading of ``unequal40`` on the primary's design, on which the scaled
+    pilot licenses no rule contrast of the in-sample family. The step ratios license them all."""
+    own = _at(cells, design=NAMES[0], sizes="unequal40")
+    miss = own & _at(cells, family="ltmle_in_sample", kind="rule_contrast")
+    step = cells.loc[own].assign(sizes=STEP, paired_ratio=0.6)
+    step["estimate_cell"] = step["estimate_cell"].str.replace("__unequal40__", f"__{STEP}__")
+    cells.loc[miss, "paired_ratio"] = 0.8
+    return pd.concat([cells, step], ignore_index=True)
+
+
+def test_a_step_reading_licenses_only_what_the_scaled_pilot_missed(stepped: pd.DataFrame) -> None:
+    scaled = stepped.loc[stepped["sizes"] != STEP]
+    assert pilot.step_pairs_needed(scaled) == [(NAMES[0], "unequal40")]
+    key = {"family": "ltmle_in_sample", "kind": "rule_contrast"}
+    gates = pilot.gates_table(stepped)
+    looks.gates_of(  # the driver reads the table as it is
+        pd.concat([gates, _others(gates)], ignore_index=True), designs.S_L2
+    )
+    step = stepped.merge(gates, on=list(looks.CELL_NAMES))
+    step = step.loc[step["sizes"] == STEP]
+    joined = step.loc[step["gated"]]
+    want = stepped.loc[_at(stepped, sizes=STEP, **key), "estimate_cell"]
+    # Both mechanisms at every count, and no other kind or family though the step licenses them.
+    assert set(joined["estimate_cell"]) == set(want) and joined["licensed"].all()
+    assert not step.loc[~step["gated"], "licensed"].any()
+    # One count above the bound under one mechanism unlicenses the estimate everywhere.
+    name = joined["estimand"].iloc[0]
+    one = _at(stepped, sizes=STEP, estimand=name, clusters=8, fit="ltmle_in_sample_estimated")
+    changed = stepped.copy()
+    changed.loc[one, "paired_ratio"] = 0.71
+    after = pilot.gates_table(changed)
+    left = after.loc[(after["sizes"] == STEP) & after["gated"], "estimand"]
+    assert set(left) == set(joined["estimand"]) - {name}
+    # With one scaled licence of the key on that size law, the step reading is ignored.
+    changed = stepped.copy()
+    changed.loc[_at(changed, sizes="unequal40", estimand=name, **key), "paired_ratio"] = 0.7
+    after = pilot.gates_table(changed)
+    assert not (after["sizes"] == STEP).any()
+    # A removed adverse rule joins nowhere.
+    changed = stepped.copy()
+    bad = _at(changed, regimen="adverse", clusters=39, sizes="equal40", family=key["family"])
+    changed.loc[bad, "withheld"] = 40
+    after = pilot.gates_table(changed)
+    left = after.loc[(after["sizes"] == STEP) & after["gated"], "estimand"]
+    assert len(left) and not left.str.contains("adverse").any()
+
+
+def _others(gates: pd.DataFrame) -> pd.DataFrame:
+    """Healthy gates of the study's designs that the constructed cells leave out."""
+    every = looks.declared(designs.S_L2)
+    every = every.loc[~every["design"].isin(gates["design"])]
+    return every[list(looks.CELL_NAMES)].assign(
+        gated=True, licensed=True, heavy=False, deferred=False
+    )
+
+
+def test_the_step_cells_have_their_own_tails_and_share_the_keys_deferral(
+    stepped: pd.DataFrame, follow: pd.DataFrame
+) -> None:
+    key = {"family": "ltmle_in_sample", "kind": "rule_contrast", "design": NAMES[0]}
+    name = stepped.loc[_at(stepped, **key), "estimand"].iloc[0]
+    fit = "ltmle_in_sample_known"
+    tail = _at(stepped, sizes=STEP, estimand=name, fit=fit, clusters=10)
+    stepped.loc[tail, "se_kurtosis"] = 21.0
+    gates = pilot.gates_table(stepped)
+    assert set(gates.loc[gates["heavy"], "sizes"]) == {STEP}
+    stepped["se_kurtosis"] = 3.0
+    stepped.loc[
+        _at(stepped, sizes="equal40", estimand=name, fit=fit, clusters=10), "se_kurtosis"
+    ] = 21.0
+    gates = pilot.gates_table(stepped)
+    assert set(gates.loc[gates["heavy"], "sizes"]) == {"equal40", "unequal40"}
+    # A scaled red at 39 clusters defers every step cell; a step red defers scaled cells.
+    red = stepped.copy()
+    red.loc[_at(red, sizes="equal40", estimand=name, fit=fit, clusters=39), "hits"] = 300
+    gates = pilot.gates_table(red)
+    step = gates.loc[(gates["sizes"] == STEP) & gates["gated"]]
+    assert len(step) and step["deferred"].all()
+    red = stepped.copy()
+    red.loc[_at(red, sizes=STEP, estimand=name, fit=fit, clusters=12), "hits"] = 300
+    gates = pilot.gates_table(red)
+    gone = gates.loc[gates["deferred"]]
+    assert set(gone["sizes"]) == {"equal40", "unequal40", STEP} and gone["clusters"].max() == 12
+    # A red of a step reading that did not join defers nothing.
+    red = stepped.copy()
+    red.loc[_at(red, sizes=STEP, kind="rule_mean", clusters=39), "hits"] = 300
+    assert not pilot.gates_table(red)["deferred"].any()
+    # The step cells enter their key's floor and error; a size law with none is terminal.
+    table = _sizing(stepped, follow)
+    rows = table.loc[table["row"] == "key"].set_index(["family", "design", "kind"])
+    mine = rows.loc[(key["family"], key["design"], key["kind"])]
+    counts = len(designs.LADDERS[key["family"]])
+    estimates = stepped.loc[_at(stepped, **key), "estimand"].nunique()
+    assert mine["cells"] == 2 * counts * estimates * 3
+    assert mine["missing_size_types"] == "unequal40" and mine["terminal_size_types"] == ""
+    alone = _sizing(stepped.loc[stepped["sizes"] != STEP].reset_index(drop=True), follow)
+    alone = alone.loc[alone["row"] == "key"].set_index(["family", "design", "kind"])
+    alone = alone.loc[(key["family"], key["design"], key["kind"])]
+    assert alone["terminal_size_types"] == "unequal40"
+    assert alone["boundary_pass"] > mine["boundary_pass"]
+
+
+def _write_pilot(root, spec: designs.Spec, keys, paired: float, *, scaled: bool) -> None:
+    """A constructed pilot directory with every estimate's paired ratio at ``paired``."""
+    import numpy as np
+
+    from tests.studies import few_cluster_moments as fm
+
+    draws = np.arange(40)
+    error = np.where(draws % 2, -1.0, 1.0)
+    for key in keys:
+        name, sizes, clusters = key
+        here = root / designs.key_label(key)
+        here.mkdir(parents=True)
+        frames = []
+        for cells in looks.stems_by_fit(key, spec).values():
+            for cell in cells:
+                frame = pd.DataFrame({"cell": cell, "replicate": draws, "truth": 0.0})
+                frame["estimate"] = error
+                for arm in looks.ARM_NAMES:
+                    ratio = paired if arm == fm.CONTROL_ARM else 1.0
+                    frame[f"std_error__{arm}"] = ratio * (1.0 + 0.1 * np.cos(draws))
+                    frame[f"withheld__{arm}"] = 0
+                    frame[f"covered__{arm}"] = 1.0
+                    frame[f"rejected__{arm}"] = 0.0
+                    frame[f"half_width__{arm}"] = 2.0
+                frames.append(frame)
+        moments = fm.moments(pd.concat(frames), arms=looks.ARM_NAMES, audit=10)
+        moments.to_parquet(here / "property-moments.parquet", index=False)
+        fits = spec.fits_of(law.DESIGNS_BY_NAME[name], clusters)
+        place = {"design": name, "sizes": sizes, "clusters": clusters}
+        pd.DataFrame(
+            [{**place, "fit": fit, "replicates": 40, "lost_fits": 0, "cpu_seconds": 4.0,
+              "g_bounds": designs.bound_label(fit)} for fit in fits]
+        ).to_csv(here / "key.csv", index=False)  # fmt: skip
+        pd.DataFrame(columns=list(designs.LOST_COLUMNS)).to_csv(
+            here / "property-lost.csv", index=False
+        )
+        if scaled:
+            pd.DataFrame(
+                [{**place, "replicate": 0, "regimen": r, "follow_share": 0.3}
+                 for r in ("rule", "adverse", "stochastic")]
+            ).to_csv(here / "pilot-follow.csv", index=False)  # fmt: skip
+        (here / "done").write_text("done")
+
+
+def test_compact_reads_the_step_directory_under_the_step_names(tmp_path, monkeypatch) -> None:
+    import dataclasses
+
+    monkeypatch.setitem(designs.LADDERS, "ltmle_in_sample", (10, 39))
+    monkeypatch.setitem(designs.LADDERS, "ltmle_cross_fitted", (4, 39))
+    spec = dataclasses.replace(
+        designs.S_L2,
+        designs=("k1_l2_none_end",),
+        estimands=lambda name: tuple(
+            e
+            for e in designs.estimands(name)
+            if e.name in ("ey_regimen[never]", "ey_regimen[rule]")
+        ),
+    )
+    keys = designs.keys(spec)
+    _write_pilot(tmp_path / "pilot", spec, keys, 0.9, scaled=True)
+    _write_pilot(tmp_path / "step", spec, keys, 0.6, scaled=False)
+    alone = pilot.compact(tmp_path / "pilot", spec)
+    assert not alone[pilot.GATES]["licensed"].any()
+    tables = pilot.compact(tmp_path / "pilot", spec, tmp_path / "step")
+    gates = tables[pilot.GATES]
+    step = gates["sizes"].isin(designs.STEP_LAWS)
+    assert (
+        set(gates.loc[step, "sizes"]) == set(designs.STEP_LAWS) and gates.loc[step, "gated"].all()
+    )
+    assert not gates.loc[~step, "licensed"].any()
+    # The property command reads the tables: one cost per key, the step keys' included.
+    assert looks.gates_of(gates, spec)
+    timing = tables[pilot.TIMING]
+    assert set(looks.pilot_costs(timing)) == set(looks.property_keys(spec, gates))
+    assert len(looks.property_keys(spec, gates)) == 2 * len(keys)
+    pd.testing.assert_frame_equal(
+        gates.loc[~step].reset_index(drop=True), alone[pilot.GATES], check_dtype=False
+    )
+    with pytest.raises(ValueError, match="the scaled pilot's"):
+        pilot.compact(tmp_path / "pilot", spec, tmp_path / "pilot")
+    (tmp_path / "step" / designs.key_label(keys[0]) / "done").unlink()
+    with pytest.raises(ValueError, match="1 pilot keys are not done"):
+        pilot.compact(tmp_path / "pilot", spec, tmp_path / "step")
+
+
+def test_a_step_key_that_feeds_no_gated_cell_is_not_priced(tmp_path, monkeypatch) -> None:
+    """Only the in-sample family misses a size type, so the step key at the cross-fitted ladder's 4
+    clusters, and the cross-fitted fits of the others, leave the timing."""
+    import dataclasses
+
+    monkeypatch.setitem(designs.LADDERS, "ltmle_in_sample", (10, 39))
+    monkeypatch.setitem(designs.LADDERS, "ltmle_cross_fitted", (4, 39))
+    spec = dataclasses.replace(
+        designs.S_L2,
+        designs=("k1_l2_none_end",),
+        estimands=lambda name: designs.estimands(name)[:1],
+    )
+    keys = designs.keys(spec)
+    _write_pilot(tmp_path / "pilot", spec, keys, 0.6, scaled=True)
+    _write_pilot(tmp_path / "step", spec, keys, 0.6, scaled=False)
+    real = pilot.cell_table
+
+    def missed(moments: pd.DataFrame, table: pd.DataFrame, draws: int) -> pd.DataFrame:
+        out = real(moments, table, draws)
+        scaled = len(out) == len(looks.declared(spec)) and not missed.done
+        missed.done = True
+        inside = out["family"] == "ltmle_in_sample"
+        return out.assign(paired_ratio=out["paired_ratio"].where(~(scaled & inside), 0.9))
+
+    missed.done = False
+    monkeypatch.setattr(pilot, "cell_table", missed)
+    tables = pilot.compact(tmp_path / "pilot", spec, tmp_path / "step")
+    timing, gates = tables[pilot.TIMING], tables[pilot.GATES]
+    step = timing.loc[timing["sizes"].isin(designs.STEP_LAWS)]
+    assert set(step["clusters"]) == {10, 39}
+    assert step["fit"].str.startswith("ltmle_in_sample").all()
+    assert set(looks.pilot_costs(timing)) == set(looks.property_keys(spec, gates))
+    assert looks.gates_of(gates, spec)
