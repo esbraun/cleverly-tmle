@@ -58,7 +58,12 @@ LADDERS: Final[dict[str, tuple[int, ...]]] = {
     "ltmle_cross_fitted": (*range(4, 21), 30, 39),
 }
 SIZE_LAWS: Final[tuple[str, ...]] = ("equal40", "unequal40")
-G_BOUNDS: Final[tuple[float, float]] = (1e-8, 1.0)
+#: Each mechanism's cumulative bound, as S-l1 declares it: the known mechanism is not truncated
+#: (S-b's bound), and the estimated one takes the package's default, ``"auto"``, 0.01 on these
+#: row counts. An estimated censoring or treatment model near separation can put a cumulative
+#: probability at zero, which the known law never does; without the default bound one such
+#: draw gives a weight near 1e8 and a standard error in the thousands (plan 5.9, rev 7.4).
+G_BOUNDS: Final[dict[str, Any]] = {"known": (1e-8, 1.0), "estimated": "auto"}
 RANDOM_STATE: Final[int] = 0
 #: The baseline covariates, for (B)'s :math:`p = \max(2, d)`.
 BASELINE_COVARIATES: Final[int] = 2
@@ -229,13 +234,17 @@ def subject(
         treatment, censoring = ParametricMultinomialLogit(), SeparationTolerantLogit()
     return LTMLE(
         plans,
-        **{"reference": NATURAL if design.continuous else "never", **extra, **overrides},
+        **{
+            "reference": NATURAL if design.continuous else "never",
+            "g_bounds": G_BOUNDS[mechanism],
+            **extra,
+            **overrides,
+        },
         n_folds=1 if family == "ltmle_in_sample" else min(5, clusters),
         outcome_learner=floor.ParametricQuasiBinomialGLM(numerical_separation=True),
         pseudo_learner=floor.ParametricQuasiBinomialGLM(numerical_separation=True),
         treatment_learner=treatment,
         censoring_learner=censoring,
-        g_bounds=G_BOUNDS,
         simultaneous=False,
         max_iter=100,
         tol=1e-10,

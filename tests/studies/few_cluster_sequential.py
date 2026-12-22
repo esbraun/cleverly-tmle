@@ -69,8 +69,16 @@ COMPONENTS: Final[tuple[str, ...]] = ("G1", "G2-", "G2+", "C1", "C2")
 # ------------------------------------------------------------------------------ boundaries
 
 
-def pass_probability(final: float, *, step: float = 0.001) -> float:
-    r"""One component's probability of a pass at its threshold over the five looks.
+def pass_probability(
+    final: float, *, drift: float = 0.0, interim: bool = True, step: float = 0.001
+) -> float:
+    r"""One component's probability of a pass over the five looks, at its threshold by default.
+
+    ``drift`` is the distance past the threshold in per-draw standard deviations, times
+    :math:`\sqrt{1000}`. ``interim=False`` drops the interim passes: the probability of never
+    crossing the fail boundary and clearing the final bound. A cell whose components each do
+    that passes whatever its interim looks read, so one minus the sum of the components'
+    complements bounds a cell's pass probability from below, their dependence included.
 
     At the threshold the component's standardized statistic is Brownian in information:
     :math:`Z_k = S_k/\sqrt{n_k}` with independent Gaussian increments of variance
@@ -80,21 +88,23 @@ def pass_probability(final: float, *, step: float = 0.001) -> float:
     ``step`` in :math:`S` (in units of :math:`\sqrt{1000}` draws) by convolution.
     """
     units = [n / LOOKS[0] for n in LOOKS]
-    reach = 9.0 * math.sqrt(units[-1])
+    reach = 9.0 * math.sqrt(units[-1]) + abs(drift) * units[-1]
     grid = np.arange(-reach, reach + step / 2, step)
-    density = norm.pdf(grid, scale=math.sqrt(units[0])) * step
+    density = norm.pdf(grid, loc=drift, scale=math.sqrt(units[0])) * step
     total = 0.0
     for k, n in enumerate(units):
         z = grid / math.sqrt(n)
         if k == len(units) - 1:
             return total + float(density[z >= final].sum())
-        total += float(density[z >= Z_INTERIM].sum())
-        density = np.where(z >= Z_INTERIM, 0.0, density)
+        if interim:
+            total += float(density[z >= Z_INTERIM].sum())
+            density = np.where(z >= Z_INTERIM, 0.0, density)
         if LOOKS[k] >= FIRST_FAIL_LOOK:
             density = np.where(z <= -Z_FAIL, 0.0, density)
-        spread = math.sqrt(units[k + 1] - n)
-        half = math.ceil(8 * spread / step)
-        kernel = norm.pdf(np.arange(-half, half + 1) * step, scale=spread) * step
+        gap = units[k + 1] - n
+        spread, mean = math.sqrt(gap), drift * gap
+        half = math.ceil((8 * spread + abs(mean)) / step)
+        kernel = norm.pdf(np.arange(-half, half + 1) * step, loc=mean, scale=spread) * step
         density = fftconvolve(density, kernel, mode="same")
     raise AssertionError("unreachable")  # pragma: no cover
 
@@ -109,6 +119,15 @@ def final_z(*, step: float = 0.001) -> float:
         else:
             high = mid
     return (low + high) / 2
+
+
+def cell_pass_bound(drifts: Sequence[float], *, step: float = 0.002) -> float:
+    """A lower bound on one cell's pass probability from its components' ``drifts``
+    (:func:`pass_probability`, ``interim=False``; Bonferroni over the components)."""
+    misses = sum(
+        max(1.0 - pass_probability(Z_FINAL, drift=d, interim=False, step=step), 0.0) for d in drifts
+    )
+    return max(1.0 - misses, 0.0)
 
 
 def _level(z: float) -> float:
@@ -376,6 +395,7 @@ __all__ = [
     "Z_INTERIM",
     "Decision",
     "allowance",
+    "cell_pass_bound",
     "component_bounds",
     "components_of",
     "configuration_open",

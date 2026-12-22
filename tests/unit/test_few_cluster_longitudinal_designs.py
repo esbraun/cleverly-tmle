@@ -395,3 +395,30 @@ def test_step_latent_runs_only_on_its_own_stream(stream: str, latent: str, tmp_p
             scratch=tmp_path / "scratch",
             latent=latent,
         )
+
+
+def test_the_estimated_mechanism_takes_the_packages_default_bound() -> None:
+    """On this pilot draw the estimated censoring model separates: a bound of 1e-8 lets one
+    weight through and the cluster SE reads above 1e5; the default bound holds it. The known
+    mechanism keeps S-b's bound."""
+    name, sizes, clusters = "k2_l2_censored_competing", "unequal40", 9
+    design = law.DESIGNS_BY_NAME[name]
+    frame = law.draw(design, clusters, sizes, study.draw_seed(name, sizes, clusters, 314, "pilot"))
+
+    def largest(result: object) -> float:
+        return max(e.plugin_std_error or 0.0 for e in result.estimates.values())
+
+    result, _ = study.fit_draw(design, frame, clusters, "ltmle_cross_fitted", "estimated")
+    assert result.config.g_bounds == (0.01, 1.0)
+    assert largest(result) < 1.0
+    estimator = study.subject(
+        design, clusters, "ltmle_cross_fitted", "estimated", g_bounds=study.G_BOUNDS["known"]
+    )
+    nodes = law.columns(design)
+    outcome = nodes.pop("outcome")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loose = estimator.fit(frame, outcome=outcome, id=law.ID, **nodes)
+    assert largest(loose) > 1e3
+    known, _ = study.fit_draw(design, frame, clusters, "ltmle_cross_fitted", "known")
+    assert known.config.g_bounds == (1e-8, 1.0)
