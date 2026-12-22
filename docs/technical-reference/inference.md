@@ -1353,7 +1353,9 @@ the prefix `band`. A targeting curve is the exception: its table prints `band_lo
 `_support` is null on a row the band leaves out, such as a parameter whose interval is withheld. A
 fit with no band has none of the columns. They describe the multiplier band: a bootstrap band stays
 in `result.bootstrap_band`. `SimultaneousBands.to_frame()` carries the same label without a prefix.
-`tests/unit/test_band_exports.py` checks each table against its band. For the point, longitudinal
+`tests/unit/test_band_exports.py` checks each table against its band, and
+`tests/unit/test_continuous_survival_functionals.py` checks the limits in the continuous-time
+`curve()`. For the point, longitudinal
 and dose frames it repeats the check after a save and load and after a round trip through CSV.
 
 A band reads `supported` only when the fit's support row lists the band kind and a registered band
