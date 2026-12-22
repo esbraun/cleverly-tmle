@@ -45,7 +45,7 @@ _TRUTH = "reviews/notebook-review/probes/collaborative-tmle-oat/truth.log"
 _REFUTE = "reviews/notebook-review/probes/collaborative-tmle-refuters/probe.log"
 
 # Integer counts the readings quote, which the decimal gate does not read:
-# 1,857, 1,881 and 1,963 of 2,000 draws come from _PROBE.
+# 1,936 and 1,887 of 2,000 draws come from _PROBE.
 
 #: Decimals the readings write that no stored output prints, each with its source.
 UNPRINTED_DECIMALS = {
@@ -57,8 +57,8 @@ UNPRINTED_DECIMALS = {
     "+0.0006": f"mean error of both fits (+0.00055), 2,000 draws: {_PROBE}",
     "0.0358": f"ordinary TMLE empirical SD (0.03583), 2,000 draws: {_PROBE}",
     "0.0297": f"OAT C-TMLE empirical SD (0.02969), 2,000 draws: {_PROBE}",
-    "0.93": f"ordinary TMLE mean SE over SD (0.9333), 2,000 draws: {_PROBE}",
-    "0.98": f"OAT C-TMLE mean SE over SD (0.9759), 2,000 draws: {_PROBE}",
+    "1.03": f"ordinary TMLE mean SE over SD (1.0271), 2,000 draws: {_PROBE}",
+    "0.98": f"OAT C-TMLE mean SE over SD (0.9774), 2,000 draws: {_PROBE}",
     "0.0134": f"median |OAT - TMLE| (0.0134), 2,000 draws: {_PROBE}",
     "0.038": f"95th percentile of |OAT - TMLE| (0.0381), 2,000 draws: {_PROBE}",
     "0.013": "the size of the printed noise-column shift, -0.0132 standard errors (refutation cell)",
@@ -69,7 +69,8 @@ UNPRINTED_DECIMALS = {
     "4.12": f"population nu2 without staffing (4.122): {_TRUTH}",
     "0.193": f"ordinary TMLE mean share of g outside (0.1, 0.9) (0.1933): {_PROBE}",
     "0.0002": f"OAT C-TMLE mean share of g outside (0.1, 0.9) (0.0002): {_PROBE}",
-    "1.01": f"both placebo ratios of mean reported SE over SD (1.012, 1.010), 400 refits: {_REFUTE}",
+    "1.02": f"ordinary TMLE placebo ratio of mean reported SE over SD (1.016), 400 refits: {_REFUTE}",
+    "1.01": f"OAT C-TMLE placebo ratio of mean reported SE over SD (1.011), 400 refits: {_REFUTE}",
 }
 
 
@@ -91,8 +92,8 @@ def _probe(pattern: str, path: str = _PROBE) -> list[float]:
 def _check_committed_sources() -> None:
     """Each probe and study number of UNPRINTED_DECIMALS, read from its committed file."""
     for name, sd, ratio, covered in (
-        ("tmle", 0.0358, 0.93, 1857),
-        ("oat", 0.0297, 0.98, 1881),
+        ("tmle", 0.0358, 1.03, 1936),
+        ("oat", 0.0297, 0.98, 1887),
     ):
         bias, empirical, mean_ratio, count = _probe(
             rf"^{name}\s+bias ([+-][\d.]+)\s+empirical sd ([\d.]+).*mean se / sd ([\d.]+)"
@@ -101,7 +102,7 @@ def _check_committed_sources() -> None:
         assert round(bias, 4) == 0.0006 and round(empirical, 4) == sd
         assert round(mean_ratio, 2) == ratio and count == covered
     assert round(_probe(r"^gcomp\s+bias [+-][\d.]+\s+empirical sd ([\d.]+)")[0], 4) == 0.0297
-    assert _probe(r"^oat se below tmle se on (\d+) of 2000 draws$") == [1963.0]
+    assert _probe(r"^oat se below tmle se on (\d+) of 2000 draws$") == [2000.0]
     tails = (
         _probe(rf"^{name}\s+mean share of g outside \(0\.1, 0\.9\) ([\d.]+);")[0]
         for name in ("tmle", "oat")
@@ -116,10 +117,10 @@ def _check_committed_sources() -> None:
         (r"without staffing", 4.12),
     ):
         assert round(_probe(rf"^{label}: nu2 = ([\d.]+)$", _TRUTH)[0], 2) == value
-    # "about 1.01": the 400-refit placebo ratios of both fits, from the refutation probe.
-    for name, ratio in (("tmle", 1.012), ("oat", 1.010)):
+    # "about 1.02 and 1.01": the 400-refit placebo ratios of the fits, from the refutation probe.
+    for name, ratio, said in (("tmle", 1.016, 1.02), ("oat", 1.011, 1.01)):
         (probed,) = _probe(rf"^{name} placebo t -[\d.]+ mean se / sd ([\d.]+);", _REFUTE)
-        assert probed == ratio and round(probed, 2) == 1.01
+        assert probed == ratio and round(probed, 2) == said
 
 
 def check(namespace: dict[str, Any]) -> None:

@@ -2348,6 +2348,7 @@ The three correction keys refuse the limits when one assumption fails. The point
 The property study of the corrected limits has run. The reported standard error is calibrated in 46
 of 48 positive cells, and the other two read conservative. The
 [study page](method-evidence/omitted-variable-bound-plugin-standard-error.md) states the result.
+**Rerun pending** for the plug-in omitted-variable study.
 
 **Conditions.** The limits inherit the conditions of Theorem 4, and add the conditions in the
 table. The first two conditions have no check.

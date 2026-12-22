@@ -579,6 +579,7 @@ takes one of them only under the declared rules of its
 [red-cell policy](technical-reference/method-evidence/omitted-variable-bound-plugin-standard-error.md#red-cell-policy).
 The run left two red cells. `X26-plugin-conservative` holds the ATE cell, and `X26-refusal-limited`
 holds the ATT cell. `X26-plugin-finite-sample` holds no cell.
+**Rerun pending** for the plug-in omitted-variable study.
 
 The `X8-logit-small-stratum` and `X8-identity-small-stratum` owners hold cells of the two
 stratified MSM studies in their smallest stratum. Each is a standing record of a reading, and
