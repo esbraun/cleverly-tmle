@@ -149,7 +149,7 @@ and `EVERY_WITH_STUDY_IMPORTS` when it checks the library and borrows a study's 
 A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
 `tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
 check fails when a unit passes the cap. Make the unit faster or split its group. The budget lists a
-unit allowed past the cap only with an owner, and that unit fails when it passes twice its
+unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times its
 recorded seconds. Remove the entry once the unit is under the cap.
 
 Each shard uploads the seconds of its units as a `timings-*` artifact. To rebalance the shards,
@@ -172,8 +172,8 @@ three profiles, and a pull request no longer runs every interpreter.
 
 | profile | when it runs | what it adds or leaves out | runner-minutes |
 | --- | --- | --- | --- |
-| `pr` | each push to a pull request that is not a draft | the `every` tier on 3.11 only; the property differential of the studies the change edits | about 440, more when the change edits a study |
-| `push` | each push to `main` | the `pr` jobs on the merged commit, without the property differential | about 440 |
+| `pr` | each push to a pull request that is not a draft | the `every` tier on 3.11 only; the property differential of the studies the change edits | about 500, more when the change edits a study |
+| `push` | each push to `main` | the `pr` jobs on the merged commit, without the property differential | about 500 |
 | `full` | daily on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
 
 A pull request verifies the library and the studies it changes. A study is changed when the
