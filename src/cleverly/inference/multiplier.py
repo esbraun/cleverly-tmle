@@ -452,7 +452,8 @@ class SimultaneousBands:
         What the package states about the evidence for the joint band. A direct call to
         :func:`simultaneous_bands` or :func:`median_bands` leaves it unclassified, whatever its
         estimates carry, because their support speaks for each pointwise interval. A fit sets it
-        from its row, the band options, the draws and its own shape.
+        from its row, the band options, the draws and the support of its estimates, and for a t
+        band also from its shape.
     band_scale : {"logit", "identity"}, default="identity"
         The scale the bands were requested on.
     scales : dict of str to str, default={}

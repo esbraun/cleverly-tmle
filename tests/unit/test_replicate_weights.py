@@ -1645,6 +1645,7 @@ def test_t14_the_targeting_curve_refuses_a_replicate_design() -> None:
 def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> None:
     """M2: a repeated replicate projection's median band and curve band read no cluster
     multiplier; each split's critical value comes from its own replicate covariance."""
+    from cleverly._support import UNCLASSIFIED
     from cleverly.bases import Linear, Modifiers
     from cleverly.effect_modification import EffectModification
     from cleverly.inference.multiplier import (
@@ -1665,6 +1666,7 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
     combined = {name: result.estimates[name] for name in names}
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")
     assert bands.kind == "normal" and bands.reference == "t"
+    assert bands.support == UNCLASSIFIED
     assert set(bands.reference_df.values()) == {16.0}
     expected = [
         replicate_critical_value(

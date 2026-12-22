@@ -664,8 +664,8 @@ with 39 clusters.
 A contrast inherits the status of its inputs, so a contrast of two diagnostic estimates refuses
 `ci` as its inputs do. A simultaneous band refuses a status that withholds its interval with
 `CapabilityError`. A status that shows its interval, without a $t$ reference, builds a band. The
-band carries `support`, which combines the estimates' support with the `band` kind of the matching
-row. The summary header prints `[experimental]` when that support is experimental. On a fit with a
+band of a fit carries `support`, which combines the estimates' support with the `band` kind of the
+matching row. The summary header prints `[experimental]` when that support is experimental. On a fit with a
 withheld status, `TMLE` and `LTMLE` skip the band, so the default (`None` on `TMLE`, `True` on
 `LTMLE`) does not raise. An explicit `simultaneous=True` has the same behavior. Neither case emits a
 warning; `summary()` states the omission on a fit with two or more estimates. A repeated point fit
@@ -1475,8 +1475,8 @@ rebuilds the band by the same rule over the narrowed draws.
 
 A band returned by a direct call to `simultaneous_bands()` or `median_bands()` reads
 `experimental`, even when every estimate it covers reads `supported`. An estimate's label speaks
-for its pointwise interval, and the function sees neither the support row nor the shape of the
-fit. A fit sets the label of its own band from both.
+for its pointwise interval, and the function does not know which support row the fit matched. A fit
+labels its own band from that row, the band options, the draws and the support of its estimates.
 
 Each fit seeds its multiplier draws with its own `random_state`. Every fit that uses one seed
 therefore draws the same multiplier sign matrix. A registered study that fixes `random_state`
