@@ -2573,7 +2573,7 @@ Those cells read one contrast, so the floor holds for it alone. Every other poin
 its kind's floor from `few-cluster-point-estimands`, the `LTMLE` arm means take the arm-mean floor
 of [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
 [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
-and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin"`.
+and every estimate for which no study sets a floor reads 40 under `"unmeasured_estimand_plugin"`.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |

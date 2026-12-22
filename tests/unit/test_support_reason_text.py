@@ -9,7 +9,6 @@ before the texts changed.
 * ``TestMediationDerived`` (X225): the shared contrast helpers claim no support a study lacks.
 * ``TestStructuralLearners`` (X233): the learner advice names records the fit holds.
 * ``TestFewClusterReasons`` (X284): the reason names the df the interval uses.
-* ``TestSparseArmCases`` (X302): the sparse-arm reason states a shortfall only when it was counted.
 """
 
 from __future__ import annotations
@@ -72,10 +71,6 @@ STORED: dict[str, dict[str, float]] = {
         "risk_regimen[arm1 @ t=5]": 0.0259389623272,
         "ate_regimen[arm1 vs arm0 @ t=5]": 0.0267028831861,
     },
-    "riesz ate": {"ate": 0.0519049274636},
-    "riesz rr": {"rr": 0.103685563735},
-    "tilt": {"ey_ipsi[odds x2]": 0.0323042605076},
-    "jackknife": {"ate": 0.0905345132924, "ey1": 0.0830705115286, "ey0": 0.0361398020933},
 }
 
 
@@ -137,6 +132,41 @@ class TestComparedNumbers:
             weighted=False,
             support_floor=floor,
         )
+
+    @pytest.mark.parametrize(
+        ("name", "fit", "row", "texts"),
+        [
+            ("tilt_ratio", 4.0000001, 4.0, ("ratio of 4.0000001 ", "up to 4.")),
+            ("rr_delta", (0.5, 2.0000001), (0.5, 2.0), ("0.5 to 2.0000001;", "0.5 to 2.")),
+            (
+                _support.CLUSTER_SIZE,
+                (2.001, 1.5),
+                (2.0, 1.5),
+                ("is 2.001 times", "(1.50 times", "up to 2 times"),
+            ),
+        ],
+    )
+    def test_an_option_just_outside_the_row(
+        self, name: str, fit: Any, row: Any, texts: tuple[str, ...]
+    ) -> None:
+        key = next(iter(_support.registered_rows())).key
+        reason = _support.range_reason(
+            replace(key, options=((name, fit),)), replace(key, options=((name, row),))
+        )
+        assert reason is not None
+        for text in texts:
+            assert text in reason
+
+    def test_a_mediation_tilt_just_above_the_studied_one(self) -> None:
+        support = mediation_support(
+            functional="incremental",
+            outcome="binary",
+            cross_fitted=True,
+            arms=2,
+            tilt_ratio=2.0000001,
+        )
+        assert "a factor ratio of 2.0000001;" in support.reason
+        assert "measured ratios up to 2." in support.reason
 
     @pytest.mark.parametrize("cross_fit", [False, True])
     def test_a_fitted_nuisance_bound_just_above_the_studied_one(self, cross_fit: bool) -> None:
@@ -281,6 +311,23 @@ class TestMediationDerived:
         assert method.support.reason.count(reason) == 1
         assert NO_ROW_DERIVED_REASON not in method.support.reason
         assert method.support.evidence == ("X5",)
+
+    @pytest.mark.parametrize(
+        ("fit", "complement"), [("continuous", False), ("interventional", True)]
+    )
+    def test_a_risk_ratio_the_study_did_not_measure(self, fit: str, complement: bool) -> None:
+        result = self._fit(fit)
+        helper = ratio_contrast(
+            result.estimates,
+            self.TOP,
+            self.BOTTOM,
+            kind="rr",
+            complement=complement,
+            n=result.n,
+            name="helper",
+        )
+        assert helper.support.label == "experimental"
+        assert helper.support.reason == NO_ROW_DERIVED_REASON
 
     @pytest.mark.parametrize("fit", ["interventional", "natural"])
     def test_a_smooth_helper_agrees_with_the_result(self, fit: str) -> None:
@@ -467,6 +514,29 @@ class TestFewClusterReasons:
         # The fold cap gives 20 here, below J - 2 = 23.
         assert self._reference(derived) == derived.reference_df == 20
         self._check_interval(derived, 25)
+
+    def test_a_leverage_cap_moves_the_named_df(self) -> None:
+        rng = np.random.default_rng(2)
+        x = rng.normal(size=140)
+        a = rng.choice(4, size=140, p=(0.28, 0.24, 0.24, 0.24))
+        y = rng.binomial(1, 0.3 + 0.1 * a)
+        frame = pd.DataFrame({"x": x, "a": a, "y": y, "g": np.repeat(np.arange(35), 4)})
+        glm = LogisticRegression()
+        settings = {**FAST_KWARGS, "outcome_learner": glm, "treatment_learner": glm}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fitted = TMLE(**{**settings, "estimands": ("ey",)}).fit(
+                frame, outcome="y", treatment="a", covariates=["x"], id="g"
+            )
+        capped = 0
+        for estimate in fitted.single().estimates.values():
+            assert estimate.inference == "unmeasured_estimand_plugin"
+            assert self.DF in estimate.support.reason
+            assert estimate.reference_df == 33 and estimate.leverage is not None
+            capped += estimate.leverage.df < 33
+            self._check_interval(estimate, 35)
+        # Both sides occur: the leverage df is the smaller one for some of the four means.
+        assert 0 < capped < 4
 
     def test_one_row_per_cluster(self) -> None:
         rng = np.random.default_rng(4)

@@ -333,8 +333,8 @@ heavy-tailed laws at node Kish 60 to 80, the interval covers about 0.925 to 0.94
 in the lower tail: the Wald interval is symmetric and the estimate's
 distribution is skewed there.
 
-Neither Kish size separates the intervals that under-cover from the others. Three runs read this,
-each with the label of its time:
+At the pairs read here, neither Kish size separated the intervals that under-cover from the others.
+Each of three runs used the label of its time:
 
 - The [dose-response pilot](method-evidence/dose-response.md#sizing) labelled by the sample Kish
   size. An unlabelled stratified pair with a mean Kish size of 69 covered 0.908 at n = 4,000. At

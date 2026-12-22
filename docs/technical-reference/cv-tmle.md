@@ -626,7 +626,7 @@ Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
 means 15 in sample and stacked and 8 fold-evaluated, the ATT 15 in sample and stacked, and up to
 40 for the learned-rule and incremental-propensity means. Below its floor an estimate takes
-`"few_cluster_estimand_plugin"`, and an estimate of a kind no study read takes
+`"few_cluster_estimand_plugin"`, and an estimate of a kind for which no study sets a floor takes
 `"unmeasured_estimand_plugin"` below 40. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit
