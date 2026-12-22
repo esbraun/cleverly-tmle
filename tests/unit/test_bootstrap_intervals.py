@@ -397,11 +397,11 @@ def _canonical(**settings: Any) -> Any:
 
 
 def _g01_lists(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
-    """The mutation: row ``G01`` also lists ``kind``."""
+    """The mutation: row ``G01`` also lists ``kind``, and does not say which targets it scored."""
     from dataclasses import replace
 
     rows = tuple(
-        replace(row, kinds=row.kinds | {kind}) if row.id == "G01" else row
+        replace(row, kinds=row.kinds | {kind}, targets=None) if row.id == "G01" else row
         for row in _support.registered_rows()
     )
     monkeypatch.setattr(_support, "registered_rows", lambda: rows)
@@ -433,10 +433,14 @@ class TestSupport:
         monkeypatch.setattr("cleverly.longitudinal.estimator.run_bootstrap", collect)
         percentile = _canonical(n_bootstrap=200)
         bca = _canonical(n_bootstrap=200, bootstrap_interval="bca")
+        # The study scored the percentile interval of one level and one difference.
+        measured = {"ey_regimen[always]", "ate_regimen[always vs never]"}
+        assert measured < set(bca.estimates)
         for name, estimate in bca.estimates.items():
             # The same fit and row: only the interval's kind differs.
             assert percentile[name].bootstrap.n_replicates == estimate.bootstrap.n_replicates == 200
-            assert percentile.estimates[name].bootstrap.support.label == "supported"
+            expected = "supported" if name in measured else "experimental"
+            assert percentile.estimates[name].bootstrap.support.label == expected, name
             assert estimate.bootstrap.interval == "bca"
             assert estimate.bootstrap.support.label == "experimental"
             assert estimate.bootstrap.support.row == "G01"
@@ -444,7 +448,6 @@ class TestSupport:
         summary = bca.summary()
         assert "BCa 95% CI" in _bootstrap_table(summary).columns
         assert "bootstrap_experimental" in summary.note_codes
-        assert "bootstrap_experimental" not in percentile.summary().note_codes
 
     def test_a_row_that_lists_bca_supports_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The mutation control: the label follows the row, not a constant."""
