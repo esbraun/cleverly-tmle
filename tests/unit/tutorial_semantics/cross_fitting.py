@@ -46,11 +46,11 @@ _REFUTATION = "reviews/notebook-review/probes/cross-fitting-refutation"
 #: Decimals the readings write that no stored output prints, each with its source.
 UNPRINTED_DECIMALS = {
     "0.93": f"cross-fitted mean SE over empirical SD, 200 draws: {_PROBE}/summary.log",
-    "0.70": f"in-sample mean SE over empirical SD, 200 draws: {_PROBE}/summary.log",
+    "0.77": f"in-sample mean SE over empirical SD, 200 draws: {_PROBE}/summary.log",
     "-0.0024": f"in-sample mean estimate minus the truth, 200 draws: {_PROBE}/summary.log",
     "0.0003": f"cross-fitted mean estimate minus the truth, 200 draws: {_PROBE}/summary.log",
-    "0.73": f"95% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
-    "0.68": f"5% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
+    "0.82": f"95% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
+    "0.76": f"5% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
     "0.90": f"5% quantile of the propensity calibration slope: {_PROBE}/summary.log",
     "1.01": f"95% quantile of the propensity calibration slope: {_PROBE}/summary.log",
     "1.9": f"share (0.0188) of the law's true propensity below 0.1: {_PROBE}/truth.log",
@@ -97,14 +97,14 @@ def _assert_unprinted_sources() -> None:
     truth = (ROOT / _PROBE / "truth.log").read_text()
     fits = summary[summary.index("  cross-fitted\n") : summary.index("Step 9,")]
     cross_fitted, in_sample = fits.split("  in-sample\n")[:2]
-    # Estimate and in-sample sections: SE/SD 0.93 and 0.70, bias +0.0003 and -0.0024, coverage 188
-    # and 153 of 200, and the in-sample/cross-fitted SE ratio between 0.68 and 0.73 on 90% of
+    # Estimate and in-sample sections: SE/SD 0.93 and 0.77, bias +0.0003 and -0.0024, coverage 189
+    # and 168 of 200, and the in-sample/cross-fitted SE ratio between 0.76 and 0.82 on 90% of
     # draws.
     assert "bias +0.0003 " in cross_fitted and "SE/SD 0.93" in cross_fitted
-    assert "188 of 200" in cross_fitted
-    assert "bias -0.0024 " in in_sample and "SE/SD 0.70" in in_sample
-    assert "153 of 200" in in_sample
-    assert "in-sample SE / cross-fitted SE, 5% / 50% / 95%: [0.68, 0.71, 0.73]" in summary
+    assert "189 of 200" in cross_fitted
+    assert "bias -0.0024 " in in_sample and "SE/SD 0.77" in in_sample
+    assert "168 of 200" in in_sample
+    assert "in-sample SE / cross-fitted SE, 5% / 50% / 95%: [0.76, 0.79, 0.82]" in summary
     # Check the fit: slope 0.90 to 1.01; fitted tail share under the law's on 196 draws; in-sample
     # minimum ESS ratio above the cross-fitted one on all 200.
     assert "propensity calibration slope, 5% / 50% / 95%: [0.9, 0.96, 1.01]" in summary
@@ -246,9 +246,9 @@ def check(namespace: dict[str, Any]) -> None:
     repeated = namespace["repeated"]
     assert len(repeated.to_frame()) == 1
     assert "median over 3 random splits" in repeated.summary().note("repeated_splits").text
-    draw_estimates = []
+    draw_estimates, fluctuations = [], []
     for draw in repeated.repeats:
-        estimates, _, _ = repeated.estimator._retarget_detailed(
+        estimates, fluctuation, _ = repeated.estimator._retarget_detailed(
             repeated.data,
             draw.nuisance,
             estimands=("ate",),
@@ -256,6 +256,7 @@ def check(namespace: dict[str, Any]) -> None:
             g_bounds_conditional=repeated.config.g_bounds_conditional,
         )
         draw_estimates.append(estimates["ate"])
+        fluctuations.append(fluctuation)
     points = np.asarray([estimate.psi for estimate in draw_estimates])
     centre = float(np.median(points))
     assert repeated["ate"].psi == centre
@@ -273,7 +274,10 @@ def check(namespace: dict[str, Any]) -> None:
     assert np.isclose(combined.variance, expected_variance, rtol=1e-12, atol=0.0)
     # X151-F5: the fit applies the arm leverage correction to the combined estimate, after the
     # median over draws, so the reported variance is the restated median under that correction.
-    leveraged = repeated.estimator._retarget_leverage(repeated, {"ate": combined})["ate"]
+    # The counts read the calibrated chances each draw's curve reads (X151-F18).
+    leveraged = repeated.estimator._retarget_leverage(
+        repeated, {"ate": combined}, fluctuations=fluctuations
+    )["ate"]
     assert leveraged.variance > combined.variance
     assert np.isclose(repeated["ate"].variance, leveraged.variance, rtol=1e-12, atol=0.0)
     mutation_parts = [
@@ -320,7 +324,7 @@ def _check_team_uncertainty(namespace: dict[str, Any]) -> None:
     assert round(top2, 3) == 0.043 and round(top20, 3) == 0.293
     assert top20 > 0.1  # uneven: above an even spread
     subtitle = " ".join(text.get_text() for text in namespace["influence_fig"].texts)
-    assert "the top 1% of clusters (2 of 200) carry 4.1%" in " ".join(subtitle.split())
+    assert "the top 1% of clusters (2 of 200) carry 4.3%" in " ".join(subtitle.split())
     kish = float(namespace["influence_row"]["kish"])
     assert 105 < kish < 115
     assert figure_title(namespace["influence_fig"]) == "Concentration of the uncertainty"
