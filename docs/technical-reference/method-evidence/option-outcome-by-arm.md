@@ -7,7 +7,8 @@ rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
-This study validates point `TMLE` fitted with `outcome_by_arm=True`, which fits one outcome
+This study checks ATE intervals for point `TMLE` with `outcome_by_arm=True` and both arm
+mean intervals for the in-sample binary fit. The option fits one outcome
 regression per treatment arm on that arm's rows and the covariates alone. The estimand and the
 targeting step do not change: the per-arm predictions form $\bar Q(a, W)$, and the fit is
 targeted and its interval computed as for one pooled regression. The
@@ -38,9 +39,14 @@ spy learner there also checks that each arm learner sees its arm's rows and two 
 
 $W_1, W_2$ are independent standard normal, $g_0 = \operatorname{expit}(0.4 W_1 + 0.4 W_2)$,
 $\eta_1 = -0.2 + 0.9 W_1 + 0.2 W_2$ and $\eta_0 = -0.5 + 0.1 W_1 + 0.7 W_2$. The treatment
-mechanism is a logistic GLM on $(W_1, W_2)$, correct on every law. Every cell reads the ATE at
-n = 2,000, and the primary phase reads the arm means and the ATE on LB in sample. The laws,
-learners and exact limits are in `tests/studies/_option_by_arm_law.py`, and
+mechanism in the calibration fits is a correctly specified logistic GLM on $(W_1, W_2)$.
+
+Each fit requests both arm means (`ey1`, `ey0`) and their difference (`ate`) at n = 2,000.
+The primary accuracy checks record bias, coverage and the SE ratio for all three estimates
+on LB in sample. The interval calibration and double robustness checks use only `ate`.
+Returning both means in the stacked fits gives no coverage check for either mean.
+
+The laws, learners and exact limits are in `tests/studies/_option_by_arm_law.py`, and
 `tests/unit/test_option_outcome_by_arm_design.py` recomputes the truths, the efficiency bounds
 and every exact limit.
 
@@ -166,15 +172,21 @@ from the committed results and checked at the precision printed.
   the option were ignored, so the exact-law witness and the spy carry that claim.
 - **Main-terms GLMs per arm, two binary arms.** The cells measure correct parametric per-arm
   regressions on three laws with two normal covariates. Flexible per-arm learners are not
-  measured.
+  measured. You [choose and check the learners](../../user-guide/methods-learners.md#choosing-and-checking-learners)
+  for your data.
 - **No measured benefit.** The pooled fit is reported beside the per-arm fit and is unbiased
   under the correct mechanism here; the study claims the interval of the per-arm fit, not an
   advantage over the pooled one.
-- **Arm means, the ATE, and their ratios.** The `T53` rows measure families P1 and P2.
-  Intervals on `T53.in_sample.continuous` read experimental without
-  [declared bounds](../inference.md#rare-outcomes-in-point-tmle). The ATT,
-  ATC, population attributable quantities, DR-TMLE, C-TMLE, more than two arms and weights with
-  the option read experimental.
+- **Which intervals the study supports.** The `T53` rows cover the ATE on binary outcomes in
+  sample and stacked, and on bounded outcomes stacked. Only the in-sample binary fit also
+  supports arm means. Stacked means read `experimental`, as do continuous in-sample intervals
+  without [declared bounds](../inference.md#rare-outcomes-in-point-tmle). Requesting either a
+  risk ratio or an odds ratio makes every interval in the request experimental, including any
+  ATE. A ratio or contrast computed after fitting also reads `experimental`, even with supported
+  arm means. For the measured difference, request `ate` directly.
+
+  The study does not cover the ATT, ATC, population attributable quantities, DR-TMLE, C-TMLE,
+  more than two arms or weighted fits.
 - **No comparator.** No maintained implementation reports this interval.
 
 ## Reproduction
