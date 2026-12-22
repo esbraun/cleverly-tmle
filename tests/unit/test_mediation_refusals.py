@@ -127,6 +127,14 @@ def test_a_treatment_the_dose_design_cannot_read_is_not_sent_there(kind: str) ->
         CausalStudy(frame, design=PointTreatment(**_DOSE_ROLES, treatment_kind="continuous"))
 
 
+def test_a_polars_object_treatment_still_builds() -> None:
+    frame = _dose_frame().drop(columns="a")
+    values = [int(i % 2) for i in range(1250)]
+    native = pl.from_pandas(frame).with_columns(pl.Series("a", values, dtype=pl.Object))
+    study = CausalStudy(native, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    np.testing.assert_array_equal(study.data.treatment, values)
+
+
 @pytest.mark.parametrize("levels", [20, 1250])
 @pytest.mark.parametrize("backend", ["pandas", "polars"])
 def test_the_level_count_leaves_other_treatment_refusals_alone(backend: str, levels: int) -> None:

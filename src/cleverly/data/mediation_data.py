@@ -38,10 +38,15 @@ def _refuse_undiscrete_treatment(frame: nw.DataFrame[Any], treatment: Any) -> No
     """
     if not isinstance(treatment, str) or treatment not in frame.columns:
         return
-    column = frame[treatment]
-    if has_nulls(frame, treatment) or (column.dtype.is_float() and not column.is_finite().all()):
+    if has_nulls(frame, treatment):
         return
-    distinct = int(column.n_unique())
+    values = frame[treatment].to_numpy()
+    if values.dtype.kind == "f" and not np.isfinite(values).all():
+        return
+    try:
+        distinct = int(np.unique(values).size)
+    except TypeError:  # labels that do not sort
+        return
     if distinct <= MAX_TREATMENT_LEVELS:
         return
     alternative = (
@@ -49,7 +54,7 @@ def _refuse_undiscrete_treatment(frame: nw.DataFrame[Any], treatment: Any) -> No
         "analysis; cleverly does not group the values itself."
     )
     # The kinds the continuous point design reads: a Decimal column is numeric to narwhals only.
-    if column.to_numpy().dtype.kind in "fiu":
+    if values.dtype.kind in "fiu":
         alternative += (
             f" If {treatment!r} is a dose, PointTreatment(treatment_kind='continuous') "
             "estimates effects of the dose, which do not split into direct and indirect effects."
