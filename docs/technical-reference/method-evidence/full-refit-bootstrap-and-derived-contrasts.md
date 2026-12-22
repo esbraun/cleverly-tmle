@@ -101,6 +101,11 @@ The policy was declared before the run, in `RED_CELL_POLICY` of
 
 ## Result
 
+The study scored no risk level or risk difference of the four-decision fits with a Wald interval, so
+those estimates read `experimental` on `G11.nodes4` and `G12.nodes4`, while the ratios at visit 4 and
+the restricted means below read `supported`
+([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
+
 Every ratio and RMST cell passed, and every shrunken control fell below the band. On the unit
 grid the restriction is 5, one step after the fourth binary decision. The study measured Wald
 intervals for the RMST under always 1 (`restricted_mean`) and for always 1 minus always 0

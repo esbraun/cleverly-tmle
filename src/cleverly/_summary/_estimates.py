@@ -73,6 +73,13 @@ def _spread_label(status: str) -> str:
     return vocabulary.SPREAD_LABELS[spread_name("std_err", cast("InferenceStatus", status))]
 
 
+#: The first sentence of a record whose row measured other targets
+#: (:func:`~cleverly._support.qualify_target`), or had no calibration for a restricted mean.
+_UNMEASURED_TARGET = re.compile(
+    r"^Row \S+ (?:measured .*?, not this estimate\.|did not measure |has no calibration for this )"
+)
+
+
 def reason_kind(reason: str) -> str:
     """Which kind of gap a support reason names: a key of ``EXPERIMENTAL_REASONS``.
 
@@ -85,12 +92,15 @@ def reason_kind(reason: str) -> str:
     -------
     str
         ``"no_row"`` when no validation study covers the configuration, ``"family"`` when
-        the study covers other outcome types or interval kinds, ``"condition"`` otherwise.
+        the study covers other outcome types or interval kinds, ``"target"`` when it covers
+        the configuration but did not measure this estimate, ``"condition"`` otherwise.
     """
     if reason.startswith("No registered study"):
         return "no_row"
     if " licenses the " in reason or " licenses no " in reason:
         return "family"
+    if _UNMEASURED_TARGET.search(reason):
+        return "target"
     return "condition"
 
 
@@ -213,7 +223,11 @@ def plain_support_reason(reason: str) -> str:
         r"Nearest row: \S+(?: \([^)]*\))?, differing on ([^.]*)\.", nearest, without_roadmap(reason)
     )
     text = text.replace("covers this configuration", "covers this kind of fit")
-    text = re.sub(r"\bRow \S+ licenses", "The validation study licenses", text)
+    text = re.sub(
+        r"\bRow \S+ (licenses|measured|did not measure|has no calibration)",
+        r"The validation study \1",
+        text,
+    )
     text = text.replace("registered study", "validation study")
     text = _ID.sub("", text)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)

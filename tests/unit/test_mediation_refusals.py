@@ -265,7 +265,12 @@ def test_a_measured_fit_reads_supported_with_the_claim_conditional_on_its_learne
     """Plan X5 3.4: the label reads no learner, and its text states the nuisance condition."""
     from cleverly.estimators import mediation
 
-    keywords = {"functional": "interventional", "outcome": "binary", "arms": 2}
+    keywords = {
+        "functional": "interventional",
+        "confounder": True,
+        "outcome": "binary",
+        "arms": 2,
+    }
     support = mediation.mediation_support(cross_fitted=True, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-static",)
@@ -281,35 +286,67 @@ def test_an_unmeasured_configuration_reads_experimental() -> None:
     """The natural effects of a continuous outcome have no registered study."""
     from cleverly.estimators import mediation
 
-    assert ("natural", "continuous") not in mediation.MEDIATION_MEASURED
+    assert ("natural", False, "continuous") not in mediation.MEDIATION_MEASURED
     support = mediation.mediation_support(
-        functional="natural", outcome="continuous", cross_fitted=True, arms=2
+        functional="natural", confounder=False, outcome="continuous", cross_fitted=True, arms=2
     )
     assert support.label == "experimental"
-    assert "No registered study measures natural mediation effects" in support.reason
+    assert support.reason == (
+        "No registered study measures natural mediation effects of a continuous outcome without a "
+        "mediator-outcome confounder yet."
+    )
 
 
-def test_the_natural_effects_on_the_ratio_scale_read_experimental() -> None:
-    """Law S0 has no ratio calibration row, so ``nde_rr`` and its siblings are not measured.
+#: Every measured (functional, confounder, outcome, scale), written out (X224).
+_MEASURED = {
+    ("interventional", True, "binary", "difference"),
+    ("interventional", True, "binary", "ratio"),
+    ("interventional", True, "continuous", "difference"),
+    ("interventional", False, "binary", "difference"),
+    ("natural", False, "binary", "difference"),
+    ("incremental", True, "binary", "difference"),
+    ("incremental", False, "binary", "difference"),
+}
 
-    The blocks of the same fit are measured on the difference scale and keep ``supported``; the
-    interventional ratios, which law S calibrates, read ``supported`` too.
-    """
+
+@pytest.mark.parametrize("scale", ["difference", "ratio"])
+@pytest.mark.parametrize("outcome", ["binary", "continuous"])
+@pytest.mark.parametrize("confounder", [True, False])
+@pytest.mark.parametrize("functional", ["interventional", "natural", "incremental"])
+def test_the_label_reads_the_design_the_effect_and_the_scale(
+    functional: str, confounder: bool, outcome: str, scale: str
+) -> None:
+    """X224: law S's ratios have a confounder, so they license no ratio without one."""
     from cleverly.estimators import mediation
 
-    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2}
-    natural = mediation.mediation_support(functional="natural", scale="ratio", **keywords)
-    assert natural.label == "experimental"
-    assert "no natural-effect law has a ratio calibration row" in natural.reason
-    assert natural.evidence == ("X5",)
-    assert (
-        mediation.mediation_support(functional="natural", scale="difference", **keywords).label
-        == "supported"
+    support = mediation.mediation_support(
+        functional=functional,
+        confounder=confounder,
+        outcome=outcome,
+        scale=scale,
+        cross_fitted=True,
+        arms=2,
     )
-    assert (
-        mediation.mediation_support(functional="interventional", scale="ratio", **keywords).label
-        == "supported"
-    )
+    if (functional, confounder, outcome, scale) in _MEASURED:
+        assert support.label == "supported"
+        ratios = (functional, confounder, outcome, "ratio") in _MEASURED
+        assert support.derives == (("risk ratio",) if ratios else ())
+        return
+    assert support.label == "experimental"
+    assert support.evidence == ("X5",)
+    design = f"{'with' if confounder else 'without'} a mediator-outcome confounder"
+    assert design in support.reason
+    assert ("ratio calibration row" in support.reason) == (scale == "ratio")
+
+
+def test_the_support_needs_the_design() -> None:
+    """A caller cannot leave the confounder out and read another design's label."""
+    from cleverly.estimators import mediation
+
+    with pytest.raises(TypeError, match="confounder"):
+        mediation.mediation_support(
+            functional="interventional", outcome="binary", cross_fitted=True, arms=2
+        )
 
 
 def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
@@ -320,14 +357,14 @@ def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
     """
     from cleverly.estimators import mediation
 
-    keywords = {"functional": "incremental", "arms": 2}
+    keywords = {"functional": "incremental", "confounder": True, "arms": 2}
     support = mediation.mediation_support(outcome="binary", cross_fitted=True, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-incremental",)
     assert "Theorem 4.1 of Hejazi et al. (2023), including its condition C4" in support.reason
     assert "Díaz" not in support.reason
     static = mediation.mediation_support(
-        functional="interventional", outcome="binary", cross_fitted=True, arms=2
+        functional="interventional", confounder=True, outcome="binary", cross_fitted=True, arms=2
     )
     assert "Theorem 3 of Díaz et al. (2021)" in static.reason
     continuous = mediation.mediation_support(outcome="continuous", cross_fitted=True, **keywords)
@@ -411,7 +448,13 @@ def test_a_three_arm_incremental_effect_refuses_as_the_table_states() -> None:
 def test_the_incremental_bound_reason_names_h_and_r() -> None:
     from cleverly.estimators import mediation
 
-    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2, "n": 1000.0}
+    keywords = {
+        "confounder": True,
+        "outcome": "binary",
+        "cross_fitted": True,
+        "arms": 2,
+        "n": 1000.0,
+    }
     incremental = mediation.mediation_support(
         functional="incremental", tilt_ratio=2.0, bound=0.05, **keywords
     )

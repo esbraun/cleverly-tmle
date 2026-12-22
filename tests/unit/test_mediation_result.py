@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit
+from sklearn.linear_model import LinearRegression
 
 import cleverly
 from cleverly import AssessmentStatus, InterventionalMediation, ParameterKey
@@ -140,7 +141,90 @@ def test_a_natural_ratio_fit_labels_its_effects_experimental_and_its_blocks_supp
         "nie_rr": "experimental",
         "nte_rr": "experimental",
     }
-    assert "no natural-effect law has a ratio calibration row" in result["nie_rr"].support.reason
+    assert "no registered law of that configuration has a ratio calibration row" in (
+        result["nie_rr"].support.reason
+    )
+
+
+def test_without_a_confounder_the_interventional_labels_are_the_natural_ones() -> None:
+    """X224: without ``Z`` the two functionals are one computation, so one study measures both.
+
+    Law S0 calibrates its blocks and differences and no ratio. Law S's ratios have a confounder.
+    """
+    natural = sweep.fit_mediation_natural()
+    result = sweep.fit_mediation_natural(functional="interventional")
+    pairs = {"ide_rr": "nde_rr", "iie_rr": "nie_rr", "ite_rr": "nte_rr"}
+    blocks = [name for name in natural.estimates if name.startswith("ey_med")]
+    assert list(result.estimates) == [*blocks, *pairs]
+    for name, twin in [*((b, b) for b in blocks), *pairs.items()]:
+        ours, theirs = result[name], natural[twin]
+        assert (ours.psi, ours.std_error, ours.ci) == (theirs.psi, theirs.std_error, theirs.ci)
+        np.testing.assert_array_equal(result.influence_curves[name], natural.influence_curves[twin])
+        assert ours.support.label == theirs.support.label
+        assert ours.support.label == ("supported" if name in blocks else "experimental")
+    # The control: the ratios paired in the wrong order do not agree.
+    ours, theirs = (
+        [fit[k].psi for k in names] for fit, names in ((result, pairs), (natural, pairs.values()))
+    )
+    assert np.max(np.abs(np.subtract(ours, theirs[::-1]))) > 1e-5
+
+    for name in pairs:
+        support = result[name].support
+        assert "without a mediator-outcome confounder" in support.reason
+        assert support.evidence == ("X5",)
+
+
+def test_a_block_ratio_without_a_confounder_reads_experimental_on_either_fit_scale() -> None:
+    """X224: ``ratio()`` reads the design too; the differences law S0 measured stay supported."""
+    ratios = sweep.fit_mediation_natural(functional="interventional")
+    result = sweep.fit_mediation_natural(functional="interventional", scale="difference")
+    assert {e.support.label for e in result.estimates.values()} == {"supported"}
+    top, middle, bottom = (name for name in result.estimates if name.startswith("ey_med"))
+    for effect, (numerator, denominator) in {
+        "ide_rr": (middle, bottom),
+        "iie_rr": (top, middle),
+        "ite_rr": (top, bottom),
+    }.items():
+        for fit in (result, ratios):
+            forward = fit.ratio(numerator, denominator)
+            assert forward.psi == pytest.approx(ratios[effect].psi, rel=1e-12)
+            for ratio in (forward, fit.ratio(denominator, numerator)):
+                assert ratio.support.label == "experimental"
+                assert ratio.support.evidence == ("X5",)
+                assert ratio.support.reason.count("without a mediator-outcome confounder") == 1
+
+
+@pytest.mark.parametrize("confounder", [True, False])
+def test_the_study_route_labels_the_ratios_by_the_declared_design(confounder: bool) -> None:
+    """X224: ``CausalStudy`` with ``InterventionalMediation(scale="ratio")``, with and without Z."""
+    from cleverly import CausalStudy, MediatedTreatment
+
+    study = CausalStudy(
+        sweep._mediation_frame(confounder=confounder),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z" if confounder else None,
+        ),
+    )
+    result = study.identify(InterventionalMediation(scale="ratio")).estimate(
+        **sweep._mediation_learners(), n_folds=2, random_state=0
+    )
+    expected = "supported" if confounder else "experimental"
+    for name, estimate in result.estimates.items():
+        assert estimate.support.label == (expected if name.endswith("_rr") else "supported"), name
+
+
+def test_a_continuous_outcome_without_a_confounder_reads_experimental() -> None:
+    """X224: law S-cont, the only continuous law, has a confounder."""
+    result = sweep.fit_mediation_continuous_outcome(confounder=False)
+    for estimate in result.estimates.values():
+        assert estimate.support.label == "experimental"
+        assert "of a continuous outcome without a mediator-outcome confounder" in (
+            estimate.support.reason
+        )
 
 
 def test_derived_estimates_read_experimental_where_no_study_measures_them() -> None:
@@ -152,7 +236,14 @@ def test_derived_estimates_read_experimental_where_no_study_measures_them() -> N
     by_ratio = natural.ratio("ey_med[a=1,m=1]", "ey_med[a=0,m=0]")
     assert by_ratio.psi == pytest.approx(natural["nte_rr"].psi, rel=1e-12)
     assert by_ratio.support.label == natural["nte_rr"].support.label == "experimental"
-    assert "ratio calibration row" in by_ratio.support.reason
+    # The reason names the functional, the outcome, the scale and the design of this fit.
+    gap = (
+        "No registered study measures {} mediation effects of a {} outcome on the ratio scale {} a "
+        "mediator-outcome confounder: no registered law of that configuration has a ratio "
+        "calibration row."
+    )
+    assert gap.format("natural", "binary", "without") in by_ratio.support.reason
+    assert by_ratio.support.evidence == ("X5",)
 
     result = _result()
     # Law S calibrates the interventional effects on the ratio scale: a block ratio stays.
@@ -171,7 +262,10 @@ def test_derived_estimates_read_experimental_where_no_study_measures_them() -> N
         key=lambda name: -continuous[name].psi,
     )[:2]
     assert continuous[bottom].psi > 0
-    assert continuous.ratio(top, bottom).support.label == "experimental"
+    ratio = continuous.ratio(top, bottom)
+    assert ratio.support.label == "experimental"
+    assert gap.format("interventional", "continuous", "with") in ratio.support.reason
+    assert ratio.support.evidence == ("X5",)
 
 
 def test_an_incremental_block_ratio_reads_experimental() -> None:
@@ -195,6 +289,35 @@ def test_an_incremental_block_ratio_reads_experimental() -> None:
     assert result["ey_med_ipsi[odds x2]"].support.label == "supported"
     ratio = result.ratio("ey_med_ipsi[odds x2]", "ey_med_ipsi[natural]")
     assert ratio.support.label == "experimental"
+    assert "incremental mediation effects of a binary outcome on the ratio scale with a" in (
+        ratio.support.reason
+    )
+
+
+@pytest.mark.parametrize("confounder", [True, False])
+def test_a_continuous_incremental_fit_names_its_own_design(confounder: bool) -> None:
+    """X224: the label is the same with and without ``Z``, so the reason must show the design."""
+    from cleverly import CausalStudy, IncrementalMediation, MediatedTreatment
+    from cleverly.interventions import Incremental
+
+    study = CausalStudy(
+        sweep._mediation_frame(continuous=True, confounder=confounder),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z" if confounder else None,
+        ),
+    )
+    learners = {**sweep._mediation_learners(), "outcome_learner": LinearRegression()}
+    result = study.identify(IncrementalMediation([Incremental(2.0)])).estimate(
+        **learners, n_folds=2, random_state=0, q_bounds=(-3.0, 3.0)
+    )
+    design = f"{'with' if confounder else 'without'} a mediator-outcome confounder yet."
+    for estimate in result.estimates.values():
+        assert estimate.support.label == "experimental"
+        assert design in estimate.support.reason
 
 
 def _positivity_frame(steep: float) -> Any:

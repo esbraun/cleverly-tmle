@@ -192,7 +192,11 @@ def test_a_fit_that_met_its_declared_rule_keeps_its_label(
     rows = result.diagnostics.score_equations().rows
     assert max(r.relative_score for r in rows) > 1e-3
     assert max(r.rule_ratio for r in rows) <= 1.0
-    assert (result.to_frame()["support"] == "supported").all()
+    # The study scored arm 1's risk and the difference at visit 5; the rest read experimental
+    # because no cell measured them, whatever the score.
+    measured = ["risk_regimen[arm1 @ t=5]", "ate_regimen[arm1 vs arm0 @ t=5]"]
+    assert all(result[name].support.label == "supported" for name in measured)
+    assert not result.to_frame()["support_reason"].str.startswith(SCORE_OPENING).any()
 
     relative_only = _support._unsolved_row
 
@@ -202,8 +206,9 @@ def test_a_fit_that_met_its_declared_rule_keeps_its_label(
     monkeypatch.setattr(_support, "_unsolved_row", mutated)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        flipped = laws.fit_l4(frame, stopping="scaled_var")
-    assert (flipped.to_frame()["support"] == "experimental").all()
+        flipped = laws.fit_l4(frame, stopping="scaled_var").to_frame()
+    assert (flipped["support"] == "experimental").all()
+    assert flipped["support_reason"].str.startswith(SCORE_OPENING).all()
 
 
 def test_a_bounded_working_model_fit_reads_experimental() -> None:

@@ -878,3 +878,23 @@ def test_curves_and_scores_state_it() -> None:
     curve = _quietly(lambda: conditional.estimate(**learners).effect_curve())
     assert curve.status_reason.count(CLUSTER) == 1
     assert " ".join(curve.summary().as_text().split()).count(CLUSTER) == 1
+
+
+def test_a_failed_target_check_and_a_late_fit_condition_keep_the_cluster_condition() -> None:
+    from cleverly import _support
+
+    row = next(
+        row
+        for row in _support.registered_rows()
+        if row.targets is not None and row.key.dependence == "clustered"
+    )
+    record = _support.Support(
+        "supported", f"Row {row.id} covers this configuration. {CLUSTER_POPULATION}", row=row.id
+    )
+    unmeasured = _support.qualify_target(record, None, "wald")
+    assert unmeasured.label == "experimental"
+    assert unmeasured.reason.count(CLUSTER_POPULATION) == 1
+    late = _support.experimental_for(unmeasured, "The check failed.")
+    before = _support.before_target_check(late)
+    assert before.label == "experimental"
+    assert before.reason == f"The check failed. {CLUSTER_POPULATION}"
