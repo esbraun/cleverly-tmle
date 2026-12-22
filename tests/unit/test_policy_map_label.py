@@ -582,6 +582,18 @@ def test_coverage_follows_each_emitted_comparison(row: str, two_active: bool) ->
         "comparison 'B' vs 'C' was not measured" if two_active else "",
     )
     _check_outputs(alone, row, means)
+    if row == _LEARNED and two_active:
+        for saved in (False, True):
+            for fit, other, label in (
+                (natural, "C", "supported"),
+                (active, "A", "experimental"),
+            ):
+                replay = _replay(fit, saved=saved, reference=other)
+                _same(fit.estimates, replay)
+                assert all(e.support.label == label for e in replay.values())
+            only = _replay(active, saved=saved, targets=("ey_policy",))
+            _same({name: active.estimates[name] for name in means}, only)
+            assert all(e.support.label == "supported" for e in only.values())
 
 
 # ------------------------------------------------------------------ fitted policies
@@ -912,7 +924,7 @@ def test_t21_cached_shift_cannot_be_redeclared(k: int, delta: float, cap: float 
         _labels(replay, set(), _UNVERIFIED)
     if delta == 0.25 and k == 320:
         _labels(r.estimates, _ALL)
-        with mock.patch.object(_support, "_t21_maps_match", return_value=True):
+        with mock.patch.object(_support, "_shift_maps_match", return_value=True):
             control = _replay(r, policies=_PAIR)
         _same(r.estimates, control)
         _labels(control, _ALL)
@@ -958,7 +970,7 @@ def test_t21_replay_checks_only_the_requested_cached_comparisons(k: int, referen
             _same(expected, replay)
             if reference == "a" and names & diffs:
                 _labels(replay, set(), POLICY_MAP_OPENING, "comparison 'b' vs 'a' was not measured")
-                with mock.patch.object(_support, "_t21_reference", return_value=other):
+                with mock.patch.object(_support, "_shift_reference", return_value=other):
                     control = _replay(r, reference=other, targets=targets, saved=saved)
                 _same(expected, control)
                 _labels(control, names)
@@ -988,6 +1000,11 @@ def test_t21_requires_consistent_evidence_on_every_draw(k: int) -> None:
         return replace(n, diagnostics={"density": replace(density, **options)})
 
     assert _support.support_for(stamp(n, n), "influence_curve", name=_DIFF).label == "supported"
+    route_gap = "T21 requires a known density fitted in sample."
+    assert p._density_route == ("known", ("in_sample",), k)
+    for route in (None, ("learned", ("in_sample",), k), ("known", ("stacked",), k)):
+        check(route_gap, n, replace(n, policies=replace(p, _density_route=route)))
+    check(route_gap, n, replace(n, folds=SimpleNamespace(is_single=False)))
     unknown = "The fitted density core grid is unknown."
     check(unknown, replace(n, diagnostics={}))
     check(unknown, n, grid(realized_core_bins=None))
@@ -1089,3 +1106,44 @@ def test_t21_stacked_learned_grid_and_map_are_separate(k: int | None, cap: float
                 assert bool(support.evidence) == (k == 40)
                 if k != 40:
                     assert "explicit 40-bin setting" in support.reason
+
+    if k == 40 and cap == 5:
+        n = r.nuisance
+        p = n.policies
+        assert p._density_route == ("learned", ("stacked",), 40)
+        c = classify(r.estimator, r.data, r.config.estimands)
+        for other in (
+            replace(n, diagnostics={}),
+            replace(n, diagnostics={"density": replace(n.diagnostics["density"], core_bins=20)}),
+            replace(n, folds=SimpleNamespace(is_single=True)),
+            *(
+                replace(n, policies=replace(p, _density_route=route))
+                for route in (
+                    None,
+                    ("learned", ("stacked",), "rule"),
+                    ("learned", ("stacked", "repeated"), 40),
+                    ("learned", ("stacked", "supplied_plan"), 40),
+                    ("learned", ("in_sample",), 40),
+                    ("known", ("stacked",), 40),
+                )
+            ),
+        ):
+            stamp = _support.resolved_policy_maps(c, r.estimator, (n, other), r.config.estimands)
+            support = _support.support_for(stamp, "influence_curve", name=_DIFF)
+            assert support.label == "experimental" and support.evidence == ()
+            assert support.reason.count("explicit 40-bin setting") == 1
+
+        first = r.repeats[0]
+        missing = replace(first, nuisance=replace(n, diagnostics={}))
+        repeated = replace(r, repeats=(first, missing))
+        band = SimpleNamespace(kind="mammen", n_replicates=10000)
+        rebuilt = repeated._projection_band_support(sorted(_ALL), band, repeated.repeats)
+        assert rebuilt.label == "experimental"
+        assert rebuilt.reason.count("explicit 40-bin setting") == 1
+
+        for saved in (False, True):
+            changed = _replay(r, saved=saved, policies=(_N, Shift(1.0, None, name="a")))
+            _same(r.estimates, changed)
+            for e in changed.values():
+                assert e.support.label == "experimental" and e.support.evidence == ()
+                assert e.support.reason.count(_UNVERIFIED) == 1

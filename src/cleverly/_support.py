@@ -2115,6 +2115,16 @@ def point_scheme(estimator: Any) -> str:
     return "fold_targeted" if folded else "stacked"
 
 
+def point_splitting(estimator: Any) -> tuple[str, ...]:
+    """The splitting axis shared by the point key and the cached density route."""
+    splitting = [point_scheme(estimator)]
+    if estimator.repeats != 1:
+        splitting.append("repeated")
+    if estimator.split_plan is not None:
+        splitting.append("supplied_plan")
+    return tuple(splitting)
+
+
 def point_interval_floor(estimator: Any, data: Any) -> int:
     """The interval floor of a point-treatment fit, read from its configuration before any learner.
 
@@ -2212,13 +2222,8 @@ def point_key(
             # engine: a row for it never matches a per-arm fit that keeps the shipped curve.
             engine += ("parametric_stack",)
 
-    scheme = point_scheme(estimator)
-    splitting = [scheme]
-    if estimator.repeats != 1:
-        splitting.append("repeated")
-    if estimator.split_plan is not None:
-        splitting.append("supplied_plan")
-
+    splitting = point_splitting(estimator)
+    scheme = splitting[0]
     missing: list[str] = []
     if data.has_missing_outcome:
         missing.append("outcome")
@@ -2418,7 +2423,7 @@ def point_key(
         missing=tuple(missing) or ("complete",),
         treatment=treatment,
         weighting=_weighting(data),
-        splitting=tuple(splitting),
+        splitting=splitting,
         dependence="",
         qualifiers=frozenset(qualifiers),
         options=tuple(sorted(keyed.items())),
@@ -3332,8 +3337,8 @@ class Classification:
         axes. ``None`` when there are no rows.
     conditions : tuple of Refusal
         The group-A conditions the fit meets. Each one makes the fit experimental.
-    t21_gaps : tuple of str
-        Failures of grid or policy provenance, rebuilt separately from saved conditions.
+    density_gaps : tuple of str
+        Failures of density or policy provenance, rebuilt separately from saved conditions.
     t21_targets : frozenset of str or None
         At 20 core bins, names of contrasts with property evidence. Otherwise ``None``.
     """
@@ -3343,13 +3348,13 @@ class Classification:
     row: SupportRow | None = None
     nearest: tuple[str, tuple[str, ...]] | None = None
     conditions: tuple[Refusal, ...] = ()
-    t21_gaps: tuple[str, ...] = ()
+    density_gaps: tuple[str, ...] = ()
     t21_targets: frozenset[str] | None = None
 
     @property
     def label(self) -> SupportLabel:
         """``"supported"`` when a row matched and no condition applies."""
-        if self.t21_gaps or self.t21_targets == frozenset():
+        if self.density_gaps or self.t21_targets == frozenset():
             return "experimental"
         return "supported" if self.row is not None and not self.conditions else "experimental"
 
@@ -3687,7 +3692,7 @@ def support_for(
                 # The few-cluster regime gate cites its finding; B2 is theory and cites none.
                 evidence.append("F28")
     qualification = ""
-    reasons.extend(classification.t21_gaps)
+    reasons.extend(classification.density_gaps)
     if classification.t21_targets is not None:
         if name not in classification.t21_targets:
             reasons.append(_T21_PROPERTY_GAP)
@@ -4767,7 +4772,7 @@ def _t21_grid_reason(core: int | None, realized: int | None) -> str | None:
     )
 
 
-def _t21_maps_match(policy_set: Any, records: tuple[_PolicyMap, ...]) -> bool:
+def _shift_maps_match(policy_set: Any, records: tuple[_PolicyMap, ...]) -> bool:
     """Verify each declaration against the corresponding cached arm in array order."""
     names = tuple(record.name for record in records)
     return (
@@ -4778,7 +4783,7 @@ def _t21_maps_match(policy_set: Any, records: tuple[_PolicyMap, ...]) -> bool:
     )
 
 
-def _t21_reference(policy_set: Any) -> str | None:
+def _shift_reference(policy_set: Any) -> str | None:
     """Decode the cached zero-based reference without falling back to a declaration."""
     names = getattr(policy_set, "names", None)
     code = getattr(policy_set, "reference", None)
@@ -4813,7 +4818,7 @@ def _t21_grid(draws: Sequence[Any]) -> tuple[int | None, int | None]:
     return (None, None) if grid is None else (grid[0], grid[1])
 
 
-def _t21_support(
+def _shift_support(
     classification: Classification,
     policies: Sequence[object],
     estimands: Sequence[str],
@@ -4822,14 +4827,16 @@ def _t21_support(
     realized: int | None,
     draws: Sequence[Any] | None = None,
 ) -> Classification:
-    """Apply T21 after row matching. Fitted draws replace all provisional readings."""
+    """Check the matched shift row. Fitted draws replace all provisional readings."""
     from ._support_rows import T21_PROPERTY_BINS, T21_PROPERTY_SHIFT
     from .interventions.policy import _policy_records
     from .targets.base import parameter_name, parameter_stem
 
     records = _policy_records(policies)
     gaps = []
-    reason = _t21_grid_reason(core, realized)
+    assert classification.row is not None
+    known = classification.row.id == "T21"
+    reason = _t21_grid_reason(core, realized) if known else None
     if reason is not None:
         gaps.append(reason)
     if draws is None:
@@ -4837,9 +4844,37 @@ def _t21_support(
             reference = records[0].name
     else:
         sets = [getattr(draw, "policies", None) for draw in draws]
-        if not sets or not all(_t21_maps_match(s, records) for s in sets):
+        # Row lookup reads the receiver. Verify the corresponding axes of the
+        # cached fit before letting either row license its predictions.
+        for draw, policy_set in zip(draws, sets, strict=True):
+            route = getattr(policy_set, "_density_route", None)
+            single = getattr(getattr(draw, "folds", None), "is_single", None)
+            split_matches = isinstance(single, (bool, np.bool_)) and bool(single) == known
+            if known:
+                if (
+                    not isinstance(route, tuple)
+                    or len(route) != 3
+                    or route[:2] != ("known", ("in_sample",))
+                    or not split_matches
+                ):
+                    gaps.append("T21 requires a known density fitted in sample.")
+                    break
+            else:
+                diagnostics = getattr(draw, "diagnostics", None)
+                density = diagnostics.get("density") if isinstance(diagnostics, Mapping) else None
+                if (
+                    route != ("learned", ("stacked",), 40)
+                    or not split_matches
+                    or getattr(density, "core_bins", None) != 40
+                ):
+                    gaps.append(
+                        "This row requires a stacked learned density fitted with an "
+                        "explicit 40-bin setting."
+                    )
+                    break
+        if not sets or not all(_shift_maps_match(s, records) for s in sets):
             gaps.append("The fitted policies could not be verified against the request.")
-        references = {_t21_reference(s) for s in sets}
+        references = {_shift_reference(s) for s in sets}
         reference = references.pop() if len(references) == 1 else None
         if reference is None:
             gaps.append(
@@ -4855,7 +4890,7 @@ def _t21_support(
         reference=reference,
     )
     targets = None
-    if core == T21_PROPERTY_BINS and reason is None:
+    if known and core == T21_PROPERTY_BINS and reason is None:
         eligible = set()
         if any(parameter_stem(stem) == "ate_policy" for stem in estimands):
             ref = next((r for r in records if r.name == reference), None)
@@ -4866,7 +4901,7 @@ def _t21_support(
                     ):
                         eligible.add(parameter_name("ate_policy", arm=arm.name, versus=ref.name))
         targets = frozenset(eligible)
-    return replace(classification, t21_gaps=tuple(gaps), t21_targets=targets)
+    return replace(classification, density_gaps=tuple(gaps), t21_targets=targets)
 
 
 def resolved_policy_maps(
@@ -4878,8 +4913,8 @@ def resolved_policy_maps(
     """``classification`` with each fitted policy read as the maps its nuisances resolved.
 
     A point fit classifies before its policies are fitted, and calls this once the nuisances
-    exist (:func:`point_policy_maps`). T21 also verifies fixed maps, the cached reference
-    and the fitted core grid. Elsewhere a fit that declares no
+    exist (:func:`point_policy_maps`). Both shift rows also verify fixed maps, the cached
+    reference, the density route, splitting and the fitted grid. Elsewhere a fit that declares no
     :class:`~cleverly.interventions.FittedPolicy` is returned as it is.
 
     Parameters
@@ -4904,10 +4939,11 @@ def resolved_policy_maps(
     if (
         classification is not None
         and classification.row is not None
-        and classification.row.id == "T21"
+        and classification.row.id in ("T21", "T-point-shift-learned-density")
     ):
         draws = tuple(nuisances)
-        return _t21_support(classification, policies, estimands, None, *_t21_grid(draws), draws)
+        grid = _t21_grid(draws) if classification.row.id == "T21" else (None, None)
+        return _shift_support(classification, policies, estimands, None, *grid, draws)
     if classification is None or not any(isinstance(p, FittedPolicy) for p in policies):
         return classification
     resolved = [
@@ -5097,7 +5133,7 @@ def classify(
             core = default_density_bins(data.n)
         else:
             core = int(core) if isinstance(core, (int, np.integer)) and core >= 2 else None
-        return _t21_support(
+        return _shift_support(
             classification, policies, estimands, getattr(estimator, "reference", None), core, core
         )
     return point_policy_maps(
@@ -5231,16 +5267,16 @@ def band_support(
     if (
         supports
         and classification is not None
-        and (classification.t21_gaps or classification.t21_targets is not None)
+        and (classification.density_gaps or classification.t21_targets is not None)
     ):
         # As for conditions, state a gap once. A reconstruction can find new gaps,
         # so keep every reason not already carried by an experimental member.
         failures = [s.reason for s in supports if s.label == "experimental"]
         classification = replace(
             classification,
-            t21_gaps=tuple(
+            density_gaps=tuple(
                 gap
-                for gap in classification.t21_gaps
+                for gap in classification.density_gaps
                 if not any(gap in reason for reason in failures)
             ),
             t21_targets=None

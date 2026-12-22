@@ -4459,6 +4459,9 @@ class PolicySet:
         :class:`~cleverly.interventions.FittedPolicy`.
     _map_records : tuple
         The original density policy declarations in arm order for support checks on replay.
+    _density_route : tuple or None
+        Known or learned density, splitting and bin setting at fit time. The rule stays
+        distinct from an explicit count even when they give the same grid.
 
     Attributes
     ----------
@@ -4491,6 +4494,7 @@ class PolicySet:
     tuning: tuple[Any, ...] = ()
     fold_policies: tuple[Any, ...] = ()
     _map_records: tuple[_PolicyMap, ...] = ()
+    _density_route: tuple[str, tuple[str, ...], int | str] | None = None
 
     def __post_init__(self) -> None:
         s = len(self.names)

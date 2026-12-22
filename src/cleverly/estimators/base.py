@@ -1946,7 +1946,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         verify_grid = (
             classification is not None
             and classification.row is not None
-            and classification.row.id == "T21"
+            and classification.row.id in ("T21", "T-point-shift-learned-density")
         )
         classification = resolved_policy_maps(
             classification,
