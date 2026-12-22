@@ -3567,6 +3567,12 @@ def _sentence(text: str) -> str:
     return text if text.endswith(".") else text + "."
 
 
+_T21_PROPERTY_GAP: Final = (
+    "T21 has no 20-core-bin calibration for this estimate. Only the +0.5 shift "
+    "with cap 3 versus natural course was checked with both nuisances correct."
+)
+
+
 def support_for(
     classification: Classification | None,
     status: str,
@@ -3684,10 +3690,7 @@ def support_for(
     reasons.extend(classification.t21_gaps)
     if classification.t21_targets is not None:
         if name not in classification.t21_targets:
-            reasons.append(
-                "T21 has no 20-core-bin calibration for this estimate. Only the +0.5 shift "
-                "with cap 3 versus natural course was checked with both nuisances correct."
-            )
+            reasons.append(_T21_PROPERTY_GAP)
         else:
             qualification = (
                 " At 20 core bins this contrast has Python property evidence only, with both "
@@ -4797,11 +4800,12 @@ def _t21_grid(draws: Sequence[Any]) -> tuple[int | None, int | None]:
     for draw in draws:
         diagnostics = getattr(draw, "diagnostics", None)
         density = diagnostics.get("density") if isinstance(diagnostics, Mapping) else None
-        counts = tuple(
-            getattr(density, key, None) for key in ("core_bins", "realized_core_bins", "n_bins")
-        )
-        if not all(isinstance(n, (int, np.integer)) and n >= 2 for n in counts):
-            return None, None
+        counts = []
+        for key in ("core_bins", "realized_core_bins", "n_bins"):
+            count = getattr(density, key, None)
+            if not isinstance(count, (int, np.integer)) or count < 2:
+                return None, None
+            counts.append(int(count))
         core, realized, total = counts
         if realized > min(core, total) or (grid is not None and grid != counts):
             return None, None
@@ -5091,8 +5095,8 @@ def classify(
         core = getattr(estimator, "density_bins", None)
         if core is None:
             core = default_density_bins(data.n)
-        elif not isinstance(core, (int, np.integer)) or core < 2:
-            core = None
+        else:
+            core = int(core) if isinstance(core, (int, np.integer)) and core >= 2 else None
         return _t21_support(
             classification, policies, estimands, getattr(estimator, "reference", None), core, core
         )
@@ -5224,6 +5228,25 @@ def band_support(
         # Each estimate of the fit carries the fit's conditions already, so the band's own
         # kind reads the row alone and the combination states each condition once.
         classification = replace(classification, conditions=())
+    if (
+        supports
+        and classification is not None
+        and (classification.t21_gaps or classification.t21_targets is not None)
+    ):
+        # As for conditions, state a gap once. A reconstruction can find new gaps,
+        # so keep every reason not already carried by an experimental member.
+        failures = [s.reason for s in supports if s.label == "experimental"]
+        classification = replace(
+            classification,
+            t21_gaps=tuple(
+                gap
+                for gap in classification.t21_gaps
+                if not any(gap in reason for reason in failures)
+            ),
+            t21_targets=None
+            if any(_T21_PROPERTY_GAP in reason for reason in failures)
+            else classification.t21_targets,
+        )
     kind_support = support_for(classification, status, None, kind=kind)
     option_reasons: list[str] = []
     if (

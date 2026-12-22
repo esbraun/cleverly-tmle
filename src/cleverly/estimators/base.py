@@ -1943,8 +1943,16 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # As in the fit: a policy that reads no bounded probability has no truncation
             # condition, which the classification before the policies were built assumes.
             classification = without_truncation(classification)
+        verify_grid = (
+            classification is not None
+            and classification.row is not None
+            and classification.row.id == "T21"
+        )
         classification = resolved_policy_maps(
-            classification, self.estimator, (self.nuisance,), self.config.estimands
+            classification,
+            self.estimator,
+            self.nuisances if verify_grid else (self.nuisance,),
+            self.config.estimands,
         )
         return band_support(
             classification,
