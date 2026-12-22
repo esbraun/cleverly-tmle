@@ -6,15 +6,17 @@ interval's moments block is written, every undecided cell of an open configurati
 its cumulative moments (:func:`~tests.studies.few_cluster_sequential.decide`), and decided
 configurations leave the open set. The look's decisions and the open set are one JSON state file
 renamed into place, so a restart between them cannot resume with a stale open set (plan review 7,
-m5). The moments record holds one block per look interval (block ``i + 1`` for interval ``i``),
-each centred on the first block's SE shift, so the fast suite recomputes every look's
-statistics.
+m5). The moments record holds one block per look interval (block ``i + 1`` for interval ``i``;
+block 0 holds the audit draws, whose rows are kept), every block centred on its cell's first SE
+shift, so the fast suite recomputes every look's statistics.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import shutil
+from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Final
@@ -30,6 +32,8 @@ from tests.studies import few_cluster_sequential as seq
 STATE: Final = "looks-state.json"
 #: The published per-look decisions of a key.
 LOOKS_FILE: Final = "property-looks.csv"
+#: Draws whose arm rows are held at once, a multiple of the runner's checkpoint block.
+SLICE: Final = 2 * designs.ROW_CHUNK
 #: Every arm a moments row carries.
 ARM_NAMES: Final[tuple[str, ...]] = tuple(arm for arm, _ in designs.ARMS)
 
@@ -70,8 +74,7 @@ def _empty_row() -> dict[str, float]:
         row[name] = math.inf
     for name in ("emax", "truth_max", "scmax", "sitmax"):
         row[name] = -math.inf
-    row.pop("cell", None)
-    row.pop("block", None)
+    del row["cell"], row["block"]
     return row
 
 
@@ -94,6 +97,70 @@ def _write_state(path: Path, state: dict[str, Any]) -> None:
     _atomic_json(path, state)
 
 
+def slices(first: int, last: int) -> list[tuple[int, int]]:
+    """The draw ranges of one look interval, at most :data:`SLICE` draws each: a key's arm rows
+    are held in memory one slice at a time."""
+    return [(start, min(start + SLICE, last)) for start in range(first, last, SLICE)]
+
+
+def _write_frame(frame: pd.DataFrame, path: Path) -> None:
+    partial = path.with_suffix(".partial")
+    frame.to_parquet(partial, index=False)
+    partial.replace(path)
+
+
+def _slice_stem(scratch: Path, first: int) -> Path:
+    return scratch / f"slice-{first:06d}"
+
+
+def _slice(
+    key: tuple[str, str, int],
+    bounds: tuple[int, int],
+    fits: tuple[str, ...],
+    *,
+    spec: designs.Spec,
+    stream: str,
+    block: int,
+    shift: dict[str, float],
+    scratch: Path,
+) -> dict[str, Any]:
+    """One slice's moments, lost records and CPU, written under ``scratch`` (the JSON file is
+    the completion mark) and read back when they are there already.
+
+    The first look's draws below :data:`~.few_cluster_longitudinal_designs.AUDIT_REPLICATES`
+    are block 0, whose rows the audit file keeps; every other draw takes ``block``. The SE
+    powers are centred on ``shift`` where a cell has one from an earlier slice."""
+    first, last = bounds
+    stem = _slice_stem(scratch, first)
+    mark = stem.with_suffix(".json")
+    if not mark.exists():
+        chunks = scratch / f"chunks-{first:06d}"
+        rows = designs.key_rows(
+            key, stream=stream, first=first, replicates=last, fits=fits, requested=last,
+            checkpoint=chunks, spec=spec,
+        )  # fmt: skip
+        if rows.empty:
+            table = pd.DataFrame(columns=["cell", "block", *_empty_row()])
+        else:
+            table = fm.moments(
+                fm.wide(rows, arms=ARM_NAMES), arms=ARM_NAMES, audit=designs.AUDIT_REPLICATES
+            )
+            table["block"] = table["block"].where(table["block"] == 0, block)
+            table = reshift(table, pd.Series(shift, dtype=float))
+            if first == 0:
+                _write_frame(
+                    designs.audit_rows(rows, below=designs.AUDIT_REPLICATES),
+                    scratch / "audit.parquet",
+                )
+        _write_frame(table, stem.with_suffix(".parquet"))
+        _atomic_json(mark, {"lost": rows.attrs["lost"], "cpu": rows.attrs["cpu"]})
+        shutil.rmtree(chunks, ignore_errors=True)
+    return {
+        **json.loads(mark.read_text()),
+        "moments": pd.read_parquet(stem.with_suffix(".parquet")),
+    }
+
+
 def run_key(
     key: tuple[str, str, int],
     *,
@@ -104,112 +171,219 @@ def run_key(
     looks: Sequence[int] = seq.LOOKS,
     stream: str = "property",
 ) -> dict[str, Any]:
-    """Run one key look by look into ``output`` (state, decisions, moments, lost records, CPU)
-    with its per-draw rows checkpointed under ``scratch``; a call resumes from the state."""
+    """Run one key look by look into ``output`` (decisions, moments, audit rows, lost records,
+    CPU, final state) and return the state. The state and the slices (``slice-*``,
+    ``audit.parquet``, a few megabytes a key) are checkpointed under ``scratch``, which a runner
+    pushes so that another machine can resume the key; the per-draw rows there
+    (``chunks-*``) stay local. The directory goes once the key is done."""
+    if (output / "done").exists():
+        return dict(json.loads((output / STATE).read_text()))
+    path = scratch / STATE
     output.mkdir(parents=True, exist_ok=True)
     scratch.mkdir(parents=True, exist_ok=True)
+    name, sizes, clusters = key
     stems = stems_by_fit(key, spec)
-    path = output / STATE
-    state: dict[str, Any] = (
-        json.loads(path.read_text())
-        if path.exists()
-        else {"look": 0, "open": list(stems), "verdicts": {}, "lost": {}, "records": []}
-    )
-    for index in range(state["look"], len(looks)):
-        first = 0 if index == 0 else looks[index - 1]
+    fresh = {"look": 0, "open": list(stems), "verdicts": {}, "records": []}
+    state: dict[str, Any] = json.loads(path.read_text()) if path.exists() else fresh
+    # A state whose finished looks lack a slice (a partly restored directory) starts over:
+    # the draws are seeded by replicate, so the key's results are the same.
+    finished = slices(0, looks[state["look"] - 1]) if state["look"] else []
+    if not all(_slice_stem(scratch, first).with_suffix(".json").exists() for first, _ in finished):
+        state = fresh
+    parts: list[dict[str, Any]] = []
+    shift: dict[str, float] = {}
+
+    def extend(index: int, fits: tuple[str, ...]) -> None:
+        for bounds in slices(0 if index == 0 else looks[index - 1], looks[index]):
+            part = _slice(
+                key, bounds, fits, spec=spec, stream=stream, block=index + 1, shift=shift,
+                scratch=scratch,
+            )  # fmt: skip
+            table = part["moments"]
+            for cell, own in zip(table["cell"], table["shift"], strict=True):
+                shift.setdefault(cell, float(own))
+            parts.append(part)
+
+    for index in range(state["look"]):  # the finished looks' slices, read back
+        extend(index, ())
+    while state["open"] and state["look"] < len(looks):
+        index = int(state["look"])
         look = looks[index]
-        rows = designs.key_rows(
-            key,
-            stream=stream,
-            first=first,
-            replicates=look,
-            fits=tuple(state["open"]),
-            requested=look,
-            checkpoint=scratch / f"look-{index}",
-            spec=spec,
-        )
-        block_path = scratch / f"moments-{index}.parquet"
-        if rows.empty:
-            block = pd.DataFrame(columns=["cell", "block", *_empty_row()])
-        else:
-            block = fm.moments(fm.wide(rows, arms=ARM_NAMES), arms=ARM_NAMES, audit=0)
-        block["block"] = index + 1
-        if index > 0:
-            earlier = pd.read_parquet(scratch / "moments-0.parquet")
-            block = reshift(block, earlier.set_index("cell")["shift"])
-        block.to_parquet(block_path.with_suffix(".partial"), index=False)
-        block_path.with_suffix(".partial").replace(block_path)
-        pd.DataFrame(rows.attrs["lost"], columns=list(designs.LOST_COLUMNS)).to_csv(
-            scratch / f"lost-{index}.csv", index=False
-        )
-        pd.DataFrame(rows.attrs["cpu"], columns=["fit", "replicate", "cpu_seconds"]).to_csv(
-            scratch / f"cpu-{index}.csv", index=False
-        )
-        lost = dict(state["lost"])
-        for record in rows.attrs["lost"]:
-            name, sizes, clusters = key
-            if record["estimand"]:
-                hit = [stem_of(record["fit"], name, record["estimand"], sizes, clusters)]
-            else:
-                hit = stems[record["fit"]]
-            for stem in hit:
-                lost[stem] = lost.get(stem, 0) + 1
-        blocks = [pd.read_parquet(scratch / f"moments-{i}.parquet") for i in range(index + 1)]
-        cumulative = fm.combine([b for b in blocks if not b.empty], blocks=False)
-        by_cell = cumulative.set_index("cell").to_dict("index") if not cumulative.empty else {}
-        verdicts = dict(state["verdicts"])
-        records = list(state["records"])
-        final = index == len(looks) - 1
+        extend(index, tuple(state["open"]))
+        lost: Counter[str] = Counter()
+        for part in parts:
+            for record in part["lost"]:
+                fit, estimand = record["fit"], record["estimand"]
+                lost.update(
+                    [stem_of(fit, name, estimand, sizes, clusters)] if estimand else stems[fit]
+                )
+        tables = [part["moments"] for part in parts if not part["moments"].empty]
+        rows = fm.combine(tables, blocks=False).set_index("cell").to_dict("index") if tables else {}
+        verdicts, records = dict(state["verdicts"]), list(state["records"])
         for fit in state["open"]:
-            for stem in stems[fit]:
-                if stem in verdicts:
+            for cell in stems[fit]:
+                if cell in verdicts:
                     continue
-                row = by_cell.get(stem) or _empty_row()
                 decision = seq.decide(
-                    row, look=look, lost=lost.get(stem, 0), licensed=licensed(stem), final=final
+                    rows.get(cell) or _empty_row(),
+                    look=look,
+                    lost=lost[cell],
+                    licensed=licensed(cell),
+                    final=index == len(looks) - 1,
                 )
                 records.append(
                     {
-                        "cell": stem,
+                        "cell": cell,
                         "fit": fit,
                         "look": look,
                         "decision": decision.decision,
+                        "licensed": licensed(cell),
                         "lost": decision.lost,
                         "allowance": decision.allowance,
                         **decision.statistics,
                     }
                 )
                 if decision.decision != seq.OPEN:
-                    verdicts[stem] = {"decision": decision.decision, "look": look}
-        still = [fit for fit in state["open"] if any(s not in verdicts for s in stems[fit])]
-        state = {
-            "look": index + 1,
-            "open": still,
-            "verdicts": verdicts,
-            "lost": lost,
-            "records": records,
-        }
+                    verdicts[cell] = {"decision": decision.decision, "look": look}
+        still = [fit for fit in state["open"] if any(c not in verdicts for c in stems[fit])]
+        state = {"look": index + 1, "open": still, "verdicts": verdicts, "records": records}
         _write_state(path, state)
-        if not still:
-            break
-    _publish(output, scratch, state, len(looks))
+    _publish(key, output, scratch, state, parts)
     return state
 
 
-def _publish(output: Path, scratch: Path, state: dict[str, Any], looks: int) -> None:
-    """The key's published files: decisions, moments by look block, lost records, CPU."""
+def _publish(
+    key: tuple[str, str, int],
+    output: Path,
+    scratch: Path,
+    state: dict[str, Any],
+    parts: Sequence[dict[str, Any]],
+) -> None:
+    """The key's published files, then its ``done`` mark; the scratch directory goes last."""
+    _atomic_json(output / STATE, state)
     pd.DataFrame(state["records"]).to_csv(output / LOOKS_FILE, index=False)
-    parts = [scratch / f"moments-{i}.parquet" for i in range(looks)]
-    blocks = [pd.read_parquet(p) for p in parts if p.exists()]
-    pd.concat([b for b in blocks if not b.empty] or blocks, ignore_index=True).to_parquet(
-        output / "property-moments.parquet", index=False
+    tables = [part["moments"] for part in parts if not part["moments"].empty]
+    if tables:
+        fm.combine(tables).to_parquet(output / "property-moments.parquet", index=False)
+    lost = [record for part in parts for record in part["lost"]]
+    pd.DataFrame(lost, columns=list(designs.LOST_COLUMNS)).to_csv(
+        output / "property-lost.csv", index=False
     )
-    for stem, name in (("lost", "property-lost.csv"), ("cpu", "property-cpu.csv")):
-        frames = [
-            pd.read_csv(p) for i in range(looks) if (p := scratch / f"{stem}-{i}.csv").exists()
-        ]
-        pd.concat(frames, ignore_index=True).to_csv(output / name, index=False)
+    name, sizes, clusters = key
+    cpu = pd.DataFrame(
+        [record for part in parts for record in part["cpu"]],
+        columns=["fit", "replicate", "cpu_seconds"],
+    )
+    spent = cpu.groupby("fit").agg(
+        replicates=("replicate", "size"), cpu_seconds=("cpu_seconds", "sum")
+    )
+    spent.reset_index().assign(design=name, sizes=sizes, clusters=clusters).to_csv(
+        output / "key.csv", index=False
+    )
+    audit = scratch / "audit.parquet"
+    if audit.exists():
+        shutil.copyfile(audit, output / "property-audit-rows.parquet")
     (output / "done").write_text("done\n")
+    shutil.rmtree(scratch, ignore_errors=True)
 
 
-__all__ = ["LOOKS_FILE", "STATE", "reshift", "run_key", "stem_of", "stems_by_fit"]
+# --------------------------------------------------------------------------------- the shards
+
+
+def pilot_costs(timing: pd.DataFrame) -> dict[tuple[str, str, int], float]:
+    """Each key's CPU seconds per draw off the pilot's ``key.csv`` rows, which pack the property
+    shards. A key's looks are unknown before the run, so shards balance the cost per draw."""
+    rate = timing["cpu_seconds"] / timing["replicates"]
+    grouped = rate.groupby([timing["design"], timing["sizes"], timing["clusters"]]).sum()
+    return {(str(d), str(s), int(c)): float(v) for (d, s, c), v in grouped.items()}
+
+
+def licensing(table: pd.DataFrame, spec: designs.Spec) -> Callable[[str], bool]:
+    """Whether an estimate cell's clause 1 gates, from the declared licensing table (columns
+    ``fit``, ``design``, ``sizes``, ``estimand``, ``licensed``). A cell the table does not
+    declare is refused: no default gates or exempts it."""
+    declared = {
+        (str(r.fit), str(r.design), str(r.sizes), str(r.estimand)): bool(r.licensed)
+        for r in table.itertuples()
+    }
+    by_stem = {
+        stem_of(fit, name, e.name, sizes, clusters): declared.get((fit, name, sizes, e.name))
+        for fit, name, sizes, clusters, e in designs.declared_cells(spec)
+    }
+    missing = [stem for stem, value in by_stem.items() if value is None]
+    if missing:
+        raise ValueError(f"{len(missing)} cells have no declared licensing, e.g. {missing[:3]}")
+
+    def licensed(cell: str) -> bool:
+        return bool(by_stem[cell])
+
+    return licensed
+
+
+def run_shard(
+    spec: designs.Spec,
+    *,
+    shard: int,
+    shards: int,
+    output: Path,
+    scratch: Path,
+    timing: pd.DataFrame,
+    table: pd.DataFrame,
+) -> list[str]:
+    """Run every key of one shard; a finished key is skipped, a stopped one resumes."""
+    costs = pilot_costs(timing)
+    if set(costs) != set(designs.keys(spec)):
+        raise ValueError("the pilot timing does not cover exactly the study's keys")
+    gate = licensing(table, spec)
+    labels = []
+    for key in designs.pack(costs, shards)[shard]:
+        label = designs.key_label(key)
+        run_key(key, spec=spec, output=output / label, scratch=scratch / label, licensed=gate)
+        labels.append(label)
+    return labels
+
+
+def main() -> None:
+    """Run one shard of the S-l2 or S-l3 property run."""
+    import argparse
+
+    from tests.studies import few_cluster_longitudinal_msm as msm
+
+    specs = {"s-l2": designs.S_L2, "s-l3": msm.S_L3}
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("study", choices=sorted(specs))
+    parser.add_argument("--shard", type=int, required=True)
+    parser.add_argument("--shards", type=int, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--timing", type=Path, required=True, help="the committed pilot timing")
+    parser.add_argument("--licensing", type=Path, required=True, help="the declared licensing")
+    args = parser.parse_args()
+    labels = run_shard(
+        specs[args.study],
+        shard=args.shard,
+        shards=args.shards,
+        output=args.output,
+        scratch=args.scratch,
+        timing=pd.read_csv(args.timing),
+        table=pd.read_csv(args.licensing),
+    )
+    print(f"shard {args.shard} of {args.shards}: {len(labels)} keys done")
+
+
+__all__ = [
+    "LOOKS_FILE",
+    "STATE",
+    "licensing",
+    "pilot_costs",
+    "reshift",
+    "run_key",
+    "run_shard",
+    "slices",
+    "stem_of",
+    "stems_by_fit",
+]
+
+
+if __name__ == "__main__":
+    main()

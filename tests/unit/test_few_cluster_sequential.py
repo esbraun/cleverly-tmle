@@ -8,6 +8,7 @@ bounds are the moments' delta-method bounds recomputed from per-look blocks.
 from __future__ import annotations
 
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -209,54 +210,126 @@ def test_a_run_killed_before_its_state_write_resumes_with_the_same_decisions(
     from tests.studies import few_cluster_longitudinal_looks as looks
 
     whole = _run(tmp_path / "whole")
-    real = looks._write_state
-    calls = {"n": 0}
+    real, calls = looks._write_state, []
 
     def dying(path: Path, state: dict) -> None:
-        calls["n"] += 1
-        if calls["n"] == 2:
+        calls.append(state["look"])
+        if len(calls) == 2:
             raise KeyboardInterrupt
         real(path, state)
 
     monkeypatch.setattr(looks, "_write_state", dying)
     with pytest.raises(KeyboardInterrupt):
         _run(tmp_path / "killed")
+    assert not (tmp_path / "killed" / "out" / "done").exists()
     monkeypatch.setattr(looks, "_write_state", real)
-    resumed = _run(tmp_path / "killed")
-    assert resumed["records"] == whole["records"]
-    assert resumed["verdicts"] == whole["verdicts"]
-    assert resumed["lost"] == whole["lost"]
+    # A second copy, restored without its first slice, starts over to the same result.
+    shutil.copytree(tmp_path / "killed", tmp_path / "partial")
+    (tmp_path / "partial" / "scratch" / "slice-000000.json").unlink()
+    assert repr(_run(tmp_path / "partial")) == repr(whole)
+    # Compared as text: an unreadable cell's statistics are NaN, which never equals itself.
+    assert repr(_run(tmp_path / "killed")) == repr(whole)
+    for name in ("property-looks.csv", "property-lost.csv"):
+        parts = [(tmp_path / run / "out" / name).read_text() for run in ("whole", "killed")]
+        assert parts[0] == parts[1]
+    moments = [
+        pd.read_parquet(tmp_path / run / "out" / "property-moments.parquet")
+        for run in ("whole", "killed")
+    ]
+    pd.testing.assert_frame_equal(*moments)
 
 
-def test_a_keys_decisions_equal_a_recomputation_from_its_rows(tmp_path: Path) -> None:
+def test_a_keys_decisions_equal_a_recomputation_from_its_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rows are refitted whole, so the slices, the block sums and the lost counts are all
+    checked; slices of two draws put several in each look interval."""
     from tests.studies import few_cluster_longitudinal_designs as designs
     from tests.studies import few_cluster_longitudinal_looks as looks
 
+    monkeypatch.setattr(looks, "SLICE", 2)
     state = _run(tmp_path)
-    chunks = sorted((tmp_path / "scratch").glob("look-*/chunk-*.parquet"))
-    rows = pd.concat([pd.read_parquet(c) for c in chunks], ignore_index=True)
-    lost = pd.read_csv(tmp_path / "out" / "property-lost.csv")
+    rows = designs.key_rows(KEY, stream="probe", replicates=SMALL_LOOKS[-1])
+    wide = fm.wide(rows, arms=looks.ARM_NAMES)
+    lost = pd.DataFrame(rows.attrs["lost"], columns=list(designs.LOST_COLUMNS))
+    name, sizes, clusters = KEY
     stems = looks.stems_by_fit(KEY, designs.S_L2)
-    assert state["records"]
-    for record in state["records"]:
-        look = int(record["look"])
-        upto = rows.loc[rows["replicate"] < look]
-        moments = fm.from_rows(upto, arms=looks.ARM_NAMES)
-        moments = fm.combine([moments], blocks=False)
-        own = moments.loc[moments["cell"] == record["cell"]]
-        row = own.drop(columns=["cell"]).iloc[0].to_dict() if len(own) else looks._empty_row()
-        name, sizes, clusters = KEY
+    assert {r["cell"] for r in state["records"]} == {c for cells in stems.values() for c in cells}
+    for look in SMALL_LOOKS:
+        moments = fm.moments(wide.loc[wide["replicate"] < look], arms=looks.ARM_NAMES, audit=0)
+        by_cell = moments.drop(columns=["block"]).set_index("cell").to_dict("index")
         missed = lost.loc[lost["replicate"] < look]
-        count = sum(
-            1
-            for r in missed.itertuples()
-            if (not isinstance(r.estimand, str) and record["cell"] in stems[r.fit])
-            or (
-                isinstance(r.estimand, str)
-                and looks.stem_of(r.fit, name, r.estimand, sizes, clusters) == record["cell"]
+        for record in (r for r in state["records"] if r["look"] == look):
+            count = sum(
+                looks.stem_of(r.fit, name, r.estimand, sizes, clusters) == record["cell"]
+                if r.estimand
+                else record["cell"] in stems[r.fit]
+                for r in missed.itertuples()
             )
-        )
-        again = seq.decide(row, look=look, lost=count, licensed=True, final=look == SMALL_LOOKS[-1])
-        assert again.decision == record["decision"]
-        assert again.lost == record["lost"]
-        assert again.statistics["G1_point"] == pytest.approx(record["G1_point"], nan_ok=True)
+            again = seq.decide(
+                by_cell.get(record["cell"]) or looks._empty_row(),
+                look=look,
+                lost=count,
+                licensed=True,
+                final=look == SMALL_LOOKS[-1],
+            )
+            assert (again.decision, again.lost) == (record["decision"], record["lost"])
+            for statistic, value in again.statistics.items():
+                assert record[statistic] == pytest.approx(value, rel=1e-9, abs=1e-12, nan_ok=True)
+    kept = pd.read_parquet(tmp_path / "out" / "property-moments.parquet")
+    audit = pd.read_parquet(tmp_path / "out" / "property-audit-rows.parquet")
+    assert set(kept["block"]) == {0, 2} or set(kept["block"]) == {0}
+    assert set(audit["replicate"]) <= set(range(SMALL_LOOKS[-1]))
+
+
+def test_reshift_recentres_the_se_powers() -> None:
+    records = _records(50)
+    records[f"std_error__{fm.POSITIVE_ARM}"] = np.linspace(0.5, 2.0, 50)
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    own = fm.moments(records, arms=ARMS, audit=0)
+    moved = looks.reshift(own, pd.Series({"c": 0.3})).iloc[0]
+    centred = np.linspace(0.5, 2.0, 50) - 0.3
+    for k in range(1, 5):
+        assert moved[f"pd{k}"] == pytest.approx(float((centred**k).sum()), rel=1e-10)
+    assert moved["shift"] == 0.3
+
+
+def test_licensing_refuses_an_undeclared_cell() -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    rows = {
+        (fit, name, sizes, e.name)
+        for fit, name, sizes, _, e in designs.declared_cells(designs.S_L2)
+    }
+    table = pd.DataFrame(sorted(rows), columns=["fit", "design", "sizes", "estimand"])
+    table["licensed"] = table["sizes"] == "equal40"
+    gate = looks.licensing(table, designs.S_L2)
+    first = table.iloc[0]
+    assert gate(looks.stem_of(first.fit, first.design, first.estimand, "equal40", 20))
+    assert not gate(looks.stem_of(first.fit, first.design, first.estimand, "unequal40", 20))
+    with pytest.raises(ValueError, match="no declared licensing"):
+        looks.licensing(table.iloc[1:], designs.S_L2)
+
+
+def test_pilot_costs_sum_a_keys_configurations_per_draw() -> None:
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    timing = pd.DataFrame(
+        {
+            "design": "d",
+            "sizes": "equal40",
+            "clusters": [4, 4, 6],
+            "fit": ["a", "b", "a"],
+            "replicates": 400,
+            "cpu_seconds": [400.0, 800.0, 200.0],
+        }
+    )
+    assert looks.pilot_costs(timing) == {("d", "equal40", 4): 3.0, ("d", "equal40", 6): 0.5}
+
+
+def test_a_non_finite_estimate_is_never_a_pass() -> None:
+    row = _row(_records(3_000)) | {"nonfinite": 1.0}
+    assert seq.decide(row, look=1_000, lost=0, licensed=True).decision == seq.OPEN
+    assert seq.decide(row, look=3_000, lost=0, licensed=True).decision == seq.FAIL

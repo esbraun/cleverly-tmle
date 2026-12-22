@@ -335,7 +335,9 @@ def decide(
         stats[f"{name}_point"] = bound.point
         stats[f"{name}_pass_bound"] = bound.toward_pass
     allowed = allowance(look)
-    within = lost <= allowed
+    # A non-finite estimate fails G2, as in the shared summary.
+    finite = float(row.get("nonfinite", 0.0)) == 0
+    within = lost <= allowed and finite
     passes = within and all(imputed_pass(row, look, lost, z_pass, components).values())
     if passes:
         return Decision(PASS, look, lost, allowed, stats)
