@@ -221,8 +221,8 @@ laws and the mutation controls that keep a nonzero witness for each.
 The `influence_curve` status for a cross-fitted fit rests on Lewis and Syrgkanis (2021),
 supplement Theorem 8. It asks that each nuisance converge faster than $n^{-1/4}$ and that average
 positivity hold. The arXiv version, Theorem 4 and Theorem 8, states the product-rate form and the
-variance estimator $\hat J^{-1} \hat\Sigma \hat J^{-\top}$. On a discrete node the fit refuses
-cells too thin for that asymptotic reading ([refusals](#refusals)). For a dose node or a continuous
+variance estimator $\hat J^{-1} \hat\Sigma \hat J^{-\top}$. The [discrete-node checks](#refusals)
+can detect some failures of overlap before fitting. For a dose node or a continuous
 feature, no study verifies coverage under weak positivity.
 
 A `GLM` fit in sample has an interval
@@ -296,8 +296,7 @@ $G = 4$, 10 for $G = 6$, 35 for $G = 7$ and 8, and 126 for $G = 10$. So:
 `refit(frozen_folds=, frozen_seeds=)` takes one entry per split and reproduces the fit. The
 refuters and the planned refits pass every split and seed, and `check_model()` reads the
 recorded splits and refits no structural estimator, so it refuses an `n_splits` other than
-$R$. A repeated fit reads `experimental` on its
-splitting ([support label](#support-label)).
+$R$. The [support label](#support-label) depends on how the fit drew and combined the splits.
 
 The few-fold study (`tests/studies/snmm_few_folds.py`, results in
 `tests/canonical/snmm_few_folds/`) measured both routes around the five-fold floor:
@@ -342,8 +341,8 @@ Every estimate carries `.support`, as the estimates of the other estimators do. 
 `structural_key` reads the key before the first nuisance fit. The engine is `("snmm",)`, and the
 family holds `end_of_study`, `blips` and, with a declared regimen, `regimens` and `static`.
 
-The rows `G42` name this engine. Each row covers one key that the
-[structural nested mean study](method-evidence/structural-nested-mean.md) fits. Every row is
+The `G42` rows match fit configurations. A match cannot establish treatment overlap in the
+sample or validate the analyst's learners. Every row is
 cross-fitted, with a Gaussian outcome and no declared bounds. Each row licenses the point estimate
 and the Wald interval. The study fits no simultaneous band, so a band reads `experimental`.
 
@@ -364,14 +363,16 @@ fewer than 200 clusters and a repeated fit on any other key or shape. The splitt
 more than one distinct split reads `("cross_fitted", "repeated")`.
 
 No row names a learner: the analyst brings the outcome, treatment and regression learners and checks
-them on their own data ([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on
+them on their own data ([checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)). The study fits `GLM` learners on
 laws where they are correct, and its law `N` one early-stopped booster, which passed. The row's
 limits say so, and that the interval needs nuisance fits that meet the rate condition. An earlier
 draft of the study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ =
 512,000, so a fit with such a learner can read `supported` and still miss.
 
-The key of a repeated fit holds four more options, so that a row can cover the repeated fits
-its study measured and no others:
+The repeated two-fold study used 11 drawn splits. It measured every estimate at
+$n=2{,}000$ on all five laws and at $n=500$ and $8{,}000$ on S2, H and L.
+For matching fits, support at other sample sizes from 500 upward and at larger odd
+split counts rests on theory. The repeated key records four additional options.
 
 | option | value on the fit | a row covers |
 | --- | --- | --- |
@@ -496,9 +497,9 @@ that returns a misleading number. The last column classifies each refusal of thi
 | a dose node whose observed range excludes the reference dose 0 | `invalid_declaration` | recode the dose so that 0 is observed | invalid declaration. The blip is the effect against dose 0 |
 | a diagonal Jacobian block below `min_eigenvalue` | `invalid_declaration` | drop a feature, merge levels, or check positivity | invalid design. The blip is not identified |
 | a feature whose rows (where it is nonzero, with positive weight) never take some level of its node, the reference included | `invalid_declaration` | drop the feature, merge levels, or check positivity | invalid design. On the feature's rows the contrast against the missing level has no data, so the feature's coefficients are not identified. The count runs before any learner. The standardized eigenvalue above cannot see this case, because standardizing removes the scale of a column whose residual vanishes on its rows |
-| cells of the node's 0/1 features (the rows sharing one pattern of them) whose level sets leave some coefficient unidentified: a cell whose rows all take, or never take, a level the other cells need, or, with three or more levels, cells that each take only some levels. Example: features `1` and `A1`, every `A1 = 0` row treated | `invalid_declaration` | drop the feature, merge levels, or check positivity | invalid design. The intercept is identified only by the `A1 = 0` rows, and those rows carry no contrast, though every feature's rows carry every level. An additive design whose other cells identify it still fits. The rule is necessary, not sufficient: a feature with a continuous factor joins no cell, and the identification ratio's warning covers what the cells cannot see. The check runs before any learner |
-| a discrete node whose least-informed cell contrast holds fewer than `CELL_INFORMATION_FLOOR` rows' worth of information. The information of the contrast of level $l$ against the reference in cell $c$ is $k_{\text{eff}} = 1 / v^\top J^{+} v$ with $v = \phi_c \otimes e_l$ and $J = \sum_c n_c\, \phi_c \phi_c^\top \otimes (\operatorname{diag}(p_c) - p_c p_c^\top)$, the g-estimation Jacobian of a propensity saturated in the cells. $n_{c,l}$ is the Kish effective count $(\sum w)^2 / \sum w^2$ over the cell's rows at level $l$ | `invalid_declaration` | drop the feature, merge levels, or collect more data | misleading. A cell contrast held up by two or three rows still fits, but its interval covers far less often than stated: a training fold that holds none of those rows separates, and one that holds a few gives a heavy-tailed standard error. For a binary node the cell's term is $n_{c,1} n_{c,0} / n_c$, about the minority count in a lopsided cell and half of it in a balanced one, so the floor is conservative on balanced cells. It bounds the information of each cell contrast, not of a coefficient that differences cells. An additive design reads the cells that identify an empty or determined joint cell, and Kish counts make a cell of many rows that carry the weight of one read about 1. The floor is a module constant, not a keyword, and does not scale with $n$. Its value, 5, is the smallest candidate a registered calibration study supports (`tests/studies/snmm_cell_floor.py`, results in `tests/canonical/snmm_cell_floor/`). On six laws at n = 500 and 2,000, with a GLM learner unsplit or in 10 folds and a spline learner in 10 folds, every cell of each band from [5, 10) to [10, 20) passed the guide's family-wise coverage rule on 2,400 kept fits (coverage 0.934 to 0.960; one [5, 10) cell was topped up to 10,400 fits and read 0.939). Below the floor, a [2.5, 5) cell of the product law at n = 500 read 0.884 on 3,000 confirmation fits, below nominal at the Bonferroni level. Fits on a single 2-fold split were measured but do not set the floor: their undercoverage (cells as low as 0.91 at n = 500) does not close as the cells grow, a defect of the split rather than of the cell. It runs before any learner. A dose node and a feature with a continuous factor join no cell |
-| a fold split whose training rows (the rows outside one fold) fail the per-feature count or the cell rule for some node | `invalid_declaration` | drop the feature, merge levels, or collect more data | misleading. The nuisances of that fold are fitted on its training rows, which hold none of the rows that identify the contrast, so a `GLM` treatment model separates there. The refusal names the fold. The check runs before any learner, on the split a fit draws and on a refit's frozen split. A learner can still separate on its history design where every cell varies; that error stays the learner's own |
+| treatment contrasts within cells fail to span the discrete blip design | `invalid_declaration` | drop the feature, merge levels, or check positivity | invalid design. Different coefficients can give the same contrasts at every observed pair of levels in each cell |
+| a discrete node with fewer than `CELL_INFORMATION_FLOOR` effective rows for a cell contrast in the full sample | `invalid_declaration` | drop the feature, merge levels, or collect more data | misleading. A contrast based on very few rows risks separation in training and unstable intervals |
+| training rows outside any held-out fold fail the per-feature count, lose a direction of the full design or fail the cell rank check | `invalid_declaration` | drop the feature, merge levels, or collect more data | invalid design. The training data lack a required contrast. The refusal names the fold on drawn and frozen splits alike |
 | a feature that reads a later covariate, a later treatment, or an unknown column | `invalid_declaration` | a feature of the history through node $t$ | invalid declaration |
 | a feature on a column the covariate screen dropped (constant, or a duplicate of another column), or on a categorical column any of whose indicators it dropped | `invalid_declaration` | drop the feature, or name the column it duplicates | misleading. A dropped column has no coefficient, and fitting a categorical's remaining indicators folds the dropped levels into the intercept, a different feature from the one declared |
 | a binomial or multinomial `GLM` regressing a target outside $[0, 1]$ (a non-binary outcome, a dose, or a product with a dose or a continuous feature) | `invalid_declaration` | a regressor as `regression_learner=` | invalid declaration. The family fits a mean on $[0, 1]$ only |
@@ -510,7 +511,65 @@ that returns a misleading number. The last column classifies each refusal of thi
 
 The refusals that the data decide, from the per-feature count to the training-fold check, raise `DataError`. A refusal raised in a placebo or subset refit of `refute()` names the refit.
 
-The count and the floor cannot judge a dose node or a continuous feature. For each coefficient the fit records an identification ratio in `result.structural_diagnostics.identification_ratio`: the weighted mean square of the column's out-of-fold treatment residual, over the feature's second moment times the marginal variance of the coding. It is near 1 when the history barely predicts the treatment and near 0 when the history determines it on the feature's rows. Below `positivity_margin` (0.01 by default) the fit raises one `PositivityWarning` naming each coefficient, because a weakly identified coefficient's interval can cover less often than stated. The ratio is not a refusal: how close it falls to zero depends on how the treatment learner shrinks rare events, so no floor separates a design from a learner. The label does not move.
+**Checks before fitting.** At a discrete treatment node, the fit first checks for every
+treatment level among the positive-weight rows where each feature is nonzero. It then groups
+rows by their joint values of the eligible blip features. These include the intercept and
+products whose factors each take at most two finite values on the rows under consideration.
+Dose factors never qualify. The fit repeats the count and rank checks on each training set.
+Only the full sample must meet the information floor.
+
+For example, let the blip be $\beta_0 + \beta_1 B$ for a binary modifier $B$. If everyone
+with $B=1$ is treated, only the $B=0$ group supplies a contrast. Replacing $B$ by $B+1$
+makes the feature nonzero in both groups, so the first check can pass. The varying group
+still supplies only one contrast for two coefficients. Both codings fail before any learner
+runs. The checks preserve the declared coding for the fit.
+
+In general, let $\phi_c$ denote the eligible feature vector in cell $c$ and $K$ the number
+of levels. Stack $\phi_c \otimes (e_s-e_r)$ for pairs of levels observed together in each
+cell, with the reference vector set to zero. The required rank is $(K-1)$ times the rank of
+the cell design. For a binary treatment the varying cells must span that design. With additive
+features $1,B,D$ for two binary modifiers, three varying patterns can therefore identify
+the fourth pattern's contrast even if everyone there receives the same treatment.
+
+**Information in a cell contrast.** For weights $w$, use Kish counts
+$n_{c,l}=(\sum w)^2/\sum w^2$ within each observed cell and level, zero for absent levels.
+Write $n_c=\sum_l n_{c,l}$ and $p_c$ for the nonreference shares of that total. For the
+contrast of level $l$ against the reference, set $v=\phi_c\otimes e_l$. The check uses
+
+$$
+J=\sum_c n_c\,\phi_c\phi_c^\top\otimes(\operatorname{diag}(p_c)-p_cp_c^\top),
+\qquad k_{\mathrm{eff}}=1/(v^\top J^+v).
+$$
+
+This proxy uses the cell counts alone. The fitted weighted Jacobian can differ.
+For a separate binary contrast in each group, the information is $n_{c,1}n_{c,0}/n_c$.
+With equal weights, three untreated rows in the example therefore give less than five
+effective rows however many treated rows there are. This calculation determines refusal.
+It cannot tell how often an interval covers across samples.
+
+The fixed floor of 5 is the smallest candidate supported by the calibration study
+(`tests/studies/snmm_cell_floor.py`, results in `tests/canonical/snmm_cell_floor/`).
+On six laws at $n=500$ and $2{,}000$, the study used a GLM in sample or with ten folds
+and a spline learner with ten folds. Every cell in the bands $[5,10)$ and $[10,20)$ passed
+the family-wise coverage rule. Coverage ranged from 0.934 to 0.960.
+
+The study kept 2,400 fits
+in 70 cells and extended two $[5,10)$ cells to 10,400 fits each. Both extensions used the
+additive law at $n=2{,}000$. Coverage rounded to 0.939 for both the in-sample and ten-fold GLMs.
+
+Below the floor, one $[2.5,5)$ cell of the product law at $n=500$ gave coverage of 0.884
+on 3,000 confirmation fits, below nominal at the Bonferroni level. Single two-fold splits
+did not set the floor. In the extended cell-floor pilot (`pilot/cells_extended.csv`), a single
+two-fold split with a GLM at $n=500$ gave coverage of 0.91 in the $[6,12)$ band.
+
+**After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
+divides the weighted mean square of its treatment residual by the feature's second moment
+times the marginal variance of the treatment coding. A finite ratio below `positivity_margin`
+(0.01 by default) triggers a `PositivityWarning` without changing the support label.
+Shrinkage by the treatment learner affects this ratio. Each column can have a large ratio
+even when a combination of columns has little variation. A continuous history variable can
+also determine treatment within a cell. Neither passing the checks nor seeing no warning
+establishes conditional positivity.
 
 No refusal of this estimator is a composition that the code computes and no study covers, so the
 classification of a fit collects no condition. The `Preflight` of the other estimators has no
@@ -667,8 +726,11 @@ The truths come from an independent g-formula in `tests/discrete_law_structural.
 
 The [structural nested mean study](method-evidence/structural-nested-mean.md) is registered.
 All 61 primary tests, all 21 EconML truth tests, all 21 paired tests and all 237 gated property
-cells pass. The model check has size cells on `S2`, `H` and `SP` and power cells on `LU`. The
-`G42` support rows cover the keys that the study fits.
+cells pass. The model check has size cells on `S2`, `H` and `SP` and power cells on `LU`.
+
+The paired tests cover laws
+`S2`, `S3`, `K`, `C` and `M` only. The Markov comparisons are descriptive. Repeated fits
+have no EconML comparator. The [support rows](#support-label) distinguish single and repeated splits.
 
 The structural nested mean study's law `N` fits its nuisances with a gradient booster. The booster stops early on a validation
 split. No general proof gives its rate. The claim that the rate suffices rests on a probe of this law.

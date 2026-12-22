@@ -6820,19 +6820,22 @@ def _structural_rows() -> list[SupportRow]:
     with_five_fold = ("structural-nested-mean", _STRUCTURAL_REPEATED)
     model = (
         "The intervals are valid under the linear structural nested mean model with the "
-        "declared blip features. The study laws satisfy that model.",
+        "declared blip features. The study laws satisfy that model. A G42 match describes "
+        "the fit configuration. Check treatment overlap in your sample and validate your "
+        "learners separately. Even a fit without a positivity warning can lack overlap.",
     )
     limits = (
         *model,
         "Measured with GLM outcome and treatment learners on laws where they are correct, and "
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
-        "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
-        "does not vanish at n = 512,000 in an earlier draft of the study.",
-        "The EconML DynamicDML comparator runs are pending.",
+        "the rate condition, which the analyst checks. A booster of fixed size kept a bias at "
+        "n = 512,000 in an earlier draft of the study.",
+        "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
+        "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
     single = (
-        "Single-split fits use five or more folds; two-fold single-split intervals "
-        "under-cover (measured).",
+        "Single-split fits use five or more folds. In the few-fold study, single two-fold "
+        "splits under-covered on thin cells.",
     )
     five_fold = (
         "Every estimate was measured with one split of ten folds and of five folds at "

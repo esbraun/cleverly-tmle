@@ -33,6 +33,7 @@ import copy
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -195,14 +196,12 @@ RANK_FLOOR = 1e-6
 #: The name of the reference-level mean in a result.
 REFERENCE_NAME = "ey_reference"
 
-#: The least information, in rows' worth, that every identifying cell contrast of a discrete
-#: node must carry, below which the fit refuses before any learner
-#: (:func:`_refuse_weak_cells`).  A cell's information on the contrast of level ``l`` against
-#: the reference is ``1 / (phi_c kron e_l)' J^{-1} (phi_c kron e_l)``, with ``J`` the
-#: g-estimation Jacobian of a propensity saturated in the cells.  For a lopsided cell of a
-#: binary node it is about the cell's minority count, and for a balanced one about half of it.
-#: It is a constant and not a keyword: a floor a fit could lower would let the fit buy its
-#: interval.
+#: Minimum full-sample information for each discrete cell contrast before any learner fits
+#: (:func:`_refuse_weak_cells`). For contrast vector ``v``, the proxy is ``1 / (v' J^+ v)``,
+#: where ``J^+`` is the pseudoinverse of the information matrix built from effective counts
+#: (:func:`_cell_measure`). With unequal weights this matrix can differ from the fitted score
+#: Jacobian. For a separate binary contrast in each group, the proxy reduces to
+#: ``n1 * n0 / (n1 + n0)`` for that group's effective counts at the two levels.
 CELL_INFORMATION_FLOOR = 5
 
 #: Whether a fit enforces :data:`CELL_INFORMATION_FLOOR`.  A private hook for the study that
@@ -2833,7 +2832,7 @@ def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -
     eigenvalue of :meth:`StructuralNestedMean._check_positivity` cannot see this:
     standardizing removes the scale of a column whose residual vanishes on its support.  The
     count needs no learner, so it runs before the first nuisance fit.  A dose node has no
-    levels to count; the identification ratio's warning covers it.  The refusal is a
+    levels to count. Its fitted residual ratio can warn of weak variation.  The refusal is a
     :class:`~cleverly.exceptions.DataError` with the ``INVALID_DECLARATION`` code: it reads the
     sample, not the declaration.
     """
@@ -2845,11 +2844,19 @@ def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -
 
 
 def _refuse_unidentified_rows(
-    data: LongitudinalData, node: _Node, codes: FloatArray, present: np.ndarray
+    data: LongitudinalData,
+    node: _Node,
+    codes: FloatArray,
+    present: np.ndarray,
+    full: _CellTable | None = None,
 ) -> None:
     """Run the per-feature count and the cell rule of one discrete node on ``present``."""
     for feature in node.features:
-        rows = present & (_product(data, feature.factors) != 0.0)
+        with np.errstate(over="ignore", invalid="ignore"):
+            values = _product(data, feature.factors)
+        if not np.isfinite(values[present]).all():
+            raise _unresolved_cells(node)
+        rows = present & (values != 0.0)
         seen = set(np.unique(codes[rows]).astype(int).tolist())
         missing = [code for code in range(node.n_levels) if code not in seen]
         if not missing:
@@ -2863,25 +2870,32 @@ def _refuse_unidentified_rows(
             "identified (positivity fails on the feature's rows).",
             alternative="Drop the feature, merge treatment levels, or check positivity.",
         )
-    _refuse_unidentified_cells(data, node, codes, present)
+    _refuse_unidentified_cells(data, node, codes, present, full)
+
+
+def _unresolved_cells(node: _Node) -> DataError:
+    return DataError(
+        f"cannot resolve the blip feature values at node {node.time} ({node.treatment}).",
+        alternative="Rescale the features.",
+    )
 
 
 def _is_discrete_factor(data: LongitudinalData, factor: _Factor, rows: np.ndarray) -> bool:
-    """Whether a factor takes only the values 0 and 1 on ``rows`` (a level or an indicator)."""
+    """Whether a factor has at most two finite values on the eligible rows."""
     if factor.kind == "treatment" and _is_dose(data, factor.node):
         return False
     values = _product(data, (factor,))[rows]
-    return bool(np.all((values == 0.0) | (values == 1.0)))
+    return bool(np.isfinite(values).all() and np.unique(values).size <= 2)
 
 
 @dataclass(frozen=True)
 class _CellTable:
-    """The cells of a discrete node: the rows sharing one pattern of its 0/1 blip features.
+    """The cells of a discrete node: the rows sharing one pattern of eligible blip features.
 
     Parameters
     ----------
     features : tuple of str
-        The features whose factors are all levels or indicators, in the node's order.
+        The features with at most two values per non-dose factor, in the node's order.
     named : tuple of tuple of (int, str)
         The column of ``cells`` and the name of each such feature other than the intercept.
     cells : FloatArray
@@ -2890,48 +2904,136 @@ class _CellTable:
         ``(C, K)``: the Kish effective count ``(sum w)^2 / sum w^2`` of each cell's rows at
         each level, 0 where the cell has no row at the level.  With equal weights it is the
         row count.
+    takes : ndarray or None
+        Membership by cell and level, before accumulating weights.
+    groups : tuple or None
+        Cell index, level and original normalized weight for each row, for exact decisions.
+        Synthetic tables supplied as counts alone omit both optional fields.
     """
 
     features: tuple[str, ...]
     named: tuple[tuple[int, str], ...]
     cells: FloatArray
     counts: FloatArray
+    takes: np.ndarray | None = None
+    groups: tuple[np.ndarray, np.ndarray, FloatArray] | None = None
 
     def where(self, cell: int) -> str:
         """The pattern of cell ``cell``, such as ``"A1 = 0, B = 1"``; empty for one cell."""
-        return ", ".join(f"{name} = {self.cells[cell, i]:g}" for i, name in self.named)
+
+        def display(x: float) -> str:
+            return repr(float(x)).removesuffix(".0")
+
+        return ", ".join(f"{name} = {display(self.cells[cell, i])}" for i, name in self.named)
 
 
 def _cell_table(
     data: LongitudinalData, node: _Node, codes: FloatArray, rows: np.ndarray
 ) -> _CellTable | None:
-    """The cells of ``node`` on ``rows``; ``None`` with no row, no 0/1 feature or one level."""
+    """The cells of ``node`` on ``rows``; ``None`` with no row, no eligible feature or one level."""
     discrete = [
         f for f in node.features if all(_is_discrete_factor(data, g, rows) for g in f.factors)
     ]
     if not rows.any() or not discrete or node.n_levels < 2:
         return None
-    phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
+    with np.errstate(over="ignore", invalid="ignore"):
+        phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
+    if not np.isfinite(phi).all():
+        raise _unresolved_cells(node)
     level = codes[rows].astype(int)
     w = np.asarray(data.weights, dtype=float)[rows]
     cells, cell_of = np.unique(phi, axis=0, return_inverse=True)
     cell_of = np.asarray(cell_of).reshape(-1)
     mass = np.zeros((len(cells), node.n_levels))
     square = np.zeros_like(mass)
-    np.add.at(mass, (cell_of, level), w)
-    np.add.at(square, (cell_of, level), w**2)
-    with np.errstate(divide="ignore", invalid="ignore"):
+    group = (cell_of, level)
+    takes = np.zeros_like(mass, dtype=bool)
+    takes[group] = True
+    original = w
+    # In each arm at risk of subnormal squares, force at least one unit term.
+    # The scale cancels in Kish's ratio. Leave ordinary arms byte-for-byte alone.
+    tiny = w < math.sqrt(np.finfo(float).tiny)
+    if tiny.any():
+        marked = np.zeros_like(takes)
+        marked[cell_of[tiny], level[tiny]] = True
+        maximum = np.zeros_like(mass)
+        np.maximum.at(maximum, group, w)
+        with np.errstate(under="ignore"):
+            w = w / np.where(marked[group], maximum[group], 1.0)
+    np.add.at(mass, group, w)
+    with np.errstate(under="ignore", divide="ignore", invalid="ignore"):
+        np.add.at(square, group, w**2)
         counts = np.where(square > 0.0, mass**2 / square, 0.0)
+    if not np.all(np.isfinite(counts[takes]) & (counts[takes] > 0)):
+        raise _unresolved_cells(node)
     return _CellTable(
         features=tuple(f.name for f in discrete),
         named=tuple((i, f.name) for i, f in enumerate(discrete) if f.factors),
         cells=cells,
         counts=counts,
+        takes=takes,
+        groups=(cell_of, level, original),
     )
 
 
+def _cell_coordinates(cells: FloatArray) -> FloatArray:
+    """Recode completed products in the span of the intercept and declared columns."""
+    scaled = cells.copy()
+    for j in range(1, cells.shape[1]):
+        x = cells[:, j]
+        levels = np.unique(x)
+        if len(levels) <= 2:
+            if len(levels) == 2:
+                scaled[:, j] = x == levels[1]
+            elif levels[0] not in (0, 1):
+                scaled[:, j] = 0
+        else:
+            # Scale first only when opposite signs could overflow the range.
+            if levels[0] < 0 < levels[-1]:
+                x = x / max(-levels[0], levels[-1])
+            scaled[:, j] = (x - x.min()) / (x.max() - x.min())
+    return scaled
+
+
+def _reduce_exact(matrix: np.ndarray, width: int) -> list[int]:
+    """Reduce rational rows in place, pivoting only in the first width columns."""
+    pivots: list[int] = []
+    for j in range(width):
+        i = len(pivots)
+        nonzero = np.flatnonzero(matrix[i:, j])
+        if not nonzero.size:
+            continue
+        pivot = i + int(nonzero[0])
+        matrix[[i, pivot]] = matrix[[pivot, i]]
+        matrix[i] = matrix[i] / matrix[i, j]
+        for other in np.flatnonzero(matrix[:, j]):
+            if other != i:
+                matrix[other] -= matrix[other, j] * matrix[i]
+        pivots.append(j)
+    return pivots
+
+
+def _cell_rank(raw: FloatArray, scaled: FloatArray) -> int:
+    """Resolve near dependence on the represented values before any change of basis."""
+    if not raw.size:
+        return 0
+    try:
+        singular = np.linalg.svd(scaled, compute_uv=False)
+    except np.linalg.LinAlgError:
+        pass  # Fall through to the exact rank if the decomposition fails.
+    else:
+        if singular[-1] > math.sqrt(np.finfo(float).eps) * singular[0]:
+            return len(singular)
+    exact = np.array([[Fraction(float(x)) for x in row] for row in raw], dtype=object)
+    return len(_reduce_exact(exact, raw.shape[1]))
+
+
 def _refuse_unidentified_cells(
-    data: LongitudinalData, node: _Node, codes: FloatArray, present: np.ndarray
+    data: LongitudinalData,
+    node: _Node,
+    codes: FloatArray,
+    present: np.ndarray,
+    full_table: _CellTable | None = None,
 ) -> None:
     """Refuse blip coefficients that the node's discrete cells cannot identify.
 
@@ -2939,8 +3041,8 @@ def _refuse_unidentified_cells(
     is nonzero, which for the intercept is every row.  But with features ``{1, A1}`` the
     intercept is identified only by the ``A1 = 0`` rows, and a treatment determined there leaves
     it unidentified while every per-feature count passes.  Group the rows into cells, one per
-    pattern ``phi_c`` of the features whose factors are all levels or indicators, and record the
-    set of levels each cell takes.  The g-estimation Jacobian is singular on these features when
+    pattern ``phi_c`` of products of binary or constant non-dose factors, and record the
+    set of levels each cell takes. Treatment variation cannot identify these features when
     some contrast vector ``u`` (one ``u_l`` per non-reference level) makes ``phi_c' u_l`` equal
     across the levels a cell takes, and zero where the cell takes the reference, in every cell.
     So the coefficients need the rows ``kron(phi_c, e_s - e_r)``, over the pairs of levels a cell
@@ -2948,28 +3050,50 @@ def _refuse_unidentified_cells(
     the cells where the treatment varies span the design, so an additive design with an empty
     joint cell still fits.  It is a necessary condition only: a feature with a continuous factor
     joins no cell, and a continuous history variable that determines the treatment inside a
-    cell is invisible here; the identification ratio's warning covers both.
+    cell is invisible here. A fitted residual ratio need not detect either failure.
     """
     table = _cell_table(data, node, codes, present)
     if table is None:
         return
-    cells, counts = table.cells, table.counts
+    cells = table.cells
+    scaled = _cell_coordinates(cells)
     k = node.n_levels
-    takes = counts > 0.0
-    rank = np.linalg.matrix_rank(cells)
+    takes = table.takes
+    assert takes is not None
+    rank = _cell_rank(cells, scaled)
+    if full_table is not None and (
+        len(cells) < len(full_table.cells) or table.features != full_table.features
+    ):
+        # Extra fold-local features can split surviving patterns. Compare only the
+        # full design columns, then check the larger local design for joint support.
+        columns = [table.features.index(name) for name in full_table.features]
+        target = full_table.cells
+        subset = cells[:, columns]
+        if _cell_rank(subset, _cell_coordinates(subset)) < _cell_rank(
+            target, _cell_coordinates(target)
+        ):
+            raise DataError(
+                "training rows do not span the full blip design "
+                f"at node {node.time} ({node.treatment}).",
+                alternative="Drop the feature or collect more data.",
+            )
 
-    def contrasts(c: int, levels: np.ndarray) -> list[np.ndarray]:
+    def contrasts(phi: FloatArray, levels: np.ndarray) -> list[np.ndarray]:
         taken = np.flatnonzero(levels)
         out = []
         for s in taken[1:]:
             e = np.zeros(k)
             e[s], e[taken[0]] = 1.0, -1.0
-            out.append(np.kron(cells[c], e[1:]))
+            out.append(np.kron(phi, e[1:]))
         return out
 
     def joint_rank(sets: np.ndarray) -> int:
-        stacked = [r for c in range(len(cells)) for r in contrasts(c, sets[c])]
-        return int(np.linalg.matrix_rank(np.vstack(stacked))) if stacked else 0
+        def stack(design: FloatArray) -> FloatArray:
+            return np.asarray(
+                [r for c, phi in enumerate(design) for r in contrasts(phi, sets[c])], dtype=float
+            )
+
+        return _cell_rank(stack(cells), stack(scaled))
 
     if joint_rank(takes) == rank * (k - 1):
         return
@@ -2984,16 +3108,18 @@ def _refuse_unidentified_cells(
 
     features = list(table.features)
     for code in range(k):
-        varies = takes[:, code] & (counts[:, code] < counts.sum(axis=1))
-        rank_l = np.linalg.matrix_rank(cells[varies]) if varies.any() else 0
+        varies = takes[:, code] & (takes.sum(axis=1) > 1)
+        rank_l = _cell_rank(cells[varies], scaled[varies])
         if rank_l == rank:
             continue
         label = _level_text(data, node.time, code)
-        base = cells[varies]
         needed = [
             c
             for c in np.flatnonzero(~varies).tolist()
-            if np.linalg.matrix_rank(np.vstack([base, cells[c : c + 1]])) > rank_l
+            if _cell_rank(
+                np.vstack([cells[varies], cells[c]]), np.vstack([scaled[varies], scaled[c]])
+            )
+            > rank_l
         ]
         clauses = [
             f"{subject(c, 'no')} takes level {label}"
@@ -3030,13 +3156,58 @@ def _refuse_unidentified_cells(
     )
 
 
+def _exact_information(table: _CellTable) -> tuple[Fraction, int, int]:
+    """Solve on independent declared columns, retaining exact represented weights."""
+    raw = np.array([[Fraction(float(x)) for x in row] for row in table.cells], dtype=object)
+    columns = _reduce_exact(raw.copy(), raw.shape[1])
+    cells = raw[:, columns]
+    if table.groups is None:
+        counts = np.array([[Fraction(float(x)) for x in row] for row in table.counts], dtype=object)
+    else:
+        mass = np.full(table.counts.shape, Fraction(0), dtype=object)
+        square = mass.copy()
+        for c, level, weight in zip(*table.groups, strict=True):
+            w = Fraction(float(weight))
+            mass[c, level] += w
+            square[c, level] += w * w
+        counts = mass.copy()
+        used = square != 0
+        counts[used] = mass[used] ** 2 / square[used]
+
+    # The same covariance and contrast quadratics as in the floating-point path.
+    # With dependent columns removed, a singular system means missing support.
+    width = counts.shape[1] - 1
+    size = len(columns) * width
+    augmented = np.full((size, 2 * size), Fraction(0), dtype=object)
+    np.fill_diagonal(augmented[:, size:], Fraction(1))
+    for phi, n in zip(cells, counts, strict=True):
+        covariance = np.diag(n[1:]) - np.outer(n[1:], n[1:]) / n.sum()
+        augmented[:, :size] += np.kron(np.outer(phi, phi), covariance)
+    if len(_reduce_exact(augmented, size)) != size:
+        return Fraction(0), 0, 1
+    inverse = augmented[:, size:]
+    worst, attained = Fraction(0), (0, 1)
+    for c, phi in enumerate(cells):
+        for j in range(width):
+            quadratic = phi @ inverse[j::width, j::width] @ phi
+            if quadratic > worst:
+                worst, attained = quadratic, (c, j + 1)
+    return Fraction(1) / worst, *attained
+
+
 def _cell_information(table: _CellTable) -> tuple[float, int, int]:
+    """Return the floating-point study statistic even at an ambiguous floor tie."""
+    value, cell, level = _cell_measure(table, decide=False)
+    return float(value), cell, level
+
+
+def _cell_measure(table: _CellTable, *, decide: bool) -> tuple[float | Fraction, int, int]:
     """The effective count ``k_eff`` of a node's cells, and the cell and level that attain it.
 
     With ``n_{c,l}`` the effective count of cell ``c`` at level ``l``, ``n_c`` its sum over the
     levels and ``p_c`` the cell's shares of the non-reference levels, the learner-free
-    information is ``J = sum_c n_c kron(phi_c phi_c', diag(p_c) - p_c p_c')``: the g-estimation
-    Jacobian when the propensity is saturated in the cells, the limit the learners approach.
+    information is ``J = sum_c n_c kron(phi_c phi_c', diag(p_c) - p_c p_c')``. This
+    effective-count proxy can differ from the fitted score Jacobian under unequal weights.
     ``k_eff = 1 / max_{c, l} v' J^+ v`` over the occurring cells and the non-reference levels,
     with ``v = kron(phi_c, e_l)``: the rows' worth of information behind the least-informed
     contrast of one level against the reference in one cell.  For a binary node a saturated
@@ -3046,10 +3217,11 @@ def _cell_information(table: _CellTable) -> tuple[float, int, int]:
 
     Returns
     -------
-    tuple of (float, int, int)
+    tuple of (float or Fraction, int, int)
         ``k_eff``, the row of ``table.cells`` and the level code that attain it.
+        With ``decide``, resolve possible floor ties before rounding.
     """
-    cells, counts = table.cells, table.counts
+    cells, counts = _cell_coordinates(table.cells), table.counts
     k = counts.shape[1]
     size = cells.shape[1] * (k - 1)
     jacobian = np.zeros((size, size))
@@ -3057,7 +3229,20 @@ def _cell_information(table: _CellTable) -> tuple[float, int, int]:
         total = float(n.sum())
         share = n[1:] / total
         jacobian += total * np.kron(np.outer(phi, phi), np.diag(share) - np.outer(share, share))
-    inverse = np.linalg.pinv(jacobian)
+    try:
+        singular = np.linalg.svd(jacobian, compute_uv=False)
+        inverse = np.linalg.pinv(jacobian)
+    except np.linalg.LinAlgError:
+        return _exact_information(table)
+    eps = np.finfo(float).eps
+    # Dependent columns can leave the information well conditioned on the
+    # declared span. Keep the original pseudoinverse and study arithmetic there.
+    full = _cell_rank(table.cells, cells) * (k - 1)
+    smallest = singular[full - 1]
+    if smallest <= math.sqrt(eps) * singular[0] or (
+        full < size and singular[full] > 1e-15 * singular[0]
+    ):
+        return _exact_information(table)
     worst, attained = 0.0, (0, 1)
     for c, phi in enumerate(cells):
         for level in range(1, k):
@@ -3067,24 +3252,27 @@ def _cell_information(table: _CellTable) -> tuple[float, int, int]:
             quadratic = float(v @ inverse @ v)
             if quadratic > worst:
                 worst, attained = quadratic, (c, level)
-    full = int(np.linalg.matrix_rank(cells)) * (k - 1)
-    if not worst > 0.0 or np.linalg.matrix_rank(jacobian) < full:
-        return 0.0, *attained
-    return 1.0 / worst, *attained
+    if not math.isfinite(worst) or not worst > 0.0:
+        return _exact_information(table)
+    value = 1.0 / worst
+    if decide:
+        # Allow for accumulation of weights and amplification by the solve.
+        # This window selects exact arithmetic. It never relaxes the floor.
+        rows = len(table.groups[0]) if table.groups is not None else len(cells)
+        uncertainty = 32 * eps * (rows + size) * singular[0] / smallest
+        if abs(value - CELL_INFORMATION_FLOOR) <= uncertainty * max(value, CELL_INFORMATION_FLOOR):
+            return _exact_information(table)
+    return value, *attained
 
 
 def _refuse_weak_cells(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
     """Refuse a discrete node whose least-informed cell contrast is below the floor.
 
-    The cell rule asks that the cells identify the blip at all.  A cell contrast identified by
-    two or three rows still fits, but its interval covers far less often than stated: a
-    training fold that holds none of the rows separates, and one that holds a few leaves a
-    heavy-tailed standard error.  The fit therefore refuses, before any learner, a node whose
-    :func:`_cell_information` reads below :data:`CELL_INFORMATION_FLOOR`.  The counts are Kish
-    effective counts, so a cell of many rows that carry the weight of one reads about 1.  The
-    floor does not scale with ``n`` or the number of features: it is the information of each
-    cell's contrast.  A dose node and a feature with a continuous factor join no cell; the
-    identification ratio's warning covers them.
+    Identification alone can leave a contrast dependent on very few rows, with risks
+    of separation and unstable intervals. Apply the floor to full-sample information
+    before fitting. Kish counts can be near one even with many rows if one row carries
+    nearly all the weight. This check says nothing about dose nodes or variation within
+    cells, and a fitted residual ratio need not reveal those failures.
     """
     if not _ENFORCE_CELL_FLOOR:
         return
@@ -3095,13 +3283,13 @@ def _refuse_weak_cells(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
         table = _cell_table(data, node, codes, present)
         if table is None:
             continue
-        value, cell, level = _cell_information(table)
+        value, cell, level = _cell_measure(table, decide=True)
         if value >= CELL_INFORMATION_FLOOR:
             continue
         where = table.where(cell)
         subject = f"the rows with {where}" if where else "the rows"
         raise DataError(
-            f"at node {node.time} ({node.treatment}) {subject} hold about {value:.1f} rows' "
+            f"at node {node.time} ({node.treatment}) {subject} hold about {float(value):.1f} rows' "
             "worth of information on the contrast of level "
             f"{_level_text(data, node.time, level)} against level "
             f"{_level_text(data, node.time, 0)}; each cell needs at least "
@@ -3380,9 +3568,10 @@ def _refuse_unidentified_training_folds(
         if node.continuous:
             continue
         codes, present = _node_rows(data, node)
+        full = _cell_table(data, node, codes, present)
         for fold in range(folds.n_folds):
             try:
-                _refuse_unidentified_rows(data, node, codes, present & (assignment != fold))
+                _refuse_unidentified_rows(data, node, codes, present & (assignment != fold), full)
             except DataError as error:
                 raise DataError(
                     f"the training rows of fold {fold} (every row outside it) cannot identify "
@@ -3414,7 +3603,7 @@ def _node_cell_information(
     Returns
     -------
     dict of int to float
-        ``k_eff`` keyed by node, counted from one.  A dose node, and a node with no 0/1
+        ``k_eff`` keyed by node, counted from one.  A dose node, and a node with no eligible
         feature, has no entry.
     """
     from .estimator import _SequentialEstimator
