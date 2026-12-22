@@ -660,6 +660,58 @@ def test_the_curve_plot_draws_one_series_per_bandwidth(fitted) -> None:  # type:
     plt.close(fig)
 
 
+@pytest.mark.parametrize(
+    ("settings", "doses", "points", "band"),
+    [
+        ({}, (2.0, 2.5, 3.0), False, False),
+        ({"n_replicates": 1_000}, (2.0, 2.5, 3.0), False, True),
+        ({"cross_fit": False}, (2.0, 2.5, 3.0), True, True),
+    ],
+    ids=["supported", "band-experimental", "both-experimental"],
+)
+def test_the_curve_notes_state_the_band_and_the_points_apart(
+    settings: dict[str, Any],
+    doses: tuple[float, ...],
+    points: bool,
+    band: bool,
+    tmp_path,  # type: ignore[no-untyped-def]
+) -> None:
+    """Each layer states its own label, and a hidden band is not one to read (X204)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    import cleverly
+    from cleverly.plotting import curve
+    from cleverly.plotting import notes as read_notes
+
+    result = _fit(_sample(600, 4), dataclasses.replace(FIT_CURVE, doses=doses), **settings)
+    assert (result.band.support.label == "experimental") == band
+    path = tmp_path / "fit.joblib"
+    result.save(path)
+    for held in (result, cleverly.load(path)):
+        for choice in (None, "multiplier", "none"):
+            fig = curve(held, band=choice)
+            fig.canvas.draw()
+            text = list(read_notes(fig))
+            plt.close(fig)
+            joined = " ".join(text)
+            assert any(n.startswith("The estimate is experimental.") for n in text) == points
+            labelled = [n for n in text if n.startswith("The simultaneous band is experimental.")]
+            assert "band holds" not in joined
+            if choice == "none":
+                assert not labelled and "built to cover" not in joined
+                assert "No simultaneous band is drawn" in joined
+                assert ("which is experimental" in joined) == band
+            else:
+                assert "No simultaneous band is drawn" not in joined
+                assert "built to cover every declared pair at once" in joined
+                assert bool(labelled) == band
+                if "n_replicates" in settings:
+                    assert "10,000 multiplier draws" in labelled[0]
+
+
 # ------------------------------------------------- the estimator's own targeting, exactly
 
 #: A dose density constant on each bin, so the fitted density's form holds exactly.
