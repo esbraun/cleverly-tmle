@@ -345,7 +345,7 @@ canonical-multi-arm-drtmle,root_n_rate,slope in root-n band,contract
 canonical-multi-arm-tmle,double_robustness,bias discriminated,pair_collapse
 canonical-multi-arm-tmle,double_robustness,bias equivalent,bias
 canonical-multi-arm-tmle,double_robustness,se ratio in union band,se/0.05
-canonical-multi-arm-tmle,interval_calibration,coverage in calibration band,bias
+canonical-multi-arm-tmle,interval_calibration,coverage in calibration band,shift/1
 canonical-multi-arm-tmle,interval_calibration,se ratio in calibration band,se/0.05
 canonical-multi-arm-tmle,power,rejection floor,rejection/0.01
 canonical-multi-arm-tmle,root_n_and_efficiency,bias equivalent,bias
@@ -1523,7 +1523,7 @@ multi-arm-mar-drtmle,type_i_error,rejection ceiling,rejection/0.1
 omitted-variable-bound-plugin-se,interval_calibration,coverage in calibration band,bias
 omitted-variable-bound-plugin-se,interval_calibration,se ratio above band,se_low
 omitted-variable-bound-plugin-se,interval_calibration,se ratio below band,se_high
-omitted-variable-bound-plugin-se,interval_calibration,se ratio in calibration band,none
+omitted-variable-bound-plugin-se,interval_calibration,se ratio in calibration band,affine
 omitted-variable-bound-se,interval_calibration,coverage in calibration band,affine
 omitted-variable-bound-se,interval_calibration,se ratio above band,se_low
 omitted-variable-bound-se,interval_calibration,se ratio in calibration band,affine
