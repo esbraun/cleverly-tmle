@@ -1988,7 +1988,13 @@ class TestPublishedVerdicts:
                     # ``mtp-tuning-extensions`` declares node 2's term with the continuous
                     # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                elif suffix in (
+                    "inflated_se_control",
+                    "continuity_form_control",
+                    "untargeted_control",
+                ):
+                    # ``composite-tmle-targets`` reads the untargeted plug-in with the targeted
+                    # standard error, which overstates its spread.
                     # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
                     # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
