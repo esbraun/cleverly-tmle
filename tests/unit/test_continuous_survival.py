@@ -1132,7 +1132,7 @@ def test_the_study_route_answers_the_setup_questions_and_reads_the_band_default(
         warnings.simplefilter("ignore")
         fit = effect.estimate(cross_fit=False, random_state=0)
     assert fit.simultaneous is not None
-    with pytest.raises(CapabilityError, match="two arms' risks at one cause"):
+    with pytest.raises(CapabilityError, match="two reported risks at one cause"):
         evalue(fit)
 
 
@@ -1464,7 +1464,7 @@ def test_seconds_keep_each_built_estimate(
             assert derived.switched.predictable_variance == pytest.approx(diff @ cov.matrix @ diff)
     with pytest.raises(CapabilityError, match="one cause and one time"):
         fit.ratio(names[4], names[1])
-    with pytest.raises(CapabilityError, match="not the two arms"):
+    with pytest.raises(CapabilityError, match="not the risks of two regimens"):
         fit.sensitivity.evalue(estimand=(names[4], names[1]))
 
 
