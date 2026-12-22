@@ -21,8 +21,8 @@ quarters, and each ``(W1, W2)`` cell holds ``16 M`` rows, so ``P_n`` equals ``P_
 mechanism is not symmetric in ``W1`` and ``W2``: on the symmetric law ``logit g_0 = log 3 (W1 -
 W2)`` the pooled fit's two arm errors cancel, and the witness would read zero.
 
-The support tests read the rows: each study setting lands on its ``T53`` row and reads
-supported, the same fit without the option lands on ``T01``, and without ``T53`` in the table
+The support tests read the rows: each setting lands on its ``T53`` row, only measured targets
+can read supported, the same fit without the option lands on ``T01``, and without ``T53`` in the table
 the per-arm fit matches no row.  On the effect-modification axis the reversal holds, so the
 measured projection fit is the per-arm one (``T49``) and a pooled projection matches no row.
 No preflight condition remains for the option; the key decides.
@@ -265,24 +265,181 @@ def _without_rows(monkeypatch: pytest.MonkeyPatch, prefix: str) -> None:
     )
 
 
-@pytest.mark.usefixtures("without_sparse_arm_label")
-class TestTheSupportRow:
+ATE_ONLY = "This study checked only the ATE interval for this fitting mode."
+BINARY_SETTINGS = ("binary_in_sample", "binary_stacked")
+# Setting, row, outcome qualification and estimates with interval support.
+STUDY_SUPPORT = (
+    ("binary_in_sample", "T53.in_sample.binary", BINARY, {"ate", "ey1", "ey0"}),
+    ("continuous_in_sample", "T53.in_sample.continuous", UNBOUNDED, set()),
+    ("binary_stacked", "T53.stacked.binary", BINARY, {"ate"}),
+    ("bounded_stacked", "T53.stacked.bounded", BOUNDED, {"ate"}),
+)
+
+
+def _regular_fit(setting: str, names: tuple[str, ...], **kwargs: Any) -> Any:
+    frame = law.draw(law.SETTINGS[setting].law, 2000, 712)
+    return law.fit(frame, setting, estimands=names, random_state=712, n_jobs=1, **kwargs)
+
+
+def _check_report(result: Any, names: tuple[str, ...]) -> None:
+    assert set(result.estimates) == set(names)
+    table = result.to_frame().set_index("estimand")
+    for name, estimate in result.estimates.items():
+        assert estimate.inference == "influence_curve"
+        assert 0 < estimate.std_error < np.inf
+        lower, upper = estimate.ci
+        assert -np.inf < lower < estimate.psi < upper < np.inf
+        assert table.loc[name, "support"] == estimate.support.label
+        assert table.loc[name, "support_reason"] == estimate.support.reason
+    summary = result.summary().table("estimates")
+    if "experimental" in table.support.values:
+        assert [cell.value for cell in summary.column("support")] == list(table.support)
+    else:
+        assert "support" not in summary.columns
+
+
+class TestIntervalEvidence:
+    @pytest.mark.parametrize("setting", BINARY_SETTINGS)
     @pytest.mark.parametrize(
-        ("setting", "row"),
+        "names",
         [
-            ("binary_in_sample", "T53.in_sample.binary"),
-            ("continuous_in_sample", "T53.in_sample.continuous"),
-            ("binary_stacked", "T53.stacked.binary"),
-            ("bounded_stacked", "T53.stacked.bounded"),
+            ("ate",),
+            ("rr",),
+            ("or",),
+            ("att",),
+            ("atc",),
+            ("ate", "rr"),
+            ("ate", "or"),
+            ("ate", "rr", "or"),
         ],
     )
-    def test_a_per_arm_fit_reads_its_t53_row(self, setting: str, row: str) -> None:
+    def test_direct_requests(self, setting: str, names: tuple[str, ...]) -> None:
+        result = _regular_fit(setting, names)
+        _check_report(result, names)
+        for estimate in result.estimates.values():
+            support = estimate.support
+            assert support.reason.count(BINARY) == 1
+            if names == ("ate",):
+                mode = "stacked" if setting == "binary_stacked" else "in_sample"
+                assert (support.label, support.row) == ("supported", f"T53.{mode}.binary")
+                assert support.evidence == ("option-outcome-by-arm",)
+            else:
+                assert (support.label, support.row, support.evidence) == ("experimental", None, ())
+                assert support.reason.startswith(
+                    "No registered study covers this configuration. Nearest row:"
+                )
+
+    @pytest.mark.parametrize(("setting", "row", "condition", "supported"), STUDY_SUPPORT)
+    @pytest.mark.parametrize("names", [("ey1",), ("ey0",), ("ey1", "ey0", "ate")])
+    def test_means_and_retarget(
+        self, setting: str, row: str, condition: str, supported: set[str], names: tuple[str, ...]
+    ) -> None:
+        result = _regular_fit(setting, names)
+        _check_report(result, names)
+        retargeted, _ = result.estimator.retarget(result.data, result.nuisance, estimands=names)
+        for name in names:
+            support = result[name].support
+            assert support.row == row
+            assert support.label == ("supported" if name in supported else "experimental")
+            assert support.reason.count(condition) == 1
+            restricted = "stacked" in row and name != "ate"
+            assert support.reason.count(ATE_ONLY) == int(restricted)
+            assert support.evidence == (("option-outcome-by-arm",) if name in supported else ())
+            assert result.repeats[0].estimates[name].support == support
+            assert retargeted[name].support == support
+
+    @pytest.mark.parametrize("options", [{"repeats": 2}, {"cv_evaluation": True}])
+    def test_other_splitting_keys(self, options: dict[str, Any]) -> None:
+        result = _regular_fit("binary_stacked", law.ESTIMANDS, **options)
+        reports = [result.estimates, *(r.estimates for r in result.repeats)]
+        if "cv_evaluation" in options:
+            cv = result.extra["cv_tmle"]
+            reports.extend([cv.pooled, cv.fold_evaluated])
+        for report in reports:
+            for name in law.ESTIMANDS:
+                support = report[name].support
+                assert (support.label, support.row) == ("experimental", None)
+                assert support.reason.count(BINARY) == 1
+                assert ATE_ONLY not in support.reason
+
+    @pytest.mark.parametrize("setting", (*BINARY_SETTINGS, "pooled_binary_in_sample"))
+    def test_derived_intervals(self, setting: str) -> None:
+        names = ("ey1", "ey0")
+        result = _regular_fit(setting, names)
+        one, zero = (result[name].psi for name in names)
+        assert 0 < zero < one < 1
+        parents = tuple(result[name].support for name in names)
+        stacked = setting == "binary_stacked"
+        assert all(p.label == ("experimental" if stacked else "supported") for p in parents)
+        for compute, expected in (
+            (lambda: result.ratio(*names, kind="rr"), one / zero),
+            (lambda: result.ratio(*names, kind="or"), one * (1 - zero) / (zero * (1 - one))),
+            (lambda: result.contrast(lambda p: p[0] - p[1], names), one - zero),
+            (lambda: result.contrast(lambda p: p[0] / p[1], names), one / zero),
+        ):
+            estimate = compute()
+            assert estimate.psi == pytest.approx(expected)
+            assert 0 < estimate.std_error < np.inf
+            assert tuple(result[name].support for name in names) == parents
+            support = estimate.support
+            assert support.reason.count(BINARY) == 1
+            if setting == "pooled_binary_in_sample":
+                assert (support.label, support.row) == ("supported", "T01.binary")
+            else:
+                assert (support.label, support.evidence) == ("experimental", ())
+                assert support.reason.count("licenses no derived estimate") == 1
+                assert support.reason.count(ATE_ONLY) == int(stacked)
+
+    def test_registered_cells(self) -> None:
+        rows = {r.id: r for r in support_module.registered_rows() if r.id.startswith("T53.")}
+        assert set(rows) == {entry[1] for entry in STUDY_SUPPORT}
+        for key, row in rows.items():
+            _, mode, outcome = key.split(".")
+            assert row.key.family == {"P1"}
+            assert row.key.splitting == (mode,)
+            assert dict(row.key.options)["outcome_by_arm"] is True
+            assert row.kinds == {"point", "wald"}
+            assert row.wald_estimands == ({"ate"} if mode == "stacked" else None)
+            cells = [f"interval_calibration/{mode}_{outcome}__correctly_specified"]
+            if key == "T53.in_sample.binary":
+                cells.extend(["double_robustness/treatment_correct", "ey1", "ey0"])
+            assert sorted(row.cells) == sorted(cells)
+
+    def test_missing_name_and_sparse_restamp(self) -> None:
+        from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
+        from cleverly.estimators._arm_leverage import _sparse_support
+
+        row = next(r for r in support_module.registered_rows() if r.id == "T53.stacked.binary")
+        classification = support_module.Classification(row.key, row=row)
+        missing = support_module.support_for(classification, "influence_curve")
+        assert missing.label == "experimental" and ATE_ONLY in missing.reason
+        point = support_module.support_for(classification, "influence_curve", kind="point")
+        assert point.label == "supported" and ATE_ONLY not in point.reason
+        result = _regular_fit("binary_stacked", law.ESTIMANDS)
+        record = STATUS_RECORDS[SPARSE_ARM_STATUS]
+        assert record.shown_reason is not None
+        for name in law.ESTIMANDS:
+            sparse = _sparse_support(
+                result[name], SPARSE_ARM_STATUS, classification, "Sparse note."
+            )
+            assert (sparse.label, sparse.row, sparse.limits) == ("experimental", row.id, row.limits)
+            assert sparse.reason.count(ATE_ONLY) == int(name != "ate")
+            for text in (record.shown_reason, BINARY, "Sparse note."):
+                assert sparse.reason.count(text) == 1
+            assert sparse.evidence == (record.reopened_by,)
+
+
+@pytest.mark.usefixtures("without_sparse_arm_label")
+class TestTheSupportRow:
+    @pytest.mark.parametrize(("setting", "row", "condition", "supported"), STUDY_SUPPORT)
+    def test_a_per_arm_fit_reads_its_t53_row(
+        self, setting: str, row: str, condition: str, supported: set[str]
+    ) -> None:
         frame = law.draw(law.SETTINGS[setting].law, 400, 0)
-        for estimate in law.fit(frame, setting).estimates.values():
-            condition = {"binary": BINARY, "bounded": BOUNDED, "continuous": UNBOUNDED}[
-                row.split(".")[-1]
-            ]
-            expected = "experimental" if condition == UNBOUNDED else "supported"
+        estimates = law.fit(frame, setting).estimates
+        assert set(estimates) == {"ate", "ey1", "ey0"}
+        for name, estimate in estimates.items():
+            expected = "supported" if name in supported else "experimental"
             assert (estimate.support.label, estimate.support.row) == (expected, row)
             assert estimate.support.reason.count(condition) == 1
             assert estimate.support.limits == next(
