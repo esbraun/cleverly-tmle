@@ -42,6 +42,7 @@ TIMING: Final = "pilot-timing.csv"
 FOLLOW: Final = "pilot-follow.csv"
 LOST: Final = "pilot-lost.csv"
 LICENSING: Final = "pilot-licensing.csv"
+WITHHELD: Final = "pilot-withheld.csv"
 SIZING: Final = "pilot-sizing.csv"
 
 #: The keys of the three part (l) studies (plan 5.0).
@@ -137,6 +138,21 @@ def lost_table(lost: pd.DataFrame) -> pd.DataFrame:
     return table.groupby(columns)[["whole_fits", "estimates"]].sum().reset_index()
 
 
+def withheld_table(cells: pd.DataFrame) -> pd.DataFrame:
+    """The lost and withheld shares by mechanism, design, size law, count and regimen, over the
+    regimen's cells (mean and largest). A withheld interval is a coverage miss; on the
+    estimated mechanism it is mostly the package's truncation status, which reads positivity."""
+    frame = cells.assign(
+        mechanism=np.where(cells["fit"].str.contains("_known"), "known", "estimated"),
+        withheld_share=cells["withheld"] / cells["draws"],
+        lost_share=cells["lost"] / cells["draws"],
+    )
+    group = ["family", "mechanism", "design", "sizes", "clusters", "regimen"]
+    out = frame.groupby(group, dropna=False)[["withheld_share", "lost_share"]].agg(["mean", "max"])
+    out.columns = [f"{name}_{how}" for name, how in out.columns]
+    return out.reset_index()
+
+
 def compact(directory: Path, spec: designs.Spec) -> dict[str, pd.DataFrame]:
     """The pilot tables off a pilot directory; every key must be done."""
     labels = [designs.key_label(key) for key in designs.keys(spec)]
@@ -162,6 +178,7 @@ def compact(directory: Path, spec: designs.Spec) -> dict[str, pd.DataFrame]:
         FOLLOW: follow_table(read("pilot-follow.csv")),
         LOST: lost_table(read("property-lost.csv")),
         LICENSING: licensing_table(cells),
+        WITHHELD: withheld_table(cells),
     }
 
 
@@ -285,9 +302,10 @@ def expected_share(cells: pd.DataFrame, licensing: pd.DataFrame) -> pd.DataFrame
         previous = n
         clears, holds = np.ones(len(frame)), np.ones(len(frame))
         for drift in drifts:
-            z = np.nan_to_num(drift, nan=-np.inf) * math.sqrt(n)
-            clears *= stats.norm.cdf(z - seq.Z_INTERIM)
-            holds *= stats.norm.cdf(z + seq.Z_FAIL)
+            # An unreadable component neither clears nor fails: its cell runs to the cap.
+            unread, z = np.isnan(drift), drift * math.sqrt(n)
+            clears *= np.where(unread, 0.0, stats.norm.cdf(z - seq.Z_INTERIM))
+            holds *= np.where(unread, 1.0, stats.norm.cdf(z + seq.Z_FAIL))
         within = stats.betabinom.cdf(seq.allowance(n), n, lost + 0.5, draws - lost + 0.5)
         decided = clears * within
         if n >= seq.FIRST_FAIL_LOOK:
@@ -357,6 +375,7 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
     for (family, design, kind), group in kept.groupby(["family", "design", "kind"], sort=True):
         key = (str(family), str(design), str(kind))
         predicted = predicted_floor(group, key[0])
+        known = group.loc[group["fit"].str.contains("_known")]
         above = int((group["clusters"] >= predicted).sum())
         klass = key[2].split("_")[0]
         rows.append(
@@ -366,6 +385,8 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
                 "design": key[1],
                 "kind": key[2],
                 "predicted_floor": predicted,
+                # An ungated reading: what the known mechanism's cells alone would give.
+                "known_only_floor": predicted_floor(known, key[0]) if len(known) else math.nan,
                 "cells": len(group),
                 "cells_at_or_above": above,
                 "boundary_pass": passes**above,

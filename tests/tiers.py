@@ -152,6 +152,7 @@ ONCE: frozenset[str] = frozenset(
         "few_cluster_point_laws",
         "clustered_panel_laws",
         "few_cluster_longitudinal_designs",
+        "few_cluster_longitudinal_pilot",
         "few_cluster_sequential",
         "fix3_postrun_reading",
         "fold_evaluated_strata_design",
