@@ -3788,8 +3788,11 @@ def _as_wide(pair: tuple[float, float], reference: tuple[float, float]) -> bool:
     )
 
 
-def _bound_text(pair: tuple[float, float]) -> str:
-    return f"({pair[0]:.4g}, {pair[1]:.4g})"
+def _bound_texts(pair: tuple[float, float], reference: tuple[float, float]) -> tuple[str, str]:
+    """Both pairs as text, each endpoint readable as different from the one it is held to."""
+    lower, studied_lower = distinct_texts(pair[0], reference[0])
+    upper, studied_upper = distinct_texts(pair[1], reference[1])
+    return f"({lower}, {upper})", f"({studied_lower}, {studied_upper})"
 
 
 def truncation_reason(
@@ -3851,9 +3854,10 @@ def truncation_reason(
             continue
         default = "" if longitudinal else ", and than the default at this sample size"
         advice = TRUNCATION_LONGITUDINAL_ALTERNATIVE if longitudinal else TRUNCATION_ALTERNATIVE
+        fitted, ran = _bound_texts(pair, studied)
         return (
-            f"{TRUNCATION_OPENING}{_bound_text(pair)}, narrower than the bound its studies ran, "
-            f"{_bound_text(studied)}{default}. A bound inside the range of the true propensity "
+            f"{TRUNCATION_OPENING}{fitted}, narrower than the bound its studies ran, "
+            f"{ran}{default}. A bound inside the range of the true propensity "
             "leaves a first-order remainder the interval does not include, and the estimate is "
             f"no longer doubly robust. {advice}"
         )
@@ -4246,9 +4250,10 @@ def nuisance_floor_reason(floor: float, mechanisms: Sequence[str]) -> str | None
     named = " and ".join(mechanisms)
     verb = "are" if len(mechanisms) > 1 else "is"
     tail = _FLOOR_TAIL if verb == "is" else _FLOOR_TAIL.replace("is ", "are ", 1)
+    applied, studied = distinct_texts(floor, STUDIED_NUISANCE_BOUND)
     return (
-        f"{NUISANCE_FLOOR_OPENING}{named} {tail}{floor:.4g}, above the floor "
-        f"{STUDIED_NUISANCE_BOUND} every study ran. A floor inside the range of the true "
+        f"{NUISANCE_FLOOR_OPENING}{named} {tail}{applied}, above the floor "
+        f"{studied} every study ran. A floor inside the range of the true "
         "probability leaves a first-order remainder the interval does not include, and the "
         f"estimate is no longer doubly robust. {NUISANCE_FLOOR_ALTERNATIVE}"
     )

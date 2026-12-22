@@ -15,16 +15,26 @@ before the texts changed.
 from __future__ import annotations
 
 import math
+import re
+import warnings
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
+from sklearn.linear_model import LogisticRegression
 
 from cleverly._support import (
     Support,
+    nuisance_floor_reason,
+    truncation_reason,
 )
+from cleverly.estimators import TMLE
 from cleverly.estimators.dose_response import dose_response_support
+from cleverly.estimators.mediation import mediation_support
+from cleverly.utils.bounds import resolve_g_bounds
 from cleverly.utils.text import distinct_texts
+from tests.conftest import FAST_KWARGS
 
 #: Standard errors at cleverly-tmle 6afacaede, before any text of this module changed.
 STORED: dict[str, dict[str, float]] = {
@@ -108,3 +118,69 @@ class TestComparedNumbers:
             weighted=False,
             support_floor=floor,
         )
+
+    @pytest.mark.parametrize("cross_fit", [False, True])
+    def test_a_fitted_nuisance_bound_just_above_the_studied_one(self, cross_fit: bool) -> None:
+        raised = self._missing(cross_fit, 0.010001)
+        assert raised.support.label == "experimental"
+        assert "nuisance_bound=0.010001, above the floor 0.01 every" in raised.support.reason
+        for covered in (0.01, 0.01 * (1.0 + 1e-10)):
+            assert "nuisance_bound=" not in self._missing(cross_fit, covered).support.reason
+
+    @staticmethod
+    def _missing(cross_fit: bool, bound: float) -> Any:
+        rng = np.random.default_rng(0)
+        x = rng.normal(size=400)
+        a = rng.binomial(1, 0.5, size=400)
+        y = rng.binomial(1, 0.3 + 0.2 * a).astype(float)
+        seen = rng.binomial(1, 0.8, size=400)
+        frame = pd.DataFrame({"x": x, "a": a, "y": np.where(seen == 1, y, np.nan), "d": seen})
+        glm = LogisticRegression(max_iter=1000)
+        settings = {
+            **FAST_KWARGS,
+            "missingness_learner": glm,
+            "cross_fit": cross_fit,
+            "nuisance_bound": bound,
+            "estimands": ("ate",),
+        }
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fitted = TMLE(**settings).fit(
+                frame, outcome="y", treatment="a", covariates=["x"], delta="d"
+            )
+        return fitted.single().estimates["ate"]
+
+    def test_the_nuisance_bound_decision_keeps_its_tolerance(self) -> None:
+        named = ["outcome missingness mechanism"]
+        assert nuisance_floor_reason(0.01, named) is None
+        assert nuisance_floor_reason(0.01 * (1.0 + 1e-10), named) is None
+        assert "=0.3, above the floor 0.01 every" in str(nuisance_floor_reason(0.3, named))
+
+    @pytest.mark.parametrize(
+        ("pair", "text"),
+        [((0.025001, 0.975), "(0.025001, 0.975)"), ((0.025, 0.974999), "(0.025, 0.974999)")],
+    )
+    def test_a_propensity_pair_just_inside_the_studied_one(self, pair: Any, text: str) -> None:
+        studied = (0.025, 0.975)
+        reason = str(truncation_reason([(pair, False)], 4_000, studied=studied))
+        assert f"g_bounds={text}, narrower than the bound its studies ran, (0.025, 0.975)" in reason
+        assert truncation_reason([(studied, False)], 4_000, studied=studied) is None
+        assert (
+            truncation_reason([((0.025 * (1 + 1e-10), 0.975), False)], 4_000, studied=studied)
+            is None
+        )
+
+    @pytest.mark.parametrize(("n", "excess"), [(800, 2.4e-6), (1_000, 3.356e-7)])
+    def test_a_mediation_bound_just_above_the_automatic_one(self, n: int, excess: float) -> None:
+        automatic = resolve_g_bounds("auto", n)[0]
+        support = mediation_support(
+            functional="interventional",
+            outcome="binary",
+            cross_fitted=True,
+            arms=2,
+            bound=automatic + excess,
+            n=n,
+        )
+        found = re.search(r"g_bounds=([\d.]+), above the lower bound ([\d.]+) ", support.reason)
+        assert found is not None
+        assert float(found[1]) > float(found[2])

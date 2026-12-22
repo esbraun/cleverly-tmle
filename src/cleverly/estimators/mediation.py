@@ -303,9 +303,10 @@ def mediation_support(
                 if functional == "incremental"
                 else "The treatment mechanism is"
             )
+            applied, automatic = distinct_texts(bound, auto)
             reasons.append(
-                f"{truncated} truncated at g_bounds={bound:.4g}, above the lower "
-                f"bound {auto:.4g} that g_bounds='auto' gives at this sample size and the studies "
+                f"{truncated} truncated at g_bounds={applied}, above the lower "
+                f"bound {automatic} that g_bounds='auto' gives at this sample size and the studies "
                 "ran. A bound inside the range of the true propensity leaves a first-order "
                 "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
                 "least as wide."
