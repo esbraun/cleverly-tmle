@@ -223,6 +223,9 @@ def test_a_survival_outcome_at_mixed_nodes_is_the_cumulative_risk() -> None:
     """The scalar classifier path carries the event nodes unchanged."""
     labels = ("natural", "dose up", "flag gated", "random")
     result = fit(labels, "survival")
+    # Exercise the arm reader directly. Experimental support can skip it entirely.
+    for label in labels:
+        assert result._static_arm(label) is None
     assert deviation(result, labels, "survival") < EXACT
     assert (
         abs(law.mixed_truth("dose up", "survival", 1) - law.mixed_truth("natural", "survival", 1))
@@ -675,6 +678,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/estimator.py", "LongitudinalResult._static_arm"): (
+        "requires a static Regimen before reading levels. A mixed node requires a JointPolicy "
+        "and rejects static regimens at fit time"
+    ),
     ("longitudinal/estimator.py", "_SequentialEstimator._warn_on_at_risk_positivity"): (
         "names a separable record's arm only when node_kind(1) == 'categorical'"
     ),
