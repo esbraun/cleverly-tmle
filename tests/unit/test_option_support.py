@@ -27,6 +27,8 @@ from tests.unit.test_outcome_tail import BINARY, UNBOUNDED
 
 #: No condition names the option-study roadmap item any more (X76 parts (a) to (f) are done).
 OPTION_STUDIES_ROADMAP = "X76"
+#: The sparse-arm label would mask the option's own reason on the small in-sample fixtures.
+pytestmark = pytest.mark.usefixtures("without_sparse_arm_label")
 REGISTERED_ROWS = support_module.registered_rows()
 
 
