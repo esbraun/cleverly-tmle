@@ -899,7 +899,8 @@ _RATE: dict[str, float] = {}
 #: period of a CPU quota (CFS, 100 ms) and runs unthrottled, while a history test of seconds is
 #: throttled to the quota: a rate timed on such a burst overstated the throughput the call got on
 #: a quota-limited CI runner, and the bound fell 10 to 30% short of the call.
-#: The four rates cost about a second, once per process, on the first history check.
+#: The four windows take at least a second on the first history check in a process.
+#: A block runs to completion even when it takes longer than the window.
 RATE_WINDOW_SECONDS: Final = 0.25
 
 
@@ -916,13 +917,80 @@ def _sustained(step: Callable[[], object], work: float, least: int) -> float:
             return runs * work / max(elapsed, 1e-6)
 
 
+def _history_rates() -> None:
+    """Time label generation and projection separately in the history test's block order.
+
+    Pair the phases until one has a full window. Then finish each short measurement
+    independently so a slow matrix multiply cannot dominate every draw. Each phase
+    targets at least five blocks unless it has already used two windows.
+    """
+    if "draw" in _RATE and "rate" in _RATE:
+        return
+
+    from ._density_checks import BLOCK_ROWS, HISTORY_CHUNK, Projection, _redraw_rows
+
+    rows, width, columns = BLOCK_ROWS, HISTORY_CHUNK, 33
+    rng = np.random.default_rng(0)
+    # Only the layout and dense products matter here. No factorization is timed.
+    projected = Projection(
+        q=rng.normal(size=(2 * rows, columns)),
+        bounds=((0, rows), (rows, 2 * rows)),
+        weights=tuple(rng.normal(size=(columns, columns)) for _ in range(2)),
+        singular=np.ones(columns),
+        vt=np.eye(columns),
+        ones=np.zeros(columns),
+        residual=0.0,
+    )
+    p = np.full((2 * rows, 2), 0.5)
+    cumulative = np.cumsum(p, axis=1)
+    draw_seconds = project_seconds = 0.0
+    draws = projections = 0
+
+    def needed(seconds: float, blocks: int) -> bool:
+        return seconds < RATE_WINDOW_SECONDS or (blocks < 5 and seconds < 2 * RATE_WINDOW_SECONDS)
+
+    def chunk() -> None:
+        # As in history_test, the previous sample and residual stay live through
+        # the next assignments within this chunk and are released on return.
+        nonlocal draws, projections, draw_seconds, project_seconds
+        sums = np.zeros((1, columns, width))
+        for block, (start, stop) in enumerate(projected.bounds):
+            paired = max(draw_seconds, project_seconds) < RATE_WINDOW_SECONDS
+            before = _time.perf_counter()
+            sample = _redraw_rows(cumulative, rng, width, start, stop)
+            residual = (sample == 1).astype(float) - p[start:stop, [1]]
+            draw_seconds += _time.perf_counter() - before
+            draws += 1
+            if paired:
+                before = _time.perf_counter()
+                sums[0] += projected.block_coefficients(block, residual)
+                project_seconds += _time.perf_counter() - before
+                projections += 1
+            if not needed(draw_seconds, draws):
+                return
+
+    while needed(draw_seconds, draws):
+        chunk()
+
+    if needed(project_seconds, projections):
+        residuals = tuple(rng.normal(size=(rows, width)) for _ in range(2))
+        while needed(project_seconds, projections):
+            sums = np.zeros((1, columns, width))
+            for block, values in enumerate(residuals):
+                before = _time.perf_counter()
+                sums[0] += projected.block_coefficients(block, values)
+                project_seconds += _time.perf_counter() - before
+                projections += 1
+                if not needed(project_seconds, projections):
+                    break
+
+    _RATE["draw"] = draws * rows * width / draw_seconds
+    _RATE["rate"] = projections * (rows * columns + columns**2) * width / project_seconds
+
+
 def redraw_rate() -> float:
-    """Multiply-adds per second of a projection block, measured once per session."""
-    if "rate" not in _RATE:
-        rng = np.random.default_rng(0)
-        q = rng.normal(size=(2000, 12))
-        block = rng.normal(size=(2000, 256))
-        _RATE["rate"] = _sustained(lambda: q.T @ block, 2000 * 12 * 256, 5)
+    """Projection and merge multiply-adds per second, measured with :func:`draw_rate`."""
+    _history_rates()
     return _RATE["rate"]
 
 
@@ -943,23 +1011,8 @@ def basis_rate() -> float:
 
 
 def draw_rate() -> float:
-    """Redrawn cells per second (uniforms, level codes and residuals), measured once.
-
-    Measured on one block of :data:`~cleverly.validation._density_checks.BLOCK_ROWS` rows, the
-    size the history test draws, so the arrays leave the cache as they do in a call.
-    """
-    if "draw" not in _RATE:
-        from ._density_checks import BLOCK_ROWS, _redraw_labels
-
-        rng = np.random.default_rng(0)
-        cumulative = np.cumsum(np.full((BLOCK_ROWS, 2), 0.5), axis=1)
-        probability = np.full((BLOCK_ROWS, 1), 0.5)
-
-        def step() -> None:
-            codes = _redraw_labels(cumulative, rng, 256)
-            (codes == 1).astype(float) - probability
-
-        _RATE["draw"] = _sustained(step, BLOCK_ROWS * 256, 3)
+    """Redrawn cells per second including residuals, measured with :func:`redraw_rate`."""
+    _history_rates()
     return _RATE["draw"]
 
 

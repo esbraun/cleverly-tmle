@@ -531,7 +531,7 @@ def test_history_rates(
         assert self.q.shape == (2 * b, c) and self.q.flags.c_contiguous
         assert self.weights[block].shape == (c, c) and np.all(self.weights[block])
         assert values.shape == (b, m)
-        if events[-1] == "d" and len(samples) == len(residuals) + 1:
+        if samples[-1]() is not None:
             assert block == len(residuals) % 2
             assert np.all(values == block - 0.5)
             residuals.append(weakref.ref(values))
