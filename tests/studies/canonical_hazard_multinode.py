@@ -57,6 +57,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.exceptions import DataError
 from cleverly.longitudinal import LTMLE
 from tests.parallel import STUDY_JOBS
@@ -491,7 +492,9 @@ def refuse_held_cells(fit_label: str, result: Any) -> None:
                 f"{name} reads a held cell and adds the boundary-node supplement, not the "
                 "influence curve alone (constant_node_plugin before X54 part (i))"
             )
-        if status != "influence_curve":
+        # The sparse-arm label (X151-F5) keeps the influence curve and its interval, so it is
+        # admitted. The registered draws' counts are far above its floor.
+        if status not in ("influence_curve", SPARSE_ARM_STATUS):
             raise HeldCellError(
                 f"{name} reports the inference status {status!r}, not the influence curve"
             )

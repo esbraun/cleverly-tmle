@@ -102,9 +102,10 @@ class TestSavedWorkingModelDeclarations:
     def known(self) -> Any:
         # The 120-row panel's regimen histories sit under the arm support floor, and their
         # sparse-arm label (X151-F5 0.2.12, card O-6) would mask the status this class reads.
+        # The patch holds while the class runs, because a replay reads the label again.
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
-            return fitted_regimens(msm=DOSE)
+            yield fitted_regimens(msm=DOSE)
 
     def test_new_evaluation_and_roundtrip_keep_known_inference(self, known: Any) -> None:
         assert known.msm is not None

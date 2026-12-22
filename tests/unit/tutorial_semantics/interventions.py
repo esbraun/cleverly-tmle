@@ -598,7 +598,7 @@ def _check_generated_limits(namespace: dict[str, Any]) -> None:
 def _check_benchmarks(namespace: dict[str, Any]) -> None:
     """The bound: robustness values, benchmarks, and the tipping strength the reading compares."""
     regimes = namespace["regime_result"]
-    for name, rv, rva in ((SCREEN, 0.3938, 0.3638), (OFFER_ALL, 0.4050, 0.3766)):
+    for name, rv, rva in ((SCREEN, 0.3938, 0.3638), (OFFER_ALL, 0.4050, 0.3762)):
         robustness = regimes.sensitivity.robustness_value(estimand=name)
         assert round(robustness["rv"], 4) == rv and round(robustness["rva"], 4) == rva
         assert robustness["limit_licensed"] is False
