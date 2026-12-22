@@ -24,7 +24,7 @@ from cleverly.datasets import make_shift_dose
 from cleverly.estimators import TMLE
 from cleverly.interventions import DoseQuantile, Shift
 
-DECLARED = Shift(0.5, cap=5.0)
+DECLARED = Shift(0.5, cap=3.0)
 TUNED = Shift(0.5, cap=DoseQuantile(0.9), target="population")
 
 
@@ -76,6 +76,7 @@ def fits() -> dict[str, tuple[Any, list[Any]]]:
 
 
 def test_a_declared_cap_reads_supported(fits: dict[str, Any]) -> None:
+    assert {e.support.row for e in fits["declared"][0].single().estimates.values()} == {"T21"}
     assert set(fits["declared"][0].to_frame()["support"]) == {"supported"}
 
 

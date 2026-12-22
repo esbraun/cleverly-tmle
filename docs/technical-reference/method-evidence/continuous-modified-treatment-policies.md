@@ -137,11 +137,23 @@ targeting, density-ratio direction, the active cap, and the exact natural-course
 
 ## Limits
 
+Row `T21` requires the known density in sample. The primary study checked pointwise Wald
+intervals for three means (natural course, +0.25 uncapped and +0.5 with cap 3) and both
+shifts against the natural course. Only the capped contrast had a separate interval calibration
+check, with both models correct on 20 bins. Removing the cap was a wrong-policy control.
+The row permits bin counts other than the primary study's 320.
+
+Means alone need no comparison. Each reported difference must compare one of those shifts with
+the natural course in either direction. A different shift or cap, two identities compared
+directly or two active shifts compared directly make the entire fit `experimental`
+([policy checks](../point-treatment-tmle.md#modified-treatment-policies)). The analyst chooses
+and [checks the learners](../nuisance-learners.md#checks-of-one-fits-learners) and judges
+whether the law, dose scale and sample size suit the application.
+
 - The primary law has one conditional-normal dose, a Gaussian-noise continuous outcome, and three baseline covariates.
-- The primary and property laws use quadratic curvature 0.15, so the density remains load-bearing. Cleverly's declared quadratic regression and R's quadratic GLM both represent the primary outcome regression exactly.
+- The primary and property laws use quadratic curvature 0.15. The declared quadratic regression and R's quadratic GLM both represent the primary outcome regression exactly.
 - The primary pooled-hazard density uses 320 bins against R's analytic normal-density ratio. Property controls use 20 bins except for the density-correct, outcome-misspecified arm, where 320 bins keep density approximation error from masking the robustness claim.
-- The study covers ordinary, non-cross-fitted targeting and pointwise Wald intervals.
 - A point fit without a data-tuned cap keeps the sample-range outcome scale when `q_bounds=None`. A revenue outcome is unbounded and positive, so declare `Targeting(q_bounds=(lower, upper))` with its known support.
-- The uncapped shift requires extrapolation at rare sample-edge doses; the support warning is an explicit limitation.
+- A dose outside the observed range triggers `PositivityWarning` independently of the support label. The measured uncapped shift can trigger it.
 - It excludes missing outcomes, weights, clusters, simultaneous bands, and flexible learning. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit.
 - It does not validate categorical, longitudinal, or multiple-time modified treatment policies.

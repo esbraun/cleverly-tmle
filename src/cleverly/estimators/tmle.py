@@ -4693,7 +4693,7 @@ class TMLE:
             # A policy fit classified as bounded before its policies were built.
             classification = without_truncation(classification)
         # A fitted policy classified as declared before its fold maps were fitted.
-        classification = resolved_policy_maps(classification, self, nuisances)
+        classification = resolved_policy_maps(classification, self, nuisances, estimands)
         # The construction this fit ran, which every reader of the result branches on.
         extra = {**extra, "missing_data": self._missing_data_route(data, estimands)}
         self._warn_on_positivity(
@@ -8558,7 +8558,7 @@ class TMLE:
         )
         if _reads_no_bounded_probability(nuisance):
             classification = without_truncation(classification)
-        return resolved_policy_maps(classification, self, (nuisance,))
+        return resolved_policy_maps(classification, self, (nuisance,), estimands)
 
     def _retarget_detailed(
         self,

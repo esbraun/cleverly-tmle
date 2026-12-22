@@ -332,14 +332,14 @@ def test_the_registered_row_is_the_declared_row() -> None:
     The shared tables attach their notes to it as to every row, such as the limit of the
     additive shifts its study fitted (``STUDIED_POLICY_MAPS``, X156-F8).
     """
-    from cleverly._support_rows import _POLICY_MAP_LIMITS, _with_shortfalls
+    from cleverly._support_rows import _SHIFT_PAIR_LIMITS, _with_shortfalls
 
     rows = {row.id: row for row in registered_rows()}
     (declared,) = _with_shortfalls((study.support_row(),))
     assert rows["T-point-shift-learned-density"] == declared
     assert declared.limits == (
         *study.support_row().limits,
-        _POLICY_MAP_LIMITS[frozenset({"shift"})],
+        _SHIFT_PAIR_LIMITS[declared.id],
     )
 
 
