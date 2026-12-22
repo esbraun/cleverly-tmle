@@ -1,14 +1,53 @@
 # cleverly 0.2.12
 
-This release completes the December audit fixes: memory guards and cost statements before long
-fits, exact memory and speed rewrites of wide-data paths, local and path calibration tests for
-survival and longitudinal hazards, and support rows keyed on the cluster sizes and counts their
-studies measured.
+This release changes how point `TMLE` computes its standard errors: it reads them at a
+calibrated propensity and corrects sparse arms with an exact leverage factor. The registered study
+behind that change has the verdict FAIL, and the release ships with it as a stated exception
+([Known limitations](#known-limitations)). The release also narrows support labels to what each
+study measured, adds memory checks and cost warnings before long fits, and cuts the memory and
+time of fits on wide data.
 
 ## Upgrade notes
 
 - Results saved by an earlier release load with a `VersionMismatchWarning`, and the load does not
   migrate them. Fit each analysis again with this release.
+- `TMLE` reads its standard errors at a calibrated treatment probability
+  (`calibrate_propensity=True`, the default). Point estimates do not move. Intervals get wider where
+  a few treated rows sit in a large low-probability group, which release 0.2.11 left too short.
+  They can get narrower where the fitted propensity is noisy, and then run about 2% to 8% short on
+  the designs read so far. Pass `calibrate_propensity=False` for the standard error at the fitted
+  propensity. ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- The leverage factor for a sparse arm is now derived exactly from the arm's own weights. It is
+  smaller than the 0.2.11 factor, and the extra term for clustered fits is gone. A deterministic
+  regime's mean takes the factor as an arm mean does. ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- More estimates take the `sparse_arm_plugin` status, which marks the interval `experimental`:
+  learned rules, policies, incremental effects, working models, effect modifiers and longitudinal
+  histories below the floor, and any arm where one row or cluster holds more than half of the
+  variance share. A baseline stratum is read on its own rows. ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- `marginal_bounds()` refuses an estimate with the `sparse_arm_plugin` status. The calibration can
+  lower an arm's count under the floor, so some fits it used to answer now stop with an error.
+  ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- Support labels cover only what the cited study measured. These fits now read `experimental`, and
+  their estimates and intervals stay available:
+  - a point fit whose logistic outcome bound (`submodel_alpha`) differs from the one its row
+    measured ([#1237](https://github.com/esbraun/cleverly-tmle/pull/1237));
+  - a point shift policy, or a comparison of two, outside the policies its density study measured
+    ([#1256](https://github.com/esbraun/cleverly-tmle/pull/1256));
+  - a restricted mean at another horizon, grid or pair of arms than the measured one ([#1253](https://github.com/esbraun/cleverly-tmle/pull/1253));
+  - a percentile bootstrap interval that is not two-sided 95%, or that has fewer than 200 usable
+    refits ([#1246](https://github.com/esbraun/cleverly-tmle/pull/1246));
+  - `ratio_contrast` and `smooth_contrast` of mediation estimates that match no support row
+    ([#1252](https://github.com/esbraun/cleverly-tmle/pull/1252)).
+- A direct call to `median_bands()` returns no support label. Bands that a fit builds keep theirs.
+  ([#1240](https://github.com/esbraun/cleverly-tmle/pull/1240))
+- `StructuralNestedMean` refuses a blip contrast that the treatment variation cannot identify,
+  whichever way a binary treatment is coded. One coding used to pass. ([#1239](https://github.com/esbraun/cleverly-tmle/pull/1239))
+- `rank_exposures()` gives the same numbers in any order of `candidates=` when the learners and the
+  estimator are seeded. Results can differ from 0.2.11, because the other candidates now join the
+  design sorted by name. ([#1242](https://github.com/esbraun/cleverly-tmle/pull/1242))
+- `to_frame()` prints a simultaneous band's own support label, reason, evidence and limits beside
+  its limits, on every result that holds a band, including the dose-response frame. Code that reads
+  columns by position needs an update. ([#1243](https://github.com/esbraun/cleverly-tmle/pull/1243))
 - A clustered fit's support key now holds its cluster imbalance (largest over mean cluster, by
   rows and by weight) and its cluster count. A clustered support row covers only the imbalance
   and the fewest clusters its licensing cells measured; outside them the fit reads
@@ -30,10 +69,10 @@ studies measured.
   compares with `max_memory_bytes` or the free memory. The fixed 4 GiB `NODE_MEMORY_BUDGET` is
   removed. ([#1194](https://github.com/esbraun/cleverly-tmle/pull/1194),
   [#1197](https://github.com/esbraun/cleverly-tmle/pull/1197))
-- Point-treatment `TMLE` arm means and contrasts of a continuous outcome with a binary treatment
-  read `experimental` with a warning unless the outcome's bounds are declared, because a rare
-  large cost absent from the sample can reverse the effect without the interval showing it.
-  Declare the outcome's bounds to keep the stated conditions.
+- Point `TMLE` intervals for arm outcomes of a binary treatment read `experimental` when the outcome
+  is continuous and has no declared bounds, with an `OutcomeTailWarning`. A rare large value absent
+  from the sample can reverse the effect without the interval showing it. Declare the outcome's
+  bounds only where they are known.
   ([#1233](https://github.com/esbraun/cleverly-tmle/pull/1233))
 - A learner check (`result.diagnostics.learners()`) reports a flag (`True`) or nothing
   (`None`), never `False`. Code that read `flagged is False` as a pass reads `None` now.
@@ -41,7 +80,7 @@ studies measured.
 - `DoseResponse` fits read `experimental` with a kernel other than Epanechnikov or a
   `support_floor` below the default 60. ([#1167](https://github.com/esbraun/cleverly-tmle/pull/1167))
 - The ATT and ATC sparse-arm label floor moves from 40 to 24 on the pooled cross-fitted count.
-  It moves only the label; the corrected interval is computed either way.
+  The change moves the label and not the interval.
   ([#1202](https://github.com/esbraun/cleverly-tmle/pull/1202))
 - Collaborative TMLE refuses, before any learner fits, `candidates=` or `ordering=` that name an
   unknown covariate or repeat one, a candidate set declared twice, and `selection_split=` labels
@@ -104,7 +143,8 @@ studies measured.
 
 ## Changed
 
-Every change in this section keeps results exact, up to last-digit rounding.
+The memory and speed changes below leave estimates and standard errors the same, up to rounding or
+the solver's tolerance.
 
 - Memory at wide data: the parametric g-formula curve
   ([#1158](https://github.com/esbraun/cleverly-tmle/pull/1158)), point covariate balance
@@ -146,6 +186,20 @@ Every change in this section keeps results exact, up to last-digit rounding.
 
 ## Fixed
 
+- The simultaneous bands of a repeated fit came out too narrow in 0.2.11, because each draw's curve
+  was divided by a standard error that already held the leverage factor. ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- Refuters, learner checks and sensitivity reports say what ran. A negative control with a
+  rounding-scale standard error is no longer called determined by the adjustment set, a placebo on
+  a declared band is no longer called independent of the covariates, gamma values that differ
+  print apart, and `diagnostics.learners()` shows each distinct refit warning once with its count.
+  A survival E-value names the pairs it can use. ([#1245](https://github.com/esbraun/cleverly-tmle/pull/1245), [#1249](https://github.com/esbraun/cleverly-tmle/pull/1249))
+- Support reasons print compared numbers at a precision that separates them, and name the study,
+  the floor and the degrees of freedom the interval uses. ([#1252](https://github.com/esbraun/cleverly-tmle/pull/1252))
+- Eight refusals and input checks name the column, arm, unit or design at fault and a route that
+  works. A `PointTreatment` frame may hold an unused column with any label, such as an integer.
+  ([#1241](https://github.com/esbraun/cleverly-tmle/pull/1241))
+- The dose-response notes state the band's label apart from the points' label, and the band cites
+  only the scenario and size that measured joint coverage. ([#1243](https://github.com/esbraun/cleverly-tmle/pull/1243))
 - Continuous-time survival fits keep distinct horizons distinct. Earlier versions rounded
   times to six significant digits, so two close horizons (for example 1,209,600 and 1,209,601
   seconds) shared a key and the later estimate overwrote the earlier one.
@@ -174,26 +228,57 @@ Every change in this section keeps results exact, up to last-digit rounding.
 
 ## Validation records
 
-- Studies rerun under 0.2.11's effective-cluster reference and arm leverage correction and
-  registered: `few-cluster-point-estimands`, `clustered-in-sample-tmle` (T12),
-  `few-cluster-floor-tmle`, the three parametric per-arm C-TMLE studies,
-  `inverse-weight-calibration` and `learner-assessment-point`. Shipped floors are kept under
-  X151-F5. ([#1208](https://github.com/esbraun/cleverly-tmle/pull/1208),
-  [#1215](https://github.com/esbraun/cleverly-tmle/pull/1215),
-  [#1217](https://github.com/esbraun/cleverly-tmle/pull/1217),
-  [#1220](https://github.com/esbraun/cleverly-tmle/pull/1220),
-  [#1221](https://github.com/esbraun/cleverly-tmle/pull/1221),
-  [#1224](https://github.com/esbraun/cleverly-tmle/pull/1224))
-- The technical reference states X151-F18's measured limit: supported ATE and treated-mean
-  intervals cover 0.913 to 0.919 at n = 8,000 on a law with 120 sparse strata.
-  ([#1225](https://github.com/esbraun/cleverly-tmle/pull/1225))
-- TODO at the cut: X151-F5's registered multiplier re-selection and F18 calibrated variance
-  propensity (X151's library PR), and any other PR merged before the cut.
+- `sparse-arm-support` ran again for the new standard errors (194,000 replicates over 51 cells).
+  Its verdict is FAIL; see Known limitations. Its gated calibration cells cover 0.951 to 0.971. On
+  the law with 120 sparse strata at n = 8,000, where the 0.2.11 intervals covered 0.913 to 0.919,
+  they cover 0.953 to 0.971. ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- Six studies ran again under the 0.2.11 correction: `clustered-in-sample-tmle`,
+  `inverse-weight-calibration`, `few-cluster-floor-tmle`, `few-cluster-point-estimands`,
+  `learner-assessment-point`, and the parametric per-arm C-TMLE studies. The last four hold
+  over-wide readings, and the shipped cluster floors did not move.
+  ([#1208](https://github.com/esbraun/cleverly-tmle/pull/1208), [#1215](https://github.com/esbraun/cleverly-tmle/pull/1215), [#1217](https://github.com/esbraun/cleverly-tmle/pull/1217), [#1220](https://github.com/esbraun/cleverly-tmle/pull/1220), [#1221](https://github.com/esbraun/cleverly-tmle/pull/1221), [#1224](https://github.com/esbraun/cleverly-tmle/pull/1224))
+- A study now reruns only to fix it or when its result is likely false for the shipped code. The
+  [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/v0.2.12/tests/canonical/recorded-before.md)
+  lists each study whose record predates a change, and says why its result stands.
+  ([#1232](https://github.com/esbraun/cleverly-tmle/pull/1232), [#1238](https://github.com/esbraun/cleverly-tmle/pull/1238))
 
 ## Known limitations
 
-- TODO at the cut: the reruns still pending in `tests/canonical/reruns-pending.md`, the results
-  kept in `tests/canonical/recorded-before.md` (#1238), and the
-  external follow-up audit findings that remain open (per Eric's gate decision).
+- **The registered study behind the new standard errors has the verdict FAIL, and the release ships
+  with it as a stated exception.**
+  - The failing gate is a safety check on labels. It states one of the library's two label rules
+    and leaves out the other, which labels an estimate when one row or cluster holds more than half
+    of an arm's variance share. The check read 488 of 710,000 labels as wrong, all on one law that
+    assigns the treatment by cluster. Every other gate passed as declared.
+  - Read on both rules, every label matches, but the study still misses a bar. It asks that 99% of
+    control fits carry no label, and the share is 98.3% for the ATE and 96.5% for the ATT.
+  - On that law, the labelled fits have intervals 7 to 11 times the uncorrected width, because the
+    degrees of freedom fall to 1.
+  ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- With noisy propensity fits, the calibrated standard error of `TMLE` runs about 2% to 8% short on
+  the unregistered designs read so far, and coverage was 0.92 to 0.94 on one of them. No registered
+  study measures this.
+  ([inference reference](../technical-reference/inference.md#where-the-interval-gets-narrower),
+  [#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- `DRTMLE` does not calibrate its standard error. In very sparse regions its intervals still run
+  short, almost always without a label: the ATE interval covered 0.929 in 800 unregistered draws.
+  ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- 18 studies wait for a rerun under the new standard errors. The
+  [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/v0.2.12/tests/canonical/reruns-pending.md)
+  names them, and their labels and verdicts say so. Another 56 studies were recorded before the
+  change, and their results are judged to stand. The property cells of the `ep-assessment` and
+  `ep-cate` studies were not probed to the end. ([#1257](https://github.com/esbraun/cleverly-tmle/pull/1257))
+- An external audit of the library found cases that this release does not fix:
+  - Some supported intervals covered less than 95% in the audit's simulations: in-sample ATE fits
+    with many covariates for the sample (3,719 of 5,000 intervals covered on one randomized law),
+    a clustered ATE where few sites respond (4,502 of 5,000), `StructuralNestedMean` near its
+    information floor (about 93.3%), and dose-response intervals at some doses (93.3% at one). The
+    audit ran before the standard error change in this release.
+  - Some support labels credit a study with a target it did not measure. The open cases are arm
+    means, ratios or derived contrasts of per-arm outcome models, composite missing-data, derivative
+    C-TMLE, fold-targeted CV-TMLE, case-control, weighted survival, mediation and percentile
+    bootstrap fits, and simultaneous bands over added targets.
+  - The E-value is the smallest strength that both associations must reach only when they are equal.
+    One of them can be weaker if the other is stronger.
 
 **Full diff:** [`v0.2.11...v0.2.12`](https://github.com/esbraun/cleverly-tmle/compare/v0.2.11...v0.2.12)
