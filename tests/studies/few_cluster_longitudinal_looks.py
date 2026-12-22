@@ -21,6 +21,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Final
 
+import numpy as np
 import pandas as pd
 
 from tests.studies import clustered_panel_laws as law
@@ -65,6 +66,22 @@ def reshift(block: pd.DataFrame, shift: pd.Series) -> pd.DataFrame:
         out[f"pd{k}"] = sum(math.comb(k, j) * delta ** (k - j) * powers[j] for j in range(k + 1))
     out["shift"] = target
     return out
+
+
+def _record(
+    cell: str, fit: str, look: int, decision: seq.Decision, licensed: bool
+) -> dict[str, Any]:
+    """One row of :data:`LOOKS_FILE`."""
+    return {
+        "cell": cell,
+        "fit": fit,
+        "look": look,
+        "decision": decision.decision,
+        "licensed": licensed,
+        "lost": decision.lost,
+        "allowance": decision.allowance,
+        **decision.statistics,
+    }
 
 
 def _empty_row() -> dict[str, float]:
@@ -233,18 +250,7 @@ def run_key(
                     licensed=licensed(cell),
                     final=index == len(looks) - 1,
                 )
-                records.append(
-                    {
-                        "cell": cell,
-                        "fit": fit,
-                        "look": look,
-                        "decision": decision.decision,
-                        "licensed": licensed(cell),
-                        "lost": decision.lost,
-                        "allowance": decision.allowance,
-                        **decision.statistics,
-                    }
-                )
+                records.append(_record(cell, fit, look, decision, licensed(cell)))
                 if decision.decision != seq.OPEN:
                     verdicts[cell] = {"decision": decision.decision, "look": look}
         still = [fit for fit in state["open"] if any(c not in verdicts for c in stems[fit])]
@@ -287,6 +293,113 @@ def _publish(
         shutil.copyfile(audit, output / "property-audit-rows.parquet")
     (output / "done").write_text("done\n")
     shutil.rmtree(scratch, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------------- the replay
+
+
+def replay(
+    key: tuple[str, str, int],
+    moments: pd.DataFrame,
+    lost: pd.DataFrame,
+    *,
+    spec: designs.Spec,
+    licensed: Callable[[str], bool],
+    looks: Sequence[int] = seq.LOOKS,
+) -> tuple[pd.DataFrame, dict[str, int]]:
+    """The sequential rule read again off one key's committed record: a row per cell and look
+    up to its deciding look, as :data:`LOOKS_FILE` holds them, and each configuration's draws.
+
+    Only the per-look moment blocks, the lost records and the declared licensing are read, never
+    the stored decisions. The blocks of the first ``i`` looks are blocks 0 to ``i``."""
+    name, sizes, clusters = key
+    stems = stems_by_fit(key, spec)
+    whole = lost["estimand"].fillna("") == ""
+    records: list[dict[str, Any]] = []
+    draws: dict[str, int] = {}
+    cumulative = [
+        fm.combine([block], blocks=False).set_index("cell").to_dict("index") if len(block) else {}
+        for block in (moments.loc[moments["block"] <= i + 1] for i in range(len(looks)))
+    ]
+    for fit, cells in stems.items():
+        mine = lost["fit"] == fit
+        undecided = list(cells)
+        for index, look in enumerate(looks):
+            before = mine & (lost["replicate"] < look)
+            fits_lost = int((before & whole).sum())
+            own = lost.loc[before & ~whole, "estimand"].value_counts()
+            missed = {stem_of(fit, name, str(e), sizes, clusters): int(n) for e, n in own.items()}
+            still = []
+            for cell in undecided:
+                decision = seq.decide(
+                    cumulative[index].get(cell) or _empty_row(),
+                    look=look,
+                    lost=fits_lost + missed.get(cell, 0),
+                    licensed=licensed(cell),
+                    final=index == len(looks) - 1,
+                )
+                records.append(_record(cell, fit, look, decision, licensed(cell)))
+                if decision.decision == seq.OPEN:
+                    still.append(cell)
+            undecided = still
+            draws[fit] = look
+            if not undecided:
+                break
+    return pd.DataFrame(records), draws
+
+
+def replay_differences(
+    key: tuple[str, str, int],
+    directory: Path,
+    *,
+    spec: designs.Spec,
+    licensed: Callable[[str], bool],
+    looks: Sequence[int] = seq.LOOKS,
+) -> list[str]:
+    """What the committed files of one key hold that :func:`replay` does not reproduce: every
+    look's decision, lost count and statistics, each configuration's draws, and the kept plus
+    lost draws of every cell. An empty list is a record whose verdicts are its moments'."""
+    stored = pd.read_csv(directory / LOOKS_FILE)
+    lost = pd.read_csv(directory / "property-lost.csv", keep_default_na=False)
+    path = directory / "property-moments.parquet"
+    moments = pd.read_parquet(path) if path.exists() else pd.DataFrame({"block": []})
+    again, draws = replay(key, moments, lost, spec=spec, licensed=licensed, looks=looks)
+    index = ["cell", "look"]
+    left, right = stored.set_index(index).sort_index(), again.set_index(index).sort_index()
+    if not left.index.equals(right.index):
+        gap = left.index.symmetric_difference(right.index)
+        return [f"{len(gap)} looks differ, e.g. {list(gap[:3])}"]
+    out = []
+    for column in ("fit", "decision", "licensed", "lost", "allowance"):
+        wrong = left.index[(left[column] != right[column]).to_numpy()]
+        if len(wrong):
+            out.append(f"{column}: {len(wrong)} rows differ, e.g. {list(wrong[:3])}")
+    shown = [c for c in right if c.endswith(("_point", "_bound"))]
+    for column in shown:
+        a = pd.to_numeric(left[column]).to_numpy(dtype=float)
+        b = right[column].to_numpy(dtype=float)
+        wrong = left.index[~np.isclose(a, b, rtol=1e-8, atol=1e-10, equal_nan=True)]
+        if len(wrong):
+            out.append(f"{column}: {len(wrong)} rows differ, e.g. {list(wrong[:3])}")
+    ran = pd.read_csv(directory / "key.csv").set_index("fit")["replicates"].to_dict()
+    if ran != draws:
+        out.append(f"configurations ran {ran}, the replay needs {draws}")
+    kept = moments.groupby("cell")["present"].sum() if len(moments) else pd.Series(dtype=float)
+    name, sizes, clusters = key
+    whole = lost.loc[lost["estimand"] == "", "fit"].value_counts()
+    own = lost.loc[lost["estimand"] != ""].groupby(["fit", "estimand"]).size()
+    single = {
+        stem_of(str(fit), name, str(e), sizes, clusters): int(n) for (fit, e), n in own.items()
+    }
+    short = [
+        cell
+        for fit, cells in stems_by_fit(key, spec).items()
+        for cell in cells
+        if round(kept.get(cell, 0)) + whole.get(fit, 0) + single.get(cell, 0) != draws[fit]
+    ]
+    if short:
+        out.append(f"{len(short)} cells whose kept and lost draws miss the count, e.g. {short[:3]}")
+    return out
 
 
 # --------------------------------------------------------------------------------- the shards
@@ -378,6 +491,8 @@ __all__ = [
     "STATE",
     "licensing",
     "pilot_costs",
+    "replay",
+    "replay_differences",
     "reshift",
     "run_key",
     "run_shard",

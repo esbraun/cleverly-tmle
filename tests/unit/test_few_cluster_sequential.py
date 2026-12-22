@@ -333,3 +333,157 @@ def test_a_non_finite_estimate_is_never_a_pass() -> None:
     row = _row(_records(3_000)) | {"nonfinite": 1.0}
     assert seq.decide(row, look=1_000, lost=0, licensed=True).decision == seq.OPEN
     assert seq.decide(row, look=3_000, lost=0, licensed=True).decision == seq.FAIL
+
+
+# ------------------------------------------------------------------------------ the replay
+
+REPLAY_KEY = ("k1_lc_none_end", "equal40", 10)
+#: Per configuration of the constructed run: the coverage, the share of fits lost whole, and the
+#: share of draws on which the first coefficient alone is lost.
+SCRIPT = {
+    "ltmle_in_sample_estimated_identity": (0.96, 0.0, 0.0),  # passes at the first look
+    "ltmle_in_sample_estimated_log": (0.913, 0.0, 0.0),  # runs past the first fail look
+    "ltmle_in_sample_estimated_logit": (0.80, 0.0, 0.0),  # fails at 3,000
+    "ltmle_cross_fitted_estimated_identity": (0.96, 0.03, 0.0),  # fails on lost fits
+    "ltmle_cross_fitted_estimated_log": (0.96, 0.002, 0.002),  # passes with some lost
+    "ltmle_cross_fitted_estimated_logit": (0.96, 0.0, 0.03),  # one cell fails on its losses
+}
+
+
+def _constructed_rows(key, *, first=0, replicates, fits, **_: object) -> pd.DataFrame:
+    """Arm rows of the scripted configurations, a function of the draw index alone."""
+    from tests.studies import few_cluster_longitudinal_looks as looks
+    from tests.studies import few_cluster_longitudinal_msm as msm
+
+    draws = np.arange(first, replicates)
+    frames, lost, cpu = [], [], []
+    for number, fit in enumerate(msm.FITS):
+        if fit not in fits:
+            continue
+        coverage, whole, single = SCRIPT[fit]
+        cells = looks.stems_by_fit(key, msm.S_L3)[fit]
+        names = [e.name for e in msm.S_L3.estimands(key[0])]
+        table = np.stack([np.random.default_rng([number, int(r)]).random(24) for r in draws])
+        gone = table[:, 0] < whole
+        record = dict(zip(("design", "sizes", "clusters"), key, strict=True))
+        for position, (cell, name) in enumerate(zip(cells, names, strict=True)):
+            alone = (table[:, 1] < single) & ~gone if position == 0 else np.zeros_like(gone)
+            keep = ~(gone | alone)
+            lost += [
+                {"fit": fit, **record, "replicate": int(r), "error": "e", "estimand": name}
+                for r in draws[alone]
+            ]
+            error = norm.ppf(table[keep, 2 + position])
+            covered = table[keep, 10 + position] < coverage
+            for arm in looks.ARM_NAMES:
+                spread = 0.5 if arm == fm.CONTROL_ARM else 1.0
+                frames.append(
+                    pd.DataFrame(
+                        {
+                            "cell": f"{cell}__{arm}",
+                            "replicate": draws[keep],
+                            "truth": 0.0,
+                            "estimate": error,
+                            "std_error": spread * (0.9 + 0.2 * table[keep, 16 + position]),
+                            "withheld": 0,
+                            "covered": covered.astype(int),
+                            "rejected": 0,
+                            "half_width": 2.0,
+                        }
+                    )
+                )
+        lost += [
+            {"fit": fit, **record, "replicate": int(r), "error": "e", "estimand": ""}
+            for r in draws[gone]
+        ]
+        cpu += [{"fit": fit, "replicate": int(r), "cpu_seconds": 0.0} for r in draws]
+    out = pd.concat(frames, ignore_index=True)
+    out.attrs.update(lost=lost, cpu=cpu)
+    return out
+
+
+@pytest.fixture(scope="module")
+def constructed(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A whole five-look run of the driver on constructed draws."""
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+    from tests.studies import few_cluster_longitudinal_msm as msm
+
+    root = tmp_path_factory.mktemp("constructed")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(designs, "key_rows", _constructed_rows)
+        patch.setattr(designs, "audit_rows", lambda rows, below: pd.DataFrame({"replicate": [0]}))
+        looks.run_key(
+            REPLAY_KEY, spec=msm.S_L3, output=root / "out", scratch=root / "scratch",
+            licensed=lambda cell: "_log-" not in cell,
+        )  # fmt: skip
+    return root / "out"
+
+
+def _differences(directory: Path, licensed=lambda cell: "_log-" not in cell) -> list[str]:
+    from tests.studies import few_cluster_longitudinal_looks as looks
+    from tests.studies import few_cluster_longitudinal_msm as msm
+
+    return looks.replay_differences(REPLAY_KEY, directory, spec=msm.S_L3, licensed=licensed)
+
+
+def test_the_committed_record_replays_every_verdict(constructed: Path) -> None:
+    ran = pd.read_csv(constructed / "key.csv").set_index("fit")["replicates"]
+    # The script stops the configurations at different looks, so the replay reads every kind.
+    assert ran["ltmle_in_sample_estimated_identity"] == 1_000
+    assert ran["ltmle_in_sample_estimated_log"] > 3_000
+    assert ran["ltmle_in_sample_estimated_logit"] == 3_000
+    assert ran["ltmle_cross_fitted_estimated_identity"] == 3_000
+    assert ran["ltmle_cross_fitted_estimated_logit"] == 3_000
+    stored = pd.read_csv(constructed / "property-looks.csv")
+    assert set(stored["decision"]) == {seq.PASS, seq.FAIL, seq.OPEN}
+    assert _differences(constructed) == []
+
+
+def _tamper(name: str, change) -> object:
+    def apply(directory: Path) -> None:
+        path = directory / name
+        if path.suffix == ".parquet":
+            change(pd.read_parquet(path)).to_parquet(path, index=False)
+        else:
+            change(pd.read_csv(path)).to_csv(path, index=False)
+
+    return apply
+
+
+def _flip(frame: pd.DataFrame) -> pd.DataFrame:
+    frame.loc[frame.index[frame["decision"] == seq.FAIL][0], "decision"] = seq.PASS
+    return frame
+
+
+def _uncover(frame: pd.DataFrame) -> pd.DataFrame:
+    frame.loc[frame.index[frame["block"] == 1][0], f"hits__{fm.POSITIVE_ARM}"] -= 1
+    return frame
+
+
+@pytest.mark.parametrize(
+    ("tamper", "names"),
+    [
+        (_tamper("property-looks.csv", _flip), "decision"),
+        (_tamper("property-looks.csv", lambda f: f.iloc[1:]), "looks differ"),
+        (_tamper("property-looks.csv", lambda f: f.assign(G1_point=f["G1_point"] + 1e-6)), "G1"),
+        (_tamper("property-moments.parquet", _uncover), "G1_point"),
+        (_tamper("property-moments.parquet", lambda f: f.loc[f["block"] != 2]), "differ"),
+        (_tamper("property-lost.csv", lambda f: f.iloc[1:]), "kept and lost"),
+        (_tamper("key.csv", lambda f: f.assign(replicates=f["replicates"] + 1)), "ran"),
+    ],
+)
+def test_a_record_that_its_moments_do_not_support_is_caught(
+    constructed: Path, tmp_path: Path, tamper, names: str
+) -> None:
+    copy = tmp_path / "copy"
+    shutil.copytree(constructed, copy)
+    tamper(copy)
+    assert names in " ".join(_differences(copy))
+
+
+def test_the_replay_reads_the_declared_licensing(constructed: Path) -> None:
+    assert any(
+        d.startswith("licensed") or "looks differ" in d
+        for d in _differences(constructed, licensed=lambda cell: True)
+    )
