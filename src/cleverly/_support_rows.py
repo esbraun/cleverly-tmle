@@ -4586,7 +4586,7 @@ def _x76_adjustment_rows() -> tuple[SupportRow, ...]:
     """``treatment_adjustment=`` on ordinary TMLE (``T54``, ``option-treatment-adjustment``)."""
     slug = ["option-treatment-adjustment"]
     declared = {"treatment_adjustment": True}
-    families = ("P1", "P2")
+    families = ("P1",)
     return (
         point_row(
             "T54.in_sample",
@@ -4596,17 +4596,29 @@ def _x76_adjustment_rows() -> tuple[SupportRow, ...]:
             cells=[
                 "interval_calibration/in_sample__correctly_specified",
                 "double_robustness/treatment_correct",
+                "ey1",
+                "ey0",
             ],
-            limits=[_ADJUSTMENT_LIMIT],
+            limits=[
+                "In sample, the study checks ATE calibration. The primary run reports "
+                "coverage for both arm means.",
+                _ADJUSTMENT_LIMIT,
+            ],
         ),
-        point_row(
-            "T54.stacked",
-            slug,
-            families=families,
-            splitting=("stacked",),
-            options=declared,
-            cells=["interval_calibration/stacked__correctly_specified"],
-            limits=[_ADJUSTMENT_LIMIT],
+        replace(
+            point_row(
+                "T54.stacked",
+                slug,
+                families=families,
+                splitting=("stacked",),
+                options=declared,
+                cells=["interval_calibration/stacked__correctly_specified"],
+                limits=[
+                    "With stacked predictions, the study checks ATE calibration only.",
+                    _ADJUSTMENT_LIMIT,
+                ],
+            ),
+            wald_estimands=frozenset({"ate"}),
         ),
     )
 
