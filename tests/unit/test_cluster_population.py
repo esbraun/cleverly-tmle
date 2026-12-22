@@ -883,18 +883,15 @@ def test_curves_and_scores_state_it() -> None:
 def test_a_failed_target_check_and_a_late_fit_condition_keep_the_cluster_condition() -> None:
     from cleverly import _support
 
-    row = next(
-        row
-        for row in _support.registered_rows()
-        if row.targets is not None and row.key.dependence == "clustered"
-    )
+    # No clustered row declares its targets yet, so any row that does stands in for one.
+    row = next(row for row in _support.registered_rows() if row.targets is not None)
     record = _support.Support(
-        "supported", f"Row {row.id} covers this configuration. {CLUSTER_POPULATION}", row=row.id
+        "supported", f"Row {row.id} covers this configuration. {CLUSTER}", row=row.id
     )
     unmeasured = _support.qualify_target(record, None, "wald")
     assert unmeasured.label == "experimental"
-    assert unmeasured.reason.count(CLUSTER_POPULATION) == 1
+    assert unmeasured.reason.count(CLUSTER) == 1
     late = _support.experimental_for(unmeasured, "The check failed.")
     before = _support.before_target_check(late)
     assert before.label == "experimental"
-    assert before.reason == f"The check failed. {CLUSTER_POPULATION}"
+    assert before.reason == f"The check failed. {CLUSTER}"
