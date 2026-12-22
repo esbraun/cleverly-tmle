@@ -5,12 +5,12 @@ one-split two-fold fit. The refused fits are the model check's two-fold size and
 carry no support row, and its ten-fold cells are unchanged. Recomputing the committed bounded level
 intervals on the range-logit scale turns no passing coverage-gated verdict red. A MOVER contrast
 interval is built from those level intervals and is asymptotically the Wald interval, and the
-skew-t interval uses a t quantile and a skew term of order 1/n, so the result stands. The
-run also predates the [leverage correction](../structural-dynamic-effects.md#the-leverage-correction)
-of the standard errors. On these laws it raises the variance by under 0.5% at n = 2,000 and by about
-P/200 on the 200-cluster law, where P is the number of blip coefficients, and the standard-error
-ratios below stay inside every gate. The
-[recorded-before
+skew-t interval uses a t quantile and a skew term of order 1/n, so the result stands.
+
+The run also predates the [leverage correction](../structural-dynamic-effects.md#the-leverage-correction)
+of the standard errors. On these laws it raises the variance by under 0.5% at n = 2,000, by about 0.1%
+on the 200-cluster law and by up to 1.3% in the ladder cells at n = 500. The standard-error ratios below stay inside
+every gate, so the result stands. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import linalg
+from scipy import linalg, stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
@@ -581,6 +581,106 @@ def test_every_reported_quantity_reads_the_corrected_curves(clustered: bool) -> 
     assert np.max(np.abs(pure - result[CONTRAST].influence_curve)) > 1e-3
 
 
+def _reference_curve(result: StructuralNestedMeanResult, frame: pd.DataFrame) -> np.ndarray:
+    """The curve of ``ey_reference`` from its formula and the reported curves of the blips.
+
+    The correction, and on clusters its centring factor, sits on the blip part only.
+    """
+    w = frame["w"].to_numpy() if "w" in frame else np.ones(len(frame))
+    w = w / w.mean()
+    z = np.column_stack([frame["A1"], frame["A2"], frame["A1"] * frame["A2"]]).astype(float)
+    own = frame["Y"].to_numpy() - z @ np.array([result.psi(name) for name in BLIPS])
+    blips = np.column_stack([result[name].influence_curve for name in BLIPS])
+    return np.asarray(
+        w * (own - np.average(own, weights=w)) - blips @ np.average(z, axis=0, weights=w)
+    )
+
+
+def _level_gaps(clustered: bool) -> list[float]:
+    frame = _weighted_clusters() if clustered else _frame(8)
+    result = _fit(frame, **({"id": "id", "weights": "w"} if clustered else {}))
+    reference = _reference_curve(result, frame)
+    always = reference + np.sum([result[name].influence_curve for name in BLIPS], axis=0)
+    expected = {
+        "ey_reference": reference,
+        "ey_regimen[never]": reference,
+        "ey_regimen[always]": always,
+    }
+    return [
+        float(np.max(np.abs(result[name].influence_curve - curve)))
+        for name, curve in expected.items()
+    ]
+
+
+@pytest.mark.parametrize("clustered", [False, True], ids=["rows", "weighted clusters"])
+def test_the_reference_mean_and_the_levels_read_the_corrected_blip_curves(clustered: bool) -> None:
+    assert max(_level_gaps(clustered)) < 1e-8
+
+
+@pytest.mark.parametrize("clustered", [False, True], ids=["rows", "weighted clusters"])
+@pytest.mark.parametrize(
+    ("source", "changed", "moved"),
+    [
+        (
+            "solution.reported_curve, solution.reported_mu0_curve",
+            "solution.reported_curve, solution.mu0_curve",
+            (1, 2),
+        ),
+        (
+            "REFERENCE_NAME, solution.mu0, solution.reported_mu0_curve",
+            "REFERENCE_NAME, solution.mu0, solution.mu0_curve",
+            (0,),
+        ),
+    ],
+    ids=["levels", "reference mean"],
+)
+def test_a_first_order_mean_curve_fails_the_formula(
+    monkeypatch: pytest.MonkeyPatch,
+    source: str,
+    changed: str,
+    moved: tuple[int, ...],
+    clustered: bool,
+) -> None:
+    mutate(monkeypatch, module, StructuralNestedMean, "_estimates", [(source, changed)])
+    gaps = _level_gaps(clustered)
+    assert min(gaps[index] for index in moved) > 1e-3, gaps
+
+
+def test_the_band_reads_the_corrected_standard_errors() -> None:
+    result = _fit(_frame(8), simultaneous=True, n_multiplier=500)
+    bands = result.simultaneous
+    assert bands is not None and CONTRAST in bands.bands
+    low, high = bands.bands[CONTRAST]
+    first_order = influence_variance(result.repeats[0].pure_curves[CONTRAST]) ** 0.5
+    assert high - low == pytest.approx(
+        2.0 * bands.critical_value * result[CONTRAST].std_error, rel=1e-9
+    )
+    assert result[CONTRAST].std_error > first_order
+
+
+def test_an_independent_binary_outcome_reads_the_t_of_its_curve_and_keeps_its_band() -> None:
+    frame = _frame(8)
+    frame["Y"] = (frame["Y"] > frame["Y"].median()).astype(int)
+    settings: dict[str, Any] = {
+        "outcome_learner": GLM(family="binomial"),
+        "simultaneous": True,
+        "n_multiplier": 500,
+    }
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(COLUMNS, "family", "binomial")
+        result = _fit(frame, **settings)
+        clustered = _fit(frame.assign(id=np.arange(len(frame)) // 5), id="id", **settings)
+    estimate = result["blip[A2:1:A1]"]
+    df = max(satterthwaite_df(estimate.influence_curve), 5.0)
+    assert df < 40
+    half = stats.t.ppf(0.975, df) * estimate.std_error
+    assert estimate.ci == pytest.approx((estimate.psi - half, estimate.psi + half), rel=1e-9)
+    assert result.simultaneous is not None
+    assert all(result[name].curve_t_reference for name in result)
+    assert not any(clustered[name].curve_t_reference for name in clustered)
+    assert not any(_fit(_frame(8))[name].curve_t_reference for name in BLIPS)
+
+
 def test_a_weight_scale_and_the_fold_labels_change_nothing_and_a_zero_weight_is_inert() -> None:
     frame = _frame(8).assign(w=1.0)
     base = _fit(frame, n_folds=1)
@@ -627,8 +727,10 @@ def test_a_repeated_fit_keeps_first_order_columns_from_the_central_split() -> No
         assert np.array_equal(result[name].influence_curve, central.estimates[name].influence_curve)
     largest = np.max([p.structural_diagnostics.largest_share for p in result.repeats], axis=0)
     assert np.allclose(result.structural_diagnostics.largest_share, largest)
-    shown = result.structural_diagnostics.limiting_cell[1]
-    assert shown in [part.structural_diagnostics.limiting_cell[1] for part in result.repeats]
+    drawn = [_limiting(part) for part in result.repeats]
+    most = [max(cell.variance_shares.values()) for cell in drawn]
+    assert np.argmax(most) != 0, "the first split must not hold the largest share"
+    assert _limiting(result) == drawn[int(np.argmax(most))]
 
 
 # ------------------------------------------------------------- the unit that stands alone
@@ -693,7 +795,7 @@ def test_a_withheld_interval_keeps_its_point_estimate_and_first_order_curve() ->
 # ----------------------------------------------------------------- the limiting cell
 
 
-def _limiting(result: StructuralNestedMeanResult, node: int = 2) -> module.LimitingCell:
+def _limiting(result: Any, node: int = 2) -> module.LimitingCell:
     cell = result.structural_diagnostics.limiting_cell[node - 1]
     assert cell is not None
     return cell
@@ -728,7 +830,10 @@ def test_the_warning_names_the_cell_and_the_estimates_that_rest_on_it(
     rare: int, affected: tuple[str, ...], spared: tuple[str, ...]
 ) -> None:
     (message,) = _warned(_frame(7, rare=rare))
-    assert f"at node 2 (A2), only 7 rows with A1 = 1 take level {rare}, about 6.9 rows'" in message
+    assert (
+        "at node 2 (A2), the contrast of level 1 against level 0 where A1 = 1 holds about 6.9 "
+        f"rows' worth of information. It rests on 7 rows with A1 = 1 at level {rare}."
+    ) in message
     assert "carry a small-sample correction" in message
     for name in affected:
         assert name in message
@@ -736,7 +841,8 @@ def test_the_warning_names_the_cell_and_the_estimates_that_rest_on_it(
         assert name not in message
     cell = _limiting(_fit(_frame(7, rare=rare), n_folds=1))
     assert (cell.node, cell.treatment, cell.cell) == (2, "A2", "A1 = 1")
-    assert (cell.level, cell.reference, cell.thin_level, cell.rows) == ("1", "0", str(rare), 7)
+    assert (cell.level, cell.reference, cell.rows) == ("1", "0", 7)
+    assert cell.decided_by == (module.DecidingRows("A1 = 1", str(rare), 7),)
     assert set(affected) <= set(cell.affected)
     assert not set(spared) & set(cell.affected)
 
@@ -757,7 +863,64 @@ def test_the_warning_starts_just_below_ten_rows_of_information() -> None:
     settings = {"treatment_learner": LogisticRegression(max_iter=1000), "n_folds": 5}
     assert not [m for m in _warned(_cell_of(20, 20), **settings) if "worth of information" in m]
     (message,) = [m for m in _warned(_cell_of(19, 20), **settings) if "worth of information" in m]
-    assert "only 19 rows with A1 = 1 take level 0, about 9.7 rows'" in message
+    assert "about 9.7 rows' worth of information" in message
+    assert "19 rows with A1 = 1 at level 0 and 20 rows with A1 = 1 at level 1" in message
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_small_balanced_cell_names_both_levels_and_its_own_coefficient(seed: int) -> None:
+    """Either level alone holds near half of the modifier's variance, so noise would decide."""
+    frame = _cell_of(12, 12)
+    rng = np.random.default_rng(seed)
+    frame["Y"] = frame["L2"] + frame["A1"] + frame["A2"] + rng.normal(size=len(frame))
+    result = _fit(frame, treatment_learner=LogisticRegression(max_iter=1000), n_folds=1)
+    cell = _limiting(result)
+    assert cell.decided_by == tuple(module.DecidingRows("A1 = 1", level, 12) for level in "01")
+    assert "blip[A2:1:A1]" in cell.affected
+
+
+def _borrowed() -> pd.DataFrame:
+    """No row with ``W = A1 = 1`` takes ``A2 = 0``; 9 rows with ``W = 0, A1 = 1`` do."""
+    frame = _frame(None, n=1_000, seed=4)
+    w, a1 = frame["W"].to_numpy(), frame["A1"].to_numpy()
+    a2 = np.where(a1 == 1, 1, frame["A2"].to_numpy())
+    a2[np.flatnonzero((w == 0) & (a1 == 1))[:9]] = 0
+    return frame.assign(A2=a2)
+
+
+def test_an_empty_cell_names_the_rows_that_its_contrast_borrows() -> None:
+    settings: dict[str, Any] = {
+        "blip_features": {1: [], 2: ["W", "A1"]},
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "n_folds": 1,
+    }
+    (message,) = [m for m in _warned(_borrowed(), **settings) if "worth of information" in m]
+    assert "where W = 1, A1 = 1 holds" in message
+    assert "9 rows with W = 0, A1 = 1 at level 0" in message
+    cell = _limiting(_fit(_borrowed(), **settings))
+    assert module.DecidingRows("W = 0, A1 = 1", "0", 9) in cell.decided_by
+    assert "blip[A2:1:A1]" in cell.affected
+
+
+def test_the_deciding_groups_hold_the_share_their_definition_gives() -> None:
+    """By count: 7 against 40 rows split the variance 40 to 7, and 12 against 12 evenly."""
+    for low, high, expected in ((7, 40, [(0, 0)]), (12, 12, [(0, 0), (0, 1)])):
+        table = module._CellTable(("1",), (), np.ones((1, 1)), np.array([[low, high]], float))
+        assert module._deciding_groups(table, 0, 1) == expected
+
+
+def test_the_variance_share_of_a_clustered_fit_sums_the_curve_by_cluster() -> None:
+    frame = _frame(8).assign(id=np.repeat(np.arange(100), 10))
+    result = _fit(frame, id="id")
+    cell = _limiting(result)
+    thin = (frame["A1"] == 1) & (frame["A2"] == 0)
+    curve = pd.Series(result["blip[A2:1:A1]"].influence_curve)
+    totals = curve.groupby(frame["id"]).sum()
+    part = curve.where(thin.to_numpy(), 0.0).groupby(frame["id"]).sum()
+    share = cell.variance_shares["blip[A2:1:A1]"]
+    assert share == pytest.approx(float((part * totals).sum() / (totals**2).sum()), rel=1e-9)
+    by_row = float((curve[thin.to_numpy()] ** 2).sum() / (curve**2).sum())
+    assert abs(share - by_row) > 1e-3
 
 
 def test_the_warning_is_silent_on_a_dense_design_and_a_dose_has_no_cell() -> None:

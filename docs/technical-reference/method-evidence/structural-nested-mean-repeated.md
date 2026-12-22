@@ -2,8 +2,8 @@
 
 **Recorded before** the [leverage
 correction](../structural-dynamic-effects.md#the-leverage-correction) of the structural nested mean
-standard errors. On these dense laws it raises the variance by under 0.5% at n = 2,000, which leaves
-the ratios below inside every gate, so the result stands.
+standard errors. On these dense laws it raises the variance by under 0.5% at n = 2,000 and by up to 1.3% at
+n = 500, which leaves the ratios below inside every gate, so the result stands.
 The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.

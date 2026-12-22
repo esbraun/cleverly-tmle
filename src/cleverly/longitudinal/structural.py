@@ -212,6 +212,8 @@ CELL_INFORMATION_FLOOR = 5
 #: band edge at which the interval without the leverage correction covered 0.95 on average in
 #: the cell-floor study.  It decides a message and no number.
 THIN_CELL_INFORMATION = 10
+#: The share of a contrast's variance past which :func:`_deciding_groups` stops naming rows.
+_DECIDING_SHARE = 0.75
 
 #: The largest share of the Jacobian one unit may hold at a node on a fit that reports an
 #: interval (:func:`_refuse_sole_unit`).  At 1 the unit alone identifies a direction of the
@@ -1046,6 +1048,25 @@ class StructuralConfig:
 
 
 @dataclass(frozen=True)
+class DecidingRows:
+    """The rows of one cell that take one level, among those that decide a contrast.
+
+    Parameters
+    ----------
+    cell : str
+        The pattern of the cell, such as ``"A1 = 1"``; empty when the node has one cell.
+    level : str
+        The level that the rows take.
+    rows : int
+        The number of rows.
+    """
+
+    cell: str
+    level: str
+    rows: int
+
+
+@dataclass(frozen=True)
 class LimitingCell:
     """The least-informed cell of a discrete node, and the estimates that rest on it.
 
@@ -1067,10 +1088,10 @@ class LimitingCell:
         The level that the least-informed contrast compares with ``reference``.
     reference : str
         The reference level of the node.
-    thin_level : str
-        Whichever of ``level`` and ``reference`` fewer rows of the cell take.
-    rows : int
-        The number of rows of the cell that take ``thin_level``.
+    decided_by : tuple of DecidingRows
+        The fewest groups of rows that supply more than three quarters of the variance of that
+        contrast, by the counts alone.  They can lie in another cell: with additive features a
+        cell with no row at a level borrows the contrast from the cells that have one.
     variance_shares : dict of str to float
         For each estimate, the share of its variance that those rows hold.
     """
@@ -1081,9 +1102,13 @@ class LimitingCell:
     cell: str
     level: str
     reference: str
-    thin_level: str
-    rows: int
+    decided_by: tuple[DecidingRows, ...]
     variance_shares: dict[str, float]
+
+    @property
+    def rows(self) -> int:
+        """The number of rows that decide the contrast."""
+        return sum(group.rows for group in self.decided_by)
 
     @property
     def affected(self) -> tuple[str, ...]:
@@ -1611,7 +1636,8 @@ class StructuralNestedMean:
     The reported curves multiply unit :math:`i`'s curve of the blips by
     :math:`(I - M_i)^{-1/2}`, where :math:`M_i` is its share of the Jacobian (a cluster's, with
     ``id=``).  The correction vanishes with ``n`` where every cell holds many rows.  A fit in
-    which one row or cluster alone identifies a blip is refused.
+    which one row or cluster alone identifies a blip is refused.  With a binary outcome and no
+    clusters the intervals also read a Student t at the curve's degrees of freedom.
     ``result.psi_curve`` is the curve without the correction.
 
     Examples
@@ -2836,6 +2862,10 @@ class StructuralNestedMean:
         """The estimates on the reported curves, their kinds, and the contrasts' pure curves."""
         df = _reference_df(data, status)
         support = support_for(classification, status, df)
+        # A continuous outcome reads the skew-widened t at the curve's degrees of freedom, and a
+        # clustered fit its own reference.  An independent binary outcome would read the normal
+        # reference, which is too short where a few rows decide a blip.
+        curve_t = data.cluster is None and family_of(data) == "binomial"
 
         def build(name: str, value: float, curve: FloatArray, scale: Scale) -> ParameterEstimate:
             return make_estimate(
@@ -2850,6 +2880,7 @@ class StructuralNestedMean:
                 reference_df=df,
                 support=support,
                 outcome_family=family_of(data),
+                curve_t_reference=curve_t,
                 # The blip estimating equations are solved exactly; no stopping rule.
                 rule_widened=False,
             )
@@ -3518,7 +3549,7 @@ def _refuse_weak_cells(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
 
 @dataclass(frozen=True)
 class _LimitingRows:
-    """The least-informed cell of a node, with ``rows`` marking those at its thinner level.
+    """The least-informed cell of a node, with ``rows`` marking those that decide its contrast.
 
     The record is a :class:`LimitingCell` before any estimate exists.
     """
@@ -3545,6 +3576,35 @@ class _LimitingRows:
         return replace(self.record, variance_shares=shares)
 
 
+def _deciding_groups(table: _CellTable, cell: int, level: int) -> list[tuple[int, int]]:
+    """The fewest groups that supply most of the variance of one contrast of :func:`_cell_measure`.
+
+    A group is the rows of one cell at one level.  With ``v`` the contrast and ``J`` the
+    information there, a row of group ``(c, l)`` enters the efficient estimate of the contrast
+    with weight ``a = v' J^+ kron(phi_c, e_l - p_c)``, and ``sum n a^2 = v' J^+ v``, so the share of
+    the group is ``n a^2`` over the sum.  Groups are taken from the largest share down until
+    they pass :data:`_DECIDING_SHARE`.
+
+    Returns
+    -------
+    list of (int, int)
+        The rows of ``table.cells`` and the level codes.
+    """
+    cells, counts = _cell_coordinates(table.cells), table.counts
+    k = counts.shape[1]
+    levels = np.eye(k)[:, 1:]
+    # Row (c, l) of the design is kron(phi_c, e_l - p_c), e_0 = 0.
+    centred = levels[None] - (counts @ levels / counts.sum(axis=1, keepdims=True))[:, None]
+    design = np.einsum("cp,clj->clpj", cells, centred).reshape(len(cells), k, -1)
+    jacobian = np.einsum("cl,clp,clq->pq", counts, design, design)
+    contrast = np.kron(cells[cell], levels[level])
+    share = counts * (design @ (np.linalg.pinv(jacobian) @ contrast)) ** 2
+    order = np.argsort(-share, axis=None, kind="stable")
+    held = np.cumsum(share.ravel()[order]) / share.sum()
+    chosen = order[: int(np.searchsorted(held, _DECIDING_SHARE)) + 1]
+    return sorted((int(index) // k, int(index) % k) for index in chosen)
+
+
 def _limiting_rows(
     data: LongitudinalData, nodes: Sequence[_Node]
 ) -> tuple[_LimitingRows | None, ...]:
@@ -3557,10 +3617,15 @@ def _limiting_rows(
             out.append(None)
             continue
         value, cell, level = _cell_information(table)
-        thin = level if table.counts[cell, level] < table.counts[cell, 0] else 0
         cell_of, taken, _ = table.groups
         rows = np.zeros(data.n, dtype=bool)
-        rows[np.flatnonzero(present)] = (cell_of == cell) & (taken == thin)
+        decided_by = []
+        for c, taking in _deciding_groups(table, cell, level):
+            group = (cell_of == c) & (taken == taking)
+            rows[np.flatnonzero(present)[group]] = True
+            decided_by.append(
+                DecidingRows(table.where(c), _level_text(data, node.time, taking), int(group.sum()))
+            )
         out.append(
             _LimitingRows(
                 LimitingCell(
@@ -3570,8 +3635,7 @@ def _limiting_rows(
                     cell=table.where(cell),
                     level=_level_text(data, node.time, level),
                     reference=_level_text(data, node.time, 0),
-                    thin_level=_level_text(data, node.time, thin),
-                    rows=int(rows.sum()),
+                    decided_by=tuple(decided_by),
                     variance_shares={},
                 ),
                 rows,
@@ -3981,22 +4045,25 @@ def _warn_thin_cell(cells: Sequence[LimitingCell | None], *, corrected: bool) ->
         # The tolerance keeps rounding from warning at the threshold itself.
         if cell is None or not cell.information < THIN_CELL_INFORMATION * (1.0 - 1e-9):
             continue
-        count = f"{cell.rows:,} row{'' if cell.rows == 1 else 's'}"
-        where = f" with {cell.cell}" if cell.cell else ""
-        verb = "takes" if cell.rows == 1 else "take"
+        groups = " and ".join(
+            f"{group.rows:,} row{'' if group.rows == 1 else 's'}"
+            f"{f' with {group.cell}' if group.cell else ''} at level {group.level}"
+            for group in cell.decided_by
+        )
         clause = (
-            f"at node {cell.node} ({cell.treatment}), only {count}{where} {verb} level "
-            f"{cell.thin_level}, about {cell.information:.1f} rows' worth of information."
+            f"at node {cell.node} ({cell.treatment}), the contrast of level {cell.level} against "
+            f"level {cell.reference}{f' where {cell.cell}' if cell.cell else ''} holds about "
+            f"{cell.information:.1f} rows' worth of information. It rests on {groups}."
         )
         if cell.affected:
             clause += (
-                " These estimates rest on them for more than half of their variance: "
+                " These estimates take more than half of their variance from those rows: "
                 f"{', '.join(cell.affected)}."
             )
         clauses.append(clause)
     if clauses:
         intervals = (
-            "Their intervals carry a small-sample correction, but a few rows decide them and "
+            "The intervals there carry a small-sample correction, but a few rows decide them and "
             "the learners see few examples there."
             if corrected
             else "A few rows decide the estimates there, and the learners see few examples."

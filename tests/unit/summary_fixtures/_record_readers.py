@@ -327,7 +327,7 @@ def read_structural_diagnostics(diagnostics: Any, text: str) -> None:
         cell = diagnostics.limiting_cell[index]
         shown: tuple[Any, ...] = (None, None, None)
         if cell is not None:
-            level = f"level {cell.thin_level}"
+            level = f"{cell.level} vs {cell.reference}"
             shown = (
                 f"{cell.cell}, {level}" if cell.cell else level,
                 f"{cell.rows:,}",

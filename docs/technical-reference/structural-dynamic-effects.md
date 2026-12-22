@@ -253,6 +253,19 @@ factor $(1 - s_g)\sqrt{J/(J-1)}$, which cancels that divisor. The mass is the we
 fit and the rows otherwise. The re-centring of the clustered variance stays, and on unequal
 clusters it leaves a small upward term.
 
+Exactness by cluster needs $V_g = M_g V$, which correlation within clusters breaks. The error can then
+go either way: small when the thin rows are spread over clusters, and large when one cluster holds
+most of them. `result.structural_diagnostics.largest_share` near 1 marks that case.
+
+**The reference.** The correction repairs the variance and not the reference distribution. A continuous
+outcome already reads the [skew-widened $t$](inference.md) at the curve's degrees of freedom, and a
+clustered fit the clustered reference. An independent binary outcome reads a Student $t$ at the same degrees of freedom,
+floored at 5 (`curve_t_reference`). In a probe of 4,000 fits with six or more rows at
+the rare level, two coefficients that rest on those rows covered 0.90 with the first-order curve, 0.91
+with the corrected curve and the normal reference, and 0.93 with the $t$. So near the floor
+these intervals still cover too rarely. No study measures a binary outcome, and such a fit reads
+`experimental`.
+
 **One unit alone.** At an eigenvalue of 1 a single row or cluster identifies a direction of a blip,
 its residual there is 0 whatever the outcome, and the correction does not exist. The fit
 [refuses](#refusals) it. `result.structural_diagnostics.largest_share` reports the largest
@@ -619,8 +632,8 @@ The study ran before the [leverage correction](#the-leverage-correction). Its ru
 coverage from 0.92 to 0.98, so a pass is not evidence of coverage at 0.95. An audit then measured
 0.93 on two laws near the floor, and the correction followed. The few-fold study predates it too. Refitting
 some of its draws reproduced the committed first-order intervals exactly, and the corrected ones were
-wider by about 7% in $[5,10)$ and 3% in $[10,20)$. Coverage of both studies' one-split cells can only
-rise, so the floors of 5 and of five folds stand.
+wider by about 7% in $[5,10)$ and 3% in $[10,20)$. The one-split cells of both studies are
+expected to cover more often, so the floors of 5 and of five folds stand.
 
 **After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
 divides the weighted mean square of its treatment residual by the feature's second moment
@@ -632,8 +645,11 @@ also determine treatment within a cell. Neither passing the checks nor seeing no
 establishes conditional positivity.
 
 `result.structural_diagnostics.limiting_cell` holds, for each discrete node, the cell with the
-least $k_{\mathrm{eff}}$: its feature values, the contrast, the number of rows at the level that
-fewer of them take, and the share of each estimate's variance that those rows hold. When
+least $k_{\mathrm{eff}}$: its feature values, the contrast, the rows that decide it (`decided_by`), and
+the share of each estimate's variance that those rows hold. The deciding rows are the fewest groups
+(one cell at one level) whose shares of $v^\top J^+ v$ pass three quarters. A group of $n$ rows holds the
+share $n a^2 / v^\top J^+ v$, where $a = v^\top J^+ (\phi_c \otimes (e_l - p_c))$. With additive features they can lie
+in another cell than the one the contrast names. When
 $k_{\mathrm{eff}}$ is below 10 (`THIN_CELL_INFORMATION`, twice the floor) the fit raises a
 `PositivityWarning` that names the cell and the estimates that take more than half of their
 variance from it. An earlier blip can rest on a later cell: with $A_2 = 0$ rare at $A_1 = 1$ the blip
@@ -659,13 +675,15 @@ The fit runs two phases one after the other, and its peak is the larger:
 
 - **a draw**: the out-of-fold nuisances of every node and their residuals (one vector per node
   and per column of the treatment means over the pairs $t \le j$), the widest history design a
-  learner is handed, the per-fold state of a cross-fit, and the record each earlier draw keeps;
+  learner is handed, the per-fold state of a cross-fit, one block of the leverage correction's per-unit matrices (at
+  most 64 MiB, or the largest cluster), and the record each earlier draw keeps;
 - **the band**: the multiplier draws of the simultaneous band, and the influence curves it
-  covers (one per regimen mean, contrast and blip coefficient), beside the record of every draw.
+  covers (one per regimen mean, contrast and blip coefficient), beside the record of every draw. The
+  draws run over the rows, or over the clusters of a clustered fit.
 
 The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
 before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
-regimens) times a constant fitted to 65 measured fits with `GLM` learners
+regimens) times a constant fitted to 80 measured fits with `GLM` learners
 (`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.35
 times the larger phase, plus the fold workers at `n_jobs > 1`, and exceeds the measured peaks by
 at most 1.75 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
@@ -676,7 +694,7 @@ is an extrapolation.
 With `n_jobs > 1` (a negative value counts back from the CPU count), each nuisance regression
 with two or more folds starts all `n_jobs` worker processes, and at most one a fold is busy at
 once. Every started process counts its idle resident set (240 MiB), beside loky's two helper
-processes (64 MiB), and each busy worker 7.3 times the widest history design's $8 n w$ bytes:
+processes (64 MiB), and each busy worker 6.75 times the widest history design's $8 n w$ bytes:
 its fold's design, the learner's copies of it and its predictions. The share was measured on
 eleven fits with 2 to 6 workers from 20,000 to 300,000 units, including 8 nodes, 8 regimens
 with 3 repeats, and more workers than folds. A learner's own working memory beyond the design

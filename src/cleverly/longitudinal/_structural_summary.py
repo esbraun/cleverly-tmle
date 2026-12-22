@@ -277,7 +277,8 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
                 time=thin.node,
                 rows=f"{thin.rows:,}",
                 where=vocabulary.DIAGNOSTICS_CELL_WHERE.format(cell=thin.cell) if thin.cell else "",
-                level=thin.thin_level,
+                level=thin.level,
+                reference=thin.reference,
                 information=_rows_text(thin.information),
             )
         )

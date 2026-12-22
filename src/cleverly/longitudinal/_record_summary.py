@@ -123,7 +123,7 @@ def _few_rows_table(diagnostics: StructuralDiagnostics) -> SummaryTable:
         if cell is None:
             shown = [Cell(None, vocabulary.MISSING)] * 3
         else:
-            level = vocabulary.DIAGNOSTICS_LEVEL.format(level=cell.thin_level)
+            level = vocabulary.DIAGNOSTICS_LEVEL.format(level=cell.level, reference=cell.reference)
             shown = [
                 Cell(cell.cell, f"{cell.cell}, {level}" if cell.cell else level),
                 Cell(cell.rows, count_text(cell.rows)),
