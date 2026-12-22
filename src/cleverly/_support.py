@@ -334,7 +334,11 @@ def _joined_reasons(reasons: Iterable[str], records: Iterable[Support]) -> str:
 
 
 def combine_support(
-    supports: Iterable[Support], kind: Kind | None = None, *, quantity: str | None = None
+    supports: Iterable[Support],
+    kind: Kind | None = None,
+    *,
+    quantity: str | None = None,
+    arm_ratio: str | None = None,
 ) -> Support:
     """The support of an estimate built from several estimates.
 
@@ -357,6 +361,9 @@ def combine_support(
     quantity : str or None, default None
         What the new estimate is, when the caller knows it: ``"risk ratio"``. ``None`` for an
         arbitrary function of the inputs.
+    arm_ratio : str or None, default None
+        The ratio of the fitted arm and its reference, identified by the operation
+        and the ordered inputs independently of the display name.
 
     Returns
     -------
@@ -390,10 +397,17 @@ def combine_support(
         for record in records
     ):
         reasons.append(NO_ROW_DERIVED_REASON)
+    target_row = None
     for row_id in _unique(record.row for record in records if record.row is not None):
         row = rows.get(row_id)
         if row is None:
             continue
+        if kind == "derived":
+            shortfall = row._case_control_shortfall(arm_ratio)
+            if shortfall is not None:
+                reasons.append(shortfall)
+                if all(record.row == row_id for record in records):
+                    target_row = row_id
         # A point-only parent has no interval qualification of its own.
         if (
             kind != "point"
@@ -415,6 +429,7 @@ def combine_support(
             [*(() if combined.label == "supported" else (combined.reason,)), *reasons], records
         ),
         combined.evidence if combined.label == "experimental" else (),
+        row=target_row,
         limits=combined.limits,
     )
 

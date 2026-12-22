@@ -1606,6 +1606,7 @@ def ratio_contrast(
     alpha: float = 0.05,
     name: str,
     own_target: bool = False,
+    arm_ratio: RatioKind | None = None,
 ) -> ParameterEstimate:
     r"""The risk ratio or odds ratio of two level estimates, with inference on the log scale.
 
@@ -1642,6 +1643,8 @@ def ratio_contrast(
         The name of the derived estimate.
     own_target : bool, default=False
         Whether the caller checks the ratio's own target next, as for :func:`smooth_contrast`.
+    arm_ratio : {"rr", "or"} or None, default None
+        The ratio kind when the inputs are the fitted arm and reference, in that order.
 
     Returns
     -------
@@ -1720,6 +1723,7 @@ def ratio_contrast(
             _input_records((estimates[key].support for key in chosen), own_target),
             kind="derived",
             quantity="risk ratio" if kind == "rr" and not complement else None,
+            arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
         ),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
@@ -1831,6 +1835,7 @@ def derived_bootstrap(
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
     own_target: bool = False,
+    arm_ratio: RatioKind | None = None,
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
 
@@ -1869,6 +1874,8 @@ def derived_bootstrap(
     own_target : bool, default=False
         Whether the caller checks the derived estimate's own target next, as for
         :func:`smooth_contrast`.
+    arm_ratio : {"rr", "or"} or None, default None
+        The ratio kind when the inputs are the fitted arm and reference, in that order.
 
     Returns
     -------
@@ -1916,7 +1923,7 @@ def derived_bootstrap(
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
     parents = _input_records((item.support for item in kept), own_target)
-    support = combine_support(parents, kind="derived")
+    support = combine_support(parents, kind="derived", arm_ratio=arm_ratio)
     if interval == "percentile":
         # Name experimental inputs before identical reasons can coalesce. Keep
         # the original combined row, limits, evidence and derived-kind decision.
@@ -1928,7 +1935,8 @@ def derived_bootstrap(
                     record = replace(record, reason=f"{counts} {record.reason}")
             named.append(record)
         if named != parents:
-            support = replace(support, reason=combine_support(named, kind="derived").reason)
+            named_support = combine_support(named, kind="derived", arm_ratio=arm_ratio)
+            support = replace(support, reason=named_support.reason)
     summary = _finalize_bootstrap(
         support,
         interval,
@@ -1964,6 +1972,7 @@ def with_derived_bootstrap(
     *,
     cluster: IntArray | None = None,
     own_target: bool = False,
+    arm_ratio: RatioKind | None = None,
 ) -> ParameterEstimate:
     """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any."""
     summary = derived_bootstrap(
@@ -1975,6 +1984,7 @@ def with_derived_bootstrap(
         derived=derived,
         cluster=cluster,
         own_target=own_target,
+        arm_ratio=arm_ratio,
     )
     return derived if summary is None else derived.with_bootstrap(summary)
 

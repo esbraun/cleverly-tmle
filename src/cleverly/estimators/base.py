@@ -1226,7 +1226,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         """
         if kind == "or":
             refuse_odds_ratio(self.config.family)
-        label = name or self._ratio_name(numerator, denominator, kind)
+        registered = self._ratio_name(numerator, denominator, kind)
+        label = name or registered
+        arm_ratio = kind if registered == kind else None
         if self._median_draws > 1:
             # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
             select_estimates(self.estimates, (numerator, denominator))
@@ -1237,6 +1239,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     numerator,
                     denominator,
                     kind=kind,
+                    arm_ratio=arm_ratio,
                     n=self.n,
                     cluster=self.data.cluster,
                     alpha=self.config.alpha_sig,
@@ -1253,6 +1256,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             numerator,
             denominator,
             kind=kind,
+            arm_ratio=arm_ratio,
             n=self.n,
             cluster=self.data.cluster,
             alpha=self.config.alpha_sig,
@@ -1265,6 +1269,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             (numerator, denominator),
             ratio_function(kind, complement=False),
             cluster=self.data.cluster,
+            arm_ratio=arm_ratio,
         )
 
     def _ratio_name(self, numerator: str, denominator: str, kind: str) -> str:
