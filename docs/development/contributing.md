@@ -29,8 +29,10 @@ Python studies pass, and a later change registers the comparator results.
 ## Set up your environment
 
 ```bash
-git clone https://github.com/esbraun/cleverly-tmle.git
+git clone --filter=blob:none --no-checkout https://github.com/esbraun/cleverly-tmle.git
 cd cleverly-tmle
+git show origin/main:.lean-checkout | git sparse-checkout set --no-cone --stdin
+git checkout main
 uv venv
 uv pip install -e ".[dev,docs]"
 ```
@@ -53,6 +55,54 @@ faster than the isolated `nox` session.
 
 If an editable install points at another worktree, the test suite refuses to run and names both
 paths. Reinstall the current checkout to fix that.
+
+## Keep checkouts small
+
+A full checkout is about 3.9 GB, nearly all of it the row data of validation studies, and a full
+clone adds several GB of history. The setup above downloads neither. It makes a lean checkout of
+about 0.4 GB, which holds all code, all documentation and the summary tables of every study. Git
+fetches an old file when a command first reads it. The commands need Git 2.36 or later, and on
+Windows run them in Git Bash.
+
+**Keep one clone per machine**, and add a worktree for each branch. A second clone repeats the
+history. A worktree copies the lean patterns of the checkout you create it from.
+
+```bash
+git fetch origin main
+git worktree add -b agent/my-topic ../cleverly-my-topic origin/main
+```
+
+To make an existing checkout lean, commit or push its changes, then run the `git show` line above
+in it. Files with local changes stay on disk.
+
+**Bring a study's data back** before you run, register or test that study. Keep the
+quotes and the final `/**`: without it the pattern matches the folder and brings nothing back. The
+path has no leading slash, because Git Bash would rewrite one.
+
+```bash
+git sparse-checkout add 'tests/canonical/<study>/**'
+```
+
+`git sparse-checkout disable` brings everything back, in this worktree only. You need it to
+regenerate every method page at once.
+
+A lean checkout changes what some commands can tell you:
+
+- A test that reads an absent file fails with `FileNotFoundError`, and a few tests skip a check
+  whose file is absent. Pytest ends its report with a "lean checkout" note, so do not read a pass
+  of an artifact test there as a verdict. CI uses a full checkout and decides.
+- The shared study driver, the manifest writer and `python -m tests.studies.evidence.document`
+  refuse a study whose committed files are partly absent.
+- `git add` refuses a new file that the patterns leave out and exits with status 1, but it still
+  stages the rest. Bring the study back with the command above, then add the file again.
+- `git ls-tree -l`, `git log -p` and `git blame` over study data fetch every old version they
+  read. Limit them to the paths you need.
+
+**Remove a worktree when its branch has merged**, with `git worktree remove <path>`. Git refuses
+when the worktree holds changes or untracked files.
+
+A new study keeps to these patterns by itself when its row data is `.parquet`, `.csv.gz` or
+`.jsonl`. `tests/unit/test_lean_checkout.py` fails when a lean checkout grows past its limit.
 
 ## Pick a branch name
 

@@ -62,6 +62,7 @@ import pandas as pd
 
 from tests.parallel import available_cores
 from tests.studies.evidence import failures, parity, property_failures, replication
+from tests.studies.evidence.checkout import refuse_partial
 from tests.studies.evidence.comparison import empty_equivalence, equivalence
 from tests.studies.evidence.manifest import (
     read_rows,
@@ -2414,6 +2415,7 @@ def main(
     run deletes its scratch and its checkpoints, unless it is a declared run, which keeps them
     for audit.
     """
+    refuse_partial(here)
     # A pending comparator runs no reference process: the record pairs no rows, and the
     # manifest records the declared runner bytes.  ``Reference`` is still required, so the
     # pending manifest can name what the later comparator change will run.

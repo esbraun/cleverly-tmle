@@ -123,6 +123,21 @@ def pytest_configure(config: pytest.Config) -> None:
     )
 
 
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Say so when the checkout is lean: some evidence tests then read less than CI does."""
+    from tests.studies.evidence.checkout import omitted
+
+    missing = omitted(ROOT / "tests" / "canonical")
+    if missing:
+        terminalreporter.write_sep("=", "lean checkout", yellow=True)
+        terminalreporter.write_line(
+            f"{len(missing)} committed study files are not on disk, such as {missing[0]}. "
+            "A FileNotFoundError on one is not a defect, and a pass of a test that reads "
+            "study artifacts is not a verdict. To bring one study back: "
+            "git sparse-checkout add 'tests/canonical/<study>/**'"
+        )
+
+
 class _GroupSuffix:
     """Give each ``xdist_group`` test the ``@group`` id that ``--dist loadgroup`` schedules by.
 

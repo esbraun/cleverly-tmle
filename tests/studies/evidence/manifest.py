@@ -30,6 +30,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pandas.api.types import union_categoricals
 
+from tests.studies.evidence.checkout import refuse_partial
 from tests.studies.evidence.registry import ROOT, StudyRecord
 
 UNKNOWN = "unknown"
@@ -656,6 +657,7 @@ def write_manifest(
     A ``configuration`` key in :data:`RECORD_CONFIGURATION_KEYS` raises ``ValueError``: the
     record owns that key, and a second value would replace the record's value unseen.
     """
+    refuse_partial(record.artifacts)
     collisions = sorted(RECORD_CONFIGURATION_KEYS & set(configuration or {}))
     if collisions:
         raise ValueError(
