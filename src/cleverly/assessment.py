@@ -706,12 +706,14 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         status=AssessmentStatus.UNAVAILABLE,
         refusal=Refusal(
             RefusalReason.API_REDIRECTION,
-            "a structural fit records the Super Learner diagnostics of every outcome and "
-            "product-mean regression in its own diagnostics, and builds no held-out nuisance "
-            "report.",
+            "a structural fit builds no held-out nuisance report. Its own diagnostics record the "
+            "inner cross-validated risks of a Super Learner for every outcome and product-mean "
+            "regression, and nothing about the fit of a plain learner.",
             alternative=(
-                "Read result.structural_diagnostics.learner_diagnostics and "
-                "result.structural_diagnostics.n_constant_fits."
+                "Read result.structural_diagnostics.learner_diagnostics, which is empty for a "
+                "plain learner, and compare plain learners on held-out rows yourself. "
+                "result.structural_diagnostics.n_constant_fits counts the classification "
+                "regressions with a fold of one class; it does not check the outcome fits."
             ),
         ),
         interpretation="held-out fit of the outcome means and the product means",

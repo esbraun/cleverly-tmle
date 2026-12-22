@@ -403,15 +403,22 @@ def combine_support(
     )
 
 
+def _without_rate_sentence(reason: str) -> str:
+    """``reason`` without the rate sentence :func:`support_for` closes a supported interval with."""
+    for sentence in (RATE_CONDITION_SENTENCE, STRUCTURAL_RATE_CONDITION_SENTENCE):
+        reason = reason.removesuffix(f" {sentence}")
+    return reason
+
+
 def _combine(records: tuple[Support, ...]) -> Support:
     """The combination of :func:`combine_support` without a kind check."""
     first = records[0]
     if all(record == first for record in records[1:]):
         return first
-    bare = first.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}")
+    bare = _without_rate_sentence(first.reason)
     if all(
         record.label == "supported"
-        and record.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}") == bare
+        and _without_rate_sentence(record.reason) == bare
         and replace(record, reason=first.reason) == first
         for record in records
     ):
@@ -1641,6 +1648,16 @@ REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
 RATE_CONDITION_SENTENCE: Final[str] = (
     "The interval assumes learner fits that converge fast enough (the rate condition); "
     "check them with result.assess()."
+)
+
+#: :data:`RATE_CONDITION_SENTENCE` for a structural nested mean model, whose assessment builds no
+#: held-out nuisance report.
+STRUCTURAL_RATE_CONDITION_SENTENCE: Final[str] = (
+    "The interval assumes learner fits that converge fast enough (the rate condition). This "
+    "method builds no held-out report of them: "
+    "result.structural_diagnostics.learner_diagnostics holds the inner cross-validated risks of "
+    "a Super Learner, of the first split only when the fit repeats, and is empty for a plain "
+    "learner. Compare the learners on held-out rows yourself; no such check proves a rate."
 )
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
@@ -3723,10 +3740,15 @@ def support_for(
             limits=() if row is None else row.limits,
         )
     assert row is not None
+    rate = (
+        STRUCTURAL_RATE_CONDITION_SENTENCE
+        if classification.key.engine == ("snmm",)
+        else RATE_CONDITION_SENTENCE
+    )
     return Support(
         "supported",
         f"Row {row.id} covers this configuration.{assumption}"
-        + ("" if kind == "point" else f" {RATE_CONDITION_SENTENCE}"),
+        + ("" if kind == "point" else f" {rate}"),
         row.evidence,
         row=row.id,
         limits=row.limits,

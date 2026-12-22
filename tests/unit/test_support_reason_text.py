@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import _support
 from cleverly._inference_status import (
@@ -32,6 +32,8 @@ from cleverly._inference_status import (
 )
 from cleverly._support import (
     NO_ROW_DERIVED_REASON,
+    RATE_CONDITION_SENTENCE,
+    STRUCTURAL_RATE_CONDITION_SENTENCE,
     Support,
     combine_support,
     nuisance_floor_reason,
@@ -42,6 +44,7 @@ from cleverly.estimators.dose_response import _pair_support, dose_response_suppo
 from cleverly.estimators.mediation import mediation_support
 from cleverly.inference.results import ratio_contrast, smooth_contrast
 from cleverly.interventions import Incremental
+from cleverly.learners import SuperLearner
 from cleverly.utils.bounds import resolve_g_bounds
 from cleverly.utils.text import distinct_texts
 from tests.conftest import FAST_KWARGS
@@ -336,3 +339,48 @@ class TestMediationDerived:
         )
         covered = Support("supported", "Covered.", row.evidence, row=row.id)
         assert combine_support([covered, covered], kind="derived") == covered
+
+
+# --------------------------------------------------------------------------- X233
+
+
+class TestStructuralLearners:
+    @staticmethod
+    @functools.cache
+    def _fit(wrapped: bool) -> Any:
+        from tests.unit.test_structural_support import fit
+
+        if not wrapped:
+            return fit()
+        return fit(
+            outcome_learner=SuperLearner([LinearRegression()], n_folds=2),
+            treatment_learner=SuperLearner([LogisticRegression()], n_folds=2),
+        )
+
+    @pytest.mark.parametrize("wrapped", [False, True])
+    def test_the_advice_matches_what_the_fit_holds(self, wrapped: bool) -> None:
+        result = self._fit(wrapped)
+        for estimate in result.estimates.values():
+            assert estimate.support.label == "supported"
+            assert estimate.support.reason.endswith(STRUCTURAL_RATE_CONDITION_SENTENCE)
+            assert "result.assess()" not in estimate.support.reason
+        report = result.assess().validation["nuisance_models"]
+        assert str(getattr(report.status, "value", report.status)) == "unavailable"
+        records = result.structural_diagnostics.learner_diagnostics
+        assert bool(records) is wrapped
+
+    def test_an_interval_and_a_point_record_combine_to_one(self) -> None:
+        interval = next(iter(self._fit(False).estimates.values())).support
+        point = replace(
+            interval, reason=interval.reason.removesuffix(f" {STRUCTURAL_RATE_CONDITION_SENTENCE}")
+        )
+        assert point != interval
+        assert combine_support([point, interval]) == interval
+
+    def test_a_method_with_a_held_out_report_keeps_the_prompt(self) -> None:
+        result = sweep.fit_ltmle()
+        estimate = next(e for e in result.estimates.values() if e.support.label == "supported")
+        assert estimate.support.reason.endswith(RATE_CONDITION_SENTENCE)
+        assert "result.assess()" in estimate.support.reason
+        report = result.diagnostics.nuisance_models()
+        assert np.isfinite([row.loss for row in report.rows]).any()
