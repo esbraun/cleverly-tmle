@@ -1043,9 +1043,11 @@ constant effect. Which of the two makes up most of the bad samples depends on th
 the clusters.
 
 `tests/unit/test_cluster_population.py` checks the counts, the formula against simulated absence,
-and that the condition moves no interval. The study `clustered-site-composition` measures the
-interval where a tenth of the clusters respond to treatment, beside laws of the same cluster sizes
-where half or all of them respond.
+and that the condition moves no interval. The study
+[`clustered-site-composition`](method-evidence/clustered-site-composition.md) measures the interval
+where a tenth of the clusters respond to treatment. Coverage of the average effect and the treated
+mean is 0.8756 to 0.9193 at 26 clusters, 0.9065 to 0.9339 at 52 and 0.9158 to 0.9389 at 104. Where half or
+all of the clusters of the same sizes respond, it is 0.9470 or more.
 
 ### Unequal cluster sizes
 

@@ -645,7 +645,7 @@ RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "rare": "10%",
         "level": "95%",
-        "coverage": "87%",
+        "coverage": "88%",
         "design": "26 clusters of unequal size",
     }
 )

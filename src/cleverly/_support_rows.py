@@ -2932,6 +2932,22 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "after the sparse-arm leverage correction: coverage 0.9593 to 0.9741, SE ratio "
         "1.0486 to 1.1106",
     ),
+    # X238 (2026-12-22): clustered-site-composition, a kind of cluster that is rare.
+    "T11.in_sample": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 at 26 clusters covers 0.9193 and 0.9088 at equal sizes, and 0.8977 "
+        "and 0.8756 at 30 to 140 rows a cluster; not measured at 13 clusters",
+    ),
+    "T11.stacked": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 at 26 clusters covers 0.9178 and 0.9104 at equal sizes, and 0.9038 "
+        "and 0.8840 at 30 to 140 rows a cluster; not measured at 13 clusters",
+    ),
+    "T12": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 covers 0.9339 and 0.9226 at 52 equal clusters, 0.9165 and 0.9065 at "
+        "52 clusters of 30 to 140 rows, and 0.9389 and 0.9342 at 104 equal clusters",
+    ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
         "failures 1 of 2000 (worst case fails)",

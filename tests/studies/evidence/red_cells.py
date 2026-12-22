@@ -585,6 +585,18 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     ),
     # The declared negative control of ``sequential-baselines``: law ``X`` makes every
     # main-terms ``GLM`` wrong, so the calibration rule must fail.  Nothing is owed.
+    # A tenth of the clusters respond to treatment, at clusters of 30 to 140 rows (X238): the
+    # reading ``predicted shortfall``, declared before the run
+    # (``clustered_site_composition_properties.cell_reading``; committed in ``readings.csv``).
+    "X238-rare-clusters": _keys(
+        "clustered-site-composition",
+        "property",
+        "few_cluster_reference/in_sample-ate__rare_unequal__j26__reported_interval",
+        "few_cluster_reference/in_sample-ey1__rare_unequal__j26__reported_interval",
+        "few_cluster_reference/in_sample-ey1__rare_unequal__j52__reported_interval",
+        "few_cluster_reference/stacked-ate__rare_unequal__j26__reported_interval",
+        "few_cluster_reference/stacked-ey1__rare_unequal__j26__reported_interval",
+    ),
     # The training-floor limit of the centred fold cluster variance (X54 part (e)): the three
     # positive cells at 2 training clusters, below each configuration's floor of 4, held under
     # the declared reading ``declared_route`` returns from the committed summary

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from cleverly._support_rows import MEASURED_LIMITS
 from tests.studies.evidence.red_cells import RedKey, RedRow
 
 __all__ = [
@@ -72,6 +73,9 @@ LIMIT_OWNERS = frozenset(
         "X8-drtmle-one-sided-bias",
         "X8-identity-small-stratum",
         "X8-drtmle-small-stratum",
+        # A tenth of the clusters respond to treatment, so a sample can hold few of them
+        # (Eric, 2026-12-22: keep the label, state the limit).
+        "X238-rare-clusters",
         "X16-plugin-variance",
         "X19-competing-calibration",
         "X45-finite-sample",
@@ -1493,6 +1497,28 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
     ),
 )
 
+#: The cells of ``clustered-site-composition`` where a tenth of the clusters respond (X238): each
+#: is a stated limit of the row that covers its design (Eric, 2026-12-22).
+_X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = tuple(
+    (
+        "clustered-site-composition",
+        "property",
+        f"few_cluster_reference/{cell}__reported_interval",
+        row,
+        (kind,),
+        LIMIT,
+        MEASURED_LIMITS[row][0],
+        "",
+    )
+    for cell, row, kind in (
+        ("in_sample-ate__rare_unequal__j26", "T11.in_sample", "wald_t"),
+        ("in_sample-ey1__rare_unequal__j26", "T11.in_sample", "wald_t"),
+        ("in_sample-ey1__rare_unequal__j52", "T12", "wald"),
+        ("stacked-ate__rare_unequal__j26", "T11.stacked", "wald_t"),
+        ("stacked-ey1__rare_unequal__j26", "T11.stacked", "wald_t"),
+    )
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1505,6 +1531,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X121,
         *_X94_STACK,
         *_X151_F5,
+        *_X238,
     )
 }
 
@@ -1575,16 +1602,6 @@ ROW_STUDY: Mapping[str, tuple[str, ...]] = {
     "clustered-site-composition": ("clustered-few-cluster-tmle", "clustered-in-sample-tmle"),
     "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
 }
-
-
-def outside_every_row(key: RedKey) -> str:
-    """Why a red row of a :data:`ROW_STUDY` study bears on no support row, or an empty text."""
-    if key.slug == "clustered-site-composition" and "_unequal__j104__" in key.key:
-        return (
-            "104 clusters whose largest is 3.3 times the mean size match no row, and such a fit "
-            "reads experimental"
-        )
-    return ""
 
 
 def kinds_of(positive: PositiveRow) -> tuple[str, ...]:
@@ -1714,7 +1731,7 @@ def positive_red_rows() -> list[PositiveRow]:
                 or (kind == "truth" and red.role.startswith("cleverly"))
                 or kind == "paired"
             )
-            if not positive or outside_every_row(red.key):
+            if not positive:
                 continue
             legs: tuple[str, ...] = ()
             if kind == "truth":

@@ -382,8 +382,6 @@ class TestCommittedTable:
             tables = frames(record)
             for red in red_rows(record, tables):
                 kind = red.key.kind
-                if sd.outside_every_row(red.key):
-                    continue
                 expected += int(
                     (kind == "property" and red.role == "positive")
                     or (kind == "truth" and red.role.startswith("cleverly"))

@@ -639,3 +639,30 @@ def test_the_composition_counts_every_label_warning_and_responding_cluster() -> 
         "responding=0": 0.5,
         "responding=3": 1.0,
     }
+
+
+def test_the_shipped_texts_quote_the_committed_readings() -> None:
+    from cleverly._summary.vocabulary import RARE_CLUSTER_READING
+    from cleverly._support_rows import MEASURED_LIMITS
+
+    rows = pd.read_csv(study.STUDY.artifacts / "readings.csv")
+    assert not rows["reading"].str.contains("defect").any()
+    covered = {
+        str(cell).removesuffix("__reported_interval"): float(value)
+        for cell, value in zip(rows["cell"], rows["coverage"], strict=True)
+    }
+    lowest = min(covered, key=lambda cell: covered[cell])
+    assert lowest == "in_sample-ey1__rare_unequal__j26"
+    assert RARE_CLUSTER_READING["coverage"] == f"{100.0 * covered[lowest]:.0f}%"
+    assert RARE_CLUSTER_READING["design"] == "26 clusters of unequal size"
+
+    designs = {
+        "T11.in_sample": ("in_sample", ("equal__j26", "unequal__j26")),
+        "T11.stacked": ("stacked", ("equal__j26", "unequal__j26")),
+        "T12": ("in_sample", ("equal__j52", "unequal__j52", "equal__j104")),
+    }
+    for row, (fit, laws) in designs.items():
+        (limit,) = MEASURED_LIMITS[row]
+        for law in laws:
+            ate, ey1 = (covered[f"{fit}-{name}__rare_{law}"] for name in ("ate", "ey1"))
+            assert f"{ate:.4f} and {ey1:.4f}" in limit, (row, law)
