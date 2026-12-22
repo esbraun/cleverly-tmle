@@ -18,7 +18,7 @@ per draw key. :func:`write_record` checks them and writes one record per study:
 
 A resolution run (:func:`~tests.studies.few_cluster_longitudinal_looks.run_resolution`) decides the
 cells that the first run left with neither a verdict nor such a red. Its configurations replace the
-first run's, and the stamp names the cells it was for (``resolved``).
+first run's (``property-timing.csv`` holds the CPU of the runs the record keeps), and the stamp names the cells it was for (``resolved``).
 
 The verdict rule is the sequential one of plan 5.8 (:func:`~tests.studies.few_cluster_sequential.decide`):
 clauses 1 and 2 are normal bounds on the log ratio with the moments' delta-method standard error,
@@ -434,8 +434,12 @@ def not_decided_table(
     Raises
     ------
     ValueError
-        When a cell without a verdict has no red of its key at its own or a larger count.
+        When a cell without a verdict is not deferred, or has no red of its key at its own or a
+        larger count.
     """
+    held = cells.loc[~cells["deferred"], "estimate_cell"]
+    if lost := sorted(set(held) - set(verdicts)):
+        raise ValueError(f"{len(lost)} cells have no verdict and are not deferred, e.g. {lost[:3]}")
     if loose := looks_.unresolved(cells, verdicts):
         raise ValueError(
             f"{len(loose)} cells have neither a verdict nor a standing red, e.g. "
@@ -892,11 +896,16 @@ def record_differences(
 
     Each key of ``replayed`` (every one of ``keys`` by default) is replayed look by look
     (:func:`~tests.studies.few_cluster_longitudinal_looks.key_differences`) and its summary rows
-    are rebuilt. Over the whole record, the resolved cells must be those the looks show the first run
-    left (:func:`~tests.studies.few_cluster_longitudinal_looks.left_by_run`), every gated cell must have its rows or be listed as not
-    decided with the red that stands for it, every verdict must be :data:`SEQUENTIAL_RULE`'s reading
-    of its row, every key must have audit rows of each cell its
-    first draws kept, and the unreadable table and the floors must follow from the summary."""
+    are rebuilt. Over the whole record:
+
+    - the resolved cells must be those the looks show the first run left
+      (:func:`~tests.studies.few_cluster_longitudinal_looks.left_by_run`);
+    - every gated cell must have its rows, or be deferred and listed as not decided with the red
+      that stands for it;
+    - the summary and the timing must give the verdicts, deciding looks and draws of the looks;
+    - every verdict must be :data:`SEQUENTIAL_RULE`'s reading of its row;
+    - every key must have audit rows of each cell its first draws kept;
+    - the unreadable table and the floors must follow from the summary."""
     here = Path(artifacts)
     missing = [name for name in FILES if not row_parts(here / name)[0].exists()]
     if missing:
@@ -918,7 +927,8 @@ def record_differences(
         _check_cells(summary, _decided_rows(cells, listed))
     except ValueError as error:
         return [str(error)]
-    out = [f"{NOT_DECIDED}: {text}" for text in _frames_differ(not_decided, listed, ["cell"])]
+    out = _looks_differences(all_looks, summary, timing)
+    out += [f"{NOT_DECIDED}: {text}" for text in _frames_differ(not_decided, listed, ["cell"])]
     out += [
         f"the run's {name} is {stamp.get(name)}"
         for name, value in (
@@ -975,6 +985,43 @@ def record_differences(
     published = pd.read_csv(here / FLOORS).astype({"shipped": "Int64"})
     if not published.equals(floors.astype(published.dtypes.to_dict())):
         out.append(f"{FLOORS} is not the summary's")
+    return out
+
+
+def _looks_differences(
+    all_looks: pd.DataFrame, summary: pd.DataFrame, timing: pd.DataFrame
+) -> list[str]:
+    """Where the summary's verdicts or the timing's draws are not those of the looks. A
+    configuration stops at the last look of its cells, and a cell passes when both its rows do."""
+    out = []
+    decided = all_looks.loc[all_looks["decision"] != seq.OPEN].set_index("cell")
+    rows = summary.assign(
+        cell=summary["cell"].str.rsplit("__", n=1).str[0],
+        ok=summary["gated_decision"] == seq.PASS,
+    ).groupby("cell")
+    read = pd.DataFrame(
+        {
+            "ok": rows["ok"].all(),
+            "first": rows["decision_look"].min(),
+            "last": rows["decision_look"].max(),
+        }
+    ).reindex(decided.index)
+    wrong = (
+        (read["ok"] != (decided["decision"] == seq.PASS))
+        | (read["first"] != decided["look"])
+        | (read["last"] != decided["look"])
+    )
+    if wrong.any():
+        out.append(f"{int(wrong.sum())} verdicts are not their looks', e.g. {wrong.idxmax()}")
+    ran = {
+        (fit, *key): int(part["look"].max())
+        for key, frame in _by_key(all_looks, "cell").items()
+        for fit, part in frame.groupby("fit")
+    }
+    names = ["fit", "design", "sizes", "clusters", "replicates"]
+    spent = {tuple(row[:-1]): int(row[-1]) for row in timing[names].itertuples(index=False)}
+    if gap := sorted(set(ran.items()) ^ set(spent.items())):
+        out.append(f"{len(gap)} configurations ran other draws than their looks, e.g. {gap[0]}")
     return out
 
 

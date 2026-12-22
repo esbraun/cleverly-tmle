@@ -496,6 +496,7 @@ def test_malformed_step_and_deferral_rows_are_refused() -> None:
     refused("some counts or mechanisms only", change(known, gated=False))
     refused("only where clause 1 is licensed", change(first, licensed=False))
     refused("not gated", change(table.index[~table["gated"]][0], deferred=True))
+    refused("no declared cell", table.replace({"sizes": {"unequal40_step": "unequal40-step"}}))
     refused("not a flag", table.astype({"deferred": object}).assign(deferred=math.nan))
     # A whole estimate can leave.
     assert looks.gates_of(change(mine, gated=False), designs.S_L2)

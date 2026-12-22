@@ -440,6 +440,23 @@ def test_a_step_reading_licenses_only_what_the_scaled_pilot_missed(stepped: pd.D
     assert len(left) and not left.str.contains("adverse").any()
 
 
+def test_the_scaled_pilot_alone_removes_a_rule_and_a_removed_one_licenses_nothing(
+    stepped: pd.DataFrame,
+) -> None:
+    adverse = {"regimen": "adverse", "family": "ltmle_in_sample", "clusters": 39}
+    bad = stepped.copy()
+    bad.loc[_at(bad, sizes=STEP, **adverse), "withheld"] = 200
+    assert not pilot.adverse_table(bad)["removed"].any() and pilot.in_study(bad).all()
+    # Only the adverse contrasts license the kind on equal40; once removed, the size law is missing.
+    kind = {"family": "ltmle_in_sample", "design": NAMES[0], "kind": "rule_contrast"}
+    cells = stepped.loc[stepped["sizes"] != STEP].reset_index(drop=True)
+    favourable = _at(cells, **kind, sizes="equal40") & (cells["regimen"] != "adverse")
+    cells.loc[favourable, "paired_ratio"] = 0.8
+    assert pilot.scaled_missing(cells)[tuple(kind.values())] == ("unequal40",)
+    cells.loc[_at(cells, **adverse), "withheld"] = 200
+    assert pilot.scaled_missing(cells)[tuple(kind.values())] == ("equal40", "unequal40")
+
+
 def _others(gates: pd.DataFrame) -> pd.DataFrame:
     """Healthy gates of the study's designs that the constructed cells leave out."""
     every = looks.declared(designs.S_L2)

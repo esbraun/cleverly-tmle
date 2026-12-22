@@ -744,21 +744,21 @@ def study_cells(
     spec: designs.Spec, table: pd.DataFrame, keys: Iterable[tuple[str, str, int]] | None = None
 ) -> pd.DataFrame:
     """Every gated estimate cell of ``keys`` (:func:`property_keys` by default), as
-    :func:`declared` names it, with its flags."""
+    :func:`declared` names it, with its flags as booleans."""
     chosen = property_keys(spec, table) if keys is None else keys
     out = declared(spec, chosen).merge(
         table, on=list(CELL_NAMES), how="left", validate="one_to_one"
     )
-    gated = [
-        _flag(value, cell) for value, cell in zip(out["gated"], out["estimate_cell"], strict=True)
-    ]
-    return out.loc[gated].reset_index(drop=True)
+    for flag in (field.name for field in dataclasses.fields(Gate)):
+        read = zip(out[flag], out["estimate_cell"], strict=True)
+        out[flag] = np.array([_flag(value, cell) for value, cell in read], dtype=bool)
+    return out.loc[out["gated"]].reset_index(drop=True)
 
 
 def gates_of(table: pd.DataFrame, spec: designs.Spec) -> Gates:
     """Every estimate cell's :class:`Gate`, from the declared table (:data:`CELL_NAMES` and one
     column per flag). A declared cell the table lacks or repeats is refused: no default gates or
-    exempts it.
+    exempts it. So is a row that names no declared cell, such as one of a misspelled size law.
 
     A size law on the step latent is declared by its rows, which must then cover every cell of its
     design at every count. It gates an estimate at every count of a family's ladder and under both
@@ -775,15 +775,16 @@ def gates_of(table: pd.DataFrame, spec: designs.Spec) -> Gates:
     if idle := [stem for stem, gate in by_stem.items() if gate.deferred and not gate.gated]:
         raise ValueError(f"{len(idle)} deferred cells are not gated, e.g. {idle[:3]}")
     steps = step_keys(spec, step_pairs(table))
-    missing = [
-        stem
+    known = {
+        stem_of(fit, name, e.name, sizes, clusters)
         for fit, name, sizes, clusters, e in designs.declared_cells(
             spec, [*designs.keys(spec), *steps]
         )
-        if (stem := stem_of(fit, name, e.name, sizes, clusters)) not in by_stem
-    ]
-    if missing:
+    }
+    if missing := sorted(known - set(by_stem)):
         raise ValueError(f"{len(missing)} cells have no declared gate, e.g. {missing[:3]}")
+    if unknown := sorted(set(by_stem) - known):
+        raise ValueError(f"{len(unknown)} rows name no declared cell, e.g. {unknown[:3]}")
     joined: dict[tuple[str, ...], set[bool]] = {}
     for fit, name, sizes, clusters, e in designs.declared_cells(spec, steps):
         stem = stem_of(fit, name, e.name, sizes, clusters)
@@ -840,7 +841,7 @@ def left_by_run(cells: pd.DataFrame, looks_: pd.DataFrame) -> frozenset[str]:
     decided = cells.rename(columns={"estimate_cell": "cell"}).merge(
         looks_.loc[looks_["decision"] != seq.OPEN, ["cell", "look", "decision"]], on="cell"
     )
-    held = decided.loc[~decided["deferred"].astype(bool)]
+    held = decided.loc[~decided["deferred"]]
     stops = held.groupby(configuration)["look"].max().rename("stop").reset_index()
     first = decided.merge(stops, on=configuration)
     return unresolved(cells, verdicts_of(first.loc[first["look"] <= first["stop"]]))
@@ -879,7 +880,8 @@ def read_runs(
 ) -> tuple[dict[str, str], frozenset[str]]:
     """Every cell's verdict in a finished property run and its ``resolution``, and the cells that
     the resolution is for (:func:`unresolved` of the run). One resolution is enough: it decides
-    each of them, and it takes no red from any other cell.
+    each of them, and it takes no red from any other cell. The ``rerun`` stage of plan 5.0 is not
+    read here: it exists only for a key whose sizing is at the cap, and neither study has one.
 
     ``read(root, key, gates)`` checks one finished key under the gates it must have run under and
     returns its verdicts.
@@ -1027,9 +1029,9 @@ def run_resolution(
     names = ["fit", "design", "sizes", "clusters"]
     # The run goes on until the cells are decided, so it is priced at the cap.
     rates = timing.merge(cells[names].drop_duplicates(), on=names).assign(share=1.0)
+    if len(rates) != len(cells[names].drop_duplicates()):
+        raise ValueError("the pilot timing does not cover the configurations to resolve")
     costs = pilot_costs(rates)
-    if set(costs) != set(_keys_of(cells, left)):
-        raise ValueError("the pilot timing does not cover the keys to resolve")
     return _run_keys(
         designs.pack(costs, shards)[shard],
         spec=spec, output=output, scratch=scratch, looks=looks,

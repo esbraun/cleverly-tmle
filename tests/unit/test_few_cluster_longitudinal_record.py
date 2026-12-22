@@ -206,6 +206,14 @@ def _scaled():
         yield
 
 
+@pytest.fixture(autouse=True)
+def _uncached():
+    """``gated_cells`` caches per study what these tests change under it."""
+    record.gated_cells.cache_clear()
+    yield
+    record.gated_cells.cache_clear()
+
+
 @pytest.fixture(scope="module", params=sorted(SPECS))
 def run(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory):
     """One study's finished constructed run and its record."""
@@ -1072,7 +1080,7 @@ def test_the_resolution_runs_the_cells_with_no_standing_red_and_no_other(deferra
     ran = pd.read_csv(deferral.more / deferral.resolved[0] / "key.csv")
     assert set(ran["fit"]) == {f"{INSIDE}_estimated"}
     timing = pd.read_csv(deferral.here / record.TIMING).set_index(["fit", "sizes", "clusters"])
-    assert timing.loc[(f"{INSIDE}_known", "equal40", 20), "replicates"].tolist() == [180]
+    assert timing.loc[(f"{INSIDE}_known", "equal40", 20), "replicates"] == 180
 
 
 def test_a_record_with_deferred_and_step_cells_is_its_moments(deferral) -> None:
@@ -1080,6 +1088,19 @@ def test_a_record_with_deferred_and_step_cells_is_its_moments(deferral) -> None:
     assert len(keys) == len(designs.keys(SPECS["s-l2"])) + len(designs.LADDERS[INSIDE])
     chosen = [k for k in keys if k[2] in (7, 20)]
     assert record.record_differences(deferral.here, replayed=chosen, **deferral.settings) == []
+
+
+def _red_at_6(frame: pd.DataFrame) -> pd.Series:
+    """The deciding look of a red that is not deferred, on a key the test does not replay."""
+    return (frame["cell"] == _stem("estimated", 6, RULE)) & (frame["decision"] == seq.FAIL)
+
+
+def _reopen(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame.assign(decision=frame["decision"].where(~_red_at_6(frame), seq.OPEN))
+
+
+def _pass(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame.assign(decision=frame["decision"].where(~_red_at_6(frame), seq.PASS))
 
 
 def _drop_never(frame: pd.DataFrame) -> pd.DataFrame:
@@ -1103,6 +1124,9 @@ def _drop_never(frame: pd.DataFrame) -> pd.DataFrame:
 (_damage(record.RUN, lambda s: s | {"resolved": s["resolved"][1:]}), "resolved cells"),
         (_damage(record.RUN, lambda s: s | {"resolved": []}), "resolved cells"),
         (_damage(record.LOOKS, _drop_never), "neither a verdict"),
+        (_damage(record.LOOKS, _reopen), "are not deferred"),
+        (_damage(record.LOOKS, _pass), "not their looks'"),
+        (_damage(record.TIMING, lambda f: f.loc[f["clusters"] != 30]), "other draws"),
     ],
 )  # fmt: skip
 def test_a_damaged_deferral_is_caught(deferral, tmp_path: Path, damage, names: str) -> None:
@@ -1183,6 +1207,20 @@ def test_a_resolution_is_refused_out_of_place(deferral, tmp_path: Path, monkeypa
     )
     with pytest.raises(ValueError, match="different commit"):
         record.combine(deferral.run, resolution=copy, **settings)
+    # A resolution that does not replace the run's configurations is no record.
+    with monkeypatch.context() as patch:
+        patch.setattr(looks, "merged", lambda first, second: first)
+        with pytest.raises(ValueError, match="resolved: "):
+            record.combine(deferral.run, resolution=deferral.more, **settings)
+    new = {"run": deferral.run, "output": tmp_path / "o"}
+    timing = common["timing"]
+    one = (timing["fit"] == f"{INSIDE}_known") & (timing["clusters"] == 20)
+    with pytest.raises(ValueError, match="does not cover the configurations"):
+        looks.run_resolution(spec, **new, **common | {"timing": timing.loc[~one]})
+    with monkeypatch.context() as patch:
+        patch.setattr(looks, "_commit", lambda: "a" * 40 + "+changes")
+        with pytest.raises(RuntimeError, match="needs a clean one"):
+            looks.run_resolution(spec, **new, **common)
     # The run and its resolution share one commit, checked before any draw.
     monkeypatch.setattr(looks, "_commit", lambda: "b" * 40)
     with pytest.raises(ValueError, match="commit differ"):
@@ -1253,3 +1291,57 @@ def test_a_deferred_cell_is_read_and_holds_nothing_open(tmp_path: Path) -> None:
     cell = _stem("known", 10, "ey_regimen[never]")
     assert cell in held["verdicts"] and cell not in state["verdicts"]
     assert [r["look"] for r in state["records"] if r["cell"] == cell] == [60, 120]
+
+
+def test_the_registered_cells_leave_out_what_the_record_did_not_decide(
+    deferral, monkeypatch, tmp_path: Path
+) -> None:
+    path = tmp_path / pilot.GATES
+    deferral.settings["table"].to_csv(path, index=False)
+    monkeypatch.setattr(record, "gates_path", lambda spec: path)
+    before = record.published_cells(SPECS["s-l2"])
+    shutil.copyfile(deferral.here / record.NOT_DECIDED, tmp_path / record.NOT_DECIDED)
+    record.gated_cells.cache_clear()
+    after = record.published_cells(SPECS["s-l2"])
+    published = pd.read_csv(deferral.here / record.PROPERTIES)["cell"]
+    assert len(before) == len(after) + 2 * 5 and sorted(after) == sorted(published)
+
+
+def test_flags_written_as_text_read_as_flags(deferral) -> None:
+    spec, table = SPECS["s-l2"], deferral.settings["table"]
+    flags = ["gated", "licensed", "heavy", "deferred"]
+    text = table.assign(**{name: table[name].astype(str) for name in flags})
+    pd.testing.assert_frame_equal(looks.study_cells(spec, text), looks.study_cells(spec, table))
+
+
+def test_s_l3_defers_and_resolves_by_link(tmp_path: Path, monkeypatch) -> None:
+    """Step cells of one link join, deferred below the link's red at 8 clusters, and a heavy
+    coefficient at 20 clusters has no standing red."""
+    spec, table = SPECS["s-l3"], _table("s-l3")
+    step = looks.declared(spec, looks.step_keys(spec, [(spec.designs[0], STEP)]))
+    fit = f"{INSIDE}_estimated_identity"
+    last = spec.estimands(spec.designs[0])[2].name
+    joined = (step["fit"] == fit) & (step["estimand"] == last)
+    step = step[list(looks.CELL_NAMES)].assign(
+        gated=joined, licensed=joined, heavy=False, deferred=joined & (step["clusters"] < 8)
+    )
+    table["deferred"] = table["heavy"] & (table["fit"] == fit)
+    table = pd.concat([table, step], ignore_index=True)
+    settings = {"spec": spec, "table": table, "looks": SMALL_LOOKS}
+    common = {"shard": 0, "shards": 1, "timing": _timing(spec, table), "table": table}
+    real = looks.run_key
+    with monkeypatch.context() as patch:
+        patch.setattr(looks, "run_key", lambda *a, **k: real(*a, **k | {"looks": SMALL_LOOKS}))
+        looks.run_shard(spec, output=tmp_path / "run", scratch=tmp_path / "s", **common)
+    resolved = looks.run_resolution(
+        spec, run=tmp_path / "run", output=tmp_path / "more", scratch=tmp_path / "t",
+        looks=SMALL_LOOKS, **common,
+    )  # fmt: skip
+    assert resolved is not None and len(resolved) == 2
+    here = tmp_path / "record"
+    record.write_record(tmp_path / "run", here, resolution=tmp_path / "more", **settings)
+    keys = [k for k in looks.property_keys(spec, table) if k[2] in (7, 20)]
+    assert record.record_differences(here, replayed=keys, **settings) == []
+    floors = pd.read_csv(here / record.FLOORS).set_index(["family", "kind"])
+    assert set(floors.loc[INSIDE, "floor"]) == {9}
+    assert floors["not_decided"].sum() == floors.loc[(INSIDE, "msm_identity"), "not_decided"] == 2
