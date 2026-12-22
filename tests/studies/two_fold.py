@@ -33,8 +33,8 @@ gate           statistic                                              margin
 
 A gate passes when its upper bound is at most the margin and is a defect when its lower bound is
 above it.  Bounds are draw-level bootstraps, except the blow-up share's, which is an exact
-unconditional paired test (:func:`blowup_verdict`).  A cell is read at the two looks of :data:`LOOKS`, at
-one-sided levels :data:`LEVELS`.  A verdict once given is kept.  A cell stops at the first look when
+unconditional paired test (:func:`blowup_verdict`).  A cell is read at the two looks of
+:data:`LOOKS`, at one-sided levels :data:`LEVELS`.  A verdict once given is kept.  A cell stops at the first look when
 every gate has a verdict and, if ``excess`` or ``shift`` at two folds is a defect, the coverage
 clause has one too.  No other look, stop or extension is allowed.
 
@@ -74,7 +74,8 @@ SLUG = "two-fold-single-split"
 
 #: The named seed streams.  Every seed is ``SeedSequence([root, cell, draw, role, folds, split])``,
 #: so no two streams, cells or fits share a seed, and all keys have one length.
-STREAMS: dict[str, int] = {"gated": 2026122201, "control": 2026122202, "smoke": 2026122203}
+GATED_SEED, CONTROL_SEED, SMOKE_SEED = 2026122201, 2026122202, 2026122203
+STREAMS: dict[str, int] = {"gated": GATED_SEED, "control": CONTROL_SEED, "smoke": SMOKE_SEED}
 #: The root of the reading's own generators: the bootstrap and the pseudo-splits.
 READING_SEED = 2026122204
 
@@ -117,6 +118,12 @@ LOOKS: dict[str, tuple[int, int]] = {
 REPORTED = {name: 12_000 for name in laws.CELLS if name not in LOOKS}
 
 #: The cells whose calibration may read *conservative*.
+#:
+#: In the pilot the blip's mean standard error ran 2% to 9% above the error's SD at ten folds.
+#: Refits on 80 further draws with law N's exact nuisances put in role by role found no defect in
+#: the curve: with all four exact, the mean SE is 0.98 of both the exact curve's SD and the
+#: error's.  Learned nuisances raise the estimated curve's variance, most of it through the
+#: treatment probabilities, by more than they raise the error's.
 CONSERVATIVE: frozenset[str] = frozenset({"blip:ad"})
 
 Verdict = Literal["pass", "defect", "undetermined"]

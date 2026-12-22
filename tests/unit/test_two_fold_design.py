@@ -1,0 +1,562 @@
+"""The declared design of the two-fold single-split study (:mod:`tests.studies.two_fold`, X310).
+
+Four parts.  The laws: each truth, table and exact curve against an independent computation.  The
+instrument: each gate returns its verdict at a true value on either side of the margin and holds
+its level at the margin, and the outcome table gives every state exactly one line.  The sizing:
+the committed chances meet their floors, and a few of its simulations are drawn again.  The
+driver: its plan, its fits on one draw of the fast cells and its reading of fabricated rows.
+"""
+
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import math
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+
+from cleverly.datasets import make_longitudinal
+from tests.studies import two_fold as study
+from tests.studies import two_fold_laws as laws
+from tests.studies import two_fold_run as run
+from tests.studies import two_fold_sizing as sizing
+
+pytestmark = pytest.mark.xdist_group("two_fold_design")
+
+FAST: dict[str, Any] = {"sampler": study.gaussian, "resamples": 4_000}
+
+
+# ------------------------------------------------------------------------------- the laws
+
+
+def test_the_finite_law_s_is_the_present_law_moved_toward_even_odds() -> None:
+    table, before = laws.TABLES["S"], laws.TABLES["present"]
+    for name in ("G1", "P_L2", "G2"):
+        np.testing.assert_allclose(table[name] - 0.5, 0.4 * (before[name] - 0.5))
+    for name in ("C1", "C2"):
+        np.testing.assert_allclose(1.0 - table[name], 0.4 * (1.0 - before[name]))
+    np.testing.assert_array_equal(table["Q"], before["Q"])
+
+
+def _finite_mean(law: str, arm: int) -> float:
+    """``E[Y]`` under a static arm, by the g-formula written out."""
+    t = laws.TABLES[law]
+    total = 0.0
+    for w, l2 in itertools.product(range(len(t["P_W"])), (0, 1)):
+        p2 = t["P_L2"][w, arm]
+        total += t["P_W"][w] * (p2 if l2 else 1.0 - p2) * t["Q"][w, arm, l2, arm]
+    return float(total)
+
+
+@pytest.mark.parametrize("law", ["S", "present"])
+def test_the_finite_truths_are_the_g_formula(law: str) -> None:
+    assert laws.finite_probabilities(law).sum() == pytest.approx(1.0, abs=1e-12)
+    truth = dict(laws._truths("ltmle", law))
+    always, never = _finite_mean(law, 1), _finite_mean(law, 0)
+    np.testing.assert_allclose(list(truth.values()), [always, always - never], atol=1e-10)
+
+
+def test_the_continuous_conditionals_redraw_the_generator() -> None:
+    """The copied conditionals give the generator's own frame from the generator's own seed."""
+    n = 4_000
+    frame, truth = make_longitudinal(n, seed=5, censoring=True, backend="pandas")
+    rng = np.random.default_rng(5)
+    w1, w2 = rng.standard_normal(n), rng.standard_normal(n)
+    a1 = rng.binomial(1, laws.long_g1(w1, w2)).astype(float)
+    c1 = rng.binomial(1, laws.long_c1(w1, a1))
+    l2 = laws.long_l2_mean(w1, a1) + rng.standard_normal(n)
+    a2 = rng.binomial(1, laws.long_g2(w2, a1, l2)).astype(float)
+    c2 = rng.binomial(1, laws.long_c2(l2))
+    y = rng.binomial(1, laws.long_q2(w1, w2, l2, a1, a2)).astype(float)
+    kept = c1 == 1
+    seen = kept & (c2 == 1)
+    for name, values, rows in (("A1", a1, slice(None)), ("L2", l2, kept), ("A2", a2, kept),
+                               ("Y", y, seen)):  # fmt: skip
+        np.testing.assert_allclose(frame[name].to_numpy(float)[rows], values[rows], atol=1e-12)
+    found = laws.truths(laws.CELLS["ltmle:ad"])
+    for name in laws.STATIC_ESTIMANDS:
+        assert found[name] == pytest.approx(truth[name], abs=1e-6)
+
+
+def test_the_odds_tilt_truth_is_its_monte_carlo_mean() -> None:
+    n = 400_000
+    rng = np.random.default_rng(20261222)
+    w1, w2 = rng.standard_normal(n), rng.standard_normal(n)
+    noise = rng.standard_normal(n)
+    means = []
+    for delta in (laws.DELTA, 1.0):
+        a1 = (rng.random(n) < laws.tilted(laws.long_g1(w1, w2), delta)).astype(float)
+        l2 = laws.long_l2_mean(w1, a1) + noise
+        a2 = (rng.random(n) < laws.tilted(laws.long_g2(w2, a1, l2), delta)).astype(float)
+        means.append(laws.long_q2(w1, w2, l2, a1, a2))
+    found = list(laws.truths(laws.CELLS["ipsi:ad"]).values())
+    for value, sample in zip(found, (means[0], means[0] - means[1]), strict=True):
+        assert abs(value - sample.mean()) < 4.0 * sample.std() / math.sqrt(n)
+
+
+@pytest.mark.parametrize("name", laws.DECIDING)
+def test_every_exact_curve_has_mean_zero_and_a_draws_scale(name: str) -> None:
+    """``P_n D_0`` of a large sample is within 4 SDs of 0, and it is not a constant 0."""
+    cell = laws.CELLS[name]
+    small = pd.DataFrame([laws.oracle(cell, laws.draw(cell.law, 400 + i)) for i in range(60)])
+    size = 100_000
+    large = laws.oracle(cell, laws.draw(cell.law, 77, size))
+    for estimand, value in large.items():
+        spread = float(small[estimand].std())
+        assert spread > 0.01
+        assert abs(value) < 4.5 * spread * math.sqrt(laws.N / size), (estimand, value, spread)
+
+
+def test_every_cell_is_declared_once_and_no_two_fits_share_a_seed() -> None:
+    assert len(laws.CELLS) == 17
+    assert set(study.LOOKS) == set(laws.DECIDING)
+    assert set(study.LOOKS) | set(study.REPORTED) == set(laws.CELLS)
+    roots = [*study.STREAMS.values(), study.READING_SEED, sizing.SIZING_SEED]
+    assert len(set(roots)) == len(roots)
+    keys = [
+        study.seed(stream, cell, draw, folds, split)
+        for stream in study.STREAMS
+        for cell in laws.CELLS
+        for draw in range(20)
+        for folds, split in ((0, 0), *study.FITS, (10, 1), (2, run._REPEATED_SPLIT))
+    ]
+    # 31-bit seeds: 9,180 keys collide with probability about 0.02, and these do not.
+    assert len(set(keys)) == len(keys)
+
+
+# ----------------------------------------------------------------------------- the instrument
+
+
+def _made(
+    size: int,
+    *,
+    excess: float = 0.0,
+    shift: float = 0.0,
+    seed: int = 1,
+    exploding: float = 0.0,
+    estimands: int = 2,
+) -> study.Draws:
+    """Fabricated draws: ten folds N(0, 1) with SE 1; K folds add split noise and a shift."""
+    rng = np.random.default_rng(seed)
+    common = rng.standard_normal((size, 1, estimands))
+    psi, se, covered = {}, {}, {}
+    for folds, splits in ((10, 1), (5, 1), (2, 5)):
+        extra = 0.0 if folds == 10 else excess
+        noise = rng.standard_normal((size, splits, estimands)) * math.sqrt(extra + 0.02)
+        psi[folds] = common + noise + (0.0 if folds == 10 else shift)
+        se[folds] = np.where(rng.random((size, splits, 1)) < exploding, 30.0, 1.0) * np.ones(
+            estimands
+        )
+        covered[folds] = (np.abs(psi[folds]) <= 1.959964 * se[folds]).astype(float)
+    return study.Draws(np.zeros(estimands), psi, se, covered)
+
+
+@pytest.mark.parametrize(
+    ("change", "gate", "verdict"),
+    [
+        ({}, "excess", "pass"),
+        ({"excess": 0.10}, "excess", "defect"),
+        ({"excess": 0.04}, "excess", "undetermined"),
+        ({}, "shift", "pass"),
+        ({"shift": 0.15}, "shift", "defect"),
+        ({"shift": -0.15}, "shift", "defect"),
+        ({"shift": 0.10}, "shift", "undetermined"),
+        ({}, "blowup", "pass"),
+    ],
+)
+def test_each_gate_reads_both_sides_of_its_margin(
+    change: dict[str, float], gate: str, verdict: str
+) -> None:
+    look = study.read_look(_made(20_000, **change), 0.002, [3], **FAST)
+    assert {look.gates[gate, 2], look.gates[gate, 5]} == {verdict}
+
+
+def test_a_blow_up_is_a_defect() -> None:
+    draws = _made(8_000)
+    moved = np.random.default_rng(4).random((8_000, 5)) < 0.02
+    psi = {**draws.psi, 2: draws.psi[2] + 8.0 * moved[..., None]}
+    changed = study.Draws(draws.truth, psi, draws.se, draws.covered)
+    assert study.blowup_verdict(changed, 2, 0.002) == "defect"
+    assert study.blowup_verdict(changed, 5, 0.002) == "pass"
+
+
+@pytest.mark.parametrize(("size", "share"), [(4_000, 0.0), (4_000, 0.002), (12_000, 0.0)])
+def test_the_blow_up_test_holds_both_levels_at_the_margin(size: int, share: float) -> None:
+    """The chance of either verdict at a true difference of the margin, summed over the counts.
+
+    A score interval read at the same margin calls a defect at about twice its level when ten
+    folds never blow up, which is why the test is exact.
+    """
+    p21 = share + study.BLOWUP_MARGIN
+    tops = [int(stats.binom.isf(1e-5, size, p)) + 1 for p in (p21, share)]
+    floors = [max(int(stats.binom.ppf(1e-5, size, p)) - 1, 0) for p in (p21, share)]
+    for level in study.LEVELS:
+        chance = {"pass": 0.0, "defect": 0.0}
+        score = 0.0
+        for b in range(floors[0], tops[0] + 1):
+            for c in range(floors[1], tops[1] + 1):
+                mass = stats.multinomial.pmf([b, c, size - b - c], size, [p21, share,
+                                                                          1 - p21 - share])  # fmt: skip
+                passes, fails = study.blowup_p_values(b, c, size)
+                chance["pass"] += mass * (passes <= level)
+                chance["defect"] += mass * (fails <= level)
+                score += mass * (study._score(b, c, size) > stats.norm.isf(level))
+        assert max(chance.values()) <= level + 5e-5
+        if size == 4_000 and share == 0.0 and level == 0.002:
+            assert score > 1.8 * level
+
+
+def test_no_blow_up_at_all_passes_at_every_first_look() -> None:
+    for first, last in study.LOOKS.values():
+        assert study.blowup_p_values(0, 0, first)[0] <= study.LEVELS[0]
+        assert study.blowup_p_values(0, 0, last)[0] <= study.LEVELS[1]
+    assert study.blowup_p_values(0, 0, 1_000)[0] > study.LEVELS[0]
+
+
+@pytest.mark.parametrize("exploding", [0.0, 0.002])
+def test_the_excess_gate_holds_its_level_at_the_margin(exploding: float) -> None:
+    """At a true excess of 0.04 in both estimands neither verdict exceeds 0.05 by chance.
+
+    The level is 0.05 so that 1,500 looks can see it.  The second case explodes the standard error
+    of 0.2% of the fits, which leaves ``z`` its rare extremes on the small side.
+    """
+    looks, level, size = 1_500, 0.05, 1_500
+    counts = {"pass": 0, "defect": 0, "undetermined": 0}
+    pool = _made(400_000, seed=8, exploding=exploding)
+    # The excess of the pool itself is set to the margin, so that no Monte Carlo error enters.
+    z = pool.z
+    target = np.log(z[10].var(axis=(0, 1)) * (1.0 + study.EXCESS_MARGIN))
+    scale = np.exp((target - np.log(z[2].var(axis=(0, 1)))) / 2.0)
+    pool = study.Draws(pool.truth, {10: pool.psi[10], 2: pool.psi[2] * scale},
+                       {k: pool.se[k] for k in (10, 2)},
+                       {k: pool.covered[k] for k in (10, 2)})  # fmt: skip
+    rng = np.random.default_rng(9)
+    for look in range(looks):
+        rows = rng.integers(400_000, size=size)
+        part = study.Draws(pool.truth, *({k: v[rows] for k, v in side.items()}
+                                         for side in (pool.psi, pool.se, pool.covered)))  # fmt: skip
+        point, sampled = study._paired(part, 2, 10, study.gaussian, 1_000, [9, look])
+        counts[study.excess_verdict(point.log_ratio, sampled.log_ratio, level)] += 1
+    allowed = stats.binom.isf(1e-3, looks, level)
+    assert counts["pass"] <= allowed, counts
+    assert counts["defect"] <= allowed, counts
+    assert counts["defect"] > 0, "the defect side never fires, so the check sees nothing"
+
+
+def test_the_normal_limit_stands_in_for_the_bootstrap() -> None:
+    """The sizing's sampler and the reading's agree on every spread and on the pass bound."""
+    draws = sizing.pilot("tmle:ad")
+    counts = np.random.default_rng(1).multinomial(4_000, np.full(300, 1 / 300))
+    draws = study.Draws(draws.truth, draws.psi, draws.se, draws.covered, counts)
+    found = [
+        study._paired(draws, 2, 10, sampler, 20_000, [7])[1]
+        for sampler in (study.bootstrap, study.gaussian)
+    ]
+    for name in ("log_ratio", "shift", "loss", "coverage"):
+        one, two = (getattr(f, name) for f in found)
+        np.testing.assert_allclose(one.std(axis=0), two.std(axis=0), rtol=0.05)
+        bounds = [np.quantile(v, 0.992, axis=0) for v in (one, two)]
+        np.testing.assert_allclose(bounds[0], bounds[1], atol=0.2 * one.std())
+
+
+def test_counts_are_repeated_rows() -> None:
+    """A sample held as counts reads as the same rows written out."""
+    draws = sizing.pilot("ipsi:cs")
+    counts = np.random.default_rng(2).multinomial(1_500, np.full(1_000, 1e-3))
+    held = study.Draws(draws.truth, draws.psi, draws.se, draws.covered, counts)
+    rows = np.repeat(np.arange(1_000), counts)
+    parts = [{k: v[rows] for k, v in side.items()} for side in (draws.psi, draws.se, draws.covered)]
+    written = study.Draws(draws.truth, parts[0], parts[1], parts[2])
+    assert held.size == written.size == 1_500
+    assert study.blowup_counts(held, 2) == study.blowup_counts(written, 2)
+    assert study.withheld(held, 2)[0] == pytest.approx(study.withheld(written, 2)[0])
+    one, two = (study._paired(d, 2, 10, study.gaussian, 10, [1])[0] for d in (held, written))
+    for name in ("log_ratio", "shift", "loss", "coverage"):
+        np.testing.assert_allclose(getattr(one, name), getattr(two, name), atol=1e-12)
+
+
+def _interval(ratio: tuple[float, float], low: float) -> study.Interval99:
+    return study.Interval99(sum(ratio) / 2, *ratio, low + 0.01, low, low + 0.02)
+
+
+@pytest.mark.parametrize(
+    ("ratio", "low", "conservative", "ten", "reading"),
+    [
+        ((0.97, 1.03), 0.94, False, None, "calibrated"),
+        ((1.03, 1.09), 0.94, True, None, "conservative"),
+        ((1.03, 1.09), 0.94, False, None, "over_conservative"),
+        ((1.08, 1.14), 0.96, True, None, "over_conservative"),
+        ((0.91, 0.96), 0.93, False, None, "n_defect"),
+        ((0.97, 1.03), 0.91, False, None, "n_defect"),
+        ((0.91, 0.96), 0.93, False, "calibrated", "k_effect"),
+        ((0.91, 0.96), 0.93, True, "conservative", "k_effect"),
+        ((0.91, 0.96), 0.93, False, "n_defect", "n_defect"),
+    ],
+)
+def test_the_calibration_table(
+    ratio: tuple[float, float], low: float, conservative: bool, ten: Any, reading: str
+) -> None:
+    found = study.calibration_reading(
+        _interval(ratio, low), conservative=conservative, ten_folds=ten
+    )
+    assert found == reading
+
+
+def test_a_conservative_reading_admits_an_se_ratio_of_1_05_and_not_1_10() -> None:
+    """The chance at each true SE ratio that ``blip:ad``'s 24,000 draws read each line.
+
+    The declared conservative reading admits a ratio of 1.05 always and one of 1.10 never.
+    """
+    size = study.LOOKS["blip:ad"][1]
+    found = {}
+    for ratio in (1.0, 1.05, 1.10):
+        readings = []
+        for seed in range(40):
+            rng = np.random.default_rng([11, seed])
+            error = rng.standard_normal((size, 1, 1))
+            draws = study.Draws(np.zeros(1), {10: error}, {10: np.full_like(error, ratio)},
+                                {10: (np.abs(error) <= 1.959964 * ratio).astype(float)})  # fmt: skip
+            interval = study.calibration(draws, 10, [seed], **FAST)[0]
+            readings.append(study.calibration_reading(interval, conservative=True))
+        found[ratio] = {r: readings.count(r) / 40 for r in set(readings)}
+    assert found[1.0] == {"calibrated": 1.0}
+    assert found[1.05].get("calibrated", 0.0) + found[1.05].get("conservative", 0.0) == 1.0
+    assert found[1.10] == {"over_conservative": 1.0}
+
+
+def _states() -> list[study.CellState]:
+    """Every distinct state of a cell that the outcome table can tell apart."""
+    out = []
+    for excess, blowup, shift, five in itertools.product(
+        ("pass", "defect", "undetermined"), repeat=4
+    ):
+        due = "defect" in (excess, shift)
+        for clause in ("covers", "under_covers", "undetermined") if due else (None,):
+            for missing in (frozenset(), frozenset({2}), frozenset({10})):
+                gates: dict[tuple[str, int], Any] = {
+                    ("excess", 2): excess, ("blowup", 2): blowup, ("shift", 2): shift,
+                    ("excess", 5): five, ("blowup", 5): "pass", ("shift", 5): "pass",
+                }  # fmt: skip
+                out.append(study.CellState(gates, clause, missing))  # type: ignore[arg-type]
+    return out
+
+
+def _expected(cells: tuple[study.CellState, ...]) -> str:
+    """The plan's table written as one condition per line, each excluding the lines above."""
+    two = [c.verdicts(2) for c in cells]
+    main = [c for c, v in zip(cells, two, strict=True) if "defect" in (v["excess"], v["shift"])]
+    under = any(v["blowup"] == "defect" for v in two) or any(
+        c.clause == "under_covers" for c in main
+    )
+    unread = any(c.clause == "undetermined" for c in main)
+    clean = all(v == "pass" for c in cells for k in (2, 5) for v in c.verdicts(k).values())
+    lines = {
+        "k_defect": under,
+        "not_shown_to_cover": bool(main) and not under and unread,
+        "k_sensitivity": bool(main) and not under and not unread,
+        "undetermined": not main and not under and not clean,
+        "no_k_defect": clean,
+    }
+    held = [line for line, holds in lines.items() if holds]
+    assert len(held) == 1
+    return held[0]
+
+
+def test_every_state_of_an_estimator_has_exactly_one_line() -> None:
+    states = _states()
+    seen = set()
+    for pair in itertools.product(states, states):
+        found = study.outcome(pair)
+        assert found.two_folds == _expected(pair)
+        seen.add(found.two_folds)
+        assert (found.extends is not None) == (found.two_folds == "no_k_defect")
+    assert seen == {"k_defect", "not_shown_to_cover", "k_sensitivity", "undetermined",
+                    "no_k_defect"}  # fmt: skip
+    assert study.outcome(states[:1], design_bug=True).two_folds == "design_bug"
+
+
+def test_a_side_reading_changes_the_licence_and_not_the_line() -> None:
+    gates: dict[tuple[str, int], Any] = {(g, k): "pass" for g in study.GATES for k in (2, 5)}
+    clean = study.CellState(gates)
+    assert study.outcome([clean, clean]).extends == "at_least_2"
+    assert study.outcome([clean, clean]).claims_n500
+    found = study.outcome([clean, study.CellState(gates, reversed_folds=True)])
+    assert (found.two_folds, found.extends) == ("no_k_defect", "measured_counts")
+    found = study.outcome([clean, study.CellState(gates, calibration="n_defect")])
+    assert found.two_folds == "no_k_defect"
+    assert not found.claims_n500
+
+
+def test_a_first_verdict_stands_and_a_cell_stops_only_when_every_gate_has_one() -> None:
+    passed: dict[tuple[str, int], Any] = {(g, k): "pass" for g in study.GATES for k in (2, 5)}
+    first = study.Look({**passed, ("excess", 2): "defect", ("shift", 5): "undetermined"},
+                       "undetermined")  # fmt: skip
+    last = study.Look({**passed, ("shift", 5): "defect"}, "covers")
+    kept = study.keep_first(first, last)
+    assert kept.gates["excess", 2] == "defect"
+    assert kept.gates["shift", 5] == "defect"
+    assert kept.clause == "covers"
+    assert not study.settled(first)
+    assert study.settled(study.Look(passed, None))
+    assert not study.settled(study.Look({**passed, ("excess", 2): "defect"}, "undetermined"))
+    assert study.settled(study.Look({**passed, ("excess", 2): "undetermined"}, None), folds=(5,))
+
+
+@pytest.mark.parametrize(
+    ("five", "two", "rejects"), [(0.0, 0.0, False), (0.04, 0.0, True), (-0.09, 0.0, True)]
+)
+def test_the_ordering_check_sees_a_reversal(five: float, two: float, rejects: bool) -> None:
+    """At 20,000 draws: a five-fold variance 0.04 above the two-fold one, or 0.09 below ten's."""
+    draws = _made(20_000, seed=6)
+    psi = dict(draws.psi)
+    psi[5] = psi[5] * math.sqrt(1.0 + five)
+    psi[2] = psi[2] * math.sqrt(1.0 + two)
+    if five < 0:
+        psi[2] = psi[2] * math.sqrt(1.0 + five)
+    changed = study.Draws(draws.truth, psi, draws.se, draws.covered)
+    assert study.ordering_rejects(changed, [1], **FAST) is rejects
+
+
+# -------------------------------------------------------------------------------- the sizing
+
+
+def _committed() -> dict[str, Any]:
+    return dict(json.loads((sizing.ARTIFACTS / "sizing.json").read_text()))
+
+
+def test_the_whole_study_passes_a_right_method_with_the_declared_chance() -> None:
+    """Every estimator, both cells of each, and every control together: at least 0.90."""
+    found = _committed()
+    assert found["simulations"] >= 400
+    assert found["looks"] == {k: list(v) for k, v in study.LOOKS.items()}
+    assert set(found["controls"]) == set(study.CONTROLS)
+    assert min(found["controls"].values()) >= 0.95
+    for excess in (0.0, 0.01, 0.02):
+        assert found["family"][f"right, excess {excess:g}"]["with_controls"] >= sizing.FAMILY_FLOOR
+
+
+def test_the_committed_chances_say_what_a_defect_would_read() -> None:
+    """At a true excess of 0.08 no estimator reads clean, in any cell."""
+    for entry in _committed()["estimators"]:
+        if entry["scenario"] == "right, excess 0.08":
+            assert entry["lines"].get("no_k_defect", 0.0) <= 0.02, entry["estimator"]
+
+
+@pytest.mark.parametrize("estimator", ["ltmle", "ipsi"])
+def test_a_few_simulations_agree_with_the_committed_chances(estimator: str) -> None:
+    drawn = 12
+    found = sizing._simulate_estimator((estimator, 2, drawn, study.LOOKS))
+    committed = next(e for e in _committed()["estimators"]
+                     if (e["estimator"], e["scenario"]) == (estimator, found["scenario"]))  # fmt: skip
+    least = stats.binom.ppf(1e-4, drawn, committed["right"])
+    assert found["right"] * drawn >= least
+
+
+@pytest.mark.parametrize("name", ["excess tmle:cs", "blow-up tmle:cs", "shift ltmle:cs",
+                                  "aa blip:cs", "exploding SE ipsi:cs"])  # fmt: skip
+def test_a_control_returns_its_verdict_on_the_pilots_draws(name: str) -> None:
+    assert sizing._control_chance((name, 3))[1] == 1.0
+
+
+def test_an_unperturbed_pseudo_split_moves_no_gate() -> None:
+    """The same construction with nothing added passes, so the added part is what a control reads."""
+    source = sizing.pilot("tmle:cs")
+    pool = study.deviation_pool(source)
+    np.testing.assert_allclose((pool**2).mean(axis=0), 1.0)
+    rng = np.random.default_rng(3)
+    rows = rng.integers(len(source.psi[10]), size=14_000)
+    pair = [{10: np.repeat(part[10][rows][:, :1], 2, axis=1)}
+            for part in (source.psi, source.se, source.covered)]  # fmt: skip
+    drawn = study.Draws(source.truth, pair[0], pair[1], pair[2])
+    nothing = study.Control("tmle:cs", "excess", "defect", 14_000)
+    made = study.pseudo_splits(nothing, drawn, pool, rng)
+    assert study.read_control(nothing, made, [1], **FAST) == {"excess": "pass"}
+
+
+# -------------------------------------------------------------------------------- the driver
+
+
+def _args(**changes: Any) -> argparse.Namespace:
+    base = {"stream": "gated", "cells": "cs", "look": 1, "reading": None, "draws": 0}
+    return argparse.Namespace(**{**base, **changes})
+
+
+def test_the_driver_plans_the_declared_draws(tmp_path: Any) -> None:
+    assert run.plan(_args()) == [
+        (f"{e}:cs", 0, 12_000, (10, 5, 2)) for e in laws.ESTIMATORS
+    ]  # fmt: skip
+    control = {name: stop for name, _, stop, _ in run.plan(_args(stream="control", cells="all"))}
+    for name, declared in study.CONTROLS.items():
+        assert control[declared.cell] >= declared.draws, name
+    reading = tmp_path / "reading.json"
+    cells = {f"{e}:cs": {"next_folds": []} for e in laws.ESTIMATORS}
+    cells["sdr:cs"] = {"next_folds": [10, 5]}
+    reading.write_text(json.dumps({"cells": cells, "outcomes": {}}))
+    assert run.plan(_args(look=2, reading=reading)) == [("sdr:cs", 12_000, 48_000, (10, 5))]
+    with pytest.raises(SystemExit, match="needs --reading"):
+        run.plan(_args(look=2))
+    with pytest.raises(SystemExit, match="only a smoke"):
+        run.plan(_args(draws=5))
+
+
+@pytest.mark.parametrize("name", [n for n, c in laws.CELLS.items() if c.arm != "ad"])
+def test_the_driver_fits_a_draw_of_every_fast_cell(name: str) -> None:
+    """One draw: every fit realizes its fold count and is close to the truth or withheld."""
+    rows = pd.DataFrame(run.draw_rows("smoke", name, 0, (10, 5, 2)))
+    assert (rows["error"] == "").all(), rows["error"].unique()
+    np.testing.assert_array_equal(rows["realized"], rows["folds"])
+    fits = rows[["folds", "split"]].drop_duplicates()
+    assert sorted(map(tuple, fits.to_numpy())) == sorted(study.FITS)
+    drawn = study.from_rows(rows, list(laws.truths(laws.CELLS[name])))
+    for folds in (10, 5, 2):
+        found = np.abs(drawn.z[folds])
+        assert (found[np.isfinite(found)] < 6.0).all()
+
+
+def _fabricated(name: str, stop: int, excess: float, start: int = 0) -> pd.DataFrame:
+    """The gated rows of a cell with N(0, 1) errors, a unit SE and ``excess`` at two folds."""
+    names = list(laws.truths(laws.CELLS[name]))
+    made = _made(stop, excess=excess, seed=21, estimands=len(names))
+    out = []
+    for folds, split in study.FITS:
+        for j, estimand in enumerate(names):
+            psi, se = made.psi[folds][start:, split, j], made.se[folds][start:, split, j]
+            out.append(pd.DataFrame({
+                "cell": name, "draw": np.arange(start, stop), "folds": folds, "split": split,
+                "estimand": estimand, "psi": psi, "se": se, "lo": psi - 1.96 * se,
+                "hi": psi + 1.96 * se, "truth": 0.0, "oracle": 0.0, "realized": folds, "error": "",
+                "seconds": 0.1, "described": "",
+            }))  # fmt: skip
+    return pd.concat(out, ignore_index=True)
+
+
+def test_the_reading_stops_a_clean_cell_and_sends_an_open_one_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(study, "bootstrap", study.gaussian)
+    monkeypatch.setitem(study.LOOKS, "tmle:cs", (3_000, 6_000))
+    monkeypatch.setattr(study, "RESAMPLES", 2_000)
+    for function in (study.read_look, study.calibration, study.ordering_rejects):
+        monkeypatch.setitem(function.__kwdefaults__, "sampler", study.gaussian)
+        monkeypatch.setitem(function.__kwdefaults__, "resamples", 2_000)
+    clean = run.read_cell("tmle:cs", _fabricated("tmle:cs", 3_000, 0.0), stopped=False)
+    assert clean["done"]
+    assert clean["next_folds"] == []
+    assert clean["worst_calibration"] == "calibrated"
+    assert study.outcome([run.cell_state(clean)]).two_folds == "no_k_defect"
+    json.dumps(clean)
+    opening = _fabricated("tmle:cs", 6_000, 0.04)
+    first = run.read_cell("tmle:cs", opening[opening["draw"] < 3_000], stopped=False)
+    assert first["next_folds"] == [10, 5, 2]
+    last = run.read_cell("tmle:cs", opening, stopped=False)
+    assert last["done"]
+    assert last["draws"] == {"10": 6_000, "5": 6_000, "2": 6_000}
+    with pytest.raises(SystemExit, match="does not hold every draw"):
+        run.read_cell("tmle:cs", opening[opening["draw"] != 17], stopped=False)
+    with pytest.raises(SystemExit, match="drawn again"):
+        run.read_cell("tmle:cs", _fabricated("tmle:cs", 6_000, 0.0), stopped=False)
