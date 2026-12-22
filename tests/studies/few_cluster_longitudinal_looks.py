@@ -139,6 +139,8 @@ def _slice(
             key, stream=stream, first=first, replicates=last, fits=fits, requested=last,
             checkpoint=chunks, spec=spec,
         )  # fmt: skip
+        spent = {"lost": rows.attrs["lost"], "cpu": rows.attrs["cpu"]}
+        rows.attrs = {}  # pandas copies attrs deeply at every operation
         if rows.empty:
             table = pd.DataFrame(columns=["cell", "block", *_empty_row()])
         else:
@@ -153,7 +155,7 @@ def _slice(
                     scratch / "audit.parquet",
                 )
         _write_frame(table, stem.with_suffix(".parquet"))
-        _atomic_json(mark, {"lost": rows.attrs["lost"], "cpu": rows.attrs["cpu"]})
+        _atomic_json(mark, spent)
         shutil.rmtree(chunks, ignore_errors=True)
     return {
         **json.loads(mark.read_text()),

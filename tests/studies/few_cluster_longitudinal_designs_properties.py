@@ -140,7 +140,7 @@ def _without(
 
 
 def summarize_shard(
-    rows: pd.DataFrame, lost: pd.DataFrame, stream: str = "property"
+    rows: pd.DataFrame, lost: pd.DataFrame, stream: str = "property", *, summarize: bool = True
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None, pd.DataFrame]:
     """The summary, failure accounting and records of one key's complete rows (sorted first,
     so a key run whole and in parts gives the same summary), and the unreadable cells.
@@ -148,7 +148,10 @@ def summarize_shard(
     A cell that keeps fewer than two draws (a regimen no unit follows at a few clusters, plan
     5.2 "What the pilot must show") cannot be summarized; it is unreadable, red in every role,
     and listed in the fourth frame with its requested and lost draws instead of stopping the
-    shard. Every other cell of the key is summarized as usual."""
+    shard. Every other cell of the key is summarized as usual.
+
+    ``summarize=False`` checks the rows against the lost records and stops there, with empty
+    first and second frames."""
     import sys
 
     records = records_of(lost, stream)
@@ -186,6 +189,8 @@ def summarize_shard(
         stamped, records, set(), bound=float(FAILURE_BOUND)
     )
     property_failures.reconcile(kept, kept_records)
+    if not summarize:
+        return pd.DataFrame(), pd.DataFrame(), records, unreadable
     summary = summarize_properties(kept)
     accounting = property_failures.property_accounting(
         kept, kept_records, summary, record=STUDY, module=sys.modules[__name__]

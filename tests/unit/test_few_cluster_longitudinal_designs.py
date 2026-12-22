@@ -9,6 +9,7 @@ squares on the same grid.
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import warnings
@@ -309,6 +310,7 @@ def test_a_shard_writes_and_combines_every_declared_cell(tmp_path) -> None:
         output=tmp_path / "out",
         scratch=tmp_path / "scratch",
         costs=dict.fromkeys(keys, 1.0),
+        summarize=True,
     )
     record = study.combine(tmp_path / "out", expected=labels)
     timing = record["key.csv"]
@@ -316,6 +318,38 @@ def test_a_shard_writes_and_combines_every_declared_cell(tmp_path) -> None:
     follow = record["pilot-follow.csv"]
     assert set(follow["regimen"]) == {"rule", "adverse", "stochastic"}
     assert follow["follow_share"].between(0.0, 1.0).all()
+
+
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_a_pilot_key_skips_the_summary_and_checks_its_lost_records(tmp_path, monkeypatch) -> None:
+    """The pilot reading takes the moments, so a pilot key computes no summary: its files are
+    those the reading needs, and rows that disagree with the lost records still stop it."""
+    key = ("k3_l3_censored_end", "unequal40", 10)
+    run = functools.partial(
+        study.run_shard, stream="pilot", replicates=3, shard=0, shards=1, costs={key: 1.0}
+    )
+    (label,) = run(output=tmp_path / "out", scratch=tmp_path / "scratch")
+    here = tmp_path / "out" / label
+    written = {path.name for path in here.iterdir()}
+    assert {
+        "key.csv",
+        "pilot-follow.csv",
+        "property-lost.csv",
+        "property-moments.parquet",
+    } < written
+    assert not {"properties.csv", "property-failure-accounting.csv"} & written
+    assert len(pd.read_csv(here / "property-lost.csv"))  # this key loses estimates
+
+    whole = study.key_rows
+
+    def forgetful(*args, **kwargs):
+        rows = whole(*args, **kwargs)
+        rows.attrs["lost"] = []
+        return rows
+
+    monkeypatch.setattr(study, "key_rows", forgetful)
+    with pytest.raises(ValueError, match="not the recorded failures"):
+        run(output=tmp_path / "again", scratch=tmp_path / "scratch-again")
 
 
 def test_follow_share_matches_the_package_reading() -> None:

@@ -1087,13 +1087,16 @@ def run_shard(
     costs: dict[tuple[str, str, int], float] | None = None,
     spec: Spec | None = None,
     latent: str = "scaled",
+    summarize: bool = False,
 ) -> list[str]:
-    """Fit and summarize every key of one shard at a fixed ``replicates`` (the pilot, plan 5.0;
+    """Fit and record every key of one shard at a fixed ``replicates`` (the pilot, plan 5.0;
     the property run reads the looks of 5.8).
 
     Per key: fit every draw (the per-draw rows go to ``scratch``, outside ``output``, checkpointed
-    by block), run the registered summary on the key's complete rows, and write to
-    ``output/<label>/``: ``properties.csv``, ``property-failure-accounting.csv``,
+    by block), check the key's complete rows against its lost records, and write to
+    ``output/<label>/``: ``properties.csv`` and ``property-failure-accounting.csv`` (the
+    registered summary, with ``summarize=True`` only: its bootstrap and its imputed
+    accounting can cost several times the fits, and the pilot reading takes the moments),
     ``property-failures.csv`` (when a fit was lost), ``property-lost.csv``,
     ``property-moments.parquet``, ``pilot-draws.parquet`` on the pilot stream (the audit block
     ``property-audit-rows.parquet`` otherwise), and ``key.csv`` (CPU seconds). A key whose
@@ -1132,6 +1135,7 @@ def run_shard(
         extra_path = scratch_root / f"{label}.extra.json"
         if rows_path.exists() and lost_path.exists() and extra_path.exists():
             rows = pd.read_parquet(rows_path)
+            rows.attrs = {}
             lost = pd.read_csv(lost_path, keep_default_na=False, na_values=[""])
             extra = json.loads(extra_path.read_text())
         else:
@@ -1145,14 +1149,19 @@ def run_shard(
             )
             lost = pd.DataFrame(rows.attrs["lost"], columns=list(LOST_COLUMNS))
             extra = {"follow": rows.attrs["follow"], "cpu": rows.attrs["cpu"]}
+            # pandas copies attrs deeply at every operation, and these hold a record per draw.
+            rows.attrs = {}
             rows.to_parquet(rows_path.with_suffix(".partial"), index=False)
             lost.to_csv(lost_path, index=False)
             extra_path.write_text(json.dumps(extra))
             rows_path.with_suffix(".partial").replace(rows_path)
-        summary, accounting, records, unreadable = properties.summarize_shard(rows, lost, stream)
+        summary, accounting, records, unreadable = properties.summarize_shard(
+            rows, lost, stream, summarize=summarize
+        )
         here.mkdir(parents=True, exist_ok=True)
-        write_csv(summary, here / "properties.csv")
-        write_csv(accounting, here / "property-failure-accounting.csv")
+        if summarize:
+            write_csv(summary, here / "properties.csv")
+            write_csv(accounting, here / "property-failure-accounting.csv")
         lost.to_csv(here / "property-lost.csv", index=False)
         unreadable.to_csv(here / "property-unreadable.csv", index=False)
         if records is not None:
