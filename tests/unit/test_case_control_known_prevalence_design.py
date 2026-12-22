@@ -397,7 +397,7 @@ def test_sparse_arm_restamp_keeps_both_reasons() -> None:
 
 
 def test_labelled_arms_keep_their_target_through_derived_bootstrap() -> None:
-    from cleverly._support import classify_key
+    from cleverly._support import classify
     from cleverly.inference.bootstrap import BootstrapResult
     from cleverly.inference.results import attach_bootstrap
 
@@ -408,9 +408,12 @@ def test_labelled_arms_keep_their_target_through_derived_bootstrap() -> None:
     top, bottom = "ey[treated]", "ey[control]"
     assert set(fit.estimates) == {top, bottom}
     assert all(e.support.label == "supported" for e in fit.estimates.values())
-    classification = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates)))
+    # fit_case_control classifies the resolved "ey" request before expanding its arm labels.
+    classification = classify(
+        fit.estimator, fit.data, fit.config.estimands, conditions=fit.config.support_conditions
+    )
     row = classification.row
-    assert row is not None
+    assert row is not None and row.id == "T-case-control.design-i"
     assert fit.ratio(top, bottom).support.label == "supported"
     _check_or(fit.ratio(top, bottom, kind="or", name="rr").support, row)
     # The design refuses bootstrap fitting. Attach synthetic draws only to exercise
