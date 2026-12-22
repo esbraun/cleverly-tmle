@@ -31,6 +31,7 @@ from ._support import (
     SupportKey,
     SupportRow,
 )
+from ._support_folds import with_measured_splits
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
 
@@ -395,13 +396,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "outcome",
         {"binary": BINARY, "continuous": BOUNDED},
     )
-    # The fold-targeted study reads the fold-evaluated ATE on the binary law as its other leg:
-    # its ``binary`` scenario, which the citation names in both studies.
-    rows[-2] = replace(
-        rows[-2],
-        evidence=("fold-evaluated-cvtmle", "fold-targeted-cvtmle"),
-        cells=("binary",),
-    )
+    # The cells of both rows are named by outcome, so the binary row cites its own. The
+    # fold-targeted study also targets by fold and in two folds: T04 holds its fits, not this row.
+    rows[-2] = replace(rows[-2], cells=("binary",))
     rows.append(
         point_row(
             "T04",
@@ -2655,9 +2652,9 @@ def _c_rows() -> tuple[SupportRow, ...]:
         ),
     ]
     # The cross-fitted stack (X58 part (c)). The study fits a binary outcome at n_folds=5, at
-    # one draw and at repeats=3. The key holds neither the fold count nor the repeat count, so
-    # the CTMLE preflight adds a group-A condition for another count, and that fit is
-    # experimental although it matches a row here.
+    # one draw and at repeats=3. The key covers more folds or repeats than the study ran, but the
+    # stack's own theory was checked at those counts only, so the CTMLE preflight adds a group-A
+    # condition for another count, and that fit is experimental although it matches a row here.
     crossfit = "ctmle-oat-per-arm-parametric-crossfit"
     measured = (
         "The study ctmle-oat-per-arm-parametric-crossfit measures n_folds=5 only. A fit at "
@@ -2707,9 +2704,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
     ]
     # The K-arm, weighted and population-target stack (X58 part (b) and (d), X58b2). The study
     # fits three arms, a known observation weight, and ey_obs, par and paf, in sample and
-    # cross-fitted at n_folds=5. The key holds neither the arm count beyond the axis nor the fold
-    # count, so the CTMLE preflight adds the group-A condition for another fold count, and a
-    # fit at four arms or with estimated weights matches no row.
+    # cross-fitted at n_folds=5. The CTMLE preflight adds the group-A condition for another fold
+    # count, and a fit at four arms or with estimated weights matches no row.
     folds = (
         "The study ctmle-oat-per-arm-parametric-extensions measures n_folds=5 only. A fit at "
         "another fold count inside the cap of 20 folds is experimental."
@@ -5021,26 +5017,28 @@ def _riesz_direct_rows() -> tuple[SupportRow, ...]:
     )
 
 
-POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
-    (
-        *_t_rows(),
-        *_d_rows(),
-        *_c_rows(),
-        *_categorical_point_rows(),
-        *_adaptive_iptw_rows(),
-        *_with_projection_band((*_projection_rows(), *_projection_composition_rows())),
-        *_projection_evidence_rows(),
-        *_projection_method_rows(),
-        *_x76_stopping_point_rows(),
-        *_x76_by_arm_rows(),
-        *_x76_patience_rows(),
-        *_x76_adjustment_rows(),
-        *_known_sample_weights_point_rows(),
-        *_x35_known_score_rows(),
-        *_replicate_point_rows(),
-        *_two_phase_rows(),
-        *_case_control_rows(),
-        *_riesz_direct_rows(),
+POINT_ROWS: Final[tuple[SupportRow, ...]] = with_measured_splits(
+    _with_shortfalls(
+        (
+            *_t_rows(),
+            *_d_rows(),
+            *_c_rows(),
+            *_categorical_point_rows(),
+            *_adaptive_iptw_rows(),
+            *_with_projection_band((*_projection_rows(), *_projection_composition_rows())),
+            *_projection_evidence_rows(),
+            *_projection_method_rows(),
+            *_x76_stopping_point_rows(),
+            *_x76_by_arm_rows(),
+            *_x76_patience_rows(),
+            *_x76_adjustment_rows(),
+            *_known_sample_weights_point_rows(),
+            *_x35_known_score_rows(),
+            *_replicate_point_rows(),
+            *_two_phase_rows(),
+            *_case_control_rows(),
+            *_riesz_direct_rows(),
+        )
     )
 )
 
@@ -6831,8 +6829,8 @@ def _structural_rows() -> list[SupportRow]:
         "The EconML DynamicDML comparator runs are pending.",
     )
     single = (
-        "Single-split fits use five or more folds; two-fold single-split intervals "
-        "under-cover (measured).",
+        "Two-fold single-split intervals under-cover (measured), and a single split of two to "
+        "four folds is refused.",
     )
     five_fold = (
         "Every estimate was measured with one split of ten folds and of five folds at "
@@ -6884,12 +6882,7 @@ def _structural_rows() -> list[SupportRow]:
     ) -> SupportRow:
         options: tuple[tuple[str, Any], ...] = (("covariate_features", covariate_features),)
         if is_repeated:
-            options += (
-                ("split_source", "drawn"),
-                ("outer_folds", 2),
-                ("repeats", 11),
-                ("units", 500),
-            )
+            options += (("split_source", "drawn"), ("units", 500))
         key = SupportKey(
             kind="longitudinal",
             engine=("snmm",),
@@ -8725,30 +8718,32 @@ def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
 #: option at its default, and ``G47.three_node`` of ``learned-regimen-ltmle-three-node`` the same
 #: fit at three nodes; every other composition of that kind, four or more nodes included, matches
 #: no row and reads experimental.
-LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
-    (
-        *_long_rows(),
-        *_categorical_long_rows(),
-        *_long_horizon_rows(),
-        *_learned_regimen_rows(),
-        *_eliminated_rows(),
-        *_separable_rows(),
-        *_survival_ctmle_rows(),
-        *_survival_dr_tmle_rows(),
-        *_hazard_msm_rows(),
-        *_hazard_mtp_rows(),
-        *_known_sample_weights_long_rows(),
-        *_replicate_long_rows(),
-        *_hazard_multinode_rows(),
-        *_hazard_time_varying_rows(),
-        *_hazard_time_varying_multinode_rows(),
-        *_x76_stopping_long_rows(),
-        *_x76_trim_rows(),
-        *_x80_trim_hazard_rows(),
-        *_x76_markov_rows(),
-        *_blip_rows(),
-        *_riesz_regimen_rows(),
-        *_deep_ltmle_stack_rows(),
+LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = with_measured_splits(
+    _with_shortfalls(
+        (
+            *_long_rows(),
+            *_categorical_long_rows(),
+            *_long_horizon_rows(),
+            *_learned_regimen_rows(),
+            *_eliminated_rows(),
+            *_separable_rows(),
+            *_survival_ctmle_rows(),
+            *_survival_dr_tmle_rows(),
+            *_hazard_msm_rows(),
+            *_hazard_mtp_rows(),
+            *_known_sample_weights_long_rows(),
+            *_replicate_long_rows(),
+            *_hazard_multinode_rows(),
+            *_hazard_time_varying_rows(),
+            *_hazard_time_varying_multinode_rows(),
+            *_x76_stopping_long_rows(),
+            *_x76_trim_rows(),
+            *_x80_trim_hazard_rows(),
+            *_x76_markov_rows(),
+            *_blip_rows(),
+            *_riesz_regimen_rows(),
+            *_deep_ltmle_stack_rows(),
+        )
     )
 )
 
@@ -9190,9 +9185,9 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: study covers the target at every value. A row names a learner class only where it sets
 #: ``learners``. ``g_bounds`` is not here: a fixed bound narrower than the one a row's studies
 #: ran, and than ``"auto"``, makes the fit experimental through the truncation condition.
-#: ``n_folds`` stays out of every key, but a repeated structural key holds the realized fold
-#: count of its splits as ``outer_folds`` (``structural_key``, X165-F10b): the few-fold defect
-#: of a structural fit was measured, so its repeated rows cover the fold count they measured.
+#: ``n_folds`` is the requested count: a cross-fitted key holds the realized one instead
+#: (``cleverly._support.split_options``, X310), which the rows, the clusters or the design strata
+#: can cap below the request.
 OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "outcome_learner": "src/cleverly/estimators/tmle.py",
     "treatment_learner": "src/cleverly/estimators/tmle.py",

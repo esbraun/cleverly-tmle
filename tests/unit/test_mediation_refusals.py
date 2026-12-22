@@ -203,13 +203,13 @@ def test_a_measured_fit_reads_supported_with_the_claim_conditional_on_its_learne
     from cleverly.estimators import mediation
 
     keywords = {"functional": "interventional", "outcome": "binary", "arms": 2}
-    support = mediation.mediation_support(cross_fitted=True, **keywords)
+    support = mediation.mediation_support(n_folds=10, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-static",)
     assert "correctly specified nuisances" in support.reason
     assert "rate conditions of Theorem 3" in support.reason
-    assert mediation.mediation_support(cross_fitted=False, **keywords).label == "experimental"
-    assert mediation.mediation_support(cross_fitted=True, **{**keywords, "arms": 3}).label == (
+    assert mediation.mediation_support(n_folds=1, **keywords).label == "experimental"
+    assert mediation.mediation_support(n_folds=10, **{**keywords, "arms": 3}).label == (
         "experimental"
     )
 
@@ -220,7 +220,7 @@ def test_an_unmeasured_configuration_reads_experimental() -> None:
 
     assert ("natural", "continuous") not in mediation.MEDIATION_MEASURED
     support = mediation.mediation_support(
-        functional="natural", outcome="continuous", cross_fitted=True, arms=2
+        functional="natural", outcome="continuous", n_folds=10, arms=2
     )
     assert support.label == "experimental"
     assert "No registered study measures natural mediation effects" in support.reason
@@ -234,7 +234,7 @@ def test_the_natural_effects_on_the_ratio_scale_read_experimental() -> None:
     """
     from cleverly.estimators import mediation
 
-    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2}
+    keywords = {"outcome": "binary", "n_folds": 10, "arms": 2}
     natural = mediation.mediation_support(functional="natural", scale="ratio", **keywords)
     assert natural.label == "experimental"
     assert "no natural-effect law has a ratio calibration row" in natural.reason
@@ -258,26 +258,24 @@ def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
     from cleverly.estimators import mediation
 
     keywords = {"functional": "incremental", "arms": 2}
-    support = mediation.mediation_support(outcome="binary", cross_fitted=True, **keywords)
+    support = mediation.mediation_support(outcome="binary", n_folds=10, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-incremental",)
     assert "Theorem 4.1 of Hejazi et al. (2023), including its condition C4" in support.reason
     assert "Díaz" not in support.reason
     static = mediation.mediation_support(
-        functional="interventional", outcome="binary", cross_fitted=True, arms=2
+        functional="interventional", outcome="binary", n_folds=10, arms=2
     )
     assert "Theorem 3 of Díaz et al. (2021)" in static.reason
-    continuous = mediation.mediation_support(outcome="continuous", cross_fitted=True, **keywords)
+    continuous = mediation.mediation_support(outcome="continuous", n_folds=10, **keywords)
     assert continuous.label == "experimental"
     assert "No registered study measures incremental mediation effects of a continuous" in (
         continuous.reason
     )
-    in_sample = mediation.mediation_support(outcome="binary", cross_fitted=False, **keywords)
+    in_sample = mediation.mediation_support(outcome="binary", n_folds=1, **keywords)
     assert in_sample.label == "experimental"
     assert "Theorem 4.1 of Hejazi et al. (2023) needs cross-fitting" in in_sample.reason
-    ratio = mediation.mediation_support(
-        outcome="binary", cross_fitted=True, scale="ratio", **keywords
-    )
+    ratio = mediation.mediation_support(outcome="binary", n_folds=10, scale="ratio", **keywords)
     assert ratio.label == "experimental"
 
 
@@ -348,7 +346,7 @@ def test_a_three_arm_incremental_effect_refuses_as_the_table_states() -> None:
 def test_the_incremental_bound_reason_names_h_and_r() -> None:
     from cleverly.estimators import mediation
 
-    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2, "n": 1000.0}
+    keywords = {"outcome": "binary", "n_folds": 10, "arms": 2, "n": 1000.0}
     incremental = mediation.mediation_support(
         functional="incremental", tilt_ratio=2.0, bound=0.05, **keywords
     )

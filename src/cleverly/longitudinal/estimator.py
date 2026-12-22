@@ -7860,7 +7860,7 @@ class _SequentialEstimator:
         horizons = state.horizons
         assert plans is not None
         # A bootstrap replicate carries its fit's label and never classifies.  The key reads
-        # ``repeats``, so a repeated fit matches no row of a single-draw study.
+        # the realized draws, so a repeated fit matches no row of a single-draw study.
         tilt_measures = regimen_tilt_measures(regimens, prepared)
         classification = (
             classify_longitudinal_fit(
@@ -7868,7 +7868,8 @@ class _SequentialEstimator:
                 prepared,
                 source=f"{type(self).__name__}.fit",
                 outcome_kind=outcome_kind(prepared),
-                cross_fitted=not draws[0][0].is_single,
+                outer_folds=min(folds.n_folds for folds, _ in draws),
+                repeats=len(draws),
                 known_factors=_known_factors(prepared),
                 known_nodes=_known_nodes(prepared),
                 has_msm=self.msm is not None,

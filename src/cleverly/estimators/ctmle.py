@@ -1159,7 +1159,9 @@ def _unstudied_stack_conditions(estimator: Any, data: CausalData) -> tuple[Refus
 
     The study ``ctmle-oat-per-arm-parametric-crossfit`` measures the stacked interval at
     ``_STUDIED_FOLDS`` folds and at the repeat counts ``_STUDIED_REPEATS``.
-    The support key holds neither count, so a support row alone cannot tell them apart. Each
+    A support row covers a larger fold count and a larger odd repeat count too, because the
+    nuisances then train on more rows. The stacked variance solves its equations inside each
+    held-out fold, which that argument does not reach, so the preflight stays narrower. Each
     other value that :func:`per_arm_parametric_support` admits returns one condition, and the
     preflight adds it to the fit's conditions. The fit then reports its interval labelled
     ``"experimental"``, with the condition as the reason (RM42b).

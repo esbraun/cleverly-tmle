@@ -205,7 +205,7 @@ class TestTheKeyReadsTheFit:
         assert key.splitting == ("cross_fitted",)
         assert key.weighting == "none"
         assert key.dependence == "iid"
-        assert dict(key.options) == {"covariate_features": False}
+        assert dict(key.options) == {"covariate_features": False, "single_split_folds": 5}
 
     def test_an_in_sample_fit_a_missing_regimen_and_a_covariate_feature(self) -> None:
         assert self.key(n_folds=1).splitting == ("in_sample",)
@@ -557,7 +557,10 @@ class TestARepeatedFitKeysItsSplits:
         assert capped.n_repeats == 11
         assert {repeat.folds.n_folds for repeat in capped.repeats} == {5}
         assert capped.config.support_key.splitting == ("cross_fitted",)
-        assert dict(capped.config.support_key.options) == {"covariate_features": False}
+        assert dict(capped.config.support_key.options) == {
+            "covariate_features": False,
+            "single_split_folds": 5,
+        }
 
 
 class TestTheSplitOptionsCompare:

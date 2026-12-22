@@ -196,7 +196,7 @@ def test_incremental_mediation_reads_supported_only_inside_the_measured_ratio(
     support = mediation_support(
         functional="incremental",
         outcome="binary",
-        cross_fitted=True,
+        n_folds=10,
         arms=2,
         tilt_ratio=ratio,
     )
@@ -210,7 +210,7 @@ def test_static_mediation_ignores_a_tilt_ratio() -> None:
     support = mediation_support(
         functional="interventional",
         outcome="binary",
-        cross_fitted=True,
+        n_folds=10,
         arms=2,
         tilt_ratio=10.0,
     )

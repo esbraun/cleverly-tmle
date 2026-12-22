@@ -35,9 +35,10 @@ second-order remainder and the robustness table), and ``tests/unit/test_mediatio
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
 the solved scores and the fold rule).  The registered ``mediation-static`` and
 ``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED` on the
-scales of :data:`MEDIATION_MEASURED_SCALES`, which read ``supported`` when cross-fitted with two
-arms (:func:`mediation_support`); every other configuration reads ``experimental``, the natural
-effects on the ratio scale and the incremental effects of a continuous outcome included.
+scales of :data:`MEDIATION_MEASURED_SCALES`, which read ``supported`` when cross-fitted on at
+least :data:`MEDIATION_MEASURED_FOLDS` folds with two arms (:func:`mediation_support`); every
+other configuration reads ``experimental``, the natural effects on the ratio scale and the
+incremental effects of a continuous outcome included.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
@@ -99,6 +100,7 @@ from ._mediation_targeting import (
 
 __all__ = [
     "MEDIATION_MEASURED",
+    "MEDIATION_MEASURED_FOLDS",
     "MEDIATION_MEASURED_TILT_RATIO",
     "MediationResult",
     "MediationTMLE",
@@ -137,6 +139,10 @@ MEDIATION_MEASURED_SCALES: Final[Mapping[str, frozenset[str]]] = {
 #: The largest odds-tilt factor ratio, ``max(delta, 1 / delta)``, that the
 #: ``mediation-incremental`` study measured: its deltas are 0.5 and 2 (X157-F3).
 MEDIATION_MEASURED_TILT_RATIO: Final[float] = 2.0
+
+#: The fold count every mediation study ran, on one split with pooled targeting. A split with
+#: fewer folds trains each nuisance on fewer rows, so its fit reads ``experimental`` (X310).
+MEDIATION_MEASURED_FOLDS: Final[int] = 10
 
 #: The effect names of each functional, in the order direct, indirect, total.
 _EFFECTS: Final[Mapping[str, tuple[str, str, str]]] = {
@@ -200,7 +206,7 @@ def mediation_support(
     *,
     functional: str,
     outcome: str,
-    cross_fitted: bool,
+    n_folds: int,
     arms: int,
     scale: str = "difference",
     tilt_ratio: float | None = None,
@@ -211,9 +217,10 @@ def mediation_support(
 
     A fit reads ``supported`` when a registered study measures its configuration
     (:data:`MEDIATION_MEASURED`) on its effect scale (:data:`MEDIATION_MEASURED_SCALES`), it is
-    cross-fitted and it has two arms.  Otherwise it reads ``experimental``, with every reason
-    that applies.  The blocks are measured on the difference scale, so a fit reads the blocks'
-    support with ``scale="difference"`` and its effects' support with its own scale.
+    cross-fitted on at least :data:`MEDIATION_MEASURED_FOLDS` folds and it has two arms.
+    Otherwise it reads ``experimental``, with every reason that applies.  The blocks are measured
+    on the difference scale, so a fit reads the blocks' support with ``scale="difference"`` and
+    its effects' support with its own scale.
 
     The label does not read the learners: a cross-fitted fit of a measured configuration reads
     ``supported`` whatever learners fill its slots, the default Super Learner included.  The
@@ -230,8 +237,9 @@ def mediation_support(
         The family of effects.
     outcome : {"binary", "continuous"}
         The outcome type.
-    cross_fitted : bool
-        Whether the nuisances are fitted out of fold.
+    n_folds : int
+        The realized folds of the fit's split, ``1`` for an in-sample fit. Below
+        :data:`MEDIATION_MEASURED_FOLDS` a cross-fitted fit reads ``experimental``.
     arms : int
         The treatment levels.
     scale : {"difference", "ratio"}
@@ -257,9 +265,13 @@ def mediation_support(
     --------
     >>> from cleverly.estimators.mediation import mediation_support
     >>> mediation_support(
-    ...     functional="interventional", outcome="binary", cross_fitted=True, arms=2
+    ...     functional="interventional", outcome="binary", n_folds=10, arms=2
     ... ).label
     'supported'
+    >>> mediation_support(
+    ...     functional="interventional", outcome="binary", n_folds=5, arms=2
+    ... ).label
+    'experimental'
     """
     theorem = (
         "Theorem 4.1 of Hejazi et al. (2023)"
@@ -277,8 +289,13 @@ def mediation_support(
             f"No registered study measures {functional} mediation effects on the {scale} "
             f"scale: no {functional}-effect law has a {scale} calibration row."
         )
-    if not cross_fitted:
+    if n_folds < 2:
         reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
+    elif n_folds < MEDIATION_MEASURED_FOLDS:
+        reasons.append(
+            f"The fit's split has {n_folds} folds; the mediation studies measured no fewer than "
+            f"{MEDIATION_MEASURED_FOLDS}."
+        )
     if arms > 2:
         reasons.append(f"The treatment has {arms} levels, and only two-level effects are planned.")
     if (
@@ -1412,7 +1429,7 @@ class MediationTMLE:
             mediation_support(
                 functional=self.functional,
                 outcome=outcome,
-                cross_fitted=self.cross_fit,
+                n_folds=int(folds.n_folds),
                 arms=data.n_arms,
                 scale=scale,
                 tilt_ratio=tilt_ratio,

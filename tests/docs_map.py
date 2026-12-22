@@ -320,6 +320,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_support.py",
             S + "_support_rows.py",
+            S + "_support_folds.py",
             S + "_adaptive_evidence.py",
             S + "_reruns_pending.py",
         ),

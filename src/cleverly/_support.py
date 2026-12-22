@@ -539,8 +539,12 @@ class SupportKey:
         ``tilt_ratio`` (:func:`~cleverly.interventions.incremental.tilt_ratio`, the largest
         over the fit's tilts), and a longitudinal key with a ``RiskRatioTilt`` node holds
         ``rr_delta``, the smallest and largest delta. A row holds the largest ratio and the
-        delta range its study measured; these two compare as ranges (:func:`option_covered`),
-        every other option by equality.
+        delta range its study measured. A cross-fitted key holds the realized fold count of its
+        splits (:func:`split_options`): ``single_split_folds`` on one split with pooled targeting,
+        ``evaluation_folds`` on one split whose folds also target or evaluate the estimate, and
+        ``outer_folds`` with ``repeats`` (or ``mean_repeats``) on a repeated fit. The options of
+        :data:`RANGE_OPTIONS` compare as ranges (:func:`option_covered`), every other option by
+        equality.
     """
 
     kind: str
@@ -592,8 +596,9 @@ class SupportKey:
         """The names of the axes on which this key is not covered by ``other``.
 
         The family axis differs when this key holds a family that ``other`` lacks. The options
-        axis differs when :func:`options_covered` is false. Every other axis differs when the
-        values are unequal.
+        axis differs when :func:`options_covered` is false. When the splitting differs, the
+        options that describe the splits (:data:`_SPLIT_OPTIONS`) follow from it and are not
+        compared. Every other axis differs when the values are unequal.
 
         Parameters
         ----------
@@ -617,7 +622,13 @@ class SupportKey:
                 if self.qualifiers - soft != other.qualifiers:
                     differing.append(name)
             elif name == "options":
-                if not options_covered(self.options, other.options):
+                options = self.options, other.options
+                if self.splitting != other.splitting:
+                    options = tuple(  # type: ignore[assignment]
+                        tuple(pair for pair in pairs if pair[0] not in _SPLIT_OPTIONS)
+                        for pairs in options
+                    )
+                if not options_covered(*options):
                     differing.append(name)
             elif mine[name] != theirs[name]:
                 differing.append(name)
@@ -1035,27 +1046,58 @@ def _weighting(data: Any) -> str:
     return "estimated" if data.weight_spec.estimated else "fixed"
 
 
-#: The options of a repeated structural key (:func:`structural_key`, X165-F10b): where its
-#: splits come from, their realized fold count, how many splits the median combines, and the
-#: unit count.
-SPLIT_SOURCE: Final[str] = "split_source"
+#: The fold options of a cross-fitted key (:func:`split_options`, X310). Each holds the realized
+#: count, not the one requested. ``single_split_folds`` is one split with pooled targeting: each
+#: nuisance trains on ``n (K - 1) / K`` rows, so the second-order remainder does not grow with
+#: ``K`` and a row covers at least its count. ``evaluation_folds`` is one split whose folds
+#: also target or evaluate the estimate: those steps read ``n / K`` rows, which shrink as ``K``
+#: grows, so no range transfers and a row covers its count alone. ``outer_folds`` is the
+#: count of a repeated fit's splits, exact, beside the number of splits its median
+#: (``repeats``) or its mean (``mean_repeats``, a learned-rule value) combines.
+SINGLE_SPLIT_FOLDS: Final[str] = "single_split_folds"
+EVALUATION_FOLDS: Final[str] = "evaluation_folds"
 OUTER_FOLDS: Final[str] = "outer_folds"
 REPEATS: Final[str] = "repeats"
+MEAN_REPEATS: Final[str] = "mean_repeats"
+
+#: Two more options of a repeated structural key (:func:`structural_key`, X165-F10b): where its
+#: splits come from, and the unit count.
+SPLIT_SOURCE: Final[str] = "split_source"
 UNITS: Final[str] = "units"
 
-#: Options a row holds as the measured range rather than one value (X157-F3, F10, X165-F10b).
+#: Options a row holds as the measured range rather than one value (X157-F3, F10, X165-F10b,
+#: X310).
 RANGE_OPTIONS: Final[frozenset[str]] = frozenset(
-    {"tilt_ratio", "rr_delta", "cluster_size", "cluster_count", REPEATS, UNITS}
+    {
+        "tilt_ratio",
+        "rr_delta",
+        "cluster_size",
+        "cluster_count",
+        SINGLE_SPLIT_FOLDS,
+        REPEATS,
+        MEAN_REPEATS,
+        UNITS,
+    }
 )
 
-#: The options only a repeated structural key holds.
-_SPLIT_OPTIONS: Final[frozenset[str]] = frozenset({SPLIT_SOURCE, OUTER_FOLDS, REPEATS, UNITS})
+#: The options that describe a fit's splits, which only keys of one ``splitting`` share.
+_SPLIT_OPTIONS: Final[frozenset[str]] = frozenset(
+    {
+        SINGLE_SPLIT_FOLDS,
+        EVALUATION_FOLDS,
+        SPLIT_SOURCE,
+        OUTER_FOLDS,
+        REPEATS,
+        MEAN_REPEATS,
+        UNITS,
+    }
+)
 
 #: Range options a row may hold that a fit without them still reaches: a regimen row's measured
 #: tilt range binds no fit without a tilt. ``cluster_size`` and ``cluster_count`` are not among
 #: them: a clustered row covers no fit key that lacks either, and a fit that holds either matches
-#: no row that lacks it. Nor are ``repeats`` and ``units``: a repeated structural fit matches no
-#: row that lacks them.
+#: no row that lacks it. Nor are the fold options: a cross-fitted fit matches no row that lacks
+#: them.
 _ROW_ONLY_RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta"})
 
 #: The relative slack of a range comparison, so that a ratio computed as 2.0000000001 from the
@@ -1082,10 +1124,12 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
         ``rr_delta``, whether the fit's ``(smallest, largest)`` delta lies in the row's range.
         For ``cluster_size``, whether each of the fit's ``(by_rows, by_weight)`` imbalances is at
         most the row's. For ``cluster_count``, whether the fit has at least the row's fewest
-        clusters. For ``repeats``, whether the fit combines at least the row's fewest splits and
-        an odd number of them, so that one split is the central one. For ``units``, whether the
-        fit has at least the row's fewest units. For every other option, whether the two values
-        are equal.
+        clusters. For ``single_split_folds``, whether the fit's split has at least the row's
+        fewest folds. For ``repeats``, whether the fit combines at least the row's fewest splits
+        and an odd number of them, so that one split is the central one of the median. For
+        ``mean_repeats``, whether the fit averages at least the row's fewest splits. For
+        ``units``, whether the fit has at least the row's fewest units. For every other option,
+        ``evaluation_folds`` and ``outer_folds`` among them, whether the two values are equal.
 
     Examples
     --------
@@ -1100,12 +1144,18 @@ def option_covered(name: str, fit: Any, row: Any) -> bool:
     False
     >>> option_covered("cluster_count", 200, 200), option_covered("cluster_count", 199, 200)
     (True, False)
+    >>> [option_covered("single_split_folds", folds, 5) for folds in (2, 4, 5, 10)]
+    [False, False, True, True]
+    >>> [option_covered("evaluation_folds", folds, 5) for folds in (2, 5, 10)]
+    [False, True, False]
     >>> [option_covered("repeats", count, 11) for count in (9, 11, 12, 13)]
     [False, True, False, True]
+    >>> [option_covered("mean_repeats", count, 5) for count in (3, 5, 6)]
+    [False, True, True]
     >>> option_covered("units", 500, 500), option_covered("units", 499, 500)
     (True, False)
     """
-    if name in (CLUSTER_COUNT, UNITS):
+    if name in (CLUSTER_COUNT, UNITS, SINGLE_SPLIT_FOLDS, MEAN_REPEATS):
         return int(fit) >= int(row)
     if name == REPEATS:
         return int(fit) >= int(row) and int(fit) % 2 == 1
@@ -1154,6 +1204,49 @@ def options_covered(fit: tuple[tuple[str, Any], ...], row: tuple[tuple[str, Any]
     )
 
 
+def split_options(
+    folds: int,
+    *,
+    repeats: int = 1,
+    fold_evaluated: bool = False,
+    mean_combined: bool = False,
+) -> dict[str, int]:
+    """The fold options of a key, from the splits the fit realized.
+
+    Parameters
+    ----------
+    folds : int
+        The realized folds of each split. ``1`` is an in-sample fit, whose key holds none of
+        these options.
+    repeats : int, default 1
+        How many splits the reported estimate combines.
+    fold_evaluated : bool, default False
+        Whether the folds also target or evaluate the estimate (every point scheme but
+        ``"stacked"``).
+    mean_combined : bool, default False
+        Whether a repeated fit reports the mean over its splits, as a learned-rule value does,
+        rather than their median.
+
+    Returns
+    -------
+    dict of str to int
+        The option names and values.
+
+    Examples
+    --------
+    >>> from cleverly._support import split_options
+    >>> split_options(1), split_options(5), split_options(5, fold_evaluated=True)
+    ({}, {'single_split_folds': 5}, {'evaluation_folds': 5})
+    >>> split_options(5, repeats=3)
+    {'outer_folds': 5, 'repeats': 3}
+    """
+    if folds <= 1:
+        return {}
+    if repeats > 1:
+        return {OUTER_FOLDS: int(folds), MEAN_REPEATS if mean_combined else REPEATS: int(repeats)}
+    return {EVALUATION_FOLDS if fold_evaluated else SINGLE_SPLIT_FOLDS: int(folds)}
+
+
 def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     """The sentence that names a fit's tilt beside the range the nearest row measured.
 
@@ -1168,8 +1261,9 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     -------
     str or None
         One sentence for each of ``tilt_ratio``, ``rr_delta``, ``cluster_size``,
-        ``cluster_count``, ``units``, ``repeats``, ``outer_folds`` and ``split_source`` that
-        both keys hold and whose fit value is outside the row's, or ``None`` when there is none.
+        ``cluster_count``, ``units``, ``single_split_folds``, ``evaluation_folds``,
+        ``repeats``, ``mean_repeats``, ``outer_folds`` and ``split_source`` that both keys hold
+        and whose fit value is outside the row's, or ``None`` when there is none.
 
     Examples
     --------
@@ -1189,6 +1283,8 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     >>> print(reason)  # doctest: +NORMALIZE_WHITESPACE
     The fit's splits have 3 folds; the nearest row's study measured repeated fits of 2 folds
     only. The fit's splits were supplied as frozen folds; the rows cover splits the fit draws.
+    >>> print(range_reason(key(single_split_folds=2), key(single_split_folds=5)))
+    The fit's split has 2 folds; the nearest row's study measured no fewer than 5.
     """
     mine, theirs = dict(key.options), dict(row_key.options)
     sentences = []
@@ -1241,12 +1337,41 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
 
 
 def _split_sentences(mine: Mapping[str, Any], theirs: Mapping[str, Any]) -> list[str]:
-    """The :func:`range_reason` sentences of the options of a repeated structural key."""
+    """The :func:`range_reason` sentences of the options that describe a fit's splits."""
     sentences = []
     if UNITS in mine and UNITS in theirs and not option_covered(UNITS, mine[UNITS], theirs[UNITS]):
         sentences.append(
             f"The fit has {int(mine[UNITS])} units; the nearest row's study measured no fewer "
             f"than {int(theirs[UNITS])}."
+        )
+    if (
+        SINGLE_SPLIT_FOLDS in mine
+        and SINGLE_SPLIT_FOLDS in theirs
+        and not option_covered(
+            SINGLE_SPLIT_FOLDS, mine[SINGLE_SPLIT_FOLDS], theirs[SINGLE_SPLIT_FOLDS]
+        )
+    ):
+        sentences.append(
+            f"The fit's split has {int(mine[SINGLE_SPLIT_FOLDS])} folds; the nearest row's study "
+            f"measured no fewer than {int(theirs[SINGLE_SPLIT_FOLDS])}."
+        )
+    if (
+        EVALUATION_FOLDS in mine
+        and EVALUATION_FOLDS in theirs
+        and mine[EVALUATION_FOLDS] != theirs[EVALUATION_FOLDS]
+    ):
+        sentences.append(
+            f"The fit targets or evaluates its estimate in {int(mine[EVALUATION_FOLDS])} folds; "
+            f"the nearest row's study measured {int(theirs[EVALUATION_FOLDS])} folds only."
+        )
+    if (
+        MEAN_REPEATS in mine
+        and MEAN_REPEATS in theirs
+        and not option_covered(MEAN_REPEATS, mine[MEAN_REPEATS], theirs[MEAN_REPEATS])
+    ):
+        sentences.append(
+            f"The fit averages {int(mine[MEAN_REPEATS])} splits; the nearest row's study measured "
+            f"no fewer than {int(theirs[MEAN_REPEATS])}."
         )
     if REPEATS in mine and REPEATS in theirs:
         count, floor = int(mine[REPEATS]), int(theirs[REPEATS])
@@ -2372,6 +2497,13 @@ def point_key(
             # declared policies never covers it.
             options["fitted_policy"] = True
 
+    options |= split_options(
+        estimator._realized_n_folds(data),
+        repeats=int(estimator.repeats),
+        fold_evaluated=scheme != "stacked",
+        mean_combined=estimator.crossfit_plan(data).aggregate == "mean",
+    )
+
     two_phase = getattr(data, "two_phase", None)
     if two_phase is not None:
         # A declared sampling probability is known; a fitted one adds the sampling model's
@@ -2593,7 +2725,8 @@ def longitudinal_key(
     data: Any,
     *,
     outcome_kind: str,
-    cross_fitted: bool,
+    outer_folds: int,
+    repeats: int,
     known_factors: Iterable[str],
     known_nodes: Iterable[str],
     has_msm: bool,
@@ -2615,8 +2748,11 @@ def longitudinal_key(
         The prepared panel.
     outcome_kind : str
         ``"end_of_study"``, ``"survival"``, ``"competing"`` or ``"repeated"``.
-    cross_fitted : bool
-        Whether the outer split holds more than one fold.
+    outer_folds : int
+        The fewest realized folds of the fit's splits, ``1`` for an in-sample fit. The rows, the
+        clusters or the design strata can cap ``n_folds``, and a frozen refit keeps its own.
+    repeats : int
+        How many splits the reported median combines.
     known_factors : iterable of str
         The treatment and censoring columns whose factor the data declares known. They decide
         which mechanism learners the fit uses; the key does not hold them.
@@ -2654,6 +2790,7 @@ def longitudinal_key(
     tuple of SupportKey and dict
         The key, and the learner class per nuisance role (``None`` for a default learner).
     """
+    cross_fitted = outer_folds > 1
     levels = tuple(
         kind if kind != "categorical" else str(len(node))
         for kind, node in (
@@ -2704,7 +2841,7 @@ def longitudinal_key(
         weighting=_weighting(data),
         splitting=(
             ("cross_fitted", "repeated")
-            if cross_fitted and getattr(estimator, "repeats", 1) != 1
+            if cross_fitted and repeats > 1
             else ("cross_fitted",)
             if cross_fitted
             else ("in_sample",)
@@ -2806,8 +2943,10 @@ def longitudinal_key(
     key = _with_dependence(key, data)
     # X54 part (h), as for a point fit.
     # The learners are chosen by column name; the key holds node positions.
-    # X157-F3, F10: a tilt reads its row only inside the range the row's study measured.
+    # X157-F3, F10: a tilt reads its row only inside the range the row's study measured, and
+    # X310: a cross-fitted fit only at the fold count its row's study measured.
     ranges = (
+        *split_options(outer_folds, repeats=repeats).items(),
         *((("tilt_ratio", float(tilt_ratio)),) if tilt_ratio is not None else ()),
         *((("rr_delta", tuple(float(d) for d in rr_delta)),) if rr_delta is not None else ()),
     )
@@ -2873,7 +3012,8 @@ def structural_key(
     ``outer_folds``, ``repeats`` (the splits the median combines; a row covers at least its
     count and an odd count only) and ``units`` (the unit count; a row covers at least its
     count). Eleven copies of one split are that split, so a fit whose splits are one partition
-    reads a single split. A single-split and an in-sample key hold none of the four.
+    reads a single split. A single-split key holds its fold count alone, as
+    ``single_split_folds``, and an in-sample key holds none of them.
 
     ``repeats`` counts the splits the median combines. At two to four folds they are all
     distinct (:meth:`~cleverly.longitudinal.StructuralNestedMean.fit` redraws or refuses a
@@ -2910,11 +3050,10 @@ def structural_key(
     repeated = cross_fitted and distinct_splits > 1
     options: tuple[tuple[str, Any], ...] = (("covariate_features", bool(covariate_features)),)
     if repeated:
-        options += (
-            (SPLIT_SOURCE, str(split_source)),
-            (OUTER_FOLDS, int(outer_folds)),
-            (REPEATS, int(combined_splits)),
-            (UNITS, int(data.n)),
+        options += ((SPLIT_SOURCE, str(split_source)), (UNITS, int(data.n)))
+    if cross_fitted:
+        options += tuple(
+            split_options(outer_folds, repeats=combined_splits if repeated else 1).items()
         )
     levels = tuple(
         kind if kind != "categorical" else str(len(node))
@@ -2956,7 +3095,7 @@ def blip_key(
     estimator: Any,
     data: Any,
     *,
-    cross_fitted: bool,
+    outer_folds: int,
     nodes: tuple[int, ...],
     covariate_features: bool,
     pre_node_censoring: bool,
@@ -2975,8 +3114,8 @@ def blip_key(
         The estimator. It is read and never modified.
     data : LongitudinalData
         The prepared panel.
-    cross_fitted : bool
-        Whether the outer split holds more than one fold.
+    outer_folds : int
+        The realized folds of the fit's split, ``1`` for an in-sample fit.
     nodes : tuple of int
         The declared nodes, counted from one.
     covariate_features : bool
@@ -3011,7 +3150,7 @@ def blip_key(
         ),
         treatment=levels,
         weighting=_weighting(data),
-        splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
+        splitting=("cross_fitted",) if outer_folds > 1 else ("in_sample",),
         dependence="",
         qualifiers=frozenset(_known_nodes(data)),
         options=(
@@ -3019,6 +3158,7 @@ def blip_key(
             ("covariate_features", bool(covariate_features)),
             ("pre_node_censoring", bool(pre_node_censoring)),
             ("markov_order", getattr(data, "markov_order", None) is not None),
+            *split_options(outer_folds).items(),
         ),
     )
     key = _with_dependence(key, data)
@@ -3435,6 +3575,18 @@ def classify_key(
     return classification
 
 
+def _only_splits_differ(key: SupportKey, row_key: SupportKey) -> bool:
+    """Whether the options ``row_key`` does not cover all describe the splits, and some does."""
+    mine, theirs = dict(key.options), dict(row_key.options)
+    differing = {
+        name
+        for name in mine.keys() | theirs.keys()
+        if not (name in mine and name in theirs and option_covered(name, mine[name], theirs[name]))
+        and not (name in _ROW_ONLY_RANGE_OPTIONS and name not in mine)
+    }
+    return bool(differing) and differing <= _SPLIT_OPTIONS
+
+
 def _classify(
     key: SupportKey,
     learners: Mapping[str, type | None],
@@ -3472,6 +3624,13 @@ def _classify(
                 and _compare_submodel_alpha(key)
                 and alpha != dict(row.key.options).get("submodel_alpha")
             )
+            # A tie with another splitting would hide the measured fold count (X310).
+            or (
+                len(differing) == len(nearest[1])
+                and "splitting" in nearest[1]
+                and "splitting" not in differing
+                and _only_splits_differ(key, row.key)
+            )
         ):
             nearest = (row.id, differing)
             same_engine = key.engine == row.key.engine
@@ -3505,9 +3664,8 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     it. When the estimation method differs too, an option the row's method does not have is
     left out unless it is the shared logistic bound. The method axis already names the fit's
     method. The options axis reads its bare name when no other option differs. When the
-    splitting differs, omit options specific to the fit's repeated structural key
-    (:data:`_SPLIT_OPTIONS`) that the row lacks. The axis then reads ``""`` when no other
-    option differs, and the reason names the splitting alone.
+    splitting differs, the options that describe the splits (:data:`_SPLIT_OPTIONS`) are left
+    out, because the splitting axis already names the difference.
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
@@ -3521,7 +3679,6 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     mine, theirs = dict(key.options), dict(row_key.options)
     other_method = key.engine != row_key.engine
     other_splitting = key.splitting != row_key.splitting
-    split_only = 0
     named = []
     for name in sorted(mine.keys() | theirs.keys()):
         if name in mine and name in theirs and option_covered(name, mine[name], theirs[name]):
@@ -3531,11 +3688,10 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
             continue
         if name == "submodel_alpha" and not _compare_submodel_alpha(key):
             continue
+        if other_splitting and name in _SPLIT_OPTIONS:
+            continue
         # The outcome bound is shared across point engines, including analytic twins.
         if other_method and name not in theirs and name != "submodel_alpha":
-            continue
-        if other_splitting and name in _SPLIT_OPTIONS and name not in theirs:
-            split_only += 1
             continue
         value = mine.get(name)
         # A range option reads its bare name: the reason's own sentence gives its value.
@@ -3544,9 +3700,7 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
             or (isinstance(value, str) and value.isidentifier())
         )
         named.append(f"{name}={value!r}" if name in mine and plain else name)
-    if named:
-        return f"options ({' and '.join(named)})"
-    return "" if split_only else axis
+    return f"options ({' and '.join(named)})" if named else axis
 
 
 def _sentence(text: str) -> str:
@@ -3624,8 +3778,7 @@ def support_for(
             nearest = next((r for r in registered_rows() if r.id == nearest_id), None)
             study = "" if nearest is None or not nearest.evidence else f" ({nearest.evidence[0]})"
             if nearest is not None:
-                named = (_named_axis(axis, classification.key, nearest.key) for axis in axes)
-                axes = tuple(name for name in named if name)
+                axes = tuple(_named_axis(axis, classification.key, nearest.key) for axis in axes)
             text += f" Nearest row: {nearest_id}{study}, differing on {', '.join(axes)}."
             if nearest is not None:
                 extra = range_reason(classification.key, nearest.key)
@@ -5274,7 +5427,8 @@ def classify_longitudinal_fit(
     *,
     source: str,
     outcome_kind: str,
-    cross_fitted: bool,
+    outer_folds: int,
+    repeats: int,
     known_factors: Iterable[str],
     known_nodes: Iterable[str],
     has_msm: bool,
@@ -5303,8 +5457,10 @@ def classify_longitudinal_fit(
         The entry point.
     outcome_kind : str
         ``"end_of_study"``, ``"survival"``, ``"competing"`` or ``"repeated"``.
-    cross_fitted : bool
-        Whether the outer split holds more than one fold.
+    outer_folds : int
+        The fewest realized folds of the fit's splits, ``1`` for an in-sample fit.
+    repeats : int
+        How many splits the reported median combines.
     known_factors : iterable of str
         The treatment and censoring columns whose factor the data declares known.
     known_nodes : iterable of str
@@ -5338,7 +5494,8 @@ def classify_longitudinal_fit(
             estimator,
             data,
             outcome_kind=outcome_kind,
-            cross_fitted=cross_fitted,
+            outer_folds=outer_folds,
+            repeats=repeats,
             known_factors=known_factors,
             known_nodes=known_nodes,
             has_msm=has_msm,
@@ -5370,7 +5527,7 @@ def classify_blip_fit(
     data: Any,
     *,
     source: str,
-    cross_fitted: bool,
+    outer_folds: int,
     nodes: tuple[int, ...],
     covariate_features: bool,
     pre_node_censoring: bool,
@@ -5389,8 +5546,8 @@ def classify_blip_fit(
         The prepared panel.
     source : str
         The entry point.
-    cross_fitted : bool
-        Whether the outer split holds more than one fold.
+    outer_folds : int
+        The realized folds of the fit's split, ``1`` for an in-sample fit.
     nodes : tuple of int
         The declared nodes, counted from one.
     covariate_features : bool
@@ -5407,7 +5564,7 @@ def classify_blip_fit(
         key, learners = blip_key(
             estimator,
             data,
-            cross_fitted=cross_fitted,
+            outer_folds=outer_folds,
             nodes=nodes,
             covariate_features=covariate_features,
             pre_node_censoring=pre_node_censoring,

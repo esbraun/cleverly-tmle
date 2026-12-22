@@ -722,7 +722,7 @@ class TestRepeats:
             TMLE(
                 **linear_in_sample(
                     cross_fit=True,
-                    n_folds=3,
+                    n_folds=5,
                     repeats=3,
                     estimands=("ey1", "ey0", "ate"),
                     **settings,

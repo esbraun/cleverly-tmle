@@ -362,7 +362,7 @@ class TestOtherLabels:
 
     def test_mediation_reads_a_bound_above_auto(self) -> None:
         auto = resolve_g_bounds("auto", N)[0]
-        common = {"functional": "interventional", "outcome": "binary", "cross_fitted": True}
+        common = {"functional": "interventional", "outcome": "binary", "n_folds": 10}
         assert mediation_support(**common, arms=2, bound=auto, n=N).label == "supported"
         assert mediation_support(**common, arms=2, bound=auto / 2, n=N).label == "supported"
         narrow = mediation_support(**common, arms=2, bound=0.1, n=N)
