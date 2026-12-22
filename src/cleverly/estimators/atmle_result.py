@@ -1074,6 +1074,7 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         prefix.seed,
         controls_only,
         inner,
+        missing=prefix.checked.seen is not None,
     )
     jobs = _resolved_jobs(kwargs.get("n_jobs", 1))
     route = _parallel_route(
@@ -1096,7 +1097,8 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
     if route[1] > 1:
         builder.note(
             f"n_jobs runs the {route[0]} in {route[1]} worker processes, as many as the memory "
-            "budget allows now; peak_bytes counts them."
+            "budget allows now. The peak_bytes estimate includes workers and the nuisance "
+            "map arrays the parent keeps. It excludes memory used to train the learners."
         )
     # Every learner reads the covariates, plus the treatment and trial indicators at most.
     from .._cost_check import fit_threads
