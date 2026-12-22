@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from .._inference_status import status_record, supplies_inference
@@ -31,6 +31,7 @@ from .._summary import (
     SummaryTable,
     check_detail,
     count_text,
+    distinct_texts,
     note,
     number_text,
     short_repr,
@@ -1080,8 +1081,38 @@ def evalue_repr(value: EValue) -> str:
 # ----------------------------------------------------------------- MarginalSensitivityBounds
 
 
+def gamma_texts(bounds: MarginalSensitivityBounds) -> dict[float, str]:
+    """The text of each grid gamma, apart from every other one it prints beside.
+
+    The largest gamma that a study measured joins the grid when some value lies above it, so a
+    value just above that limit does not print as the limit.
+
+    Parameters
+    ----------
+    bounds : MarginalSensitivityBounds
+        The bounds.
+
+    Returns
+    -------
+    dict
+        The text of each gamma, and of the limit when it was added.
+    """
+    from ..validation._interpretation import exceeds_studied
+
+    values = [row.gamma for row in bounds.rows]
+    limit = bounds.studied_gamma
+    if limit is not None and any(exceeds_studied(value, limit) for value in values):
+        values.append(limit)
+    return distinct_texts(values)
+
+
 def _breakdown_row(
-    name: str, gamma: float | None, grid: Sequence[float], *, descriptive: bool = False
+    name: str,
+    gamma: float | None,
+    grid: Sequence[float],
+    texts: Mapping[float, str],
+    *,
+    descriptive: bool = False,
 ) -> tuple[Cell, ...]:
     """The grid values around the first one whose range or interval includes the null.
 
@@ -1090,11 +1121,11 @@ def _breakdown_row(
     first value whose interval no study licenses.
     """
     if gamma is None:
-        last = max(grid, default=1.0)
-        return (_label(name), Cell(None, f"none up to {last:g}"), Cell(last, f"{last:g}"))
+        last = max(grid)
+        return (_label(name), Cell(None, f"none up to {texts[last]}"), Cell(last, texts[last]))
     earlier = [value for value in grid if value < gamma]
-    before = Cell(max(earlier), f"{max(earlier):g}") if earlier else Cell(None, V.MISSING)
-    shown = f"{gamma:g} (descriptive)" if descriptive else f"{gamma:g}"
+    before = Cell(max(earlier), texts[max(earlier)]) if earlier else Cell(None, V.MISSING)
+    shown = f"{texts[gamma]} (descriptive)" if descriptive else texts[gamma]
     return (_label(name), Cell(gamma, shown), before)
 
 
@@ -1115,6 +1146,7 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
     """
     check_detail(detail)
     grid = sorted(row.gamma for row in bounds.rows)
+    texts = gamma_texts(bounds)
     header = [
         (V.QUESTION, f"the range of {bounds.estimand} as treatment odds may shift"),
         (V.OUTCOME, bounds.outcome_kind),
@@ -1127,7 +1159,7 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
     level = _level(bounds.level)
     rows = tuple(
         (
-            Cell(row.gamma, f"{row.gamma:g}"),
+            Cell(row.gamma, texts[row.gamma]),
             _number(row.lower, decimals),
             _number(row.upper, decimals),
             _interval(row.lower_limit, row.upper_limit, decimals),
@@ -1141,11 +1173,12 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
             SummaryTable(
                 ("", f"first grid gamma that includes {null}", "last that excludes it"),
                 (
-                    _breakdown_row("range", bounds.breakdown, grid),
+                    _breakdown_row("range", bounds.breakdown, grid, texts),
                     _breakdown_row(
                         f"{level} interval",
                         bounds.limit_breakdown,
                         grid,
+                        texts,
                         # On a grid the study licenses in part, an unlicensed breakdown says so.
                         descriptive=not bounds.limit_breakdown_licensed
                         and len(bounds.descriptive_gammas) < len(bounds.rows),
@@ -1160,15 +1193,19 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
     if licensed_any:
         assumption += " " + TEXTS["marginal_interval"].format(level=level)
     notes = [note("sensitivity_assumption", assumption)]
-    if descriptive and licensed_any:
+    if descriptive and (licensed_any or bounds.studied_gamma is not None):
         # The fit is one the study covers, but some grid values lie above the gamma it measured.
+        limit = bounds.studied_gamma
+        measured = (
+            "smaller gamma" if limit is None else f"gamma up to {texts.get(limit, f'{limit:g}')}"
+        )
         notes.append(
             note(
                 "limits_descriptive_gamma",
                 TEXTS["limits_descriptive_gamma"].format(
                     what="interval for the range",
-                    # Enough digits that a value just above a licensed one prints apart from it.
-                    gammas=", ".join(f"{value:.10g}" for value in descriptive),
+                    gammas=", ".join(texts[value] for value in descriptive),
+                    measured=measured,
                 ),
             )
         )
@@ -1226,11 +1263,12 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
 def marginal_repr(bounds: MarginalSensitivityBounds) -> str:
     """The one-line repr of marginal sensitivity model bounds."""
     gammas = [row.gamma for row in bounds.rows]
+    texts = gamma_texts(bounds)
     facts: list[tuple[str, Any]] = [("", bounds.estimand)]
     if gammas:
-        facts.append(("", f"gamma {min(gammas):g} to {max(gammas):g}"))
+        facts.append(("", f"gamma {texts[min(gammas)]} to {texts[max(gammas)]}"))
     if bounds.null is not None:
-        facts.append(("breakdown", "none" if bounds.breakdown is None else f"{bounds.breakdown:g}"))
+        facts.append(("breakdown", "none" if bounds.breakdown is None else texts[bounds.breakdown]))
     return short_repr("MarginalSensitivityBounds", facts)
 
 
@@ -1276,6 +1314,7 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
     ]
     payload = dict(tilt.rows)
     count = len(tilt)
+    gammas = distinct_texts(float(value) for value in payload["gamma"])
     statuses = dict(tilt.statuses)
     tables = []
     diagnostic: list[str] = []
@@ -1314,7 +1353,7 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
         for index, spread, low, high in rows_values:
             gamma = float(payload["gamma"][index])
             mar = bool(payload["is_mar"][index])
-            label = f"{gamma:g}"
+            label = gammas[gamma]
             mark = moved_diagnostic and inferential and not mar
             rows.append(
                 (

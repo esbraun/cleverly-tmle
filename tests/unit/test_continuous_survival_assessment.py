@@ -27,6 +27,7 @@ import pytest
 from cleverly.assessment import AssessmentStatus
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.inference.sparse import influence_report
+from cleverly.sensitivity.evalue import _answerable_pairs, _survival_risks
 from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard
 from cleverly.survival.diagnostics import (
     ContinuousSurvivalNuisances,
@@ -197,8 +198,32 @@ def test_the_evalue_defers_on_the_pair_and_reads_the_named_ratio(result: Any) ->
     report = result.sensitivity.evalue(estimand=pair)
     expected = result.ratio(*pair)
     assert report.risk_ratio == pytest.approx(expected.psi)
-    with pytest.raises(CapabilityError, match="not the two arms' risks"):
+    with pytest.raises(CapabilityError, match="are not the risks of two regimens"):
         result.sensitivity.evalue(estimand=(pair[0], pair[0]))
+
+
+def test_the_evalue_prompt_names_pairs_of_this_fit(result: Any) -> None:
+    """X195: every offered pair runs, and shares one cause and one time."""
+    pairs, refused = _answerable_pairs(result, _survival_risks(result))
+    assert refused is None
+    # Two causes at two target times, with the reference arm as each denominator.
+    assert len(pairs) == 4
+    reason = result.sensitivity.capability("evalue").reason
+    index = result._risk_index()
+    for numerator, denominator in pairs:
+        assert repr((numerator, denominator)) in reason
+        assert index[numerator][1:] == index[denominator][1:]
+        assert (index[numerator][0], index[denominator][0]) == (result.arms[1], result.arms[0])
+        report = result.sensitivity.evalue(estimand=(numerator, denominator))
+        assert report.risk_ratio == pytest.approx(result.ratio(numerator, denominator).psi)
+    # A cross-cause and a cross-time pair stay refused, and no other name is substituted.
+    for other in ("cif_regimen[0, 2 @ t=1]", "cif_regimen[0, 1 @ t=0.5]"):
+        assert other in index
+        with pytest.raises(CapabilityError, match="are not the risks of two regimens"):
+            result.sensitivity.evalue(estimand=("cif_regimen[1, 1 @ t=1]", other))
+    contrast = next(name for name in result.estimates if name.startswith("rr_regimen["))
+    with pytest.raises(CapabilityError, match="is a contrast of two regimens, not the risk"):
+        result.sensitivity.evalue(estimand=(contrast, "cif_regimen[0, 1 @ t=1]"))
 
 
 def test_corrections_do_not_apply(result: Any) -> None:

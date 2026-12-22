@@ -110,14 +110,16 @@ the reviewer which file to read first.
 For an evidence pull request, name the artifacts that moved and the artifacts that stayed
 byte-identical. A regeneration that changes nothing is a result, and it belongs in the body.
 
-For an implementation pull request, name every registered study that evaluates the changed path.
-Give the regeneration command for each selected study. State why no study applies when the change
-cannot affect a fitted result.
+For an implementation pull request, classify every registered study on the changed path as
+rerun, stands or unaffected
+([choose affected studies](testing-strategy.md#choose-affected-studies)). Give the reason and the
+regeneration command for each rerun study, and the judgement for each study that stands. State why
+no study applies when the change cannot affect a fitted result.
 
 ## What CI runs on your pull request
 
 `.github/workflows/ci.yml` runs on every pull request that is not a draft. A pull request runs the
-`pr` profile, a cut-down set of the jobs below, and the scheduled run on `main` runs them all
+`pr` profile, a cut-down set of the jobs below, and the daily run on `main` runs them all
 ([CI profiles and the runner budget](testing-strategy.md#ci-profiles-and-the-runner-budget)).
 
 | job | Python | command |
@@ -129,7 +131,7 @@ cannot affect a fitted result.
 | `torch-tests` | 3.13 | installs the CPU wheel of PyTorch, then `pytest -q -n auto --dist loadgroup -m torch` with `CLEVERLY_REQUIRE_TORCH=1`: the tests of the optional `cleverly[torch]` training core, which fail rather than skip without torch. The `tests` check reports it with the shards |
 | `study-tests` | 3.13 | installs the locked `dev` and `study` extras, then `pytest -q -n auto --dist loadgroup -m study` with `CLEVERLY_REQUIRE_STUDY=1`: the tests of the study-only CatBoost learner, which fail rather than skip without the extra. The `tests` check reports it with the shards |
 | `slow-tests` | 3.13 | `pytest -q -n auto --dist loadgroup -m slow`: each tutorial notebook with its refit cells |
-| `property-differential` | 3.13, in 7 parts | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`. On a pull request it runs when the change touches a study, `tests/canonical/`, the `validation`, `inference` or `utils` packages of `src/cleverly`, the dependency pins, or the CI files. The `full` profile always runs it |
+| `property-differential` | 3.13, in parts of about 40 minutes | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`. On a pull request it runs the subjects of the studies the change edits, which `property-scope` names, and it runs all of them when the change edits the differential itself. The `full` profile always runs all of them |
 | `minimal-install` | 3.11 | `python scripts/smoke_backend.py pandas`, and the same for `polars` |
 | `package` | 3.12 | build, strict metadata and archive checks, and two clean artifact installs |
 

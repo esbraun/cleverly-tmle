@@ -1,8 +1,10 @@
 # Reruns pending
 
-A result-determining change normally lands with the regeneration of every study it moves. When
-the owner allows the code to merge first, the moved studies' committed artifacts describe a fit
-the library no longer runs. This ledger names each of them until its regeneration lands.
+A change that gives a study a
+[reason to rerun](../../docs/development/method-benchmarking.md#when-a-study-reruns) normally lands
+with that study's regeneration. When the owner allows the code to merge first, this ledger names
+each such study until its regeneration lands. A study that a change only moves, with no reason to
+rerun, goes in [`recorded-before.md`](recorded-before.md) instead.
 
 Each row pins the `manifest.json` of the run that predates the change, by its sha256. The row
 is a gate, checked by `tests/unit/test_reruns_pending.py`:
@@ -28,4 +30,3 @@ The `moved` column says which results the change moves. The `owner` column names
 | `two_phase_tmle` | `08766a88457cb9cf27ed2852f3dc633a2d87f44873e0c2baeb914665f710655b` | `two-phase-tmle.md#the-augmented-two-phase-tmle` | standard errors and interval coverage | fix 6 |
 | `ltmle_few_cluster` | `e98bea752ac6eb2a651ef5a7b328eaafdae147712cb017137033e2bb93f8ce50` | `clustered-few-cluster-tmle.md#clustered-tmle-intervals-on-a-t-reference-at-few-clusters` | clustered interval coverage and standard errors | fix 6 |
 | `adaptive_iptw_pairing` | `06fe89652042340f8c80cdba2246c6694f6aef12f80a4678c663244a22df613e` | `adaptive-iptw-pairing.md#adaptive-propensity-iptw-against-drtmle` | agreement with R on unscaled standard errors | fix 6 |
-| `few_cluster_adaptive_learners` | `4632f6605b768b70156ae5e3caeef2c156e611b6c482c9b20f9cfc88c7d5b3cc` | `few-cluster-adaptive-learners.md#few-cluster-intervals-with-the-default-learner-library` | clustered interval coverage and standard errors | fix 6 |

@@ -584,6 +584,11 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
+SUBMODEL_ALPHA_NOTE: Final = (
+    "The validation studies do not cover this fit at the chosen logistic outcome bound "
+    "(submodel_alpha)."
+)
+
 #: Why a bootstrap range is a diagnostic, by its source (``bootstrap_is_diagnostic``).
 BOOTSTRAP_DIAGNOSTIC: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -650,6 +655,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The models were fitted and evaluated on the same rows. With flexible learners "
             "this can make the interval too narrow; cross-fitting (cross_fit=True, or "
             "CrossFitting() in a study method) gives out-of-fold predictions."
+        ),
+        "in_sample_flexible_bounds": (
+            "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
+            "take, declared as q_bounds=(lower, upper). They come from how the outcome is "
+            "measured, not from the smallest and largest values in the data. Without them "
+            "cleverly refuses to cross-fit it."
         ),
         "weights_capped": (
             "cleverly limited the estimated treatment probabilities to [{low}, {high}] for "
@@ -1063,6 +1074,19 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
         "random_common_cause": (
             "cleverly adds a column of pure noise to the adjustment set, so the estimate "
             "should barely move."
+        ),
+        "placebo_band_position": (
+            "cleverly replaces the treatment with placebo doses that keep to their declared "
+            "bands and do not read the outcome, so the treatment has no effect and the estimate "
+            "should be about {null}."
+        ),
+        "random_common_cause_baseline_and_visits": (
+            "cleverly adds a column of pure noise at baseline and another at each visit, so the "
+            "estimate should barely move."
+        ),
+        "random_common_cause_unrecorded": (
+            "cleverly adds pure noise to the adjustment set, so the estimate should barely move. "
+            "This report does not record whether each visit took a noise column too."
         ),
         "subset": (
             "cleverly refits on random subsamples of the rows. If the standard error is "
@@ -3914,6 +3938,7 @@ SCALE: Final = "Scale"
 REFERENCE: Final = "Reference"
 RESAMPLING: Final = "Resampling"
 REPLICATES: Final = "Replicates asked for"
+USABLE_REPLICATES: Final = "Usable replicates"
 ESTIMANDS_COVERED: Final = "Estimands"
 FAILED: Final = "Failed"
 INTERVAL: Final = "Interval"
@@ -3957,6 +3982,7 @@ HEADER_LABELS = HEADER_LABELS | {
     REFERENCE,
     RESAMPLING,
     REPLICATES,
+    USABLE_REPLICATES,
     ESTIMANDS_COVERED,
     FAILED,
     INTERVAL,
@@ -4806,7 +4832,7 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "limits_descriptive_gamma": (
             "No validation study licenses the {what} at gamma {gammas}: the study of this "
-            "kind of fit measured smaller gamma only, so read those rows as descriptive."
+            "kind of fit measured {measured} only, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

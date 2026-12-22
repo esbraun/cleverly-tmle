@@ -5,10 +5,12 @@ artifacts. `tests/unit/test_method_evidence.py` checks the reference sources aga
 tree, so an edit to a Dockerfile, an R runner, or a shared R harness fails the fast tier.
 
 That check cannot tell two different edits apart. An edit to a container's package set, or to a
-runner's model call, is **result-determining**: the committed artifacts no longer describe the
-code, and the study must be regenerated. An edit that moves a script between the image and a
-mount, or renames a local, is **result-neutral**: a regeneration would spend hours to write
-identical bytes.
+runner's model call, is **result-determining**: it can move the committed artifacts. The study
+reruns only when the edit gives a
+[reason to rerun](../../docs/development/method-benchmarking.md#when-a-study-reruns); otherwise
+record the judgement here and give the study a row in [`recorded-before.md`](recorded-before.md).
+An edit that moves a script between the image and a mount, or renames a local, is
+**result-neutral**: a regeneration would spend hours to write identical bytes.
 
 Rewriting the recorded hash in place clears the failure and makes the manifest say something
 false. The manifest would then claim that bytes which did not exist at generation time produced

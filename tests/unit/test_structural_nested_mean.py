@@ -2330,3 +2330,397 @@ def test_a_five_fold_fits_own_refits_read_its_folds() -> None:
     assert check.ltmle.folds.n_folds == 5
     plan = result.estimator._planned_refit(result.data, frozen_folds=(result.folds,))
     assert plan is not None
+
+
+_RECODE_COLUMNS: dict[str, Any] = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W", "Z"],
+    "time_varying": [[], ["L2"]],
+    "family": "gaussian",
+}
+
+
+def _recoded_panel(untreated: int, shift: int) -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=4000)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    l2 = w + a + rng.normal(size=len(w))
+    t = rng.binomial(1, 1 / (1 + np.exp(-0.5 * l2)))
+    b = (w > 0).astype(int)
+    t[b == 1] = 1
+    t[np.flatnonzero(b)[:untreated]] = 0
+    y = w + l2 + a + (0.5 + 0.7 * b) * t + rng.normal(size=len(w))
+    np.testing.assert_array_equal(np.bincount(2 * b + t), [1132, 921, untreated, 1947 - untreated])
+    # Raising the subgroup slope by two and lowering its baseline by two
+    # changes no observation when all its members are treated.
+    assert np.count_nonzero(y + 2 * b * (t - 1) != y) == untreated
+    contrast = 0.5 + 0.7 * b
+    alternative = contrast + 2 * b
+    np.testing.assert_allclose(alternative - contrast, 2 * b)
+    return pd.DataFrame({"W": w, "A1": a, "L2": l2, "A2": t, "Y": y, "Z": b + shift})
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+@pytest.mark.parametrize("untreated", [0, 3])
+@pytest.mark.parametrize("route", ["fit", "placebo", "floor_off"])
+def test_recoded_subgroup_refusal_before_fitting(
+    shift: int, untreated: int, route: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _recoded_panel(untreated, shift)
+    model = _untouched(1 if route == "floor_off" else 5, {1: [], 2: ["Z"]})
+
+    def run() -> None:
+        if route == "placebo":
+            model._preflight_policies(LongitudinalData.from_frame(frame, **_RECODE_COLUMNS))
+        else:
+            model.fit(frame, **_RECODE_COLUMNS)
+
+    if route == "floor_off":
+        monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
+        if untreated:
+            with pytest.raises(AssertionError, match="a learner was"):
+                run()
+            return
+    condition = _data_refused(run).refusal.condition
+    assert "node 2 (A2)" in condition
+    if untreated:
+        assert f"Z = {1 + shift}" in condition and "3.0 rows" in condition
+    else:
+        assert "level" in condition and "0" in condition and "positivity fails" in condition
+    info = module._node_cell_information(frame, {2: ["Z"]}, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(untreated * (1947 - untreated) / 1947)
+
+
+def _linear_blip(terms: list[Any], repeats: int = 1) -> StructuralNestedMean:
+    from sklearn.linear_model import LinearRegression
+
+    return StructuralNestedMean(
+        blip_features={1: [], 2: terms},
+        outcome_learner=LinearRegression(),
+        treatment_learner=GLM(family="binomial"),
+        n_folds=5,
+        random_state=0,
+        repeats=repeats,
+    )
+
+
+def test_recoded_supported_contrasts_map_curves_and_covariance() -> None:
+    frame = _recoded_panel(200, 0)
+    names = ["blip[A2:1:intercept]", "blip[A2:1:Z]"]
+    original = _linear_blip(["Z"]).fit(frame, **_RECODE_COLUMNS)
+    psi = np.array([original[k].psi for k in names])
+    curves = np.column_stack([original[k].influence_curve for k in names])
+    assert abs(psi[1]) > 0.1
+    for shift, scale in [(1, 1), (3, -2)]:
+        coded = frame.assign(Z=shift + scale * frame["Z"])
+        result = _linear_blip(["Z"]).fit(coded, **_RECODE_COLUMNS)
+        transform = np.array([[1, -shift / scale], [0, 1 / scale]])
+        expected = transform @ original.covariance(names) @ transform.T
+        estimates = np.array([result[k].psi for k in names])
+        np.testing.assert_allclose(estimates, transform @ psi, rtol=1e-7, atol=1e-9)
+        np.testing.assert_allclose(result.covariance(names), expected, rtol=1e-7, atol=1e-9)
+        for i, name in enumerate(names):
+            np.testing.assert_allclose(
+                result[name].influence_curve, curves @ transform[i], rtol=1e-7, atol=1e-9
+            )
+            assert result[name].std_error == pytest.approx(
+                np.sqrt(expected[i, i]), rel=1e-7, abs=1e-9
+            )
+        for b in (0, 1):
+            assert estimates @ [1, shift + scale * b] == pytest.approx(
+                psi @ [1, b], rel=1e-7, abs=1e-9
+            )
+
+
+def _binary_groups(low: float, high: float, minority: int = 20, treated: int = 20) -> pd.DataFrame:
+    sizes = [20, 20, minority, treated]
+    frame = _recoded_panel(200, 0).iloc[: sum(sizes)].copy()
+    return frame.assign(
+        Z=np.repeat([low, low, high, high], sizes), A2=np.repeat([0, 1, 0, 1], sizes), wt=1.0
+    )
+
+
+_WEIGHTED_COLUMNS = {**_RECODE_COLUMNS, "weights": "wt"}
+
+
+@pytest.mark.parametrize(
+    ("low", "high"),
+    [
+        (0, 1),
+        (1, 2),
+        (-1, 1),
+        (1, 0),
+        (0.125, 0.25),
+        (1e10, 1e10 + 1),
+        (1e-200, 2e-200),
+        (1, np.nextafter(1.0, 2.0)),
+    ],
+)
+def test_recoded_binary_rank_and_inclusive_floor(low: float, high: float) -> None:
+    model = _untouched(1, {2: ["Z"]})
+    for minority in (11, 10, 9, 0):
+        frame = _binary_groups(low, high, minority, 10)
+        info = module._node_cell_information(frame, {2: ["Z"]}, **_RECODE_COLUMNS)
+        assert info[2] == pytest.approx(10 * minority / (10 + minority))
+        data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+        if minority >= 10:
+            model._preflight_policies(data)
+        else:
+            error = _data_refused(lambda data=data: model._preflight_policies(data))
+            assert ("rows' worth" if minority else "positivity fails") in str(error)
+            if high == np.nextafter(1.0, 2.0):
+                assert f"Z = {high}" in str(error)
+
+
+@pytest.mark.parametrize("scale", [1.0, 17.0])
+def test_recoded_kish_information_and_zero_weight_rescue(scale: float) -> None:
+    frame = _binary_groups(1, 2)
+    model = _untouched(1, {2: ["Z"]})
+    frame["wt"] *= scale
+    model._preflight_policies(LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS))
+    frame.loc[40, "wt"] = 100 * scale
+    kish = 119**2 / (100**2 + 19)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        info = module._node_cell_information(frame, {2: ["Z"]}, **_WEIGHTED_COLUMNS)
+        assert info[2] == pytest.approx(kish * 20 / (kish + 20))
+        data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+        assert "rows' worth" in str(_data_refused(lambda: model._preflight_policies(data)))
+    frame.loc[40:59, "wt"] = 0.0
+    frame.loc[40, "Z"] = 3
+    data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+    assert "positivity fails" in str(_data_refused(lambda: model._preflight_policies(data)))
+
+
+def _recoded_table(data: LongitudinalData) -> Any:
+    node = module._parse_blip_features(data, {2: ["Z"]})[1]
+    codes, present = module._node_rows(data, node)
+    table = module._cell_table(data, node, codes, present)
+    assert table is not None
+    return table
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+@pytest.mark.parametrize("tiny", [1e-155, 1e-200])
+@pytest.mark.parametrize("arm", [None, 0, 1])
+def test_recoded_positive_membership_survives_tiny_squares(
+    shift: int, tiny: float, arm: int | None
+) -> None:
+    frame = _binary_groups(shift, shift + 1)
+    rows = frame["Z"] == shift + 1
+    if arm is not None:
+        rows &= frame["A2"] == arm
+    frame.loc[rows, "wt"] = tiny
+    model = _untouched(1, {2: ["Z"]})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+        table = _recoded_table(data)
+        assert np.all(table.takes)
+        assert np.linalg.matrix_rank(table.cells) == 2
+        np.testing.assert_allclose(table.counts, np.full((2, 2), 20.0), rtol=1e-13)
+        assert module._node_cell_information(frame, {2: ["Z"]}, **_WEIGHTED_COLUMNS)[
+            2
+        ] == pytest.approx(10, rel=1e-13)
+        model._preflight_policies(data)
+    if arm is not None:
+        frame.loc[rows, "wt"] = 0.0
+        data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+        assert "positivity fails" in str(_data_refused(lambda: model._preflight_policies(data)))
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-155, 1e-200])
+def test_recoded_ordinary_kish_arithmetic_is_unchanged(scale: float) -> None:
+    frame = _binary_groups(0, 1)
+    frame["wt"] = np.tile(np.arange(1.0, 21.0), 4) / 10.5
+    frame.loc[60:, "wt"] *= scale
+    data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+    table = _recoded_table(data)
+    np.testing.assert_allclose(table.counts, 210**2 / 2870, rtol=1e-13)
+    # Replay the original order of addition, division and inversion on this runtime.
+    mass = np.zeros((2, 2))
+    square = np.zeros_like(mass)
+    idx = (frame["Z"].to_numpy(), frame["A2"].to_numpy())
+    w = np.asarray(data.weights)
+    np.add.at(mass, idx, w)
+    np.add.at(square, idx, w**2)
+    ordinary = np.array([[True, True], [True, scale == 1.0]])
+    np.testing.assert_array_equal(table.counts[ordinary], mass[ordinary] ** 2 / square[ordinary])
+    if scale == 1.0:
+        jacobian = np.zeros((2, 2))
+        for phi, n in zip([[1.0, 0.0], [1.0, 1.0]], mass**2 / square, strict=True):
+            total = n.sum()
+            p = n[1] / total
+            jacobian += total * (np.outer(phi, phi) * (p - p * p))
+        inverse = np.linalg.pinv(jacobian)
+        expected = 1 / max(v @ inverse @ v for v in np.array([[1.0, 0.0], [1.0, 1.0]]))
+        assert module._node_cell_information(frame, {2: ["Z"]}, **_WEIGHTED_COLUMNS)[2] == expected
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+@pytest.mark.parametrize("held", ["minority", "low", "high", "spread", "one_left"])
+def test_recoded_training_design_uses_full_span(
+    shift: int, held: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _binary_groups(shift, shift + 1)
+    data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+    model = _untouched(5, {2: ["Z"]})
+    model._preflight_policies(data)
+    assignment = np.arange(80, dtype=np.int64) % 5
+    if held == "low":
+        assignment[:40] = 2
+    elif held == "high":
+        assignment[40:] = 2
+    elif held == "minority":
+        assignment[40:60] = 2
+    elif held == "one_left":
+        assignment[40:59] = 2
+        assignment[59] = 1
+    folds = Folds(assignment, 5)
+
+    def refit() -> None:
+        model.refit(data, frozen_folds=(folds,))
+
+    if held not in ("spread", "one_left"):
+        condition = _data_refused(refit).refusal.condition
+        assert "training rows of fold 2" in condition and "node 2 (A2)" in condition
+        if held == "low" or (held == "high" and shift):
+            assert "full blip design" in condition
+        monkeypatch.setattr(module, "_refuse_unidentified_training_folds", lambda *args: None)
+    # With one remaining untreated row the training contrast exists,
+    # even though its information would fail the full-data floor.
+    with pytest.raises(AssertionError, match="a learner was"):
+        refit()
+
+
+@pytest.mark.parametrize("shift", [0, 1])
+def test_recoded_bad_split_is_replaced_unless_frozen(
+    shift: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frame = _recoded_panel(20, shift)
+    data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+    assignment = np.arange(len(frame), dtype=np.int64) % 5
+    assignment[(frame["Z"] == shift + 1) & (frame["A2"] == 0)] = 2
+    bad = Folds(assignment, 5)
+    model = _linear_blip(["Z"], repeats=3)
+    original = StructuralNestedMean._folds
+    seeds: list[int] = []
+
+    def first_bad(self: StructuralNestedMean, data: LongitudinalData, seed: int) -> Folds:
+        seeds.append(seed)
+        return bad if len(seeds) == 1 else original(self, data, seed)
+
+    monkeypatch.setattr(StructuralNestedMean, "_folds", first_bad)
+    result = model.fit(frame, **_RECODE_COLUMNS)
+    assert [repeat.fold_redraws for repeat in result.repeats] == [1, 0, 0]
+    assert [repeat.seed for repeat in result.repeats] == seeds[1:]
+    frozen = [bad, *[repeat.folds for repeat in result.repeats[1:]]]
+    error = _data_refused(lambda: model.refit(data, frozen_folds=frozen))
+    assert "training rows of fold 2" in str(error)
+    assert len(seeds) == 4
+
+
+def test_recoded_kish_floor_distinguishes_a_tie_from_roundoff() -> None:
+    frame = _binary_groups(1, 2, 10, 10)
+    model = _untouched(1, {2: ["Z"]})
+    model._preflight_policies(LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS))
+    # A strict Cauchy-Schwarz inequality gives fewer than ten effective
+    # observations, though the binary contrast can round to five.
+    frame.loc[40, "wt"] += 1e-9
+    data = LongitudinalData.from_frame(frame, **_WEIGHTED_COLUMNS)
+    assert "rows' worth" in str(_data_refused(lambda: model._preflight_policies(data)))
+    # Force a tie in the floating counts regardless of rounding direction.
+    # Only the original weights distinguish this case from equal weights.
+    table = _recoded_table(data)
+    rounded = dataclasses.replace(table, counts=table.counts.round())
+    assert module._cell_measure(rounded, decide=True)[0] < 5
+
+
+def _joint_panel(vary: set[int], *, omit_last: bool = False) -> pd.DataFrame:
+    """Index (B,C) by 2B+C, with 150 per observed level and C measured at time 2."""
+    rng = np.random.default_rng(44)
+    groups = [(i, a) for i in range(3 if omit_last else 4) for a in ((0, 1) if i in vary else (1,))]
+    cell, treatment = np.repeat(groups, 150, axis=0).T
+    w = rng.normal(size=len(cell))
+    a1 = rng.binomial(1, 0.5, size=len(cell))
+    b, c = cell // 2, cell % 2
+    y = w + a1 + (0.5 + b - c) * treatment + rng.normal(size=len(cell))
+    return pd.DataFrame({"W": w, "A1": a1, "A2": treatment, "Z": b + 1, "L2": c, "Y": y})
+
+
+@pytest.mark.parametrize("omit", [False, True])
+@pytest.mark.parametrize("shift", [0, 1])
+def test_recoded_additive_span_needs_only_three_patterns(omit: bool, shift: int) -> None:
+    frame = _joint_panel({0, 1, 2}, omit_last=omit)
+    frame["Z"] += shift - 1
+    terms: list[Any] = ["Z", "L2"]
+    # The fourth blip is 01 + 10 - 00, with three times the variance.
+    info = module._node_cell_information(frame, {2: terms}, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(75 if omit else 25)
+    # A missing joint pattern separates the earlier regression of L2*A2
+    # on Z. Use the same regularized learner as the additive controls.
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    result = StructuralNestedMean(
+        blip_features={2: terms},
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=5,
+        random_state=0,
+    ).fit(frame, **_RECODE_COLUMNS)
+    assert np.isfinite(result["blip[A2:1:Z]"].psi)
+    if not omit:
+        terms = [*terms, ("Z", "L2")]
+        model = _untouched(1, {2: terms})
+        error = _data_refused(lambda: model.fit(frame, **_RECODE_COLUMNS))
+        assert "positivity fails" in str(error)
+
+
+def test_recoded_joint_rank_with_three_treatment_levels() -> None:
+    # Each level varies on three independent patterns, but their two
+    # contrasts supply only five rows for the six coefficients.
+    allowed = {(0, 0): (0, 1), (1, 0): (0, 2), (0, 1): (1, 2), (1, 1): (0, 1, 2)}
+    frame = _cells(allowed)
+    frame["L2"] = frame["B"] + 1
+
+    model = _untouched(1, {2: ["A1", "L2"]})
+    error = _data_refused(lambda: model.fit(frame, family="gaussian", **_ONCE_ON))
+    assert "take only levels" in str(error)
+
+
+def test_recoded_product_is_formed_before_rebasing_factors() -> None:
+    terms = {2: [("Z", "L2")]}
+    model = _untouched(1, terms)
+    # Vary on the diagonal only. Both varying products equal +1, even
+    # though their separately rebased factors would give 0 and 1.
+    frame = _joint_panel({0, 3})
+    frame["Z"] = 2 * frame["Z"] - 3
+    frame["L2"] = 2 * frame["L2"] - 1
+    assert module._node_cell_information(frame, terms, **_RECODE_COLUMNS)[2] == 0
+    error = _data_refused(lambda: model.fit(frame, **_RECODE_COLUMNS))
+    assert "positivity fails" in str(error)
+    # Now only 00 and 01 vary. (1+B)*C is 0 and 1 there, while B*C
+    # vanishes on both. At product 2 the blip is twice that at 1 minus
+    # that at 0. Product 0 pools 150 untreated and 300 treated.
+    panel = _joint_panel({0, 1})
+    info = module._node_cell_information(panel, terms, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(1 / (4 / 75 + 1 / 100))
+    model._preflight_policies(LongitudinalData.from_frame(panel, **_RECODE_COLUMNS))
+
+
+@pytest.mark.parametrize("determined", [False, True])
+def test_recoded_nearly_dependent_product_keeps_its_direction(determined: bool) -> None:
+    # L2 and (10**12+B)*L2 differ after scaling by only 1e-12 at 11.
+    # The three distinct patterns 00=10, 01 and 11 are independent.
+    frame = _joint_panel({0, 1, 2} if determined else {0, 1, 2, 3})
+    frame["Z"] += 10**12 - 1
+    terms = {2: ["L2", ("Z", "L2")]}
+    info = module._node_cell_information(frame, terms, **_RECODE_COLUMNS)
+    assert info[2] == pytest.approx(0 if determined else 75)
+    data = LongitudinalData.from_frame(frame, **_RECODE_COLUMNS)
+    model = _untouched(1, terms)
+    if determined:
+        assert "positivity fails" in str(_data_refused(lambda: model._preflight_policies(data)))
+    else:
+        model._preflight_policies(data)

@@ -1,5 +1,12 @@
 # The boundary-node supplement of LTMLE
 
+**Recorded before** the MOVER interval of a contrast. The level rows already hold range-logit
+intervals and the contrasts hold symmetric Wald intervals. MOVER builds a contrast's interval from
+the level intervals this record measures and is asymptotically the Wald interval, so the result
+stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of an `LTMLE` estimate that carries the boundary-node
 supplement. When a node regression's fitted rows hold one value, the node drops out of the
 influence curve. Inside the supplement's reach the estimate adds the node's variance at the exact

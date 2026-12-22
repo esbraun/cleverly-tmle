@@ -8,6 +8,7 @@ the linear program of the model, solved by ``scipy.optimize.linprog``.
 from __future__ import annotations
 
 import dataclasses
+import functools
 from fractions import Fraction
 from typing import Any
 
@@ -18,6 +19,7 @@ from scipy.optimize import linprog
 from scipy.stats import norm
 from sklearn.linear_model import LinearRegression, LogisticRegression, QuantileRegressor
 
+from cleverly.assessment import _marginal_item
 from cleverly.estimators import DRTMLE, TMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.inference import interval_reference
@@ -677,6 +679,7 @@ def test_every_test_fit_is_descriptive_on_the_shipped_registry(gaussian: Any, bi
         assert any(line.startswith(prefix) for line in summary.section("Settings").lines)
 
 
+@functools.cache
 def _sh2_fit() -> Any:
     """A binary fit inside study SH's SH2 scope: n = 8,000, 20 covariates, five folds, GLMs."""
     rng = np.random.default_rng(176)
@@ -710,8 +713,9 @@ def test_the_study_licenses_gamma_only_up_to_the_measured_value(
     assert bounds.limit_descriptive
     summary = bounds.summary()
     assert "limits_descriptive_gamma" in summary.note_codes
-    assert "gamma 1.000001, 1.500001, 2:" not in summary.note("limits_descriptive_gamma").text
-    assert "gamma 1.500001, 2:" in summary.note("limits_descriptive_gamma").text
+    text = summary.note("limits_descriptive_gamma").text
+    assert "gamma 1.500001, 2: " in text
+    assert "measured gamma up to 1.5 only" in text
     frame = bounds.to_frame()
     assert list(frame["limit_licensed"]) == [True, True, False, False]
     assert "limit_reading" not in frame.columns
@@ -724,6 +728,66 @@ def test_the_study_licenses_gamma_only_up_to_the_measured_value(
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", uncapped)
     mutated = marginal_sensitivity_bounds(fit, grid)
     assert all(row.limit_licensed for row in mutated.rows)
+
+
+@pytest.mark.parametrize(
+    ("grid", "shown", "licensed"),
+    [
+        ((1.5, 1.500001), ["1.5", "1.500001"], [True, False]),
+        ((1.500001, 1.5), ["1.5", "1.500001"], [True, False]),
+        # Alone, the value still prints apart from the limit it lies above.
+        ((1.500001,), ["1.500001"], [False]),
+        ((1.5,), ["1.5"], [True]),
+        # Within the licence's rounding tolerance the value is the limit, and prints as it.
+        ((1.5 * (1.0 + 1e-10),), ["1.5"], [True]),
+        ((1.0, 1.5, 2.0, 3.0), ["1", "1.5", "2", "3"], [True, True, False, False]),
+    ],
+)
+def test_a_gamma_above_the_studied_one_prints_apart_from_it(
+    grid: tuple[float, ...], shown: list[str], licensed: list[bool]
+) -> None:
+    """X304: the printed gamma agrees with the licence of its row, on every surface."""
+    fit = _sh2_fit()
+    bounds = marginal_sensitivity_bounds(fit, grid)
+    assert bounds.studied_gamma == 1.5
+    assert [row.limit_licensed for row in bounds.rows] == licensed
+    summary = bounds.summary()
+    assert [row[0].text for row in summary.tables[0].rows] == shown
+    (note,) = [note for note in summary.notes if note.code.startswith("limits_")] or [None]
+    if all(licensed):
+        assert note is None
+    else:
+        # Also when no row is licensed: gamma is the only thing the study does not cover.
+        assert note.code == "limits_descriptive_gamma"
+        above = [text for text, inside in zip(shown, licensed, strict=True) if not inside]
+        assert f"at gamma {', '.join(above)}: " in note.text
+        assert "measured gamma up to 1.5 only" in note.text
+    assert f"gamma {shown[0]} to {shown[-1]}" in repr(bounds)
+    item = _marginal_item(bounds, fit)
+    assert f"gamma={shown[-1]}:" in item.detail
+    # Only the widest range holds its own upper end, so the breakdown is the last gamma.
+    moved = dataclasses.replace(bounds, null=bounds.rows[-1].upper)
+    assert moved.breakdown == bounds.rows[-1].gamma
+    assert _marginal_item(moved, fit).detail.endswith(f"breakdown gamma {shown[-1]}")
+    for row, text in zip(bounds.rows, shown, strict=True):
+        if not row.limit_licensed:
+            assert row.limit_reading is not None
+            assert f"strength {text} (above 1.5)" in row.limit_reading.sentence
+
+
+def test_a_fit_outside_the_study_on_another_axis_keeps_the_general_note(binary: Any) -> None:
+    bounds = marginal_sensitivity_bounds(binary, (1.0, 1.5, 1.500001))
+    assert bounds.studied_gamma is None
+    codes = bounds.summary().note_codes
+    assert "limits_descriptive" in codes
+    assert "limits_descriptive_gamma" not in codes
+    # Two values of one grid print apart on any fit.
+    assert [row[0].text for row in bounds.summary().tables[0].rows] == ["1", "1.5", "1.500001"]
+
+
+def test_one_row_prints_its_own_gamma_in_full(binary: Any) -> None:
+    (row,) = marginal_sensitivity_bounds(binary, 1.500001).rows
+    assert "gamma=1.500001" in repr(row)
 
 
 def test_a_registered_row_licenses_exactly_its_rule(

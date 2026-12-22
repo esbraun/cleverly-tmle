@@ -90,6 +90,10 @@ def default_options(engine: str) -> dict[str, Any]:
     to ``D03`` measured against R ``drtmle``.  A default cross-fitted ``DRTMLE`` fit runs
     ``"foldwise"``, and only a row that overrides ``reduced_crossfit`` covers it.
 
+    A row that uses the logistic outcome bound omits ``submodel_alpha`` for the measured
+    value 0.9995. Other measured bounds must be explicit. Paths that never use the
+    bound omit it at every setting.
+
     Parameters
     ----------
     engine : str
@@ -2570,6 +2574,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             cells=["in_sample", "binary_declared_pair", "binary_pipeline"],
         ),
         point_row(
@@ -2577,6 +2582,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             cells=["cross_fitted"],
         ),
@@ -2585,6 +2591,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1", "P2"),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             treatment=("arms3",),
             cells=["multi_arm"],
         ),
@@ -2593,6 +2600,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             missing=("outcome",),
             cells=["missing_outcome"],
         ),
@@ -2601,6 +2609,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             dependence="clustered",
             cells=["cluster_robust"],
@@ -6890,19 +6899,22 @@ def _structural_rows() -> list[SupportRow]:
     with_five_fold = ("structural-nested-mean", _STRUCTURAL_REPEATED)
     model = (
         "The intervals are valid under the linear structural nested mean model with the "
-        "declared blip features. The study laws satisfy that model.",
+        "declared blip features. The study laws satisfy that model. A G42 match describes "
+        "the fit configuration. Check treatment overlap in your sample and validate your "
+        "learners separately. Even a fit without a positivity warning can lack overlap.",
     )
     limits = (
         *model,
         "Measured with GLM outcome and treatment learners on laws where they are correct, and "
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
-        "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
-        "does not vanish at n = 512,000 in an earlier draft of the study.",
-        "The EconML DynamicDML comparator runs are pending.",
+        "the rate condition, which the analyst checks. A booster of fixed size kept a bias at "
+        "n = 512,000 in an earlier draft of the study.",
+        "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
+        "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
     single = (
-        "Single-split fits use five or more folds; two-fold single-split intervals "
-        "under-cover (measured).",
+        "Single-split fits use five or more folds. In the few-fold study, single two-fold "
+        "splits under-covered on thin cells.",
     )
     five_fold = (
         "Every estimate was measured with one split of ten folds and of five folds at "

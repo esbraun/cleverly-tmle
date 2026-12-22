@@ -582,6 +582,12 @@ gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
 
+A refit can repeat a warning of the original fit, such as a policy that moves some rows past the
+largest observed dose. The call shows one warning for each distinct problem after the last check,
+with its count, and each check keeps every message in `refit_warnings`. If your warning filters
+turn such a warning into an error, it is raised only once the checks have finished, and the
+exception's `assessment` attribute holds the report.
+
 On a dose fit two more checks read the treatment model, and they run by default. The density
 check asks whether the fitted dose density is calibrated given the covariates: for each row it
 computes where the observed dose falls in its fitted distribution (a value between 0 and 1, the
@@ -1239,8 +1245,13 @@ finite-sample estimating procedure and should be reported with support diagnosti
 narrower than both the bound the fit's studies ran and `"auto"` at the fit's sample size makes
 the fit experimental. Such a bound truncates the propensity inside the range of its true values,
 which leaves a first-order remainder that the interval does not include, so the estimate is no
-longer doubly robust. The support label names the bound. The logistic
-submodel bound, `submodel_alpha`, is separate from the confidence interval's `alpha`.
+longer doubly robust. The support label names the bound.
+
+For ordinary point-treatment TMLE, keep `submodel_alpha=0.9995` to match the study. The logistic
+correction keeps outcome predictions between 0.0005 and 0.9995 on a scale from 0 to 1.
+The linear correction ignores this setting. [Derivative C-TMLE](../technical-reference/method-evidence/ctmle-derivative.md#what-was-compared)
+used `submodel_alpha=0.995`, so leaving the default makes that result experimental.
+Use `g_bounds` to limit treatment probabilities and `alpha` to choose the confidence level.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is
 summarized. Each default runs the shipped step. The [settings reference](settings.md) lists all

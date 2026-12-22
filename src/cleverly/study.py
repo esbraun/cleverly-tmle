@@ -7495,6 +7495,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         from .effect_curves import PREDICTION_PREFIX
 
         assert self._study is not None
+        _require_string_labels([column], "the score column names")
         if score_kind != "external":
             raise CapabilityError.from_refusal(SCORE_KIND_REFUSAL)
         adjustment = tuple(getattr(self._study.design, "adjustment", ()))
@@ -9810,10 +9811,12 @@ def _unused_columns(data: Any, design: StudyDesign) -> Any:
         return None
     roles = design._role_columns
     frame = as_frame(data)
-    unused = [name for name in frame.columns if name not in roles]
+    # By position: narwhals selects by string names only, and an unused column may carry any
+    # label, such as the integer 7 beside the string "7".
+    unused = [index for index, name in enumerate(frame.columns) if name not in roles]
     if not unused:
         return None
-    native = frame.select(unused).to_native()
+    native = frame[:, unused].to_native()
     return native.copy() if nw.dependencies.is_pandas_dataframe(native) else native
 
 

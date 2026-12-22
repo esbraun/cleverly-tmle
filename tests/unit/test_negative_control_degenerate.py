@@ -7,6 +7,10 @@ linear residual share below ``1e-8``), and the control fit's Wald test withholds
 standard error is at rounding scale, which also covers nonlinear functions a flexible learner
 fits exactly and controls at every node of a repeated outcome.
 
+A rounding-scale standard error does not show what determines the control (X191). A control
+computed from the treatment gives one too, beside an estimate far from 0, so the text claims a zero
+contrast for no such control.
+
 The witnesses that must run are as important as the refusals: a control that is mostly the
 adjustment set but carries a little of the unmeasured cause still detects the bias, and the
 pre-treatment floor of 0.01 would refuse it.
@@ -20,11 +24,17 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
-from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly import (
+    ATE,
+    CausalStudy,
+    ConditionalContrast,
+    PointTreatment,
+)
+from cleverly.bases import Linear, Modifiers
 from cleverly.exceptions import CapabilityError
 from cleverly.validation import planned_refits, refute
 from cleverly.validation.refute import _control_residual_reason, refute_refusal
@@ -134,6 +144,173 @@ def test_a_nonlinear_exact_function_withholds_the_z(
     assert test.passed is None
     assert "rounding scale" in test.withheld
     assert "rounding scale" in test.detail
+    assert "equals its no-effect value up to rounding" in test.withheld
+    assert (
+        "the adjustment set determines gives this result when the model fits it exactly"
+        in test.withheld
+    )
+
+
+#: What no text may claim of a control that the treatment enters.
+_FALSE_CLAIMS = (
+    "the adjustment set determines the control",
+    "0 by construction",
+    "no-effect value up to rounding",
+)
+
+
+def _texts(result: Any, control: np.ndarray, **request: Any) -> tuple[Any, str]:
+    """The control's test, and its detail and both summaries as one unwrapped text."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        report = refute(
+            result, tests=NCO, negative_control_outcome=control, random_state=0, **request
+        )
+    pieces = (
+        report.tests[0].detail,
+        str(report.summary()),
+        str(report.summary(detail="full")),
+    )
+    return report.tests[0], " ".join(" ".join(pieces).split())
+
+
+def test_a_control_computed_from_the_treatment_is_not_called_a_zero_contrast(
+    law: tuple[pd.DataFrame, np.ndarray, np.ndarray],
+) -> None:
+    frame, w, _ = law
+    control = 2.0 * w[:, 0] + 3.0 * frame["A"].to_numpy()
+    test, text = _texts(_fit(frame, cross_fit=False), control)
+    assert test.values[0] == pytest.approx(3.0, abs=1e-9)
+    assert np.isnan(test.statistic)
+    assert test.passed is None
+    assert "+3" in test.detail
+    # The detail and the summary give the same reason, and it agrees with the +3 beside it.
+    assert test.withheld in test.detail
+    assert text.count("The estimate is not at its no-effect value") == 3
+    assert "a control computed from the treatment" in test.withheld
+    assert not [claim for claim in _FALSE_CLAIMS if claim in text]
+
+
+def test_the_same_control_cross_fitted_keeps_its_z(
+    law: tuple[pd.DataFrame, np.ndarray, np.ndarray],
+) -> None:
+    # The logistic fluctuation leaves a small residual, so the guard does not apply.
+    frame, w, _ = law
+    control = 2.0 * w[:, 0] + 3.0 * frame["A"].to_numpy()
+    test, text = _texts(_fit(frame, cross_fit=True), control)
+    assert test.values[0] == pytest.approx(3.0, abs=1e-2)
+    assert test.statistic > 4.0
+    assert not [claim for claim in _FALSE_CLAIMS if claim in text]
+
+
+def test_a_variable_control_linked_to_the_treatment_is_still_tested(
+    law: tuple[pd.DataFrame, np.ndarray, np.ndarray],
+) -> None:
+    frame, w, _ = law
+    noise = np.random.default_rng(4).normal(size=N)
+    control = 2.0 * w[:, 0] + 3.0 * frame["A"].to_numpy() + noise
+    test = _control_test(_fit(frame, cross_fit=False), control)
+    assert test.statistic > 4.0
+    assert test.withheld == "" or "rounding" not in test.withheld
+
+
+def test_a_nearly_exact_fit_gets_neither_reading(
+    law: tuple[pd.DataFrame, np.ndarray, np.ndarray],
+) -> None:
+    # A light penalty leaves an error of about 1e-8 of the control's spread in the estimate, so
+    # the estimate is neither at 0 up to rounding nor evidence that the treatment enters.
+    frame, w, _ = law
+    learner = make_pipeline(PolynomialFeatures(2), Ridge(alpha=4e-4))
+    test, text = _texts(_fit(frame, cross_fit=False, learner=learner), w[:, 1] * w[:, 2])
+    assert np.isnan(test.statistic)
+    assert "rounding scale" in test.withheld
+    assert "no-effect value" not in test.withheld
+    assert not [claim for claim in _FALSE_CLAIMS if claim in text]
+
+
+def test_a_projection_coefficient_makes_no_claim_about_rows(
+    law: tuple[pd.DataFrame, np.ndarray, np.ndarray],
+) -> None:
+    # The control A * W1 differs between the arms by W1, and its slope on W1 is exactly 1.
+    frame, w, _ = law
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = CausalStudy(frame, design=design).estimate(
+            ConditionalContrast(Modifiers(["W1"]), model=Linear(["W1"])),
+            outcome_learner=make_pipeline(PolynomialFeatures(2), LinearRegression()),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=1,
+        )
+    control = frame["A"].to_numpy() * w[:, 0]
+    test, text = _texts(result, control, estimand="cate_projection[W1]")
+    assert test.values[0] == pytest.approx(1.0, abs=1e-9)
+    assert "The estimate is not at its no-effect value" in test.withheld
+    assert "row" not in test.withheld
+    assert not [claim for claim in _FALSE_CLAIMS if claim in text]
+
+
+@pytest.mark.parametrize("control", ["treatment_moved_covariate", "baseline"])
+def test_a_panel_names_the_baseline_covariates_only(control: str) -> None:
+    """Treatment can move a time-varying covariate, so only the baseline forces a 0 contrast."""
+    from cleverly.longitudinal import LTMLE
+
+    rng = np.random.default_rng(0)
+    n = 600
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 1.0 / (1.0 + np.exp(-0.5 * w))).astype(float)
+    l2 = w + 2.0 * a1
+    a2 = rng.binomial(1, 1.0 / (1.0 + np.exp(-0.3 * l2))).astype(float)
+    y = 0.5 * a1 + 0.5 * a2 + w + rng.normal(size=n)
+    frame = pd.DataFrame({"W": w, "A1": a1, "L2": l2, "A2": a2, "Y": y})
+    learner = make_pipeline(PolynomialFeatures(2), LinearRegression())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = LTMLE(
+            {"always": 1, "never": 0},
+            reference="never",
+            outcome_learner=learner,
+            pseudo_learner=learner,
+            treatment_learner=LogisticRegression(max_iter=1000),
+            n_folds=1,
+            simultaneous=False,
+            random_state=3,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W"],
+            time_varying=[[], ["L2"]],
+        )
+    name = next(name for name in result.estimates if name.startswith("ate"))
+    moved = control == "treatment_moved_covariate"
+    test, _ = _texts(result, l2 if moved else w**2, estimand=name)
+    assert np.isnan(test.statistic)
+    assert "the adjustment set" not in test.withheld
+    if moved:
+        # The adjustment set holds L2, and the contrast of L2 is 2.
+        assert test.values[0] == pytest.approx(2.0, abs=1e-6)
+        assert "from a covariate measured after treatment" in test.withheld
+        assert "up to rounding" not in test.withheld
+    else:
+        assert test.values[0] == pytest.approx(0.0, abs=1e-8)
+        assert (
+            "the baseline covariates determine gives this result when the model fits it exactly"
+            in test.withheld
+        )
+
+
+def test_the_reading_follows_the_distance_from_the_null() -> None:
+    from cleverly.validation.refute import _degenerate_control_reason
+
+    at, between, away = (
+        _degenerate_control_reason(distance, 1000.0, panel=False)
+        for distance in (-1e-6, 1e-4, -1e-2)
+    )
+    assert "up to rounding" in at
+    assert "no-effect value" not in between
+    assert "not at its no-effect value" in away
 
 
 def test_the_guard_reads_a_ratio_on_its_own_scale(

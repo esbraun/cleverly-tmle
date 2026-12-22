@@ -1507,7 +1507,9 @@ class TMLE:
         Significance level for confidence intervals.
     n_bootstrap, bootstrap_resampling:
         Run a full-refit bootstrap with this many replicates (R's ``B``): each replicate
-        refits the nuisances and the targeting step on a resample.
+        refits the nuisances and the targeting step on a resample. A supported
+        two-sided percentile interval requires an eligible fit, 95% confidence and
+        200 requested refits that all succeed with finite estimates for this target.
     simultaneous, n_multiplier, multiplier_kind:
         Simultaneous confidence bands across estimands via the multiplier bootstrap, with
         ``n_multiplier`` draws (default 10,000).  ``simultaneous=None`` (default) builds a
@@ -1699,8 +1701,8 @@ class TMLE:
 
         A hook beside :meth:`_inference_status`, because only the estimator knows which
         construction the bootstrap reruns. ``False`` here: the percentile interval publishes
-        under its inferential names, and the support row of the fit decides whether it is
-        ``supported`` (a row that lists ``bootstrap``) or ``experimental``.
+        under its inferential names. Its support depends on the fit's row, confidence
+        level, requested refits and usable estimates.
         :class:`~cleverly.CTMLE` returns ``True``.
 
         Parameters
@@ -2936,6 +2938,26 @@ class TMLE:
             and not flags.get("fit_outcome", True)
             and not flags.get("fit_treatment", True)
         )
+
+    def _uses_submodel_alpha(
+        self, data: CausalData, estimands: Sequence[str], *, fits_outcome: bool | None
+    ) -> bool:
+        """Whether learning or targeting reads the logistic outcome bound."""
+        if self._assessment_method == "adaptive_iptw":
+            return False
+        # Retargets reuse the rule learned on the original fit. Frozen replays skip learning.
+        if (
+            self.learned_rule is not None
+            and not isinstance(self.learned_rule, FrozenLearnedRule)
+            and self.learned_rule.loss == "ep"
+        ):
+            return True
+        if self.fluctuation != "logistic":
+            return False
+        if fits_outcome is None:
+            return not self._fits_no_learner(data, estimands)
+        # A retarget can read a richer nuisance fit than this request alone would fit.
+        return fits_outcome or not _reads_observed_law_only(data, tuple(estimands))
 
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
         """Which nuisances :meth:`_nuisances` asks :func:`fit_nuisances` for.
@@ -4859,6 +4881,7 @@ class TMLE:
                     replicate, intermediate_value, estimands
                 ),
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates),
                 resampling=self.bootstrap_resampling,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
@@ -8530,6 +8553,7 @@ class TMLE:
             data,
             estimands,
             source="TMLE.retarget",
+            fits_outcome=nuisance.fits_outcome,
             conditions=conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,

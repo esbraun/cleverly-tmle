@@ -101,6 +101,21 @@ def _learner_specs(result: TMLEResult) -> dict[str, Any] | None:
     return None
 
 
+def _lacks_outcome_support(result: TMLEResult) -> bool:
+    """Whether the same fit would be refused under cross-fitting for want of ``q_bounds``.
+
+    :meth:`~cleverly.TMLE._outcome_scale_refusal` reads the declaration, and so does this.
+    ``result.config.q_bounds`` is the resolved scale instead: the padded observed range when
+    nothing was declared, and ``None`` when ``(0, 1)`` was.
+    """
+    if result.data.family == "binomial":
+        return False
+    source = result.estimator
+    if source is None:
+        source = getattr(getattr(result, "method", None), "targeting", None)
+    return getattr(source, "q_bounds", None) is None
+
+
 def base_summary_facts(result: TMLEResult) -> SummaryFacts:
     """The facts every point-treatment method reports, and the default of the hook.
 
@@ -526,7 +541,8 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
     rows: list[tuple[Cell, ...]] = []
     diagnostic: dict[str, list[str]] = {}
     floor = DEFAULT_POINT_INTERVAL_CLUSTERS
-    experimental: list[str] = []
+    experimental: dict[str, list[str]] = {}
+    counts: list[int] = []
     interval_name = ""
     for name, estimate in result.estimates.items():
         summary = estimate.bootstrap
@@ -540,8 +556,10 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
             if reason == "below_floor":
                 floor = summary.cluster_floor or floor
             diagnostic.setdefault(reason, []).append(name)
-        elif summary.support.label == vocabulary.EXPERIMENTAL:
-            experimental.append(name)
+        if summary.support.label == vocabulary.EXPERIMENTAL:
+            reason = additional_support_reason(summary.support.reason)
+            experimental.setdefault(reason, []).append(name)
+        counts.append(summary.n_replicates)
         rows.append(
             (
                 Cell(name, name + (vocabulary.NO_INFERENCE_MARK if flagged else "")),
@@ -552,7 +570,7 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
                 ),
             )
         )
-    usable = bootstrap.n_requested - bootstrap.n_failed
+    columns: tuple[str, ...]
     every_diagnostic = sum(len(names) for names in diagnostic.values()) == len(rows)
     if every_diagnostic:
         # A table of diagnostics says so in its labels, and needs no row marks.
@@ -568,11 +586,15 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
             vocabulary.SPREAD_LABELS["bootstrap se"],
             f"{interval_name} {level} CI".strip(),
         )
-    table = SummaryTable(
-        columns,
-        tuple(rows),
-        title=f"Bootstrap ({bootstrap.resampling} resampling, {usable:,} usable replicates)",
-    )
+    title = f"Bootstrap ({bootstrap.resampling} resampling"
+    if len(set(counts)) == 1:
+        title += f", {counts[0]:,} usable replicates"
+    else:
+        columns = (*columns, vocabulary.USABLE_REPLICATES)
+        rows = [
+            (*row, Cell(count, count_text(count))) for row, count in zip(rows, counts, strict=True)
+        ]
+    table = SummaryTable(columns, tuple(rows), title=title + ")")
     notes: list[Note] = []
     if diagnostic:
         notes.append(
@@ -590,8 +612,11 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
         notes.append(
             note(
                 "bootstrap_experimental",
-                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(
-                    names=", ".join(experimental)
+                " ".join(
+                    vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=", ".join(names))
+                    + " "
+                    + reason
+                    for reason, names in experimental.items()
                 ),
             )
         )
@@ -780,7 +805,10 @@ def _fit_notes(
         if data.intermediate is not None:
             learners.append(specs["intermediate"])
         if any(not is_parametric(learner) for learner in learners):
-            notes.append(note("in_sample_flexible", vocabulary.NOTE_TEXTS["in_sample_flexible"]))
+            text = vocabulary.NOTE_TEXTS["in_sample_flexible"]
+            if not iptw and _lacks_outcome_support(result):
+                text = f"{text} {vocabulary.NOTE_TEXTS['in_sample_flexible_bounds']}"
+            notes.append(note("in_sample_flexible", text))
     capped = _capped_note(result, clipping)
     if capped is not None:
         notes.append(capped)

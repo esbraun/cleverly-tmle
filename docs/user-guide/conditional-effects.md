@@ -426,8 +426,8 @@ only, and its interval at 10% came out a little wide: it covered 96% of the time
 Four more settings fit the coefficients of a working model. A
 [validation study](../technical-reference/method-evidence/projection-compositions.md) checked
 groups and repeated splits with the default cross-fitting, and a missing treatment and the
-bootstrap with `cross_fit=False`. Those read `supported`, and other combinations `experimental`
-([status and evidence](../technical-reference/conditional-effects.md#status-and-evidence)).
+bootstrap with `cross_fit=False`. Check the [conditions for each label](../technical-reference/conditional-effects.md#status-and-evidence)
+separately for the usual interval, the bootstrap and the band over the curve.
 
 - **Rows with no recorded treatment.** Declare the column that marks a recorded treatment with
   `PointTreatment(treatment_missingness=...)` and fit with `cross_fit=False`. Every row's
@@ -446,9 +446,11 @@ bootstrap with `cross_fit=False`. Those read `supported`, and other combinations
   summary prints the standard error without that addition in the next column, for comparison
   (`result.se_without_displacement`).
 - **The bootstrap.** `n_bootstrap=200` refits the whole analysis on 200 resamples of the rows
-  and reports an interval from the spread of the refitted coefficients. Its interval reads
-  `supported` with `cross_fit=False` and `experimental` when cross-fitted (`bootstrap_support`
-  in `fit.to_frame()`).
+  for both differences and log ratios. For a [supported percentile interval](../technical-reference/conditional-effects.md#bootstrap),
+  the fit must qualify with `cross_fit=False` at 95% confidence and all 200 refits must succeed.
+  Each coefficient needs 200 finite values. A failed refit affects every coefficient, while
+  a missing value affects the coefficient that lost it. Affected intervals and cross-fitted
+  intervals read `experimental` in the `bootstrap_support` column of `fit.to_frame()`.
 
 ## Hold a later variable fixed
 

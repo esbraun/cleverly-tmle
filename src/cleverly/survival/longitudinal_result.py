@@ -31,7 +31,14 @@ from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.sparse import influence_row
 from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
 from ..provenance import build as provenance_build
-from .result import _check_parameter, _json_ready, _TargetedRisks, contrast_name, level_name
+from .result import (
+    _band_dict,
+    _check_parameter,
+    _json_ready,
+    _TargetedRisks,
+    contrast_name,
+    level_name,
+)
 
 if TYPE_CHECKING:
     from ._longitudinal_data import ContinuousLongitudinalData
@@ -769,6 +776,9 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         -------
         dataframe
             The estimates with their standard errors and intervals.
+            A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
+            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
+            ``_evidence`` and ``_limits``), null on a row the band leaves out.
         """
         return self._frame()
 
@@ -779,8 +789,9 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         -------
         dict of str to Any
             ``estimates``, each estimate's mapping by name; ``record``, the selections, the
-            visit caps and how each node walk ended; and ``settings``, the regimes, causes,
-            target times, units and significance level. A value that is not a finite number
+            visit caps and how each node walk ended; ``settings``, the regimes, causes,
+            target times, units and significance level; and ``simultaneous``, the band's limits
+            and label, or ``None``. A value that is not a finite number
             reads ``None``.
         """
         record = self.record
@@ -824,6 +835,9 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
                     "alpha": self._alpha,
                     "variance": "influence_curve",
                 },
+                "simultaneous": None
+                if self.simultaneous is None
+                else _band_dict(self.simultaneous),
             }
         )
 
