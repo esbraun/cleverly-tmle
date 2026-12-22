@@ -28,7 +28,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from cleverly import _support_rows
+from cleverly import _support, _support_rows
 from cleverly._support import (
     POLICY_MAP_ALTERNATIVE,
     POLICY_MAP_OPENING,
@@ -52,10 +52,11 @@ from cleverly.interventions import (
     Shift,
 )
 from cleverly.interventions.policy import JointPolicy
-from cleverly.learners.density import bin_edges
+from cleverly.learners.density import bin_edges, default_density_bins
 from cleverly.longitudinal import DynamicRegimen
 from tests.studies import _point_shift_learned_density_law as learned
 from tests.studies import canonical_shift_policies as known
+from tests.studies import shift_policy_properties as prop
 from tests.studies import support_cases
 
 _LONGITUDINAL = importlib.import_module("cleverly.longitudinal.estimator")
@@ -370,13 +371,25 @@ def test_two_folds_keep_the_learned_shift_checks(point_cases: dict[str, Any]) ->
 
 def _density_fit(row: str, policies: tuple[Any, ...], **options: Any) -> Any:
     if row == _KNOWN:
-        dgp = known.shift_dgp(curvature=known.PRIMARY_CURVATURE)
-        frame, _ = dgp.sample(1400, policies=known.POLICIES, seed=248899, backend="pandas")
+        oracle_q = options.pop("oracle_q", False)
+        dgp = (
+            prop.policy_dgp(curvature=prop.PROPERTY_CURVATURE)
+            if oracle_q
+            else known.shift_dgp(curvature=known.PRIMARY_CURVATURE)
+        )
+        n = options.pop("n", 1400)
+        frame, _ = dgp.sample(n, policies=known.POLICIES, seed=248899, backend="pandas")
         bins = options.pop("density_bins", 320)
-        edges = tuple(float(v) for v in bin_edges(np.asarray(frame["A"]), bins))
+        k = default_density_bins(n) if bins is None else bins
+        tied = options.pop("tied", False)
+        if tied:
+            frame["A"] = frame["A"].round()
+        edges = tuple(float(v) for v in bin_edges(np.asarray(frame["A"]), k))
         estimator = TMLE(
             policies=policies,
-            outcome_learner=known.QuadraticShiftOutcome(),
+            outcome_learner=prop.OracleShiftOutcome(dgp)
+            if oracle_q
+            else known.QuadraticShiftOutcome(),
             treatment_learner=known.OracleShiftDensity(dgp, edges),
             cross_fit=False,
             simultaneous=False,
@@ -401,6 +414,17 @@ def _density_fit(row: str, policies: tuple[Any, ...], **options: Any) -> Any:
             covariates=list(dgp.covariate_names),
             treatment_kind="continuous",
         ).single()
+    if row == _KNOWN:
+        report = result.nuisance.diagnostics["density"]
+        np.testing.assert_array_equal(result.nuisance.density.edges, edges)
+        assert report.n_bins == len(edges) - 1
+        assert report.core_bins == k
+        if tied:
+            assert report.realized_core_bins < k
+        else:
+            assert report.realized_core_bins == k
+            if k == 20 and n == 1400 and not oracle_q:
+                assert report.n_bins > k
     extrapolation = [
         str(w.message)
         for w in caught
@@ -735,7 +759,202 @@ def test_a_gformula_scale_fit_reads_experimental(monkeypatch: pytest.MonkeyPatch
     _restricted(_case("G29.g4"), "G29.g4", "scale")
 
 
-def test_coarse_grid_rejects_all_estimates() -> None:
-    policies = (Shift(0.0, None, name="n"), Shift(0.5, 3.0, name="a"))
-    result = _density_fit(_KNOWN, policies, density_bins=3)
-    assert {e.support.label for e in result.estimates.values()} == {"experimental"}
+# ------------------------------------------------------------------ T21 grid and replay
+
+_N = Shift(0.0, None, name="n")
+_A = Shift(0.5, 3.0, name="a")
+_B = Shift(0.25, None, name="b")
+_PAIR = (_N, _A)
+_DIFF = "ate_policy[a vs n]"
+_MEANS = {"ey_policy[n]", "ey_policy[a]"}
+_ALL = _MEANS | {_DIFF}
+_PROPERTY_GAP = "T21 has no 20-core-bin calibration for this estimate."
+_UNVERIFIED = "The fitted policies could not be verified against the request."
+
+
+def _labels(estimates: Any, eligible: set[str], *reasons: str, property_only: bool = False) -> None:
+    row = next(row for row in registered_rows() if row.id == _KNOWN)
+    assert eligible <= estimates.keys() and estimates
+    assert "320 core bins" in " ".join(row.limits)
+    assert "20 core bins" in " ".join(row.limits)
+    for name, e in estimates.items():
+        s = e.support
+        assert s.row == _KNOWN and s.limits == row.limits
+        assert s.label == ("supported" if name in eligible else "experimental")
+        assert s.evidence == (("shift-policies",) if name in eligible else ())
+        assert e.inference == "influence_curve"
+        assert np.isfinite(_numbers(e)).all()
+        if property_only:
+            if name in eligible:
+                assert (
+                    "Python property evidence only" in s.reason
+                    and "both nuisances correct" in s.reason
+                )
+            else:
+                assert s.reason.count(_PROPERTY_GAP) == 1
+        for reason in reasons:
+            assert s.reason.count(reason) == 1
+
+
+def _same(original: Any, replay: Any) -> None:
+    assert replay.keys() == original.keys()
+    for name, e in replay.items():
+        other = original[name]
+        assert _numbers(other) == _numbers(e)
+        assert e.inference == other.inference
+        np.testing.assert_array_equal(e.influence_curve, other.influence_curve)
+
+
+def _replay(
+    result: Any, *, saved: bool = True, targets: tuple[str, ...] | None = None, **options: Any
+) -> Any:
+    receiver = copy.copy(result.estimator)
+    for key, value in options.items():
+        setattr(receiver, key, value)
+    estimates, _ = receiver.retarget(
+        result.data,
+        result.nuisance,
+        estimands=targets or result.config.estimands,
+        conditions=result.config.support_conditions if saved else (),
+    )
+    return estimates
+
+
+@pytest.mark.parametrize("bins", [3, 20, 320])
+@pytest.mark.parametrize("targets", [("ey_policy",), ("ate_policy",), ("ey_policy", "ate_policy")])
+def test_t21_grid_by_target(bins: int, targets: tuple[str, ...]) -> None:
+    r = _density_fit(_KNOWN, _PAIR, density_bins=bins, estimands=targets)
+    names = (_MEANS if "ey_policy" in targets else set()) | (
+        {_DIFF} if "ate_policy" in targets else set()
+    )
+    assert set(r.estimates) == names
+    eligible = names if bins == 320 else names & {_DIFF} if bins == 20 else set()
+    reasons = ("T21 used 3 core bins",) if bins == 3 else ()
+    _labels(r.estimates, eligible, *reasons, property_only=bins == 20)
+    table = r.to_frame()
+    assert dict(zip(table["estimand"], table["support"], strict=True)) == {
+        name: "supported" if name in eligible else "experimental" for name in names
+    }
+    replay = _replay(r, density_bins=320 if bins != 320 else 20)
+    _same(r.estimates, replay)
+    _labels(replay, eligible, *reasons, property_only=bins == 20)
+    with mock.patch.object(_support, "_t21_grid", return_value=(320, 320)):
+        control = _replay(r)
+    _same(replay, control)
+    _labels(control, names)
+
+
+@pytest.mark.parametrize("order", [(320, 3, 20, 320), (320, 20, 3, 320)])
+def test_t21_cache_keeps_the_grid_local(order: tuple[int, ...]) -> None:
+    keys = []
+    for k in order:
+        r = _density_fit(_KNOWN, _PAIR, density_bins=k, n=400)
+        keys.append(classify(r.estimator, r.data, r.config.estimands).key)
+        _labels(
+            r.estimates, _ALL if k == 320 else {_DIFF} if k == 20 else set(), property_only=k == 20
+        )
+    assert len(set(keys)) == 1
+
+
+def test_t21_grid_boundaries(point_cases: dict[str, Any]) -> None:
+    original, data, estimands = point_cases[_KNOWN]
+    estimator = copy.copy(original)
+    for k in (19, 21, 319, 321):
+        estimator.density_bins = k
+        support = _support.support_for(
+            classify(estimator, data, estimands), "influence_curve", name=_DIFF
+        )
+        assert support.label == "experimental" and support.row == _KNOWN
+        assert support.reason.count(f"T21 used {k} core bins") == 1
+
+
+def test_t21_rule_ties_and_independent_map_failure() -> None:
+    small = _density_fit(_KNOWN, _PAIR, n=400, density_bins=None)
+    _labels(small.estimates, {_DIFF}, property_only=True)
+    large = _density_fit(_KNOWN, _PAIR, density_bins=None)
+    _labels(large.estimates, set(), "T21 used 23 core bins")
+    tied = _density_fit(_KNOWN, _PAIR, density_bins=20, tied=True)
+    _labels(tied.estimates, set(), "lost core bins to tied quantiles")
+    bad = _density_fit(_KNOWN, (_N, Shift(0.49, 3.0, name="a")), density_bins=3)
+    _labels(bad.estimates, set(), "T21 used 3 core bins", POLICY_MAP_OPENING)
+    _labels(_replay(bad), set(), "T21 used 3 core bins", POLICY_MAP_OPENING)
+
+
+def test_t21_evidence_and_renamed_arms() -> None:
+    assert known.CONFIGURATION["density_bins"] == known.PRIMARY_DENSITY_BINS == 320
+    assert (known.PRIMARY_N, known.PRIMARY_REPLICATES) == (2000, 800)
+    assert (
+        prop.DENSITY_BINS == 20
+        and prop.TARGET == known.ESTIMANDS[-1] == "ate_policy[+0.5 capped vs natural course]"
+    )
+    assert {
+        (p[1], p[3], p[4], p[6]) for (p,) in prop._payloads() if p[0] == "interval_calibration"
+    } == {("correctly_specified", 2000, 4000, "both_correct")}
+    policies = (_N, _A, Shift(0.25, None, name="+0.5 capped"))
+    r = _density_fit(_KNOWN, policies, density_bins=20, oracle_q=True)
+    assert set(r.estimates) == _ALL | {"ey_policy[+0.5 capped]", "ate_policy[+0.5 capped vs n]"}
+    _labels(r.estimates, {_DIFF}, property_only=True)
+
+
+@pytest.mark.parametrize("k", [20, 320])
+@pytest.mark.parametrize("delta,cap", [(0.49, 3.0), (0.25, None), (0.5, 2.9)])
+def test_t21_cached_shift_cannot_be_redeclared(k: int, delta: float, cap: float | None) -> None:
+    r = _density_fit(_KNOWN, (_N, Shift(delta, cap, name="a")), density_bins=k)
+    for saved in (False, True):
+        replay = _replay(r, saved=saved, policies=_PAIR)
+        _same(r.estimates, replay)
+        _labels(replay, set(), _UNVERIFIED)
+    if delta == 0.25 and k == 320:
+        _labels(r.estimates, _ALL)
+        with mock.patch.object(_support, "_t21_maps_match", return_value=True):
+            control = _replay(r, policies=_PAIR)
+        _same(r.estimates, control)
+        _labels(control, _ALL)
+
+
+@pytest.mark.parametrize("k", [20, 320])
+def test_t21_cached_reference_and_true_reversal(k: int) -> None:
+    forward = _density_fit(_KNOWN, _PAIR, density_bins=k, reference="n", oracle_q=k == 20)
+    reverse = _density_fit(_KNOWN, _PAIR, density_bins=k, reference="a", oracle_q=k == 20)
+    reversed_name = "ate_policy[n vs a]"
+    for r, diff, other in ((forward, _DIFF, "a"), (reverse, reversed_name, "n")):
+        assert r.estimates.keys() == _MEANS | {diff}
+        eligible = _MEANS | {diff} if k == 320 else {diff}
+        _labels(r.estimates, eligible, property_only=k == 20)
+        replay = _replay(r, reference=other)
+        _same(r.estimates, replay)
+        _labels(replay, eligible, property_only=k == 20)
+        swapped = _replay(r, policies=(Shift(0.5, 3.0, name="n"), Shift(0.0, None, name="a")))
+        _same(r.estimates, swapped)
+        _labels(swapped, set(), _UNVERIFIED)
+    e = forward.estimates[_DIFF]
+    rev = reverse.estimates[reversed_name]
+    assert e.psi > 0 and e.std_error > 0
+    assert _numbers(rev) == pytest.approx((-e.psi, e.std_error, -e.ci[1], -e.ci[0]))
+    np.testing.assert_allclose(rev.influence_curve, -e.influence_curve, atol=1e-12)
+
+
+@pytest.mark.parametrize("k,reference", [(320, "a"), (320, "n"), (20, "n")])
+def test_t21_replay_checks_only_the_requested_cached_comparisons(k: int, reference: str) -> None:
+    r = _density_fit(_KNOWN, (_N, _A, _B), density_bins=k, reference=reference)
+    other = "a" if reference == "n" else "n"
+    means = _MEANS | {"ey_policy[b]"}
+    diffs = {f"ate_policy[{arm} vs {reference}]" for arm in (other, "b")}
+    assert r.estimates.keys() == means | diffs
+    for targets, names in (
+        (("ate_policy",), diffs),
+        (("ey_policy", "ate_policy"), means | diffs),
+        (("ey_policy",), means),
+    ):
+        expected = {name: r.estimates[name] for name in names}
+        for saved in (True, False):
+            replay = _replay(r, reference=other, targets=targets, saved=saved)
+            _same(expected, replay)
+            if reference == "a" and names & diffs:
+                _labels(replay, set(), POLICY_MAP_OPENING, "comparison 'b' vs 'a' was not measured")
+                with mock.patch.object(_support, "_t21_reference", return_value=other):
+                    control = _replay(r, reference=other, targets=targets, saved=saved)
+                _same(expected, control)
+                _labels(control, names)
+            else:
+                _labels(replay, names if k == 320 else names & {_DIFF}, property_only=k == 20)
