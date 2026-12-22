@@ -455,7 +455,9 @@ name, such as `rr`. When it comes from an odds ratio by default, the row keeps `
 because naming the odds ratio would switch the E-value to an approximate conversion. Either way, the
 returned E-value names the estimate it read in `source_estimand`. On a `TimeToEvent` fit, name two
 reported risks at one time point, numerator first: `result.sensitivity.evalue(("risk_regimen[a1 @
-t=2]", "risk_regimen[a0 @ t=2]"))`.
+t=2]", "risk_regimen[a0 @ t=2]"))`. Called with no name, it lists pairs of that fit you can use. A
+fit that reports only the difference of two plans has no risks to name, so estimate `RegimeMean`
+for both plans first.
 
 ### When outcomes are missing
 
