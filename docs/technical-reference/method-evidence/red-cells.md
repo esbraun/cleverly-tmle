@@ -72,21 +72,18 @@ The `X90-cv-finite-sample` owner holds the `s6_cv` bias row of the
 no defect: the cross-validated form's targeting carries a finite-sample term of about 0.2 error
 SDs at n = 3,200.
 
-The `X26-plugin-conservative` owner holds the lower bound of the ATE of arm 2 against arm 0 on the
-cross-fitted three-arm fit of the
-[plug-in bound study](omitted-variable-bound-plugin-standard-error.md). The study reads it as
-conservative. Its SE-ratio interval ends near 1.07, and the diagnosis found the package curve in
-agreement with a jackknife and a sandwich. The rerun at $n = 4000$ reads an SE ratio of 0.998, with
-a 99% interval of 0.973 to 1.025, so the cell reads "conservative, contracting".
+The `X26-refusal-limited` owner holds the lower bounds of the ATE and the ATT of arm 2 against arm 0
+on the cross-fitted three-arm fit of the
+[plug-in bound study](omitted-variable-bound-plugin-standard-error.md). Their SE-ratio intervals end
+at 1.0664 and 1.0652, inside the band on the complete case. The worst-case clause of the failure
+accounting turns them red. The package refused 32 of 10,000 replicates, all with the key
+`truncation_active`. The rerun at $n = 4000$ lost no replicate and reads SE ratios of 0.999 and 1.005,
+with 99% intervals that contain 1.
 
-The `X26-refusal-limited` owner holds the lower bound of the ATT of the same arm pair and fit. Its
-SE-ratio interval, 1.0288 to 1.0683, is inside the band on the complete case. The worst-case
-clause of the failure accounting turns it red. The package refused 32 of 10,000 replicates, all
-with the key `truncation_active`, and no other key refused one. The SE-ratio leg reads 0.0017 on
-the complete case and -0.0048 on the worst case. The study reads the cell as refusal-limited.
-
-The rerun of this cell at $n = 4000$ lost no replicate. It reads an SE ratio of 1.002, with a 99%
-interval of 0.977 to 1.027.
+The `X315-calibrated-variance` owner holds six rows whose intervals read too wide since release
+0.2.12. The variance at a calibrated propensity adds 1 to 2 percent to their standard errors and
+changes no estimate. The two bounds of the plug-in study pass at $n = 4000$. The `X313-held-factor`
+owner holds one row whose labelled fits hold the leverage factor at 3.
 
 A red row stays red under the `reporting` policy. It is read again only under the condition its
 owner names. The ledger moves no margin and changes no verdict.
@@ -140,8 +137,7 @@ The test fails on four states.
 | [`X19-competing-calibration`](../../roadmap.md#red-cell-owners) | 1 | longitudinal incremental propensity-score interventions under dropout |
 | [`X13-finite-sample`](../../roadmap.md#red-cell-owners) | 2 | point-treatment survival, cross-fitted point-treatment survival |
 | [`X45-finite-sample`](../../roadmap.md#red-cell-owners) | 1 | parametric g-formula |
-| [`X26-plugin-conservative`](../../roadmap.md#red-cell-owners) | 1 | omitted-variable bound plug-in standard error |
-| [`X26-refusal-limited`](../../roadmap.md#red-cell-owners) | 1 | omitted-variable bound plug-in standard error |
+| [`X26-refusal-limited`](../../roadmap.md#red-cell-owners) | 2 | omitted-variable bound plug-in standard error |
 | [`F3-constant-arm-replicate`](../../roadmap.md#red-cell-owners) | 1 | stratified incremental and MSM targeting |
 | [`mtp-pricing-calibration`](../../roadmap.md#red-cell-owners) | 6 | boundary-binding price plans over follow-up lengths |
 | [`mtp-pricing-learned-density`](../../roadmap.md#red-cell-owners) | 2 | boundary-binding price plans over follow-up lengths |
@@ -1255,7 +1251,7 @@ same text as the "measured" column of its study page.
 | [outcome-adaptive per-arm C-TMLE with strata and missing data (point estimates)](outcome-adaptive-per-arm-c-tmle-strata-missing.md) | property | `root_n_and_efficiency/n_8000` | positive | its own rule | bias 0.000447, coverage 0.8949 to 0.9449, SE ratio 0.8812 | [`F19`](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) |
 | [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/binary_unbalanced_atc_lower__correctly_specified` | positive | failure accounting: worst case fails | coverage 0.9524 to 0.9628, SE ratio 1.0295 to 1.0690, failures 20 of 10000 (worst case fails) | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) |
 | [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/binary_unbalanced_atc_upper__correctly_specified` | positive | its own rule | coverage 0.9536 to 0.9640, SE ratio 1.0324 to 1.0707, failures 20 of 10000 (complete case fails) | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) |
-| [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified` | positive | failure accounting: worst case fails | coverage 0.9554 to 0.9655, SE ratio 1.0275 to 1.0664, failures 32 of 10000 (worst case fails) | [`X26-plugin-conservative`](../../roadmap.md#red-cell-owners) |
+| [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified` | positive | failure accounting: worst case fails | coverage 0.9554 to 0.9655, SE ratio 1.0275 to 1.0664, failures 32 of 10000 (worst case fails) | [`X26-refusal-limited`](../../roadmap.md#red-cell-owners) |
 | [omitted-variable bound plug-in standard error](omitted-variable-bound-plugin-standard-error.md) | property | `interval_calibration/multinomial_logistic_crossfit_att_2v0_lower__correctly_specified` | positive | failure accounting: worst case fails | coverage 0.9560 to 0.9661, SE ratio 1.0257 to 1.0652, failures 32 of 10000 (worst case fails) | [`X26-refusal-limited`](../../roadmap.md#red-cell-owners) |
 | [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=1.12]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0042 to 0.0078, coverage 0.9500, SE ratio 0.9862 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |
 | [continuous-time survival refutation verdict rules](refuter-calibration-continuous-survival.md) | truth | `cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=2.32]` | cleverly-refute-continuous-survival | its truth gate | bias -0.0068 to 0.0052, coverage 0.9650, SE ratio 1.0487 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) |

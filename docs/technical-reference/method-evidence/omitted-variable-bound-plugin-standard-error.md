@@ -17,7 +17,7 @@ robust $\nu^2$ only. Neither one reports limits for the plug-in estimate. The ze
 equivalence artifact records the absence of a comparator.
 
 The study fixed the laws, the replicate counts, the seeds, the margins and the red-cell route
-before the run. The [result](#result) section states the verdicts. Two cells read red, and the
+before the run. The [result](#result) section states the verdicts. Four cells read red, and the
 [red cells](#red-cells) section gives their diagnosis. The [pilot](#pilot) section states what the
 two pilots measured before the run and what they changed.
 
@@ -392,35 +392,45 @@ every cell. No verdict reads it.
 ## Result
 
 Every primary test passed. The property study has 80 cells. The 32 controls all leave the band on
-their declared side, so the instrument can fail. 46 of the 48 positive cells sit inside their
-calibration bands. The two red cells are named in the [red cells](#red-cells) section.
+their declared side, so the instrument can fail. 44 of the 48 positive cells pass. The four red cells are named in the [red cells](#red-cells) section.
 
 | part | reading |
 | --- | --- |
 | primary tests | every bound passes against its known value |
-| positive cells | all pass except the lower bounds of the ATE and the ATT of arm 2 against arm 0 on `multinomial_logistic_crossfit` |
-| inflated controls | the lowest SE-ratio endpoint is 1.1076, above the band edge of 1.07 |
+| positive cells | all pass except the lower bounds of the ATE and the ATT of arm 2 against arm 0 on `multinomial_logistic_crossfit`, and both bounds of the ATC on `binary_unbalanced` |
+| inflated controls | the lowest SE-ratio endpoint is 1.1197, above the band edge of 1.07 |
 | shrunken controls | the highest SE-ratio endpoint is 0.8779, below the band edge of 0.93 |
 | lost replicates | at most 32 of 10,000 for one parameter, each with the key `truncation_active`. The allowance is 100 |
 | corrected $\nu^2$ | measured and not judged. The [reading](#the-corrected-nu2-reading) states it |
 
-The multinomial cross-fitted scenario reads SE ratios of 1.035 to 1.052 in its six positive cells.
-No other positive cell reaches 1.04.
+The study was rerun at release 0.2.12, which replaced the sparse-arm leverage factor and reads the
+variance at a calibrated propensity. Every point estimate is unchanged. The ATC cells of
+`binary_unbalanced` turned red in that rerun. The multinomial cross-fitted scenario reads SE ratios of
+1.029 to 1.047 in its six positive cells, and the two ATC cells read 1.049 and 1.051. No other
+positive cell reaches 1.04.
 
 ## Red cells
 
-Two positive cells are red under the `reporting` policy. Both are lower bounds on
-`multinomial_logistic_crossfit` at $n = 1000$, each with 32 lost replicates.
+Four positive cells are red under the `reporting` policy at $n = 1000$. Two are lower bounds on
+`multinomial_logistic_crossfit`, each with 32 lost replicates. Two are the bounds of the ATC on
+`binary_unbalanced`, each with 20 lost replicates. Every one reads too wide.
 
 | cell | SE ratio (99% interval) | coverage (99% interval) | complete case | why the cell is red |
 | --- | --- | --- | --- | --- |
-| `multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified` | 1.0523 (1.0332 to 1.0723) | 0.9609 (0.9556 to 0.9657) | fails | the SE-ratio interval ends above the band edge of 1.07 |
-| `multinomial_logistic_crossfit_att_2v0_lower__correctly_specified` | 1.0479 (1.0288 to 1.0683) | 0.9620 (0.9568 to 0.9667) | passes | the worst-case fill of the 32 lost replicates puts the SE-ratio interval above 1.07 |
+| `multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified` | 1.0465 (1.0275 to 1.0664) | 0.9607 (0.9554 to 0.9655) | passes | the worst-case fill of the 32 lost replicates puts the SE-ratio interval above 1.07 |
+| `multinomial_logistic_crossfit_att_2v0_lower__correctly_specified` | 1.0448 (1.0257 to 1.0652) | 0.9613 (0.9560 to 0.9661) | passes | the same fill |
+| `binary_unbalanced_atc_lower__correctly_specified` | 1.0493 (1.0295 to 1.0690) | 0.9578 (0.9524 to 0.9628) | passes | the worst-case fill of the 20 lost replicates puts the SE-ratio interval above 1.07 |
+| `binary_unbalanced_atc_upper__correctly_specified` | 1.0510 (1.0324 to 1.0707) | 0.9590 (0.9536 to 0.9640) | fails | the SE-ratio interval ends above the band edge of 1.07 |
 
-The upper bounds of the same two parameters pass, with SE ratios of 1.0347 and 1.0425.
+The upper bounds of the two multinomial parameters pass, with SE ratios of 1.0290 and 1.0395.
+
+**The cause in the unbalanced law.** The rerun reads the influence curve at a calibrated propensity.
+On 40 refitted draws, the fit with the calibration off returns the standard error of the earlier run,
+and the calibration adds 1.2 percent on average. The earlier ratios were 1.035 and 1.037, inside the
+band. The [red-cell ledger](red-cells.md) lists the two cells under `X315-calibrated-variance`.
 
 **Rule 2: the diagnosis.** The diagnostic `tests/diagnostics/x26_red_cells/agreement.py` compares
-the package curve of the plug-in $\hat\nu^2$ on 20 replicates of the scenario. The replicates are
+the package curve of the plug-in $\hat\nu^2$ on 20 replicates of each scenario. The replicates are
 the draws that the declared run fitted for these cells, and the refit reproduces their committed
 standard errors. The infinitesimal jackknife is unit witness W5, and the numerical sandwich
 follows `TestTheNumericalSandwich` with one coefficient vector for each fold. Both comparators read
@@ -430,6 +440,7 @@ no package curve.
 | --- | --- | --- | --- | --- |
 | ATE, arm 2 against arm 0 | 2.3e-7 | 2.6e-9 | 4.4e-3 | 1e-6 |
 | ATT, arm 2 against arm 0 | 6.2e-7 | 2.6e-9 | 6.9e-3 | 1e-6 |
+| ATC, unbalanced law | 1.0e-8 | 2.2e-9 | 1.8e-3 | 1e-6 |
 
 The jackknife deviation is the largest gap to the package curve over the largest jackknife value,
 for a fit whose treatment model is solved to full precision. The sandwich gap is the relative gap
@@ -438,55 +449,49 @@ of the unit witnesses, so the comparison finds no mismatch.
 
 The declared fit solves its treatment model with `lbfgs`. Its curve departs from the jackknife by
 the solver tolerance. That departure moves the reported lower standard error by a mean relative
-amount of $8.2 \times 10^{-5}$ (ATE) and $-1.4 \times 10^{-5}$ (ATT). It does not explain a 5
-percent excess.
+amount of $4.1 \times 10^{-5}$ (ATE), $1.8 \times 10^{-4}$ (ATT) and $9.4 \times 10^{-5}$ (ATC). It
+does not explain a 5 percent excess.
 
 A deliberate mutation shows that the comparison can fail. With the mechanism term of the curve
 dropped, both comparators leave the tolerance by more than a factor of $10^{3}$
 (`tests/unit/test_x26_red_cells_reading.py`).
 
-**Rule 8: the reading of the ATE cell.** Both cells clear both bands from below. The lower
-endpoints of the SE-ratio intervals are 1.0332 and 1.0288, against 0.93. The lower endpoints of the
-coverage intervals are 0.9556 and 0.9568, against 0.92. The SE ratios are at least 1 and the coverages are at least 0.95.
-Rule 2 found agreement, so the ATE cell reads "conservative". Its owner is
-`X26-plugin-conservative` in the [red-cell ledger](red-cells.md).
+**Rule 7: three cells read "refusal-limited".** The complete case of both multinomial cells and of
+the lower ATC bound is inside the band. They are red only through the worst case. The table gives
+the facts that rule 7 asks for.
 
-The plain influence variance omits the second-order variance term that the owner dropped on
-2026-10-16. That omission is consistent with a ratio above 1 in cross-fitted cells. The run does
-not test that cause.
+| quantity | ATE, arm 2 against 0 | ATT, arm 2 against 0 | ATC, unbalanced law |
+| --- | --- | --- | --- |
+| lost replicates of 10,000 | 32 | 32 | 20 |
+| refusal rate, `truncation_active` | 0.32 percent | 0.32 percent | 0.20 percent |
+| refusal rate, every other key | 0 | 0 | 0 |
+| SE-ratio leg, complete case | 0.0036 | 0.0048 | 0.0010 |
+| SE-ratio leg, worst case (a negative value fails) | -0.0080 | -0.0017 | -0.0038 |
 
-**Rule 7: the reading of the ATT cell.** Its complete case is inside the band, and it is red only
-through the worst case. The cell reads "refusal-limited". The table gives the facts that rule 7
-asks for.
+The ledger gives the two multinomial cells the owner `X26-refusal-limited`. In the run before release
+0.2.12 the ATE cell also failed its complete case, at an SE ratio of 1.0523, and read "conservative".
+Rule 4 does not make these cells defect suspects.
 
-| quantity | value |
-| --- | --- |
-| lost replicates | 32 of 10,000, each with the key `truncation_active` |
-| refusal rate by key | 0.32 percent for `truncation_active`, and 0 for every other key |
-| SE-ratio interval, complete case | 1.0288 to 1.0683, inside the band |
-| SE-ratio leg, complete case and worst case | 0.0017 and -0.0048, where a negative value fails |
+**Rule 8: the upper ATC bound reads "conservative".** Its SE-ratio interval starts at 1.0324, against
+0.93, and its coverage interval starts at 0.9536, against 0.92. The SE ratio is at least 1, the
+coverage is at least 0.95, and rule 2 found agreement.
 
-The ledger gives the ATT cell the owner `X26-refusal-limited`. Rule 4 does not make it a defect
-suspect.
+**Rule 3: the rerun at $n = 4000$.** The `tests/diagnostics/x26_red_cells/rerun.py` script draws 5,000
+replicates of each scenario from a dedicated seed stream, keeps a checkpoint for each one, and writes
+the rows and the reading. No replicate was lost, so no key refused any of the draws.
 
-**Rule 3: the rerun.** The rerun at $n = 4000$ with 5,000 replicates has run. It decides between
-"conservative, contracting" and "conservative, not contracting at n=4000". The
-`tests/diagnostics/x26_red_cells/rerun.py` script keeps a checkpoint for each replicate, draws from
-a dedicated seed stream and writes `rerun-rows.csv.gz` and `rerun-reading.csv`. The rerun covers
-both cells. It lost no replicate, so no key refused any of the 5,000 draws.
+| cell | SE ratio | 99% interval | coverage |
+| --- | --- | --- | --- |
+| ATE of arm 2 against arm 0, lower | 0.999 | 0.974 to 1.026 | 0.9514 |
+| ATT of arm 2 against arm 0, lower | 1.005 | 0.980 to 1.030 | 0.9540 |
+| ATC, unbalanced law, lower | 1.017 | 0.993 to 1.043 | 0.9546 |
+| ATC, unbalanced law, upper | 1.016 | 0.990 to 1.043 | 0.9544 |
 
-| cell | SE ratio | 99% interval | coverage | upper bound, SE ratio |
-| --- | --- | --- | --- | --- |
-| ATE of arm 2 against arm 0, lower | 0.998 | 0.973 to 1.025 | 0.9506 | 1.002 |
-| ATT of arm 2 against arm 0, lower | 1.002 | 0.977 to 1.027 | 0.9534 | 1.007 |
-
-The SE ratio of the ATE cell falls from 1.0523 at $n = 1000$ to 0.998 at $n = 4000$. Its interval
-contains 1, so the cell reads "conservative, contracting". The omitted second-order variance term
-is consistent with the excess.
-
-The ATT cell reads the same way at $n = 4000$. Its rule 7 reading, "refusal-limited", stands on the
-declared run, because the rerun has no lost replicate to fill. The rerun is a diagnostic. It does
-not change a verdict of the declared run.
+Every interval contains 1 and lies inside the band, so the excess width of all four cells contracts
+with $n$, and the upper ATC bound reads "conservative, contracting". The plain influence variance also
+omits the second-order variance term that the owner dropped on 2026-10-16. That omission is consistent
+with a ratio above 1 in cross-fitted cells, and the run does not test it. The rerun is a diagnostic.
+It does not change a verdict of the declared run.
 
 ## Red-cell policy
 
@@ -605,7 +610,8 @@ from the committed results and checked at the precision printed.
 | The corrected $\nu^2$ is not judged | At $n = 1000$ its standard error over-reads the sampling spread. The [reading](#the-corrected-nu2-reading) states the size. The bound intervals read near 1.0 to 1.04 in the diagnostic |
 | $\hat B$ is a package value | The study rebuilds the curve and the bias curve of each bound. The exact-law witnesses in `tests/unit/test_omitted_variable_plugin_second_order.py` check $\hat B$. The package now computes it in row blocks, which match the study's dense values within 1e-10 for fold condition numbers up to 1e4. Above that the dense values carry a rounding error of up to about 2e-5, and the row-block value is the accurate one |
 | Refusals are failed replicates | A refusal fails the cells of one parameter. A cell that loses more than 1 percent of its replicates ends with the verdict `bound exceeded`. No cell did: the largest loss is 32 of 10,000 replicates |
-| One cell reads conservative and one reads refusal-limited | The lower bounds of the ATE and the ATT of arm 2 against arm 0 on `multinomial_logistic_crossfit` have SE ratios of 1.05, and their 99% intervals end at 1.07. The ATT cell is red only through the worst-case fill of 32 lost replicates. A user of the cross-fitted three-arm limits at $n = 1000$ should expect a reported standard error up to 7 percent above the sampling spread. At $n = 4000$ the rerun reads SE ratios of 0.998 and 1.002, so the excess contracts |
+| Two cross-fitted cells read refusal-limited | The lower bounds of the ATE and the ATT of arm 2 against arm 0 on `multinomial_logistic_crossfit` have SE ratios near 1.05, and their 99% intervals end just below 1.07. Both are red only through the worst-case fill of 32 lost replicates. A user of the cross-fitted three-arm limits at $n = 1000$ should expect a reported standard error up to 7 percent above the sampling spread. At $n = 4000$ the rerun reads SE ratios of 0.999 and 1.005, so the excess contracts |
+| The ATC of the unbalanced law reads too wide at $n = 1000$ | Its two bounds have SE ratios of 1.049 and 1.051, and 0.189 of the sample is treated. The calibrated propensity adds 1.4 percent of that. At $n = 4000$ the ratios are 1.017 and 1.016, inside the band |
 | Three scenarios declare wide truncation bounds | `multinomial_logistic`, `multinomial_logistic_crossfit` and `binary_unbalanced` declare `g_bounds=(0.005, 0.995)`. The automatic bounds refuse 27 to 52 percent of draws on those laws. The study does not test an active clip. The exact-law witness covers it |
 | There is no cross-implementation evidence | No maintained implementation reports limits for the plug-in $\nu^2$ |
 | Correctly specified mechanisms only | Each logistic model is correct for its law. A misspecified model covers $\nu^2$ of its own limit, which the study does not test |
@@ -617,6 +623,6 @@ from the committed results and checked at the precision printed.
 
 ## Reproduction
 
-The declared run finished at commit `7a275bae`, which the manifest records as `cleverly_commit`.
+The committed run is the rerun at commit `4940e26b`, which the manifest records as `cleverly_commit`.
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/omitted_variable_bound_plugin/README.md)
 gives the regeneration command.

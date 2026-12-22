@@ -2910,11 +2910,17 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 #: (``tests/studies/evidence/support_dispositions.py`` holds the decision of each cell). The
 #: row note prints each sentence after the limits of the row itself.
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
-    # X151-F5 (2026-12-18, a named exception): the post-release C-TMLE rerun.
+    # The X151 rerun at release 0.2.12 (2026-12-22).
+    "T08": (
+        "X315-calibrated-variance: the interval of the medium against high and low against "
+        "high contrasts is conservative with the variance read at the calibrated propensity: "
+        "coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031,"
+        " past the 1.2 bound",
+    ),
     "C11.binary": (
-        "X151-F5: the ATE interval on the U-shaped law with the cubic basis is conservative "
-        "after the sparse-arm leverage correction: coverage 0.9612, SE ratio 1.068 (99% "
-        "interval 1.054 to 1.082), past the 1.07 bound",
+        "X313-held-factor: the arm-0 mean's interval on the U-shaped law with the cubic basis"
+        " is conservative where the leverage factor is held at 3: coverage 0.9607, SE ratio "
+        "1.0715 (99% interval 1.0572 to 1.0862), past the 1.07 bound",
     ),
     # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
     "T-case-control.design-ii": (
