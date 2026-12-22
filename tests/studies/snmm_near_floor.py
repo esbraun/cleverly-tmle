@@ -61,7 +61,8 @@ them.
 kept fits per rare law is the least the plan allows. The bands are projected from the cell-floor
 study's committed draws, with the widening of the correction and the change from ten folds to five
 measured on 3,840 smoke fits. On those values every coverage and SE-ratio gate passes together with
-probability above 0.999, and 0.98 once the projection's own error is averaged in. ``balanced`` sets its own size: both its levels are thin, so the
+probability above 0.999, and 0.98 once the error of the projected band ratios is averaged in (about 0.90 with the error
+of the pilots' coverages as well, most of it from the 4,000 pilot fits of ``dense``). ``balanced`` sets its own size: both its levels are thin, so the
 correction widens by 1.03 there and not by 1.08, and its projected SE ratio is 0.975 at n = 500 and
 0.961 at n = 2,000. An interval that covers 0.937 passes one rare target with probability below 1e-6
 (``tests/unit/test_snmm_near_floor_design.py``).
@@ -74,8 +75,8 @@ moves a band, a size, a law or a seed, and no rerun buys a pass.
 
 **Truths.** The blips and the regimen contrast are exact under each law. The event K >= 6 and the
 information band are functions of the treatments and the history, so they leave the node-2 blips
-exactly unchanged. They can move the first blip where A2 depends on L2: under ``r04b`` by -0.003, below
-1% of that estimate's standard deviation. The levels are the unconditional law's. Conditioning moves the mean of W a little, so the level rows
+exactly unchanged. They can move the first blip where A2 depends on L2: under ``r04b`` it and the ungated
+contrast move by -0.003, below 1% and about 4% of the standard deviations of those estimates. The levels are the unconditional law's. Conditioning moves the mean of W a little, so the level rows
 read against a slightly shifted target and state no verdict.
 """
 
@@ -122,7 +123,7 @@ N: Final[int] = 2_000
 
 #: The least rows at the rare level of a rare law.
 LEAST_ROWS: Final[int] = 6
-#: P(A2 rare | A1 = 1) is twice this in the in-class laws, so K has mean 0.5 at n = 2,000.
+#: P(A2 rare | A1 = 1) is twice this in the in-class laws, so K has mean 1.03 at n = 2,000.
 RARE_HALF: Final[float] = 0.0005141505829491666
 #: P(A1 = 1, A2 = 0) under ``r04b``.
 R04B_MASS: Final[float] = 0.000514150583

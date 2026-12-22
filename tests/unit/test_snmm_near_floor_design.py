@@ -105,7 +105,8 @@ def _ratio_probability(ratio: float, size: int, spread: float = 0.8) -> float:
 
 
 #: The coverage and the root-mean-square SE ratio of every gated estimate: pooled over the two
-#: excluded pilots for the rare laws, the first pilot for ``dense``, and the projection of the
+#: excluded pilots for the rare laws, the first pilot for ``dense`` (``second`` was not read there and
+#: takes nominal values), and the projection of the
 #: cell-floor study's draws to five folds and the corrected curve for the bands.
 PROJECTED = {
     ("rare0", "first"): (0.9491, 0.9953),
@@ -140,6 +141,14 @@ def test_the_size_gives_the_gates_the_stated_power() -> None:
         cell = study.CELLS[name]
         joint *= _pass_probability(coverage, cell.kept, *study.COVERAGE_BANDS[cell.kind])
         joint *= _ratio_probability(ratio, cell.kept)
+        if cell.kind == "rare":
+            # The mutation: the uncorrected interval covers 0.930 to 0.937 in the pilots.
+            joint *= 1 - _pass_probability(0.937, cell.kept, *study.COVERAGE_BANDS["rare"])
+    # The shared coverage floor of the primary phase, at the lowest coverage a rare gate admits.
+    hits = np.arange(study.PRIMARY_REPLICATES + 1)
+    lower = beta.ppf(0.005, hits[1:], study.PRIMARY_REPLICATES - hits[1:] + 1)
+    least = hits[1:][lower >= study.STUDY.margins.coverage_floor][0]
+    joint *= float(binom.sf(least - 1, study.PRIMARY_REPLICATES, 0.94)) ** 16
     assert joint > 0.999
     # Why ``balanced`` has its own size.
     assert _ratio_probability(0.9612, study.BAND_KEPT) < 0.97
