@@ -16,7 +16,7 @@ name: ci
 #   newest releases, and the whole property differential. The schedule skips a commit that
 #   already had a full run, and a push starts one when `main` has had none for 26 hours. A red
 #   `full` or `push` run on `main` opens an issue (`report-main` below), and a green one of the
-#   same profile closes it.
+#   same profile closes it. A green `full` run closes the `push` issue too.
 on:
   push:
     branches: ["main"]
@@ -642,7 +642,8 @@ jobs:
 
   # The alarm for what a pull request no longer runs. A `push` or `full` run on `main` that fails
   # opens an issue titled for its profile, or comments on the one already open; the next green
-  # run of the same profile closes it. A `push` run cannot close the `full` issue, since it does
+  # run of the same profile closes it, and a green `full` run of the newest commit closes the
+  # `push` issue too. A `push` run cannot close the `full` issue, since it does
   # not run what failed there. Red `main` is a bug, and bugs come first (`docs/development/
   # contributing.md`).
   report-main:
@@ -684,9 +685,11 @@ jobs:
             fi
           else
             # A `full` run holds every job of a `push` run, so a green one closes both issues. A
-            # push that starts a `full` run has no run of its own to close the `push` one.
+            # push that starts a `full` run has no run of its own to close the `push` one. Only the
+            # newest commit counts: a later merge may have opened the `push` issue meanwhile.
             closes="$title"
-            [ "$PROFILE" = full ] && closes="$(printf '%s\n%s' "$title" "Red main: ci push run")"
+            head="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
+            [ "$PROFILE" = full ] && [ "$SHA" = "$head" ] && closes="$(printf '%s\n%s' "$title" "Red main: ci push run")"
             open="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
               --jq '.[] | select(.pull_request == null) | "\(.number)\t\(.title)"')"
             printf '%s\n' "$open" | while IFS="$(printf '\t')" read -r number name; do

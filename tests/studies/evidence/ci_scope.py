@@ -40,7 +40,9 @@ def own_paths(record: StudyRecord) -> tuple[str, ...]:
         Its artifact directory, ending in ``/``, each module it records that is not shared
         (:data:`SHARED_PREFIXES`), and each ``tests`` module its runner and property modules
         import (:func:`~tests.studies.evidence.study_imports.study_specific_imports`). The
-        imports count too because a manifest may omit a module, with the gap declared.
+        imports count too because a manifest may omit a module, with the gap declared. Data a
+        module reads from outside its artifact directory, such as a pilot's table, does not
+        count: the fast tier and the runs on ``main`` cover a change to it.
     """
     return _own_paths(
         f"{record.artifacts.relative_to(ROOT).as_posix()}/",

@@ -178,8 +178,9 @@ three profiles, and a pull request no longer runs every interpreter.
 
 A pull request verifies the library and the studies it changes. A study is changed when the
 pull request edits its artifacts, a module under `tests/` that its manifest records or that its
-runner or property module imports, or its clause bindings (`tests/studies/evidence/ci_scope.py`). Three things are not a
-change to a study: `src/cleverly`, `tests/studies/evidence/`, and `tests/conftest.py`. The fast
+runner or property module imports, or its clause bindings (`tests/studies/evidence/ci_scope.py`). These are not a
+change to a study: `src/cleverly`, `tests/studies/evidence/`, `tests/conftest.py`, and data that a
+study reads from outside its own artifact directory, such as a pilot's table. The fast
 tests still recompute every study's published verdicts on every pull request, so a library change
 that moves one fails there. The whole property differential and the every-cell recomputation of the
 [budgeted studies](#studies-verified-on-a-subset) run on `main`.
@@ -193,10 +194,11 @@ that moves one fails there. The whole property differential and the every-cell r
 GitHub may drop a scheduled run when its runners are busy. A push to `main` therefore starts a
 `full` run when none has started there in 26 hours, and that run replaces the push's own.
 
-When a run on `main` fails or times out, it opens an issue titled `Red main: ci push run`,
-`Red main: ci full run` or `Red main: verification run`, or comments on the open one. A `ci` run on
+When a run on `main` fails or times out, it opens an issue titled `Red main: ci push run`, `Red
+main: ci full run` or `Red main: verification run`, or comments on the open one. A `ci` run on
 `main` also opens the third when no `verification` run has passed in 8 days. The next green run of
-that kind closes the issue, and a green `full` run closes the `push` issue too. Red `main` is a bug: fix it before feature or study work.
+that kind closes the issue, and a green `full` run of the newest commit closes the `push` issue
+too. Red `main` is a bug: fix it before feature or study work.
 
 Some failures now show only after a merge: a difference between interpreters, a new release of a
 dependency, and a change to shared code that moves the property differential of a study the pull
