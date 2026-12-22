@@ -9327,7 +9327,7 @@ CLUSTER_WIDTH_CAP: Final[float] = 0.20
 #: The designs past those limits that a row's own gated cells ran: the most columns, the fewest
 #: units and the unit (:data:`cleverly._design_width.WidthUnit`). Both bounds apply, because the
 #: ratio alone would let 15 columns through on 200 clusters. A pair answers only the pooled ratio
-#: of its own unit. ``tests/unit/test_design_width.py`` recomputes each one from the study.
+#: of its own unit. ``tests/unit/test_design_width_studies.py`` recomputes each one.
 STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
     {
         "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),

@@ -302,7 +302,9 @@ class TestAGoldenCopy:
         estimate = result["ate"]
         assert estimate.support.label == "experimental"
         assert estimate.support.row == "T01.continuous"
-        assert estimate.support.reason.startswith("The outcome model fits 5 columns to 200 effective rows (0.025 per row)")
+        assert estimate.support.reason.startswith(
+            "The outcome model fits 5 columns to 200 effective rows (0.025 per row)"
+        )
         assert estimate.support.reason.endswith(f" {UNBOUNDED}")
         assert_golden_summary(result, "canonical")
         summary = result.summary(detail="full")

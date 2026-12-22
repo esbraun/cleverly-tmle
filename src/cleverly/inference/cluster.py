@@ -52,6 +52,7 @@ __all__ = [
     "WITHIN_TEST_LEVEL",
     "EffectiveClusters",
     "FoldPartition",
+    "arms_vary_by_cluster",
     "band_scores",
     "cluster_inference_status",
     "cluster_reference_df",

@@ -444,6 +444,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "datasets_pricing",
         "datasets_two_decisions",
         "density_reconstruction",
+        "design_width_studies",
         "dose_response",
         "drtmle_crossfit",
         "drtmle_missing",
