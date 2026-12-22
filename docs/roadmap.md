@@ -2821,9 +2821,9 @@ An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
 `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting, takes the
 `sparse_arm_plugin` status: its corrected interval is shown and experimental.
 
-The development selection of X151-F5 (D5) chose the allowance $b = 0$ and both floors, and a second development
-selection (D6) chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
-within clusters. A third development selection (D7) chose `ATT_ARM_FLOOR` = 24 for a
+The development selection of X151-F5 chose the allowance $b = 0$ and both floors, and a second
+development selection chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
+within clusters. A third development selection chose `ATT_ARM_FLOOR` = 24 for a
 cross-fitted ATT or ATC. The 0.2.12 selection of X151-F5 replaced the first-order factor
 $1 + (2 + b)/c$ with the derived one, kept $b = 0$ and the three floors, and dropped the clustered
 term ($\kappa = 0$). It ran under a rule corrected after the draws were read, with six post-hoc
@@ -2840,8 +2840,8 @@ propensity](technical-reference/inference.md#calibrated-variance-propensity) of 
 answers X151-F18, and revision F18 of the study gates that law.
 <!-- X151-F18-STEP7-RESULT: state whether X151-F18 closes and which gaps stay open. -->
 
-The correction is derived to first order in $1/c$, the summed squared leverage of the
-fluctuation. In the development pilot of X151-F5 it lifted the pooled cross-fitted coverage above
+The factor is derived from the leverages of each arm's weighted fluctuation. In the development
+pilot of X151-F5 the first-order form lifted the pooled cross-fitted coverage above
 a count of 20 to 0.946-0.953, and the band of counts from 15 to 20 still read 0.89-0.935 in some
 laws. In-sample fits overfit the sparse arm, which the leverage does not capture, and the
 correction recovered about a third of their gap. This item has five parts.

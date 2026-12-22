@@ -518,6 +518,8 @@ class TestLearners:
         assert refit.extra["ctmle"].path[-1] == ("W1", "W2", "W3", "_noise_0")
 
 
+# CTMLE reads its curve at the mechanism it selects, never at a calibrated one, so the plain fit
+# it must equal reads the fitted mechanism too.
 @pytest.mark.parametrize("case", FULL_CANDIDATE_CASES, ids=lambda case: case.name)
 @pytest.mark.usefixtures("without_propensity_calibration")
 def test_an_empty_learners_list_is_the_ordinary_tmle(case: FullCandidateCase) -> None:

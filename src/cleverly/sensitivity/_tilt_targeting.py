@@ -61,7 +61,7 @@ from ..inference.influence import (
     unscale,
     with_components,
 )
-from ..targets.base import aligned
+from ..targets.base import aligned_within
 from ..utils.bounds import expit, g_bounds_for, logit
 
 #: Predictions are kept this far inside ``(0, 1)`` while the fluctuation moves them, the
@@ -553,6 +553,14 @@ class TiltInputs:
         conditional = group in ("att", "atc")
         return np.asarray(variance.conditional if conditional else variance.mean, dtype=float)
 
+    def align_groups(self, group: str, rows: IntArray | None) -> tuple[IntArray, ...] | None:
+        """The row groups the fit shifted ``group``'s calibrated curve in, among ``rows``."""
+        from ..estimators.tmle import _align_groups, _alignment_groups
+
+        data = self.result.data
+        groups = _alignment_groups(self.repeat.fluctuations[group], data)
+        return _align_groups(groups, rows, data.n if rows is None else rows.size)
+
     def columns(self, key: Any, build: Callable[[], FloatArray]) -> FloatArray:
         """The arm weights stored under ``key``, built by ``build()`` on first use."""
         if key not in self._columns:
@@ -681,9 +689,13 @@ def targeted_tilt_estimates(
                 calibrated = variance_propensity(group)
                 if calibrated is not None:
                     # As the fit reads it: the curve at the calibrated propensity, shifted to
-                    # the mean of the curve at the fitted one (cleverly.targets.base.aligned).
-                    curves = aligned(
-                        arm_mean_curves(cut(out), y, d, a, w, calibrated[at], tilt)[1], curves, w
+                    # the mean of the curve at the fitted one within each stratum
+                    # (cleverly.targets.base.aligned_within).
+                    curves = aligned_within(
+                        arm_mean_curves(cut(out), y, d, a, w, calibrated[at], tilt)[1],
+                        curves,
+                        w,
+                        inputs.align_groups(group, rows),
                     )
                 means[group] = (psi, curves)
             return means[group]
@@ -815,10 +827,11 @@ def targeted_tilt_estimates(
                 psi_c, curve_c = contrast_curves(cut(fitted), y, d, a, w, g[at], tilt, pair)
                 calibrated = variance_propensity(parameter.group)
                 if calibrated is not None:
-                    curve_c = aligned(
+                    curve_c = aligned_within(
                         contrast_curves(cut(fitted), y, d, a, w, calibrated[at], tilt, pair)[1],
                         curve_c,
                         w,
+                        inputs.align_groups(parameter.group, rows),
                     )
                 out[target.name] = finish(target, float(psi_c[0]), curve_c[:, 0], "difference")
             elif kind == "natural_course":

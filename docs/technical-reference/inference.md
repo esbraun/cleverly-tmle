@@ -373,7 +373,7 @@ status: its corrected interval is shown, labelled experimental. A fit without cr
 (`cross_fit=False`) reads `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) instead, because its nuisance fits
 read the rows they divide by and overfit a sparse arm, which the leverage does not capture. A
 cross-fitted ATT or ATC reads `ATT_ARM_FLOOR` (24) on its pooled count: on simulated laws, ATT
-fits with a count just above 20 covered under the per-cell bar, and a development selection (D7)
+fits with a count just above 20 covered under the per-cell bar, and a development selection
 chose 24, the smallest of 20, 24, 28, 32 and 40 at which it and every larger candidate met the
 per-cell bar and a pooled bar of 0.945. The ATC is the ATT
 with the arms swapped: under symmetric propensity bounds, its counts and label on a fit equal the
@@ -384,7 +384,7 @@ inherits the same floor; no selection measured it there.
 For release 0.2.11, development selections on simulated laws with declared learners chose the
 smallest allowance and cross-fitted floor whose corrected intervals met the per-cell and pooled
 coverage bars, the smallest in-sample rung of $20 \times 2^k$ that met them in sample, and the ATT
-and ATC floor (D7). The 0.2.12 selection kept all four on the derived factor and the calibrated
+and ATC floor. The 0.2.12 selection kept all four on the derived factor and the calibrated
 propensity. Its rule returned 40 in sample and 20 for the ATT, and the higher values stay as
 declared calls. In the measured laws a parsimonious, correctly
 specified propensity learner, or an unpenalized one, restored coverage on its own; that is a hint,
@@ -499,7 +499,9 @@ that share rows has no derived cross-term, and a learned rule, a stochastic regi
 incremental effect, a working model, an effect modifier, a missing treatment and an intermediate
 level are not arm indicators over a propensity. Those estimates keep their variance and take the
 `sparse_arm_plugin` label, with that reason, where the smallest row count among the arms their
-clever covariate divides by is under `ARM_SUPPORT_FLOOR`.
+clever covariate divides by is under the fit's floor: `ARM_SUPPORT_FLOOR` when it is cross-fitted
+and `ARM_SUPPORT_FLOOR_IN_SAMPLE` when it is not. The counts of a stratum's estimate, and the
+correction of a regime mean in it, read the rows of that stratum only.
 
 `LTMLE`, SDR and longitudinal `IPSI` fits are
 labelled the same way where the rows that follow a treatment history through every time,
@@ -573,7 +575,8 @@ covariate before this shift; the built-in targets apply it, and a custom one app
 `to_frame()` carries `propensity_calibration_shift`, the variance at the calibrated propensity over
 the variance at the fitted one, and `propensity_calibration_max_weight`, the largest calibrated
 inverse weight on a row of its own arm times the `"auto"` bound, which is above one when the
-weight passes the ceiling the auto bound allowed the fitted mechanism.
+weight passes the ceiling the auto bound allowed the fitted mechanism. A repeated fit records the
+median ratio and the largest weight over its repeats.
 
 A declared mechanism (`treatment_probabilities=`), a regime,
 policy, shift, incremental, working-model, effect-modification, learned-rule or intermediate
@@ -583,7 +586,7 @@ marginal bounds still take the leverage factor and reference df of the reported 
 read the calibrated counts.
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
 the reported interval at the fit's own setting. The minimum row count is 20. A development
-selection (D-F18-2) chose it from 1, 5, 10 and 20: every candidate met its coverage and SE/SD
+selection chose it from 1, 5, 10 and 20: every candidate met its coverage and SE/SD
 bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20
 ([Arm leverage correction](#arm-leverage-correction)).
 

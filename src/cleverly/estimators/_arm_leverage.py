@@ -102,7 +102,8 @@ _Block = tuple[BoolArray, FloatArray]
 #: The blocks an estimand's factor count reads, the blocks its label count reads, and the blocks
 #: of its derived factor, each with the arm code its gradient reads and the gradient's sign.
 #: ``(factor members, label members, [(block, arm code, sign, block kind)])``; the kind (``arm``,
-#: ``flat``, ``att``, ``atc``) and the code name the block across estimates (review 1, m3).
+#: ``flat``, ``att``, ``atc``) and the code name the block across estimates, so a
+#: post-fit contrast merges an arm only with itself.
 _Members = tuple[list[_Block], list[_Block], list[tuple[_Block, float, float, str]]]
 
 
@@ -166,8 +167,8 @@ def cluster_arm_allowance(
 
     The cluster-summed variance's Satterthwaite degrees of freedom are the cluster-level count
     ``c`` rather than the row count, so the interval misses part of the Student t term
-    ``kappa / c``. ``"bracket"`` (K0) adds ``kappa`` whatever the reference. ``"transfer"`` (T)
-    adds ``kappa (1 - c / c_lab)``, the term moved from ``t(c_lab - 1)``. ``"reference"`` (K1)
+    ``kappa / c``. ``"bracket"`` adds ``kappa`` whatever the reference. ``"transfer"``
+    adds ``kappa (1 - c / c_lab)``, the term moved from ``t(c_lab - 1)``. ``"reference"``
     adds ``kappa (1 - c / (df_ref + 1))``, the term the shipped reference ``t(df_ref)`` does not
     carry, with ``df_ref`` the smaller of ``reference_df`` (the few-cluster reference) and
     ``c_lab - 1``. The term is 0 unless the treatment varies within a cluster: where it is
@@ -339,7 +340,7 @@ def _estimand_blocks(
         # it with the flat block of the other arm.
         att = block(reference, conditional, conditional[:, column[arm]])
         atc = block(arm, conditional, conditional[:, column[reference]])
-        # The D5 selection (X151-F5, plans commit 83106aa1) read the pooled label count.
+        # The development selection of the floor read the pooled label count.
         att_label = pooled(flat(arm), att)
         atc_label = pooled(flat(reference), atc)
         for name in _names("att", label(arm), label(reference)):
@@ -381,6 +382,26 @@ def _gradient(stem: str, sign: float, mean: float) -> float:
     else:
         value = 1.0
     return sign * value if math.isfinite(value) else math.nan
+
+
+def estimate_scopes(data: CausalData) -> list[tuple[str | None, BoolArray]]:
+    """The rows each report of a fit divides by: every row, then each baseline stratum's.
+
+    Parameters
+    ----------
+    data : CausalData
+        The fitted data.
+
+    Returns
+    -------
+    list of tuple
+        ``(None, every row)`` for the marginal estimates, then each stratum's label and rows.
+    """
+    scopes: list[tuple[str | None, BoolArray]] = [(None, np.ones(data.n, dtype=bool))]
+    if data.strata is not None:
+        strata = np.asarray(data.strata)
+        scopes += [(data.stratum_label(code), strata == code) for code in range(data.n_strata)]
+    return scopes
 
 
 def arm_counts(
@@ -457,12 +478,8 @@ def arm_counts(
         for group, fit in fits.items()
         if group in ("att", "atc") and fit is not None
     }
-    scopes: list[tuple[str | None, BoolArray]] = [(None, np.ones(data.n, dtype=bool))]
-    if data.strata is not None:
-        strata = np.asarray(data.strata)
-        scopes += [(data.stratum_label(code), strata == code) for code in range(data.n_strata)]
     out: dict[str, ArmCount] = {}
-    for stratum, rows in scopes:
+    for stratum, rows in estimate_scopes(data):
         blocks = _estimand_blocks(
             data, propensity, conditional, missingness, column, reference, rows
         )
@@ -486,7 +503,7 @@ def arm_counts(
                     ),
                     gradient=_gradient(stem, sign, means[arm]),
                     # The stratum scopes the identity: a post-fit contrast of one arm across
-                    # two strata reads two row blocks (review 2, NM1).
+                    # two strata reads two row blocks.
                     key=f"{kind}:{arm:g}" if stratum is None else f"{kind}:{arm:g}@{stratum}",
                 )
                 for (mask, h), arm, sign, kind in signed
@@ -597,7 +614,7 @@ def composition_count(
     float
         The smallest count; ``inf`` when no arm is in scope, ``nan`` when the draw exposes no
         fitted arm mechanism (a Riesz representer, an unfitted propensity), which the label
-        reads as "no count" and labels (review 1, S1).
+        reads as "no count" and labels.
     """
     if nuisance.riesz is not None or isinstance(nuisance.propensity, UnfittedPropensity):
         return math.nan
@@ -643,7 +660,12 @@ def regime_counts(
     and ``ate_regime[r vs s]`` the two with gradients 1 and -1 when no row follows both. A
     contrast of regimes that share rows has no cross-term for its covarying residual parts, so
     it takes no count here and is returned in the second mapping, with its smallest row count,
-    for the label.
+    for the label. An estimate of a regime no row follows has nothing to correct, and is
+    returned there at a count of 0.
+
+    A stratum estimate divides by its stratum's rows, so on a fit with baseline strata each
+    name is also returned under its stratum alias, read on those rows alone, as
+    :func:`arm_counts` reads an arm estimate.
 
     Parameters
     ----------
@@ -691,14 +713,14 @@ def regime_counts(
     g_observed = mechanism[index, columns[arm]]
     if missing is not None:
         g_observed = g_observed * np.asarray(missing, dtype=float)[index, columns[arm]]
-    blocks: dict[float, tuple[BoolArray, FloatArray]] = {}
-    for code in regimes.codes:
-        follows = observed & (values[index, arm, int(code)] == 1.0)
-        blocks[code] = (follows, weights[follows] / g_observed[follows])
-
     labels = regimes.labels
 
-    def counts_of(codes: Sequence[float], signs: Sequence[float]) -> ArmCount:
+    def counts_of(
+        blocks: Mapping[float, tuple[BoolArray, FloatArray]],
+        stratum: str | None,
+        codes: Sequence[float],
+        signs: Sequence[float],
+    ) -> ArmCount:
         label = min(_share(blocks[code][1]) for code in codes)
         factor = (
             label
@@ -714,7 +736,10 @@ def regime_counts(
                     None if residual is None else residual[blocks[code][0]],
                 ),
                 gradient=sign,
-                key=f"regime:{labels[code]}",
+                # The stratum scopes the identity, as in arm_counts.
+                key=f"regime:{labels[code]}"
+                if stratum is None
+                else f"regime:{labels[code]}@{stratum}",
             )
             for code, sign in zip(codes, signs, strict=True)
         )
@@ -722,17 +747,28 @@ def regime_counts(
 
     corrected: dict[str, ArmCount] = {}
     labelled: dict[str, float] = {}
-    for code in regimes.codes:
-        corrected[f"ey_regime[{labels[code]}]"] = counts_of((code,), (1.0,))
-    for code in regimes.codes:
-        for other in regimes.codes:
-            if code == other:
-                continue
-            name = f"ate_regime[{labels[code]} vs {labels[other]}]"
-            if np.any(blocks[code][0] & blocks[other][0]):
-                labelled[name] = min(_share(blocks[c][1]) for c in (code, other))
+    for stratum, rows in estimate_scopes(data):
+        blocks: dict[float, tuple[BoolArray, FloatArray]] = {}
+        for code in regimes.codes:
+            follows = rows & observed & (values[index, arm, int(code)] == 1.0)
+            blocks[code] = (follows, weights[follows] / g_observed[follows])
+        members: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
+            f"ey_regime[{labels[code]}]": ((code,), (1.0,)) for code in regimes.codes
+        }
+        members |= {
+            f"ate_regime[{labels[code]} vs {labels[other]}]": ((code, other), (1.0, -1.0))
+            for code in regimes.codes
+            for other in regimes.codes
+            if code != other
+        }
+        for marginal, (codes, signs) in members.items():
+            name = marginal if stratum is None else stratum_alias(marginal, stratum)
+            if not all(blocks[code][0].any() for code in codes):
+                labelled[name] = 0.0
+            elif len(codes) == 2 and np.any(blocks[codes[0]][0] & blocks[codes[1]][0]):
+                labelled[name] = min(_share(blocks[code][1]) for code in codes)
             else:
-                corrected[name] = counts_of((code, other), (1.0, -1.0))
+                corrected[name] = counts_of(blocks, stratum, codes, signs)
     return corrected, labelled
 
 
@@ -932,7 +968,7 @@ def label_sparse_arms(
     count : float
         The smallest count. ``nan`` when the composition exposes no count (no fitted arm
         mechanism, or a history whose count is undefined), which is labelled: the correction's
-        support cannot be read (review 1, S1). ``inf`` when no arm is in the composition's
+        support cannot be read. ``inf`` when no arm is in the composition's
         scope, which is not.
     floor : float
         The floor it is read against.

@@ -1011,7 +1011,7 @@ class AdaptiveIPTW(TMLE):
     """
 
     #: The mechanism is targeted, and no derivation calibrates it after the fact
-    #: (X151-F18 D5): the curve keeps it raw.
+    #: (X151-F18): the curve keeps it raw.
     _calibrates_variance = False
 
     _assessment_method = "adaptive_iptw"

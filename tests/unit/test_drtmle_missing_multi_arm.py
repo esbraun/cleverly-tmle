@@ -899,6 +899,8 @@ def test_known_probabilities_as_an_array_match_the_mapping() -> None:
         assert positional.estimates[name].psi == estimate.psi
 
 
+# The first fit declares its mechanism, which is never calibrated. The plain fit estimates the
+# same values, so it must read them uncalibrated too.
 @pytest.mark.usefixtures("without_propensity_calibration")
 def test_an_unguarded_fit_with_known_probabilities_is_the_plain_tmle() -> None:
     """``guard=()`` at K = 3 with the design mechanism is the ordinary TMLE, bit for bit."""

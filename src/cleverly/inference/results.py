@@ -1077,7 +1077,12 @@ def transform_estimate(
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
     )
-    return replace(with_leverage(mapped, estimate.leverage), transform=transform)
+    return replace(
+        with_leverage(mapped, estimate.leverage),
+        transform=transform,
+        # The slope is one constant, so the variance ratio is the source estimate's.
+        propensity_calibration=estimate.propensity_calibration,
+    )
 
 
 def _named_draw(error: Exception, draw: int, total: int) -> Exception:

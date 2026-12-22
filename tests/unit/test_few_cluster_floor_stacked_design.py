@@ -286,24 +286,25 @@ def _se_over_sd(**overrides) -> float:
     return float(estimate[study.TARGET].std_error) / _witness_spread()
 
 
+def test_the_declared_bounds_of_an_estimated_mechanism_hold_the_witness() -> None:
+    """At the declared ``"auto"`` bounds the near-separated draw reads an SE below 3 SD (2.32)."""
+    assert 0.15 < _witness_spread() < 0.25
+    assert _se_over_sd() < 3.0
+
+
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5 0.2.12 step 5e (plan I4): at the selected constants the stacked declared-auto-"
-        "bounds SE reads 2.32 SD, under this test's 3 SD bound, but the exact-bounds side reads "
-        "1.48 SD, not above 10: the calibrated variance propensity tames the near-separated "
-        "draw (905 SD with it off), so the draw no longer witnesses the bounds. Owned by X151-F5;"
-        " the witness is re-chosen with the step 7 regeneration"
+        "at the exact propensity bounds the near-separated draw reads 1.48 SD, not above 10: the "
+        "calibrated variance propensity tames it (905 SD with it off), so the draw no longer "
+        "witnesses the bounds. Owned by X151-F5: the rerun of the few-cluster studies (roadmap "
+        "fix 6) picks a new witness"
     ),
 )
-def test_the_declared_bounds_of_an_estimated_mechanism_tame_the_witness(monkeypatch):
-    """At the exact bounds the near-separated draw reads an SE above 10 SD; at the declared
-    ``"auto"`` below 3 SD. Mutation: declaring the exact bounds for an estimated mechanism
-    brings the declared fit back above 10 SD."""
-    spread = _witness_spread()
-    assert 0.15 < spread < 0.25
+def test_the_exact_bounds_of_an_estimated_mechanism_lose_the_witness(monkeypatch):
+    """At the exact bounds the draw reads an SE above 10 SD, and so does a study that declares
+    them for an estimated mechanism."""
     assert _se_over_sd(g_bounds=source.G_BOUNDS) > 10.0
-    assert _se_over_sd() < 3.0
     monkeypatch.setitem(study.MECHANISM_BOUNDS, "estimated", source.G_BOUNDS)
     assert _se_over_sd() > 10.0
 

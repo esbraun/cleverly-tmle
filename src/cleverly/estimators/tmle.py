@@ -424,6 +424,7 @@ from ._arm_leverage import (
     ArmCount,
     arm_counts,
     composition_count,
+    estimate_scopes,
     label_sparse_arms,
     regime_counts,
     sparse_arm_floor,
@@ -640,8 +641,8 @@ def _stored_variance(
 
 
 def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, InitialFit] | None:
-    """The targeted outcome regression of each group, which the arm counts read residuals from
-    (X151-F5 0.2.12): an ATT's residual part reads the ``att`` group's fit (review 1, S3).
+    """The targeted outcome regression of each group, which the arm counts read residuals
+    from: an ATT's residual part reads the ``att`` group's fit.
 
     The ``mean`` key holds the ``mean`` group's fit, else the first group's; ``None`` for a draw
     with no fluctuation.
@@ -663,7 +664,7 @@ def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | N
     rule's values are its out-of-fold rule at each row (``learned_rule_treat``), so its rows are
     the rows that follow the rule in their evaluation fold. A policy's clever covariate at the
     observed treatment (``PolicySet.ratio``) is nonzero on the rows whose arm the policy assigns
-    with positive mass, so an arm the policy never assigns is not read (review 1, S2).
+    with positive mass, so an arm the policy never assigns is not read.
     """
     policies = nuisance.policies
     if policies is not None and policies.is_discrete:
@@ -675,6 +676,22 @@ def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | N
     values = np.asarray(regimes.values, dtype=float)
     arm = np.nan_to_num(np.asarray(data.treatment, dtype=float), nan=0.0).astype(int)
     return np.asarray(np.any(values[np.arange(data.n), arm, :] > 0.0, axis=1), dtype=bool)
+
+
+def _stratum_of(
+    name: str, estimates: Mapping[str, ParameterEstimate], data: CausalData
+) -> str | None:
+    """The label of the baseline stratum ``name`` reports, ``None`` for a marginal estimate.
+
+    A stratum estimate is named after the marginal one of its report (:func:`stratum_alias`),
+    so a policy or a regime whose own label reads like a stratum's is not taken for one.
+    """
+    if data.strata is not None:
+        for code in range(data.n_strata):
+            label = str(data.stratum_label(code))
+            if any(name == stratum_alias(marginal, label) for marginal in estimates):
+                return label
+    return None
 
 
 def _targeting_folds(fluctuation: Fluctuation) -> tuple[IntArray, ...] | None:
@@ -764,6 +781,22 @@ def _raw_block(
     marginal, targeting = raw
     assert targeting is not None
     return _stratum_block(marginal, targeting, group, block, probability)
+
+
+def _calibration_records(
+    before: Mapping[str, ParameterEstimate],
+    after: Mapping[str, ParameterEstimate],
+    variance: VarianceMechanism,
+) -> dict[str, PropensityCalibration]:
+    """Each estimate's variance in ``after``, at the calibrated propensity, over ``before``'s."""
+    out: dict[str, PropensityCalibration] = {}
+    for name, estimate in after.items():
+        if name not in before:
+            continue
+        old = float(before[name].variance)
+        shift = float(estimate.variance) / old if old > 0.0 else float("nan")
+        out[name] = PropensityCalibration(shift, variance.max_weight_ratio)
+    return out
 
 
 def _with_calibration(
@@ -2009,7 +2042,7 @@ class TMLE:
     _design_pass: bool = False
     #: Whether this engine reads its influence curve at the calibrated variance propensity
     #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
-    #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18 D5).
+    #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18).
     _calibrates_variance: bool = True
 
     def __init__(
@@ -2124,6 +2157,11 @@ class TMLE:
         self.stratify_folds = stratify_folds
         self.split_plan = split_plan
         self.g_bounds = g_bounds
+        if not isinstance(calibrate_propensity, bool):
+            raise MethodConfigurationError(
+                f"calibrate_propensity must be True or False; got {calibrate_propensity!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         self.calibrate_propensity = calibrate_propensity
         self.q_bounds = q_bounds
         self.alpha = alpha
@@ -5261,7 +5299,10 @@ class TMLE:
             classification=classification,
         )
         floor = sparse_arm_floor(config.cross_fit)
-        smallest = min(count.label_count for draw in corrected for count in draw.values())
+        smallest = min(
+            [count.label_count for draw in corrected for count in draw.values()]
+            + [count for draw in labelled for count in draw.values()]
+        )
         for name in estimates:
             if all(name in draw for draw in corrected):
                 continue
@@ -5293,7 +5334,8 @@ class TMLE:
         an intermediate level, a stochastic regime), so the arm-mean derivation does not apply.
         Every estimate takes :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
         smallest row count among the arms its clever covariate divides by is under the floor
-        (:func:`composition_count`; X151-F5 0.2.12 plan, section 2.1).
+        (:func:`composition_count`; X151-F5 0.2.12 plan, section 2.1). A stratum estimate
+        divides by its stratum's rows, so its count reads those rows alone.
         """
         first = nuisances[0]
         rows: BoolArray | None = None
@@ -5310,31 +5352,38 @@ class TMLE:
                 level = np.asarray(data.intermediate, dtype=float) == float(intermediate_value)
                 rows = level if rows is None else rows & level
                 what = "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))"
-        counts = []
-        for nuisance, variance in zip(nuisances, variances, strict=True):
-            followed = _regime_rows(nuisance, data)
-            counts.append(
-                composition_count(
-                    nuisance,
-                    data,
-                    config,
-                    variance=variance,
-                    divisor=extra,
-                    rows=rows
-                    if followed is None
-                    else (followed if rows is None else rows & followed),
+        in_stratum: dict[str | None, list[str]] = {None: []}
+        for name in estimates:
+            in_stratum.setdefault(_stratum_of(name, estimates, data), []).append(name)
+        out = dict(estimates)
+        for stratum, scope in estimate_scopes(data):
+            names = in_stratum.get(stratum)
+            if not names:
+                continue
+            counts = []
+            for nuisance, variance in zip(nuisances, variances, strict=True):
+                read = _regime_rows(nuisance, data)
+                if rows is not None:
+                    read = rows if read is None else rows & read
+                if stratum is not None:
+                    read = scope if read is None else scope & read
+                count = composition_count(
+                    nuisance, data, config, variance=variance, divisor=extra, rows=read
                 )
+                # An infinite count is an empty scope. A stratum with no row to read has no
+                # support, which must not pass for a large count.
+                counts.append(0.0 if stratum is not None and math.isinf(count) else count)
+            # A draw without a count (nan) makes the count unreadable; min() would drop it.
+            smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
+            out = label_sparse_arms(
+                out,
+                names,
+                smallest,
+                sparse_arm_floor(config.cross_fit),
+                classification,
+                what=what if stratum is None else f"{what}, on the rows of {stratum}",
             )
-        # A draw without a count (nan) makes the report's count unreadable; min() would drop it.
-        smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
-        return label_sparse_arms(
-            estimates,
-            tuple(estimates),
-            smallest,
-            sparse_arm_floor(config.cross_fit),
-            classification,
-            what=what,
-        )
+        return out
 
     def _retarget_leverage(
         self,
@@ -9038,9 +9087,9 @@ class TMLE:
         # The propensity the influence curve and the arm counts read (X151-F18). Targeting keeps
         # the raw, bounded fit, so no point estimate moves. Built before the composite route
         # replaces the data, which it skips: that route's mechanism carries the observation
-        # probability, which is not calibrated (D3).
+        # probability, which is not calibrated.
         # The fit passes its resolved bounds, so "auto" is read as the auto rule's own pair on
-        # an auto fit; a sweep at any other bound truncates (D7).
+        # an auto fit; a sweep at any other bound truncates.
         variance_auto = (
             self.g_bounds == "auto"
             and tuple(mean_bounds) == resolve_g_bounds("auto", self._bounds_n(data), for_att=False),
@@ -9383,6 +9432,25 @@ class TMLE:
                     align_folds=_alignment_groups(fluctuation, data),
                 )
                 stratum_of.update(codes)
+                if raw is not None:
+                    raw_marginal, raw_targeting = raw
+                    assert raw_targeting is not None
+                    before, _ = self._stratum_estimates(
+                        data,
+                        targeted,
+                        (REPORTED_GROUP[group] if group == STRATIFIED_RATIO_GROUP else group),
+                        raw_marginal,
+                        raw_targeting,
+                        fluctuation,
+                        requested,
+                        level,
+                        reference,
+                        natural_course=natural_course_strata if group == "mean" else None,
+                    )
+                    assert fluctuation.variance_mechanism is not None
+                    calibration.update(
+                        _calibration_records(before, stratified, fluctuation.variance_mechanism)
+                    )
                 _claim_names(stratified, pooled_report, group)
                 pooled.update(stratified)
                 pooled_report.update(stratified)
@@ -9815,7 +9883,7 @@ class TMLE:
         representer, regimes, policies, incremental effects, an MSM, effect modification, an
         intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
         ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
-        not clip the calibrated propensity (D7); a numeric bound truncates it. ``mechanism``,
+        not clip the calibrated propensity; a numeric bound truncates it. ``mechanism``,
         the ``(n, K)`` mechanism a DR-TMLE alternation targeted, is calibrated in place of the
         fitted one when given, on a fit whose fitted one qualifies: the fitted one still orders
         the rows, and the targeted one gives the shape. A stratified fit calibrates each
@@ -9884,7 +9952,7 @@ class TMLE:
         """The variance propensity of a DR-TMLE curve: the targeted mechanism, calibrated.
 
         ``None`` on a missing-outcome alternation, whose clever covariate also reads the
-        observation mechanism the alternation targets, which is not calibrated (D3).
+        observation mechanism the alternation targets, which is not calibrated.
         """
         from .reduced import MissingOutcomeReducedSet
 
@@ -10010,14 +10078,7 @@ class TMLE:
             )
             for submodel, aligned_to in ((raw, None), (calibrated, raw))
         )
-        out: dict[str, PropensityCalibration] = {}
-        for name, estimate in after.items():
-            if name not in before:
-                continue
-            old = float(before[name].variance)
-            shift = float(estimate.variance) / old if old > 0.0 else float("nan")
-            out[name] = PropensityCalibration(shift, variance.max_weight_ratio)
-        return out
+        return _calibration_records(before, after, variance)
 
     def _submodel(
         self,

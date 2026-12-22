@@ -2189,7 +2189,7 @@ def _calibrates_variance_of(estimator: Any, data: Any) -> bool:
         getattr(estimator, "randomized", False) or getattr(data, "has_missing_outcome", False)
     ):
         # A declared mechanism, and a missing-outcome alternation whose clever covariate
-        # reads the uncalibrated observation mechanism (D3).
+        # reads the uncalibrated observation mechanism.
         return False
     if any(
         getattr(estimator, name, None)

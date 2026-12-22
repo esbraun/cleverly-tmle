@@ -727,7 +727,7 @@ def _plugin_variance(estimate: Any) -> float:
     """The curve's own variance, before any supplement, as the diagnostic record keeps it.
 
     An estimate under the arm leverage correction carries the multiplier in its variance; the
-    curve's own is that variance over the multiplier (X151-F5 0.2.12, I12).
+    curve's own is that variance over the multiplier.
     """
     if estimate.node is not None:
         return float(estimate.node.influence_variance)

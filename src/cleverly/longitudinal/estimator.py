@@ -5129,7 +5129,7 @@ def _unreported_readers(
 
 #: The engines whose estimate divides by the cumulative treatment mechanism through a sequential
 #: recursion (a fluctuation for LTMLE, a transform for SDR, the incremental weights for IPSI), and
-#: so take the sparse-history label (:func:`sparse_history_labels`, review 1 M5).
+#: so take the sparse-history label (:func:`sparse_history_labels`).
 _SPARSE_HISTORY_ENGINES = frozenset({"tmle", "sdr", "ipsi"})
 
 
@@ -5146,8 +5146,8 @@ def sparse_history_labels(
     smallest count over the regimens behind it and every draw. Below
     :data:`~cleverly._inference_status.ARM_SUPPORT_FLOOR` it takes
     :data:`~cleverly._inference_status.SPARSE_ARM_STATUS`, without a correction: the arm leverage
-    correction is not derived for a sequential recursion (X151-F5 0.2.12 plan, section 2.1,
-    card O-6). A well-supported fit is unchanged.
+    correction is not derived for a sequential recursion (X151-F5 0.2.12 plan, section 2.1).
+    A well-supported fit is unchanged.
 
     Parameters
     ----------
@@ -5166,7 +5166,7 @@ def sparse_history_labels(
     out = dict(estimates)
     for name in estimates:
         # A history no row follows reads 0, below the floor; an undefined count (nan) reads as
-        # no count, which is labelled too (review 1, S1).
+        # no count, which is labelled too.
         counts = [
             max(float(fit.effective_n), 0.0) for draw in contributors for fit in draw.get(name, ())
         ]
@@ -8147,7 +8147,7 @@ class _SequentialEstimator:
             estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
         if self._estimator in _SPARSE_HISTORY_ENGINES:
             # The arm leverage correction is not derived for a sequential fluctuation, so a
-            # sparse history is labelled, not corrected (X151-F5 0.2.12, card O-6).
+            # sparse history is labelled, not corrected.
             estimates = sparse_history_labels(
                 estimates,
                 [outcome.reported.contributors for outcome in outcomes],

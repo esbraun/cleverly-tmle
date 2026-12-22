@@ -26,6 +26,7 @@ from cleverly.estimators._propensity_calibration import (
     pair_odds,
     variance_mechanism,
 )
+from cleverly.exceptions import MethodConfigurationError
 
 
 def _balance(values: np.ndarray, indicator: np.ndarray, w: np.ndarray, ids: np.ndarray) -> float:
@@ -342,7 +343,7 @@ def _frame(n: int = 1500, seed: int = 9) -> pd.DataFrame:
     return frame
 
 
-def _result(frame: pd.DataFrame, *, known: bool = False, **options):
+def _result(frame: pd.DataFrame, *, known: bool = False, strata=None, **options):
     est = TMLE(
         **{
             "outcome_learner": LinearRegression(),
@@ -353,7 +354,9 @@ def _result(frame: pd.DataFrame, *, known: bool = False, **options):
             **options,
         }
     )
-    extra = {"treatment_probabilities": {1: "g1", 0: "g0"}} if known else {}
+    extra: dict = {"treatment_probabilities": {1: "g1", 0: "g0"}} if known else {}
+    if strata is not None:
+        extra["strata"] = strata
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return est.fit(
@@ -601,3 +604,70 @@ def test_a_stratified_fit_stores_a_mechanism_balanced_in_each_stratum() -> None:
     for code in np.unique(strata):
         assert gap(stored.mean, code) < 1e-9
     assert max(gap(pooled.mean, code) for code in np.unique(strata)) > 0.05
+
+
+def test_an_auto_fit_does_not_clip_the_calibrated_propensity() -> None:
+    """The fit passes ``"auto"`` through as "do not clip", and a numeric bound as a clip.
+
+    About 22 of the 5,600 rows of the sparse group are treated (0.004), and ``"auto"`` bounds
+    the fitted propensity at 0.0062 at this size, so the calibrated one lies under the bound.
+    """
+    rng = np.random.default_rng(4)
+    n = 8000
+    v = (np.arange(n) >= 0.7 * n).astype(float)
+    a = (rng.uniform(size=n) < np.where(v == 0, 0.004, 0.5)).astype(float)
+    w = rng.normal(size=(n, 2))
+    y = w[:, 0] + a + rng.normal(size=n)
+    frame = pd.DataFrame({"w0": w[:, 0], "w1": w[:, 1], "v": v, "A": a, "Y": y})
+    auto = _result(frame)
+    bounds = auto.config.g_bounds
+    numeric = _result(frame, g_bounds=bounds)
+    free = auto.fluctuations["mean"].variance_mechanism
+    clipped = numeric.fluctuations["mean"].variance_mechanism
+    assert free is not None and clipped is not None
+    assert free.mean.min() < 0.8 * bounds[0]
+    assert clipped.mean.min() >= bounds[0]
+    # Both target at the same bounds, so only the curve differs.
+    assert auto["ey1"].psi == numeric["ey1"].psi
+    assert auto["ey1"].std_error > 1.05 * numeric["ey1"].std_error
+
+
+def _record(estimate):
+    assert estimate.propensity_calibration is not None, estimate.name
+    return estimate.propensity_calibration
+
+
+def test_a_stratum_estimate_records_its_own_calibration_shift() -> None:
+    frame = _frame()
+    options = {"cross_fit": True, "n_folds": 3, "random_state": 1}
+    on, off = (
+        _result(frame, strata=["v"], calibrate_propensity=calibrated, **options)
+        for calibrated in (True, False)
+    )
+    shifts = {}
+    for name in ("ey1", "ey1[v=0.0]", "ey1[v=1.0]"):
+        # The shift is the plug-in variance over the one at the fitted propensity, so it is the
+        # variance ratio of the two fits with each one's leverage factor divided out.
+        ratio = on[name].variance / on[name].leverage.multiplier
+        ratio /= off[name].variance / off[name].leverage.multiplier
+        shifts[name] = _record(on[name]).shift
+        assert shifts[name] == pytest.approx(ratio, rel=1e-9), name
+        assert off[name].propensity_calibration is None, name
+    assert abs(shifts["ey1[v=0.0]"] - shifts["ey1[v=1.0]"]) > 0.01
+    assert "propensity_calibration_shift" in on["ey1[v=0.0]"].to_dict()
+
+
+def test_a_repeated_fit_records_the_median_shift_and_the_largest_weight() -> None:
+    result = _result(_frame(), cross_fit=True, n_folds=3, repeats=3, random_state=1)
+    for name in ("ate", "att", "ey1"):
+        parts = [_record(draw[name]) for draw in [r.estimates for r in result.repeats]]
+        assert len({part.shift for part in parts}) == 3
+        assert _record(result[name]).shift == np.median([part.shift for part in parts])
+        largest = max(part.max_weight_ratio for part in parts)
+        assert _record(result[name]).max_weight_ratio == largest
+
+
+@pytest.mark.parametrize("value", ["no", None, 0, 1])
+def test_the_switch_takes_a_bool_only(value) -> None:
+    with pytest.raises(MethodConfigurationError, match="calibrate_propensity must be True or"):
+        TMLE(calibrate_propensity=value)

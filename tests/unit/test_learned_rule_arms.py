@@ -876,8 +876,13 @@ class TestTheLabel:
         # (X182-F14): the clustered configuration fits 200 clusters of 5.
         clustered = configuration == "clusters"
         # An in-sample fit's arm counts must clear the in-sample floor of 160 to keep T43; at 240
-        # rows they take the sparse-arm label (X151-F5 0.2.12).
-        n = 1000 if clustered else 1200 if configuration == "in_sample_parametric" else 240
+        # rows they take the sparse-arm label (X151-F5 0.2.12). A stratum's count reads its own
+        # rows: at 240 rows, 120 a stratum, it is under the cross-fitted floor of 20.
+        n = (
+            1000
+            if clustered
+            else {"in_sample_parametric": 1200, "strata": 480}.get(configuration, 240)
+        )
         frame = _with_design_columns(support.law_frame(n, 2), 200 if clustered else 40)
         with warnings.catch_warnings():
             # The adaptive in-sample configuration warns, and its label is what is read here.

@@ -1694,7 +1694,7 @@ class LeverageCorrection:
     def shares_read(self) -> bool:
         """Whether :attr:`shares` read the arms' residual parts: ``True`` on one arm, and on a
         contrast whose parts are all read and sum above 0. ``False`` where the shares fell back
-        to the largest-factor arm (review 1, m9)."""
+        to the largest-factor arm."""
         arms = self._arms()
         if len(arms) <= 1:
             return True
@@ -1919,7 +1919,10 @@ class ParameterEstimate:
         :attr:`reference_df` itself keeps the cluster reference.
     propensity_calibration : PropensityCalibration or None
         On an estimate whose curve reads the calibrated variance propensity, how far that moved
-        its plug-in variance (:class:`PropensityCalibration`); ``None`` otherwise.
+        its plug-in variance (:class:`PropensityCalibration`); ``None`` otherwise. A stratum
+        estimate records its own shift. A fit with ``repeats`` above 1 records the median shift
+        and the largest weight ratio of its draws, and a two-phase fit the shift of its second
+        pass's curve, before the phase-one augmentation.
     partition : FoldPartition or None
         The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
         under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
@@ -3288,7 +3291,7 @@ def shared_leverage(
     ``gradient`` in each input on that input's inference scale, and arm pieces on every input,
     it reads the inputs' arms, each arm's gradient multiplied by its input's, and an arm two
     inputs share once at the sum of its gradients: the residual-share combination of a fitted
-    contrast (X151-F5 0.2.12 plan, section 4.3, C3), so ``ey1 - ey0`` built after the fit
+    contrast (X151-F5 0.2.12 plan, section 4.3), so ``ey1 - ey0`` built after the fit
     takes the fitted ATE's factor. Without them it reads unit weights of the smallest count.
     ``None`` when no input carries one.
 
@@ -3342,7 +3345,7 @@ def _contrast_arms(
         if record is None or not record.arms or not math.isfinite(slope):
             return ()
         for position, arm in enumerate(record.arms):
-            # An arm merges with another input's only on the same identity (review 1, m3); an
+            # An arm merges with another input's only on the same identity; an
             # arm without one is its own.
             key = (arm.key,) if arm.key else ("", index, position)
             known = merged.get(key)
@@ -4424,8 +4427,22 @@ def median_estimates(
             # Every draw shares one replicate design, so the median carries the record and
             # its contrasts, covariance and band read the replicate operator.
             replicate=parts[0].replicate,
+            propensity_calibration=_median_calibration(parts),
         )
     return out
+
+
+def _median_calibration(parts: Sequence[ParameterEstimate]) -> PropensityCalibration | None:
+    """The median shift and the largest weight ratio of the draws, ``None`` where one has none."""
+    records = [
+        part.propensity_calibration for part in parts if part.propensity_calibration is not None
+    ]
+    if len(records) != len(parts):
+        return None
+    return PropensityCalibration(
+        float(np.median([record.shift for record in records])),
+        max(record.max_weight_ratio for record in records),
+    )
 
 
 def _expect(submodel: Submodel, group: str) -> None:

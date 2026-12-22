@@ -211,7 +211,7 @@ class RieszTMLE(TMLE):
     """
 
     #: The curve reads a Riesz representer, which no derivation calibrates after the fact
-    #: (X151-F18 D5).
+    #: (X151-F18).
     _calibrates_variance = False
 
     _assessment_method = "riesz_tmle"

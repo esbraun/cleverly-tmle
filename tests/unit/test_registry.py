@@ -352,6 +352,8 @@ class TestGroupRegistry:
             del SUBMODEL_BUILDERS["mislabelled"]
 
 
+# Only the built-in groups are calibrated: a custom group's curve reads the fitted mechanism, so
+# the built-in ``ey1`` it must equal reads it too.
 @pytest.mark.usefixtures("without_propensity_calibration")
 class TestACustomFluctuation:
     """Registering a new score equation, end to end, without touching the estimator.

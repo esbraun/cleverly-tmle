@@ -109,6 +109,22 @@ def aligned(curve: FloatArray, raw: FloatArray, weights: FloatArray) -> FloatArr
     return np.asarray(values - column * shift, dtype=float)
 
 
+def aligned_within(
+    curve: FloatArray, raw: FloatArray, weights: FloatArray, groups: Sequence[IntArray] | None
+) -> FloatArray:
+    """``curve`` shifted to ``raw``'s mean (:func:`aligned`) in each of ``groups``.
+
+    ``None`` is one group of every row.
+    """
+    if groups is None:
+        return aligned(curve, raw, weights)
+    values = np.array(curve, dtype=float)
+    target = np.asarray(raw, dtype=float)
+    for rows in groups:
+        values[rows] = aligned(values[rows], target[rows], weights[rows])
+    return values
+
+
 def parameter_name(stem: str, *, arm: Any = None, versus: Any = None) -> str:
     """The reported name of one parameter, given the arms it refers to.
 
@@ -708,14 +724,7 @@ class TargetContext:
 
     def aligned(self, curve: FloatArray, raw: FloatArray) -> FloatArray:
         """``curve`` shifted to ``raw``'s mean (:func:`aligned`) in each of :attr:`align_groups`."""
-        weights = np.asarray(self.weights, dtype=float)
-        if self.align_groups is None:
-            return aligned(curve, raw, weights)
-        values = np.array(curve, dtype=float)
-        target = np.asarray(raw, dtype=float)
-        for rows in self.align_groups:
-            values[rows] = aligned(values[rows], target[rows], weights[rows])
-        return values
+        return aligned_within(curve, raw, np.asarray(self.weights, dtype=float), self.align_groups)
 
     @property
     def is_binary(self) -> bool:

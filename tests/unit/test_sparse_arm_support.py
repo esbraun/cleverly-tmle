@@ -625,6 +625,8 @@ def _record(name: str) -> dict:
     return json.loads((RECORD / name).read_text(encoding="utf-8"))
 
 
+# X151-F18 owns this test. It fails where the library's constants have moved and the committed
+# record has not been regenerated at them, so a release never ships constants no record ran on.
 def test_the_committed_record_passes_every_gate_at_the_library_pins() -> None:
     summary, prov = _record("summary.json"), _record("provenance.json")
     assert summary["verdict"] == "pass" and all(summary["gates"].values()), summary["gates"]

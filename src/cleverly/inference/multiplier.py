@@ -1691,8 +1691,7 @@ def median_bands(
             multiplier_critical_value(
                 np.column_stack([estimate.influence_curve for _, estimate in draw_items]),
                 # The curve's own standard error, as the single-draw and replicate paths read
-                # it: without the leverage multiplier, and the switched variance's curve
-                # (X151-F5 0.2.12, I11).
+                # it: without the leverage multiplier, and the switched variance's curve.
                 np.array([_critical_std_error(estimate) for _, estimate in draw_items]),
                 n=draw_items[0][1].n,
                 cluster=cluster,

@@ -25,7 +25,7 @@ of ``a`` and the reference ``r``, the share ``g_r / (g_a + g_r)`` of the arm who
 weight, counted on that arm. The plan is ``rows/X151/fixes/F18/plan.md`` (revision 5) in the
 plans repository, and ``docs/technical-reference/inference.md`` states the rule.
 
-Bounds (D7): under ``g_bounds="auto"`` the variance propensity is not clipped; its weight is an
+Bounds: under ``g_bounds="auto"`` the variance propensity is not clipped; its weight is an
 observed level-set frequency backed by ``k_min`` rows rather than an extrapolated ``1 / g``. A
 numeric bound truncates it at that bound, as it truncates the fit targeting reads.
 """
@@ -344,7 +344,7 @@ def pair_odds(
     the carrying arm's rows to the other arm's weight mass. For an ATT of ``a`` against ``r`` the
     carrier is ``r``; for the ATC it is ``a``. With two arms on the simplex the share is the
     carrier's own propensity, so this is that arm's calibration. A numeric bound truncates the
-    calibrated share at it (D7).
+    calibrated share at it.
 
     Parameters
     ----------

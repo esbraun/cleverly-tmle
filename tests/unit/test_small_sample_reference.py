@@ -188,7 +188,6 @@ def _fixed_fit(frame: pd.DataFrame, *, stratum: int | None) -> Any:
 
 
 @pytest.mark.parametrize("stem", ["ey[1]", "ey[0]", "ate"])
-@pytest.mark.usefixtures("without_propensity_calibration")
 def test_a_stratum_estimate_has_the_df_of_the_fit_on_its_stratum(stem: str) -> None:
     """With fixed nuisances, the stratified estimate's df is the subset fit's.
 

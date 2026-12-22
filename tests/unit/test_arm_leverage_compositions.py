@@ -129,6 +129,125 @@ def test_an_incremental_tilt_is_labelled_below_the_floor_only() -> None:
     assert SPARSE_ARM_STATUS not in {e.inference for e in skipped.estimates.values()}
 
 
+# ------------------------------------------------- baseline strata
+
+
+def _sparse_stratum(n: int = 4000, n_sparse: int = 80, seed: int = 3) -> pd.DataFrame:
+    """A stratum ``S = 1`` of 80 rows, about 12 of them treated, beside a balanced ``S = 0``.
+
+    The weights of the two strata are of one size, so a count over the whole sample stays far
+    above every floor and only the count inside ``S = 1`` is under one.
+    """
+    rng = np.random.default_rng(seed)
+    s = (np.arange(n) >= n - n_sparse).astype(int)
+    x = rng.uniform(size=n)
+    a = rng.binomial(1, np.where(s == 1, 0.2, 0.5))
+    y = rng.binomial(1, 0.3 + 0.2 * a)
+    return pd.DataFrame({"x": x, "S": s, "a": a, "y": y})
+
+
+def _stratified_fit(**options: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fitted = TMLE(**{**FAST_KWARGS, **options}).fit(
+            _sparse_stratum(), outcome="y", treatment="a", covariates=["x", "S"], strata=["S"]
+        )
+    return fitted.single()
+
+
+def _by_stratum(result: Any) -> dict[str, set[str]]:
+    """The statuses of the marginal estimates and of each stratum's."""
+    out: dict[str, set[str]] = {"all": set(), "S=0": set(), "S=1": set()}
+    for name, estimate in result.estimates.items():
+        scope = next((s for s in ("S=0", "S=1") if name.endswith(f"[{s}]")), "all")
+        out[scope].add(estimate.inference)
+    assert all(out.values())
+    return out
+
+
+def _learned_rule() -> dict[str, Any]:
+    from cleverly.bases import Modifiers
+    from cleverly.interventions import LearnedRule
+
+    modifiers = Modifiers(["S"], levels={"S": (0, 1)})
+    rule = LearnedRule(loss="ep", modifiers=modifiers)
+    return {"learned_rule": rule, "cv_evaluation": True, "n_folds": 2}
+
+
+def _msm() -> dict[str, Any]:
+    from cleverly.msm import MSM
+
+    return {"msm": MSM.linear()}
+
+
+def _policy() -> dict[str, Any]:
+    from cleverly.interventions import RiskRatioTilt
+
+    return {"policies": [RiskRatioTilt(2.0, name="tilt")]}
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(lambda: {"incremental": [Incremental(2.0)], "cross_fit": False}, id="ipsi"),
+        pytest.param(_learned_rule, id="learned_rule"),
+        pytest.param(_msm, id="msm"),
+        pytest.param(_policy, id="policy"),
+    ],
+)
+def test_a_composition_counts_each_stratums_own_rows(options: Any) -> None:
+    result = _stratified_fit(**options())
+    statuses = _by_stratum(result)
+    assert statuses["S=1"] == {SPARSE_ARM_STATUS}
+    assert SPARSE_ARM_STATUS not in statuses["all"] | statuses["S=0"]
+    for name, estimate in result.estimates.items():
+        if name.endswith("[S=1]"):
+            assert estimate.support.label == "experimental"
+            assert "on the rows of S=1" in estimate.support.reason
+
+
+def test_a_static_regime_takes_the_arm_means_factor_in_every_stratum() -> None:
+    """The regime that treats everyone is the treated arm, inside a stratum as on the sample."""
+    arms = _stratified_fit(estimands=("ey1", "ey0", "ate"), calibrate_propensity=False)
+    regimes = _stratified_fit(interventions=[Static(1, name="treat"), Static(0, name="ctrl")])
+    names = {
+        "ey1": "ey_regime[treat]",
+        "ey0": "ey_regime[ctrl]",
+        "ate": "ate_regime[ctrl vs treat]",
+    }
+    for suffix in ("", "[S=0]", "[S=1]"):
+        for arm_name, regime_name in names.items():
+            arm, regime = arms[arm_name + suffix], regimes[regime_name + suffix]
+            assert regime.leverage is not None, regime_name + suffix
+            assert regime.leverage.label_count == pytest.approx(arm.leverage.label_count, rel=1e-10)
+            assert regime.leverage.multiplier == pytest.approx(arm.leverage.multiplier, rel=1e-6)
+            assert regime.inference == arm.inference
+    # The witnesses: the sparse stratum is labelled and corrected, and no other scope is.
+    assert _by_stratum(regimes)["S=1"] >= {SPARSE_ARM_STATUS}
+    assert regimes["ey_regime[treat][S=1]"].inference == SPARSE_ARM_STATUS
+    assert regimes["ey_regime[treat][S=1]"].leverage.multiplier > 1.1
+    assert SPARSE_ARM_STATUS not in _by_stratum(regimes)["all"] | _by_stratum(regimes)["S=0"]
+
+
+def test_a_regime_no_row_of_a_stratum_follows_is_labelled_there() -> None:
+    """An empty scope has no count to read, which must not pass for a large one."""
+    frame = _sparse_stratum()
+    against = frame.loc[(frame["S"] == 1) & (frame["a"] == 0), "x"].to_numpy()
+    treated = frame.loc[(frame["S"] == 1) & (frame["a"] == 1), "x"].to_numpy()
+
+    def opposite(w: Any) -> Any:
+        # In S = 1 it assigns the arm each row did not take; in S = 0 it treats everyone.
+        return np.where(np.isin(w["x"], treated) & ~np.isin(w["x"], against), 0, 1)
+
+    result = _stratified_fit(
+        interventions=[Static(0, name="ctrl"), Rule(opposite, name="none", rule_kind="known")]
+    )
+    lone = result["ey_regime[none][S=1]"]
+    assert lone.inference == SPARSE_ARM_STATUS and lone.leverage is None
+    assert result["ate_regime[none vs ctrl][S=1]"].inference == SPARSE_ARM_STATUS
+    assert result["ey_regime[none][S=0]"].inference != SPARSE_ARM_STATUS
+
+
 # ------------------------------------------------- the labelled compositions (review 1, M4)
 
 
@@ -339,7 +458,7 @@ def test_a_draw_without_a_count_labels_the_report(
     labelled = TMLE._composition_labelled(
         TMLE(**FAST_KWARGS),
         report,
-        SimpleNamespace(),  # type: ignore[arg-type]
+        SimpleNamespace(strata=None, n=4),  # type: ignore[arg-type]
         SimpleNamespace(cross_fit=True),  # type: ignore[arg-type]
         [draw, draw],  # type: ignore[list-item]
         [None, None],
