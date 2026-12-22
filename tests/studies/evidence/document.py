@@ -577,6 +577,15 @@ def measured(row: Any) -> str:
         return measured
     if family in {"non_h1", "witness"}:
         return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family in {"label_supported", "inside_limit", "names_width"}:
+        # ``in-sample-design-width``: the row's ``covered`` column holds an event of the label.
+        return f"share {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family in {"narrow_past_limit", "arm_means", "penalty_contrast"}:
+        # The same study: a control or a reading of the interval's width.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
     if family in {"exact_endpoint_coverage", "fold_norm_gap"}:
         # ``learned-rule-ovb-limits`` (X11 (n2)): the reported limit's one-sided coverage of the
         # row's target, reported with no verdict; the gap rows add the fold-norm gap.
@@ -1554,6 +1563,8 @@ _BIAS_GATED = frozenset(
     {
         # ``learned-rule-ovb-limits`` (X11 (n2)): each limit end against its scale defect.
         "rule_bound_necessity",
+        # ``in-sample-design-width`` (X237): a rule scored on its own rows, from 39 columns.
+        "learned_rule_bias",
         "reporting_necessity",
         "categorical_probability_necessity",
         "cde_robustness",
