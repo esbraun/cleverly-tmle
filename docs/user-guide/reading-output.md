@@ -284,7 +284,8 @@ behind the labels.
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
 | `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with an outcome assumption also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
-| `result.simultaneous.support` | the label of the band |
+| `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
+| `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table and in `curve()` tables | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
 | `result.config.support_key` | the key that matched the fit to a support entry. `result.save()` and `cleverly.load()` keep it with every label |
 
 The `evidence` of a `supported` estimate holds the short names of its studies. The `evidence` of an

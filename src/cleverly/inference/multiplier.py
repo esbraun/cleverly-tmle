@@ -368,7 +368,9 @@ __all__ = [
     "BandReference",
     "BandScale",
     "SimultaneousBands",
+    "band_columns",
     "band_member",
+    "band_support_columns",
     "check_band_draws",
     "check_band_reference",
     "constant_arm_band_refusal",
@@ -501,8 +503,9 @@ class SimultaneousBands:
         Returns
         -------
         dataframe
-            The columns ``estimand``, ``lower``, ``upper`` and ``scale`` (the scale each band
-            was built on), in ``backend``.
+            The columns ``estimand``, ``lower``, ``upper``, ``scale`` (the scale each band
+            was built on), and the label of the whole band on every row: ``support``,
+            ``support_reason``, ``support_evidence`` and ``support_limits``, in ``backend``.
         """
         from ..utils.frames import frame_from_dict
 
@@ -512,6 +515,7 @@ class SimultaneousBands:
                 "lower": [float(low) for low, _ in self.bands.values()],
                 "upper": [float(high) for _, high in self.bands.values()],
                 "scale": [self.scales.get(name, "identity") for name in self.bands],
+                **band_support_columns(self, list(self.bands), "support"),
             },
             backend=backend,
         )
@@ -541,6 +545,82 @@ class SimultaneousBands:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+def band_support_columns(
+    band: SimultaneousBands, names: Sequence[str], prefix: str
+) -> dict[str, list[Any]]:
+    """The label of a band as table columns, on each row the band covers.
+
+    The label belongs to the band as a whole and can differ from the label of a row's own
+    estimate, so a table that prints joint limits prints both.
+
+    Parameters
+    ----------
+    band : SimultaneousBands
+        The band.
+    names : sequence of str
+        The estimand of each table row, in row order.
+    prefix : str
+        The first part of every column name.
+
+    Returns
+    -------
+    dict of str to list
+        ``<prefix>``, the label, then ``<prefix>_reason``, ``<prefix>_evidence`` and
+        ``<prefix>_limits``, the last two joined by ``;``. The reason is present for a supported
+        band too, so a table read without its fit still says what was measured. Every value is
+        ``None`` on a row the band leaves out.
+    """
+    support = band.support
+    values = {
+        prefix: support.label,
+        f"{prefix}_reason": support.reason,
+        f"{prefix}_evidence": ";".join(support.evidence),
+        f"{prefix}_limits": ";".join(support.limits),
+    }
+    return {
+        column: [value if name in band.bands else None for name in names]
+        for column, value in values.items()
+    }
+
+
+def band_columns(
+    band: SimultaneousBands | None,
+    names: Sequence[str],
+    prefix: str,
+    limits: Mapping[str, tuple[float, float]] | None = None,
+) -> dict[str, list[Any]]:
+    """The limits and the label of a band as table columns, matched to rows by name.
+
+    Parameters
+    ----------
+    band : SimultaneousBands or None
+        The band, or ``None`` on a fit that holds none.
+    names : sequence of str
+        The estimand of each table row, in row order.
+    prefix : str
+        The first part of every column name.
+    limits : mapping of str to tuple of float, optional
+        The limits to print in place of ``band.bands``, on a table that shows its estimates on
+        another view.
+
+    Returns
+    -------
+    dict of str to list
+        ``<prefix>_lower`` and ``<prefix>_upper``, then the :func:`band_support_columns` under
+        ``<prefix>_support``. Empty without a band, so a table without the columns has no band
+        and a null ``<prefix>_support`` marks a row the band leaves out.
+    """
+    if band is None:
+        return {}
+    shown = band.bands if limits is None else limits
+    pairs = [shown[name] if name in band.bands else (None, None) for name in names]
+    return {
+        f"{prefix}_lower": [low for low, _ in pairs],
+        f"{prefix}_upper": [high for _, high in pairs],
+        **band_support_columns(band, names, f"{prefix}_support"),
+    }
 
 
 #: Mammen's two-point distribution: mean 0, variance 1, third moment 1, which matches one

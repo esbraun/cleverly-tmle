@@ -296,7 +296,8 @@ the exception: its band is built on the scale of the outcome itself, so a limit 
 above 1.
 
 The band carries its own label in `result.simultaneous.support`, apart from the labels of the
-intervals. A band reads `supported` only when a simulation study measured that band, with the same
+intervals. `result.to_frame()` prints it in the `simultaneous_support` column, beside the band's
+limits. A band reads `supported` only when a simulation study measured that band, with the same
 settings, for that kind of fit. So the default band can read `experimental` while every interval
 reads `supported`. The settings that build the band (`multiplier_kind`, `band_scale`,
 `band_reference` and `n_multiplier`, which the [settings
