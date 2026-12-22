@@ -51,6 +51,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.validation._failures import recordable
 from tests.canonical.declared_run import outside, thread_refusals
 from tests.diagnostics.rm18_shared import refusals
@@ -72,6 +73,18 @@ _ALSO_READ = ("tests/discrete_law*.py", "tests/canonical/two_fold/pilot")
 _UNSPLITTABLE = "cannot cross-fit:"
 #: The split number that seeds the repeated fit of the conditional stage.
 _REPEATED_SPLIT = 11
+
+
+def expected_failure(error: Exception) -> bool:
+    """Whether ``error`` says that a sample cannot be fitted, so the fit counts as failed.
+
+    Beside :func:`~cleverly.validation._failures.recordable` it accepts the library's refusals of a
+    sample: the split above, and a ``CapabilityError``, such as a working model whose followers all
+    hold one outcome value.  Every draw of a cell has one configuration, so a refusal that other
+    draws do not meet belongs to the draw; :func:`_chunk` stops on one that every draw meets.
+    """
+    refused = isinstance(error, CapabilityError) and not isinstance(error, MethodConfigurationError)
+    return recordable(error) or refused or str(error).startswith(_UNSPLITTABLE)
 
 
 def chunk_draws(cell: str) -> int:
@@ -103,7 +116,7 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
     for k, split, repeats in _fits(stream, folds, name):
         clock = time.process_time()
         described: dict[str, float] = {}
-        error, realized = "", 0
+        error, realized, expected = "", 0, True
         try:
             result = laws.fit(cell, sample.frame, k, study.seed(named, name, draw, k, split),
                               repeats)  # fmt: skip
@@ -117,8 +130,9 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
                 elif cell.estimator in laws.SEQUENTIAL:
                     described = laws.finite_shares(cell, result, sample.frame)
         except Exception as raised:
-            if not recordable(raised) and not str(raised).startswith(_UNSPLITTABLE):
-                raise
+            # An unexpected error is recorded too, so that one fit cannot end a run of hours, and
+            # :func:`_load` refuses the rows that hold it.
+            expected = expected_failure(raised)
             seconds = time.process_time() - clock
             error = f"{type(raised).__name__}: {raised}"[:300]
             blank = dict.fromkeys(("psi", "se", "lo", "hi"), math.nan)
@@ -128,7 +142,7 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
             rows.append({
                 "cell": name, "draw": draw, "folds": k, "split": split, "repeats": repeats,
                 **reading, "truth": truths[estimand], "oracle": exact[estimand],
-                "realized": realized, "error": error, "seconds": seconds,
+                "realized": realized, "error": error, "expected": expected, "seconds": seconds,
                 "described": json.dumps(described, sort_keys=True) if described else "",
             })  # fmt: skip
     return rows
@@ -141,6 +155,8 @@ def _chunk(task: tuple[str, str, str, int, int, tuple[int, ...]]) -> tuple[str, 
         return path.name, 0.0
     clock = time.process_time()
     rows = [row for draw in range(start, stop) for row in draw_rows(stream, name, draw, folds)]
+    if all(row["error"] for row in rows):
+        raise RuntimeError(f"every fit of {path.name} failed: {rows[0]['error']}")
     partial = path.with_suffix(".partial")
     pd.DataFrame(rows).to_parquet(partial, compression="zstd", index=False)
     os.replace(partial, path)
@@ -280,6 +296,9 @@ def _load(inputs: Sequence[Path]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     rows = pd.concat(frames, ignore_index=True)
     if rows.duplicated(["stream", "cell", "draw", "folds", "split", "estimand"]).any():
         raise SystemExit("refused: the inputs hold a fit twice")
+    if not rows["expected"].all():
+        found = sorted(set(rows.loc[~rows["expected"], "error"]))
+        raise SystemExit(f"refused: the inputs hold errors that no sample explains: {found}")
     fitted = rows["error"] == ""
     if (rows.loc[fitted, "realized"] != rows.loc[fitted, "folds"]).any():
         raise SystemExit("refused: a fit realized another fold count than it requested")
@@ -382,9 +401,17 @@ def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]
         },
         "failed_fits": int(rows.loc[rows["error"] != ""].groupby(
             ["draw", "folds", "split"]).ngroups),
+        "failures": _failures(rows),
         "cpu_hours": float(rows.drop_duplicates(["draw", "folds", "split"])["seconds"].sum() / 3600),
         "described": _described(rows),
     }  # fmt: skip
+
+
+def _failures(rows: pd.DataFrame) -> dict[str, int]:
+    """The number of failed fits by fold count and error."""
+    failed = rows[rows["error"] != ""].drop_duplicates(["draw", "folds", "split"])
+    labels = "k" + failed["folds"].astype(str) + " " + failed["error"].str.slice(0, 100)
+    return {str(k): int(v) for k, v in labels.value_counts().items()}
 
 
 def _described(rows: pd.DataFrame) -> dict[str, dict[str, float]]:
@@ -446,6 +473,7 @@ def read_reported(rows: pd.DataFrame) -> dict[str, Any]:
             "withheld": {str(k): study.withheld(draws, k)[0] for k in (10, 5, 2)},
             "reported": {str(k): study.describe(draws, k, _oracle(part, names))
                          for k in (10, 5, 2)},
+            "failures": _failures(part),
             "described": _described(part),
         }  # fmt: skip
     return out

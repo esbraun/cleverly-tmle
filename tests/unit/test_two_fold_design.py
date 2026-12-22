@@ -22,12 +22,16 @@ import pytest
 from scipy import stats
 
 from cleverly.datasets import make_longitudinal
+from cleverly.exceptions import CapabilityError
 from tests.studies import two_fold as study
 from tests.studies import two_fold_laws as laws
 from tests.studies import two_fold_run as run
 from tests.studies import two_fold_sizing as sizing
 
 pytestmark = pytest.mark.xdist_group("two_fold_design")
+
+#: The control draw of ``blip:cs`` that stopped the first launch.
+CONSTANT_DRAW = 2_746
 
 FAST: dict[str, Any] = {"sampler": study.gaussian, "resamples": 4_000}
 
@@ -574,24 +578,57 @@ def test_the_driver_fits_a_draw_of_every_fast_cell(name: str) -> None:
 
 
 def test_a_sample_that_cannot_be_split_is_a_failed_fit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pilot's draw 31 of ``blip:ad`` leaves one member of a class to a training half.
-
-    The library refuses it with a plain ``ValueError``.  The driver records that and nothing else
-    of the kind.
-    """
+    """The pilot's draw 31 of ``blip:ad`` leaves one member of a class to a training half."""
     seeds = {0: 795595086, 2: 1453534123}
     monkeypatch.setattr(study, "seed", lambda stream, cell, draw, folds=0, split=0: seeds[folds])
     monkeypatch.setattr(study, "FITS", ((2, 0),))
     rows = pd.DataFrame(run.draw_rows("smoke", "blip:ad", 31, (2,)))
     assert rows["error"].str.contains("cannot cross-fit: the rarer class").all()
     assert rows["se"].isna().all()
+    assert rows["expected"].all()
 
-    def broken(*args: Any) -> None:
-        raise ValueError("another refusal")
 
-    monkeypatch.setattr(laws, "fit", broken)
-    with pytest.raises(ValueError, match="another refusal"):
-        run.draw_rows("smoke", "blip:ad", 31, (2,))
+def test_a_sample_the_library_refuses_is_a_failed_fit() -> None:
+    """A control draw of ``blip:cs`` on which one arm's followers hold one outcome value."""
+    rows = pd.DataFrame(run.draw_rows("control", "blip:cs", CONSTANT_DRAW, ()))
+    failed = rows[rows["error"] != ""]
+    assert failed["error"].str.contains("CapabilityError: at node 1").all()
+    assert len(failed)
+    assert rows["expected"].all()
+
+
+def test_an_unexpected_error_is_kept_and_never_read(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bug on one draw does not end the run, and ``read`` refuses it; one on every draw does."""
+    fit, calls = laws.fit, itertools.count()
+
+    def sometimes(*args: Any) -> Any:
+        if next(calls) == 3:
+            raise TypeError("a bug")
+        return fit(*args)
+
+    monkeypatch.setattr(laws, "fit", sometimes)
+    monkeypatch.setattr(run, "_environment", lambda: {})
+    (tmp_path / "chunks").mkdir()
+    task = (str(tmp_path), "smoke", "tmle:cs", 0, 2, (10, 5, 2))
+    name, _ = run._chunk(task)
+    rows = pd.read_parquet(tmp_path / "chunks" / name)
+    assert (~rows["expected"]).sum() == 1
+    same = dict.fromkeys(("code", "tree", "libraries", "lock"), "")
+    monkeypatch.setattr(run, "_environment", lambda: same)
+    key = {"stream": "gated", "smoke": False, **same}
+    (tmp_path / "run.json").write_text(json.dumps({"key": key}))
+    (tmp_path / "done.json").write_text("{}")
+    with pytest.raises(SystemExit, match=r"no sample explains: .'TypeError: a bug'"):
+        run._load([tmp_path])
+
+    def never(*args: Any) -> Any:
+        raise CapabilityError("a refused configuration")
+
+    monkeypatch.setattr(laws, "fit", never)
+    with pytest.raises(RuntimeError, match=r"every fit of .* failed"):
+        run._chunk((*task[:3], 2, 4, task[5]))
 
 
 def _fabricated(
@@ -619,7 +656,7 @@ def _fabricated(
             out.append(pd.DataFrame({
                 "cell": name, "draw": np.arange(start, stop), "folds": folds, "split": split,
                 "estimand": estimand, "psi": values, "se": 1.0, "lo": values - 1.96,
-                "hi": values + 1.96, "truth": 0.0, "oracle": 0.0, "realized": folds, "error": "",
+                "hi": values + 1.96, "truth": 0.0, "oracle": 0.0, "realized": folds, "error": "", "expected": True,
                 "seconds": 0.1, "described": "",
             }))  # fmt: skip
     return pd.concat(out, ignore_index=True)
