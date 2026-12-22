@@ -978,7 +978,11 @@ def _deferral_table() -> pd.DataFrame:
     - the known mechanism's rule is deferred and flagged at 7 clusters of 40: it stays open under the
       standing red at 8;
     - every cell of the estimated mechanism is deferred at 7 clusters of 40, so that configuration
-      does not run, and only its rule has a standing red."""
+      does not run, and only its rule has a standing red.
+
+    In the cross-fitted family every cell of the known mechanism is deferred at 30 clusters of 40.
+    The only red rows of ``always`` at a larger count fail an unlicensed clause 1, which is no
+    red."""
     spec, table = SPECS["s-l2"], _table("s-l2")
     names = ["fit", "design", "sizes", "clusters", "estimand"]
     step = looks.declared(spec, looks.step_keys(spec, [(spec.designs[0], STEP)]))
@@ -994,6 +998,8 @@ def _deferral_table() -> pd.DataFrame:
     known = seven & (at["fit"] == f"{INSIDE}_known") & (at["estimand"] == RULE)
     out.loc[known, "heavy"] = True
     out.loc[never | known | (seven & (at["fit"] == f"{INSIDE}_estimated")), "deferred"] = True
+    crossed = (at["fit"] == "ltmle_cross_fitted_known") & (at["sizes"] == "equal40")
+    out.loc[crossed & (at["clusters"] == 30), "deferred"] = True
     return out
 
 
@@ -1070,12 +1076,15 @@ def test_the_cells_not_decided_name_the_red_that_stands(deferral) -> None:
 def test_the_resolution_runs_the_cells_with_no_standing_red_and_no_other(deferral) -> None:
     name = SPECS["s-l2"].designs[0]
     assert deferral.resolved == [f"{name}__{s}" for s in
-                                 ("equal40__j7", "equal40__j20", "unequal40__j20")]  # fmt: skip
+                                 ("equal40__j7", "equal40__j20", "equal40__j30", "unequal40__j20")]  # fmt: skip
     stamp = json.loads((deferral.here / record.RUN).read_text())
     never = {_stem(m, 20, "ey_regimen[never]", s) for m in designs.MECHANISMS
              for s in ("equal40", "unequal40")}  # fmt: skip
     others = [e for e in KEPT if e not in (RULE, "ey_regimen[adverse]")]
-    assert set(stamp["resolved"]) == never | {_stem("estimated", 7, e) for e in others}
+    idle = {_stem("estimated", 7, e) for e in others} | {
+        looks.stem_of("ltmle_cross_fitted_known", name, e, "equal40", 30) for e in KEPT
+    }
+    assert set(stamp["resolved"]) == never | idle
     assert stamp["streams"] == ["property", "property-step"]
     ran = pd.read_csv(deferral.more / deferral.resolved[0] / "key.csv")
     assert set(ran["fit"]) == {f"{INSIDE}_estimated"}

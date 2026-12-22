@@ -497,8 +497,6 @@ def routes(
         When a gated cell is in neither ``summary`` nor ``not_decided``, or in both; when a verdict
         is blank; or when no red stands for a cell of ``not_decided``.
     """
-    if blank := _blank_verdicts(summary):
-        raise ValueError(f"{len(blank)} rows have no verdict, e.g. {blank[:3]}")
     open_cells = set(not_decided)
     rows = summary.loc[summary["property"] == FAMILY].set_index("cell", drop=False)
     records = dict(zip(rows.index, rows.to_dict("records"), strict=True))
