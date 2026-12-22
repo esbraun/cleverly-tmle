@@ -407,8 +407,41 @@ the calibrated variance and the constants above. It declares 194,000 replicates 
   with neither the factor nor the calibration, the interval at the fitted propensity, and an
   identity calibration.
 
-The record is `tests/canonical/sparse_arm_support/`.
-<!-- X151-F18-STEP7-RESULT: replace this comment with the verdict and the headline readings. -->
+**The study's verdict is FAIL**, and the release ships with that as a stated exception. The study
+declares that a fit is labelled exactly when its count is below its floor. The library has a second
+label rule, the count floor above ($1 - 2A + B < 1/2$), which the study's safety check does not
+state. So the check failed: 488 of 710,000 fits, all on one law that assigns the treatment by
+cluster, carry the label at a count above the floor. The check is wrong there, not the label, and
+the declared verdict stands. Every other gate passed as declared.
+
+**Read on both rules, the study still misses a bar.** These readings were written after the verdict
+was known. On both rules the label matches in all 710,000 fits. But the study also asks that, on
+average over its equal-size control laws, at least 99% of the fits carry no label. That share is 98.3% for the ATE and
+96.5% for the ATT, both under the bar, and 99.2% and 99.0% for the treated and control means.
+
+The exception concerns fits whose rows are many and whose weight sits in one cluster. On the law
+with the treatment assigned by cluster (100 clusters of 20 rows):
+
+| estimand | labelled share | labelled above the floor | width over uncorrected, median | uncorrected coverage | coverage of fits without the label |
+| --- | --- | --- | --- | --- | --- |
+| ATE | 3.0% | 121 | 9.2 | 0.934 | 0.955 |
+| treated mean | 1.4% | 56 | 11.2 | 0.804 | 0.953 |
+| control mean | 1.8% | 72 | 11.2 | 0.861 | 0.952 |
+| ATT | 6.2% | 239 | 9.8 | 0.891 | 0.952 |
+
+The uncorrected intervals of these fits run short, so they need a warning. Their shipped intervals
+held the truth in every fit, but at 7 to 11 times the uncorrected width they say very little. The
+width jumps because the degrees of freedom fall from about 38 to 1 as the count crosses 2, while the
+factor does not jump. [F45](../roadmap.md#f45-a-softer-hold-at-the-arm-count-floor) is the
+follow-up. `ATT_ARM_FLOOR` was selected on a share of fits above the floor that also left this label
+out.
+
+On the gated calibration cells, supported intervals cover 0.951 to 0.971, with an SE ratio of 1.006
+to 1.079. On the 120-stratum law they cover 0.953 to 0.971, with an SE ratio of 1.011 to 1.055. The
+reported three-arm ATT contrasts cover 0.948 to 0.953, with an SE ratio of 0.992 to 0.995.
+
+The record is `tests/canonical/sparse_arm_support/`. It keeps the run's own summary and report
+beside the readings added later.
 
 The study leaves these limits, which the declaration states before the run:
 
@@ -585,10 +618,12 @@ estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `Ad
 `RieszTMLE` and the marginal sensitivity bounds, an AIPW estimator, read the fitted mechanism. The
 marginal bounds still take the leverage factor and reference df of the reported estimate, which
 read the calibrated counts.
+
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
 the reported interval at the fit's own setting. The minimum row count is 20. A development
 selection chose it from 1, 5, 10 and 20: every candidate met its coverage and SE/SD
-bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20
+bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20. Its
+verdict is FAIL, for a reason outside this calibration
 ([Arm leverage correction](#arm-leverage-correction)).
 
 ## Covariance rules
@@ -708,7 +743,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"unmeasured_estimand_plugin"` | an estimate of a measured fit family that no study measured below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on a Student t reference with $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"few_cluster_estimand_plugin"` | an estimate other than the measured contrast of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on a Student t reference with $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
-| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). A fit without an arm propensity takes the label with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the leverage-corrected influence-curve values under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
+| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. A fit without an arm propensity takes the label with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the leverage-corrected influence-curve values under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |

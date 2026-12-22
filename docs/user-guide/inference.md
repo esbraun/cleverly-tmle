@@ -281,8 +281,14 @@ the standard error then comes out too short. So the standard error, and only tha
 probabilities adjusted to match the share of people treated. The estimate does not change.
 `calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
 
-The widening and its floors were chosen on development simulations and checked in a separate
-simulation study, so read an interval close to the floor with care. With six or fewer clusters some
+The widening and its floors were chosen on development simulations. A separate simulation study then
+checked them, and **its verdict is a fail**. The study's rule for when an estimate is labelled was
+incomplete. On the corrected rule, the ATE and the effect on the treated are still labelled more
+often than the study allows. This happens where the treatment is assigned by cluster and one cluster
+carries most of a group's weight. The interval is then labelled and 7 to 11 times wider than the
+uncorrected one, so it says little.
+
+Read an interval close to the floor with care. With six or fewer clusters some
 intervals are still wider than they need to be, and the interval for the effect on the treated with
 three treatment groups is slightly narrow: its standard error is about 2% to 3% too small.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the

@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from cleverly.exceptions import DataError
+from cleverly.inference import influence
 from tests.studies import sparse_arm_support as sas
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -471,6 +472,65 @@ def test_safety_reads_the_att_floor() -> None:
     assert sas.safety(sas.BY_NAME["IS_S0.03_3"], "att", z)["mismatches"] == 0
 
 
+def _safety_rows(**fields: list[float]) -> dict[str, np.ndarray]:
+    n = len(fields["lab"])
+    base = {"raw_ic": np.ones(n), "outranked": np.zeros(n), "concentrated": np.full(n, np.nan)}
+    return base | {k: np.array(v) for k, v in fields.items()}
+
+
+def test_the_two_part_check_reads_both_label_rules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fits: under the floor, under the count floor alone, and under neither. Dropping the
+    count floor from the check, or its label from the library, is a mismatch."""
+    cell = sas.BY_NAME["ct_equal100"]
+    shipped = _safety_rows(c_lab=[15.0, 30.0, 30.0], c_fac=[5.0, 1.5, 5.0], lab=[1.0, 1.0, 0.0])
+    assert sas.two_part_safety(cell, "ey1", shipped) == {"fits": 3, "mismatches": 0}
+    assert sas.safety(cell, "ey1", shipped)["mismatches"] == 1  # the declared check
+    dropped = shipped | {"lab": np.array([1.0, 0.0, 0.0])}
+    assert sas.two_part_safety(cell, "ey1", dropped)["mismatches"] == 1
+    assert sas.safety(cell, "ey1", dropped)["mismatches"] == 0  # blind to the missing label
+    # a saved ``concentrated`` is read in place of the stand-in
+    saved = shipped | {"concentrated": np.array([0.0, 0.0, 0.0])}
+    assert sas.two_part_safety(cell, "ey1", saved)["mismatches"] == 1
+    monkeypatch.setattr("cleverly._inference_status.ARM_LEVERAGE_COUNT_FLOOR", 0.0)
+    assert sas.two_part_safety(cell, "ey1", shipped)["mismatches"] == 1
+
+
+def test_a_refit_without_the_count_floor_fails_the_two_part_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Replicate 261 of ``ct_equal100`` is one of the 488: EY1 at a row count of 31 and a cluster
+    count of 1.6. With the library's count floor lifted it is not labelled, which the two-part
+    check reports and the declared one does not."""
+    cell = sas.BY_NAME["ct_equal100"]
+
+    def fit() -> dict[str, np.ndarray]:
+        row = sas.one_rep(cell, 261)["ey1"]
+        return {k: np.array([v]) for k, v in row.items()}
+
+    shipped = fit()
+    assert shipped["c_lab"][0] > cell.floor("ey1") and shipped["c_fac"][0] < 2.0
+    assert (shipped["lab"][0], shipped["concentrated"][0]) == (1.0, 1.0)
+    unsaved = shipped | {"concentrated": np.array([np.nan])}
+    assert sas.two_part_safety(cell, "ey1", unsaved) == {"fits": 1, "mismatches": 0}
+    monkeypatch.setattr(influence, "ARM_LEVERAGE_COUNT_FLOOR", math.inf)
+    lifted = fit()
+    assert (lifted["lab"][0], lifted["concentrated"][0]) == (0.0, 0.0)
+    unsaved = lifted | {"concentrated": np.array([np.nan])}
+    assert sas.two_part_safety(cell, "ey1", unsaved)["mismatches"] == 1
+    assert sas.safety(cell, "ey1", unsaved)["mismatches"] == 0
+
+
+def test_units_without_the_later_fields_still_read() -> None:
+    cell = sas.BY_NAME["ct_equal100"]
+    raw = _att_rows(cell, np.array([30.0, 10.0]), np.ones(2, bool), 20.0)
+    del raw["concentrated"]
+    z = sas.arrays(cell, raw, "ey1")
+    assert np.isnan(z["concentrated"]).all()
+    assert set(sas.LATER_FIELDS) < set(sas.FIELDS)
+    with pytest.raises(KeyError):
+        sas.arrays(cell, {k: v for k, v in raw.items() if k != "c_fac"}, "ey1")
+
+
 def test_att_pool_fails_when_the_floor_admits_an_undercovered_band() -> None:
     # A nonzero witness: [20, 24) covers at 0.80, every fit at or above 24 at 0.95. Labelled
     # and read at 24 the pool passes; labelled and read at 20 it admits [20, 24) and fails.
@@ -625,33 +685,45 @@ def _record(name: str) -> dict:
     return json.loads((RECORD / name).read_text(encoding="utf-8"))
 
 
-# X151-F18 owns this test. It fails where the library's constants have moved and the committed
-# record has not been regenerated at them, so a release never ships constants no record ran on.
-def test_the_committed_record_passes_every_gate_at_the_library_pins() -> None:
+# X313 owns this test and the exception it states (Eric 2026-12-22, "Ship with a stated exception").
+# The study's verdict is FAIL. This pins that failure exactly, so a release ships with this one
+# exception and no other: the test goes red if anything else fails, if the library's constants move
+# off the record's, or if the exception stops being needed.
+def test_the_committed_record_fails_only_as_the_stated_exception() -> None:
     summary, prov = _record("summary.json"), _record("provenance.json")
-    assert summary["verdict"] == "pass" and all(summary["gates"].values()), summary["gates"]
-    assert not summary["partial"]
+    assert summary["verdict"] == "fail"
+    assert {g for g, ok in summary["gates"].items() if not ok} == {"implementation"}
+    checks = {r["check"]: r for r in summary["implementation"]}
+    assert {name for name, r in checks.items() if not r["pass"]} == {"safety"}
+    assert (checks["safety"]["fits"], checks["safety"]["mismatches"]) == (710_000, 488)
+    assert checks["pins"]["library"] == sas.PINS == sas.library_pins()
+    post_hoc = summary["post_hoc"]
+    assert post_hoc[0]["reading"] == "safety on both label rules"
+    assert (post_hoc[0]["fits"], post_hoc[0]["mismatches"]) == (710_000, 0)
+    assert post_hoc[0]["weighted_min_c_fac"] >= sas.PINS["ARM_SUPPORT_FLOOR"]
+    shares = {r["est"]: r for r in post_hoc if r["reading"] == "rule 3a on the shipped label"}
+    assert set(shares) == set(sas.ATT4)
+    assert {est for est, r in shares.items() if not r["pass"]} == {"ate", "att"}
+    assert all(r["pass"] == (r["law"] >= sas.RULE3_SHARE) for r in shares.values())
+    only = [r for r in post_hoc if r["reading"] == "count floor"]
+    assert sum(r["n"] for r in only) == checks["safety"]["mismatches"]
+    # complete, at the run commit
+    assert not summary["partial"] and not summary["flagged"]
     assert prov["run"] == summary["head"]
-    pins = next(r for r in summary["implementation"] if r["check"] == "pins")
-    assert pins["pass"] and pins["library"] == sas.PINS == sas.library_pins()
     assert {c.name for c in sas.CELLS} == set(prov["cells"])
-    assert prov["replicates"] == sum(c.R for c in sas.CELLS)
-    assert (RECORD / "report.txt").read_text(encoding="utf-8").rstrip().endswith("verdict: pass")
+    assert prov["replicates"] == sum(c.R for c in sas.CELLS) == 194_000
+    assert prov["errored_replicates"] == 0
 
 
-def test_the_registered_summary_differs_only_in_the_amended_control() -> None:
-    # The deviation record: the registered reading of wrong_arm did not fire; nothing else moved.
-    registered, amended = _record("registered-summary.json"), _record("summary.json")
-    assert registered["verdict"] == "fail"
-    assert {k for k, v in registered["gates"].items() if not v} == {"mutations"}
-    for key in amended:
-        if key not in ("mutations", "gates", "verdict"):
-            assert registered[key] == amended[key], key
-    old = {m["mutation"]: m for m in registered["mutations"]}
-    new = {m["mutation"]: m for m in amended["mutations"]}
-    assert {k for k in new if old[k] != new[k]} == {"wrong_arm"}
-    assert not old["wrong_arm"]["fires"] and new["wrong_arm"]["fires"]
-    assert new["wrong_arm"]["n"] >= sas.NEWLY_SUPPORTED_MIN
+def test_only_the_post_hoc_block_was_added_to_the_run_s_summary() -> None:
+    registered, summary = _record("registered-summary.json"), _record("summary.json")
+    assert "post_hoc" not in registered
+    assert {k: v for k, v in summary.items() if k != "post_hoc"} == registered
+    report = (RECORD / "report.txt").read_text(encoding="utf-8")
+    declared = (RECORD / "registered-report.txt").read_text(encoding="utf-8")
+    assert declared.rstrip().endswith("verdict: fail")
+    assert report.startswith(declared)
+    assert report[len(declared) :].lstrip().startswith("post hoc (written after the verdict")
 
 
 def test_the_committed_gates_follow_from_their_rows() -> None:
@@ -670,22 +742,24 @@ def test_the_committed_gates_follow_from_their_rows() -> None:
         assert r["pass"] == (r["cov_ci"][0] >= bar), (r["band"], r["group"])
 
 
+def _span(rows: list[dict], key: str) -> str:
+    return f"{min(r[key] for r in rows):.3f} to {max(r[key] for r in rows):.3f}"
+
+
 def test_the_readings_the_docs_quote_are_the_records() -> None:
-    # docs/technical-reference/inference.md and docs/roadmap.md quote these readings
     summary = _record("summary.json")
-    wrong_arm = next(m for m in summary["mutations"] if m["mutation"] == "wrong_arm")
-    assert round(wrong_arm["coverage"], 3) == 0.897
-    whole = {(r["cell"], r["est"]): r for r in summary["rule4"] if r["band"] == "cell"}
-    tail = [whole["S0.01_4", e]["coverage"] for e in ("ate", "ey1")]
-    assert (round(min(tail), 3), round(max(tail), 3)) == (0.906, 0.915)
-    scale = [
-        whole[c, e]["coverage"]
-        for c in ("scale_L0.0065_id", "scale_L0.0065_noid")
-        for e in ("ate", "ey1")
-    ]
-    assert (round(min(scale), 3), round(max(scale), 3)) == (0.913, 0.919)
-    assert all(
-        whole[c, e]["filed"]
-        for c in ("scale_L0.0065_id", "scale_L0.0065_noid")
-        for e in ("ate", "ey1")
-    )
+    page = (ROOT / "docs/technical-reference/inference.md").read_text(encoding="utf-8")
+    text = " ".join(page.split())
+    gated = summary["calibration"]
+    scale = [r for r in gated if r["cell"].startswith("scale_")]
+    three = [r for r in summary["reported"] if r["cell"] == "A3_ATT"]
+    assert len(scale) == 8 and len(three) == 2
+    for rows in (gated, scale, three):
+        assert f"{_span(rows, 'coverage')}, with an SE ratio of {_span(rows, 'ratio')}" in text
+    for r in summary["post_hoc"]:
+        if r["reading"] == "rule 3a on the shipped label":
+            assert f"{100 * r['law']:.1f}%" in text, r["est"]
+        elif r["reading"] == "count floor":
+            row = f"{100 * r['labelled'] + 1e-9:.1f}% | {r['n']} | {r['median_width_ratio']:.1f}"
+            row += f" | {r['uncorrected_coverage']:.3f} | {r['supported_coverage']:.3f} |"
+            assert row in text, row
