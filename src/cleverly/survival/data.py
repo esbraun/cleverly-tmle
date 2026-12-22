@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
-from numbers import Number
+from decimal import Decimal
+from numbers import Real
 from typing import Any, Final
 
 import narwhals as nw
@@ -166,7 +167,7 @@ def baseline_matrix(frame: Any, names: Sequence[str]) -> FloatArray:
 
     columns = []
     for name in names:
-        values = _object_numbers(frame[name])
+        values = _untyped_numbers(frame[name])
         if values is None:
             refuse_non_numeric(frame, [name], "a continuous-time survival fit")
             values = column_array(frame, name)
@@ -181,17 +182,22 @@ def baseline_matrix(frame: Any, names: Sequence[str]) -> FloatArray:
     return matrix
 
 
-def _object_numbers(column: nw.Series[Any]) -> FloatArray | None:
-    """An object column of numbers or booleans as floats, or ``None`` for any other column.
+def _untyped_numbers(column: nw.Series[Any]) -> FloatArray | None:
+    """A column of numbers whose dtype does not say so, as floats, or ``None`` for any other.
 
-    A null reads as ``NaN``. The cast is NumPy's, because a polars object column has no cast
-    to float.
+    Two kinds qualify: an object column whose non-null values are all real numbers or
+    booleans, with a null read as ``NaN``, and a column of a dtype narwhals does not know,
+    such as a pandas sparse one, that NumPy reads as numbers. The cast is NumPy's, because a
+    polars object column has no cast to float.
     """
+    if column.dtype == nw.Unknown:
+        native = column.to_numpy()
+        return native.astype(float) if native.dtype.kind in "fiub" else None
     if column.dtype != nw.Object:
         return None
     values = np.array(column.to_numpy(), dtype=object)
     values[column.is_null().to_numpy().astype(bool)] = np.nan
-    if not all(isinstance(value, Number | np.bool_) for value in values):
+    if not all(isinstance(value, Real | Decimal | np.bool_) for value in values):
         return None
     return values.astype(float)
 

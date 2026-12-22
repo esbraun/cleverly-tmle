@@ -335,7 +335,9 @@ def _survival_routes(frame: Any, baseline: list[str]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("route", ["fit", "plan", "study"])
-@pytest.mark.parametrize("kind", ["text", "numeric-text", "category", "polars-text", "date"])
+@pytest.mark.parametrize(
+    "kind", ["text", "numeric-text", "category", "polars-text", "date", "complex"]
+)
 def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str) -> None:
     frame = _survival_frame()
     high = frame["x1"] > 0
@@ -344,6 +346,7 @@ def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str
         "numeric-text": np.where(high, "2", "1").astype(object),
         "category": pd.Categorical(np.where(high, 2, 1)),
         "polars-text": np.where(high, "hi", "lo").astype(object),
+        "complex": np.array([complex(i, 1) for i in range(200)], dtype=object),
         "date": pd.Timestamp("2020-01-01") + pd.to_timedelta(np.arange(200), unit="D"),
     }[kind]
     frame["x3"] = column
@@ -369,6 +372,8 @@ def _numeric_baselines() -> dict[str, Any]:
         "boolean": x > 0,
         "object-float": x.astype(object),
         "object-boolean": (x > 0).astype(object),
+        "sparse-float": pd.arrays.SparseArray(np.where(x > 0, x, 0.0), fill_value=0.0),
+        "sparse-boolean": pd.arrays.SparseArray(x > 0, fill_value=False),
         "decimal": np.array([Decimal(i) / 8 for i in range(200)], dtype=object),
     }
 
@@ -379,6 +384,7 @@ def test_numeric_baselines_keep_their_values(kind: str) -> None:
     from cleverly.survival.data import ContinuousSurvivalData
 
     values = _numeric_baselines()[kind]
+    expected = np.asarray(values).astype(float)
     frame = _survival_frame().assign(x3=values)
     natives: list[Any] = [frame]
     if kind in ("object-float", "object-boolean"):
@@ -387,9 +393,7 @@ def test_numeric_baselines_keep_their_values(kind: str) -> None:
     roles = {**_SURVIVAL_ROLES, "baseline": ["x1", "x3"]}
     for native in natives:
         for build in (ContinuousSurvivalTMLE._container, ContinuousSurvivalData.from_frame):
-            np.testing.assert_array_equal(
-                build(native, **roles).baseline[:, 1], values.astype(float)
-            )
+            np.testing.assert_array_equal(build(native, **roles).baseline[:, 1], expected)
 
 
 @pytest.mark.parametrize("dtype", ["float64", "Float64", "Int64", "boolean", "object"])
