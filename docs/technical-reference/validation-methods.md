@@ -5226,9 +5226,20 @@ small residual carries the unmeasured cause still detects the bias, so the defau
 larger floor. The control fit's Wald test then withholds `z` when its standard error is below
 `1e-8` times the control's standard deviation (or below `1e-8` on a unitless scale, such as a log
 ratio). This covers a nonlinear function that a flexible learner fits exactly, and a control at
-every node of a repeated outcome. `tests/unit/test_negative_control_degenerate.py` holds the
-refusals, the guard, and a control mostly in the adjustment set that must still run and detect
-the bias.
+every node of a repeated outcome.
+
+A standard error at rounding scale shows only that `z` is noise. A control that the treatment and
+the adjustment set determine together, such as `2W + 3A` fitted in sample, gives one too, with an
+estimate of 3. So the report reads the estimate before it explains the result:
+
+| distance of the estimate from the no-effect value, over the same scale | what the report says |
+| --- | --- |
+| at most `1e-8` | equal up to rounding, as for any control that the adjustment set determines (on a longitudinal fit, the baseline covariates), so no evidence against bias |
+| above `1e-6` | not at the no-effect value: check whether the control was computed from the treatment |
+| between the two | only that the test reads nothing |
+
+`tests/unit/test_negative_control_degenerate.py` holds the refusals, the guard, the three readings,
+and a control mostly in the adjustment set that must still run and detect the bias.
 
 `negative_control_kind="pre_treatment"` declares a control that precedes the first treatment. The
 form applies to point and longitudinal fits. `refute()` refuses the control in two cases.
