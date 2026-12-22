@@ -885,7 +885,7 @@ gives the ratio at a continuous node, and the discrete formula gives it at a cat
 
 | node kind | how to declare it | ratio |
 | --- | --- | --- |
-| continuous dose | `LTMLE.fit(..., continuous_treatment=["A1", "A2"])` | the stacked classifier by default, or a pooled-hazard density with `density_bins` bins under `ratio="density"`. [The density-ratio route](scope-and-refusals.md#density-ratio-route) gives the default rule |
+| continuous dose | `LTMLE.fit(..., continuous_treatment=["A1", "A2"])` | the stacked classifier by default, or a pooled-hazard density requesting `density_bins` core bins under `ratio="density"`. [The density-ratio route](scope-and-refusals.md#density-ratio-route) gives the default rule |
 | categorical | the default | the discrete formula over the fitted mechanism |
 | vector of categorical columns | a list of columns as one entry of `treatment=` | the discrete formula over the joint levels |
 | mixed vector, with categorical and continuous columns | a list of columns as one entry of `treatment=`, with a column of the list in `continuous_treatment=` | the joint ratio of a `JointPolicy`: a chain-rule density with `ratio="density"`, or `ratio="classifier"`. See [vector nodes with a continuous component](#vector-nodes-with-a-continuous-component) |
@@ -913,13 +913,14 @@ through $t - 1$. The exact-law witnesses and their four mutation controls are in
 Other censored continuous-policy keys stay experimental.
 
 **The grid of the density route.** The pooled-hazard fit gives each row a probability for each
-bin of a grid. The grid starts from `density_bins` equal-mass bins, the core. A core bin wider than
+bin of a grid. The fit requests `density_bins` equal-mass bins and drops duplicate quantiles.
+The surviving bins form the core. A core bin wider than
 $h$, the mean width of the interior core bins, is cut into pieces of width at most $h$. An empty
 run of pieces longer than $2h$, and longer than the span of the 20 observations on its inner side,
 becomes a gap bin of its own. The other pieces are merged from the outer end inward until each
-holds at least $\min(20, m)$ of the $m$ observations of its stretch. Core edges are never removed,
-so a fit has at least `density_bins` bins. `DensityDiagnostics.core_bins` reports the core count
-and `n_bins` the refined count.
+holds at least $\min(20, m)$ of the $m$ observations of its stretch. Refinement keeps every
+surviving core edge, so `DensityDiagnostics.n_bins` is at least `realized_core_bins`.
+Ties can leave both counts below the requested `core_bins`.
 
 A cut that would leave fewer than 20 observations beyond the run, a thin stretch, needs a run
 longer than 3 local spans (`THIN_STRETCH_FACTOR`) in place of one. At 1, an ordinary top spacing
@@ -933,7 +934,8 @@ A binned density at a fixed bin count is not consistent: a
 growing count is necessary, and the hazard learner must also be consistent. So the default
 `density_bins=None` grows the core count with the sample, `max(20, ceil(2 n^(1/3)))`. Scott (1979) derives that rate for a fixed-width histogram
 with two bounded derivatives, so for this grid and reading it is the package's own choice. An
-explicit `density_bins=` is used as given.
+explicit `density_bins=` sets the requested count. The analyst chooses and
+[checks the learners](nuisance-learners.md#checks-of-one-fits-learners).
 
 **The reading of the density route.** The ratio reads each row's bin probabilities $p_b$ as a
 corrected log frequency polygon. Bin $b$ of width $w_b$ has a knot at its centre,

@@ -3200,11 +3200,11 @@ checks the tilt on `tests/discrete_law.py`. The registered study is
 
 The density route at a point treatment uses the grid and the reading of a longitudinal node
 ([the grid and reading paragraphs](longitudinal-tmle.md#modified-treatment-policies-at-a-node)):
-an equal-mass core of `density_bins` bins, refined in the outer bins, read as a corrected log
+an equal-mass core after dropping tied quantiles, refined in the outer bins, read as a corrected log
 frequency polygon whose segments break at empty bins, at bins of probability at most $10^{-10}$
 and at a declared support. The default `density_bins=None` grows the core count with the sample,
 `max(20, ceil(2 n^(1/3)))`, and the hazard learner must also be consistent. An explicit
-`density_bins=` is used as given, and the memory paragraph there applies here too.
+`density_bins=` sets the requested core count. The memory paragraph there applies here too.
 
 `treatment_support=Support(lower, upper)` declares the support of the dose given the covariates.
 Besides the refusals of a dose or a policy outside it, it drives the reading: each row's bins are

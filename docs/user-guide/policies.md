@@ -77,11 +77,13 @@ a dose with such a cluster, and on 12 of 20 samples of 2,000. It never fired on 
 reported. `cleverly.learners.isolated_dose_clusters` runs the same check on any column of doses.
 
 With `ratio="density"` the fit estimates the density on a grid of dose intervals instead.
-`density_bins` sets their number, and setting it also selects this route. The fit adds narrower
-intervals where the doses thin out, then draws a smooth curve through the interval probabilities,
-so even a small shift changes the ratio. The estimate is only as good as the treatment learner
-behind it, so pass a flexible one, such as gradient boosting. A simple parametric learner can fit
-the narrow outer intervals poorly. Both `ratio=` and `density_bins=` are settings of `ModelSpec`,
+Setting `density_bins` selects this route and requests that many starting intervals.
+Repeated doses can give two boundaries the same value, leaving fewer intervals. The fit
+adds narrower intervals where doses thin out, then draws a smooth curve through the
+interval probabilities so even a small shift can change the ratio.
+
+A simple parametric learner can fit the narrow outer intervals poorly. Choose a flexible
+treatment learner, such as gradient boosting. Both `ratio=` and `density_bins=` are settings of `ModelSpec`,
 which `estimate` also takes as keywords ([settings reference](settings.md)). On many rows and
 columns the learner's table of rows and intervals can pass the memory you have.
 `treatment_learner=PooledHazardLogistic()` fits the same logistic model without that table, and

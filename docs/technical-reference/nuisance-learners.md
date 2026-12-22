@@ -717,9 +717,14 @@ $\max(20, \lceil 2 n^{1/3} \rceil)$ for the $n$ doses used to fit the density. A
 that gives 26 core bins, so the default fit is experimental even at the study sample size.
 A rule that gives 320 or 20 has the same scope as that explicit setting.
 
-Count the core bins before refinement adds bins in the tails or gaps. If tied quantiles
-eliminate any core bins, the fit is experimental even if the surviving count or the final
-total equals a studied count. An unknown core grid also leaves the fit experimental.
+`DensityDiagnostics.core_bins` records the requested count or the count the default rule
+chose. `realized_core_bins` counts the bins left after dropping duplicate quantiles, and
+`n_bins` counts all bins after refinement in the tails and gaps. With explicit `edges=`,
+both core counts are `None`.
+
+T21 requires the two core counts to agree. If ties eliminate any core bins, the fit is
+experimental even if the surviving count or the final total equals a studied count.
+An unknown core grid also leaves the fit experimental.
 
 The [learned-density study](method-evidence/point-shift-learned-density.md) used a regularized
 `HistGradientBoostingClassifier` with three folds. Its row requires stacked cross-fitting and
