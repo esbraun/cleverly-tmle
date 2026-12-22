@@ -462,6 +462,12 @@ clustered-in-sample-tmle,few_cluster_reference,coverage in calibration band at t
 clustered-in-sample-tmle,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
 clustered-in-sample-tmle,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
 clustered-in-sample-tmle,few_cluster_reference,se ratio in calibration band at the band counts,affine
+clustered-site-composition,few_cluster_reference,bias equivalent,bias
+clustered-site-composition,few_cluster_reference,coverage floor,none
+clustered-site-composition,few_cluster_reference,coverage in calibration band at 104 equal clusters,coverage/0.99
+clustered-site-composition,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
+clustered-site-composition,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
+clustered-site-composition,few_cluster_reference,se ratio in calibration band at 104 equal clusters,se/0.05
 clustered-tmle,clustered_inference,control se ratio under its ceiling,se_high
 clustered-tmle,clustered_inference,coverage gain,coverage/0.94
 clustered-tmle,clustered_inference,coverage in calibration band,shift/0.7

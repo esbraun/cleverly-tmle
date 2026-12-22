@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+import re
 import warnings
 from typing import Any
 
@@ -643,6 +644,7 @@ def test_the_composition_counts_every_label_warning_and_responding_cluster() -> 
 
 def test_the_shipped_texts_quote_the_committed_readings() -> None:
     from cleverly._summary.vocabulary import RARE_CLUSTER_READING
+    from cleverly._support import registered_rows
     from cleverly._support_rows import MEASURED_LIMITS
 
     rows = pd.read_csv(study.STUDY.artifacts / "readings.csv")
@@ -653,16 +655,33 @@ def test_the_shipped_texts_quote_the_committed_readings() -> None:
     }
     lowest = min(covered, key=lambda cell: covered[cell])
     assert lowest == "in_sample-ey1__rare_unequal__j26"
-    assert RARE_CLUSTER_READING["coverage"] == f"{100.0 * covered[lowest]:.0f}%"
+    assert RARE_CLUSTER_READING["coverage"] == f"{100.0 * covered[lowest]:.1f}%"
     assert RARE_CLUSTER_READING["design"] == "26 clusters of unequal size"
 
-    designs = {
-        "T11.in_sample": ("in_sample", ("equal__j26", "unequal__j26")),
-        "T11.stacked": ("stacked", ("equal__j26", "unequal__j26")),
-        "T12": ("in_sample", ("equal__j52", "unequal__j52", "equal__j104")),
+    # Each cell's limit stands on the support row its own draws read.
+    draws = pd.read_parquet(
+        study.STUDY.artifacts / "property-replicates.parquet", columns=["cell", "support"]
+    ).drop_duplicates()
+    read = {
+        str(cell).removesuffix("__reported_interval"): str(support).split("/")[1]
+        for cell, support in zip(draws["cell"], draws["support"], strict=True)
+        if "__rare_" in cell and cell.endswith("__reported_interval")
     }
-    for row, (fit, laws) in designs.items():
+    quoted: dict[str, set[str]] = {}
+    for ate in (cell for cell in covered if "-ate__" in cell):
+        ey1 = ate.replace("-ate__", "-ey1__")
+        assert read[ate] == read[ey1]
+        if read[ate] != "none":
+            quoted.setdefault(read[ate], set()).add(f"{covered[ate]:.4f} and {covered[ey1]:.4f}")
+    assert set(quoted) == {"T11.in_sample", "T11.stacked", "T12"}
+    for row, pairs in quoted.items():
         (limit,) = MEASURED_LIMITS[row]
-        for law in laws:
-            ate, ey1 = (covered[f"{fit}-{name}__rare_{law}"] for name in ("ate", "ey1"))
-            assert f"{ate:.4f} and {ey1:.4f}" in limit, (row, law)
+        assert set(re.findall(r"0\.\d{4} and 0\.\d{4}", limit)) == pairs, row
+        assert limit in next(item for item in registered_rows() if item.id == row).limits
+
+    from tests.studies.evidence.support_dispositions import DISPOSITIONS
+
+    for key, entry in DISPOSITIONS.items():
+        if key.slug == study.STUDY.slug:
+            cell = key.key.partition("/")[2].removesuffix("__reported_interval")
+            assert entry.row == read[cell]

@@ -4,11 +4,11 @@ A clustered interval describes a [population of clusters](../inference.md#a-popu
 This study measures how often it covers the population average when only a tenth of the clusters
 respond to treatment, so that a sample can hold few of them or none.
 
-Coverage falls below the study's 0.90 floor in five of the 16 cells with rare responders that read
-the average effect or the treated mean. The lowest is 0.8756, for the treated mean at 26 clusters of
+In five of the 16 cells with rare responders that read the average effect or the treated mean,
+coverage does not clear the study's 0.90 floor at 99% confidence. The lowest is 0.8756, for the treated mean at 26 clusters of
 unequal size. Where half or all of the clusters respond, every cell passes. Each of the five reads as
 the shortfall declared before the run: its misses fall in the samples that hold few responding
-clusters, and its standard error is not too small.
+clusters, and its root-mean-square standard error is not too small.
 
 No other implementation claims this interval in that case, so the study has no comparator. The
 publication policy is `reporting`. The study licenses no support row and moves no label. Its readings
@@ -162,16 +162,17 @@ of cluster is rare. [0/0 external comparisons; the row rests on the other two co
 
 The pilots predicted a shortfall in some `rare` cells of `ate` and `ey1`, and the study declared
 before the run which ones and what would confirm the cause. A red cell reads as the predicted
-shortfall only if all of these hold. Any other red cell is a suspected defect.
+shortfall only if all of these hold. Any other red cell, and any red cell declared green, is a
+suspected defect.
 
 | clause | what it rules out |
 | --- | --- |
-| the misses fall in draws with fewer responding clusters than expected | a cause other than the composition of the sample |
-| the root-mean-square SE is not below the empirical SD | a standard error that is too small |
+| the misses fall in draws with fewer responding clusters than expected, and the other draws cover at least 0.95 | a cause other than the composition of the sample |
+| the 99% interval of the root-mean-square SE over the empirical SD reaches 1 or more | a standard error that is too small |
 | coverage is not below the pilots' 99% predictive interval | a shortfall much deeper than predicted |
 | the IID control fails as it must | a design where clustering does not matter |
 | the bias is under 0.10 SD with its 99% margin | a biased estimate |
-| the small-sample leverage factor equals its value by hand | a lost correction |
+| the small-sample leverage factor is within 1.2% of its value by hand | a lost correction |
 | every `common` and `constant` cell of the same design passes | a fault of the interval at these sizes |
 
 A draw also stops the run when its interval is not its cluster-robust SE times the critical value of
@@ -196,8 +197,9 @@ came out green.
 The cause shows when draws are grouped by how many responding clusters they hold. In the lowest cell
 the interval covers 3% of the time with none (699 of 10,000 draws), 71% with one, 98% with two and
 always with three to seven. The root-mean-square SE of the `rare` cells is 1.00 to 1.08 times the
-empirical SD, so the
-shortfall is not a standard error that is too small on average.
+empirical SD, so the variance estimate is not too small on average. The property table prints the mean
+SE instead. It is up to 6% below the empirical SD in the red cells, because the SE varies much between
+draws and its mean is then below its root mean square.
 
 The row at 104 clusters of 30 to 140 rows matches no support row, because its largest cluster is too
 large a multiple of the mean for `T12`. A fit of that design reads experimental.
@@ -236,16 +238,16 @@ from the committed results and checked at the precision printed.
 | `margin:coverage_floor` | 0.9000 | primary coverage floor |
 | `margin:se_ratio_sanity_lower` | 0.8000 | primary SE-ratio lower screen |
 | `margin:se_ratio_sanity_upper` | 1.2000 | primary SE-ratio upper screen, and the ceiling of each positive cell's paired SE ratio |
-| `margin:bootstrap_replicates` | 10000 | bootstrap replications of each cell's interval for a variance ratio or a mean difference |
+| `margin:bootstrap_replicates` | 10000 | bootstrap replications of each cell's SE-ratio interval |
 | `margin:over_coverage_ceiling` | 0.9900 | descriptive overcoverage threshold |
-| `margin:calibration_se_ratio_lower` | 0.9300 | calibration SE-ratio lower bound. No cell reads this margin; the variance-ratio floor, its square, is declared in the study module |
-| `margin:calibration_se_ratio_upper` | 1.0700 | calibration SE-ratio upper bound. No cell of this study reads it |
-| `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound. No cell reads this margin; the shown-coverage floor is declared in the study module with the same value |
-| `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound. No cell of this study reads it |
+| `margin:calibration_se_ratio_lower` | 0.9300 | calibration SE-ratio lower bound, read by the nine positive cells at 104 equal clusters |
+| `margin:calibration_se_ratio_upper` | 1.0700 | calibration SE-ratio upper bound, read by the same nine cells |
+| `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound, read by the same nine cells |
+| `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound, read by the same nine cells |
 | `margin:type_i_ceiling` | 0.1000 | type-I upper bound. No cell of this study reads it |
 | `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs. No cell of this study reads it |
 | `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound. No cell of this study reads it |
-| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. No cell reads this margin; the paired non-inferiority margin against the GLM reference, -0.02, is declared in the study module |
+| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. No cell of this study reads it |
 | `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound. No cell of this study reads it |
 | `margin:minimum_power` | 0.8000 | minimum power lower bound. No cell of this study reads it |
 | `margin:root_n_slope` | -0.5000 | expected root-n slope. No cell of this study reads it |

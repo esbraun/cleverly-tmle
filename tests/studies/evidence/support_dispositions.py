@@ -1505,17 +1505,17 @@ _X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
         "property",
         f"few_cluster_reference/{cell}__reported_interval",
         row,
-        (kind,),
+        ("wald_t",),
         LIMIT,
         MEASURED_LIMITS[row][0],
         "",
     )
-    for cell, row, kind in (
-        ("in_sample-ate__rare_unequal__j26", "T11.in_sample", "wald_t"),
-        ("in_sample-ey1__rare_unequal__j26", "T11.in_sample", "wald_t"),
-        ("in_sample-ey1__rare_unequal__j52", "T12", "wald"),
-        ("stacked-ate__rare_unequal__j26", "T11.stacked", "wald_t"),
-        ("stacked-ey1__rare_unequal__j26", "T11.stacked", "wald_t"),
+    for cell, row in (
+        ("in_sample-ate__rare_unequal__j26", "T11.in_sample"),
+        ("in_sample-ey1__rare_unequal__j26", "T11.in_sample"),
+        ("in_sample-ey1__rare_unequal__j52", "T11.in_sample"),
+        ("stacked-ate__rare_unequal__j26", "T11.stacked"),
+        ("stacked-ey1__rare_unequal__j26", "T11.stacked"),
     )
 )
 
@@ -1599,7 +1599,7 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
 
 #: The studies that name the rows where the red row's own study is exempt from the support rows.
 ROW_STUDY: Mapping[str, tuple[str, ...]] = {
-    "clustered-site-composition": ("clustered-few-cluster-tmle", "clustered-in-sample-tmle"),
+    "clustered-site-composition": ("clustered-few-cluster-tmle",),
     "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
 }
 
