@@ -1,15 +1,16 @@
 # Treatment-mechanism covariates on point TMLE
 
-This study validates point `TMLE` fitted with `treatment_covariates=`, the low-level form of
-`PointTreatment(treatment_adjustment=...)`. The treatment mechanism $g$ is fitted on a declared
-subset $W_g$ of the adjustment set $W$, and the outcome regression on all of $W$. The estimand
-does not change. The declaration is a restriction on the observed-data model,
-$P(A = 1 \mid W) = P(A = 1 \mid W_g)$, and the
-[treatment-mechanism covariates section](../point-treatment-tmle.md#treatment-mechanism-covariates)
-states the estimator, the restriction and why the interval holds under it. Under the
-restriction the remainder term $P_0[(1 - g_0/g)(\bar Q^* - \bar Q_0)]$ vanishes when $g$ is
-consistent for $g_0(W_g)$. When treatment also depends on a left-out covariate, that term
-stays, and it is first order unless the outcome regression converges faster than root-n.
+The study checks the ATE interval for binary outcomes in sample and stacked, and reports
+coverage for the arm means in sample. It uses point `TMLE` with `treatment_covariates=`, the
+low-level form of `PointTreatment(treatment_adjustment=...)`. The treatment mechanism $g$ uses
+a declared subset $W_g$ of the adjustment set $W$, while the outcome regression uses all of
+$W$. The estimand stays the same.
+
+The declaration restricts the observed-data model to $P(A = 1 \mid W) = P(A = 1 \mid W_g)$.
+Under this [restriction](../point-treatment-tmle.md#treatment-mechanism-covariates), the
+remainder $P_0[(1 - g_0/g)(\bar Q^* - \bar Q_0)]$ is a product of estimation errors. If
+treatment also depends on an omitted covariate, the mechanism error can persist and leave a
+term of first order in the outcome error.
 
 No maintained package exposes this option with an interval, so
 no canonical implementation is compared. The R `ctmle` `Wg` fixture (`ctmle_wg.json`) is implementation parity for the
@@ -20,8 +21,12 @@ repeated-sampling properties.
 
 | law | covariates, mechanism and outcome | fits |
 | --- | --- | --- |
-| LDA | $W_1, W_2, Z$ independent standard normal; $g_0 = \operatorname{expit}(0.5 W_1 - 0.5 W_2)$; $\operatorname{logit} \bar Q_0 = -0.3 + 0.6 A + 0.7 W_1 + 0.4 W_2 + 0.8 Z$. The restriction $W_g = (W_1, W_2)$ holds | unpenalized logistic GLMs by Newton: the outcome on $(A, W_1, W_2, Z)$, the treatment on $(W_1, W_2)$; in sample and stacked over the default folds; the arm means and the ATE at n = 2,000 |
+| LDA | $W_1, W_2, Z$ independent standard normal; $g_0 = \operatorname{expit}(0.5 W_1 - 0.5 W_2)$; $\operatorname{logit} \bar Q_0 = -0.3 + 0.6 A + 0.7 W_1 + 0.4 W_2 + 0.8 Z$. The restriction $W_g = (W_1, W_2)$ holds | unpenalized logistic GLMs by Newton: the outcome on $(A, W_1, W_2, Z)$, the treatment on $(W_1, W_2)$. Both fits request the arm means and the ATE at n = 2,000, one in sample and one stacked over the default folds |
 | LDB | the same covariates; $g_0 = \operatorname{expit}(0.5 W_1 - 0.5 W_2 + Z)$; $\operatorname{logit} \bar Q_0 = -0.3 + 0.6 A + 0.7 W_1 + 0.4 W_2$. The restriction fails | the declared fit with the outcome GLM plus the constructed logit error $n^{-1/4} Z$, which converges at $n^{-1/4}$; the same outcome fit with $g$ on all three covariates and no declaration; and the declared fit with the correct outcome GLM; at n = 1,000, 4,000 and 16,000 |
+
+The primary analysis tests accuracy in sample for all three estimates and reports coverage
+and standard error ratios for each. The calibration tests score only the ATE in both modes.
+Neither mode measures a risk ratio or an odds ratio.
 
 The laws, learners and exact limits are in `tests/studies/_option_adjustment_laws.py`. The
 truths come from a one-dimensional Gauss-Hermite rule, because the outcome logit reads $W$
@@ -163,18 +168,28 @@ from the committed results and checked at the precision printed.
 
 ## Limitations
 
-- **The restriction is the whole claim.** The interval holds when treatment depends on $W$ only
-  through $W_g$. A regression of the treatment on the left-out covariates tests it only for the
-  dependence that regression can represent, and not rejecting it does not establish it.
-  Choosing the subset from the same data is a selection the interval ignores.
-- **When the restriction fails the interval fails.** With a slowly converging outcome
-  regression the standardized bias grows with n; with a correct parametric one the interval
-  under-covers.
-- **One binary outcome and parametric learners.** The cells measure logistic GLMs on two
-  normal laws. A continuous outcome, flexible learners, DR-TMLE, C-TMLE and adaptive IPTW with
-  the option read experimental.
-- **Arm means, the ATE, and their ratios.** The `T54` rows cover families P1 and P2. The ATT,
-  ATC and population attributable quantities read experimental.
+- **A fixed subset.** The interval assumes treatment depends on $W$ only through $W_g$.
+  A regression on omitted covariates can detect only the dependence it can represent.
+  Failure to reject does not establish the restriction. The interval ignores selection of
+  the subset from the same data.
+- **When the restriction fails.** On LDB the standardized bias grows with sample size under
+  the constructed outcome error. Even with the correct outcome GLM the interval under-covers.
+- **Learners.** Both models used logistic GLMs, with deliberate omissions and a prediction
+  offset in the controls. You [choose and validate the learners](../../user-guide/methods-learners.md#choosing-and-checking-learners)
+  for your data. Use `result.assess()` for diagnostics. A supported interval certifies no learner.
+
+  For independent observations, a learner outside the recognized Donsker classes makes the
+  in-sample Wald interval `experimental`. This condition does not apply to stacked fitting
+  or to point estimates alone.
+- **Targets and methods.** For binary outcomes, `T54.in_sample` supports the ATE and both arm
+  means. On `T54.stacked` the ATE interval remains supported alongside experimental arm mean
+  intervals. Requesting a risk ratio or an odds ratio makes every estimate in the fit
+  `experimental`, including any ATE. Ratios and contrasts computed after fitting also read
+  `experimental`, even a difference of supported arm means. Request `ate` directly for that
+  difference.
+
+  Continuous outcomes, the ATT, ATC, population attributable quantities, DR-TMLE, C-TMLE and
+  adaptive IPTW with this restriction fall outside T54 and read `experimental`.
 - **No comparator.** No maintained implementation reports this interval.
 - **No weights, clusters, strata or missing outcomes.** Each is a separate composition and
   reads experimental.

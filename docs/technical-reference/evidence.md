@@ -483,12 +483,17 @@ row `C12.greedy` and shows why a pre-ordered path stays experimental. `isotonic=
 `LTMLE` has the registered study
 [binding isotonic projection of a survival curve](method-evidence/isotonic-binding.md), which
 measures the interval at a level the projection moved and adds that evidence to row
-`G31.isotonic`. `treatment_adjustment=`
-has the registered study
-[treatment-mechanism covariates on point TMLE](method-evidence/option-treatment-adjustment.md),
-and the [per-arm study](method-evidence/option-outcome-by-arm.md) checks ATE calibration
+`G31.isotonic`.
+
+For `treatment_adjustment=`, the
+[restricted treatment study](method-evidence/option-treatment-adjustment.md) checks ATE
+interval calibration on a binary law under the restriction, in sample and stacked.
+Both fits request the arm means, but only the in-sample primary analysis reports their
+coverage.
+
+The [per-arm study](method-evidence/option-outcome-by-arm.md) checks ATE calibration
 with `outcome_by_arm=True`. Its primary checks also measure coverage for both arm means on
-the binary law in sample. It gives no evidence for ratio intervals or stacked mean intervals.
+the binary law in sample. Neither study measures ratio intervals or stacked mean intervals.
 
 The stopping rules `stopping="scaled_var"` and `"sample_size"` have the registered studies
 [stopping rules on point TMLE](method-evidence/option-stopping-point.md) and
