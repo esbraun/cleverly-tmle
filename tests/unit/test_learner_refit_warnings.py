@@ -97,6 +97,11 @@ def _run(result: Any) -> tuple[Any, list[warnings.WarningMessage]]:
 # ------------------------------------------------------------------ real refits
 
 
+def _ours(shown: list[warnings.WarningMessage]) -> list[warnings.WarningMessage]:
+    """The package's own warnings: a learner's library can warn too, as its versions change."""
+    return [item for item in shown if item.category.__module__.startswith("cleverly")]
+
+
 def _policy_fit(*policies: Shift) -> Any:
     """The audit's law: two rows of 500 lie above the largest dose after a shift of 0.5."""
     n = 500
@@ -142,15 +147,15 @@ def test_the_swaps_show_one_warning_per_policy(policies: tuple[Shift, ...], issu
     with warnings.catch_warnings(record=True) as shown:
         warnings.simplefilter("always")
         result.diagnostics.learners(plan_only=True, **options)
-    assert shown == []
+    assert _ours(shown) == []
     with warnings.catch_warnings(record=True) as shown:
         warnings.simplefilter("always")
         report = result.diagnostics.learners(**options)
     calibration, swaps = report.checks
     assert calibration.refit_warnings == ()
     assert swaps.refits == 6
-    assert len(shown) == issues
-    for item in shown:
+    assert len(_ours(shown)) == issues
+    for item in _ours(shown):
         assert item.category is PositivityWarning
         assert "of the swaps check raised PositivityWarning 6 time(s)" in str(item.message)
         assert item.filename == __file__
