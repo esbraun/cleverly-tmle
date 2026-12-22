@@ -3624,10 +3624,10 @@ def _classify(
                 and _compare_submodel_alpha(key)
                 and alpha != dict(row.key.options).get("submodel_alpha")
             )
-            # A tie with another splitting would hide the measured fold count (X310).
+            # A tie with another axis would hide the measured fold count (X310).
             or (
                 len(differing) == len(nearest[1])
-                and "splitting" in nearest[1]
+                and ("splitting" in nearest[1] or "options" not in nearest[1])
                 and "splitting" not in differing
                 and _only_splits_differ(key, row.key)
             )

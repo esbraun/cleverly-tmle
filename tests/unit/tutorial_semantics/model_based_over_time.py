@@ -182,7 +182,10 @@ def _check_blips(namespace: dict[str, Any]) -> None:
         3.00,
         4.68,
     ]
-    assert _support(blips.estimates.values()) == {("supported", "G42.three_nodes")}
+    # "The effects read `experimental`": the row's study used ten folds and the page uses five.
+    assert _support(blips.estimates.values()) == {("experimental", None)}
+    assert all("G42.three_nodes" in e.support.reason for e in blips.estimates.values())
+    assert all("has 5 folds" in e.support.reason for e in blips.estimates.values())
     # The blip model's gain is the patients' mean of the summed effects, so the interpret cell's
     # "more than half of the gain comes from the discharge offer, most of that among patients who
     # live alone" reads these rows weighted by the share who live alone.

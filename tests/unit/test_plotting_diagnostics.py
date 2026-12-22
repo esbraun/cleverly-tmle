@@ -83,7 +83,7 @@ def _fit(frame: pd.DataFrame | None = None, **settings: Any) -> Any:
 @pytest.fixture(scope="module")
 def result() -> Any:
     """A cross-fitted fit with three repeats and a bootstrap of 40 replicates."""
-    return _fit(n_folds=3, repeats=3, n_bootstrap=40)
+    return _fit(n_folds=5, repeats=3, n_bootstrap=40)
 
 
 @pytest.fixture(scope="module")

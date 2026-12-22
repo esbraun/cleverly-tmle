@@ -280,8 +280,8 @@ restriction. Its remainder condition is the product form above.
 engine keyword of the same meaning: `outcome_learner`, `treatment_learner`, `density_bins`,
 `cross_fit`, `n_folds`, `learner_folds`, `fluctuation`, `q_bounds`, `alpha`, `n_multiplier`
 (the engine's `n_replicates`), `multiplier_kind`, `band_reference`, `random_state`, `run_id` and
-`n_jobs`. `TMLEMethod` defaults to 10 folds, and the registered study ran 5; the label does not
-read the fold count. Every other method and field is refused before any learner:
+`n_jobs`. `TMLEMethod` defaults to 10 folds. The registered study ran 5, and the label covers 5
+realized folds or more ([support label](#support-label)). Every other method and field is refused before any learner:
 
 | request | code |
 | --- | --- |
@@ -369,7 +369,9 @@ Each pair's estimate carries `support.label`, and the band carries `result.band.
 label reads `supported` when the [registered study](method-evidence/dose-response.md) measured the
 fit's configuration, which
 `cleverly.estimators.dose_response.DOSE_RESPONSE_MEASURED` lists. Every measured configuration is
-cross-fitted, on iid unweighted rows with complete outcomes.
+cross-fitted on 5 folds, on iid unweighted rows with complete outcomes. A fit whose split has fewer
+folds reads `experimental`, and more folds keep the label, for the reason
+[the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label) gives.
 
 | outcome | fluctuation | strata | pointwise intervals | band | study scenario |
 | --- | --- | --- | --- | --- | --- |

@@ -75,8 +75,8 @@ def _offer() -> Stochastic:
 
 
 @cache
-def _fit(comparators: str, cv_evaluation: bool = True) -> Any:
-    """A misspecified outcome regression at unequal folds (n = 203, V = 5)."""
+def _fit(comparators: str, cv_evaluation: bool = True, n_folds: int = 5) -> Any:
+    """A misspecified outcome regression at unequal folds (n = 203)."""
     declared = {
         "natural": [NaturalCourse()],
         "static": [Static(1)],
@@ -89,6 +89,7 @@ def _fit(comparators: str, cv_evaluation: bool = True) -> Any:
         outcome_learner=support.misspecified_learner(),
         interventions=declared,
         cv_evaluation=cv_evaluation,
+        n_folds=n_folds,
     )
 
 
@@ -408,7 +409,7 @@ def test_every_natural_course_estimate_reads_its_t58_row(cv_evaluation: bool) ->
         "stochastic_natural": f"T58.combined.{report}",
     }
     for name, row in expected.items():
-        result = _fit(name, cv_evaluation)
+        result = _fit(name, cv_evaluation, n_folds=10)
         assert {e.support.row for e in result.estimates.values()} == {row}, name
         assert {e.support.label for e in result.estimates.values()} == {"supported"}
 

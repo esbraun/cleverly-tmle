@@ -433,7 +433,10 @@ Benjamini-Hochberg values.
 
 Every primary verdict and every gated property cell passed, and every control failed as
 designed. No fit failed. The step-down max-T claim reads `supported` on the measured
-configurations (see [Limitations](#limitations)).
+configurations (see [Limitations](#limitations)). The label also needs a supported estimate on
+every row. The cross-fitted per-estimate row now covers
+[ten folds or more](../cv-tmle.md#the-fold-count-in-the-support-label), so a cross-fitted run of
+this study's five folds reads `experimental`, although its error rate passed.
 
 The complete-null FWER sits a little below $\alpha$ in every cell, from 0.0397 to 0.0479 at
 $\alpha = 0.05$, and each interval stays inside the band. With signals present the FWER is

@@ -723,7 +723,7 @@ class TestTheCompositions:
             treatment_learner=LogisticRegression(max_iter=2000),
             intermediate_learner=LogisticRegression(max_iter=2000),
             cross_fit=True,
-            n_folds=3,
+            n_folds=5,
             outcome_by_arm=True,
             random_state=0,
         )

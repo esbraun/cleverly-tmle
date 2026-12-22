@@ -707,9 +707,9 @@ class TestAFortyClusterFoldEvaluatedFit:
             rel=1e-12,
         )
 
-    def test_the_support_row_licenses_the_t_reference(self, forty: Any) -> None:
-        """T10.fold_evaluated licenses wald_t, so the fit reads supported."""
-        support = forty["ate"].support
+    def test_the_support_row_licenses_the_t_reference(self) -> None:
+        """T10.fold_evaluated licenses wald_t at its ten folds, so the fit reads supported."""
+        support = _fold_evaluated(40, 10, estimands=("ate",))["ate"].support
         assert support.row == "T10.fold_evaluated"
         assert support.label == "supported"
         assert "licenses no" not in support.reason
@@ -728,7 +728,7 @@ class TestAFortyClusterFoldEvaluatedFit:
             for row in _support.registered_rows()
         ]
         monkeypatch.setattr(_support, "registered_rows", lambda: tuple(rows))
-        result = _fold_evaluated(40, 5, estimands=("ate",))
+        result = _fold_evaluated(40, 10, estimands=("ate",))
         assert "licenses no" in result["ate"].support.reason
 
     def test_the_omitted_variable_quantile_reads_t_35(

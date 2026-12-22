@@ -2970,11 +2970,16 @@ the method is called.
 
 A fit with `repeats` above 1 carries `repeated` in the `splitting` axis of its support key
 (`longitudinal_key` in `src/cleverly/_support.py`). No single-draw row matches that key, so every
-estimate reads `experimental` unless a registered row names `repeated`. One row does:
-`G41.ltmle_repeated_classifier` covers a tuned cap on the population target over two continuous
-nodes on the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)).
-`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`
-for the same reason. Each
+estimate reads `experimental` unless a registered row names `repeated`. The rows that do are
+`G41.ltmle_repeated_classifier`, a tuned cap on the population target over two continuous nodes on
+the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)), and the
+`G44` rows of the [repeated cross-fitting study](method-evidence/repeated-cross-fitted-longitudinal.md).
+
+These rows cover five realized folds and an odd number of at least three draws. A single-draw row covers
+its study's realized fold count and every larger one
+([the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label)).
+`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`,
+because no registered row covers them. Each
 draw projects its levels under `isotonic=True`, and the median of non-decreasing curves is
 non-decreasing. No source gives the projection of the limits of a median band, so that fit builds
 no simultaneous band and the summary says so.

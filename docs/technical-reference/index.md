@@ -20,6 +20,8 @@ A study entry records what was measured. For binary-treatment point TMLE arm tar
 support. Continuous fits without declared bounds read experimental even on measured rows
 (`T01.continuous`, `T07`, the continuous in-sample rows of `T52`, `T53`, `T55` and `T59`).
 This includes known-score ATT and ATC and both in-sample replicate variance methods.
+A cross-fitted fit reads a study's row only at a
+[fold count that row covers](cv-tmle.md#the-fold-count-in-the-support-label).
 
 | implementation family | theory and citation | `cleverly` implementation | external provenance | correctness evidence |
 | --- | --- | --- | --- | --- |

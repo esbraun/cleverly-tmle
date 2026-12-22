@@ -154,6 +154,26 @@ class TestOneSplitWithPooledTargeting:
         matched = classify_key(replace(row.key, options=moved), {}, rows=[row]).row is row
         assert matched is (folds >= 5)
 
+    @pytest.mark.parametrize("folds", [1, 5, 9, 10, 20])
+    def test_a_blip_projection(self, folds: int) -> None:
+        # The key is built from the fit's settings and data, so no fit is needed.
+        data = LongitudinalData.from_frame(multivalue_panel(n=300, seed=4), **COLUMNS)
+        key, _ = _support.blip_key(
+            LTMLE({"never": 0, "always": 1}, reference="never"),
+            data,
+            outer_folds=folds,
+            nodes=(1,),
+            covariate_features=False,
+            pre_node_censoring=False,
+        )
+        assert fold_options(key) == ({} if folds == 1 else {"single_split_folds": folds})
+        row = ROWS["T49"]
+        moved = tuple(
+            (name, folds if name in FOLD_OPTIONS else value) for name, value in row.key.options
+        )
+        matched = classify_key(replace(row.key, options=moved), {}, rows=[row]).row is row
+        assert matched is (folds >= 10)
+
     def test_the_reason_names_the_shortfall_in_one_sentence(self, binary: CausalData) -> None:
         support = support_for(classified(tmle(n_folds=2), binary, ARMS), "influence_curve")
         sentence = "The fit's split has 2 folds; the nearest row's study measured no fewer than 10."
@@ -174,6 +194,17 @@ class TestOneSplitWithPooledTargeting:
             "influence_curve",
         ).reason
         assert "differing on splitting." in reason and "folds" not in reason
+
+    @pytest.mark.parametrize("order", [1, -1])
+    def test_a_fold_shortfall_wins_a_tie(self, order: int) -> None:
+        # A five-fold three-node fit is one axis from both rows. The row that measured its
+        # nodes is the nearer one, whichever row the table lists first.
+        rows = [ROWS["G42.two_nodes"], ROWS["G42.three_nodes"]][::order]
+        moved = tuple(
+            (name, 5 if name in FOLD_OPTIONS else value) for name, value in rows[0].key.options
+        )
+        key = replace(ROWS["G42.three_nodes"].key, options=moved)
+        assert classify_key(key, {}, rows=rows).nearest == ("G42.three_nodes", ("options",))
 
 
 class TestFoldsThatTargetOrEvaluate:

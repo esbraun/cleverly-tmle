@@ -371,8 +371,11 @@ covariates. The last row covers a survival outcome.
 
 The key has engine `blip_tmle` and the family flag `blip_projection`; the family also holds the
 outcome kind, the missingness axis records an `eliminate=` fit, and the options record the
-declared nodes, whether a feature reads a time-varying covariate, and whether a unit is censored
-before a declared node. No row names a learner: the cross-fitted interval needs nuisance fits
+declared nodes, whether a feature reads a time-varying covariate, whether a unit is censored
+before a declared node, and
+[the realized fold count](cv-tmle.md#the-fold-count-in-the-support-label). The two-node row with
+censoring before a declared node covers five folds or more, because its scene with learned
+nuisances ran five. The other rows cover ten or more. No row names a learner: the cross-fitted interval needs nuisance fits
 that meet the rate condition, which the analyst checks.
 
 Each row states what the study found. The interval evidence with censoring before the node and

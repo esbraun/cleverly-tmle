@@ -98,6 +98,7 @@ __all__ = [
     "DOSE_RESPONSE_BAND_MEASURED",
     "DOSE_RESPONSE_KERNEL",
     "DOSE_RESPONSE_MEASURED",
+    "DOSE_RESPONSE_MEASURED_FOLDS",
     "DOSE_RESPONSE_STUDY",
     "DoseNuisanceRecord",
     "DoseResponseResult",
@@ -1143,6 +1144,10 @@ def _refuse_unsupported(data: CausalData) -> None:
 #: The registered study that measures :class:`DoseResponseTMLE`.
 DOSE_RESPONSE_STUDY: Final[str] = "dose-response"
 
+#: The fold count the registered study ran, on one split with pooled targeting. A split with fewer
+#: folds trains each nuisance on fewer rows, so its fit reads ``experimental`` (X310).
+DOSE_RESPONSE_MEASURED_FOLDS: Final[int] = 5
+
 #: The configurations the registered ``dose-response`` study measures, keyed by
 #: ``(outcome, fluctuation, strata)``, each with the scenario that measures it.  Every scenario
 #: fits cross-fitted nuisances on iid, unweighted rows with complete outcomes.  A configuration
@@ -1176,7 +1181,7 @@ def dose_response_support(
     outcome: str,
     fluctuation: str,
     strata: bool,
-    cross_fitted: bool,
+    n_folds: int,
     weighted: bool,
     n_replicates: int = DEFAULT_N_REPLICATES,
     restricted_mechanism: bool = False,
@@ -1188,7 +1193,8 @@ def dose_response_support(
     """The support of a dose-response fit's pointwise intervals and of its band.
 
     A fit's intervals read ``supported`` when its configuration is one of
-    :data:`DOSE_RESPONSE_MEASURED` and it is cross-fitted, unweighted, smooths with
+    :data:`DOSE_RESPONSE_MEASURED` and it is cross-fitted on at least
+    :data:`DOSE_RESPONSE_MEASURED_FOLDS` folds, unweighted, smooths with
     :data:`DOSE_RESPONSE_KERNEL`, keeps a support floor of at least the default, and fits its
     dose density on every adjustment column.  Its band reads ``supported`` when, in addition, the
     configuration is :data:`DOSE_RESPONSE_BAND_MEASURED` and the band is the Mammen multiplier
@@ -1204,8 +1210,8 @@ def dose_response_support(
         The submodel on the scaled outcome.
     strata : bool
         Whether the fit reports one curve per baseline stratum.
-    cross_fitted : bool
-        Whether the nuisances are fitted out of fold.
+    n_folds : int
+        The realized folds of the fit's split, ``1`` for an in-sample fit.
     weighted : bool
         Whether the rows carry observation weights.
     n_replicates : int, default=10_000
@@ -1234,16 +1240,21 @@ def dose_response_support(
     >>> from cleverly.estimators.dose_response import dose_response_support
     >>> pairs, band = dose_response_support(
     ...     outcome="continuous", fluctuation="linear", strata=False,
-    ...     cross_fitted=True, weighted=False,
+    ...     n_folds=5, weighted=False,
     ... )
     >>> pairs.label, band.label
     ('supported', 'experimental')
     """
     configuration = (outcome, fluctuation, bool(strata))
     reasons: list[str] = []
-    if not cross_fitted:
+    if n_folds < 2:
         reasons.append(
             "The fit is in-sample, and the registered study measures cross-fitted fits only."
+        )
+    elif n_folds < DOSE_RESPONSE_MEASURED_FOLDS:
+        reasons.append(
+            f"The fit's split has {n_folds} folds; the registered {DOSE_RESPONSE_STUDY} study "
+            f"measured no fewer than {DOSE_RESPONSE_MEASURED_FOLDS}."
         )
     if weighted:
         reasons.append("No registered study measures a dose-response curve with weighted rows.")
@@ -1737,7 +1748,7 @@ class DoseResponseTMLE:
             outcome="binary" if data.family == "binomial" else "continuous",
             fluctuation=self.fluctuation,
             strata=data.strata is not None,
-            cross_fitted=self.cross_fit,
+            n_folds=int(folds.n_folds),
             weighted=not np.allclose(data.weights, data.weights[0]),
             n_replicates=self.n_replicates,
             restricted_mechanism=_restricted_mechanism(data),

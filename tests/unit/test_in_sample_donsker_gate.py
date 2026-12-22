@@ -107,7 +107,7 @@ def test_a_cross_fitted_fit_keeps_its_row_with_a_forest() -> None:
     classification = _point(
         TMLE(
             cross_fit=True,
-            n_folds=3,
+            n_folds=10,
             simultaneous=False,
             outcome_learner=_forest_q(),
             treatment_learner=_forest_q(),

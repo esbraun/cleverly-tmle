@@ -362,7 +362,7 @@ class TestTheRecord:
         self, rule: LearnedRule
     ) -> None:
         """``learned-rule-learners`` measures unweighted rows with pooled targeting, one split."""
-        label = support.fit(learned_rule=rule).estimates[support.NAME].support
+        label = support.fit(n_folds=10, learned_rule=rule).estimates[support.NAME].support
         assert label.label == "supported"
         assert label.row == f"T39.{rule.loss}"
 

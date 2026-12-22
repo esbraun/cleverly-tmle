@@ -253,7 +253,8 @@ actually got.
 The label `supported` means a simulation study checked fits like this one: three monthly prices, a
 yes-or-no outcome, and the default way of learning the weights described below. The example fits
 and checks its models on the same rows (`cross_fit=False`). The study covers that fit, and also
-the fit with out-of-fold predictions, where models fitted on other rows predict each row. The
+the fit with out-of-fold predictions from five folds or more, where models fitted on other rows
+predict each row. The
 policy-weighted interval of [When few customers carry the interval](#when-few-customers-carry-the-interval)
 needs `cross_fit=False`.
 
@@ -443,7 +444,7 @@ truncated after node $t$. Earlier $Y_s$ are covariates there (Kim et al. 2021, T
 A fit with a node of three or more levels carries the label of the registered study
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
 when it matches that study's rows. Any other such fit is labelled `experimental`. The studies
-also bound the size of a tilt. Divide its largest factor by its smallest, counting 1 for a level
+also bound the size of a tilt and [the number of folds](reading-output.md#read-the-support-label). Divide its largest factor by its smallest, counting 1 for a level
 it leaves alone: the studies reach 2 on two-level nodes and 4 on three-level nodes, and a wider
 tilt is labelled `experimental` with a reason that gives both numbers.
 

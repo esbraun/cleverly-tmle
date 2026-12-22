@@ -623,7 +623,7 @@ keeps the identity.
 `tests/unit/test_fold_evaluated_strata_exact.py` checks the construction on an exact law. The
 [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md) calibrates the arm
 means and the ATE at n = 1,000 with five folds and three strata, so that fit reads supported with
-`repeats=1` and pointwise intervals. The regime means, `repeats` above 1 and the simultaneous band
+exactly five folds, `repeats=1` and pointwise intervals. The regime means, `repeats` above 1 and the simultaneous band
 read experimental ([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The
 learned-rule value within strata has its own study
 ([baseline strata of a learned rule](#learned-rules)).

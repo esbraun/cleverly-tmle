@@ -297,7 +297,10 @@ def _check_rule_options(namespace: dict[str, Any]) -> None:
     by_group = namespace["by_group"]
     assert round(by_group["ey_learned_rule[learned rule][lives_alone=0.0]"].psi, 4) == 0.7502
     assert round(by_group["ey_learned_rule[learned rule][lives_alone=1.0]"].psi, 4) == 0.6834
-    # "both supported; the overall row, 0.7168, mixes the two groups by their shares".
+    # "Both read `experimental`, because their study used five folds, not ten".
+    assert {estimate.support.label for estimate in by_group.estimates.values()} == {"experimental"}
+    assert all("measured 5 folds only" in e.support.reason for e in by_group.estimates.values())
+    # "the overall row, 0.7168, mixes the two groups by their shares".
     for name in by_group.to_frame()["estimand"]:
         assert by_group[name].support.label == "supported"
     overall = by_group["ey_learned_rule[learned rule]"]

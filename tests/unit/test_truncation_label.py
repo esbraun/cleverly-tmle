@@ -626,7 +626,7 @@ class TestLongitudinalFits:
                 outcome_learner=GLM(family="binomial"),
                 treatment_learner=GLM(family="binomial"),
                 pseudo_learner=GLM(family="gaussian"),
-                n_folds=2,
+                n_folds=5,
                 g_bounds=bounds,
                 random_state=0,
             ).fit(_panel(), **LONGITUDINAL_COLUMNS)

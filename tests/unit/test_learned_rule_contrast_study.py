@@ -369,7 +369,7 @@ def test_w_d8_the_optimal_contrast_reads_the_learned_arithmetic() -> None:
     ids=["level", "static", "rule"],
 )
 def test_w_d9_a_one_hot_comparator_reads_t44(comparators: tuple[Any, ...]) -> None:
-    result = _engine(True, interventions=list(comparators))
+    result = _engine(True, n_folds=10, interventions=list(comparators))
     assert "known_stochastic_regimes" not in result.config.support_key.qualifiers
     rows = {e.support.row for e in result.estimates.values()}
     assert rows == {"T44.fold_evaluated"}
@@ -383,7 +383,7 @@ def test_w_d9_a_one_hot_comparator_reads_t44(comparators: tuple[Any, ...]) -> No
 def test_w_d9_a_random_plan_reads_t58(comparators: tuple[Any, ...]) -> None:
     """A density that is not one-hot keys ``known_stochastic_regimes``, which only the T58 rows
     declare, so it never reads T44."""
-    result = _engine(True, interventions=list(comparators))
+    result = _engine(True, n_folds=10, interventions=list(comparators))
     assert "known_stochastic_regimes" in result.config.support_key.qualifiers
     rows = {e.support.row for e in result.estimates.values()}
     assert rows == {"T58.stochastic.fold_evaluated"}

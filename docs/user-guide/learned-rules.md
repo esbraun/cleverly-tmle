@@ -29,11 +29,11 @@ fold_evaluated = TMLEMethod(
         ),
         treatment_learner=LogisticRegression(max_iter=1000),
     ),
-    cross_fitting=CrossFitting(n_folds=5, fold_evaluation=True),
+    cross_fitting=CrossFitting(n_folds=10, fold_evaluation=True),
 )
 learned = study.estimate(LearnedRuleValue(), method=fold_evaluated, random_state=3)
 record = learned.extra["learned_rule"]
-(split,) = record.splits  # one split into five folds
+(split,) = record.splits  # one split into ten folds
 shares = split.arm_shares  # per fold: (share left untreated, share treated)
 ```
 
@@ -106,9 +106,11 @@ what the result holds.
 | `learned.nuisance.regimes.values[:, 1, 0]` | the rule of each row with two options, `1.0` for treat. With more options, column `a` is `1.0` for the option at position `a` of `record.arms`, and `cleverly.interventions.learned.realized_arms` returns those positions |
 | `learned.summary()` | a line that states the target |
 
-Use `CrossFitting(n_folds=5, fold_evaluation=True)`, as above. It scores each fold's rule on that
-fold alone and gives every fold equal weight, and the studies above measure that setting. The
-default `CrossFitting()` also runs: it scores all held-out rows together and weights each fold by
+Use `CrossFitting(n_folds=10, fold_evaluation=True)`, as above. It scores each fold's rule on that
+fold alone and gives every fold equal weight, and the studies above measure that setting. With
+another number of folds the estimate reads `experimental`.
+
+The default `CrossFitting()` also runs: it scores all held-out rows together and weights each fold by
 its share of the rows (of the total weight, when you pass `weights=`). A
 [third study](../technical-reference/method-evidence/learned-rule-stacked.md) measures it with
 ten folds at n = 2,000, on rows, with known weights and with clusters, and cleverly marks the

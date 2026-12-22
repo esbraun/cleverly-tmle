@@ -1031,9 +1031,9 @@ def test_wk11_a_learned_fit_counts_no_band() -> None:
 # --------------------------------------------------------------------------- support
 
 
-def test_a_three_node_fit_reads_supported_from_g47_three_node(result: LongitudinalResult) -> None:
+def test_a_three_node_fit_reads_supported_from_g47_three_node(frame: pd.DataFrame) -> None:
     """Row ``G47.three_node`` licenses the cross-fitted censored three-node fit; four nodes read
     experimental (``test_wk_l4_four_nodes_fit_and_match_the_longhand``)."""
-    support = result[LABEL].support
+    support = fit(frame, n_folds=10)[LABEL].support
     assert support.label == "supported"
     assert support.row == "G47.three_node"

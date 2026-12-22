@@ -472,12 +472,12 @@ class TestWc1TheFoldCurveIsTheConditionalEffect:
 
 @cache
 def _ep_fit() -> Any:
-    return support.fit(learned_rule=ep_rule())
+    return support.fit(n_folds=10, learned_rule=ep_rule())
 
 
 @cache
 def _fixed_fit() -> Any:
-    return support.fit(learned_rule=ep_rule(sieve=FIXED))
+    return support.fit(n_folds=10, learned_rule=ep_rule(sieve=FIXED))
 
 
 def _refit(result: Any, fold: int, rule: LearnedRule, **changes: Any) -> Any:
@@ -514,7 +514,7 @@ class TestTheRecord:
         result = _ep_fit()
         (split,) = result.extra["learned_rule"].splits
         assert split.inner_seeds == tuple(
-            inner_seed(result.repeats[0].seed, fold) for fold in range(5)
+            inner_seed(result.repeats[0].seed, fold) for fold in range(10)
         )
 
     def test_the_realized_rule_is_the_ep_curves_rule(self) -> None:
@@ -568,7 +568,9 @@ class TestTheRecord:
     def test_a_declared_curve_reads_its_registered_row(self, changes: dict[str, Any]) -> None:
         """EP3: ``learned-rule-ep-declared`` measured both choices, so ``T51`` covers them."""
         fitted = (
-            _fixed_fit() if "sieve" in changes else support.fit(learned_rule=ep_rule(**changes))
+            _fixed_fit()
+            if "sieve" in changes
+            else support.fit(n_folds=10, learned_rule=ep_rule(**changes))
         )
         label = fitted.estimates[support.NAME].support
         assert label.label == "supported"
@@ -580,7 +582,9 @@ class TestTheRecord:
         frame = support.law_frame()
         g1 = expit(0.3 * frame["W1"] - 0.2 * frame["W2"]).to_numpy()
         return (
-            support.learned_tmle(learned_rule=ep_rule(**changes), estimands=[OPTIMAL_RULE_TARGET])
+            support.learned_tmle(
+                n_folds=10, learned_rule=ep_rule(**changes), estimands=[OPTIMAL_RULE_TARGET]
+            )
             .fit(
                 frame,
                 outcome="Y",
@@ -1119,7 +1123,7 @@ def test_a_study_fit_reports_the_engine_estimate() -> None:
     options = {
         "outcome_learner": support.outcome_learner(),
         "treatment_learner": support.treatment_learner(),
-        "n_folds": 5,
+        "n_folds": 10,
         "cv_evaluation": True,
         "simultaneous": False,
         "random_state": 0,

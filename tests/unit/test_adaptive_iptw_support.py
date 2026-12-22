@@ -67,7 +67,7 @@ def _binary_missing() -> Any:
 def _known_fit(**overrides: Any) -> Any:
     """A cross-fitted fit of the binary point law with the declared mechanism."""
     frame = known.point_frame()
-    settings = {"cross_fit": True, "n_folds": 3, "estimands": ARMS} | overrides
+    settings = {"cross_fit": True, "n_folds": 10, "estimands": ARMS} | overrides
     return _fit(
         _estimator(**settings),
         frame,
@@ -269,7 +269,7 @@ class TestExperimentalByDesign:
         estimator = _estimator(
             treatment_learner=HistGradientBoostingClassifier(max_iter=20),
             cross_fit=True,
-            n_folds=3,
+            n_folds=10,
             estimands=ARMS,
         )
         support = _fit(estimator, _binary()).estimates["ey1"].support
@@ -325,7 +325,7 @@ class TestSupportedRows:
         ("settings", "row"),
         [
             ({}, "AI.points.in_sample"),
-            ({"cross_fit": True, "n_folds": 3}, "AI.points.cross_fit"),
+            ({"cross_fit": True, "n_folds": 10}, "AI.points.cross_fit"),
         ],
     )
     def test_an_estimated_mechanism_on_a_complete_binary_outcome(
@@ -339,7 +339,7 @@ class TestSupportedRows:
         ("settings", "row"),
         [
             ({}, "AI.points_missing_outcome.in_sample"),
-            ({"cross_fit": True, "n_folds": 3}, "AI.points_missing_outcome.cross_fit"),
+            ({"cross_fit": True, "n_folds": 10}, "AI.points_missing_outcome.cross_fit"),
         ],
     )
     def test_an_estimated_mechanism_with_a_missing_outcome(
@@ -351,7 +351,8 @@ class TestSupportedRows:
     def test_a_cross_fitted_regime_with_a_missing_outcome(self) -> None:
         """The in-sample fit of the same regimes keeps its own row: the splitting axis decides."""
         self._assert_supported(
-            sweep.fit_iptw_regime_missing_crossfit(), "AI.points_regime_missing.cross_fit"
+            sweep.fit_iptw_regime_missing_crossfit(n_folds=10),
+            "AI.points_regime_missing.cross_fit",
         )
         self._assert_supported(
             sweep.fit_iptw_regime_missing(), "AI.points_regime_missing.in_sample"
@@ -360,7 +361,7 @@ class TestSupportedRows:
     def test_a_cross_fitted_rule_with_a_missing_treatment(self) -> None:
         rule = regimes.interventions()[1]
         result = _fit(
-            _estimator(interventions=(rule,), cross_fit=True, n_folds=3),
+            _estimator(interventions=(rule,), cross_fit=True, n_folds=10),
             discrete_law_composite.TWO.frame(),
             covariates=("W",),
             delta="Delta",
@@ -373,7 +374,7 @@ class TestSupportedRows:
             treatment_learner=GLM(),
             reduced_outcome_learner=GLM(),
             cross_fit=True,
-            n_folds=3,
+            n_folds=10,
             estimands=ARMS,
         )
         self._assert_supported(_fit(estimator, _binary()), "AI.points.cross_fit")

@@ -228,7 +228,7 @@ class TestTheSupportLabel:
     def test_another_repeat_count_is_experimental(self) -> None:
         result = _fit(repeats=2, estimands=("ey0", "ey1", "ate"))
         support = result["ate"].support
-        assert (support.label, support.row) == ("experimental", "C11.repeated")
+        assert (support.label, support.row) == ("experimental", None)
         assert "repeats=1 or repeats=3 only. This fit has repeats=2." in support.reason
         assert result["ate"].inference == "influence_curve"
 

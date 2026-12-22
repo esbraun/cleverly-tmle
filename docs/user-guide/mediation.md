@@ -166,11 +166,11 @@ confounder exists.
 ## How much to trust the interval
 
 Each estimate carries a `supported` or `experimental` label. A fit with two treatment levels and
-out-of-fold predictions reads `supported` for the interventional effects of a yes/no or bounded
+out-of-fold predictions from at least 10 folds, the default and the number the studies ran, reads `supported` for the interventional effects of a yes/no or bounded
 continuous outcome, and for the natural and incremental effects of a yes/no outcome, as
 differences. For a bounded continuous outcome the study checked the interval with correct models
 only. The label does not look at your models: the registered study validates the interval with
-correct models, so the claim holds only when yours are close enough. An in-sample fit, a treatment
+correct models, so the claim holds only when yours are close enough. An in-sample fit, a fit with fewer folds, a treatment
 with three or more levels, the natural and incremental effects of a continuous outcome and the
 natural effects as ratios (`nde_rr` and its siblings) read `experimental`, and so does a fixed
 `g_bounds` above the `"auto"` value, which truncates the treatment probabilities inside their

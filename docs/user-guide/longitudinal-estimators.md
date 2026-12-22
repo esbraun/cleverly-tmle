@@ -40,7 +40,8 @@ variance for other laws, weights, clusters, survival outcomes, or sample sizes.
 network per fold ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
 It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
 experimental. A fit that blends the network with a chain of regressions,
-`joint_initial="stack"`, is supported on any cross-fitted survival panel of five time points
+`joint_initial="stack"`, is supported on a survival panel of five time points, cross-fitted on five
+folds or more,
 with censoring, any static plan or known rule (the study measured always and never treat), and
 the Wald interval, with a slightly wide interval and a small bias stated as limits. The label does
 not read the network, the chain of regressions, the sample size or the data: the
@@ -254,8 +255,12 @@ coefficients answer a different question.
 The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
 [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
-covers known weights and 200 or more equal clusters, as many as its clustered law drew. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
-prints a `support` column and the reason.
+covers known weights and 200 or more equal clusters, as many as its clustered law drew. It used ten
+folds, and a second study measured fits with two binary nodes at five, so those need at least five
+folds and the other fits at least ten.
+
+A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads
+`experimental`. The summary prints a `support` column and the reason.
 
 A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
 four folds, or one that the row count or the cluster count caps below five, raises
@@ -411,7 +416,7 @@ regressions of the projection's terms.
 
 A cross-fitted fit of a yes/no outcome at the end of study, with censoring after or before the
 node, or of a survival outcome, reads `supported` when it matches a setting the validation study
-checked. With three nodes and drop-out before the node, or with a survival outcome, the study
+checked, which for most settings means ten folds or more; the example uses two to run fast. With three nodes and drop-out before the node, or with a survival outcome, the study
 needed 16,000 rows for the intervals to reach their nominal coverage.
 An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
 weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the

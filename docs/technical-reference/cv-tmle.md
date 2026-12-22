@@ -177,7 +177,7 @@ and
 | option | what it changes | is it a different estimator? |
 | --- | --- | --- |
 | `cross_fit=False` | one fold, no splitting. This is ordinary TMLE | **yes**. See [point-treatment TMLE](point-treatment-tmle.md) |
-| `n_folds=` | the outer split count. Default 10. No support key holds it, except that a repeated `StructuralNestedMean` key holds the realized fold count of its splits as `outer_folds`, because the few-fold defect of that estimator was measured ([support label](structural-dynamic-effects.md#support-label)) | no |
+| `n_folds=` | the outer split count. Default 10. The support key holds the count the split realizes, not this request. See [the fold count in the support label](#the-fold-count-in-the-support-label) | no |
 | `split_plan=` | replaces generated outer assignments with a realized plan. See [reusable outer split plans](#reusable-outer-split-plans) for the counts it must match and the rows it is bound to | no |
 | `learner_folds=` | model-selection folds inside an outer training set. Default 5. It reaches the Super Learner `cleverly` builds when you pass no learner. An explicitly supplied `SuperLearner` keeps its own `n_folds` | no |
 | `repeats=` | repeats the outer split, runs a complete estimator per draw, and reports the median over draws with split-adjusted variance. A learned-rule fit reports the mean over draws instead. The value must be at least 1, and a value above 1 requires `cross_fit=True`. The engine raises `ValueError` and `CrossFitting` raises `MethodConfigurationError`, both at construction | no. It is the same estimator over several draws |
@@ -764,6 +764,44 @@ Three further witnesses live with the surfaces they check.
 
 Eleven point-treatment and five longitudinal registered studies were regenerated under these rules.
 The [validation grid](method-evidence/validation-grid.md) carries their verdicts.
+
+## The fold count in the support label
+
+A registered study measures its cells at one fold count. A cross-fitted fit reads that study's
+support row only where the measurement transfers to its own fold count. The support key therefore
+holds the realized fold count (`split_options` in `src/cleverly/_support.py`), and each
+cross-fitted row holds the count its study ran (`src/cleverly/_support_folds.py`).
+
+| fit | option in the key | a row covers |
+| --- | --- | --- |
+| one split, pooled targeting: stacked CV-TMLE, a longitudinal fit, a blip projection, a single-split structural nested mean fit | `single_split_folds` | its count and every larger one |
+| one split whose folds also target or evaluate the estimate: `cv_evaluation=True` or `targeting_scheme="fold"` | `evaluation_folds` | its count alone |
+| `repeats=` above 1, median over the splits | `outer_folds` and `repeats` | the same `outer_folds`, and at least its `repeats` when that number is odd |
+| `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | the same `outer_folds`, and at least its `mean_repeats` |
+| in sample, `cross_fit=False` or one fold | none | not compared |
+
+With pooled targeting each nuisance trains on $n(V-1)/V$ units. More folds train on more units, so
+the second-order remainder does not grow and a measurement at $V$ folds carries to more. Fewer
+folds can fail: one two-fold split of `StructuralNestedMean` under-covered on thin cells
+([its support label](structural-dynamic-effects.md#support-label)). Fold evaluation and fold
+targeting also run a step on $n/V$ units, and that number falls as $V$ grows, so neither direction
+is licensed. An even number of splits has no central split, and the median then averages two
+influence curves.
+
+The realized count can be below `n_folds`. The number of units, the number of clusters and the PSUs
+of the smallest design stratum each cap it. The key reads the capped count, a frozen refit reads the
+count of its frozen folds, and `TMLE._realized_n_folds` gives it before the draw.
+
+Many of the shipped studies ran 10 folds, the default, so a five-fold fit of the same configuration
+reads `experimental`. The reason names both counts: "The fit's split has 5 folds; the nearest row's
+study measured no fewer than 10." The label says that no registered cell measured the fit's fold
+count. It does not say that the interval under-covers.
+
+A row whose cells ran at more than one count takes, for each claim the label makes, the smallest
+count of a passing cell that carries the claim, and then the largest of these over the claims.
+`tests/unit/test_support_fold_axis.py` checks the comparisons, their mutations and the realized
+counts, and `tests/unit/test_support_rows.py` checks that a fit of each row's own study realizes the
+row's count.
 
 ## Reusable outer split plans
 
