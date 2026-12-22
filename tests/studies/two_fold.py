@@ -65,7 +65,9 @@ intervals do not at n = 500.  Pilot ratios below use the exact curve as a contro
   the saturated fit, and no defect was found.
 - ``blip:cs`` covers 0.88 to 0.94 with an SE ratio near 1, and its A1 coefficients will probably
   read *n_defect*.  The coverage rises with n and does not depend on the fold count.
-- Every other cell has a ten-fold ratio of 0.98 to 1.04 and should read *calibrated* there.
+- Every other cell has a ten-fold ratio of 0.98 to 1.04 and should read *calibrated* there.  The
+  sizing's ``pilot`` scenario reads some of them *over_conservative*, because it keeps the raw
+  ratios of 300 draws, which chance moved up.
 - At two folds ``ltmle:cs``, ``sdr:cs`` and ``ipsi:cs`` will read *k_effect* at the pilot's values.
 
 The chance that every cell reads *calibrated* is at least 0.90 for the sizing's right method and
@@ -73,11 +75,13 @@ about 0 with these shortfalls.  They leave every K gate and every outcome line a
 
 **Routes of a calibration reading.**  Row X310 owns each of them.
 
-- *k_effect*: a finding about the fold count, reported beside the gates.  It needs no diagnosis.
+- *k_effect*: a finding about the fold count, reported beside the K gates, which are its
+  diagnosis.  In a cell whose K gates all pass it is diagnosed before the study registers.
 - *over_conservative* in ``ltmle:cs``, ``sdr:cs`` or ``tmle:ad``, at a ratio of at most 1.12:
   diagnosed above.  It is published red.
-- *n_defect* in ``blip:cs``, with an SE ratio inside :data:`RATIO_BAND` and coverage of at least
-  0.88: diagnosed above.  It is published red as an under-covering cell, not as a finite-sample red.
+- *n_defect* in ``blip:cs``, with an estimated SE ratio inside :data:`RATIO_BAND` and an estimated
+  coverage of at least 0.86 at every fold count (the pilot's least is 0.873, with a standard error
+  of 0.017): diagnosed above.  It is published red as an under-covering cell, not as a finite-sample red.
 - *n_defect* elsewhere whose 99% SE-ratio interval contains 1, whose coverage interval reaches 0.95
   and whose diagnosis finds no defect: a finite-sample red, published red.
 - Anything else is a defect suspect, and it is diagnosed before the study registers.

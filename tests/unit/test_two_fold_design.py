@@ -13,6 +13,7 @@ import argparse
 import itertools
 import json
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -519,6 +520,12 @@ def test_the_run_key_reads_the_laws_and_the_pilot_rows(monkeypatch: pytest.Monke
     answers["status"] = " M tests/discrete_law_blip.py"
     assert run._environment()["tree"] != before["tree"]
     assert all(args[-2:] == run._ALSO_READ for args in asked if args[0] in answers)
+    root = Path(run.__file__).resolve().parents[2]
+    read = {path for pattern in run._ALSO_READ for path in root.glob(pattern)}
+    assert {
+        Path(module.__file__ or "") for module in (laws.finite_blip, laws.present, laws.ipsi)
+    } < read
+    assert sizing.PILOT.parent in read
 
 
 def test_the_driver_plans_the_declared_draws(
