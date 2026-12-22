@@ -200,21 +200,6 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
-    RedKey(
-        "ctmle-oat-per-arm-parametric",
-        "property",
-        "interval_calibration/kappa_cubic__ate__corrected",
-    ): AcceptedRow(
-        reason=(
-            'Eric, 2026-12-18 15:04Z, on the X151 decision card: "Accept, owned by X151-F5". '
-            "The X151 post-release rerun at 08a5e5ac (runner results 09e18bd3) reads the cubic-kappa "
-            "ATE over-wide: SE ratio 1.068, its 99% interval 1.054 to 1.082 crossing the band's "
-            "1.07, with coverage 0.961 inside its band and the bias equivalent. The sparse-arm "
-            "leverage multiplier (#1152) widens that interval; X151-F5 owns it and re-selects the "
-            "multiplier in 0.2.12."
-        ),
-        replicates_sha256="e288bde09b2d37c9a3ad41f371ebe05b7c756f3b4b68dae2668f980f3d74ce88",
-    ),
 }
 
 
@@ -1196,6 +1181,32 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/risk_regimen[always @ t=5]",
         ),
     ),
+    # The consolidated X151 re-run at 4940e26b.  The calibrated propensity widens nearly every fit
+    # of these two studies by 1% to 2% and moves no estimate; refits with the calibration off
+    # return the earlier standard errors.  Every reading is over-wide, never short.
+    "X315-calibrated-variance": (
+        *_keys(
+            "canonical-multi-arm-tmle",
+            "truth",
+            "cleverly-multi-arm-tmle/multi_arm_binary/ate[medium vs high]",
+            "cleverly-multi-arm-tmle/multi_arm_binary/or[medium vs high]",
+            "cleverly-multi-arm-tmle/multi_arm_binary/rr[low vs high]",
+            "cleverly-multi-arm-tmle/multi_arm_binary/rr[medium vs high]",
+        ),
+        *_keys(
+            "omitted-variable-bound-plugin-se",
+            "property",
+            "interval_calibration/binary_unbalanced_atc_lower__correctly_specified",
+            "interval_calibration/binary_unbalanced_atc_upper__correctly_specified",
+        ),
+    ),
+    # The same re-run.  C-TMLE does not calibrate; the fits that widen this cell sit at the
+    # leverage factor held at 3 and carry the sparse-arm label.
+    "X313-held-factor": _keys(
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ey0__corrected",
+    ),
     # Eric 2026-12-13: ship 0.2.11 with the F5 sparse-arm leverage widening as it is; these
     # rows read over-wide intervals (SE ratio above 1, coverage at or above nominal) or
     # controls the widened reference no longer separates.  0.2.12 replaces the multiplier.
@@ -1227,13 +1238,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "property",
             "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
             "clustered_inference/iid_control_fold_evaluated_cluster_covariate",
-        ),
-        # X151 post-release Q1: the leverage-widened cubic-kappa ATE reads over-wide (SE ratio
-        # 1.068, its 99% interval 1.054 to 1.082 crossing the band's 1.07; coverage 0.961 passes).
-        *_keys(
-            "ctmle-oat-per-arm-parametric",
-            "property",
-            "interval_calibration/kappa_cubic__ate__corrected",
         ),
         *_keys(
             "few-cluster-arm-means",

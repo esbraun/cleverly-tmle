@@ -145,7 +145,6 @@ registered repeated-sampling records for [ordinary TMLE](method-evidence/ordinar
 [DR-TMLE](method-evidence/multi-arm-dr-tmle.md),
 [outcome-adaptive C-TMLE](method-evidence/outcome-adaptive-multi-arm-c-tmle.md), and
 [selector C-TMLE](method-evidence/selector-based-multi-arm-c-tmle.md).
-**Rerun pending** for the ordinary multi-arm TMLE.
 
 The per-arm outcome-adaptive design has its own record,
 [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md), for the
@@ -156,7 +155,6 @@ The per-arm design with `ParametricOutcome` and `ParametricMechanism` has a thir
 which measures its interval in sample. The cross-fitted and repeated forms of that interval have a
 fourth record,
 [per-arm C-TMLE with a parametric outcome, cross-fitted](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md).
-**Rerun pending** for the parametric per-arm C-TMLE.
 
 Three arms, known observation weights, the targets `ey_obs`, `par` and `paf`, and the simultaneous
 band of that fit have a fifth record,

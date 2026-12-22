@@ -31,12 +31,10 @@ SPARSE_ARM_VARIANCE: Final[str] = (
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "adaptive-iptw-pairing": "the comparison of standard errors before arm leverage scaling",
-        "canonical-multi-arm-tmle": SPARSE_ARM_VARIANCE,
         "case-control-known-prevalence": SPARSE_ARM_VARIANCE,
         "case-control-known-prevalence-small": SPARSE_ARM_VARIANCE,
         "clustered-few-cluster-tmle": "the cluster and arm leverage adjustments",
         "clustered-unequal-cvtmle": SPARSE_ARM_VARIANCE,
-        "ctmle-oat-per-arm-parametric": SPARSE_ARM_VARIANCE,
         "few-cluster-arm-means": SPARSE_ARM_VARIANCE,
         "few-cluster-floor-stacked": SPARSE_ARM_VARIANCE,
         "few-cluster-floor-tmle": SPARSE_ARM_VARIANCE,
@@ -44,7 +42,6 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
         "few-cluster-point-estimands": SPARSE_ARM_VARIANCE,
         "learner-assessment-point": SPARSE_ARM_VARIANCE,
         "learner-assessment-reassignment": SPARSE_ARM_VARIANCE,
-        "omitted-variable-bound-plugin-se": SPARSE_ARM_VARIANCE,
         "stacked-mar-arm-indexed-cvtmle": SPARSE_ARM_VARIANCE,
         "two-phase-tmle": "the arm leverage correction",
     }
