@@ -608,23 +608,154 @@ def g14_engine() -> Any:
     return _quiet(lambda: point_study.fit("survival", frame))
 
 
-def test_only_the_measured_horizon_gets_the_g14_license() -> None:
+@pytest.fixture(scope="module")
+def g14_pair() -> tuple[Any, Any]:
     from tests.studies import point_survival_properties as survival
 
     frame = survival.draw("survival_t5", 2000, 191214)
-    result = survival.fit_label("survival_t5", frame, simultaneous=True)
-    assert len(result.simultaneous.bands) == 15
-    assert result.simultaneous.support.row == "G14.survival"
+    scenario, plans, *_ = survival.LABELS["survival_t5"]
+    plain = survival.fit_label("survival_t5", frame, simultaneous=True)
+    stored = LTMLE(
+        plans,
+        reference="arm0",
+        n_folds=1,
+        simultaneous=True,
+        max_iter=100,
+        tol=1e-10,
+        random_state=0,
+        restricted_horizons=(4, 5),
+        **survival.learners("both_correct"),
+    ).fit(scenario.container(frame))
+    return plain, stored
+
+
+def _check_difference(estimate: Any, row: str, tau: int, *, matches: bool = True) -> None:
+    support = estimate.support
+    if tau == 5 and matches:
+        assert support.label == "supported", support.reason
+        assert support.row == row
+    else:
+        assert support.label == "experimental"
+        assert support.row is None and not support.evidence
+        assert (
+            f"Row {row} has no calibration for this restricted mean difference at visit {tau}. "
+            "It measured the difference between the two static arms at visit 5 on the unit grid."
+        ) in support.reason
+
+
+def test_only_the_measured_horizon_gets_the_g14_license(g14_pair: Any) -> None:
+    from copy import deepcopy
+
+    result, stored = g14_pair
+    band = result.simultaneous
+    assert len(band.bands) == 15
+    assert set(band.bands) == set(result.estimates)
+    assert band.support.label == "supported" and band.support.row == "G14.survival"
+    for parent in result.estimates.values():
+        assert parent.support.label == "supported" and parent.support.row == "G14.survival"
+    snapshot = deepcopy((band, result.estimates))
     for tau in (5, 4, 5, 6):
-        estimate = result.rmst("arm1", tau, versus="arm0")
-        if tau == 5:
-            assert estimate.support.row == "G14.survival"
+        for arm, other in (("arm1", "arm0"), ("arm0", "arm1")):
+            for read in (result.rmst, result.rmtl):
+                _check_difference(read(arm, tau, versus=other, name="custom"), "G14.survival", tau)
+                level = read(arm, tau)
+                assert level.support.label == "experimental"
+                assert (
+                    "Row G14.survival licenses no restricted mean for this estimate."
+                    in level.support.reason
+                )
+    for fit in g14_pair:
+        parents = {k: v for k, v in fit.estimates.items() if k not in fit.restricted_index}
+        assert estimator_module._exact_replay_equal(snapshot, (fit.simultaneous, parents))
+    assert len(stored.restricted_index) == 12
+    for name, (_, versus, _, node, _) in stored.restricted_index.items():
+        estimate = stored.estimates[name]
+        computed = _from_risks(stored, name)
+        assert estimator_module._exact_replay_equal(estimate, computed)
+        if versus:
+            _check_difference(estimate, "G14.survival", node)
         else:
             assert estimate.support.label == "experimental"
-            assert estimate.support.reason == (
-                f"Row G14.survival has no calibration for this restricted mean difference at visit {tau}. "
-                "It measured the difference between the two static arms at visit 5 on the unit grid."
+
+
+def test_fourth_risk_and_curve_enter_with_opposite_signs_on_reversal(g14_pair: Any) -> None:
+    result, _ = g14_pair
+    for arm, other in (("arm1", "arm0"), ("arm0", "arm1")):
+        left = [result[f"risk_regimen[{arm} @ t={k}]"] for k in range(1, 5)]
+        right = [result[f"risk_regimen[{other} @ t={k}]"] for k in range(1, 5)]
+        changes = [b.psi - a.psi for a, b in zip(left, right, strict=True)]
+        curves = [b.influence_curve - a.influence_curve for a, b in zip(left, right, strict=True)]
+        assert abs(changes[-1]) > 1e-6 and np.linalg.norm(curves[-1]) > 1e-6
+        for tau in (4, 5):
+            for read, sign in ((result.rmst, 1), (result.rmtl, -1)):
+                estimate = read(arm, tau, versus=other)
+                psi = sign * sum(changes[: tau - 1])
+                curve = sign * np.sum(curves[: tau - 1], axis=0)
+                se = np.std(curve, ddof=1) / np.sqrt(result.n)
+                assert estimate.psi == pytest.approx(psi, abs=1e-12)
+                np.testing.assert_allclose(estimate.influence_curve, curve, atol=1e-12, rtol=0)
+                assert estimate.std_error == pytest.approx(se)
+                assert estimate.ci == pytest.approx(
+                    (psi - 1.95996398454 * se, psi + 1.95996398454 * se)
+                )
+
+
+def test_a_mixed_replay_keeps_the_truncation_check(g14_pair: Any) -> None:
+    from cleverly._support import TRUNCATION_OPENING
+
+    _, result = g14_pair
+    draw = result.repeats[0]
+    fitted = estimator_module._refit_bound(result, draw, result.config.g_bounds)
+    off = estimator_module._refit_bound(result, draw, (0.1, 0.9))
+    for name, estimate in result.estimates.items():
+        assert fitted.estimates[name].support == estimate.support
+        support = off.estimates[name].support
+        assert support.label == "experimental"
+        if estimate.support.label == "supported":
+            assert TRUNCATION_OPENING in support.reason
+        else:
+            assert support == estimate.support
+
+
+@pytest.mark.parametrize("contrast", [True, False])
+def test_filtered_restricted_reports_keep_support_after_loading(
+    contrast: bool, tmp_path: Any
+) -> None:
+    estimand = RegimeContrast if contrast else RegimeMean
+    result = _g14(estimand(PLANS, reference="zero", horizons=(5,), restricted_horizons=(4, 5)))
+    path = tmp_path / "restricted.joblib"
+    result.save(path)
+    loaded = cleverly.load(path)
+    labels = ("one vs zero",) if contrast else ("zero", "one")
+    for fit in (result, loaded):
+        assert set(fit.estimates) == {
+            f"{head}_regimen[{label} @ t={node}]"
+            for label in labels
+            for head, node in (
+                ("ate" if contrast else "risk", 5),
+                ("rmst", 4),
+                ("rmst", 5),
+                ("rmtl", 4),
+                ("rmtl", 5),
             )
+        }
+        for read, head in ((fit.rmst, "rmst"), (fit.rmtl, "rmtl")):
+            for tau in (4, 5):
+                for label in labels:
+                    name = f"{head}_regimen[{label} @ t={tau}]"
+                    estimate = fit.estimates[name]
+                    assert estimate.support == result.estimates[name].support
+                    arm, versus = ("one", "zero") if contrast else (label, None)
+                    assert read(arm, tau, versus=versus) is estimate
+                    assert read(arm, tau, versus=versus, name="alias").support == estimate.support
+                    if contrast:
+                        _check_difference(estimate, "G14.survival", tau)
+                    else:
+                        assert estimate.support.label == "experimental"
+                        assert (
+                            "Row G14.survival licenses no restricted mean for this estimate."
+                            in estimate.support.reason
+                        )
 
 
 class TestSupport:
