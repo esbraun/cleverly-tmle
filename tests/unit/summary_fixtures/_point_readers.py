@@ -232,8 +232,8 @@ def read_bootstrap_interval(summary: Any, text: str) -> None:
         summary,
         text,
         {
-            "Replicates asked for": summary.n_replicates + summary.n_failed,
-            "Failed": summary.n_failed,
+            "Replicates asked for": summary.n_requested,
+            "Failed": summary.n_failed_refits,
         },
     )
 

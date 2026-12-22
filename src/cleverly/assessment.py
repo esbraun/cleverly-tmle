@@ -4796,7 +4796,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         ``plan_only=True`` counts the refits without running them, with the default learner
         library's fits inside them and their time where the cost model prices it. A run whose
         default-library refits take over an hour at best raises one
-        :class:`~cleverly.CostWarning` before the first check. No check certifies a learner.
+        :class:`~cleverly.CostWarning` before the first check. Each check keeps the warnings of
+        its own refits as ``refit_warnings``, and the call shows one warning per distinct issue
+        when the checks have finished. No check certifies a learner.
 
         Parameters
         ----------
@@ -4823,6 +4825,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         CapabilityError
             If the fit is not a TMLE fit (redirected to its TMLE counterpart), its family is a
             later part of X130, or it has a sampling design (two-phase or case-control).
+        Warning
+            If a filter turns a refit warning into an error. The checks have finished by then,
+            and the exception's ``assessment`` attribute holds the report.
         """
         _, kwargs = _single_pass((), kwargs)
         self._bind_arguments("learners", kwargs, partial=False)
@@ -6048,14 +6053,18 @@ def _tipping_item(
 def _marginal_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    from .sensitivity._summaries import gamma_texts
+
     rows = report.rows
+    texts = gamma_texts(report)
     facts = [
-        f"{report.estimand} bounds at gamma={rows[-1].gamma:g}: "
+        f"{report.estimand} bounds at gamma={texts[rows[-1].gamma]}: "
         f"[{rows[-1].lower:.4g}, {rows[-1].upper:.4g}]",
         f"{len(rows)} gamma value(s)",
     ]
     if report.null is not None:
-        facts.append(f"breakdown gamma {report.breakdown}")
+        breakdown = None if report.breakdown is None else texts[report.breakdown]
+        facts.append(f"breakdown gamma {breakdown}")
     return AssessmentItem("marginal_bounds", AssessmentStatus.COMPLETED, "; ".join(facts))
 
 

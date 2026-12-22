@@ -165,6 +165,60 @@ def test_an_integer_column_label_is_refused_with_the_rename(fields: dict[str, An
         PointTreatment(outcome="Y", **fields)
 
 
+def _unused_label_frame(*labels: Any) -> pd.DataFrame:
+    rng = np.random.default_rng(669)
+    frame = pd.DataFrame(
+        {"x": rng.normal(size=100), "a": rng.integers(2, size=100), "y": rng.integers(2, size=100)}
+    )
+    extra = pd.DataFrame({i: np.arange(100.0) + 1000 * i for i in range(len(labels))})
+    extra.columns = pd.Index(labels, dtype=object)
+    return pd.concat([frame, extra], axis=1)
+
+
+_UNUSED_LABEL_DESIGN = PointTreatment(outcome="y", treatment="a", adjustment=("x",))
+
+
+@pytest.mark.parametrize("labels", [(1,), (("p", 1),), (7, "7"), ("7", 7)], ids=repr)
+def test_an_unused_column_may_carry_any_label(labels: tuple[Any, ...]) -> None:
+    """Only a role needs a string name; an unused column is kept as it is (EFA-011)."""
+    frame = _unused_label_frame(*labels)
+    before = frame.copy(deep=True)
+    study = CausalStudy(frame, design=_UNUSED_LABEL_DESIGN)
+    plain = CausalStudy(frame[["x", "a", "y"]], design=_UNUSED_LABEL_DESIGN)
+    np.testing.assert_array_equal(study.data.covariates, plain.data.covariates)
+    np.testing.assert_array_equal(study.data.outcome, plain.data.outcome)
+    kept = study._source
+    assert list(kept.columns) == list(labels)
+    for position, label in enumerate(labels):
+        np.testing.assert_array_equal(kept[label], np.arange(100.0) + 1000 * position)
+    pd.testing.assert_frame_equal(frame, before)
+    # A role label is still refused, and the refusal leaves the frame alone.
+    with pytest.raises(DataError, match="not strings"):
+        PointTreatment(outcome="y", treatment="a", adjustment=(labels[0], 1))
+    with pytest.raises(DataError, match="not strings"):
+        CausalData.from_frame(frame, outcome="y", treatment="a")
+    pd.testing.assert_frame_equal(frame, before)
+
+
+def test_a_score_is_named_by_a_string() -> None:
+    """narwhals reads an integer key as a row, so a score column needs a string name."""
+    from cleverly import ConditionalContrast
+    from cleverly.bases import Modifiers
+
+    frame = _unused_label_frame(7, "7", ("p", 1))
+    effect = CausalStudy(frame, design=_UNUSED_LABEL_DESIGN).identify(
+        ConditionalContrast(Modifiers(["x"]))
+    )
+    np.testing.assert_array_equal(
+        effect._external_score("7", ["x"], "external"), np.arange(100.0) + 1000
+    )
+    for label in (7, ("p", 1)):
+        for call in (effect.assess_score, effect.targeting_curve):
+            with pytest.raises(DataError, match="not strings") as caught:
+                call(label, computed_from=["x"], score_kind="external")
+            assert repr(label) in str(caught.value)
+
+
 def test_the_study_cannot_be_pointed_at_a_design_it_did_not_prepare() -> None:
     """Freezing the design is not enough while the study can be handed a different one.
 

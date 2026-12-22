@@ -211,7 +211,8 @@ class MarginalSensitivityRow:
         return short_repr(
             "MarginalSensitivityRow",
             [
-                ("gamma", f"{self.gamma:g}"),
+                # One row does not know its grid, so it prints enough digits to stand alone.
+                ("gamma", f"{self.gamma:.10g}"),
                 ("", self.estimand),
                 ("", f"range [{self.lower:.4g}, {self.upper:.4g}]"),
             ],
@@ -247,6 +248,10 @@ class MarginalSensitivityBounds:
     reference_df : float or None
         The degrees of freedom of the Student t reference of the limits, the fit's own rule
         over the rows the bounded parameter reads; ``None`` for the normal reference.
+    studied_gamma : float or None
+        The largest :math:`\\Gamma` that a validation study measured on this kind of fit. Limits
+        above it are descriptive. ``None`` when no study covers the fit, or when the covering
+        study sets no largest value.
 
     Attributes
     ----------
@@ -267,6 +272,7 @@ class MarginalSensitivityBounds:
     backend: str | None = None
     scale: str = "identity"
     reference_df: float | None = None
+    studied_gamma: float | None = None
 
     @property
     def breakdown(self) -> float | None:
@@ -1617,13 +1623,15 @@ def _median_rule(values: FloatArray, variances: FloatArray) -> tuple[float, floa
 
 def _limit_readings(
     result: TMLEResult, outcome_kind: str, target: _Target, grid: Sequence[float]
-) -> tuple[Resolution, ...]:
-    """The registry's reading of the limits at each grid value.
+) -> tuple[tuple[Resolution, ...], float | None]:
+    """The registry's reading of the limits at each grid value, and the largest one studied.
 
     Every value shares the fit's rule and configuration; the configuration carries the
-    value as its ``strength``, which the SH rows bound by the ``Gamma`` they measured.
+    value as its ``strength``, which the SH rows bound by the ``Gamma`` they measured. The
+    second item is the largest such bound of a row that covers the fit at that bound, so it is
+    ``None`` on a fit that lies outside every row for another reason.
     """
-    from ..validation._interpretation import fit_configuration, resolve
+    from ..validation._interpretation import VERDICT_EVIDENCE, fit_configuration, resolve
 
     # Study SH covers the marginal ATE of an
     # unweighted, fully observed two-arm fit with one draw. Each other feature names a rule
@@ -1654,10 +1662,18 @@ def _limit_readings(
         fit = fit_configuration(result, target.name)
     except (AttributeError, KeyError, TypeError, ValueError):
         fit = None
-    return tuple(
+    readings = tuple(
         resolve(MSM_BOUND_INSTRUMENT, rule, None if fit is None else replace(fit, strength=value))
         for value in grid
     )
+    studied = [
+        limit
+        for row in VERDICT_EVIDENCE
+        if row.instrument == MSM_BOUND_INSTRUMENT and row.rule == rule and row.rung in ("L2", "L3")
+        for limit in (row.scope.strength_max,)
+        if limit is not None and fit is not None and row.scope.covers(replace(fit, strength=limit))
+    ]
+    return readings, max(studied, default=None)
 
 
 def marginal_sensitivity_bounds(
@@ -1767,7 +1783,7 @@ def marginal_sensitivity_bounds(
     df = _leveraged_df(_reference_df(result, target), leverage, result.data.cluster is not None)
     multiplier = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     outcome_kind = "binary" if result.data.family == "binomial" else "continuous"
-    readings = _limit_readings(result, outcome_kind, target, grid)
+    readings, studied_gamma = _limit_readings(result, outcome_kind, target, grid)
     rows: list[MarginalSensitivityRow] = []
     quantile_names: set[str] = set()
     pseudo_names: set[str] = set()
@@ -1859,4 +1875,5 @@ def marginal_sensitivity_bounds(
         backend=result.data.backend,
         scale="log" if target.ratio else "identity",
         reference_df=df,
+        studied_gamma=studied_gamma,
     )

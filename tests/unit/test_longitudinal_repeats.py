@@ -1285,6 +1285,50 @@ def test_repeats_enter_the_support_key_so_a_single_draw_row_never_covers_them() 
     assert all(e.support.row != "G44.law_d.tmle" for e in single.estimates.values())
 
 
+@pytest.mark.parametrize("reference", ["normal", "t"])
+def test_a_direct_median_band_states_no_joint_support(reference: Any) -> None:
+    """Pointwise support is not joint evidence (EFA-046).
+
+    The five estimates are supported on G44.law_d.tmle, whose study measured the default band
+    only. The helper cannot see the row, so it claims nothing under either reference. The fit
+    can, and keeps its own label: supported for the measured band, experimental for the t band.
+    """
+    fit = support.ltmle(
+        support.frame(n=2000, seed=4601),
+        repeats=3,
+        random_state=11,
+        simultaneous=True,
+        multiplier_kind="mammen",
+        band_scale="logit",
+        band_reference=reference,
+        n_multiplier=10_000,
+    )
+    band = fit.simultaneous
+    family = {name: fit.estimates[name] for name in band.bands}
+    assert len(family) == 5
+    assert {(e.support.row, e.support.label) for e in family.values()} == {
+        ("G44.law_d.tmle", "supported")
+    }
+    rebuilt = median_bands(
+        [draw.estimates for draw in fit.repeats],
+        family,
+        alpha=band.alpha,
+        n_replicates=band.n_replicates,
+        kind=band.kind,
+        random_state=fit.config.multiplier_seed,
+        cluster=fit.data.cluster,
+        band_scale=band.band_scale,
+        band_reference=band.reference,
+    )
+    assert replace(rebuilt, support=band.support) == band
+    assert rebuilt.support == UNCLASSIFIED
+    if reference == "t":
+        assert band.support.label == "experimental"
+        assert "No band-t-reference cell measures a repeated t band." in band.support.reason
+    else:
+        assert (band.support.row, band.support.label) == ("G44.law_d.tmle", "supported")
+
+
 @pytest.mark.parametrize("cls", [LTMLE, SDR, IPSI])
 def test_repeats_refuse_the_bootstrap(cls: Any) -> None:
     with pytest.raises(ValueError) as raised:

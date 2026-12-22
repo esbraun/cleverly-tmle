@@ -153,7 +153,6 @@ the population mean untested at this resolution.
 The interval requires the usual product rate for errors in the density ratio and
 outcome regression. Any other [core grid](../nuisance-learners.md#what-the-checks-do-not-establish), including one
 that lost bins to tied quantiles or whose resolution is unknown, is experimental.
-Removing the cap was a wrong-policy control.
 
 Means alone need no comparison. Each reported difference must compare one of those shifts with
 the natural course in either direction. A different shift or cap, two identities compared
@@ -165,6 +164,7 @@ whether the law, dose scale and sample size suit the application.
 - The primary law has one conditional-normal dose, a Gaussian-noise continuous outcome, and three baseline covariates.
 - The primary and property laws use quadratic curvature 0.15. The declared quadratic regression and R's quadratic GLM both represent the primary outcome regression exactly.
 - The primary pooled-hazard density uses 320 core bins against R's analytic normal-density ratio. Property controls use 20 core bins except for the density-correct, outcome-misspecified arm, where 320 core bins keep density approximation error from masking the robustness claim.
+- The study used ordinary targeting without cross-fitting. Removing the cap was a wrong-policy control.
 - A point fit without a data-tuned cap keeps the sample-range outcome scale when `q_bounds=None`. A revenue outcome is unbounded and positive, so declare `Targeting(q_bounds=(lower, upper))` with its known support.
 - A dose outside the observed range triggers `PositivityWarning` independently of the support label. The measured uncapped shift can trigger it.
 - It excludes missing outcomes, weights, clusters, simultaneous bands, and flexible learning. The [default-band study](default-simultaneous-bands.md) measures the default band of this study's subject fit.

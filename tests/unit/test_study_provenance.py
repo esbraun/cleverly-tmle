@@ -23,28 +23,24 @@ or that the study no longer imports, fails until its entry is removed.
 
 from __future__ import annotations
 
-import ast
 import functools
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
 from tests.documents import pipe_table
 from tests.studies.evidence.registry import ROOT, StudyRecord, registered
+from tests.studies.evidence.study_imports import (
+    imported_modules,
+    is_framework,
+    module_path,
+    study_specific_imports,
+)
 
 STUDIES = registered()
 IDS = [study.slug for study in STUDIES]
-
-#: Shared machinery a study may import without naming it in its manifest. ``tests/ci_timings.py``,
-#: ``tests/tiers.py`` and ``tests/memory_budget.py`` reach a study only through
-#: ``tests/conftest.py``: they schedule CI shards, choose a tier and watch each test's memory, and
-#: compute nothing a study publishes.
-FRAMEWORK_PREFIXES = ("tests/studies/evidence/",)
-FRAMEWORK_FILES = frozenset(
-    {"tests/parallel.py", "tests/ci_timings.py", "tests/tiers.py", "tests/memory_budget.py"}
-)
 
 #: Ratchet: study slug -> modules its runner or properties import that its manifest omits.
 #:
@@ -162,70 +158,6 @@ def declared_gaps(document: Path = REVISIONS) -> dict[str, frozenset[str]]:
 DECLARED_GAPS = declared_gaps()
 
 
-def _is_framework(path: str) -> bool:
-    return path in FRAMEWORK_FILES or path.startswith(FRAMEWORK_PREFIXES)
-
-
-def _module_path(dotted: str, root: Path = ROOT) -> str | None:
-    """The repository-relative source file of a ``tests`` module, or ``None`` for a package."""
-    parts = dotted.split(".")
-    if parts[0] != "tests":
-        return None
-    candidate = root.joinpath(*parts).with_suffix(".py")
-    if candidate.is_file():
-        return candidate.relative_to(root).as_posix()
-    return None
-
-
-def _imported_modules(path: str, root: Path = ROOT) -> set[str]:
-    """Every ``tests`` module that the source file at ``path`` names in an import statement.
-
-    Imports anywhere in the file count, including ones inside functions, because a study
-    commonly defers an import to keep module import cheap.
-    """
-    source = root / path
-    tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
-    package = Path(path).with_suffix("").parts[:-1]
-    found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = package[: len(package) - (node.level - 1)]
-                prefix = ".".join((*base, *(node.module.split(".") if node.module else ())))
-            else:
-                prefix = node.module or ""
-            # ``from tests import discrete_law_mar`` imports a submodule, while
-            # ``from tests.conftest import OracleOutcome`` imports a name from a module.
-            names = [prefix, *(f"{prefix}.{alias.name}" for alias in node.names)]
-        else:
-            continue
-        for name in names:
-            resolved = _module_path(name, root)
-            if resolved is not None:
-                found.add(resolved)
-    return found
-
-
-def study_specific_imports(
-    entry_points: Iterable[str],
-    imports: Callable[[str], set[str]] = _imported_modules,
-) -> frozenset[str]:
-    """Entry points plus every non-framework ``tests`` module they reach transitively."""
-    seen: set[str] = set()
-    pending = [path for path in entry_points if not _is_framework(path)]
-    while pending:
-        path = pending.pop()
-        if path in seen:
-            continue
-        seen.add(path)
-        pending.extend(
-            module for module in imports(path) if module not in seen and not _is_framework(module)
-        )
-    return frozenset(seen)
-
-
 def provenance_findings(
     required: frozenset[str],
     recorded: frozenset[str],
@@ -248,8 +180,8 @@ def _required(study: StudyRecord) -> frozenset[str]:
 @functools.cache
 def _required_from(runner_module: str, properties_module: str) -> frozenset[str]:
     entry_points = [
-        _module_path(runner_module),
-        _module_path(properties_module),
+        module_path(runner_module),
+        module_path(properties_module),
     ]
     assert None not in entry_points, (
         f"{runner_module} or {properties_module} has no source file under tests/"
@@ -309,7 +241,7 @@ def test_the_natural_course_study_reaches_its_shared_helpers() -> None:
         "tests/discrete_law_mar.py",
         "tests/conftest.py",
     } <= required
-    assert not any(_is_framework(module) for module in required)
+    assert not any(is_framework(module) for module in required)
 
 
 def test_a_module_dropped_from_a_manifest_is_reported() -> None:
@@ -407,7 +339,7 @@ def test_the_walk_is_transitive_and_stops_at_the_framework(tmp_path: Path) -> No
         (tmp_path / name).write_text(text, encoding="utf-8")
 
     reached = study_specific_imports(
-        ["tests/studies/runner.py"], lambda path: _imported_modules(path, tmp_path)
+        ["tests/studies/runner.py"], lambda path: imported_modules(path, tmp_path)
     )
 
     assert reached == {

@@ -725,10 +725,12 @@ def test_nearly_collinear_targets_converge_through_the_jacobian_steps(
 
 
 def test_the_walk_is_unchanged_when_it_runs_in_many_row_blocks(
-    fit: Any, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The walk forms its hazards and covariates one row block at a time (X137 part 3).  A
     block size that splits the panel into many uneven blocks gives the same fit, bit for bit."""
+    # The frame holds the simultaneous band, whose draws the seed fixes.
+    fit = _fit(random_state=0)
     blocks = separable_module._blocks
     counts: list[int] = []
 
@@ -739,7 +741,7 @@ def test_the_walk_is_unchanged_when_it_runs_in_many_row_blocks(
 
     monkeypatch.setattr(separable_module, "_BLOCK_CELLS", 997)
     monkeypatch.setattr(separable_module, "_blocks", counted)
-    split = _fit()
+    split = _fit(random_state=0)
     assert counts and max(counts) > 2, counts
     pd.testing.assert_frame_equal(fit.to_frame(), split.to_frame(), check_exact=True)
     assert list(fit.influence_curves) == list(split.influence_curves)

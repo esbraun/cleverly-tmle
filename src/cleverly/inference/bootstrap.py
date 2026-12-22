@@ -169,6 +169,8 @@ class BootstrapResult:
         standard error, or the estimator's own variance where it keeps one for a studentized
         band (the continuous-time TMLE's switched variance).
         Empty for draws derived after the fit, whose replicates carry no curve.
+    _first_success : frozenset of str or None, default=None
+        Original band candidates before padding missing percentile targets.
     """
 
     draws: dict[str, FloatArray]
@@ -176,6 +178,7 @@ class BootstrapResult:
     n_failed: int
     resampling: str
     std_errors: dict[str, FloatArray] = field(default_factory=dict)
+    _first_success: frozenset[str] | None = None
 
     def to_frame(self, backend: str | None = None) -> Any:
         """One row per estimand: the usable replicates and their mean, SD and range.
@@ -343,6 +346,9 @@ class BootstrapResult:
                 ci_one_sided_lower=nan,
                 ci_one_sided_upper=nan,
                 n_replicates=int(finite.size),
+                n_requested=self.n_requested,
+                n_failed_refits=self.n_failed,
+                level=1.0 - float(alpha),
                 n_failed=self.n_failed,
                 draws=finite,
                 interval=interval,
@@ -359,6 +365,9 @@ class BootstrapResult:
                 ci_one_sided_lower=one_lower,
                 ci_one_sided_upper=one_upper,
                 n_replicates=int(finite.size),
+                n_requested=self.n_requested,
+                n_failed_refits=self.n_failed,
+                level=1.0 - float(alpha),
                 n_failed=self.n_failed,
                 draws=finite,
                 interval="bca",
@@ -372,6 +381,9 @@ class BootstrapResult:
             ci_one_sided_lower=float(np.quantile(finite, alpha)),
             ci_one_sided_upper=float(np.quantile(finite, 1.0 - alpha)),
             n_replicates=int(finite.size),
+            n_requested=self.n_requested,
+            n_failed_refits=self.n_failed,
+            level=1.0 - float(alpha),
             n_failed=self.n_failed,
             draws=finite,
         )
@@ -760,6 +772,7 @@ def run_bootstrap(
     resampling: Resampling = "auto",
     random_state: int | None = None,
     n_jobs: int = 1,
+    _targets: tuple[str, ...] | None = None,
 ) -> BootstrapResult:
     """Run ``n_replicates`` full-refit bootstrap replicates.
 
@@ -782,6 +795,8 @@ def run_bootstrap(
         Seed for the replicate draws.
     n_jobs : int
         Number of joblib workers.
+    _targets : tuple of str or None, default=None
+        Fitted names for attached percentile intervals. Otherwise use the first success.
 
     Returns
     -------
@@ -801,7 +816,9 @@ def run_bootstrap(
         resampling=resampling,
         random_state=random_state,
     )
-    return _run_draws(design, lambda draw: refit(design.sample(data, draw)), n_replicates, n_jobs)
+    return _run_draws(
+        design, lambda draw: refit(design.sample(data, draw)), n_replicates, n_jobs, _targets
+    )
 
 
 def run_index_bootstrap(
@@ -811,6 +828,7 @@ def run_index_bootstrap(
     n_replicates: int,
     random_state: int | None = None,
     n_jobs: int = 1,
+    _targets: tuple[str, ...] | None = None,
 ) -> BootstrapResult:
     """Run row-resampling replicates whose refit reads the row index, not a resample.
 
@@ -833,6 +851,8 @@ def run_index_bootstrap(
         Seed for the replicate draws.
     n_jobs : int
         Number of joblib workers.
+    _targets : tuple of str or None, default=None
+        Fitted names for attached percentile intervals. Otherwise use the first success.
 
     Returns
     -------
@@ -858,7 +878,7 @@ def run_index_bootstrap(
         index, _ = _bootstrap_draw(data.n, None, np.random.default_rng(draw.sequence))
         return refit(index)
 
-    return _run_draws(design, call, n_replicates, n_jobs)
+    return _run_draws(design, call, n_replicates, n_jobs, _targets)
 
 
 def _pair(value: Any) -> tuple[float, float]:
@@ -873,6 +893,7 @@ def _run_draws(
     call: Callable[[_BootstrapDraw], Mapping[str, Any]],
     n_replicates: int,
     n_jobs: int,
+    targets: tuple[str, ...] | None,
 ) -> BootstrapResult:
     """Run one refit per draw, drop the replicates that raise, and collect the rest."""
 
@@ -908,7 +929,7 @@ def _run_draws(
             stacklevel=3,
         )
 
-    names = list(successes[0].keys())
+    names = tuple(successes[0]) if targets is None else targets
     missing = (np.nan, np.nan)
     draws = {
         name: np.array([row.get(name, missing)[0] for row in successes], dtype=float)
@@ -924,4 +945,5 @@ def _run_draws(
         n_failed=n_failed,
         resampling=design.resampling,
         std_errors=std_errors,
+        _first_success=frozenset(successes[0]) if targets is not None else None,
     )

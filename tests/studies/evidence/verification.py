@@ -2,7 +2,7 @@
 
 The fast tier recomputes each study's property summary from its committed rows, and several
 checks then perturb, account or screen those rows.  The declared run of ``few-cluster-arm-means``
-holds about 29 million rows: one summary takes about 9 GB and 40 minutes, and the failure
+holds about 29 million rows: one summary takes about 9 GB and 50 minutes on one thread, and the failure
 accounting of ``omitted-variable-bound-plugin-se`` took eight minutes of a shard.  A study listed in
 :data:`VERIFICATION_BUDGETS` is therefore recomputed on a declared subset of its cells
 (:func:`verified_cells`), and the ``verification`` CI job recomputes it on every cell, with
@@ -27,9 +27,10 @@ job that recomputes every cell.
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,6 +39,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from tests.studies.evidence import ci_scope
 from tests.studies.evidence.manifest import read_rows_table, row_parts
 from tests.studies.evidence.registry import StudyRecord
 
@@ -330,16 +332,34 @@ def _kept_rows(part: Path, cells: frozenset[tuple[str, str]]) -> pa.BooleanArray
 #: The paths whose change can move a budgeted study's recomputed verdicts, besides the study's
 #: artifacts and recorded modules.
 SHARED_PATHS: tuple[str, ...] = (
+    "src/cleverly/",
     "tests/studies/evidence/",
     "tests/conftest.py",
     "pyproject.toml",
     "uv.lock",
+    "tests/parallel.py",
+    # The tests that recompute.
+    "tests/unit/test_interval_audit.py",
+    "tests/unit/test_method_evidence.py",
+    ".github/actions/",
     ".github/workflows/verification.yml",
 )
 
+#: The shared paths that also run the job on a pull request: the workflow, which only its own
+#: run can check.
+PULL_REQUEST_PATHS: tuple[str, ...] = (".github/workflows/verification.yml",)
 
-def scope_paths() -> tuple[str, ...]:
-    """The repository paths whose change runs the ``verification`` job on a pull request.
+
+def scope_paths(*, shared: bool) -> tuple[str, ...]:
+    """The repository paths whose change runs the ``verification`` job.
+
+    Parameters
+    ----------
+    shared : bool
+        ``False`` for a pull request, which recomputes the budgeted studies it changes
+        (:func:`~tests.studies.evidence.ci_scope.own_paths`). ``True`` for the weekly run on
+        ``main``, which adds what the studies share: :data:`SHARED_PATHS` and every recorded
+        module.
 
     Returns
     -------
@@ -347,47 +367,34 @@ def scope_paths() -> tuple[str, ...]:
         Directory prefixes ending in ``/`` and whole files; empty when no budgeted study is
         registered, since the job then has nothing to recompute.
     """
-    from tests.studies.evidence.registry import ROOT, registered
+    from tests.studies.evidence.registry import registered
 
     records = [record for record in registered() if record.slug in VERIFICATION_BUDGETS]
     if not records:
         return ()
-    paths = list(SHARED_PATHS)
+    paths = list(SHARED_PATHS if shared else PULL_REQUEST_PATHS)
     for record in records:
-        paths.append(f"{record.artifacts.relative_to(ROOT).as_posix()}/")
-        paths.extend(record.modules)
+        paths.extend(ci_scope.own_paths(record))
+        if shared:
+            paths.extend(record.modules)
     return tuple(dict.fromkeys(paths))
 
 
-def touches_budgeted(changed: Iterable[str]) -> bool:
-    """Whether a change to ``changed``, repository-relative paths, reaches :func:`scope_paths`.
-
-    Parameters
-    ----------
-    changed : Iterable of str
-        The changed paths.
-
-    Returns
-    -------
-    bool
-        ``True`` when a path is one of :func:`scope_paths` or lies under one of its directories.
-    """
-    scope = scope_paths()
-    return any(
-        path == entry or (entry.endswith("/") and path.startswith(entry))
-        for path in changed
-        for entry in scope
-    )
-
-
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     """Print ``run=true`` or ``run=false`` for the changed paths on standard input, one a line."""
+    parser = argparse.ArgumentParser(description=(main.__doc__ or "").splitlines()[0])
+    parser.add_argument(
+        "--shared", action="store_true", help="count the code every study shares (the weekly run)"
+    )
+    shared = parser.parse_args(argv).shared
     changed = [line.strip() for line in sys.stdin if line.strip()]
-    print(f"run={'true' if touches_budgeted(changed) else 'false'}")
+    run = ci_scope.touches(changed, scope_paths(shared=shared))
+    print(f"run={'true' if run else 'false'}")
 
 
 __all__: Sequence[str] = (
     "ALL_CELLS_ENV",
+    "PULL_REQUEST_PATHS",
     "SHARED_PATHS",
     "VERIFICATION_BUDGETS",
     "VerificationBudget",
@@ -395,7 +402,6 @@ __all__: Sequence[str] = (
     "read_cells",
     "scope_paths",
     "select",
-    "touches_budgeted",
     "verified_cells",
     "within",
 )

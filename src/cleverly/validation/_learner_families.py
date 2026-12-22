@@ -28,6 +28,7 @@ from typing import Any, Final, Literal, cast
 
 import numpy as np
 
+from .._cost_check import _user_stacklevel
 from .._reruns_pending import pending_limits
 from .._warnings import warn as _warn
 from ._learner_longitudinal import NodeModel
@@ -234,7 +235,9 @@ def run_history(
             f"n_t = {sizes[longest]} and dim(B) at most {widths[longest]}); pass checks= "
             "without 'history', or a callable history_basis with fewer columns.",
             UserWarning,
-            stacklevel=5,
+            stacklevel=_user_stacklevel(),
+            # It is about the time ahead, not a refit, so it is shown before the work starts.
+            record=False,
         )
     pvalues: dict[str, float] = {}
     lines: list[str] = []

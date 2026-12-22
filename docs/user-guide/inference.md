@@ -51,8 +51,9 @@ shows how the same sample can hide effects of opposite sign.
 
 ## Change the level or add a bootstrap
 
-Pass `alpha` to change the level: `alpha=0.1` gives 90% intervals. The support label does not change
-with the level, and the studies behind a `supported` label checked 95% intervals. Pass `n_bootstrap`
+Pass `alpha=0.1` for 90% intervals. Changing the level leaves the usual interval's support label
+alone, even though the studies checked 95% intervals. The bootstrap percentile interval has
+its own label, which does depend on the level. Pass `n_bootstrap`
 to add a bootstrap, which refits every model on resampled copies of the data. A result can refit
 itself with its own models and settings, whether you fitted it in this session or loaded it from a
 file:
@@ -77,26 +78,30 @@ Bootstrap (iid resampling, 20 usable replicates)
 ate          0.036      [1.472, 1.583]
 ==============================================================================
 ...
-[3] No validation study covers the bootstrap interval of ate for this kind of
-    fit, so cleverly marks it experimental.
 ```
 
 The "Bootstrap" table gives the bootstrap standard error and a percentile interval, the middle 90%
-of the replicate estimates. It is reported beside the usual interval and does not replace it. Twenty
-replicates keep the example fast; use a few hundred in an analysis, and [count the
-fits](run-time-and-memory.md#count-the-model-fits-before-a-long-run) first, since each replicate refits
-every model.
+of the refitted estimates. With just 20 refits, the lower limit falls between the two smallest
+estimates. A few hundred refits can make the limits less sensitive to chance variation in the
+resamples. [Count the fits](run-time-and-memory.md#count-the-model-fits-before-a-long-run)
+first, since each resample requires fitting every model again.
+
+The 20-refit example at 90% would read `experimental` even on a fit the study covered.
+For a [supported percentile interval](../technical-reference/inference.md#bootstrap), request
+exactly 200 refits at 95% confidence. All 200 must succeed and give a finite value for that
+estimate. More refits can improve precision, but the studies did not check coverage at those
+counts.
 
 The bootstrap interval has its own label in `bootstrapped["ate"].bootstrap.support`.
 The [full-refit bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
 checked the average treatment effect (ATE) for a yes/no treatment and a yes/no outcome.
-For example, an unweighted ordinary TMLE fit requesting just the ATE on all rows
-(`cross_fit=False`) reads `supported` when it matches `T01.binary` and meets the other
+For example, fit ordinary TMLE without weights on all rows (`cross_fit=False`) and request
+just the ATE. At 95% with all 200 refits usable, the percentile interval reads `supported`
+if the fit matches `T01.binary` and meets the other
 [conditions for support](reading-output.md#read-the-support-label). Asking for a risk ratio
 in the same fit makes even the ATE bootstrap interval `experimental`.
 
-The quickstart's continuous outcome also gives an `experimental` bootstrap interval, as note 3
-says. For these treatment comparisons, cross-fitting gives an experimental bootstrap interval
+The quickstart's continuous outcome also gives an `experimental` bootstrap interval. For these treatment comparisons, cross-fitting gives an experimental bootstrap interval
 too. Read `bootstrapped["ate"].bootstrap.support.reason` for the reason. [Bootstrap options](#bootstrap-options) covers
 clustered resampling and the fits that refuse a bootstrap.
 
@@ -296,7 +301,8 @@ the exception: its band is built on the scale of the outcome itself, so a limit 
 above 1.
 
 The band carries its own label in `result.simultaneous.support`, apart from the labels of the
-intervals. A band reads `supported` only when a simulation study measured that band, with the same
+intervals. `result.to_frame()` prints it in the `simultaneous_support` column, beside the band's
+limits. A band reads `supported` only when a simulation study measured that band, with the same
 settings, for that kind of fit. So the default band can read `experimental` while every interval
 reads `supported`. The settings that build the band (`multiplier_kind`, `band_scale`,
 `band_reference` and `n_multiplier`, which the [settings
@@ -363,19 +369,18 @@ arithmetic.
 Pass `n_bootstrap=` to refit the whole estimator on resamples. Each estimate then carries a
 percentile interval beside its influence-curve interval.
 [The full-refit bootstrap](../technical-reference/longitudinal-tmle.md#the-full-refit-bootstrap)
-states what each replicate resamples and refits. The percentile interval carries the support
-label of the fit, so a fit no registered study covers says under its summary that the bootstrap
-interval is experimental.
+states what each replicate resamples and refits. Check the [percentile interval's own
+label](#change-the-level-or-add-a-bootstrap) even when the usual interval reads `supported`.
 
 On a clustered fit, an estimate with fewer clusters than its interval floor prints a
 `bootstrap SD (diagnostic)` column and a percentile range, both diagnostics.
 [Clustered units and survey weights](longitudinal.md#clustered-units-and-survey-weights) gives the floors for a fit
 like the one there and links the full table. At or above the floor the bootstrap prints a percentile
-interval under the experimental label, because no simulation study has checked a clustered
-bootstrap's coverage ([clusters](../technical-reference/inference.md#clusters)).
+interval under the experimental label. The [cluster bootstrap study](../technical-reference/method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
+found that the interval for the difference between plans missed its coverage target.
 
 Three registered studies measured this feature at three to five decisions: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md), [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
-The label of a fit follows the support rows `G46`. A fit outside those rows prints `experimental`, and the label makes no coverage claim.
+The BCa interval and bootstrap band have separate labels under `G46`. A fit outside those rows prints `experimental`, and the label makes no coverage claim.
 
 Use the refit bootstrap for `LTMLE` or `SDR` when few units follow a regimen, or when the
 influence curve has heavy tails. The Wald interval reads its variance from those few rows. The
@@ -399,13 +404,13 @@ gives it.
 | option | what it does | label today |
 | --- | --- | --- |
 | `n_bootstrap=B` | refits the whole estimator on `B` resamples and attaches an interval to each estimate | `supported` only for a covered fit, otherwise `experimental` |
-| `bootstrap_interval="percentile"` | takes the quantiles of the `B` draws. This is the default | as above |
+| `bootstrap_interval="percentile"` | takes the quantiles of the usable draws. This is the default | a covered fit also needs [200 usable refits out of 200 at 95%](#change-the-level-or-add-a-bootstrap) |
 | `bootstrap_interval="bca"` | reads bias-corrected and accelerated limits from the draws. It needs `n_bootstrap` | `supported` for a single-fold fit that matches a long-horizon row, within the limits below, otherwise `experimental` |
 | `simultaneous=True` | adds a studentized bootstrap sup-t band to the fit, for two or more estimates | `supported` for a three-level `LTMLE` fit at five decisions that matches `G46.tmle.categorical_k5`, otherwise `experimental` |
 | `variance="policy_weighted"` | for a continuous-dose policy, reports the larger of the usual standard error and one read at each row's policy dose. Not combined with `n_bootstrap` | `supported` where a support row licenses it ([policy-weighted variance study](../technical-reference/method-evidence/mtp-policy-variance.md)), otherwise `experimental` |
 | `result.diagnostics.influence()` | reports how few rows carry each influence curve. Call it directly: `run_all()` does not include it | a diagnostic, with no label |
 
-The label checks the plan family of the fit. It does not check $n$, the learners or the quantity.
+The BCa label checks the plan family of the fit. It does not check $n$, the learners or the quantity.
 The long-horizon studies gate the BCa interval at $n$ from 4,000 to 128,000, and the first note of
 each row lists its sizes. At three and four decisions, BCa is `supported` for static and dynamic
 plans only. A known stochastic policy at those decisions reads `experimental`.
@@ -558,8 +563,15 @@ bootstrapped = panel_study.estimate(
 print(bootstrapped.summary())
 ```
 
-`ratio` and `rmst` carry the bootstrap of their inputs. Unless a simulation study covers the fit,
-a note under the summary says the bootstrap interval is experimental. Report the usual interval
+With these discrete times, a failed refit triggers a warning and drops out without a redraw.
+If every refit fails, the fit stops with an error. A refit can also succeed but lack a finite
+value for one estimate. The percentile limits use the finite values left for that estimate,
+which can leave out the hardest cases. With fewer than two, there are no limits.
+
+`ratio` and `rmst` use the same resamples as their inputs. Check the
+[usable count](reading-output.md#read-the-support-label) for the result as well as each input.
+A missing input or an undefined ratio makes that percentile interval `experimental`.
+Report the usual interval
 as the main result. When the fit warns with `SparseInfluenceWarning` that an estimate rests on
 few people, show the bootstrap interval beside it.
 
@@ -590,7 +602,9 @@ close to the usual interval. The label waits on the theory, not on more simulati
 For the discrete-time fits of the earlier sections, the registered study covers an in-sample,
 single-cause survival fit on the wide layout with one
 treatment decision at each time point, static plans, and no weights, measured with correctly
-specified cell-mean models on finite binary laws at $n = 1000$. A `TimeToEvent` fit, whose one
+specified cell-mean models on finite binary laws at $n = 1000$. The two-sided 95% percentile
+interval also needs 200 requested refits with no failures and 200 finite estimates.
+A `TimeToEvent` fit, whose one
 treatment is held over the time points, and a competing-risk fit print an experimental bootstrap. A fit with fewer clusters than its floor (groups such as care teams whose members' outcomes move
 together; the floor is 20 for most longitudinal fits) prints its bootstrap standard deviation and percentile range as diagnostics.
 [The full-refit bootstrap](../technical-reference/longitudinal-tmle.md#the-full-refit-bootstrap)

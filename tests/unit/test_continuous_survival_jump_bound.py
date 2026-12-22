@@ -178,7 +178,7 @@ def test_a_two_cause_jump_at_a_counterfactual_arm_is_scaled_keeping_each_share()
     (warning,) = caught
     text = str(warning.message)
     assert text.startswith(
-        "The initial hazard fit put a combined jump of one or more at 1 (unit, arm) pair: 1 at "
+        "The initial hazard fit put a combined jump of one or more at 1 (unit, arm) pair(s): 1 at "
         "arm '1' (causes '1' and '2')."
     )
     assert "positivity signal" in text and "overlap" in text and "while at risk" not in text
