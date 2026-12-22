@@ -2838,7 +2838,7 @@ families (X151-F15), the steepest propensity tails (X151-F16), the cells at the 
 (X151-F17), and supported ATE and treated-mean intervals at n = 8,000 on a law with 120 sparse
 strata, which covered 0.913 to 0.919 (X151-F18). The [calibrated variance
 propensity](technical-reference/inference.md#calibrated-variance-propensity) of release 0.2.12
-answers X151-F18, and revision F18 of the study gates that law.
+targets X151-F18, and revision F18 of the study gates that law.
 <!-- X151-F18-STEP7-RESULT: state whether X151-F18 closes and which gaps stay open. -->
 
 The factor is derived from the leverages of each arm's weighted fluctuation. In the development
