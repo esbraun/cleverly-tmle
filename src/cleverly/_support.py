@@ -419,6 +419,44 @@ def combine_support(
     )
 
 
+def point_contrast_gap(
+    combined: Support,
+    parents: Sequence[Support],
+    *,
+    custom: bool = False,
+    bootstrap: bool = False,
+    point_fit: bool = False,
+) -> Support:
+    """Keep input restrictions without citing any input study for an unverified result."""
+    rows = _unique(item.row for item in parents if item.row is not None)
+    if not point_fit and not any(
+        row.id in rows and row.key.kind == "point" for row in registered_rows()
+    ):
+        return combined
+    if not custom and not bootstrap and combined.label == "experimental":
+        return combined
+    interval = "bootstrap interval" if bootstrap else "interval"
+    reasons = [
+        f"No registered study checks this point contrast and its {interval} construction.",
+        "Support for the inputs applies to those estimates only.",
+    ]
+    if custom:
+        reasons.append("A custom function cannot establish a match to a registered target.")
+    if rows:
+        reasons.append(f"Input rows are {', '.join(rows)}.")
+    if combined.label == "experimental":
+        reasons.append(combined.reason)
+    if any(RATE_CONDITION_SENTENCE in item.reason for item in parents) and (
+        RATE_CONDITION_SENTENCE not in " ".join(reasons)
+    ):
+        reasons.append(RATE_CONDITION_SENTENCE)
+    return Support(
+        "experimental",
+        _joined_reasons(reasons, parents),
+        limits=_unique(item for record in parents for item in record.limits),
+    )
+
+
 def _without_rate_sentence(reason: str) -> str:
     """``reason`` without the rate sentence :func:`support_for` closes a supported interval with."""
     for sentence in (RATE_CONDITION_SENTENCE, STRUCTURAL_RATE_CONDITION_SENTENCE):
